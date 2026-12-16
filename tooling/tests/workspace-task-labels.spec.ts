@@ -3,8 +3,13 @@ import { expect, test, type Browser } from "@playwright/test";
 import {
   CREATE_TASK_LABEL_MUTATION,
   CREATE_TASK_MUTATION,
+  UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
-import { startProjectAcceptance, type ProjectPlatform } from "./project-acceptance-fixture.ts";
+import {
+  projectMod,
+  startProjectAcceptance,
+  type ProjectPlatform,
+} from "./project-acceptance-fixture.ts";
 import { captureProjectDesign } from "./project-design-shots.ts";
 
 async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
@@ -87,8 +92,20 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
       "true",
     );
 
+    const notice = page.locator('[data-slot="task-toast"]');
+    await expect(notice).toHaveCount(0);
     await field.press("Escape");
     await expect(picker).not.toBeVisible();
+    await expect(notice).toContainText("PAY-1 labels changed");
+    await expect(notice.getByRole("button", { name: /^Undo/ })).toBeVisible();
+    await captureProjectDesign(
+      page,
+      platform,
+      "DeskTaskList",
+      { state: "labels-changed", tab: "tasks", width: "wide" },
+      undefined,
+      { includeTaskToast: true },
+    );
     await row.getByRole("button", { name: "Bug", exact: true }).click();
     await expect(field).toBeFocused();
     await field.press("Escape");
@@ -109,6 +126,56 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
     await page.keyboard.press("l");
     await expect(field).toBeFocused();
     await field.press("Escape");
+
+    const safari = picker.getByRole("option", { name: "Safari", exact: true });
+    const refunds = picker.getByRole("option", { name: "Refunds", exact: true });
+    const safariChip = properties.getByRole("button", { name: "Safari", exact: true });
+    const refundsChip = properties.getByRole("button", { name: "Refunds", exact: true });
+    await properties.getByRole("button", { name: "Change labels" }).click();
+    await safari.click();
+    await refunds.click();
+    await field.press(projectMod + "+z");
+    await expect(refunds).toHaveAttribute("aria-selected", "false");
+    await field.press("Escape");
+    await expect(notice).toContainText("PAY-1 labels changed");
+    await captureProjectDesign(
+      page,
+      platform,
+      "DeskTaskDetail",
+      { state: "labels-changed" },
+      ["wide"],
+      { includeTaskToast: true },
+    );
+    await page.keyboard.press(projectMod + "+z");
+    await expect(safariChip).toBeVisible();
+    await expect(refundsChip).toBeVisible();
+
+    await properties.getByRole("button", { name: "Change labels" }).click();
+    await safari.click();
+    await refunds.click();
+    await field.press("Escape");
+    await expect(safariChip).toHaveCount(0);
+    await fixture.client.mutate({
+      mutationId: crypto.randomUUID(),
+      type: UPDATE_TASK_MUTATION,
+      payload: { id: "checkout-task", addLabelIds: ["safari"] },
+    });
+    await expect(safariChip).toBeVisible();
+    await notice.getByRole("button", { name: /^Undo/ }).click();
+    await expect(notice).toContainText("Could not undo");
+    await expect(notice).toHaveAttribute("data-toast-kind", "info");
+    await expect(notice).toContainText(
+      "Leen changed labels on PAY-1 after you did. Nothing was changed.",
+    );
+    await expect(refundsChip).toHaveCount(0);
+    await captureProjectDesign(
+      page,
+      platform,
+      "DeskTaskDetail",
+      { state: "labels-undo-refused" },
+      ["wide"],
+      { includeTaskToast: true },
+    );
 
     if (platform === "web") {
       const guest = await fixture.openGuest();

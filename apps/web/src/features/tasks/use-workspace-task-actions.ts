@@ -42,7 +42,7 @@ interface UseWorkspaceTaskActionsOptions {
   readonly undoStackRef: RefObject<
     ReturnType<typeof import("./task-undo-stack.ts").createTaskUndoStack>
   >;
-  readonly showToast: (notice: Omit<TaskToastNotice, "id">) => void;
+  readonly showToast: (notice: Omit<TaskToastNotice, "id">) => () => void;
   readonly dismissToast: () => void;
 }
 
@@ -212,9 +212,13 @@ export function useWorkspaceTaskActions({
     label: string,
     undo: () => void,
     detail?: string,
-  ): void {
+  ): () => void {
     undoStackRef.current.push({ kind: "workspace", mutationId, label, undo });
-    showToast({ kind: "undo", message: label, detail, undoable: true });
+    const dismiss = showToast({ kind: "undo", message: label, detail, undoable: true });
+    return () => {
+      undoStackRef.current.remove(mutationId);
+      dismiss();
+    };
   }
 
   function undoLast(): void {

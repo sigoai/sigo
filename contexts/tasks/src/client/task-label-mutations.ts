@@ -3,6 +3,8 @@ import { uuidv7 } from "@sigo/workspaces/contract";
 
 import {
   CREATE_TASK_LABEL_MUTATION,
+  UNDO_TASK_LABELS_MUTATION,
+  TASK_LABEL_LIMIT,
   TASKS_COLLECTION,
   TASK_LABELS_COLLECTION,
   createTaskLabelResultSchema,
@@ -10,10 +12,11 @@ import {
   leastUsedTaskLabelColor,
   type CreateTaskLabelInput,
   type TaskLabelRow,
+  type TaskLabelChanges,
   type TaskRow,
 } from "../contract.ts";
-import { resolveTaskLabel, taskLabelNameKey } from "../domain/task-labels.ts";
-import { taskLabelsCollectionDescriptor } from "./task-collections.ts";
+import { resolveTaskLabel, resolveTaskLabels, taskLabelNameKey } from "../domain/task-labels.ts";
+import { taskLabelsCollectionDescriptor, tasksCollectionDescriptor } from "./task-collections.ts";
 
 interface LabelDiff {
   readonly addLabelIds?: readonly string[] | undefined;
@@ -56,6 +59,7 @@ export type CreateTaskLabelOptimisticallyInput = Omit<CreateTaskLabelInput, "id"
   readonly id?: string | undefined;
   readonly mutationId?: string | undefined;
   readonly actorAccountId?: string | undefined;
+  readonly onLabelChanges?: ((changes: TaskLabelChanges | undefined) => void) | undefined;
   readonly now?: number | undefined;
 };
 
@@ -103,9 +107,76 @@ export function createTaskLabelOptimistically(
         name,
         ...(input.description !== undefined && { description: input.description }),
         ...(input.taskId !== undefined && { taskId: input.taskId }),
+        ...(input.labelOperationId !== undefined && { labelOperationId: input.labelOperationId }),
       },
       optimistic,
     })
-    .then((ack) => createTaskLabelResultSchema.parse(ack.result).label);
+    .then((ack) => {
+      const result = createTaskLabelResultSchema.parse(ack.result);
+      input.onLabelChanges?.(result.labelChanges);
+      return result.label;
+    });
   return { id, mutationId, confirmed };
+}
+
+export function undoTaskLabelsOptimistically(
+  session: WorkspaceSyncSession,
+  input: {
+    readonly operationId: string;
+    readonly mutationId?: string;
+    readonly changes?: readonly (TaskLabelChanges & { readonly id: string })[];
+  },
+): Promise<void> {
+  const tasks = session.getCollection(tasksCollectionDescriptor);
+  const labels = new Map(
+    session
+      .getCollection(taskLabelsCollectionDescriptor)
+      .list()
+      .map((label) => [label.id, label]),
+  );
+  const optimistic: WorkspaceOptimisticOp[] = [];
+  for (const { id, added, removed } of input.changes ?? []) {
+    const task = tasks.get(id);
+    if (!task || task.deletedAt !== null || !canPreviewUndo(task, { added, removed }, labels)) {
+      optimistic.length = 0;
+      break;
+    }
+    if (!added.length && !removed.length) continue;
+    optimistic.push({
+      collection: TASKS_COLLECTION,
+      op: "set",
+      id,
+      field: "labelIds",
+      add: removed,
+      remove: added,
+    });
+  }
+  return session
+    .mutate({
+      type: UNDO_TASK_LABELS_MUTATION,
+      mutationId: input.mutationId ?? uuidv7(),
+      payload: { operationId: input.operationId },
+      optimistic,
+    })
+    .then(() => undefined);
+}
+
+function canPreviewUndo(
+  task: TaskRow,
+  { added, removed }: TaskLabelChanges,
+  labels: ReadonlyMap<string, TaskLabelRow>,
+): boolean {
+  const current = new Set(task.labelIds);
+  if (added.some((id) => !current.has(id)) || removed.some((id) => current.has(id))) return false;
+  const touched = new Set(resolveTaskLabels([...added, ...removed], labels).map(({ id }) => id));
+  for (const id of task.labelIds) {
+    const canonical = resolveTaskLabel(id, labels);
+    if (canonical && touched.has(canonical.id) && !added.includes(id)) return false;
+  }
+  for (const id of added) current.delete(id);
+  for (const id of removed) {
+    if (!resolveTaskLabel(id, labels)) return false;
+    current.add(id);
+  }
+  return resolveTaskLabels([...current], labels).length <= TASK_LABEL_LIMIT;
 }

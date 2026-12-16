@@ -2,6 +2,17 @@ import { z } from "zod";
 
 export const TASK_LABELS_COLLECTION = "task_labels";
 export const CREATE_TASK_LABEL_MUTATION = "taskLabels.create";
+export const UNDO_TASK_LABELS_MUTATION = "tasks.undoLabels";
+export const taskLabelOperationIdSchema: z.ZodString = z.string().min(1).max(64);
+export const undoTaskLabelsInputSchema: z.ZodObject<{ operationId: z.ZodString }> = z.strictObject({
+  operationId: taskLabelOperationIdSchema,
+});
+
+export const taskLabelChangesSchema: z.ZodObject<{
+  added: z.ZodArray<z.ZodString>;
+  removed: z.ZodArray<z.ZodString>;
+}> = z.object({ added: z.array(z.string()), removed: z.array(z.string()) });
+export type TaskLabelChanges = z.infer<typeof taskLabelChangesSchema>;
 export const TASK_LABEL_NAME_LIMIT = 50;
 export const TASK_LABEL_DESCRIPTION_LIMIT = 255;
 export const WORKSPACE_TASK_LABEL_LIMIT = 500;
@@ -78,16 +89,20 @@ export const createTaskLabelInputSchema: z.ZodType<{
   name: string;
   description?: string | undefined;
   taskId?: string | undefined;
+  labelOperationId?: string | undefined;
 }> = z.strictObject({
   id: labelIdSchema,
   name: taskLabelNameSchema,
   description: taskLabelDescriptionSchema.optional(),
   taskId: labelIdSchema.optional(),
+  labelOperationId: taskLabelOperationIdSchema.optional(),
 });
 export type CreateTaskLabelInput = z.infer<typeof createTaskLabelInputSchema>;
 
-export const createTaskLabelResultSchema: z.ZodObject<{ label: typeof taskLabelRowSchema }> =
-  z.object({ label: taskLabelRowSchema });
+export const createTaskLabelResultSchema: z.ZodObject<{
+  label: typeof taskLabelRowSchema;
+  labelChanges: z.ZodOptional<typeof taskLabelChangesSchema>;
+}> = z.object({ label: taskLabelRowSchema, labelChanges: taskLabelChangesSchema.optional() });
 export type CreateTaskLabelResult = z.infer<typeof createTaskLabelResultSchema>;
 
 export function isCanonicalTaskLabel(

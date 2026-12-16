@@ -4,6 +4,8 @@ import {
   createTaskOptimistically,
   createTaskLabelOptimistically,
   updateTaskOptimistically,
+  undoTaskLabelsOptimistically,
+  taskLabelsCollectionDescriptor,
   listTaskEvents,
   tasksCollectionDescriptor,
 } from "@sigo/tasks/client";
@@ -116,6 +118,60 @@ it("converges offline labels and keeps concurrent Task additions, alias removals
         { addedLabels: [], removedLabels: [{ id: "bug", name: "Bug" }] },
       ]),
     );
+
+    a.network.setOnline(false);
+    await expect.poll(() => a.session.getStatus()).toBe("disconnected");
+    const labelOperationId = "offline-picker";
+    const create = createTaskLabelOptimistically(a.session, {
+      id: "offline-label",
+      name: "Offline label",
+      taskId: task.id,
+      labelOperationId,
+      mutationId: "offline-create",
+    }).confirmed;
+    const remove = updateTaskOptimistically(a.session, {
+      id: task.id,
+      removeLabelIds: ["checkout"],
+      labelOperationId,
+      mutationId: "offline-remove",
+    }).confirmed;
+    const undo = undoTaskLabelsOptimistically(a.session, {
+      operationId: labelOperationId,
+      mutationId: "offline-undo",
+      changes: [{ id: task.id, added: ["offline-label"], removed: ["checkout"] }],
+    });
+    const settled = Promise.allSettled([create, remove, undo]);
+    expect(read(a.session, task.id)?.labelIds).toEqual(["checkout"]);
+    await expect.poll(() => a.session.getPendingCount()).toBe(3);
+    a.network.dropNextAck("offline-create");
+    a.network.dropNextAck("offline-undo");
+    a.network.setOnline(true);
+    a.session.reconnect();
+    await expect
+      .poll(() => [a.network.sentMutationCounts.get("offline-create"), a.session.getStatus()])
+      .toEqual([1, "disconnected"]);
+    a.session.reconnect();
+    await expect
+      .poll(() => [a.network.sentMutationCounts.get("offline-undo"), a.session.getStatus()])
+      .toEqual([1, "disconnected"]);
+    a.session.reconnect();
+    expect((await settled).map(({ status }) => status)).toEqual([
+      "fulfilled",
+      "fulfilled",
+      "fulfilled",
+    ]);
+    expect(a.network.sentMutationCounts.get("offline-create")).toBe(2);
+    expect(a.network.sentMutationCounts.get("offline-remove")).toBe(1);
+    expect(a.network.sentMutationCounts.get("offline-undo")).toBe(2);
+    await expect.poll(() => read(b.session, task.id)?.labelIds).toEqual(["checkout"]);
+    expect(a.session.getCollection(taskLabelsCollectionDescriptor).get("offline-label")?.name).toBe(
+      "Offline label",
+    );
+    const addedOffline = (await listTaskEvents(a.session, task.id)).filter(
+      ({ kind, payload }) =>
+        kind === "labels_changed" && JSON.stringify(payload).includes("offline-label"),
+    );
+    expect(addedOffline).toHaveLength(2);
 
     b.network.setOnline(false);
     await expect.poll(() => b.session.getStatus()).toBe("disconnected");
