@@ -1525,11 +1525,6 @@
       "status": "partial",
       "legacyDeviations": [
         {
-          "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
-          "reason": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
-          "ticket": "SIGO-492"
-        },
-        {
           "what": "A turn the user stopped ends with a notice reading Stopped, where the board and its Gallery fixture still say Interrupted",
           "reason": "Interrupted names a terminal lost to a restart (GLOSSARY Stop); the board word and Gallery baselines change with the next board pass",
           "ticket": "SIGO-511"
@@ -1645,11 +1640,6 @@
       "fixture": "gallery:chat-blocks",
       "status": "partial",
       "legacyDeviations": [
-        {
-          "what": "The API error notice row is not implemented yet; compaction, interrupted and slash-command rows are",
-          "reason": "Claude Code writes API errors as system records with retry state that the transcript reader does not read yet",
-          "ticket": "SIGO-492"
-        },
         {
           "what": "A turn the user stopped ends with a notice reading Stopped, where the board and its Gallery fixture still say Interrupted",
           "reason": "Interrupted names a terminal lost to a restart (GLOSSARY Stop); the board word and Gallery baselines change with the next board pass",

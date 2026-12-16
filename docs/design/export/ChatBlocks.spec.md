@@ -3,7 +3,7 @@
 # Component · ChatBlocks chat message blocks (ChatBlocks)
 
 - Source: [ChatBlocks.dc.html](../ChatBlocks.dc.html)
-- Source hash: `sha256:1e37bd1ef658d19b`
+- Source hash: `sha256:583f8650e49145ef`
 - Page title: Component · Chat message blocks
 - Group: Shared components
 - Preview size: 640 × 580
@@ -249,7 +249,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - svg
   - p “Looking at where the adapter sets a call's status.”
   - button aria-expanded=“false” type=“button”
-    - “Read 2 files, searched 1 pattern, ran 3 commands (1 failed)”
+    - “Ran 3 commands, read 2 files, searched for 1 pattern (1 failed)”
     - svg
   - p
     - “Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as”
@@ -424,7 +424,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “09:42”
 - “Copy message”
 - “Looking at where the adapter sets a call's status.”
-- “Read 2 files, searched 1 pattern, ran 3 commands (1 failed)”
+- “Ran 3 commands, read 2 files, searched for 1 pattern (1 failed)”
 - “Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as”
 - “, and the three failing tests pass.”
 - “09:46 · Worked 4m 12s”

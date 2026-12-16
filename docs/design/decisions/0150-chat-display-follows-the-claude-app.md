@@ -16,7 +16,7 @@ The owner found that Chat hid too much. While the agent worked, every call of th
 The owner asked Chat to follow the Claude app. Its Code tab renders Claude Code sessions with a renderer bundled in the app (`Claude.app`, version 19.9903). That renderer and the [desktop docs](https://code.claude.com/docs/en/desktop#switch-view-modes) show how the Normal view works:
 
 - It keeps every text response.
-- It shows each run of calls as one summary line in its place, for example "Read 3 files, edited a file, ran 2 commands".
+- It shows each run of calls as one summary line in its place, for example "Ran 2 commands, read 3 files, edited 1 file".
 - The newest run is live, and it settles into its summary line when it ends.
 - Thinking is hidden.
 - Hook output, errors and compaction are notices.

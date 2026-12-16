@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:569d23719ef72475`
+- Source hash: `sha256:eb280b2660ffd288`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -121,7 +121,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - code “5a993123”
     - “. Standards and Spec reviews are running in parallel.”
   - button aria-expanded=“false” type=“button”
-    - “Read 3 files, edited 2 files, ran 2 commands”
+    - “Ran 2 commands, read 3 files, edited 2 files”
     - svg
   - p “All four sub-tickets are done:”
   - ul
@@ -276,7 +276,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO-22 merged into the integration branch”
 - “5a993123”
 - “. Standards and Spec reviews are running in parallel.”
-- “Read 3 files, edited 2 files, ran 2 commands”
+- “Ran 2 commands, read 3 files, edited 2 files”
 - “All four sub-tickets are done:”
 - “{{k.id}}: {{k.name}}”
 - “Completed 4 tasks”
