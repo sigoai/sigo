@@ -134,8 +134,8 @@ export function createDesktopWindowController(deps: DesktopWindowDeps): DesktopW
       updateUi.resumeFrame = undefined;
       updateUi.resumeTab = undefined;
       // No focused Terminal once the window is closed.
-      services
-        .hostRequest("/api/handoff/focus", { terminal: null, since: Date.now() })
+      services.environment
+        .reportFocus({ terminal: null, since: Date.now() })
         .catch((error: unknown) => console.error(error));
     });
     void loadWorkbench(view, lifetime.signal, restored?.url ?? initialUrl).catch(

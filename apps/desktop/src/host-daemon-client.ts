@@ -7,13 +7,11 @@ import {
   type LocalCredential,
 } from "@sigo/access/server";
 import { type HostDaemonHolder } from "@sigo/environment/contract";
-import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 
 import {
   type DesktopProtoCarrierFactory,
   type DesktopProtoHelloResult,
 } from "./daemon-protocol.ts";
-import { dispatchProtoOwnerRoute } from "./proto-core-routes.ts";
 import {
   DesktopUnixDaemonConnection,
   type DaemonDiagnosticsResponse,
@@ -93,15 +91,6 @@ export interface HostDaemonClientOptions {
    * When unset, requests are sent immediately.
    */
   whenServing?: (signal: AbortSignal) => Promise<void>;
-}
-
-/** A forwarded request: path must be a literal `/api/...`, body is raw bytes. */
-export interface HostDaemonRequest {
-  method: string;
-  path: string;
-  contentType?: string | null;
-  body?: Uint8Array;
-  signal: AbortSignal;
 }
 
 /** Local Host daemon on the state directory. Control-plane RPCs travel over the Unix domain socket mux; loopback credentials are read on demand for loopback WebSocket sessions. */
@@ -214,20 +203,6 @@ export class OwnerSession {
         if (attempt === 0) continue;
         throw error instanceof HostDaemonUnavailable ? error : new HostDaemonUnavailable(error);
       }
-    }
-  }
-
-  /**
-   * Dispatch a workbench request directly onto the Rust Host daemon's Unix domain socket mux
-   * (`dispatchProtoOwnerRoute`).
-   */
-  async fetch(request: HostDaemonRequest): Promise<Response> {
-    try {
-      return await dispatchProtoOwnerRoute(this.#client.unixConnection, request);
-    } catch (error: unknown) {
-      if (request.signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
-      if (error instanceof HostDaemonUnavailable) throw error;
-      throw new HostDaemonUnavailable(error);
     }
   }
 

@@ -12,15 +12,11 @@ import {
   UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
-import {
-  assertEnvironmentCurrent,
-  EnvironmentUpdateRequired,
-} from "@sigo/environment/protocol-session";
+import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/secure-channel";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { HostDaemonClient } from "../src/host-daemon-client.ts";
-import { serveWorkbenchApi } from "../src/workbench-protocol.ts";
 
 function startLocalMuxProtoServer(setup: (server: DaemonRpcServer) => void): {
   carrier: Carrier;
@@ -96,25 +92,22 @@ describe("desktop Unix socket proto daemon protocol", () => {
       openProtoCarrier: () => proto.carrier,
     });
     cleanups.push(() => client.close());
-    const session = client.session();
+    const list = () =>
+      client.unixConnection.unary(
+        TerminalDirectoryService.method.listDirectory,
+        {},
+        AbortSignal.timeout(4_000),
+      );
 
-    const first = await serveWorkbenchApi(
-      new Request("app://sigo/api/terminals", { method: "POST", body: "{}" }),
-      { lifetime: new AbortController(), hostDaemon: session },
-    );
-    expect(first.status).toBe(200);
+    expect((await list()).directory?.environmentId).toBe("env-desktop");
     expect(helloCalls).toBe(1);
 
-    // Second request reuses cached proto hello for the active Unix mux session.
-    const second = await serveWorkbenchApi(
-      new Request("app://sigo/api/terminals", { method: "POST", body: "{}" }),
-      { lifetime: new AbortController(), hostDaemon: session },
-    );
-    expect(second.status).toBe(200);
+    // The second call reuses the negotiated hello of the active Unix mux session.
+    expect((await list()).directory?.environmentId).toBe("env-desktop");
     expect(helloCalls).toBe(1);
   });
 
-  it("translates proto hello update_client and update_daemon trailers to HTTP 426 for the Desktop renderer", async () => {
+  it("rejects typed calls with the update action when hello reports an incompatible client or daemon", async () => {
     for (const { domainCode, action, daemonVersion } of [
       { domainCode: UPDATE_CLIENT_DOMAIN_CODE, action: "update_client", daemonVersion: "3.0.0" },
       { domainCode: UPDATE_DAEMON_DOMAIN_CODE, action: "update_daemon", daemonVersion: "0.7.0" },
@@ -141,13 +134,13 @@ describe("desktop Unix socket proto daemon protocol", () => {
       });
       cleanups.push(() => client.close());
 
-      const response = await serveWorkbenchApi(
-        new Request("app://sigo/api/terminals", { method: "POST", body: "{}" }),
-        { lifetime: new AbortController(), hostDaemon: client.session() },
-      );
-
-      expect(response.status).toBe(426);
-      await expect(assertEnvironmentCurrent(response)).rejects.toSatisfy((error: unknown) => {
+      await expect(
+        client.unixConnection.unary(
+          TerminalDirectoryService.method.listDirectory,
+          {},
+          AbortSignal.timeout(4_000),
+        ),
+      ).rejects.toSatisfy((error: unknown) => {
         expect(error).toBeInstanceOf(EnvironmentUpdateRequired);
         const update = error as EnvironmentUpdateRequired;
         expect(update.action).toBe(action);

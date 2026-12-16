@@ -5,11 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { LocalOwnerAuth } from "@sigo/access/server";
-import {
-  CoreManagementService,
-  createDaemonRpcServer,
-  EnvironmentService,
-} from "@sigo/daemon-protocol";
+import { createDaemonRpcServer, EnvironmentService } from "@sigo/daemon-protocol";
 import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { afterEach, expect, test } from "vitest";
 
@@ -95,12 +91,6 @@ function mockProtoCarrier() {
       },
       degraded: [],
     }));
-    rpc.handleUnary(CoreManagementService.method.getHostDaemonStatus, () => ({
-      host: HOLDER.host,
-      pid: HOLDER.pid,
-      startedAtMs: HOLDER.startedAt,
-      appVersion: "1.0.0",
-    }));
     return session;
   });
   cleanups.push(() => {
@@ -121,31 +111,6 @@ function protoClient(
   cleanups.push(() => client.close());
   return client;
 }
-
-test("dispatches control-plane requests over the Unix socket proto mux and returns 404 for unknown routes", async () => {
-  const directory = stateDirectory();
-  const session = protoClient(directory).session();
-
-  const statusReply = await session.fetch({
-    method: "POST",
-    path: "/api/companion",
-    contentType: "application/json",
-    body: new TextEncoder().encode("{}"),
-    signal: AbortSignal.timeout(5_000),
-  });
-  expect(statusReply.status).toBe(200);
-  expect(await statusReply.json()).toEqual(HOLDER);
-
-  const unknownReply = await session.fetch({
-    method: "POST",
-    path: "/api/nonexistent",
-    contentType: "application/json",
-    body: new TextEncoder().encode("{}"),
-    signal: AbortSignal.timeout(5_000),
-  });
-  expect(unknownReply.status).toBe(404);
-  expect(await unknownReply.json()).toEqual({ error: "not_found" });
-});
 
 test.each([false, true])(
   "refreshes a stream offer after holder replacement with reused port %s",
@@ -169,7 +134,7 @@ test.each([false, true])(
   },
 );
 
-test("returns unavailable without sending a request when the Host daemon or credentials are missing", async () => {
+test("rejects a stream owner when the Host daemon or credentials are missing", async () => {
   const directory = stateDirectory();
   const missingClient = new HostDaemonClient({
     stateDirectory: directory,
@@ -177,26 +142,11 @@ test("returns unavailable without sending a request when the Host daemon or cred
       throw new Error("ENOENT");
     },
   });
+  cleanups.push(() => missingClient.close());
   const missing = missingClient.session();
   await expect(missing.owner(AbortSignal.timeout(200))).rejects.toBeInstanceOf(
     HostDaemonUnavailable,
   );
-  await expect(
-    missing.fetch({
-      method: "POST",
-      path: "/api/companion",
-      signal: AbortSignal.timeout(100),
-    }),
-  ).rejects.toThrow(/aborted|timed out|timeout/i);
-  missingClient.close();
-  await expect(
-    missing.fetch({
-      method: "POST",
-      path: "/api/companion",
-      signal: AbortSignal.timeout(200),
-    }),
-  ).rejects.toBeInstanceOf(HostDaemonUnavailable);
-
   const waiting = new HostDaemonClient({
     stateDirectory: directory,
     whenServing: (signal) =>

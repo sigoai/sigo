@@ -163,7 +163,7 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     cancel: (token: string): Promise<void> =>
       electron.ipcRenderer.invoke("account-cancel-add-device-login", token),
   },
-  // Host daemon lifecycle (host-managed): pushes `serving` when availability changes; detailed state is fetched via local `/api/companion`.
+  // Host daemon lifecycle (host-managed): pushes `serving` when availability changes; detailed state is read over the Local owner channel.
   onHostDaemonChange: (listener: (serving: unknown) => void): (() => void) => {
     const notify = (_event: unknown, serving: unknown) => listener(serving);
     electron.ipcRenderer.on("host-daemon-changed", notify);
@@ -174,8 +174,6 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     change: (action: string): Promise<unknown> =>
       electron.ipcRenderer.invoke("computer-service-action", action),
   },
-  // Sanitized diagnostic logs for Host daemon and terminal Host child processes (merged with `/api/core/log` in the connection log dialog).
-  processLog: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-process-log"),
   // Launch-at-login toggle: main process reads and writes OS login items.
   loginItem: {
     state: (): Promise<unknown> => electron.ipcRenderer.invoke("login-item-state"),

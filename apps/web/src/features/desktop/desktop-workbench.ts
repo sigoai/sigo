@@ -113,7 +113,7 @@ export interface DesktopWorkbench {
   /**
    * Local Host daemon lifecycle callback (host-managed utility process) invoked when serving state changes;
    * `serving` is unvalidated. Returns an unsubscribe function. Host daemon ownership status itself is read
-   * via the local `/api/companion` endpoint.
+   * over the Local owner channel.
    */
   onHostDaemonChange(listener: (serving: unknown) => void): () => void;
   /** System-managed local service controls, available even with no running Host daemon. */
@@ -121,8 +121,6 @@ export interface DesktopWorkbench {
     state(): Promise<unknown>;
     change(action: "start" | "stop" | "uninstall"): Promise<unknown>;
   };
-  /** Sanitized exit/restart diagnostics for main-process-managed Host daemon and Terminal Host (fetched via IPC for the connection log dialog). */
-  processLog?: () => Promise<unknown>;
   /** "Start Sigo in background on login": reads and updates the system login item. */
   loginItem: { state(): Promise<unknown>; set(openAtLogin: boolean): Promise<unknown> };
   /** Invoked when the launch-at-login setting changes automatically with the Account; returns an unsubscribe function. */

@@ -10,14 +10,13 @@ import {
 import { openLocalSession } from "@sigo/secure-channel";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { findServingHostDaemon, HostDaemonClient } from "../src/host-daemon-client.ts";
+import { findServingHostDaemon } from "../src/host-daemon-client.ts";
 import { DesktopUnixDaemonConnection } from "../src/unix-daemon-connection.ts";
 import { UnixHostDaemon } from "../src/unix-host-daemon.ts";
 import { createUnixSocketCarrier } from "../src/unix-socket-carrier.ts";
 import { DAEMON_SOCKET_FILE } from "../src/unix-socket-path.ts";
-import { serveWorkbenchApi } from "../src/workbench-protocol.ts";
 
-describe("UnixHostDaemon and proto HostDaemonClient endpoints", () => {
+describe("UnixHostDaemon", () => {
   const cleanups: (() => Promise<void> | void)[] = [];
 
   afterEach(async () => {
@@ -90,54 +89,46 @@ describe("UnixHostDaemon and proto HostDaemonClient endpoints", () => {
     };
   }
 
-  it("serves /api/companion, /api/environment, /api/protocol/hello, and 404 /api/onboarding over Unix socket without loopback credentials", async () => {
+  it("discovers the serving daemon over its Unix socket without loopback credentials", async () => {
     const stateDir = makeTempDir("sigo-uclient");
     const mock = await startMockUnixDaemon(stateDir, 4444);
     cleanups.push(() => mock.stop());
 
-    const holder = await findServingHostDaemon(stateDir, AbortSignal.timeout(5_000), "1.0.0");
-    expect(holder).toEqual({ host: "cli", pid: 4444, startedAt: 1_700_000_004_444 });
-
-    const client = new HostDaemonClient({
-      stateDirectory: stateDir,
-      appVersion: "1.0.0",
-    });
-    cleanups.push(() => client.close());
-    const window = { lifetime: new AbortController(), hostDaemon: client.session() };
-
-    const companion = await serveWorkbenchApi(
-      new Request("sigo-local://workbench/api/companion", { method: "POST", body: "{}" }),
-      window,
-    );
-    expect(companion.status).toBe(200);
-    expect(await companion.json()).toEqual({
+    expect(await findServingHostDaemon(stateDir, AbortSignal.timeout(5_000), "1.0.0")).toEqual({
       host: "cli",
       pid: 4444,
       startedAt: 1_700_000_004_444,
     });
+  });
 
-    const localEnv = await serveWorkbenchApi(
-      new Request("sigo-local://workbench/api/environment", { method: "POST", body: "{}" }),
-      window,
-    );
-    expect(localEnv.status).toBe(200);
-    expect(await localEnv.json()).toMatchObject({ id: "env-proto-unix" });
+  it("adopts an externally started CLI daemon as external without spawning a duplicate", async () => {
+    const stateDir = makeTempDir("sigo-uext");
+    const mock = await startMockUnixDaemon(stateDir, 8888);
+    cleanups.push(() => mock.stop());
 
-    const hello = await serveWorkbenchApi(
-      new Request("sigo-local://workbench/api/protocol/hello", { method: "POST", body: "{}" }),
-      window,
-    );
-    expect(hello.status).toBe(200);
-    expect(await hello.json()).toMatchObject({
-      result: { kind: "compatible", protocolVersion: 1 },
+    const connection = new DesktopUnixDaemonConnection({
+      stateDirectory: stateDir,
+      appVersion: "1.0.0",
     });
+    const host = new UnixHostDaemon({
+      connection,
+      onChange: () => {},
+      spawnDaemon: {
+        executable: "/nonexistent/must-not-be-spawned",
+        stateDirectory: stateDir,
+      },
+    });
+    cleanups.push(() => host.stop());
 
-    const removed = await serveWorkbenchApi(
-      new Request("sigo-local://workbench/api/onboarding", { method: "POST", body: "{}" }),
-      window,
-    );
-    expect(removed.status).toBe(404);
-    expect(await removed.json()).toEqual({ error: "not_found" });
+    host.launch();
+    await host.whenServing(AbortSignal.timeout(4_000));
+    await expect
+      .poll(() => host.state)
+      .toEqual({
+        state: "external",
+        holder: { host: "cli", pid: 8888, startedAt: 1_700_000_008_888 },
+      });
+    expect(host.ownsChild).toBe(false);
   });
 
   it("keeps UnixHostDaemon serving true with zero disconnect notifications across daemon restart", async () => {

@@ -1,46 +1,75 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import { devContentSecurityPolicy } from "../src/dev-workbench.ts";
-import type { OwnerSession } from "../src/host-daemon-client.ts";
 import { workbenchHeaders } from "../src/workbench-headers.ts";
-import { serveWorkbenchApi } from "../src/workbench-protocol.ts";
+import { serveWorkbench } from "../src/workbench-protocol.ts";
 
-// Desktop protocol forwards literal `/api/...` requests verbatim to the local Host daemon (ADR-0014):
-// pages use same-origin `/api` just like a local browser, without parsing computer segments or
-// rewriting paths. Other computers under the account are opened by the renderer via the Web Relay
-// client; the main process does not open Relay connections.
+// The workbench protocol serves pages and static files only (ADR-0083): `/api/` is a reserved prefix
+// that always answers 404, while every other path keeps reaching the page server.
 
-const OTHER = "1b2c3d4e-5f60-4a7b-8c9d-0e1f2a3b4c5d";
-
-function window() {
-  const forwarded: string[] = [];
-  const hostDaemon = {
-    fetch: async ({ path }: { path: string }) => {
-      forwarded.push(path);
-      return new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } });
+function target(authorized = true) {
+  const pages: string[] = [];
+  return {
+    pages,
+    protocol: {
+      authorized,
+      servePage: (_request: Request, pathname: string) => {
+        pages.push(pathname);
+        return Promise.resolve(new Response("page", { status: 200 }));
+      },
     },
-  } as unknown as OwnerSession;
-  return { forwarded, window: { lifetime: new AbortController(), hostDaemon } };
+  };
 }
 
-function post(path: string) {
-  return new Request(`sigo-local://workbench${path}`, { method: "POST", body: "{}" });
+function request(path: string, method = "GET") {
+  return new Request(`sigo-local://workbench${path}`, {
+    method,
+    ...(method === "POST" && { body: "{}" }),
+  });
 }
 
-describe("serveWorkbenchApi", () => {
-  test("forwards API requests with the query and computer segment intact", async () => {
-    const { forwarded, window: current } = window();
-    expect((await serveWorkbenchApi(post("/api/terminals?x=1"), current)).status).toBe(200);
-    expect(
-      (await serveWorkbenchApi(post(`/api/computers/${OTHER}/terminals`), current)).status,
-    ).toBe(200);
-    expect(forwarded).toEqual(["/api/terminals?x=1", `/api/computers/${OTHER}/terminals`]);
+describe("serveWorkbench", () => {
+  test.each([
+    ["/api/terminals", "POST"],
+    ["/api/terminals", "GET"],
+    ["/api/layout?x=1", "POST"],
+    ["/api/local/session", "POST"],
+    ["/api", "GET"],
+    ["/%61pi/terminals", "POST"],
+    ["/API/terminals", "GET"],
+    ["//api/terminals", "POST"],
+  ])("answers 404 for %s (%s) without reaching the page server", async (path, method) => {
+    for (const authorized of [true, false]) {
+      const { pages, protocol } = target(authorized);
+      const reply = await serveWorkbench(request(path, method), protocol);
+      expect(reply.status).toBe(404);
+      expect(await reply.text()).toBe("");
+      expect(reply.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(pages).toEqual([]);
+    }
   });
 
-  test("本机认证端点不对渲染进程开放", async () => {
-    const { forwarded, window: current } = window();
-    expect((await serveWorkbenchApi(post("/api/local/session"), current)).status).toBe(404);
-    expect(forwarded).toEqual([]);
+  test("serves pages and development assets outside /api/ by path", async () => {
+    const { pages, protocol } = target();
+    for (const path of ["/", "/@vite/client?v=1", "/assets/api.js", "/computers/x/api"])
+      expect((await serveWorkbench(request(path), protocol)).status).toBe(200);
+    expect(pages).toEqual(["/", "/@vite/client", "/assets/api.js", "/computers/x/api"]);
+  });
+
+  test("refuses other origins, closed windows, and non-GET page requests", async () => {
+    const closed = target(false);
+    expect((await serveWorkbench(request("/"), closed.protocol)).status).toBe(403);
+    const open = target();
+    expect((await serveWorkbench(request("/", "POST"), open.protocol)).status).toBe(405);
+    expect([...closed.pages, ...open.pages]).toEqual([]);
+  });
+
+  test("answers 503 when the page cannot be built yet", async () => {
+    const failed = { authorized: true, servePage: () => Promise.reject(new Error("no daemon")) };
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect((await serveWorkbench(request("/"), failed)).status).toBe(503);
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
   });
 });
 

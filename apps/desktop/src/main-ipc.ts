@@ -350,10 +350,6 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
     });
   });
 
-  ipcMain.handle("desktop-process-log", (event) => {
-    guard.assertWorkbench(event);
-    return services.processLog.entries();
-  });
   registerDaemonProtoIpc(deps);
   ipcMain.handle("computer-service-state", (event) => {
     guard.assertWorkbench(event);

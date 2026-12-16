@@ -13,7 +13,7 @@ import {
 } from "./workbench-headers.ts";
 
 // `pnpm dev:desktop` (SIGO-168): the workbench window remains `sigo-local://workbench/` (window
-// identity, IPC verification, and `/api` forwarding are unchanged); only pages and static files are
+// identity, IPC verification, and the `/api/` refusal are unchanged); only pages and static files are
 // fetched from the Vite dev server, with Vite HMR WebSocket connecting directly to Vite.
 // Dev mode is enabled only via env vars from `tooling/dev`; packaged builds (`app.isPackaged`)
 // always ignore it and serve from the web build output directory.
@@ -55,7 +55,7 @@ export function readDevWorkbench(
  * to allow the HMR WebSocket for this Vite origin only (plus the discovered Relay origin, as in
  * production), and permits inline scripts (React Refresh preamble, router hydration) and inline
  * styles (CSS HMR injects `<style>`) required by Vite dev pages.
- * Used only for pages and static files from the dev server; `/api` replies still carry prod headers.
+ * Used only for pages and static files from the dev server; `/api/` refusals still carry prod headers.
  */
 export function devContentSecurityPolicy(webOrigin: string, relay?: URL, service?: URL): string {
   const hmr = new URL(webOrigin);

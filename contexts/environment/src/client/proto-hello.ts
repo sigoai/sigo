@@ -133,6 +133,7 @@ export async function requestProtoEnvironmentHello(
   }
 }
 
+export { decodeProtoAccountLinkStatus } from "./proto-access-mappers.ts";
 export {
   CORE_UNAVAILABLE_DOMAIN_CODE,
   decodeProtoEnvironmentDirectory,
