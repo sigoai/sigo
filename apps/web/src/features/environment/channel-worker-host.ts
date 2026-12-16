@@ -211,10 +211,10 @@ export function createChannelWorkerHost(
         send(owner.port, { kind: "status", id: owner.id, state }),
       );
     }
-    syncInbox(owner);
-    syncTopics(owner);
     if (owner.activity.signal.aborted) prewarm.delete(owner.id);
     else prewarm.set(owner.id, binding.key, owner.demand);
+    syncInbox(owner);
+    syncTopics(owner);
     if (!hasForeground(binding) && !binding.warm) manager.pause(binding.key);
   }
 

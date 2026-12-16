@@ -284,9 +284,6 @@ fn collect_candidates(state: &Path, request: &TargetRequest, prefix: &str) -> Ve
     let Some(scope) = active_completion_scope(state) else {
         return fallback;
     };
-    if completion_receipt_revoked(state, &scope) {
-        return fallback;
-    }
 
     if request.kind == CompletionKind::Task {
         let env_workspace = std::env::var("SIGO_WORKSPACE").ok();
@@ -297,6 +294,10 @@ fn collect_candidates(state: &Path, request: &TargetRequest, prefix: &str) -> Ve
         } else {
             Vec::new()
         };
+    }
+
+    if completion_receipt_revoked(state, &scope) {
+        return fallback;
     }
 
     let computers = read_completion_computers(state, &scope);
@@ -571,6 +572,16 @@ fn read_task_completion(
     };
     let workspace_lower = workspace.map(str::to_lowercase);
     let result = read_cached_replica(state, |conn| {
+        let revoked: bool = conn
+            .query_row(
+                "SELECT 1 FROM replica_revoked_receipts WHERE scope_id = ?1 AND receipt_id = ?2",
+                rusqlite::params![scope_id, scope.receipt_id],
+                |_| Ok(true),
+            )
+            .unwrap_or(false);
+        if revoked {
+            return Ok(None);
+        }
         let mut stmt = conn.prepare(
             "SELECT key, number, title FROM (
                 SELECT json_extract(workspace.data, '$.key') AS key,
@@ -611,10 +622,10 @@ fn read_task_completion(
                 });
             }
         }
-        Ok(out)
+        Ok(Some(out))
     });
     match result {
-        Ok(Some(items)) => items,
+        Ok(Some(Some(items))) => items,
         _ => Vec::new(),
     }
 }

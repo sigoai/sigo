@@ -137,6 +137,12 @@ test("Web shortcut test shows only current press, clears on blur/close, and does
     await settings.getByRole("button", { name: "Close settings" }).press("Enter");
     await page.getByRole("link", { name: "diagnostic-probe", exact: true }).click();
     const output = page.getByRole("region", { name: "Terminal screen" });
+    await expect(page.getByText("Observing · type to take control")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByRole("textbox", { name: "Terminal input" })).toBeFocused({
+      timeout: 20_000,
+    });
     const beforeActivation = await core.probe();
     await output.press("Enter");
     await expect.poll(async () => (await core!.probe()).keys).toBe(beforeActivation.keys + "0d");

@@ -86,8 +86,20 @@ test("extends an alternate screen background through the viewport edges and rest
     const size = page.viewportSize();
     if (!size) throw new Error("Expected a browser viewport.");
     await page.setViewportSize({ ...size, width: size.width - 83, height: size.height - 57 });
-    await expect.poll(async () => (await probe()).grid).not.toEqual(grid);
-    const resized = (await probe()).grid;
+    let resized = grid;
+    await expect
+      .poll(async () => {
+        const next = (await probe()).grid;
+        if (next[0] === grid[0] && next[1] === grid[1]) return false;
+        const visible = await page
+          .getByLabel(`${next[0]} columns, ${next[1]} rows`)
+          .isVisible()
+          .catch(() => false);
+        if (!visible) return false;
+        resized = next;
+        return true;
+      })
+      .toBe(true);
     await expect(page.getByLabel(`${resized[0]} columns, ${resized[1]} rows`)).toBeVisible();
     await expect.poll(screen).toContain("KEYS[7a]");
     writeOutput(paint(resized, "RESIZED BACKGROUND"));

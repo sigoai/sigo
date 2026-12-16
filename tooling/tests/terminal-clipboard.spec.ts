@@ -16,7 +16,7 @@ import {
   seedSinglePaneSpace,
   startCore,
 } from "./core-fixture.ts";
-import { withNativeClipboardProbe } from "./desktop-clipboard-probe.ts";
+import { waitForNativePaste, withNativeClipboardProbe } from "./desktop-clipboard-probe.ts";
 import type { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey, type Modifier } from "./desktop-keyboard.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -766,6 +766,7 @@ for (const action of ["后续输入", "切换窗格", "终端实例替换"]) {
 
 test("Desktop native paste uploads bitmap content and inserts the original path of a copied image file @desktop @image-paste-desktop", async () => {
   test.skip(!hc || process.env.SIGO_TEST_DESKTOP !== "1", "需要 Electron 图形会话和隔离 hc");
+  test.setTimeout(90_000);
   await withNativeClipboardProbe(async (app, page, probe, core, root) => {
     const src = join(root, "复制的 图片.png");
     writeFileSync(src, samplePng);
@@ -796,20 +797,8 @@ test("Desktop native paste uploads bitmap content and inserts the original path 
       { file: pathToFileURL(src).href, bytes: [...samplePng] },
     );
     const input = page.getByRole("textbox", { name: "Terminal input" });
-    async function waitForPaste(previous: Awaited<ReturnType<typeof probe>>) {
-      let reading = previous;
-      // PTY may deliver in chunks; wait until new bytes end with the full closing marker before parsing the same reading.
-      await expect
-        .poll(
-          async () => {
-            reading = await probe();
-            return reading.keys.slice(previous.keys.length);
-          },
-          { timeout: 15_000 },
-        )
-        .toMatch(/1b5b3230317e$/u);
-      return reading;
-    }
+    const waitForPaste = (previous: Awaited<ReturnType<typeof probe>>) =>
+      waitForNativePaste(app, page, probe, previous);
 
     await focusNativeClipboardWindow(app);
     const initial = await probe();

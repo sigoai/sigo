@@ -281,6 +281,7 @@ function probe(config: ApiProbeOptions) {
       worker.addEventListener("message", ({ data: reply }: MessageEvent<unknown>) => {
         if (finished || !reply || typeof reply !== "object" || !("kind" in reply)) return;
         if (reply.kind === "head" && "status" in reply && typeof reply.status === "number") {
+          request.status = reply.status;
           if (action === "lose") {
             finished = true;
             nativePost.call(original, { kind: "error", error: "closed" }, {});

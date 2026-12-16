@@ -373,6 +373,9 @@ fn rejects_insecure_permissions_and_revoked_receipts() {
     let (code, stdout, stderr) =
         run_complete(&state, service, &["bash", "computer", "view", "Build"], &[]);
     assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", ""));
+    let (code, stdout, stderr) =
+        run_complete(&state, service, &["zsh", "task", "view", "PAY-499"], &[]);
+    assert_eq!((code, stdout.as_str(), stderr.as_str()), (Some(0), "", ""));
 
     // Group/world-readable cache dir rejects even local agents
     #[cfg(unix)]

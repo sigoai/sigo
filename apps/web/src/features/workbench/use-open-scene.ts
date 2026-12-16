@@ -3,6 +3,7 @@ import { useRouter } from "@tanstack/react-router";
 import type { MouseEvent } from "react";
 
 import { computerClient } from "../environment/environment-api.ts";
+import { reconnectEnvironmentProjection } from "../environment/environment-projection.ts";
 import { environmentQuery } from "../environment/use-environment.ts";
 import {
   sameTarget,
@@ -88,9 +89,11 @@ export function useOpenScene() {
       resolve(_signal, retry) {
         if (!retry) return target;
         const client = computerClient(workbench, target.environmentId);
-        return cache
-          .fetchQuery(environmentQuery(client, workbench.host, "terminals"))
-          .then(() => target);
+        return reconnectEnvironmentProjection(client, { force: true }).then(() =>
+          cache
+            .fetchQuery(environmentQuery(client, workbench.host, "terminals"))
+            .then(() => target),
+        );
       },
       async navigate(target) {
         await navigate(target);
