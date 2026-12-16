@@ -1,6 +1,6 @@
 // Root Rust quality gate (invoked by `pnpm rust:check`):
 // cargo fmt --check, workspace clippy (-D warnings), workspace tests,
-// wasm32 clippy for sigo-terminal-renderer, and cargo-deny checks.
+// wasm32 clippy for sigo-terminal-renderer, cargo-deny, and cargo-machete checks.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
@@ -66,5 +66,17 @@ if (probe("cargo", ["deny", "--version"])) {
 } else {
   console.error(
     "cargo-deny not found (install with `cargo install cargo-deny --locked`): skipping cargo deny check.",
+  );
+}
+
+// `--with-metadata` resolves renamed library targets; ignores live in the root Cargo.toml
+// under `[workspace.metadata.cargo-machete]` (ADR-0080).
+if (probe("cargo", ["machete", "--version"])) {
+  runCargo(["machete", "--with-metadata"]);
+} else if (ci) {
+  throw new Error("CI requires cargo-machete to reject unused dependencies.");
+} else {
+  console.error(
+    "cargo-machete not found (install with `cargo install cargo-machete --locked`): skipping unused dependency check.",
   );
 }

@@ -7,18 +7,17 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-aws-lc-rs = "1"
-bytes = "1"
-flate2 = "1"
-prost = "0.14"
-thiserror = "2"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+aws-lc-rs.workspace = true
+flate2.workspace = true
+prost.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]
-hex = "0.4"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["full", "test-util"] }
+hex.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["full", "test-util"] }
 
 [lints]
 workspace = true
