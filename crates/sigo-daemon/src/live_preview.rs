@@ -26,7 +26,6 @@ use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_P
 use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::bots::v1::{
     OpenLivePreviewRequest, OpenLivePreviewResponse, WakeLivePreviewRequest,
     WakeLivePreviewResponse,
@@ -34,6 +33,7 @@ use sigo_protocol::bots::v1::{
 use sigo_protocol::{
     DOMAIN_CODE_INVALID_REQUEST, METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex as AsyncMutex, watch};

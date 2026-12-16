@@ -6,19 +6,19 @@ use prost::Message;
 use serde::Deserialize;
 use sigo_channel::carrier::framed_stream_carrier;
 use sigo_channel::crypto::{AwsLcCryptoProvider, AwsLcDeviceSigner, CryptoProvider};
-use sigo_channel::error::{HandshakeError, MuxError, RpcError};
+use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{
     DeviceAdmission, EarlyIntent, EnvironmentKey, InitiatorConfig, KeySelection, ResponderConfig,
     ResponderKeySelector, StaticEnvironmentKey,
 };
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-use sigo_channel::rpc::{
-    OpenHeader, ResponseFrame, RpcCallOptions, RpcClient, RpcServer, StatusCode, Trailer,
-    decode_response_frame, encode_open_header,
-};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_channel::transport::RekeyConfig;
+use sigo_rpc::{
+    OpenHeader, ResponseFrame, RpcCallOptions, RpcClient, RpcError, RpcServer, StatusCode, Trailer,
+    decode_response_frame, encode_open_header,
+};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

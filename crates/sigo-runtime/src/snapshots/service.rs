@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use prost::Message;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::bots::v1::{
     ExportMigrationRequest, GetSnapshotKeyRequest, GetSnapshotKeyResponse, ImportMigrationRequest,
     PublishSnapshotsRequest,
@@ -13,6 +12,7 @@ use sigo_protocol::{
     METHOD_BOT_SNAPSHOTS_GET_KEY, METHOD_BOT_SNAPSHOTS_IMPORT_MIGRATION,
     METHOD_BOT_SNAPSHOTS_PUBLISH,
 };
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 
 use crate::bots_service::BotsServiceState;
 use crate::routines::RoutinesServiceState;

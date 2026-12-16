@@ -36,7 +36,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let descriptor_path = out_dir.join("file_descriptor_set.bin");
     fs::write(&descriptor_path, fds.encode_to_vec())?;
 
-    let mut config = prost_build::Config::new();
-    config.compile_fds(fds)?;
+    prost_build::Config::new()
+        // `sigo-rpc` is the only compiler of `rpc.proto` (ADR-0081).
+        .extern_path(".sigo.rpc.v1", "::sigo_rpc::wire")
+        .compile_fds(fds)?;
     Ok(())
 }

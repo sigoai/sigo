@@ -3,7 +3,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use prost::Message as _;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_explainer_capture::MAX_HTML_BYTES;
 use sigo_protocol::explainers::v1::{
     DecidePublicationConsentRequest, DecidePublicationConsentResponse,
@@ -12,6 +11,7 @@ use sigo_protocol::explainers::v1::{
     decide_publication_consent_request::Choice, submit_publication_response::Outcome,
 };
 use sigo_protocol::{DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_PERMISSION_DENIED};
+use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_service_client::explainers::{
     ExplainerConversation, ExplainerOrigin, ExplainerRepository, ExplainerTerminal,
 };

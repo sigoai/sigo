@@ -7,7 +7,6 @@ pub mod handshake;
 pub mod limits;
 pub mod mux_frames;
 pub mod noise;
-pub mod rpc;
 pub mod session;
 pub mod transport;
 
@@ -22,17 +21,12 @@ pub use device_signature::{
     der_to_device_signature, device_signature_to_der, is_low_s_device_signature,
     normalize_device_signature,
 };
-pub use error::{DeviceSignatureError, HandshakeError, MuxError, RpcError};
+pub use error::{DeviceSignatureError, HandshakeError, MuxError};
 pub use handshake::{
     DeviceAdmission, EarlyIntent, EarlyRequest, EnvironmentKey, InitiatorConfig, KeySelection,
     NegotiatedChannel, PeerAdmission, PeerDevice, ResponderConfig, ResponderKeySelector,
     StaticEnvironmentKey, negotiate_initiator, negotiate_responder,
 };
 pub use mux_frames::{StreamOptions, StreamPriority};
-pub use rpc::{
-    FRAME_MESSAGE, FRAME_TRAILER, OpenHeader, ResponseFrame, RpcCallOptions, RpcCallStream,
-    RpcClient, RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, ServerPushStream,
-    StatusCode, Trailer,
-};
 pub use session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
 pub use transport::RekeyConfig;

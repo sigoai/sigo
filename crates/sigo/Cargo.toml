@@ -25,6 +25,7 @@ sigo-daemon.workspace = true
 sigo-protocol.workspace = true
 sigo-records.workspace = true
 sigo-release.workspace = true
+sigo-rpc.workspace = true
 sigo-runtime.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true

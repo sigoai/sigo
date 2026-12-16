@@ -17,10 +17,9 @@ use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
 };
 use sigo_channel::crypto::AwsLcDeviceSigner;
-use sigo_channel::error::{HandshakeError, MuxError, RpcError};
+use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-use sigo_channel::rpc::RpcClient;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::core_probe::CoreConfig;
@@ -39,6 +38,8 @@ use sigo_protocol::environment::v1::{
 use sigo_protocol::{
     DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
 };
+use sigo_rpc::RpcClient;
+use sigo_rpc::RpcError;
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::relay::RelayDataChannel;
 use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
