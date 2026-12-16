@@ -102,7 +102,7 @@ export function ExplainerReviewFindings({
               )}
               <div className="flex flex-wrap gap-2">
                 {finding === firstBlock && (
-                  <Button type="button" size="small" onClick={startDraft}>
+                  <Button type="button" size="small" variant="accent" onClick={startDraft}>
                     Ask agent to remove
                   </Button>
                 )}
