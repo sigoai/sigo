@@ -1,10 +1,12 @@
 import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { z } from "zod";
 
 import { Button } from "../../ui/button.tsx";
+import { cn } from "../../ui/lib/utils.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
+import { TERMINAL_TYPED } from "../workbench/terminal-typed.ts";
 import { ExplainerPublicationConsentCard } from "./explainer-publication-consent-card.tsx";
 import {
   PUBLICATION_CONSENT_DECISION_PATH,
@@ -12,6 +14,7 @@ import {
   publicationConsentSchema,
   type ConsentChoice,
 } from "./explainer-publication-consent-proto.ts";
+import { useExplainerCornerPlacement } from "./use-explainer-corner-placement.ts";
 
 type Pending = NonNullable<z.infer<typeof publicationConsentSchema>["pending"]>;
 
@@ -44,7 +47,15 @@ export function useExplainerPublicationConsent(
   return canRead && !query.isError ? query.data?.pending : undefined;
 }
 
-function ConfirmCard({ client, pending }: { client: EnvironmentClient; pending: Pending }) {
+function ConfirmCard({
+  client,
+  pending,
+  compact = false,
+}: {
+  client: EnvironmentClient;
+  pending: Pending;
+  compact?: boolean;
+}) {
   const cache = useQueryClient();
   const decision = useMutation({
     mutationKey: queryKey(client),
@@ -67,6 +78,7 @@ function ConfirmCard({ client, pending }: { client: EnvironmentClient; pending: 
       onDecide={decision.mutate}
       busy={decision.isPending}
       failed={decision.isError}
+      compact={compact}
     />
   );
 }
@@ -75,19 +87,56 @@ export function ExplainerPublicationConsentCorner({
   client,
   coreId,
   address,
-  active,
+  viewport,
+  fallback,
 }: {
   client: EnvironmentClient;
   coreId: string;
   address: string;
-  active: boolean;
+  viewport: RefObject<HTMLElement | null>;
+  fallback: ReactNode;
 }) {
-  const pending = useExplainerPublicationConsent(client, active);
-  if (!pending || pending.terminalCoreId !== coreId || pending.terminalAddress !== address)
-    return null;
+  const pending = useExplainerPublicationConsent(client);
+  const [dismissed, setDismissed] = useState<string>();
+  const id = pending?.id;
+  const current = pending?.terminalCoreId === coreId && pending.terminalAddress === address;
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element || !id || !current) return;
+    const dismiss = () => setDismissed(id);
+    element.addEventListener(TERMINAL_TYPED, dismiss);
+    return () => element.removeEventListener(TERMINAL_TYPED, dismiss);
+  }, [viewport, id, current]);
+  if (!pending || !current || dismissed === id) return fallback;
   return (
-    <div className="pointer-events-auto absolute end-4 bottom-4 z-10 w-85 max-w-[calc(100%_-_var(--spacing)_*_8)]">
-      <ConfirmCard key={pending.id} client={client} pending={pending} />
+    <TerminalConsentCard key={pending.id} client={client} pending={pending} viewport={viewport} />
+  );
+}
+
+function TerminalConsentCard({
+  client,
+  pending,
+  viewport,
+}: {
+  client: EnvironmentClient;
+  pending: Pending;
+  viewport: RefObject<HTMLElement | null>;
+}) {
+  const corner = useRef<HTMLDivElement>(null);
+  const placement = useExplainerCornerPlacement(viewport, corner);
+  return (
+    <div
+      ref={corner}
+      data-slot="explainer-publication-consent-corner"
+      style={{ bottom: placement?.bottom }}
+      className={cn(
+        "absolute end-shell-gap bottom-shell-gap z-10 w-85 max-w-[calc(100%-var(--shell-gap))]",
+        !placement && "invisible",
+      )}
+      onMouseDown={(event) => event.preventDefault()}
+      onClick={(event) => event.stopPropagation()}
+    >
+      <ConfirmCard client={client} pending={pending} compact={placement?.compact ?? false} />
     </div>
   );
 }
