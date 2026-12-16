@@ -1,14 +1,17 @@
 import { Cloud, GitBranch, Plus } from "lucide-react";
 
 import { StatusDot } from "../../ui/index.ts";
+import { offlineFor } from "../computers/offline-for.ts";
 import type { ComputerSpace } from "./computer-spaces.ts";
 import type { Computer, ComputerStatus } from "./computers.ts";
 import { isDirectoryStale } from "./directory-freshness.ts";
+import { useNow } from "./use-now.ts";
 
-// Sticky header of one Computer group in the sidebar Spaces section (MainCards board): cloud/connection
-// status, Computer name, directory freshness, worktree entry, and the one-step New Space button.
+// Sticky header of one Computer group in the sidebar Spaces section (DeskShell board, decision 0149): Computer name,
+// cloud or connection status, directory freshness, worktree entry, and the one-step New Space button. An online
+// computer shows no dot; an offline or refused one says so in words on the same line.
 
-/** Group header status dot: green for online, gray for offline, amber for waiting approval; refused also shows offline with a reason alongside. */
+/** Group header status: `dot` is only drawn while waiting for approval; offline and refused show their label as text. */
 export const HEADER: Record<ComputerStatus, { dot: "done" | "idle" | "attention"; label: string }> =
   {
     online: { dot: "done", label: "Online" },
@@ -42,11 +45,13 @@ export function ComputerSpacesHeader({
   onOpenWorktrees: () => void;
   onAddSpace: () => void;
 }) {
-  const { name, directory } = computer;
+  const { name, directory, lastSeenAt } = computer;
   const header = HEADER[status];
   const canCreate = computer.local || status === "online";
+  const offlineText = !computer.isCloud && (status === "offline" || status === "refused");
+  const now = useNow(offlineText && Boolean(lastSeenAt));
   return (
-    <div className="sticky top-0 z-10 flex h-5.5 flex-none items-center gap-1.5 bg-surface-ground pr-1 pl-2 text-caption font-medium text-fg-subtle">
+    <div className="sticky top-0 z-10 flex h-6 flex-none items-center gap-1.5 bg-surface-ground pr-0.5 pl-2 text-caption font-medium text-fg-subtle">
       {computer.isCloud ? (
         <>
           <Cloud aria-hidden="true" className="size-3 flex-none text-fg-muted" />
@@ -56,19 +61,18 @@ export function ComputerSpacesHeader({
             title={cloudStatusLabel ?? header.label}
           />
         </>
-      ) : status === "offline" || status === "refused" ? (
-        <span
-          aria-hidden="true"
-          data-slot="status-dot"
-          data-tone="idle"
-          title={header.label}
-          className="size-1.5 flex-none rounded-capsule border border-fg-subtle"
-        />
       ) : (
-        <StatusDot status={header.dot} variant="dot" title={header.label} />
+        status === "approval" && (
+          <StatusDot status={header.dot} variant="dot" title={header.label} />
+        )
       )}
-      <span className="sr-only">{cloudStatusLabel ?? header.label}</span>
+      {!offlineText && <span className="sr-only">{cloudStatusLabel ?? header.label}</span>}
       <span className="min-w-0 flex-1 truncate">{name}</span>
+      {offlineText && (
+        <span data-slot="computer-offline" className="flex-none font-normal">
+          {status === "offline" && lastSeenAt ? offlineFor(lastSeenAt, now) : header.label}
+        </span>
+      )}
       {cloudStatusLabel && (
         <span data-slot="cloud-env-status" className="flex-none text-caption text-fg-subtle">
           {cloudStatusLabel}

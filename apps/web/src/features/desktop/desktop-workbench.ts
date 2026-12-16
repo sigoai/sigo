@@ -59,6 +59,8 @@ export interface DesktopWorkbench {
     cancelScreenshot?(request: string): void;
     openPath(path: string): Promise<unknown>;
     revealInFolder(path: string): Promise<unknown>;
+    /** Open a local folder itself in the OS file manager (older Desktop builds lack it). */
+    openFolder?: (path: string) => Promise<unknown>;
   };
   shortcuts: {
     sync(snapshot: DesktopShortcutSnapshot): Promise<void>;
@@ -183,7 +185,7 @@ export const desktopFileActionResultSchema = z.discriminatedUnion("ok", [
   z.strictObject({ ok: z.literal(true) }),
   z.strictObject({
     ok: z.literal(false),
-    reason: z.enum(["invalid_path", "not_found", "not_file", "failed"]),
+    reason: z.enum(["invalid_path", "not_found", "not_file", "not_directory", "failed"]),
   }),
 ]);
 export type DesktopFileActionResult = z.infer<typeof desktopFileActionResultSchema>;

@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:0a17a163f8360303`
+- Source hash: `sha256:eb280b2660ffd288`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -47,8 +47,8 @@ Manifest records (`docs/design/manifest.json`):
 | status=open, activity=collapsed, plan=open | web | implemented | 0 |
 | status=open, activity=none, requestMode=options, plan=folded | desktop | implemented | 0 |
 | status=open, activity=none, requestMode=options, plan=folded | web | implemented | 0 |
-| status=open, activity=none, plan=done | desktop | implemented | 0 |
-| status=open, activity=none, plan=done | web | implemented | 0 |
+| status=open, activity=none, plan=done | desktop | implemented | 1 |
+| status=open, activity=none, plan=done | web | implemented | 1 |
 | status=open, activity=agents / collapsed, plan=none | desktop | implemented | 0 |
 | status=open, activity=agents, plan=done | desktop | implemented | 0 |
 | status=open, activity=agents / collapsed, plan=none | web | implemented | 0 |
@@ -103,7 +103,7 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-done`, `--surface-card`, `--surface-float`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -116,52 +116,35 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “Loading earlier messages”
   - div role=“separator” aria-label=“New conversation” “New conversation · 10:12”
   - “Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.”
-  - if `{{notDone}}`
-    - p
-      - “SIGO-22 merged into the integration branch”
-      - code “5a993123”
-      - “. Standards and Spec reviews are running in parallel.”
-    - if `{{quietRun}}`
-      - button aria-expanded=“false” type=“button”
-        - svg
-        - svg
-        - “Ran 1 command, read 1 file, edited 1 file”
-  - if `{{planDone}}`
-    - button aria-expanded=“false” type=“button”
-      - “{{workedFor}}”
-      - svg
-    - button aria-expanded=“false” type=“button”
-      - svg
-      - svg
-      - “Edit”
-      - “apps/web/src/ui/chat-thread.tsx”
-      - “+4”
-      - “−2”
-    - div role=“region” aria-label=“Changes to chat-thread.tsx, first 6 lines”
-      - each `{{diff}}` as `d`
-        - “{{d.num}}”
-        - “{{d.sign}}”
-        - “{{d.text}}”
-      - button type=“button” “Show 3 more lines”
+  - p
+    - “SIGO-22 merged into the integration branch”
+    - code “5a993123”
+    - “. Standards and Spec reviews are running in parallel.”
+  - button aria-expanded=“false” type=“button”
+    - “Ran 2 commands, read 3 files, edited 2 files”
+    - svg
   - p “All four sub-tickets are done:”
   - ul
     - each `{{tickets}}` as `k`
-      - li
-        - “{{k.id}}”
-        - “{{k.name}}”
+      - li “{{k.id}}: {{k.name}}”
   - if `{{planDone}}`
     - button aria-expanded=“false” type=“button”
-      - svg
-      - svg
       - “Completed 4 tasks”
+      - svg
   - p “Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.”
   - if `{{planDone}}`
-    - button aria-expanded=“false” type=“button”
-      - svg
-      - svg
-      - “2 files changed”
+    - section aria-label=“Files changed in this turn”
+      - “Edited 2 files”
       - “+18”
       - “−4”
+      - button type=“button” “Undo”
+      - button type=“button” “View changes”
+      - each `{{changedFiles}}` as `c`
+        - button aria-label=“{{c.label}}” type=“button”
+          - “{{c.name}}”
+          - “{{c.dir}}”
+          - “+{{c.add}}”
+          - “−{{c.del}}”
   - if `{{planOpen}}`
     - “Queued”
     - “Also add a CHANGELOG entry when you're done.”
@@ -173,16 +156,16 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{liveFacts}}”
         - svg
       - if `{{activityOpen}}`
-        - button aria-expanded=“false” type=“button”
-          - svg
-          - svg
-          - “Ran 1 command, read 1 file, edited 1 file”
+        - each `{{runCalls}}` as `c`
+          - button aria-expanded=“false” type=“button”
+            - “{{c.verb}}”
+            - “{{c.what}}”
+            - svg
         - each `{{bgStarted}}` as `a`
           - button aria-label=“{{a.label}}” aria-expanded=“false” type=“button”
-            - svg
-            - svg
             - “Started in background”
             - “{{a.type}} · {{a.task}}”
+            - svg
   - if `{{jumpToLatest}}`
     - button type=“button”
       - svg
@@ -200,8 +183,11 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{isNotStarted}}`
       - img
       - “What should we work on?”
-      - “Claude Code in this terminal ·”
-      - “~/Documents/GitHub/sigo · feat/sigo-13”
+      - “Claude Code”
+      - svg
+      - “sigo”
+      - svg
+      - “feat/sigo-13”
       - button type=“button”
         - “/”
         - “Commands and skills”
@@ -246,10 +232,10 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{bgItems}}` as `b`
         - li
           - button aria-label=“{{b.label}}” type=“button”
-            - svg
             - “{{b.name}}”
             - “{{b.desc}}”
             - “{{b.meta}}”
+            - svg
             - svg
             - svg
             - “{{b.latest}}”
@@ -259,6 +245,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - section aria-label=“Background work”
     - button aria-expanded=“false” type=“button”
       - “{{bgSummary}}”
+      - svg
       - svg
 - if `{{hasComposer}}`
   - if `{{showRequest}}`
@@ -289,19 +276,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO-22 merged into the integration branch”
 - “5a993123”
 - “. Standards and Spec reviews are running in parallel.”
-- “Ran 1 command, read 1 file, edited 1 file”
-- “Edit”
-- “apps/web/src/ui/chat-thread.tsx”
-- “+4”
-- “−2”
-- “Changes to chat-thread.tsx, first 6 lines”
-- “Show 3 more lines”
+- “Ran 2 commands, read 3 files, edited 2 files”
 - “All four sub-tickets are done:”
+- “{{k.id}}: {{k.name}}”
 - “Completed 4 tasks”
 - “Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.”
-- “2 files changed”
+- “Files changed in this turn”
+- “Edited 2 files”
 - “+18”
 - “−4”
+- “Undo”
+- “View changes”
+- “+{{c.add}}”
+- “−{{c.del}}”
 - “Queued”
 - “Also add a CHANGELOG entry when you're done.”
 - “Running”
@@ -313,8 +300,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Thinking”
 - “0s”
 - “What should we work on?”
-- “Claude Code in this terminal ·”
-- “~/Documents/GitHub/sigo · feat/sigo-13”
+- “Claude Code”
+- “~/Documents/GitHub/sigo”
+- “sigo”
+- “feat/sigo-13”
 - “/”
 - “Commands and skills”
 - “@”
@@ -371,18 +360,18 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “error TS2322: Type 'string' is not assignable to type 'ChatToolStatus'.”
 - “. Open transcript”
 - “data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==”
-- “export interface ChatTool {”
 - “Model”
 - “Opus 5.5”
 - “Effort”
 - “High”
+- “Read”
+- “Searched”
 - “1m 02s”
 - “1m 02s · 4 agents”
 - “8m 40s · 2 agents”
 - “Started”
 - “, running”
-- “Worked for 4m 12s”
-- “running in the background”
+- “added,”
 - “Answer in the terminal to continue”
 - “Pick an option to continue”
 - “Message Claude Code”

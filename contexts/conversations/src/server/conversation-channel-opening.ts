@@ -6,10 +6,10 @@ import {
   type ConversationsResponse,
 } from "../contract.ts";
 import { conversationDisplayMessages, projectConversationDisplay } from "../offline-display.ts";
-import { type ConversationFeed } from "./claude-feed.ts";
 import { openQuestion, type AskedQuestion } from "./conversation-channel-answer.ts";
 import type {
   ConversationChannelSessionOptions,
+  ConversationFeed,
   FeedCallbacks,
 } from "./conversation-channel-session-types.ts";
 import type { ConversationReplays } from "./conversation-replay.ts";

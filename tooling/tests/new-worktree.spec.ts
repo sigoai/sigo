@@ -171,11 +171,8 @@ test("local workbench: creates worktree when opening terminal without adding dis
     });
     // Space row shows repo branch; disk worktrees without a Space have no sidebar row (SIGO-198).
     await expect(
-      sidebar
-        .locator('[data-slot="space-row"]')
-        .filter({ hasText: "sigo" })
-        .locator('[data-slot="space-branch"]'),
-    ).toHaveText("main", { timeout: 20_000 });
+      sidebar.locator('[data-slot="space-row"]').filter({ hasText: "sigo" }),
+    ).toHaveAttribute("data-branch", "main", { timeout: 20_000 });
     await expect(worktreeRows(sidebar)).toHaveCount(0);
 
     await page.getByRole("button", { name: "New terminal" }).click();

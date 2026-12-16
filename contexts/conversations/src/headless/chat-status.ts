@@ -1,4 +1,5 @@
 import type { ConversationState } from "../client.ts";
+import { chatAgent } from "../contract.ts";
 import type {
   ConversationAnswerFailure,
   ConversationImageFailure,
@@ -71,18 +72,11 @@ export const CHAT_IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> =
 export const CHAT_IMAGES_REFUSED = "This agent doesn't take images in Chat.";
 
 /** Product names of the agents Chat knows, by the app their status reports (decision 0116). */
-const AGENT_NAMES: Readonly<Record<string, string>> = {
-  "claude-code": "Claude Code",
-  codex: "Codex",
-  agy: "Antigravity",
-  antigravity: "Antigravity",
-};
-
 /** How Chat names a terminal's agent (`Message Claude Code`), from the app its status reports. */
 export function chatAgentName(app: string | null | undefined): string {
   const name = app?.trim();
   if (!name) return "agent";
-  return AGENT_NAMES[name] ?? name;
+  return chatAgent(name)?.name ?? name;
 }
 
 export type ChatViewStatus = "open" | "loading" | "notStarted" | "unavailable" | "error";

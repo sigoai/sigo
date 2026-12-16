@@ -133,12 +133,7 @@ describe("ChatThread background strip", () => {
   test("sits above the composer and lasts past the turn that started the work", () => {
     renderThread([
       user,
-      {
-        kind: "work",
-        id: "w",
-        label: "Worked for 4s · 1 running in the background",
-        entries: [agent("a")],
-      },
+      agent("a"),
       { kind: "markdown", id: "m", text: "Started the review.", answer: true },
     ]);
     const region = strip();

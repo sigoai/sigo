@@ -18,8 +18,9 @@ import { runShortcut, useShortcutHint, useShortcutTargets } from "./shortcuts.ts
 import { useWorkbench } from "./workbench-context.ts";
 import { useWorkbenchStores } from "./workbench-stores.tsx";
 
-// Sidebar chrome (DeskShell board, decisions 0055 / 0058 / 0069 / 0080 / 0084): 44px header with a pinned sidebar toggle and new-terminal button,
-// full-width Search capsule, and borderless footer (52px Labs + utilities when signed in; 60px Add phone + Account + Settings when signed out).
+// Sidebar chrome (DeskShell board, decisions 0055 / 0058 / 0069 / 0080 / 0084 / 0149): 44px header with a pinned sidebar toggle and new-terminal button,
+// full-width Search field shaped like a row, and borderless footer (52px Labs + utilities when signed in; 60px Add phone + Account + Settings when signed out).
+// Search and Add phone put their icon in the rows' 18px mark slot so their text starts on the sidebar's one left edge.
 
 const HEADER_ICON_BUTTON =
   "grid size-7.5 flex-none cursor-pointer place-items-center rounded-capsule border-0 bg-transparent text-fg-muted transition-colors duration-fast ease-standard hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40";
@@ -58,12 +59,12 @@ export function SidebarNewTerminalButton() {
   );
 }
 
-/** Capsule Search trigger below the sidebar top row: runs the `command-palette` Command (DeskShell board). */
+/** Search trigger below the sidebar top row, shaped like the selected row below it: runs the `command-palette` Command (DeskShell board). */
 export function SidebarSearchButton() {
   const stores = useWorkbenchStores();
   const hint = useShortcutHint("command-palette");
   return (
-    <div role="toolbar" aria-label="Workbench commands" className="flex-none px-3 pb-2.5">
+    <div role="toolbar" aria-label="Workbench commands" className="flex-none px-2.5 pb-2.5">
       <button
         type="button"
         aria-label="Jump to terminal or Space"
@@ -71,11 +72,13 @@ export function SidebarSearchButton() {
         data-palette-trigger=""
         aria-haspopup="dialog"
         onClick={() => runShortcut("command-palette", stores)}
-        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-capsule border-0 bg-fill-regular px-3 text-left text-body-lg text-fg-subtle hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+        className="flex h-8 w-full cursor-pointer items-center gap-2 rounded-row border-0 bg-fill-regular px-2 text-left text-body text-fg-subtle hover:bg-fill-hover hover:text-fg-muted focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
       >
-        <Search aria-hidden="true" className="size-3.75 flex-none" />
+        <span className="grid w-4.5 flex-none place-items-center">
+          <Search aria-hidden="true" className="size-3.75" />
+        </span>
         <span className="min-w-0 flex-1 truncate">Search</span>
-        {hint && <span className="flex-none text-label">{hint}</span>}
+        {hint && <span className="flex-none text-caption">{hint}</span>}
       </button>
     </div>
   );
@@ -265,21 +268,22 @@ export function WorkbenchFooter({
               data-workbench-settings=""
               aria-label="Add phone"
               title="Add phone"
-              className="flex h-9 flex-1 items-center gap-2.5 rounded-row px-2 text-body-lg text-fg-muted! no-underline hover:bg-fill-hover hover:text-fg! focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+              className="flex h-7.5 flex-1 items-center gap-2 rounded-row px-2 text-body text-fg-muted! no-underline hover:bg-fill-hover hover:text-fg! focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
             >
-              <svg
-                width="15"
-                height="15"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.4"
-                aria-hidden="true"
-                className="flex-none"
-              >
-                <rect x="4.5" y="1.5" width="7" height="13" rx="1.6" />
-                <path d="M7 12.5h2" />
-              </svg>
+              <span className="grid w-4.5 flex-none place-items-center">
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.4"
+                  aria-hidden="true"
+                >
+                  <rect x="4.5" y="1.5" width="7" height="13" rx="1.6" />
+                  <path d="M7 12.5h2" />
+                </svg>
+              </span>
               <span className="flex-1 text-left">Add phone</span>
             </Link>
           ) : (

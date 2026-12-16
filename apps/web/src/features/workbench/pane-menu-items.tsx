@@ -1,4 +1,6 @@
+import type { ChatView } from "@sigo/conversations/headless";
 import {
+  ListCollapse,
   Maximize2,
   Minimize2,
   Move,
@@ -70,6 +72,9 @@ export function PaneMenuItems({
               {!view.chatAvailable && <span className="text-fg-subtle"> ({view.reason})</span>}
             </DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
+          {view.current === "chat" && view.chat && (
+            <ChatViewMenu view={view.chat.view} onView={view.chat.onView} />
+          )}
           <DropdownMenuSeparator />
         </>
       )}
@@ -184,5 +189,30 @@ export function PaneMenuItems({
         </>
       )}
     </>
+  );
+}
+
+/** Chat view (decision 0150): Normal folds each run and hides thinking, Detailed opens everything. */
+function ChatViewMenu({ view, onView }: { view: ChatView; onView: (view: ChatView) => void }) {
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>
+        <ListCollapse aria-hidden="true" />
+        Chat view
+        <span className="ml-auto pl-4 text-fg-subtle">
+          {view === "detailed" ? "Detailed" : "Normal"}
+        </span>
+      </DropdownMenuSubTrigger>
+      <DropdownMenuSubContent>
+        <DropdownMenuRadioGroup
+          aria-label="Chat view"
+          value={view}
+          onValueChange={(next) => onView(next === "detailed" ? "detailed" : "normal")}
+        >
+          <DropdownMenuRadioItem value="normal">Normal</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="detailed">Detailed</DropdownMenuRadioItem>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
   );
 }

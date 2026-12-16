@@ -1,19 +1,13 @@
 import { join } from "node:path";
 
-import {
-  ANTIGRAVITY_APP,
-  CLAUDE_CODE_APP,
-  CODEX_APP,
-  type ConversationUnavailableReason,
-} from "../contract.ts";
+import { chatAgent, type ConversationUnavailableReason } from "../contract.ts";
 import { chatPrompt, type ChatPrompt } from "../display/chat-permission.ts";
+import { startClaudeFeed } from "./agents/claude/claude-feed.ts";
+import { claudePermissionPath } from "./agents/claude/claude-permission.ts";
+import { resolveClaudeConversation } from "./agents/claude/claude-session.ts";
+import { startCodexFeed } from "./agents/codex/codex-feed.ts";
+import { codexReportPath, resolveCodexConversation } from "./agents/codex/codex-session.ts";
 import { connectBridge } from "./bridge-feed.ts";
-import { bridgeAgentFor } from "./bridge-protocol.ts";
-import { startClaudeFeed } from "./claude-feed.ts";
-import { claudePermissionPath } from "./claude-permission.ts";
-import { resolveClaudeConversation } from "./claude-session.ts";
-import { startCodexFeed } from "./codex-feed.ts";
-import { codexReportPath, resolveCodexConversation } from "./codex-session.ts";
 import type {
   ConversationChannelSessionOptions,
   ConversationTerminalFacts,
@@ -32,7 +26,8 @@ export function conversationSource(
 ): { readonly reason: ConversationUnavailableReason } | { readonly open: () => Promise<Opening> } {
   const { pid } = facts;
   const { claudeHome } = options;
-  if (facts.app === CLAUDE_CODE_APP) {
+  const source = chatAgent(facts.app)?.source;
+  if (source === "transcript") {
     if (pid === undefined) return { reason: "no_foreground_process" };
     return {
       open: async () => {
@@ -50,7 +45,7 @@ export function conversationSource(
       },
     };
   }
-  if (facts.app === CODEX_APP) {
+  if (source === "rollout") {
     const reportPath =
       options.codexReports && facts.codexChat
         ? codexReportPath(options.codexReports, facts.codexChat)
@@ -67,7 +62,7 @@ export function conversationSource(
       },
     };
   }
-  if (bridgeAgentFor(facts.app)) {
+  if (source === "bridge") {
     if (!options.bridges || pid === undefined) return { reason: "not_launched_by_sigo" };
     // The bridge listens once it knows whether there is a conversation; until then (or if it stops answering) there
     // is none to show yet, and the terminal is checked again.
@@ -81,7 +76,7 @@ export function conversationSource(
     };
   }
   // The agent's own TUI, started without the bridge: nothing names its conversation.
-  if (facts.app === ANTIGRAVITY_APP) return { reason: "not_launched_by_sigo" };
+  if (source === "none") return { reason: "not_launched_by_sigo" };
   return { reason: "unsupported_agent" };
 }
 

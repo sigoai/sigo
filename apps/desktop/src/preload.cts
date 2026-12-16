@@ -123,6 +123,8 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
       electron.ipcRenderer.invoke("desktop-file-open", path),
     revealInFolder: (path: string): Promise<unknown> =>
       electron.ipcRenderer.invoke("desktop-file-reveal", path),
+    openFolder: (path: string): Promise<unknown> =>
+      electron.ipcRenderer.invoke("desktop-folder-open", path),
   },
   // Account: the renderer receives display state only; session tokens stay in the main process.
   account: (): Promise<unknown> => electron.ipcRenderer.invoke("account-state"),

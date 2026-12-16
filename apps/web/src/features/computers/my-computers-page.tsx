@@ -28,6 +28,7 @@ import {
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { layoutKey, layoutSnapshotTopic } from "../workbench/layout-keys.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
+import { offlineFor } from "./offline-for.ts";
 import { removableComputer, RemoveComputerDialog, useComputerRemoval } from "./remove-computer.tsx";
 
 // "My computers" (route `/`): WebEnvironments design board. The list is prefetched by the route loader,
@@ -50,15 +51,6 @@ interface CachedComputer {
 
 function day(date: Date) {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
-function offlineFor(since: Date, now: number) {
-  const minutes = Math.max(0, Math.floor((now - since.getTime()) / 60_000));
-  if (minutes < 60) return minutes < 1 ? "Offline" : `Offline ${minutes} min`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `Offline ${hours} ${hours === 1 ? "hour" : "hours"}`;
-  const days = Math.floor(hours / 24);
-  return `Offline ${days} ${days === 1 ? "day" : "days"}`;
 }
 
 function describe(environment: Environment, now: number) {

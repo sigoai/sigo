@@ -8,6 +8,7 @@ import type {
   SpawnBotRunInput,
   SpawnBotRunResult,
 } from "@sigo/bots/server";
+import { chatLaunch } from "@sigo/conversations/contract";
 import type {
   CoreRawTerminal,
   CoreSessions,
@@ -40,12 +41,6 @@ function defaultLoginShell(): string {
   }
   return process.env.SHELL || "/bin/sh";
 }
-
-/** Drivers whose runs launch with the hook Chat reads (decision 0141), by the agent's name for it. */
-const CHAT_HOOK_AGENTS: Partial<Record<BotAgentDriver, "claude" | "codex">> = {
-  "claude-code": "claude",
-  codex: "codex",
-};
 
 const quote = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
 
@@ -132,7 +127,8 @@ export function createBotRunSupervisor(options: BotRunSupervisorOptions): BotRun
     const signal = AbortSignal.timeout(CORE_RPC_TIMEOUT_MS);
     const core = await pickLocalCore(signal);
     const shell = defaultLoginShell();
-    const hookAgent = CHAT_HOOK_AGENTS[input.agentDriver];
+    // Runs launch with the hook Chat reads (decision 0141) when their driver has one.
+    const hookAgent = chatLaunch(input.agentDriver)?.hook;
     const hook =
       input.command === undefined && chatReports && hookAgent
         ? await agentChatHook(hookAgent, chatReports)

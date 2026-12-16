@@ -1,10 +1,11 @@
-import { type TerminalReference } from "@sigo/terminals/contract";
+import { type TerminalImageType, type TerminalReference } from "@sigo/terminals/contract";
 
 import {
-  CLAUDE_CODE_APP,
-  CODEX_APP,
+  chatAgent,
   type AnswerKey,
   type ConversationAnswerFailure,
+  type ConversationCommand,
+  type ConversationConfigFailure,
   type ConversationConfigOption,
   type ConversationEntry,
   type ConversationSendFailure,
@@ -12,9 +13,8 @@ import {
   type ConversationsEndReason,
   type ConversationUnavailableReason,
 } from "../contract.ts";
-import { type ConversationFeed } from "./claude-feed.ts";
 import type { ConversationReplays } from "./conversation-replay.ts";
-import { type SaveChatImage } from "./image-uploads.ts";
+import { type ChatImageOutcome, type SaveChatImage } from "./image-uploads.ts";
 
 export interface ConversationTerminalFacts {
   /** `status.app` the terminal reports over OSC 7501; undefined for a plain shell. */
@@ -29,6 +29,44 @@ export interface ConversationTerminalFacts {
   readonly codexChat?: string | undefined;
   /** The launch token Sigo labelled a Claude Code terminal with when it added the permission hook; checked before use. */
   readonly claudeChat?: string | undefined;
+}
+
+export interface ConversationFeed {
+  /** The transcript already kept failing to parse: Chat cannot show it (ADR-0012 fail safe). */
+  readonly unreadable: boolean;
+  /** What Chat opens with: the conversation, its latest entries, and whether earlier ones exist. */
+  readonly opening: {
+    readonly conversationId: string;
+    readonly entries: readonly ConversationEntry[];
+    readonly more: boolean;
+  };
+  /** The entries just before the earliest sent, newest that fit first; `more` while earlier ones remain. */
+  older(count: number): { readonly entries: readonly ConversationEntry[]; readonly more: boolean };
+  /** Hands a composer message to the agent directly (a Chat bridge); without it, messages are typed into the terminal. */
+  send?(text: string): Promise<"sent" | ConversationSendFailure>;
+  /** The agent's slash commands as it reported them (a Chat bridge); without it, Claude Code's are listed. */
+  commands?(): readonly ConversationCommand[];
+  /**
+   * The agent's settings: what a Chat bridge's agent reports (ACP config options), or what Claude Code and Codex keep
+   * (decision 0114); without it, Chat shows none.
+   */
+  config?(): readonly ConversationConfigOption[];
+  setConfig?(configId: string, value: string): Promise<"set" | ConversationConfigFailure>;
+  /** Stops the agent's turn itself (a Chat bridge cancels it through ACP); without it, core presses the stop key. */
+  stopTurn?(): Promise<"stopped" | ConversationStopFailure>;
+  /**
+   * Hands a pasted image to the agent directly (a Chat bridge whose agent takes images), answering with what stands for
+   * it in a message; without it, images are saved next to the terminal (ADR-0027).
+   */
+  attachImage?(type: TerminalImageType, bytes: Uint8Array): Promise<ChatImageOutcome>;
+  /** The agent takes no images (a Chat bridge whose agent does not declare image input). */
+  readonly refusesImages?: true | undefined;
+  stop(): void;
+}
+
+/** An agent's settings offered before its first message, while it has no conversation to follow yet. */
+export interface AgentControls extends Required<Pick<ConversationFeed, "config" | "setConfig">> {
+  refresh(): Promise<void>;
 }
 
 /** A conversation found and ready to follow, or why there is none (yet). */
@@ -65,10 +103,9 @@ export const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = n
  */
 export function startToken(facts: ConversationTerminalFacts | undefined): string | undefined {
   if (!facts || facts.remoteMachine) return undefined;
-  if (facts.app === CODEX_APP) return facts.codexChat;
-  return facts.app === CLAUDE_CODE_APP && facts.pid !== undefined
-    ? `claude:${facts.pid}`
-    : undefined;
+  const source = chatAgent(facts.app)?.source;
+  if (source === "rollout") return facts.codexChat;
+  return source === "transcript" && facts.pid !== undefined ? `claude:${facts.pid}` : undefined;
 }
 
 export interface ConversationChannelSessionOptions {
