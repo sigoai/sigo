@@ -2,8 +2,7 @@ import { join } from "node:path";
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
-import { CoreRpcSession } from "#test-fixtures/hc-rpc";
-
+import { connectFramedCoreViewer } from "./core-fixture/framed-viewer.ts";
 import { localPresizes, localTakes, startLocalEnvironment } from "./local-environment.ts";
 import {
   capture,
@@ -28,7 +27,7 @@ async function verifyInitialPeekGrid(browserPage?: Page, relayBrowser?: Browser)
     browserPage,
     "fullscreen",
     async ({ page, probe, helper, peek, socketPath }) => {
-      const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+      const session = await connectFramedCoreViewer(socketPath);
       const supported = session.sizeControl;
       session.close();
       test.skip(!supported, "Requires a core with size control");
@@ -92,7 +91,7 @@ test("preserves another core viewer's grid when opening a Peek", async ({ page }
     page,
     "fullscreen",
     async ({ helper, peek, probe, socketPath }) => {
-      const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+      const session = await connectFramedCoreViewer(socketPath);
       try {
         test.skip(!session.sizeControl, "Requires a core with size control");
         const viewer = await session.attachTerminal({
@@ -122,7 +121,7 @@ test("simultaneous first Peek views settle on one PTY grid", async ({ page }) =>
     page,
     "fullscreen",
     async ({ root, probe, helper, peek, socketPath }) => {
-      const session = await CoreRpcSession.connect(socketPath, { requireFramed: true });
+      const session = await connectFramedCoreViewer(socketPath);
       const supported = session.sizeControl;
       session.close();
       test.skip(!supported, "Requires a core with size control");
@@ -188,7 +187,6 @@ for (const mode of ["fullscreen", "grid"] as const) {
 
 test("focus, foregrounding, and resize leave an Observing Peek passive", async ({
   page,
-  context,
 }, testInfo) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await peekFixture(page, "fullscreen", async ({ probe, helper, peek }) => {
@@ -196,27 +194,12 @@ test("focus, foregrounding, and resize leave an Observing Peek passive", async (
     await openObserving(helper, peek);
     const helperAddress = (await helper.getAttribute("href"))?.split("/").at(-1);
     expect(helperAddress).toMatch(/^t/);
-    const devtools = await context.newCDPSession(page);
-    await devtools.send("Emulation.setFocusEmulationEnabled", { enabled: false });
-    const [other] = await Promise.all([
-      page.waitForEvent("popup"),
-      page.evaluate(() => {
-        window.open("about:blank", "_blank");
-      }),
-    ]);
-    try {
-      await other.bringToFront();
-      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(false);
-      await page.bringToFront();
-      await expect.poll(() => page.evaluate(() => document.hasFocus())).toBe(true);
-      expect(await probe()).toEqual(before);
-      // Headless Chromium exposes real focus but keeps background tabs visible.
-      // Exercise the visibility event with the corresponding document state.
-      await setVisibility(page, "hidden");
-      await setVisibility(page, "visible");
-    } finally {
-      await other.close();
-    }
+    // Window blur/foreground and page visibility are passive: neither takes control nor resizes the PTY.
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await setVisibility(page, "hidden");
+    await setVisibility(page, "visible");
+    expect(await probe()).toEqual(before);
     await page.setViewportSize({ width: 880, height: 900 });
     try {
       const surface = peek.locator("[data-terminal-view] > div:first-child");

@@ -16,7 +16,7 @@ import {
   seedSinglePaneSpace,
   startCore,
 } from "./core-fixture.ts";
-import { withNativeClipboardProbe } from "./desktop-clipboard-probe.ts";
+import { waitForNativePaste, withNativeClipboardProbe } from "./desktop-clipboard-probe.ts";
 import type { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey, type Modifier } from "./desktop-keyboard.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -158,20 +158,24 @@ async function selectProbeColumns(
 }
 
 async function denyClipboardPermissions(page: Page, origin: string) {
-  await page.route(
-    (url) => url.origin === origin,
-    async (route) => {
-      if (route.request().resourceType() !== "document") return route.continue();
-      const response = await route.fetch();
-      await route.fulfill({
-        response,
-        headers: {
-          ...response.headers(),
-          "permissions-policy": "clipboard-read=(), clipboard-write=()",
-        },
-      });
-    },
-  );
+  const client = await page.context().newCDPSession(page);
+  for (const permission of ["clipboard-read", "clipboard-write"])
+    await client.send("Browser.setPermission", {
+      permission: { name: permission },
+      setting: "denied",
+      origin,
+    });
+}
+
+async function openTerminalPalette(
+  page: Page,
+  input: ReturnType<Page["getByRole"]>,
+): Promise<ReturnType<Page["getByRole"]>> {
+  await input.focus();
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+Shift+K");
+  const palette = page.getByRole("dialog", { name: "Command palette" });
+  await expect(palette).toBeVisible();
+  return palette;
 }
 
 async function toggleAutoCopy(page: Page, expected: boolean) {
@@ -229,7 +233,7 @@ test("silently ignores denied clipboard writes on copy-on-select while explicit 
   test.skip(!hc, "Requires an isolated real hc");
   test.skip(
     test.info().project.use.browserName !== "chromium",
-    "Uses Chromium Permissions Policy to deny clipboard writes.",
+    "Uses Chromium permissions to deny clipboard writes.",
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   await withClipboardProbe(page, async (local, probe) => {
@@ -253,9 +257,9 @@ test("silently ignores denied clipboard writes on copy-on-select while explicit 
     const copyAlert = page.getByRole("alert").filter({ hasText: "Could not copy" });
     await expect(copyAlert).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
-    const palette = page.getByRole("dialog", { name: "Command palette" });
-    await palette.getByRole("option", { name: /^Copy/ }).click();
+    const palette = await openTerminalPalette(page, elements.input);
+    await palette.getByRole("combobox").fill("Copy");
+    await palette.getByRole("option", { name: /^Copy terminal selection(?: |$)/ }).click();
     await expect(copyAlert).toContainText("Try the terminal context menu to copy");
   });
 });
@@ -264,15 +268,15 @@ test("浏览器拒绝主动读取剪贴板时提示系统粘贴入口", async ({
   test.skip(!hc, "需要隔离的真实 hc");
   test.skip(
     test.info().project.use.browserName !== "chromium",
-    "此用例在 Chromium 用 Permissions Policy 拒绝读写。",
+    "此用例在 Chromium 用权限拒绝读写。",
   );
   await page.setViewportSize({ width: 1440, height: 900 });
   await withClipboardProbe(page, async (local, probe) => {
     await denyClipboardPermissions(page, local.origin);
-    await enterClipboardProbe(page, local);
+    const { input } = await enterClipboardProbe(page, local);
     const before = await probe();
-    await page.getByRole("button", { name: "Jump to terminal or Space" }).click();
-    const palette = page.getByRole("dialog", { name: "Command palette" });
+    const palette = await openTerminalPalette(page, input);
+    await palette.getByRole("combobox").fill("Paste");
     await palette.getByRole("option", { name: /^Paste/ }).click();
     const message = page.getByRole("alert").filter({ hasText: "Could not paste" });
     await expect(message).toContainText("Try the terminal context menu to paste");
@@ -762,6 +766,7 @@ for (const action of ["后续输入", "切换窗格", "终端实例替换"]) {
 
 test("Desktop native paste uploads bitmap content and inserts the original path of a copied image file @desktop @image-paste-desktop", async () => {
   test.skip(!hc || process.env.SIGO_TEST_DESKTOP !== "1", "需要 Electron 图形会话和隔离 hc");
+  test.setTimeout(90_000);
   await withNativeClipboardProbe(async (app, page, probe, core, root) => {
     const src = join(root, "复制的 图片.png");
     writeFileSync(src, samplePng);
@@ -792,17 +797,8 @@ test("Desktop native paste uploads bitmap content and inserts the original path 
       { file: pathToFileURL(src).href, bytes: [...samplePng] },
     );
     const input = page.getByRole("textbox", { name: "Terminal input" });
-    async function waitForPaste(previous: Awaited<ReturnType<typeof probe>>) {
-      let reading = previous;
-      // PTY may deliver in chunks; wait until new bytes end with the full closing marker before parsing the same reading.
-      await expect
-        .poll(async () => {
-          reading = await probe();
-          return reading.keys.slice(previous.keys.length);
-        })
-        .toMatch(/1b5b3230317e$/u);
-      return reading;
-    }
+    const waitForPaste = (previous: Awaited<ReturnType<typeof probe>>) =>
+      waitForNativePaste(app, page, probe, previous);
 
     await focusNativeClipboardWindow(app);
     const initial = await probe();

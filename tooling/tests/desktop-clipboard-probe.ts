@@ -6,6 +6,52 @@ import { expect, type Page } from "@playwright/test";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
+export async function waitForNativePaste<T extends { keys: string }>(
+  app: Awaited<ReturnType<typeof launchDesktop>>,
+  page: Page,
+  probe: () => Promise<T>,
+  previous: T,
+): Promise<T> {
+  let reading = previous;
+  // PTY may deliver in chunks; wait until new bytes end with the full closing marker before parsing the same reading.
+  try {
+    await expect
+      .poll(
+        async () => {
+          reading = await probe();
+          return reading.keys.slice(previous.keys.length);
+        },
+        { timeout: 15_000 },
+      )
+      .toMatch(/1b5b3230317e$/u);
+  } catch (error) {
+    const diag = await Promise.all([
+      app
+        .evaluate(({ BrowserWindow, Menu }) => ({
+          calls: Reflect.get(globalThis, "sigo265ImageClipboardCalls"),
+          windowFocused: BrowserWindow.getAllWindows()[0]?.isFocused() ?? null,
+          pasteEnabled: Menu.getApplicationMenu()?.getMenuItemById("paste")?.enabled ?? null,
+        }))
+        .catch(() => null),
+      page
+        .evaluate(() => ({
+          hasFocus: document.hasFocus(),
+          activeTag: document.activeElement?.tagName ?? null,
+          activeLabel: document.activeElement?.getAttribute("aria-label") ?? null,
+          alerts: [...document.querySelectorAll('[role="alert"]')].map((el) =>
+            (el.textContent ?? "").trim(),
+          ),
+        }))
+        .catch(() => null),
+    ]);
+    throw new Error(
+      `waitForNativePaste timed out (keys=${reading.keys.slice(previous.keys.length)}, diag=${JSON.stringify(diag)})`,
+      { cause: error },
+    );
+  }
+  return reading;
+}
+
 export async function withNativeClipboardProbe(
   verify: (
     app: Awaited<ReturnType<typeof launchDesktop>>,

@@ -68,8 +68,6 @@ export function createDesktopUpdatesController(deps: DesktopUpdatesDeps): Deskto
       try {
         return await services.quitGuard.quitForUpdate(install);
       } catch (error: unknown) {
-        if (!services.isDev && services.legacy)
-          void services.legacy.resume().catch((error: unknown) => console.error(error));
         if (!deps.getWindow()) deps.showWindow();
         throw error;
       }

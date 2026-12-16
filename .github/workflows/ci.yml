@@ -66,6 +66,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # Full history keeps origin/main available for `pnpm proto:breaking`.
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
@@ -73,11 +75,13 @@ jobs:
           terminal-vt: "false"
           playwright-cache: "false"
       - run: pnpm format:check
-      - run: pnpm --filter @sigo/cli schema:check
       - if: env.DOCS_CHECK == 'true'
         run: pnpm exec vitest run tooling/tests/docs.test.mjs
       - if: env.DOCS_CHECK != 'true'
         run: |
+          pnpm proto:gen
+          pnpm proto:lint
+          pnpm proto:breaking
           pnpm lint
           pnpm tokens:check
           pnpm design:check
@@ -99,6 +103,7 @@ jobs:
           rust: "false"
           terminal-vt: "false"
           playwright-cache: "false"
+      - run: pnpm proto:gen
       - run: pnpm types:check
   mobile-bundle:
     needs: plan
@@ -142,10 +147,53 @@ jobs:
           rust-components: rustfmt, clippy
           terminal-vt: "false"
           playwright-cache: "false"
+      - name: Install Linux musl target and Rust audit tools
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny,cargo-bloat
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: packages/terminal-renderer
+          workspaces: .
+      - run: pnpm proto:gen
+      - uses: ./.github/actions/setup-herdr-core
       - run: pnpm rust:check
+      - name: Run herdr-client real-hc contract tests
+        run: cargo test --locked -p herdr-client --test real_hc_contract -- --nocapture
+      - name: Build static Linux musl release binary
+        run: cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
+      - name: Enforce <= 15 MiB executable size budget with cargo-bloat
+        run: node tooling/check/rust-size-budget.mjs --target x86_64-unknown-linux-musl --require-bloat
+      - name: Require Rust CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
+        run: >-
+          node tooling/check/measure-cli-startup.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --budget-p50 5 --budget-p99 15 --warmup 1 --samples 100 --baseline auto
+      - name: Require Rust CLI dynamic completion budgets (p50 <= 5 ms)
+        run: >-
+          node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --budget-p50 5 --baseline auto
+      - name: Require Rust Host daemon start-to-hello budget (p95 <= 50 ms)
+        run: >-
+          node --conditions=@sigo/source tooling/check/measure-daemon-startup.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --warmup 1 --samples 10 --budget-p95 50
+      - name: Require Rust Host daemon memory budgets (ADR-0072)
+        run: >-
+          node --conditions=@sigo/source tooling/check/measure-daemon-memory.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --hc "$(command -v hc)"
+      - name: Run bidirectional Rust <-> TS Secure channel differential fuzzing
+        run: node --conditions=@sigo/source tooling/check/channel-interop.mjs
+      - name: Run sigo-service-client contract tests against local Workers
+        run: |
+          pnpm exec turbo run build --filter=@sigo/server --filter=@sigo/relay-worker
+          cargo test --locked -p sigo-service-client --test worker_contract -- --ignored
   test:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test')
@@ -209,9 +257,7 @@ jobs:
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'desktop')
-        run: |
-          pnpm static:prepare
-          pnpm --filter @sigo/host-daemon build
+        run: pnpm static:prepare
       - id: discovery
         name: Audit selected suite and shard coverage
         env:
@@ -280,6 +326,7 @@ jobs:
           playwright-cache: "false"
           playwright-image: "true"
       - uses: ./.github/actions/setup-playwright-image
+      - run: pnpm proto:gen
       - run: pnpm build:test --filter=@sigo/terminal-renderer... --filter=@sigo/terminal-view...
       - run: node tooling/check/run-ci-test-suite.mjs test-browser
   cli-binary:
@@ -300,19 +347,27 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           playwright-cache: "false"
-      - uses: ./.github/actions/setup-sigo-bun
       - if: runner.os == 'Linux'
-        run: pnpm build:e2e
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+          rustup target add x86_64-unknown-linux-musl
+          pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
+          cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
+          mkdir -p target/release
+          cp target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
       - if: runner.os == 'macOS'
         run: |
-          pnpm build:test --filter=@sigo/cli...
+          pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
           pnpm build:cli
-      - name: Require startup medians of at most 100 ms
+      - name: Enforce <= 15 MiB executable size budget
+        run: node tooling/check/rust-size-budget.mjs
+      - name: Require CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
         if: runner.os == 'Linux'
-        run: node tooling/check/measure-cli-startup.mjs
-      - name: Require cached completion medians of at most 50 ms
+        run: node tooling/check/measure-cli-startup.mjs --warmup 1 --baseline auto --budget-p50 5 --budget-p99 15 target/release/sigo
+      - name: Require cached completion median <= 5 ms
         if: runner.os == 'Linux'
-        run: node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs
+        run: node tooling/check/measure-cli-completion.mjs --baseline auto --budget-p50 5 target/release/sigo
       - name: Prepare the disposable Linux user service manager
         if: runner.os == 'Linux'
         shell: bash
@@ -365,7 +420,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
-      - uses: ./.github/actions/setup-sigo-bun
       - run: pnpm build:e2e
       - name: Run fixture Web shard
         env:
@@ -503,7 +557,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install chromium
-      - uses: ./.github/actions/setup-sigo-bun
       - run: pnpm build:e2e
       - uses: ./.github/actions/setup-herdr-core
       - name: Run Web specs against the isolated core

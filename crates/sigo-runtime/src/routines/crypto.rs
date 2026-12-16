@@ -1,0 +1,718 @@
+//! Cryptography, vault encryption, sealed webhook unsealing (X25519 + HKDF-SHA-256 + AES-256-GCM),
+//! HMAC-SHA-256 verification, and webhook URL/dedup helpers matching `@sigo/routines` and
+//! `@sigo/cloud-environments/contract` (`sealed-box.ts` & `vault.ts`).
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::Path;
+
+use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
+use aws_lc_rs::agreement::{PrivateKey, UnparsedPublicKey, X25519, agree};
+use aws_lc_rs::hkdf::{HKDF_SHA256, KeyType, Salt};
+use aws_lc_rs::hmac;
+use aws_lc_rs::rand::{SecureRandom, SystemRandom};
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use sigo_store::{enforce_private_file_mode, ensure_private_dir};
+use url::Url;
+
+const VAULT_KEY_FILENAME: &str = "routines-vault.key";
+
+const DEFAULT_HMAC_HEADERS: &[&str] = &[
+    "x-hub-signature-256",
+    "x-sigo-signature-256",
+    "x-signature-256",
+    "x-webhook-signature",
+];
+
+const DEDUP_HEADERS: &[&str] = &[
+    "x-github-delivery",
+    "x-webhook-id",
+    "x-sigo-delivery-id",
+    "idempotency-key",
+    "x-request-id",
+];
+
+#[derive(Debug, Serialize, Deserialize)]
+struct EncryptedVaultEnvelope {
+    v: u32,
+    iv: String,
+    tag: String,
+    ct: String,
+}
+
+/// Environment-local AES-256-GCM vault encrypting webhook X25519 private keys and optional HMAC
+/// secrets at rest inside `bots.sqlite` (`routines-vault.key`, `0600`).
+#[derive(Clone)]
+pub struct RoutineVault {
+    master_key: [u8; 32],
+}
+
+impl RoutineVault {
+    pub fn from_bytes(master_key: [u8; 32]) -> Self {
+        Self { master_key }
+    }
+
+    /// Loads or creates `<state_dir>/routines-vault.key` (`0600`).
+    pub fn load_or_create(state_dir: &Path) -> Result<Self, String> {
+        ensure_private_dir(state_dir).map_err(|e| format!("create state dir: {e}"))?;
+        let key_path = state_dir.join(VAULT_KEY_FILENAME);
+        if key_path.exists() {
+            let raw = fs::read(&key_path).map_err(|e| format!("read routines-vault.key: {e}"))?;
+            if raw.len() == 32 {
+                let mut key = [0u8; 32];
+                key.copy_from_slice(&raw);
+                return Ok(Self { master_key: key });
+            }
+            if let Ok(text) = std::str::from_utf8(&raw)
+                && let Ok(decoded) = URL_SAFE_NO_PAD.decode(text.trim())
+                && decoded.len() == 32
+            {
+                let mut key = [0u8; 32];
+                key.copy_from_slice(&decoded);
+                return Ok(Self { master_key: key });
+            }
+            return Err("Corrupted routines-vault.key length.".to_owned());
+        }
+        let rng = SystemRandom::new();
+        let mut key = [0u8; 32];
+        rng.fill(&mut key)
+            .map_err(|_| "failed to generate routine vault key".to_owned())?;
+        fs::write(&key_path, key).map_err(|e| format!("write routines-vault.key: {e}"))?;
+        enforce_private_file_mode(&key_path)
+            .map_err(|e| format!("chmod routines-vault.key: {e}"))?;
+        Ok(Self { master_key: key })
+    }
+
+    pub fn encrypt(&self, plaintext: &str) -> Result<String, String> {
+        let rng = SystemRandom::new();
+        let mut iv = [0u8; 12];
+        rng.fill(&mut iv)
+            .map_err(|_| "failed to generate vault IV".to_owned())?;
+
+        let unbound = UnboundKey::new(&AES_256_GCM, &self.master_key)
+            .map_err(|_| "invalid vault AES key".to_owned())?;
+        let key = LessSafeKey::new(unbound);
+        let mut buf = plaintext.as_bytes().to_vec();
+        let tag = key
+            .seal_in_place_separate_tag(Nonce::assume_unique_for_key(iv), Aad::empty(), &mut buf)
+            .map_err(|_| "vault AES-GCM seal failed".to_owned())?;
+
+        let envelope = EncryptedVaultEnvelope {
+            v: 1,
+            iv: URL_SAFE_NO_PAD.encode(iv),
+            tag: URL_SAFE_NO_PAD.encode(tag.as_ref()),
+            ct: URL_SAFE_NO_PAD.encode(&buf),
+        };
+        serde_json::to_string(&envelope).map_err(|e| format!("encode vault envelope: {e}"))
+    }
+
+    pub fn decrypt(&self, envelope_json: &str) -> Result<String, String> {
+        let envelope: EncryptedVaultEnvelope = serde_json::from_str(envelope_json)
+            .map_err(|e| format!("parse vault envelope: {e}"))?;
+        if envelope.v != 1 {
+            return Err("unsupported vault envelope version".to_owned());
+        }
+        let iv_bytes = URL_SAFE_NO_PAD
+            .decode(&envelope.iv)
+            .map_err(|_| "invalid vault IV".to_owned())?;
+        let iv: [u8; 12] = iv_bytes
+            .try_into()
+            .map_err(|_| "vault IV must be 12 bytes".to_owned())?;
+        let tag_bytes = URL_SAFE_NO_PAD
+            .decode(&envelope.tag)
+            .map_err(|_| "invalid vault tag".to_owned())?;
+        if tag_bytes.len() != 16 {
+            return Err("vault tag must be 16 bytes".to_owned());
+        }
+        let mut ct = URL_SAFE_NO_PAD
+            .decode(&envelope.ct)
+            .map_err(|_| "invalid vault ciphertext".to_owned())?;
+        ct.extend_from_slice(&tag_bytes);
+
+        let unbound = UnboundKey::new(&AES_256_GCM, &self.master_key)
+            .map_err(|_| "invalid vault AES key".to_owned())?;
+        let key = LessSafeKey::new(unbound);
+        let plain = key
+            .open_in_place(Nonce::assume_unique_for_key(iv), Aad::empty(), &mut ct)
+            .map_err(|_| "vault AES-GCM open failed".to_owned())?;
+        String::from_utf8(plain.to_vec())
+            .map_err(|_| "vault plaintext is not valid UTF-8".to_owned())
+    }
+}
+
+/// Generated X25519 + token material for a newly created or rotated Webhook endpoint.
+#[derive(Debug, Clone)]
+pub struct GeneratedWebhookCrypto {
+    pub raw_token: String,
+    pub token_hash: String,
+    pub ingress_public_key: String,
+    pub ingress_private_key_pkcs8_b64: String,
+}
+
+/// RFC 8410 PKCS#8 v1 DER prefix for a 32-byte X25519 private key (OID 1.3.101.110),
+/// matching Node WebCrypto `crypto.subtle.exportKey("pkcs8", x25519PrivateKey)`.
+const X25519_PKCS8_PREFIX: [u8; 16] = [
+    0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x04, 0x22, 0x04, 0x20,
+];
+
+fn encode_x25519_pkcs8(raw_private_key: &[u8; 32]) -> [u8; 48] {
+    let mut der = [0u8; 48];
+    der[..16].copy_from_slice(&X25519_PKCS8_PREFIX);
+    der[16..].copy_from_slice(raw_private_key);
+    der
+}
+
+fn import_x25519_private_key(pkcs8_der: &[u8]) -> Result<PrivateKey, String> {
+    if pkcs8_der.len() == 48 && pkcs8_der[..16] == X25519_PKCS8_PREFIX {
+        return PrivateKey::from_private_key(&X25519, &pkcs8_der[16..48])
+            .map_err(|_| "invalid X25519 raw key in PKCS#8".to_owned());
+    }
+    if pkcs8_der.len() == 32 {
+        return PrivateKey::from_private_key(&X25519, pkcs8_der)
+            .map_err(|_| "invalid raw 32-byte X25519 key".to_owned());
+    }
+    PrivateKey::from_private_key_der(&X25519, pkcs8_der)
+        .map_err(|_| "invalid X25519 PKCS#8 private key".to_owned())
+}
+
+/// Generates a fresh `wh_<32-char>` token, its SHA-256 hex digest, and a reusable X25519 key pair.
+pub fn generate_webhook_crypto_material() -> Result<GeneratedWebhookCrypto, String> {
+    let rng = SystemRandom::new();
+    let mut token_bytes = [0u8; 24];
+    rng.fill(&mut token_bytes)
+        .map_err(|_| "failed to generate webhook token".to_owned())?;
+    let raw_token = format!("wh_{}", URL_SAFE_NO_PAD.encode(token_bytes));
+    let token_hash = sha256_hex(raw_token.as_bytes());
+
+    let mut raw_private = [0u8; 32];
+    rng.fill(&mut raw_private)
+        .map_err(|_| "failed to generate X25519 private key".to_owned())?;
+    let private_key = PrivateKey::from_private_key(&X25519, &raw_private)
+        .map_err(|_| "X25519 keygen failed".to_owned())?;
+    let public_key = private_key
+        .compute_public_key()
+        .map_err(|_| "X25519 compute_public_key failed".to_owned())?;
+    let pkcs8 = encode_x25519_pkcs8(&raw_private);
+
+    Ok(GeneratedWebhookCrypto {
+        raw_token,
+        token_hash,
+        ingress_public_key: URL_SAFE_NO_PAD.encode(public_key.as_ref()),
+        ingress_private_key_pkcs8_b64: BASE64_STD.encode(pkcs8),
+    })
+}
+
+/// Sealed box wire shape matching `SealedWebhookBox` in `@sigo/cloud-environments/contract`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SealedBoxWire {
+    pub version: u32,
+    pub epk: String,
+    pub ciphertext: String,
+}
+
+/// Plaintext webhook envelope decrypted from a `SealedBoxWire`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookPlaintextEnvelope {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub headers: BTreeMap<String, String>,
+    pub body_base64: String,
+    pub received_at: i64,
+}
+
+struct DerivedLen(usize);
+
+impl KeyType for DerivedLen {
+    fn len(&self) -> usize {
+        self.0
+    }
+}
+
+struct BoxKeyMaterial {
+    aes_key: [u8; 32],
+    iv: [u8; 12],
+    aad: Vec<u8>,
+}
+
+fn derive_box_key_iv_aad(
+    shared_secret: &[u8],
+    ephemeral_public: &[u8],
+    recipient_public: &[u8],
+    route_id: &str,
+) -> Result<BoxKeyMaterial, String> {
+    let mut salt_bytes = Vec::with_capacity(64);
+    salt_bytes.extend_from_slice(ephemeral_public);
+    salt_bytes.extend_from_slice(recipient_public);
+
+    let mut info = Vec::with_capacity(32 + route_id.len());
+    info.extend_from_slice(b"Sigo webhook sealed-box v1\0");
+    info.extend_from_slice(route_id.as_bytes());
+
+    let prk = Salt::new(HKDF_SHA256, &salt_bytes).extract(shared_secret);
+    let info_slices = [info.as_slice()];
+    let okm = prk
+        .expand(&info_slices, DerivedLen(44))
+        .map_err(|_| "HKDF expand failed".to_owned())?;
+    let mut derived = [0u8; 44];
+    okm.fill(&mut derived)
+        .map_err(|_| "HKDF fill failed".to_owned())?;
+
+    let mut key = [0u8; 32];
+    key.copy_from_slice(&derived[..32]);
+    let mut iv = [0u8; 12];
+    iv.copy_from_slice(&derived[32..44]);
+
+    let mut aad = Vec::with_capacity(1 + 32 + 32 + route_id.len());
+    aad.push(1u8);
+    aad.extend_from_slice(ephemeral_public);
+    aad.extend_from_slice(recipient_public);
+    aad.extend_from_slice(route_id.as_bytes());
+
+    Ok(BoxKeyMaterial {
+        aes_key: key,
+        iv,
+        aad,
+    })
+}
+
+/// Unseals a webhook box using the endpoint's X25519 PKCS#8 private key, matching `openWebhookPayload`
+/// in `contexts/cloud-environments/src/domain/sealed-box.ts` byte-for-byte.
+pub fn open_webhook_payload(
+    private_key_pkcs8_b64: &str,
+    ingress_public_key: &str,
+    route_id: &str,
+    sealed_box: &SealedBoxWire,
+) -> Result<WebhookPlaintextEnvelope, String> {
+    if sealed_box.version != 1 {
+        return Err("unsupported sealed webhook box version".to_owned());
+    }
+    let pkcs8_der = BASE64_STD
+        .decode(private_key_pkcs8_b64)
+        .map_err(|_| "invalid X25519 PKCS#8 base64".to_owned())?;
+    let private_key = import_x25519_private_key(&pkcs8_der)?;
+
+    let epk_bytes = URL_SAFE_NO_PAD
+        .decode(&sealed_box.epk)
+        .map_err(|_| "invalid ephemeral public key".to_owned())?;
+    let recipient_bytes = URL_SAFE_NO_PAD
+        .decode(ingress_public_key)
+        .map_err(|_| "invalid recipient public key".to_owned())?;
+    if epk_bytes.len() != 32 || recipient_bytes.len() != 32 {
+        return Err("invalid X25519 key length in sealed webhook box".to_owned());
+    }
+
+    let peer_pub = UnparsedPublicKey::new(&X25519, &epk_bytes);
+    let shared_secret = agree(
+        &private_key,
+        peer_pub,
+        "X25519 key agreement failed".to_owned(),
+        |secret| Ok(secret.to_vec()),
+    )?;
+
+    let material = derive_box_key_iv_aad(&shared_secret, &epk_bytes, &recipient_bytes, route_id)?;
+
+    let mut ciphertext = URL_SAFE_NO_PAD
+        .decode(&sealed_box.ciphertext)
+        .map_err(|_| "invalid sealed box ciphertext".to_owned())?;
+    let unbound = UnboundKey::new(&AES_256_GCM, &material.aes_key)
+        .map_err(|_| "invalid AES-GCM key".to_owned())?;
+    let key = LessSafeKey::new(unbound);
+    let plaintext = key
+        .open_in_place(
+            Nonce::assume_unique_for_key(material.iv),
+            Aad::from(&material.aad),
+            &mut ciphertext,
+        )
+        .map_err(|_| "sealed box decryption failed".to_owned())?;
+
+    let envelope: WebhookPlaintextEnvelope = serde_json::from_slice(plaintext)
+        .map_err(|e| format!("invalid webhook plaintext envelope: {e}"))?;
+    if envelope.method.is_empty()
+        || envelope.method.len() > 16
+        || envelope.path.is_empty()
+        || envelope.path.len() > 512
+        || envelope.query.len() > 4096
+        || envelope.received_at < 0
+    {
+        return Err("invalid webhook plaintext envelope fields".to_owned());
+    }
+    Ok(envelope)
+}
+
+/// Seals a `WebhookPlaintextEnvelope` for a recipient X25519 `ingress_public_key` and `route_id`.
+pub fn seal_webhook_payload(
+    ingress_public_key: &str,
+    route_id: &str,
+    payload: &WebhookPlaintextEnvelope,
+) -> Result<SealedBoxWire, String> {
+    let recipient_bytes = URL_SAFE_NO_PAD
+        .decode(ingress_public_key)
+        .map_err(|_| "invalid recipient public key".to_owned())?;
+    if recipient_bytes.len() != 32 {
+        return Err("recipient X25519 key must be 32 bytes".to_owned());
+    }
+    let ephemeral =
+        PrivateKey::generate(&X25519).map_err(|_| "X25519 ephemeral keygen failed".to_owned())?;
+    let epk = ephemeral
+        .compute_public_key()
+        .map_err(|_| "ephemeral public key failed".to_owned())?;
+    let peer_pub = UnparsedPublicKey::new(&X25519, &recipient_bytes);
+    let shared_secret = agree(
+        &ephemeral,
+        peer_pub,
+        "X25519 key agreement failed".to_owned(),
+        |secret| Ok(secret.to_vec()),
+    )?;
+
+    let material = derive_box_key_iv_aad(&shared_secret, epk.as_ref(), &recipient_bytes, route_id)?;
+
+    let mut buf = serde_json::to_vec(payload).map_err(|e| format!("encode payload: {e}"))?;
+    let unbound = UnboundKey::new(&AES_256_GCM, &material.aes_key)
+        .map_err(|_| "invalid AES-GCM key".to_owned())?;
+    let key = LessSafeKey::new(unbound);
+    key.seal_in_place_append_tag(
+        Nonce::assume_unique_for_key(material.iv),
+        Aad::from(&material.aad),
+        &mut buf,
+    )
+    .map_err(|_| "AES-GCM seal failed".to_owned())?;
+
+    Ok(SealedBoxWire {
+        version: 1,
+        epk: URL_SAFE_NO_PAD.encode(epk.as_ref()),
+        ciphertext: URL_SAFE_NO_PAD.encode(&buf),
+    })
+}
+
+fn lookup_header_ci<'a>(headers: &'a BTreeMap<String, String>, name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(k, _)| k.eq_ignore_ascii_case(name))
+        .map(|(_, v)| v.as_str())
+}
+
+/// Verifies an inbound webhook HMAC-SHA256 signature in constant time (fail-closed).
+pub fn verify_webhook_hmac(
+    raw_body: &[u8],
+    headers: &BTreeMap<String, String>,
+    secret: &str,
+    header_name: Option<&str>,
+) -> Result<(), &'static str> {
+    let provided = match header_name {
+        Some(name) if !name.is_empty() => lookup_header_ci(headers, name),
+        _ => DEFAULT_HMAC_HEADERS
+            .iter()
+            .find_map(|candidate| lookup_header_ci(headers, candidate)),
+    };
+    let Some(raw_header) = provided else {
+        return Err("missing_hmac_header");
+    };
+    let trimmed = raw_header.trim();
+    let hex_candidate = if trimmed.len() > 7 && trimmed[..7].eq_ignore_ascii_case("sha256=") {
+        trimmed[7..].trim()
+    } else {
+        trimmed
+    };
+    if hex_candidate.len() != 64 || !hex_candidate.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("malformed_hmac_signature");
+    }
+    let provided_bytes = decode_hex_32(hex_candidate).ok_or("malformed_hmac_signature")?;
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
+    hmac::verify(&key, raw_body, &provided_bytes).map_err(|_| "invalid_hmac_signature")
+}
+
+/// Derives a deterministic deduplication key for an inbound webhook delivery matching TS
+/// `extractWebhookDedupKey`.
+pub fn extract_webhook_dedup_key(
+    delivery_id: &str,
+    headers: &BTreeMap<String, String>,
+    raw_body: &[u8],
+) -> String {
+    for &name in DEDUP_HEADERS {
+        if let Some(val) = lookup_header_ci(headers, name).map(str::trim)
+            && !val.is_empty()
+            && val.len() <= 256
+        {
+            return format!("{name}:{val}");
+        }
+    }
+    let trimmed_id = delivery_id.trim();
+    if !trimmed_id.is_empty() {
+        return format!("delivery:{trimmed_id}");
+    }
+    format!("body:{}", sha256_hex(raw_body))
+}
+
+/// Builds the public `hooks.<service>` origin matching TS `buildWebhookHooksOrigin`.
+pub fn build_webhook_hooks_origin(service_origin: Option<&str>) -> String {
+    let Some(raw) = service_origin.map(str::trim).filter(|s| !s.is_empty()) else {
+        return "https://hooks.sigo.sh".to_owned();
+    };
+    let Ok(url) = Url::parse(raw) else {
+        return "https://hooks.sigo.sh".to_owned();
+    };
+    let Some(host) = url.host_str() else {
+        return "https://hooks.sigo.sh".to_owned();
+    };
+    let origin = url.origin().ascii_serialization();
+    if host == "127.0.0.1" || host == "localhost" || host.starts_with("hooks.") {
+        return origin;
+    }
+    let host_with_port = match url.port() {
+        Some(port) => format!("{host}:{port}"),
+        None => host.to_owned(),
+    };
+    let base_host = host_with_port
+        .strip_prefix("relay.")
+        .or_else(|| host_with_port.strip_prefix("api."))
+        .unwrap_or(&host_with_port);
+    format!("{}://hooks.{base_host}", url.scheme())
+}
+
+pub fn build_webhook_ingress_url(origin: &str, raw_token: &str) -> String {
+    let base = origin.strip_suffix('/').unwrap_or(origin);
+    format!("{base}/wh/{raw_token}")
+}
+
+pub fn build_masked_webhook_url(origin: &str) -> String {
+    let base = origin.strip_suffix('/').unwrap_or(origin);
+    format!("{base}/wh/••••••••")
+}
+
+fn is_token_char(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_' || b == b'-'
+}
+
+fn is_url_char(b: u8) -> bool {
+    !b.is_ascii_whitespace() && !matches!(b, b'"' | b'\'' | b'<' | b'>')
+}
+
+/// Scrubs accidentally pasted webhook URLs, `/wh/<token>` paths, or raw `wh_*` tokens from chat
+/// text so secrets are never echoed in Bot conversations or sent to an LLM.
+pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
+    let mut redacted = 0usize;
+
+    // Pass 1: full http(s)://.../wh/<token{12,}>
+    let mut pass1 = String::with_capacity(text.len());
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let is_scheme = (bytes[i..].starts_with(b"https://") || bytes[i..].starts_with(b"http://"))
+            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric());
+        if is_scheme {
+            let mut end = i;
+            while end < bytes.len() && is_url_char(bytes[end]) {
+                end += 1;
+            }
+            let slice = &text[i..end];
+            if let Some(wh_pos) = slice.find("/wh/") {
+                let tok_start = wh_pos + 4;
+                let tok_len = slice.as_bytes()[tok_start..]
+                    .iter()
+                    .take_while(|&&b| is_token_char(b))
+                    .count();
+                if tok_len >= 12 {
+                    pass1.push_str("[redacted webhook URL]");
+                    let rest = &slice[tok_start + tok_len..];
+                    pass1.push_str(rest);
+                    redacted += 1;
+                    i = end;
+                    continue;
+                }
+            }
+        }
+        let ch = text[i..].chars().next().unwrap();
+        pass1.push(ch);
+        i += ch.len_utf8();
+    }
+
+    // Pass 2: bare /wh/<token{12,}> after start/whitespace/quote/backtick/paren
+    let mut pass2 = String::with_capacity(pass1.len());
+    let bytes2 = pass1.as_bytes();
+    let mut j = 0;
+    while j < bytes2.len() {
+        let valid_prev = j == 0
+            || bytes2[j - 1].is_ascii_whitespace()
+            || matches!(bytes2[j - 1], b'"' | b'\'' | b'`' | b'(');
+        if valid_prev && bytes2[j..].starts_with(b"/wh/") {
+            let tok_len = bytes2[j + 4..]
+                .iter()
+                .take_while(|&&b| is_token_char(b))
+                .count();
+            if tok_len >= 12 {
+                pass2.push_str("[redacted webhook path]");
+                redacted += 1;
+                j += 4 + tok_len;
+                continue;
+            }
+        }
+        let ch = pass1[j..].chars().next().unwrap();
+        pass2.push(ch);
+        j += ch.len_utf8();
+    }
+
+    // Pass 3: raw wh_<token{16,}>
+    let mut pass3 = String::with_capacity(pass2.len());
+    let bytes3 = pass2.as_bytes();
+    let mut k = 0;
+    while k < bytes3.len() {
+        let word_start =
+            k == 0 || !(bytes3[k - 1].is_ascii_alphanumeric() || bytes3[k - 1] == b'_');
+        if word_start && bytes3[k..].starts_with(b"wh_") {
+            let tok_len = bytes3[k + 3..]
+                .iter()
+                .take_while(|&&b| is_token_char(b))
+                .count();
+            let end = k + 3 + tok_len;
+            let word_end = end == bytes3.len()
+                || !(bytes3[end].is_ascii_alphanumeric() || bytes3[end] == b'_');
+            if tok_len >= 16 && word_end {
+                pass3.push_str("[redacted webhook token]");
+                redacted += 1;
+                k = end;
+                continue;
+            }
+        }
+        let ch = pass2[k..].chars().next().unwrap();
+        pass3.push(ch);
+        k += ch.len_utf8();
+    }
+
+    (pass3, redacted)
+}
+
+pub fn sha256_hex(data: &[u8]) -> String {
+    let digest = Sha256::digest(data);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+fn decode_hex_32(hex: &str) -> Option<[u8; 32]> {
+    if hex.len() != 64 {
+        return None;
+    }
+    let mut out = [0u8; 32];
+    for (idx, chunk) in hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
+        let hi = hex_nibble(chunk[0])?;
+        let lo = hex_nibble(chunk[1])?;
+        out[idx] = (hi << 4) | lo;
+    }
+    Some(out)
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vault_encrypts_and_decrypts_in_ts_compatible_envelope() {
+        let dir = std::env::temp_dir().join(format!("sigo-rtn-vault-{}", uuid::Uuid::new_v4()));
+        let vault = RoutineVault::load_or_create(&dir).unwrap();
+        let ct = vault.encrypt("super-secret-value").unwrap();
+        let parsed: serde_json::Value = serde_json::from_str(&ct).unwrap();
+        assert_eq!(parsed["v"], 1);
+        assert!(parsed["iv"].is_string());
+        assert!(parsed["tag"].is_string());
+        assert!(parsed["ct"].is_string());
+
+        let reloaded = RoutineVault::load_or_create(&dir).unwrap();
+        assert_eq!(reloaded.decrypt(&ct).unwrap(), "super-secret-value");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sealed_webhook_roundtrip_and_aad_binding() {
+        let mat = generate_webhook_crypto_material().unwrap();
+        assert!(mat.raw_token.starts_with("wh_"));
+        assert_eq!(mat.token_hash.len(), 64);
+        assert_eq!(mat.ingress_public_key.len(), 43);
+
+        let route_id = "11111111-2222-4333-8444-555555555555";
+        let mut headers = BTreeMap::new();
+        headers.insert("x-github-delivery".to_owned(), "evt-123".to_owned());
+        let env = WebhookPlaintextEnvelope {
+            method: "POST".to_owned(),
+            path: "/wh/test".to_owned(),
+            query: String::new(),
+            headers,
+            body_base64: BASE64_STD.encode(b"{\"ok\":true}"),
+            received_at: 1_700_000_000_000,
+        };
+        let boxed = seal_webhook_payload(&mat.ingress_public_key, route_id, &env).unwrap();
+        let opened = open_webhook_payload(
+            &mat.ingress_private_key_pkcs8_b64,
+            &mat.ingress_public_key,
+            route_id,
+            &boxed,
+        )
+        .unwrap();
+        assert_eq!(opened.method, "POST");
+        assert_eq!(opened.headers.get("x-github-delivery").unwrap(), "evt-123");
+
+        // Wrong route_id fails AAD verification.
+        assert!(
+            open_webhook_payload(
+                &mat.ingress_private_key_pkcs8_b64,
+                &mat.ingress_public_key,
+                "99999999-2222-4333-8444-555555555555",
+                &boxed,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn hmac_verification_and_dedup_key_extraction() {
+        let secret = "my-secret";
+        let body = br#"{"hello":"world"}"#;
+        let key = hmac::Key::new(hmac::HMAC_SHA256, secret.as_bytes());
+        let tag = hmac::sign(&key, body);
+        let mut hex_sig = String::with_capacity(64);
+        for b in tag.as_ref() {
+            let _ = write!(&mut hex_sig, "{b:02x}");
+        }
+
+        let mut headers = BTreeMap::new();
+        headers.insert(
+            "X-Hub-Signature-256".to_owned(),
+            format!("sha256={hex_sig}"),
+        );
+        assert!(verify_webhook_hmac(body, &headers, secret, None).is_ok());
+        assert_eq!(
+            verify_webhook_hmac(b"tampered", &headers, secret, None),
+            Err("invalid_hmac_signature")
+        );
+
+        headers.insert("X-GitHub-Delivery".to_owned(), "del-99".to_owned());
+        assert_eq!(
+            extract_webhook_dedup_key("uuid-1", &headers, body),
+            "x-github-delivery:del-99"
+        );
+        assert_eq!(
+            build_webhook_hooks_origin(Some("http://127.0.0.1:41234")),
+            "http://127.0.0.1:41234"
+        );
+        assert_eq!(
+            build_webhook_hooks_origin(Some("https://api.sigo.sh")),
+            "https://hooks.sigo.sh"
+        );
+    }
+}

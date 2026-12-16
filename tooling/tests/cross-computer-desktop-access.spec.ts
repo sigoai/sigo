@@ -464,13 +464,9 @@ test.describe("桌面汇总账号下的电脑", () => {
 
     // The remote Computer goes offline while its Spaces and last Terminal frame stay visible.
     await hostDaemon?.stop();
-    await expect(group(spaces, 1).locator('[data-slot="status-dot"]').first()).toHaveAttribute(
-      "title",
-      "Offline",
-      {
-        timeout: 45_000,
-      },
-    );
+    await expect(group(spaces, 1)).toHaveAttribute("data-status", "offline", {
+      timeout: 45_000,
+    });
     await expect(spaceRow(group(spaces, 1), "beta")).toBeVisible();
     const transport = window.locator(
       '[data-slot="workbench-connection-banner"][data-scope="client_transport"]',

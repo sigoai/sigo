@@ -184,7 +184,7 @@ test("Create menu opens a Space in the focused terminal directory and keeps late
         path: join(process.env.SIGO_EVIDENCE_DIR, "create-menu-detail.png"),
       });
     }
-    await page.keyboard.press("n");
+    await page.keyboard.type("new sp");
     await expect(newSpace).toBeFocused();
     await page.keyboard.press("Enter");
     await expect.poll(api.held).toBe(1);

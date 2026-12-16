@@ -16,6 +16,7 @@ import { captureProjectDesign } from "./project-design-shots.ts";
 // and offline `Cmd+K` Task search (SIGO-654, Decision 0066, 0072, 0075, 0124).
 
 const MOD = process.platform === "darwin" ? "Meta" : "Control";
+const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
 const SHOT_DPR = process.env.SIGO_DESIGN_SHOTS ? 2 : 1;
 
 test.use({
@@ -285,7 +286,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       // 6. Offline `Cmd+K` search (ADR-0065, SIGO-736): Tasks are rows of the one Results list, matched by
       //    identifier and title only; a description-only keyword finds nothing and Enter creates nothing.
       await page.context().setOffline(true);
-      await page.keyboard.press(`${MOD}+k`);
+      await page.keyboard.press(OPEN_PALETTE);
       const paletteDialog = page.locator("[data-command-palette]");
       await expect(paletteDialog).toBeVisible();
       const paletteInput = paletteDialog.getByRole("combobox");

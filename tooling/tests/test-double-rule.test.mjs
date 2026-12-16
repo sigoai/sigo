@@ -13,7 +13,7 @@ const at = (path) => resolve(root, path);
 
 it("rejects scripted model entries imported from production code and allows them in tests", () => {
   const production = [
-    "apps/host-daemon/src/daemon.ts",
+    "apps/desktop/src/main.ts",
     "contexts/bots/src/application/bot-service.ts",
     "packages/pi-brain-adapter/src/adapter.ts",
   ];
@@ -31,7 +31,7 @@ it("rejects scripted model entries imported from production code and allows them
     }
   }
   for (const path of [
-    "apps/host-daemon/test/fake-coding-plan.ts",
+    "apps/desktop/test/fake-coding-plan.ts",
     "contexts/bots/src/bots.test.ts",
     "packages/pi-brain-adapter/src/testing/faux-provider.ts",
     "tooling/tests/fake-coding-agent.ts",
@@ -55,7 +55,7 @@ it("rejects relative imports from production code into test support", () => {
 });
 
 it("rejects scripted model factories and test-only switches named in production code", () => {
-  const daemon = at("apps/host-daemon/src/daemon.ts");
+  const desktopMain = at("apps/desktop/src/main.ts");
   for (const name of [
     "createFauxBrainProvider",
     "registerFauxProvider",
@@ -66,18 +66,18 @@ it("rejects scripted model factories and test-only switches named in production 
     "hasLiveCliSubprocess",
     "sendWithoutModel",
   ]) {
-    expect(testSwitchReason(root, daemon, name), `production name ${name}`).toBeTruthy();
-    expect(testSwitchReason(root, at("apps/host-daemon/test/bots-api.test.ts"), name)).toBeNull();
+    expect(testSwitchReason(root, desktopMain, name), `production name ${name}`).toBeTruthy();
+    expect(testSwitchReason(root, at("apps/desktop/test/bots-api.test.ts"), name)).toBeNull();
   }
-  expect(testSwitchReason(root, daemon, "createBrainProviderRegistry")).toBeNull();
+  expect(testSwitchReason(root, desktopMain, "createBrainProviderRegistry")).toBeNull();
 });
 
 it("fails lint when production code assembles the faux provider", () => {
   // Real path: oxlint reports file names relative to a resolved working directory.
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sigo-test-double-lint-"));
   try {
-    const source = join(directory, "apps", "host-daemon", "src", "assembly.ts");
-    mkdirSync(join(directory, "apps", "host-daemon", "src"), { recursive: true });
+    const source = join(directory, "apps", "desktop", "src", "assembly.ts");
+    mkdirSync(join(directory, "apps", "desktop", "src"), { recursive: true });
     writeFileSync(
       source,
       `

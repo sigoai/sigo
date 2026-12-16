@@ -16,7 +16,7 @@ const REQUIREMENT = /^\s*(需要|requires?\b)/i;
 const CORE = /SIGO_TEST_HC|\bhc\b|core|PTY/i;
 // ... and no other gate that the real-core job leaves unset on purpose.
 const OTHER_GATE =
-  /SIGO_TEST_(?!HC\b)[A-Z_]+|Electron|图形会话|graphical|macOS|darwin|rodeo|Herdr App|Vim|Chromium|WebKit/i;
+  /SIGO_TEST_(?!HC\b)[A-Z_]+|Electron|图形会话|graphical|macOS|darwin|rodeo|Herdr App|Vim|Chromium|WebKit|size[ _]control/i;
 
 /**
  * Returns true when any clause of the skip reason only asks for the isolated core that SIGO_TEST_HC

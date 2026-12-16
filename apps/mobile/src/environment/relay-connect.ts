@@ -1,26 +1,23 @@
 import { sha256 } from "@noble/hashes/sha2.js";
-import { beginChannelGrant } from "@sigo/access/channel-client";
-import { AddDeviceRefused } from "@sigo/access/client";
-import { DEVICE_ACCESS_PATHS } from "@sigo/access/contract";
 import { MOBILE_APP_ORIGIN } from "@sigo/accounts/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import {
   ChannelCertificateRejected,
   ChannelPendingTrust,
   ChannelRevoked,
   createCertifiedChannelConnector,
   openRelayCarrier,
-  requestChannelSession,
   type ChannelManagerOptions,
 } from "@sigo/relay/channel-client";
 import type { ChannelManager } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
-import { z } from "zod";
 
 import { accountApi, AccountSessionExpired, GrantRefused } from "../account/account-api.ts";
 import { readBearer } from "../account/account-client.ts";
 import { readServiceRelay } from "../account/service-relay.ts";
 import { clearMobileEnvironment } from "../security/access-scopes.ts";
 import { EnvironmentError } from "./connection.ts";
+import { negotiateMobileDaemonHello } from "./daemon-protocol.ts";
 import { loadDevice, loadOrCreateDevice } from "./device-key.ts";
 import { mobileDeviceLabel } from "./device-label.ts";
 import { AccessRefused } from "./join.ts";
@@ -28,7 +25,6 @@ import type { PendingApproval, Target } from "./relay-target.ts";
 import { countRelayTraffic } from "./relay-traffic.ts";
 const TOKEN_REFRESH_MS = 10 * 60 * 1000;
 const ADMISSION_TIMEOUT_MS = 15_000;
-const trustedTicket = z.object({ trusted: z.literal(true) });
 
 type NativeWebSocket = new (
   url: string,
@@ -120,61 +116,60 @@ export function createMobileConnector(
       carrier: (attemptSignal) => carrier(attemptSignal).carrier,
       ...(ticket && {
         async redeemTicket(transport, attemptSignal) {
-          const reply = await requestChannelSession(
-            transport,
-            DEVICE_ACCESS_PATHS.ticket,
-            ticket,
-            attemptSignal,
-          );
-          if (reply.status === 403) throw new AddDeviceRefused("invalid_ticket");
-          if (reply.status !== 200) throw new EnvironmentError(reply.status);
-          trustedTicket.parse(reply.body);
+          const { redeemProtoChannelTicket } = await import("@sigo/environment/proto-relay");
+          await redeemProtoChannelTicket(transport, ticket, attemptSignal);
         },
       }),
       ...(target.enroll &&
         !warmOnly() &&
         !ticket && {
-          enrollment: (attemptSignal) =>
-            beginChannelGrant(
-              {
-                key: device.key,
-                pin,
-                sha256,
-                label: mobileDeviceLabel(),
-                issueGrant: async (publicKey, grantSignal) => {
-                  try {
-                    return await account.requestBootstrapGrant(
-                      environmentId,
-                      publicKey,
-                      grantSignal,
-                    );
-                  } catch (error) {
-                    if (error instanceof GrantRefused || error instanceof AccountSessionExpired)
-                      throw new AccessRefused("not_in_account");
-                    throw error;
-                  }
-                },
-                pending(waiting, cancel) {
-                  attemptApproval = {
-                    waiting,
-                    cancel,
-                    status: { state: "pending", expiresAt: waiting.expiresAt },
-                  };
-                  target.pending = attemptApproval;
-                },
-                approvalChanged(status) {
-                  if (attemptApproval) attemptApproval.status = status;
-                },
+          enrollment: async (attemptSignal) => {
+            const grantOptions = {
+              key: device.key,
+              pin,
+              sha256,
+              label: mobileDeviceLabel(),
+              issueGrant: async (publicKey: typeof device.key, grantSignal: AbortSignal) => {
+                try {
+                  return await account.requestBootstrapGrant(environmentId, publicKey, grantSignal);
+                } catch (error) {
+                  if (error instanceof GrantRefused || error instanceof AccountSessionExpired)
+                    throw new AccessRefused("not_in_account");
+                  throw error;
+                }
               },
-              attemptSignal,
-            ),
+              pending(
+                waiting: PendingApproval["waiting"],
+                cancel: (signal: AbortSignal) => Promise<void>,
+              ) {
+                attemptApproval = {
+                  waiting,
+                  cancel,
+                  status: { state: "pending", expiresAt: waiting.expiresAt },
+                };
+                target.pending = attemptApproval;
+              },
+              approvalChanged(status: PendingApproval["status"]) {
+                if (attemptApproval) attemptApproval.status = status;
+              },
+            };
+            const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
+            return beginProtoChannelGrant(grantOptions, attemptSignal);
+          },
         }),
     });
 
     let connected;
     try {
+      delete target.updateRequired;
       connected = await connector(early, active);
+      await negotiateMobileDaemonHello(connected.session, active);
     } catch (error) {
+      if (error instanceof EnvironmentUpdateRequired) {
+        target.updateRequired = error;
+        connected?.session.close(error);
+        throw error;
+      }
       if (error instanceof ChannelRevoked) return revoked(target);
       if (error instanceof ChannelPendingTrust) target.trusted = false;
       throw error;
@@ -201,6 +196,6 @@ export function createMobileConnector(
     void readManager()
       .request(key, CHANNEL_PING_PATH, {}, { signal: active })
       .catch(() => undefined);
-    return { ...connected, approval };
+    return { ...connected, earlyAccepted: false, approval };
   };
 }

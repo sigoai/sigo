@@ -236,19 +236,18 @@ test.each([
 });
 
 test.each([
-  ["apps/host-daemon/src/daemon.ts", "@sigo/host-daemon", true],
-  ["apps/host-daemon/src/stream-socket.ts", "@sigo/host-daemon", true],
-  ["apps/host-daemon/src/terminal-data-images.ts", "@sigo/host-daemon", true],
+  ["crates/sigo-daemon/src/lib.rs", "@sigo/web", true],
+  ["crates/sigo/src/main.rs", "@sigo/web", true],
   ["apps/web/src/features/desktop/use-desktop-bridge.ts", "@sigo/web", false],
   ["apps/web/src/features/workbench/user-terminal-clipboard.ts", "@sigo/web", true],
   ["contexts/environment/src/infrastructure/local-core-sockets.ts", "@sigo/environment", true],
   ["contexts/terminals/src/image-paste-contract.ts", "@sigo/terminals", true],
   ["packages/keymap/src/desktop-defaults.ts", "@sigo/keymap", true],
-  ["packages/hc-rpc/src/session.ts", "@sigo/hc-rpc", true],
+  ["packages/daemon-protocol/src/index.ts", "@sigo/daemon-protocol", true],
   ["tooling/test-fixtures/keymap.ts", "@sigo/test-fixtures", true],
 ])("selects native verification for %s", (file, name, realCore) => {
   const repo = repository();
-  const workspace = file.split("/").slice(0, 2).join("/");
+  const workspace = file.startsWith("crates/") ? "apps/web" : file.split("/").slice(0, 2).join("/");
   const base = repo.commit({ [`${workspace}/package.json`]: { name } });
   const candidate = repo.commit({ [file]: "source change" });
   const plan = planVerification({ cwd: repo.cwd, base, candidate });
@@ -452,4 +451,22 @@ test("uses the execution plan only after incremental CI is enabled", () => {
     "mobile-bundle",
   ]);
   expect(run("incremental", ["ci:full"])).toEqual(matrix);
+});
+
+test.each([
+  ["Cargo.toml", ["static", "types", "rust", "test", "test-discovery"]],
+  ["deny.toml", ["static", "types", "rust", "test", "test-discovery"]],
+  ["rust-toolchain.toml", ["static", "types", "rust", "test", "test-discovery"]],
+  [
+    "crates/sigo/src/main.rs",
+    ["static", "types", "rust", "test", "test-discovery", "cli-binary", "e2e-real-core", "desktop"],
+  ],
+])("selects the expected checks for root workspace Rust file %s", (file, expectedJobs) => {
+  const repo = repository();
+  const base = repo.commit();
+  const candidate = repo.commit({ [file]: "rust change" });
+  const plan = planVerification({ cwd: repo.cwd, base, candidate });
+  expect(plan.fallbackReasons).toEqual([]);
+  expect(plan.checks.rust?.reasons).toEqual([file]);
+  expect(plan.jobs).toEqual(expectedJobs);
 });

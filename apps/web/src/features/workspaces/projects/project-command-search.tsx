@@ -87,10 +87,12 @@ export function StandaloneProjectCommandPalette() {
   const palette = useProjectSearchPalette(open ? query : null);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTaskComposingKey(event) || event.altKey || event.shiftKey)
-        return;
-      if (!(isAppleTaskKeyboard ? event.metaKey : event.ctrlKey) || event.key.toLowerCase() !== "k")
-        return;
+      if (event.defaultPrevented || isTaskComposingKey(event) || event.altKey) return;
+      // Match both Web (Cmd+K / Ctrl+Shift+K) and Desktop (Cmd+K / Ctrl+K) command palette chords.
+      const wantsPalette = isAppleTaskKeyboard
+        ? event.metaKey && !event.ctrlKey && !event.shiftKey
+        : event.ctrlKey && !event.metaKey;
+      if (!wantsPalette || event.key.toLowerCase() !== "k") return;
       event.preventDefault();
       setQuery("");
       setOpen(true);

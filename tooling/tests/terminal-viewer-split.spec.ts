@@ -7,14 +7,10 @@ import { z } from "zod";
 
 import { terminalDirectorySchema } from "#test-fixtures/terminals-contract";
 
-import {
-  issueLocalOwnerToken,
-  localWorkbenchUrl,
-  readLocalCredential,
-} from "../../contexts/access/src/server.ts";
 import { requireScreenText } from "./canvas-probes.ts";
 import { captureScreen, cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
+import { runSigoCapture } from "./host-daemon-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 import { seedTerminalSplit } from "./terminal-split-fixture.ts";
@@ -172,9 +168,16 @@ for (const desktop of [false, true]) {
         viewer = await app.firstWindow();
         viewer.setDefaultTimeout(10_000);
         await expect(viewer.getByRole("separator").first()).toBeVisible();
-        const credential = readLocalCredential(join(root, "state"));
-        if (!credential) throw new Error("缺少桌面环境服务凭据");
-        const url = localWorkbenchUrl(credential, issueLocalOwnerToken(credential));
+        const opened = JSON.parse(
+          runSigoCapture({ PATH: process.env.PATH, SIGO_STATE_DIR: join(root, "state") }, [
+            "open",
+            "--print",
+            "--json",
+          ]).stdout,
+        ) as { url?: string };
+        if (!opened.url)
+          throw new Error("Desktop Host daemon did not return a Local workbench URL.");
+        const url = new URL(opened.url);
         await seedTerminalKeyboardCalibration(writer, url.origin);
         await writer.goto(url.href);
       } else {

@@ -1,4 +1,4 @@
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -179,4 +179,38 @@ test("服务给的环境公钥与二维码不一致时不连接环境，ticket �
     AbortSignal.timeout(30_000),
   );
   expect(await connects(device)).toBe("trusted");
+});
+
+test("revoked device cannot redeem a QR ticket and leaves the ticket unconsumed for another device", async () => {
+  const revoked = await createDevice();
+  await addDeviceWithCode(await scanCode(), phone(revoked).port, AbortSignal.timeout(30_000));
+  expect(await connects(revoked)).toBe("trusted");
+
+  const revokedId = createHash("sha256")
+    .update(
+      createPublicKey({ key: revoked.key, format: "jwk" }).export({ type: "spki", format: "der" }),
+    )
+    .digest("hex");
+  const access = new Access(join(root, "state"));
+  try {
+    expect(access.revokeKnownLocalDevice(revokedId)).toBe(true);
+  } finally {
+    access.close();
+  }
+  expect(await connects(revoked)).toBe("revoked");
+
+  const code = await scanCode();
+  expect(
+    await refusal(addDeviceWithCode(code, phone(revoked).port, AbortSignal.timeout(30_000))),
+  ).toBe("device_revoked");
+  expect(await connects(revoked)).toBe("revoked");
+
+  // Same ticket with a fresh login token still works for a non-revoked device.
+  const other = await createDevice();
+  await addDeviceWithCode(
+    { ...code, login: await issueLogin() },
+    phone(other).port,
+    AbortSignal.timeout(30_000),
+  );
+  expect(await connects(other)).toBe("trusted");
 });

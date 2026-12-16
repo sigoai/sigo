@@ -33,6 +33,7 @@ test("reasons gated on other requirements or fixture-only cases stay allowed", (
     "真实 core 的探针不上报 Agent 状态，Inbox 里没有可标记的条目",
     "机器目标只在协议夹具里预置。",
     "Requires a graphical session for Electron.",
+    "Requires a core with size control",
   ]) {
     assert.ok(!isCoreSkipReason(reason), reason);
   }

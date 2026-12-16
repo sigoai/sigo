@@ -33,8 +33,8 @@ import {
   TERMINAL_PREVIEWS_PATH,
   terminalDirectorySchema,
   terminalPreviewsResponseSchema,
+  type ExtendedInboxMarkAction,
   type InboxEntryIdentity,
-  type InboxMarkAction,
   type InboxRequest,
   type QuickReplySend,
   type TerminalInbox,
@@ -332,7 +332,7 @@ export function syncOfflineInbox(
 export async function markInboxEntry(
   environment: EnvironmentConnection,
   entry: InboxEntryIdentity,
-  action: InboxMarkAction,
+  action: ExtendedInboxMarkAction,
   signal: AbortSignal,
   canSend?: () => boolean,
 ) {

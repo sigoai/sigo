@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash, generateKeyPairSync, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
-import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -13,14 +12,13 @@ import {
   DEVICE_ACCESS_PATHS,
   grantCommitmentMessage,
 } from "@sigo/access/contract";
-import { Access, identifyChannelDevice } from "@sigo/access/server";
+import { identifyChannelDevice } from "@sigo/access/server";
 import {
   linkEnvironmentToAccount,
   loadRelayIdentity,
   readEnvironmentChannelKeys,
   runRelayConnector,
 } from "@sigo/environment/server";
-import { startHostDaemon } from "@sigo/host-daemon/daemon";
 import {
   createCertifiedChannelConnector,
   openChannelStream,
@@ -49,6 +47,8 @@ import { exportJWK, SignJWT, type JWTPayload } from "jose";
 import { Miniflare, type MiniflareOptions } from "miniflare";
 import { afterEach, expect, test } from "vitest";
 import { unstable_getMiniflareWorkerOptions } from "wrangler";
+
+import { createTestHostResponder } from "./test-host-responder.ts";
 const SERVICE = "https://api.service.test";
 const WEB = "https://web.test";
 const migrations = fileURLToPath(new URL("../../server/migrations", import.meta.url).href);
@@ -149,52 +149,6 @@ async function linkClient(db: D1Like) {
   };
 }
 
-async function inboxCore(path: string) {
-  const sockets = new Set<Socket>();
-  const listener = createServer((socket) => {
-    sockets.add(socket);
-    socket.on("error", () => socket.destroy());
-    socket.on("close", () => sockets.delete(socket));
-    let pending = "";
-    socket.setEncoding("utf8").on("data", (chunk: string) => {
-      const lines = (pending + chunk).split("\n");
-      pending = lines.pop() ?? "";
-      for (const line of lines) {
-        const call = JSON.parse(line) as {
-          id: number;
-          method: string;
-        };
-        const result =
-          call.method === "hello"
-            ? {
-                generation: 1,
-                framed: false,
-                core: {
-                  id: "relay-seam-core",
-                },
-              }
-            : {
-                terminals: [],
-                seq: 0,
-                channel: null,
-              };
-        socket.write(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: call.id,
-            result,
-          }) + "\n",
-        );
-      }
-    });
-  });
-  listener.listen(path);
-  await once(listener, "listening");
-  return async () => {
-    for (const socket of sockets) socket.destroy();
-    await new Promise<void>((resolve) => listener.close(() => resolve()));
-  };
-}
 async function deviceSigner(): Promise<DeviceSigner> {
   const pair = await crypto.subtle.generateKey(
     {
@@ -341,21 +295,9 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
   const setup = new AbortController();
   const lifetime = AbortSignal.any([setup.signal, AbortSignal.timeout(20_000)]);
   const directory = join(root, "state");
-  const assets = join(root, "assets");
-  const corePath = join(root, "core.sock");
-  mkdirSync(assets);
-  writeFileSync(join(assets, "index.html"), "<!doctype html><html></html>");
-  const stopCore = await inboxCore(corePath);
-  const started = await startHostDaemon({
-    host: "cli",
-    stateDirectory: directory,
-    coreSockets: [corePath],
-    port: 0,
-    webAssets: assets,
-  });
-  assert.equal(started.kind, "started");
-  const host = started.hostDaemon;
-  const access = new Access(directory);
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const host = await createTestHostResponder(directory);
+  const access = host.access;
   let transport: Promise<void> | undefined;
   let issuer: Awaited<ReturnType<typeof grantIssuer>> | undefined;
   const sessions = new Set<Session>();
@@ -787,9 +729,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     for (const session of sessions) session.close();
     setup.abort();
     await transport;
-    access.close();
     await host.stop();
-    await stopCore();
     await issuer?.close();
     rmSync(root, {
       recursive: true,

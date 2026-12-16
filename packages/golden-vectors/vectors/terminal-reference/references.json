@@ -1,0 +1,1274 @@
+{
+  "description": "Terminal references (apps/cli/src/reference-grammar.ts, reference.ts; ADR-0063): `computer[:target]/space/tab.pane`. `parse` lists each selector's parts per expected kind (null when invalid); parts are percent-decoded and absent parts are omitted. `format` turns a location into a selector. `resolve` resolves selectors against `catalog`.",
+  "parse": [
+    {
+      "selector": "",
+      "results": {
+        "computer": {},
+        "target": {},
+        "space": {},
+        "tab": {},
+        "pane": {}
+      }
+    },
+    {
+      "selector": "mac",
+      "results": {
+        "computer": {
+          "computer": "mac"
+        },
+        "target": {
+          "target": "mac"
+        },
+        "space": {
+          "space": "mac"
+        },
+        "tab": {
+          "tab": "mac"
+        },
+        "pane": {
+          "pane": "mac"
+        }
+      }
+    },
+    {
+      "selector": "mac:",
+      "results": {
+        "computer": null,
+        "target": {
+          "computer": "mac"
+        },
+        "space": {
+          "computer": "mac"
+        },
+        "tab": {
+          "computer": "mac"
+        },
+        "pane": {
+          "computer": "mac"
+        }
+      }
+    },
+    {
+      "selector": ":dev",
+      "results": {
+        "computer": null,
+        "target": {
+          "target": "dev"
+        },
+        "space": {
+          "target": "dev"
+        },
+        "tab": {
+          "target": "dev"
+        },
+        "pane": {
+          "target": "dev"
+        }
+      }
+    },
+    {
+      "selector": "mac:dev",
+      "results": {
+        "computer": null,
+        "target": {
+          "computer": "mac",
+          "target": "dev"
+        },
+        "space": {
+          "computer": "mac",
+          "target": "dev"
+        },
+        "tab": {
+          "computer": "mac",
+          "target": "dev"
+        },
+        "pane": {
+          "computer": "mac",
+          "target": "dev"
+        }
+      }
+    },
+    {
+      "selector": "mac:dev:extra",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": null,
+        "pane": null
+      }
+    },
+    {
+      "selector": "mac/",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": {
+          "computer": "mac"
+        },
+        "tab": {
+          "space": "mac"
+        },
+        "pane": {
+          "space": "mac"
+        }
+      }
+    },
+    {
+      "selector": "/sigo",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": {
+          "space": "sigo"
+        },
+        "tab": {
+          "tab": "sigo"
+        },
+        "pane": {
+          "pane": "sigo"
+        }
+      }
+    },
+    {
+      "selector": "mac/sigo",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": {
+          "computer": "mac",
+          "space": "sigo"
+        },
+        "tab": {
+          "space": "mac",
+          "tab": "sigo"
+        },
+        "pane": {
+          "space": "mac",
+          "pane": "sigo"
+        }
+      }
+    },
+    {
+      "selector": "mac:dev/sigo",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": {
+          "computer": "mac",
+          "target": "dev",
+          "space": "sigo"
+        },
+        "tab": {
+          "computer": "mac",
+          "target": "dev",
+          "tab": "sigo"
+        },
+        "pane": {
+          "computer": "mac",
+          "target": "dev",
+          "pane": "sigo"
+        }
+      }
+    },
+    {
+      "selector": "mac//",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": {
+          "computer": "mac"
+        },
+        "pane": {
+          "computer": "mac"
+        }
+      }
+    },
+    {
+      "selector": "mac/sigo/main",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "main"
+        },
+        "pane": {
+          "computer": "mac",
+          "space": "sigo",
+          "pane": "main"
+        }
+      }
+    },
+    {
+      "selector": "mac/sigo/main.shell",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "main.shell"
+        },
+        "pane": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "main",
+          "pane": "shell"
+        }
+      }
+    },
+    {
+      "selector": "mac/sigo/.shell",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": ".shell"
+        },
+        "pane": {
+          "computer": "mac",
+          "space": "sigo",
+          "pane": "shell"
+        }
+      }
+    },
+    {
+      "selector": "mac/sigo/main.",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "main."
+        },
+        "pane": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "main"
+        }
+      }
+    },
+    {
+      "selector": "mac:dev/sigo/main.shell",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": {
+          "computer": "mac",
+          "target": "dev",
+          "space": "sigo",
+          "tab": "main.shell"
+        },
+        "pane": {
+          "computer": "mac",
+          "target": "dev",
+          "space": "sigo",
+          "tab": "main",
+          "pane": "shell"
+        }
+      }
+    },
+    {
+      "selector": "mac/sigo/main.shell.extra",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "main.shell.extra"
+        },
+        "pane": null
+      }
+    },
+    {
+      "selector": "sigo/main.shell",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": {
+          "computer": "sigo",
+          "space": "main.shell"
+        },
+        "tab": {
+          "space": "sigo",
+          "tab": "main.shell"
+        },
+        "pane": {
+          "space": "sigo",
+          "tab": "main",
+          "pane": "shell"
+        }
+      }
+    },
+    {
+      "selector": "mac:dev/main.shell",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": {
+          "computer": "mac",
+          "target": "dev",
+          "space": "main.shell"
+        },
+        "tab": {
+          "computer": "mac",
+          "target": "dev",
+          "tab": "main.shell"
+        },
+        "pane": {
+          "computer": "mac",
+          "target": "dev",
+          "tab": "main",
+          "pane": "shell"
+        }
+      }
+    },
+    {
+      "selector": "main.shell",
+      "results": {
+        "computer": {
+          "computer": "main.shell"
+        },
+        "target": {
+          "target": "main.shell"
+        },
+        "space": {
+          "space": "main.shell"
+        },
+        "tab": {
+          "tab": "main.shell"
+        },
+        "pane": {
+          "tab": "main",
+          "pane": "shell"
+        }
+      }
+    },
+    {
+      "selector": "shell",
+      "results": {
+        "computer": {
+          "computer": "shell"
+        },
+        "target": {
+          "target": "shell"
+        },
+        "space": {
+          "space": "shell"
+        },
+        "tab": {
+          "tab": "shell"
+        },
+        "pane": {
+          "pane": "shell"
+        }
+      }
+    },
+    {
+      "selector": "a/b/c/d",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": null,
+        "pane": null
+      }
+    },
+    {
+      "selector": "My%20Mac",
+      "results": {
+        "computer": {
+          "computer": "My Mac"
+        },
+        "target": {
+          "target": "My Mac"
+        },
+        "space": {
+          "space": "My Mac"
+        },
+        "tab": {
+          "tab": "My Mac"
+        },
+        "pane": {
+          "pane": "My Mac"
+        }
+      }
+    },
+    {
+      "selector": "mac%3Adev",
+      "results": {
+        "computer": {
+          "computer": "mac:dev"
+        },
+        "target": {
+          "target": "mac:dev"
+        },
+        "space": {
+          "space": "mac:dev"
+        },
+        "tab": {
+          "tab": "mac:dev"
+        },
+        "pane": {
+          "pane": "mac:dev"
+        }
+      }
+    },
+    {
+      "selector": "mac/my%2Fspace",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": {
+          "computer": "mac",
+          "space": "my/space"
+        },
+        "tab": {
+          "space": "mac",
+          "tab": "my/space"
+        },
+        "pane": {
+          "space": "mac",
+          "pane": "my/space"
+        }
+      }
+    },
+    {
+      "selector": "mac/sigo/v1%2E2.shell",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "v1.2.shell"
+        },
+        "pane": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "v1.2",
+          "pane": "shell"
+        }
+      }
+    },
+    {
+      "selector": "caf%C3%A9",
+      "results": {
+        "computer": {
+          "computer": "café"
+        },
+        "target": {
+          "target": "café"
+        },
+        "space": {
+          "space": "café"
+        },
+        "tab": {
+          "tab": "café"
+        },
+        "pane": {
+          "pane": "café"
+        }
+      }
+    },
+    {
+      "selector": "%E0%A4%A",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": null,
+        "pane": null
+      }
+    },
+    {
+      "selector": "%20",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": null,
+        "pane": null
+      }
+    },
+    {
+      "selector": "%20%20/sigo",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": null,
+        "pane": null
+      }
+    },
+    {
+      "selector": "a%00b",
+      "results": {
+        "computer": {
+          "computer": "a\u0000b"
+        },
+        "target": {
+          "target": "a\u0000b"
+        },
+        "space": {
+          "space": "a\u0000b"
+        },
+        "tab": {
+          "tab": "a\u0000b"
+        },
+        "pane": {
+          "pane": "a\u0000b"
+        }
+      }
+    },
+    {
+      "selector": "a\u0001b",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": null,
+        "pane": null
+      }
+    },
+    {
+      "selector": "mac/sigo/t%C3%A4b.p%2E1",
+      "results": {
+        "computer": null,
+        "target": null,
+        "space": null,
+        "tab": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "täb.p.1"
+        },
+        "pane": {
+          "computer": "mac",
+          "space": "sigo",
+          "tab": "täb",
+          "pane": "p.1"
+        }
+      }
+    }
+  ],
+  "format": [
+    {
+      "location": {
+        "computerId": "c-mac"
+      },
+      "selector": "c-mac"
+    },
+    {
+      "location": {
+        "computerId": "c-mac",
+        "targetId": "dev"
+      },
+      "selector": "c-mac:dev"
+    },
+    {
+      "location": {
+        "computerId": "c-mac",
+        "spaceId": "sp1"
+      },
+      "selector": "c-mac/sp1"
+    },
+    {
+      "location": {
+        "computerId": "c-mac",
+        "targetId": "dev",
+        "spaceId": "sp3",
+        "tabId": "tb4",
+        "paneId": "p5"
+      },
+      "selector": "c-mac:dev/sp3/tb4.p5"
+    },
+    {
+      "location": {
+        "computerId": "c-mac",
+        "spaceId": "sp1",
+        "tabId": "tb1"
+      },
+      "selector": "c-mac/sp1/tb1"
+    },
+    {
+      "location": {
+        "computerId": "a:b/c%d",
+        "targetId": "t:1/2",
+        "spaceId": "s/p%",
+        "tabId": "t.a/b",
+        "paneId": "p.a/b"
+      },
+      "selector": "a%3Ab%2Fc%25d:t%3A1%2F2/s%2Fp%25/t%2Ea%2Fb.p%2Ea%2Fb"
+    },
+    {
+      "location": {
+        "computerId": "c",
+        "spaceId": "s.1",
+        "tabId": "t.1"
+      },
+      "selector": "c/s.1/t.1"
+    },
+    {
+      "location": {
+        "computerId": "café",
+        "spaceId": "space with spaces",
+        "tabId": "tab\u0007bell",
+        "paneId": "pane"
+      },
+      "selector": "café/space with spaces/tab%07bell.pane%C2%9B"
+    }
+  ],
+  "catalog": [
+    {
+      "id": "c-mac",
+      "name": "Mac",
+      "targets": [
+        {
+          "id": "default",
+          "default": true,
+          "socketPath": "/run/sigo/core.sock",
+          "spaces": [
+            {
+              "id": "sp1",
+              "name": "sigo",
+              "checkoutDirectory": "/home/u/sigo",
+              "tabs": [
+                {
+                  "id": "tb1",
+                  "name": "main",
+                  "panes": [
+                    {
+                      "id": "p1",
+                      "name": "shell",
+                      "terminalAddress": "t1"
+                    },
+                    {
+                      "id": "p2",
+                      "name": "agent",
+                      "terminalAddress": "t2"
+                    }
+                  ]
+                },
+                {
+                  "id": "tb2",
+                  "name": "docs",
+                  "panes": [
+                    {
+                      "id": "p3",
+                      "terminalAddress": "t3"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "sp2",
+              "name": "Sigo Web",
+              "tabs": [
+                {
+                  "id": "tb3",
+                  "name": "main",
+                  "panes": [
+                    {
+                      "id": "p4",
+                      "name": "shell",
+                      "terminalAddress": "t4"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "dev",
+          "name": "devbox",
+          "spaces": [
+            {
+              "id": "sp3",
+              "name": "sigo",
+              "tabs": [
+                {
+                  "id": "tb4",
+                  "name": "main",
+                  "panes": [
+                    {
+                      "id": "p5",
+                      "name": "shell",
+                      "terminalAddress": "t5"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c-linux",
+      "name": "Linux box",
+      "targets": [
+        {
+          "id": "default",
+          "spaces": [
+            {
+              "id": "sp9",
+              "name": "infra",
+              "tabs": [
+                {
+                  "id": "tb9",
+                  "panes": [
+                    {
+                      "id": "p9",
+                      "terminalAddress": "t9"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "c-mac-mini",
+      "name": "Mac mini",
+      "targets": [
+        {
+          "id": "default",
+          "spaces": []
+        }
+      ]
+    }
+  ],
+  "resolve": [
+    {
+      "name": "computer-by-id",
+      "kind": "computer",
+      "selector": "c-mac",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac"
+        }
+      }
+    },
+    {
+      "name": "computer-name-beats-prefix",
+      "kind": "computer",
+      "selector": "mac",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac"
+        }
+      }
+    },
+    {
+      "name": "computer-unique-prefix",
+      "kind": "computer",
+      "selector": "c-mac-",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac-mini"
+        }
+      }
+    },
+    {
+      "name": "computer-prefix-ambiguous",
+      "kind": "computer",
+      "selector": "c-m",
+      "result": {
+        "kind": "ambiguous",
+        "candidates": [
+          {
+            "selector": "c-mac",
+            "label": "Mac",
+            "location": {
+              "computerId": "c-mac"
+            }
+          },
+          {
+            "selector": "c-mac-mini",
+            "label": "Mac mini",
+            "location": {
+              "computerId": "c-mac-mini"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "computer-unmatched",
+      "kind": "computer",
+      "selector": "zzz",
+      "result": {
+        "kind": "unmatched",
+        "resource": "computer",
+        "value": "zzz"
+      }
+    },
+    {
+      "name": "computer-missing",
+      "kind": "computer",
+      "selector": "",
+      "result": {
+        "kind": "missing",
+        "candidates": [
+          {
+            "selector": "c-linux",
+            "label": "Linux box",
+            "location": {
+              "computerId": "c-linux"
+            }
+          },
+          {
+            "selector": "c-mac",
+            "label": "Mac",
+            "location": {
+              "computerId": "c-mac"
+            }
+          },
+          {
+            "selector": "c-mac-mini",
+            "label": "Mac mini",
+            "location": {
+              "computerId": "c-mac-mini"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "computer-percent-encoded-name",
+      "kind": "computer",
+      "selector": "Mac%20mini",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac-mini"
+        }
+      }
+    },
+    {
+      "name": "target-by-name",
+      "kind": "target",
+      "selector": "mac:devbox",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "dev"
+        }
+      }
+    },
+    {
+      "name": "target-without-computer",
+      "kind": "target",
+      "selector": "mac",
+      "result": {
+        "kind": "unmatched",
+        "resource": "target",
+        "value": "mac"
+      }
+    },
+    {
+      "name": "target-missing",
+      "kind": "target",
+      "selector": "mac:",
+      "result": {
+        "kind": "missing",
+        "candidates": [
+          {
+            "selector": "c-mac:default",
+            "label": "Mac",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "default"
+            }
+          },
+          {
+            "selector": "c-mac:dev",
+            "label": "Mac / devbox",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "dev"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "space-default-target",
+      "kind": "space",
+      "selector": "mac/sigo",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp1"
+        }
+      }
+    },
+    {
+      "name": "space-named-target",
+      "kind": "space",
+      "selector": "mac:dev/sigo",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "dev",
+          "spaceId": "sp3"
+        }
+      }
+    },
+    {
+      "name": "space-ambiguous-across-targets",
+      "kind": "space",
+      "selector": "sigo",
+      "result": {
+        "kind": "ambiguous",
+        "candidates": [
+          {
+            "selector": "c-mac:default/sp1",
+            "label": "Mac / sigo",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "default",
+              "spaceId": "sp1"
+            }
+          },
+          {
+            "selector": "c-mac:dev/sp3",
+            "label": "Mac / devbox / sigo",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "dev",
+              "spaceId": "sp3"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "space-case-insensitive-name",
+      "kind": "space",
+      "selector": "mac/SIGO WEB",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp2"
+        }
+      }
+    },
+    {
+      "name": "space-from-checkout",
+      "kind": "space",
+      "selector": "",
+      "context": {
+        "checkoutDirectory": "/home/u/sigo"
+      },
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp1"
+        }
+      }
+    },
+    {
+      "name": "space-unmatched",
+      "kind": "space",
+      "selector": "mac",
+      "result": {
+        "kind": "unmatched",
+        "resource": "space",
+        "value": "mac"
+      }
+    },
+    {
+      "name": "space-missing",
+      "kind": "space",
+      "selector": "mac:",
+      "result": {
+        "kind": "missing",
+        "candidates": [
+          {
+            "selector": "c-mac:default/sp1",
+            "label": "Mac / sigo",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "default",
+              "spaceId": "sp1"
+            }
+          },
+          {
+            "selector": "c-mac:default/sp2",
+            "label": "Mac / Sigo Web",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "default",
+              "spaceId": "sp2"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "tab-by-name",
+      "kind": "tab",
+      "selector": "mac/sigo/main",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp1",
+          "tabId": "tb1"
+        }
+      }
+    },
+    {
+      "name": "tab-by-prefix",
+      "kind": "tab",
+      "selector": "mac/sigo/d",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp1",
+          "tabId": "tb2"
+        }
+      }
+    },
+    {
+      "name": "tab-unmatched-space",
+      "kind": "tab",
+      "selector": "mac/sigo",
+      "result": {
+        "kind": "unmatched",
+        "resource": "space",
+        "value": "mac"
+      }
+    },
+    {
+      "name": "tab-missing",
+      "kind": "tab",
+      "selector": "mac:",
+      "result": {
+        "kind": "missing",
+        "candidates": [
+          {
+            "selector": "c-mac:default/sp1/tb1",
+            "label": "Mac / sigo / main",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "default",
+              "spaceId": "sp1",
+              "tabId": "tb1"
+            }
+          },
+          {
+            "selector": "c-mac:default/sp1/tb2",
+            "label": "Mac / sigo / docs",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "default",
+              "spaceId": "sp1",
+              "tabId": "tb2"
+            }
+          },
+          {
+            "selector": "c-mac:default/sp2/tb3",
+            "label": "Mac / Sigo Web / main",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "default",
+              "spaceId": "sp2",
+              "tabId": "tb3"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "pane-full",
+      "kind": "pane",
+      "selector": "mac/sigo/main.shell",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp1",
+          "tabId": "tb1",
+          "paneId": "p1",
+          "terminalAddress": "t1"
+        }
+      }
+    },
+    {
+      "name": "pane-without-tab",
+      "kind": "pane",
+      "selector": "mac/sigo/agent",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp1",
+          "tabId": "tb1",
+          "paneId": "p2",
+          "terminalAddress": "t2"
+        }
+      }
+    },
+    {
+      "name": "pane-by-terminal-address",
+      "kind": "pane",
+      "selector": "mac/sigo/t3",
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp1",
+          "tabId": "tb2",
+          "paneId": "p3",
+          "terminalAddress": "t3"
+        }
+      }
+    },
+    {
+      "name": "pane-ambiguous",
+      "kind": "pane",
+      "selector": "shell",
+      "result": {
+        "kind": "ambiguous",
+        "candidates": [
+          {
+            "selector": "c-mac:default/sp1/tb1.p1",
+            "label": "Mac / sigo / main / shell",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "default",
+              "spaceId": "sp1",
+              "tabId": "tb1",
+              "paneId": "p1",
+              "terminalAddress": "t1"
+            }
+          },
+          {
+            "selector": "c-mac:default/sp2/tb3.p4",
+            "label": "Mac / Sigo Web / main / shell",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "default",
+              "spaceId": "sp2",
+              "tabId": "tb3",
+              "paneId": "p4",
+              "terminalAddress": "t4"
+            }
+          },
+          {
+            "selector": "c-mac:dev/sp3/tb4.p5",
+            "label": "Mac / devbox / sigo / main / shell",
+            "location": {
+              "computerId": "c-mac",
+              "targetId": "dev",
+              "spaceId": "sp3",
+              "tabId": "tb4",
+              "paneId": "p5",
+              "terminalAddress": "t5"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "pane-unmatched",
+      "kind": "pane",
+      "selector": "mac/sigo/main.nope",
+      "result": {
+        "kind": "unmatched",
+        "resource": "pane",
+        "value": "nope"
+      }
+    },
+    {
+      "name": "pane-from-context",
+      "kind": "pane",
+      "selector": "",
+      "context": {
+        "pane": {
+          "socketPath": "/run/sigo/core.sock",
+          "terminalAddress": "t2"
+        }
+      },
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp1",
+          "tabId": "tb1",
+          "paneId": "p2",
+          "terminalAddress": "t2"
+        }
+      }
+    },
+    {
+      "name": "pane-name-inside-context-space",
+      "kind": "pane",
+      "selector": "shell",
+      "context": {
+        "pane": {
+          "socketPath": "/run/sigo/core.sock",
+          "terminalAddress": "t2"
+        }
+      },
+      "result": {
+        "kind": "resolved",
+        "location": {
+          "computerId": "c-mac",
+          "targetId": "default",
+          "spaceId": "sp1",
+          "tabId": "tb1",
+          "paneId": "p1",
+          "terminalAddress": "t1"
+        }
+      }
+    },
+    {
+      "name": "pane-invalid",
+      "kind": "pane",
+      "selector": "a/b/c/d",
+      "result": {
+        "kind": "invalid"
+      }
+    }
+  ]
+}

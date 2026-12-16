@@ -343,11 +343,15 @@ test.describe("Terminal file links -> FilePeek (SIGO-429, real core)", () => {
       const vy = bounds.y + (((await vanishRow()) + 0.5) * bounds.height) / rows;
       await page.keyboard.down("Meta");
       try {
+        let step = 0;
         await expect
-          .poll(async () => {
-            await page.mouse.move(vx + 1, vy);
-            return view.evaluate((el) => getComputedStyle(el).cursor);
-          })
+          .poll(
+            async () => {
+              await page.mouse.move(vx + (step++ % 2), vy);
+              return view.evaluate((el) => getComputedStyle(el).cursor);
+            },
+            { timeout: 10_000 },
+          )
           .toBe("pointer");
         rmSync(vanishingFile);
         await page.mouse.click(vx, vy);

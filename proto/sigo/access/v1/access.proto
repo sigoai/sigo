@@ -1,0 +1,267 @@
+syntax = "proto3";
+
+package sigo.access.v1;
+
+// Trusted-device and Relay-channel Access RPCs.
+// Local owner calls are always rejected with PERMISSION_DENIED (`device_only`).
+service DeviceAccessService {
+  rpc RedeemGrant(RedeemGrantRequest) returns (RedeemGrantResponse);
+  rpc RedeemTicket(RedeemTicketRequest) returns (RedeemTicketResponse);
+  rpc GetApprovalStatus(GetApprovalStatusRequest) returns (GetApprovalStatusResponse);
+  rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
+  rpc SetPolicy(SetPolicyRequest) returns (SetPolicyResponse);
+  rpc ApproveDevice(ApproveDeviceRequest) returns (ApproveDeviceResponse);
+  rpc DenyDevice(DenyDeviceRequest) returns (DenyDeviceResponse);
+  rpc ConfirmDevice(ConfirmDeviceRequest) returns (ConfirmDeviceResponse);
+  rpc RevokeDevice(RevokeDeviceRequest) returns (RevokeDeviceResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+}
+
+// Local-owner Access management RPCs (CLI, Local workbench, Desktop).
+// Remote Trusted device calls are always rejected with PERMISSION_DENIED (`owner_only`).
+service OwnerAccessService {
+  rpc ListOwnerDevices(ListOwnerDevicesRequest) returns (ListOwnerDevicesResponse);
+  rpc SetOwnerPolicy(SetOwnerPolicyRequest) returns (SetOwnerPolicyResponse);
+  rpc ApproveOwnerDevice(ApproveOwnerDeviceRequest) returns (ApproveOwnerDeviceResponse);
+  rpc DenyOwnerDevice(DenyOwnerDeviceRequest) returns (DenyOwnerDeviceResponse);
+  rpc ConfirmOwnerDevice(ConfirmOwnerDeviceRequest) returns (ConfirmOwnerDeviceResponse);
+  rpc RevokeOwnerDevice(RevokeOwnerDeviceRequest) returns (RevokeOwnerDeviceResponse);
+  rpc RestoreOwnerDevice(RestoreOwnerDeviceRequest) returns (RestoreOwnerDeviceResponse);
+  rpc IssueTicket(IssueTicketRequest) returns (IssueTicketResponse);
+  rpc GetTicketStatus(GetTicketStatusRequest) returns (GetTicketStatusResponse);
+  rpc CancelTicket(CancelTicketRequest) returns (CancelTicketResponse);
+}
+
+message DeviceLabel {
+  string name = 1;
+  string kind = 2;
+}
+
+message TrustedDevice {
+  string id = 1;
+  string name = 2;
+  bool has_name = 3;
+  string kind = 4;
+  bool has_kind = 5;
+  string added_via = 6;
+  int64 added_at_ms = 7 [jstype = JS_NUMBER];
+  bool has_added_at = 8;
+  int64 last_active_at_ms = 9 [jstype = JS_NUMBER];
+  bool has_last_active_at = 10;
+  bool online = 11;
+  bool confirmed = 12;
+}
+
+message PendingApproval {
+  string device_id = 1;
+  string name = 2;
+  bool has_name = 3;
+  string kind = 4;
+  bool has_kind = 5;
+  string code = 6;
+  int64 expires_at_ms = 7 [jstype = JS_NUMBER];
+}
+
+message RevokedDevice {
+  string id = 1;
+  int64 revoked_at_ms = 2 [jstype = JS_NUMBER];
+}
+
+message RedeemGrantRequest {
+  string grant = 1;
+  string nonce = 2;
+  DeviceLabel device = 3;
+}
+
+enum RedeemGrantOutcome {
+  REDEEM_GRANT_OUTCOME_UNSPECIFIED = 0;
+  REDEEM_GRANT_OUTCOME_TRUSTED = 1;
+  REDEEM_GRANT_OUTCOME_PENDING = 2;
+}
+
+message RedeemGrantResponse {
+  RedeemGrantOutcome outcome = 1;
+  int64 pending_expires_at_ms = 2 [jstype = JS_NUMBER];
+}
+
+message RedeemTicketRequest {
+  string ticket = 1;
+  DeviceLabel device = 2;
+}
+
+message RedeemTicketResponse {
+  bool trusted = 1;
+}
+
+message GetApprovalStatusRequest {}
+
+enum ApprovalState {
+  APPROVAL_STATE_UNSPECIFIED = 0;
+  APPROVAL_STATE_PENDING = 1;
+  APPROVAL_STATE_APPROVED = 2;
+  APPROVAL_STATE_DENIED = 3;
+  APPROVAL_STATE_EXPIRED = 4;
+}
+
+message GetApprovalStatusResponse {
+  ApprovalState state = 1;
+  int64 expires_at_ms = 2 [jstype = JS_NUMBER];
+}
+
+message ListDevicesRequest {}
+
+message ListDevicesResponse {
+  string current_device_id = 1;
+  repeated TrustedDevice devices = 2;
+  string policy = 3;
+  repeated PendingApproval approvals = 4;
+}
+
+message SetPolicyRequest {
+  string policy = 1;
+}
+
+message SetPolicyResponse {
+  string policy = 1;
+}
+
+message ApproveDeviceRequest {
+  string device_id = 1;
+}
+
+message ApproveDeviceResponse {
+  bool approved = 1;
+}
+
+message DenyDeviceRequest {
+  string device_id = 1;
+}
+
+message DenyDeviceResponse {
+  bool denied = 1;
+}
+
+message ConfirmDeviceRequest {
+  string device_id = 1;
+}
+
+message ConfirmDeviceResponse {
+  bool confirmed = 1;
+}
+
+message RevokeDeviceRequest {
+  string device_id = 1;
+}
+
+message RevokeDeviceResponse {
+  bool revoked = 1;
+}
+
+message LogoutRequest {}
+
+message LogoutResponse {
+  bool disconnected = 1;
+}
+
+message ListOwnerDevicesRequest {}
+
+message ListOwnerDevicesResponse {
+  string policy = 1;
+  repeated PendingApproval approvals = 2;
+  repeated TrustedDevice devices = 3;
+  repeated RevokedDevice revoked = 4;
+}
+
+message SetOwnerPolicyRequest {
+  string policy = 1;
+}
+
+message SetOwnerPolicyResponse {
+  string policy = 1;
+}
+
+message ApproveOwnerDeviceRequest {
+  string device_id = 1;
+  string expected_code = 2;
+  bool has_expected_approval = 3;
+  int64 expected_expires_at_ms = 4 [jstype = JS_NUMBER];
+}
+
+message ApproveOwnerDeviceResponse {
+  bool done = 1;
+  string policy = 2;
+}
+
+message DenyOwnerDeviceRequest {
+  string device_id = 1;
+}
+
+message DenyOwnerDeviceResponse {
+  bool done = 1;
+  string policy = 2;
+}
+
+message ConfirmOwnerDeviceRequest {
+  string device_id = 1;
+}
+
+message ConfirmOwnerDeviceResponse {
+  bool done = 1;
+  string policy = 2;
+}
+
+message RevokeOwnerDeviceRequest {
+  string device_id = 1;
+}
+
+message RevokeOwnerDeviceResponse {
+  bool done = 1;
+  string policy = 2;
+}
+
+message RestoreOwnerDeviceRequest {
+  string device_id = 1;
+}
+
+message RestoreOwnerDeviceResponse {
+  bool done = 1;
+  string policy = 2;
+}
+
+message IssueTicketRequest {}
+
+message IssueTicketResponse {
+  string ticket = 1;
+  int64 expires_at_ms = 2 [jstype = JS_NUMBER];
+  string environment_id = 3;
+  string fingerprint = 4;
+  string computer = 5;
+}
+
+message GetTicketStatusRequest {
+  string ticket = 1;
+}
+
+enum TicketState {
+  TICKET_STATE_UNSPECIFIED = 0;
+  TICKET_STATE_WAITING = 1;
+  TICKET_STATE_REDEEMED = 2;
+  TICKET_STATE_EXPIRED = 3;
+}
+
+message GetTicketStatusResponse {
+  TicketState state = 1;
+  int64 expires_at_ms = 2 [jstype = JS_NUMBER];
+  string device_name = 3;
+  bool has_device_name = 4;
+  string device_kind = 5;
+  bool has_device_kind = 6;
+}
+
+message CancelTicketRequest {
+  string ticket = 1;
+}
+
+message CancelTicketResponse {
+  bool done = 1;
+}

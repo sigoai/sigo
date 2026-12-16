@@ -191,21 +191,13 @@ test("外部改名、标签和分屏即时出现在工作台；Sigo 编辑保留
   // Sigo renames via the same workbench API; upstream unknown fields and the webview node are preserved on write-back.
   // Take version directly from core's latest document (matching the page's push-synced version) without reading /api/layout.
   const beforeEdit = await readDocument(core.socketPath);
-  const rename = await page.evaluate(
-    async ({ coreId, version }) => {
-      const response = await fetch("/api/layout/edit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          coreId,
-          version,
-          intent: { kind: "rename", spaceId: "sp-raw", name: "本端改名" },
-        }),
-      });
-      return { status: response.status, body: await response.json() };
-    },
-    { coreId: firstCore, version: beforeEdit.version },
-  );
+  const owner = await local.owner();
+  const renameRes = await owner("/api/layout/edit", {
+    coreId: firstCore,
+    version: beforeEdit.version,
+    intent: { kind: "rename", spaceId: "sp-raw", name: "本端改名" },
+  });
+  const rename = { status: renameRes.status, body: await renameRes.json() };
   expect(rename.status).toBe(200);
   const written = await readDocument(core.socketPath);
   expect(written.value.futureLayout).toEqual({ keep: true });
@@ -315,21 +307,13 @@ test("两个页面各自停在不同的 Space；过期写入不覆盖较新文�
     await expect(tabBar(pageB).getByRole("tab", { name: "A 标签" })).toBeVisible();
 
     // Stale request: page writes with old version, gets 409 with latest snapshot; document preserves the external rename.
-    const stale = await pageA.evaluate(
-      async ({ version, coreId }) => {
-        const response = await fetch("/api/layout/edit", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            coreId,
-            version,
-            intent: { kind: "rename", spaceId: "sp-b", name: "过期写入" },
-          }),
-        });
-        return { status: response.status, body: await response.json() };
-      },
-      { version: before.version, coreId: (await coreIds(pageA))[0] },
-    );
+    const owner = await local.owner();
+    const staleRes = await owner("/api/layout/edit", {
+      version: before.version,
+      coreId: (await coreIds(pageA))[0],
+      intent: { kind: "rename", spaceId: "sp-b", name: "过期写入" },
+    });
+    const stale = { status: staleRes.status, body: await staleRes.json() };
     expect(stale.status).toBe(409);
     expect(stale.body).toMatchObject({ version: before.version + 1 });
 

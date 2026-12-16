@@ -1,0 +1,98 @@
+syntax = "proto3";
+
+package sigo.environment.v1;
+
+service EnvironmentService {
+  rpc Hello(HelloRequest) returns (HelloResponse);
+  rpc Status(StatusRequest) returns (StatusResponse);
+  rpc Diagnostics(DiagnosticsRequest) returns (DiagnosticsResponse);
+}
+
+message HelloRequest {
+  repeated uint32 protocol_versions = 1;
+  string app_version = 2;
+  repeated string features = 3;
+}
+
+message DaemonDescriptor {
+  string environment_id = 1;
+  string app_version = 2;
+  repeated uint32 protocol_versions = 3;
+  repeated string features = 4;
+  uint64 pid = 5 [jstype = JS_NUMBER];
+  int64 started_at_ms = 6 [jstype = JS_NUMBER];
+  string host = 7;
+}
+
+enum DegradedCapabilityCode {
+  DEGRADED_CAPABILITY_CODE_UNSPECIFIED = 0;
+  DEGRADED_CAPABILITY_CODE_CORE_UNAVAILABLE = 1;
+  DEGRADED_CAPABILITY_CODE_RELAY_DISCONNECTED = 2;
+  DEGRADED_CAPABILITY_CODE_CREDENTIAL_UNAVAILABLE = 3;
+  DEGRADED_CAPABILITY_CODE_STORE_DEGRADED = 4;
+  DEGRADED_CAPABILITY_CODE_WATCHER_DEGRADED = 5;
+  DEGRADED_CAPABILITY_CODE_RUNTIME_UNAVAILABLE = 6;
+}
+
+message DegradedCapability {
+  string module = 1;
+  DegradedCapabilityCode code = 2;
+  string message = 3;
+  string recovery_action = 4;
+}
+
+message HelloResponse {
+  uint32 protocol_version = 1;
+  string app_version = 2;
+  repeated string features = 3;
+  DaemonDescriptor daemon = 4;
+  repeated DegradedCapability degraded = 5;
+}
+
+message StatusRequest {}
+
+message StatusResponse {
+  DaemonDescriptor daemon = 1;
+  string link_state = 2;
+  string service_origin = 3;
+  uint32 trusted_devices = 4;
+  string workbench_origin = 5;
+  repeated DegradedCapability degraded = 6;
+}
+
+enum CoreHealthState {
+  CORE_HEALTH_STATE_UNSPECIFIED = 0;
+  CORE_HEALTH_STATE_REACHABLE = 1;
+  CORE_HEALTH_STATE_UNREACHABLE = 2;
+  CORE_HEALTH_STATE_NOT_FOUND = 3;
+  CORE_HEALTH_STATE_UNKNOWN = 4;
+}
+
+enum CoreSourceKind {
+  CORE_SOURCE_KIND_UNSPECIFIED = 0;
+  CORE_SOURCE_KIND_EXPLICIT = 1;
+  CORE_SOURCE_KIND_SELECTED = 2;
+  CORE_SOURCE_KIND_SCANNED = 3;
+}
+
+enum RelayHealthState {
+  RELAY_HEALTH_STATE_UNSPECIFIED = 0;
+  RELAY_HEALTH_STATE_CONNECTED = 1;
+  RELAY_HEALTH_STATE_DISCONNECTED = 2;
+  RELAY_HEALTH_STATE_UNCONFIGURED = 3;
+  RELAY_HEALTH_STATE_UNKNOWN = 4;
+}
+
+message CoreDiagnostics {
+  CoreHealthState state = 1;
+  CoreSourceKind source = 2;
+}
+
+message DiagnosticsRequest {}
+
+message DiagnosticsResponse {
+  DaemonDescriptor daemon = 1;
+  CoreDiagnostics core = 2;
+  RelayHealthState relay = 3;
+  repeated DegradedCapability degraded = 4;
+}

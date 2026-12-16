@@ -18,7 +18,7 @@ import { clearWebEnvironment } from "../security/access-scopes.ts";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { LocalOwnerRequired } from "./channel-port.ts";
 import { WebApprovalPending } from "./channel-worker-bridge.ts";
-import type { EnvironmentClient } from "./environment-api.ts";
+import { type EnvironmentClient } from "./environment-api.ts";
 import { RemoteAccessRefused, remoteRefusal } from "./remote-access.ts";
 
 async function* decodeChunks(

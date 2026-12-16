@@ -12,31 +12,26 @@ const DEPENDENCY_FIELDS = [
   "peerDependencies",
   "optionalDependencies",
 ];
-const WEB_PROCESSES = [
-  "@sigo/web",
-  "@sigo/server",
-  "@sigo/relay-worker",
-  "@sigo/host-daemon",
-  "@sigo/cli",
-  "@sigo/self-host",
-];
+const WEB_PROCESSES = ["@sigo/web", "@sigo/server", "@sigo/relay-worker", "@sigo/self-host"];
 
 const SHARED_INPUT =
   /^(?:\.github\/|patches\/|tooling\/check\/|tooling\/typescript-config\/|tooling\/(?:state-test-setup|boundaries|oxlint-plugin-sigo)\.|(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json)$)/;
 const DESIGN_INPUT =
   /^docs\/(?:design|design-system)\/|^tooling\/tests\/(?:playwright-)?gallery[.-]/;
+const RUST_INPUT =
+  /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|rustfmt\.toml$|deny\.toml$|crates\/)/;
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
 const WEB_CHANNEL_BROWSER_INPUT =
   /^apps\/web\/(?:test\/|vitest\.browser\.config\.ts$|src\/features\/environment\/channel[.-]|src\/features\/inbox\/secure-inbox\.)/;
-const CORE_INPUT = /^(?:apps\/(?:cli|host-daemon|relay)\/|apps\/web\/src\/features\/workbench\/)/;
+const CORE_INPUT = /^(?:crates\/|apps\/relay\/|apps\/web\/src\/features\/workbench\/)/;
 const SEND_TO_TERMINAL = "apps/web/src/features/files/files-send-to-terminal.ts";
 const CORE_PACKAGES = [
   "@sigo/access",
   "@sigo/keymap",
   "@sigo/layout",
-  "@sigo/hc-rpc",
+  "@sigo/daemon-protocol",
   "@sigo/environment",
   "@sigo/terminals",
   "@sigo/relay",
@@ -45,20 +40,17 @@ const CORE_PACKAGES = [
   "@sigo/terminal-vt",
 ];
 
-// Desktop embeds Web assets, so reverse workspace impact includes ordinary Web changes.
+// Desktop embeds Web assets and talks to the Rust Host daemon over its local Unix socket.
 const DESKTOP_INPUTS = [
   /^apps\/desktop\//,
-  /^apps\/cli\/(?:src|build)\//,
-  /^apps\/host-daemon\/(?:package\.json$|tsdown\.config\.)/,
-  /^apps\/host-daemon\/src\/(?:api-context|daemon|http(?:-io)?|instance-lock|loopback|main|owner-(?:access|api)|web-assets|workbench)\./,
-  /^apps\/host-daemon\/src\/(?:environment-stream|files-channel|stream-socket|terminal-data-[^/]+|terminal-image-[^/]+|terminal-records-socket|websocket-server)\./,
+  /^crates\/(?:sigo|sigo-daemon|sigo-protocol|sigo-release|sigo-runtime|herdr-client)\//,
   /^apps\/web\/(?:package\.json$|vite\.config\.|src\/vite-env\.d\.ts$)/,
   /^apps\/web\/src\/features\/(?:desktop\/|(?:devices|settings)\/desktop-|settings\/clipboard-settings\.)/,
   /^apps\/web\/src\/features\/workbench\/(?:local-vt\/|(?:core-link|desktop-shortcuts|shortcuts|(?:user-|use-)?terminal-clipboard|use-terminal-(?:connection|keyboard-access))\.)/,
   /^contexts\/access\/src\/infrastructure\/local-owner\./,
   /^contexts\/environment\/src\/(?:contract\.|environment-stream-contract\.|server\.|infrastructure\/(?:core-|local-core-))/,
   /^contexts\/terminals\/src\/(?:contract\.|image-paste-contract\.|mount-uplink\.|record-port\.|records\/)/,
-  /^packages\/(?:commands|hc-rpc|keymap)\//,
+  /^packages\/(?:commands|daemon-protocol|keymap)\//,
   /^packages\/terminal-view\/src\/(?:input\/|pointer\/(?:context-menu|controller)\.|view(?:-api|-input)?\.)/,
   /^tooling\/test-fixtures\//,
 ];
@@ -66,7 +58,11 @@ const DESKTOP_INPUTS = [
 const CHECKS = {
   static: { prerequisites: [] },
   types: { prerequisites: [] },
-  rust: { prerequisites: ["rustfmt", "clippy"], packages: ["@sigo/terminal-renderer"] },
+  rust: {
+    prerequisites: ["rustfmt", "clippy"],
+    packages: ["@sigo/terminal-renderer"],
+    matches: (file) => RUST_INPUT.test(file),
+  },
   test: { prerequisites: ["turbo:test:ordinary"] },
   "test-discovery": { prerequisites: ["static:prepare"] },
   "test-web": { prerequisites: ["turbo:build --filter=@sigo/web^..."], packages: ["@sigo/web"] },
@@ -77,9 +73,8 @@ const CHECKS = {
   },
   "cli-binary": {
     prerequisites: ["build:e2e", "herdr-core"],
-    packages: ["@sigo/cli"],
     matches: (file) =>
-      /^(?:apps\/cli\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-startup\.)/.test(
+      /^(?:crates\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-(?:startup|completion)\.)/.test(
         file,
       ),
   },
@@ -284,6 +279,7 @@ export function planVerification({ cwd = process.cwd(), base, candidate }) {
     (file) =>
       !isDocsOnly([file]) &&
       !DESIGN_INPUT.test(file) &&
+      !RUST_INPUT.test(file) &&
       !TEST_INPUT.test(file) &&
       graphs.every(({ directories }) => !directories.has(file.split("/").slice(0, 2).join("/"))),
   );

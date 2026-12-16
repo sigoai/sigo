@@ -1,0 +1,80 @@
+syntax = "proto3";
+
+package sigo.bots.v1;
+
+import "sigo/bots/v1/bots.proto";
+
+service BotSnapshotsService {
+  rpc GetSnapshotKey(GetSnapshotKeyRequest) returns (GetSnapshotKeyResponse);
+  rpc PublishSnapshots(PublishSnapshotsRequest) returns (PublishSnapshotsResponse);
+  rpc ExportMigration(ExportMigrationRequest) returns (ExportMigrationResponse);
+  rpc ImportMigration(ImportMigrationRequest) returns (ImportMigrationResponse);
+}
+
+message GetSnapshotKeyRequest {}
+
+message GetSnapshotKeyResponse {
+  string environment_id = 1;
+  string key_id = 2;
+  string key_base64_url = 3;
+}
+
+message PublishSnapshotsRequest {}
+
+message PublishSnapshotsResponse {
+  bool published = 1;
+  bool has_presence_seq = 2;
+  int64 presence_seq = 3 [jstype = JS_NUMBER];
+  uint32 bots_published = 4;
+}
+
+message ExportMigrationRequest {
+  string bot_id = 1;
+  string target_environment_id = 2;
+  string target_runtime = 3;
+  string active_task_mode = 4;
+  bool check_only = 5;
+  string migration_id = 6;
+  string encryption_key_base64_url = 7;
+}
+
+message ExportMigrationResponse {
+  string status = 1;
+  repeated string active_tasks_json = 2;
+  uint32 pending_acceptance_count = 3;
+  string migration_id = 4;
+  string bot_id = 5;
+  string source_environment_id = 6;
+  string source_environment_name = 7;
+  string ciphertext = 8;
+  string content_hash = 9;
+  string key_base64_url = 10;
+  repeated string interrupted_task_ids = 11;
+  uint32 pending_acceptance_preserved_count = 12;
+}
+
+message ImportMigrationRequest {
+  string migration_id = 1;
+  string bot_id = 2;
+  string source_environment_id = 3;
+  string target_runtime = 4;
+  string ciphertext = 5;
+  string content_hash = 6;
+  string key_base64_url = 7;
+}
+
+message RepointWebhookRouteTarget {
+  string route_id = 1;
+  string routine_id = 2;
+  string bot_id = 3;
+  string target_environment_id = 4;
+  string target_ingress_public_key = 5;
+}
+
+message ImportMigrationResponse {
+  BotSummary bot = 1;
+  repeated RepointWebhookRouteTarget webhook_routes_to_repoint = 2;
+  uint32 imported_skills_count = 3;
+  uint32 imported_routines_count = 4;
+  uint32 imported_tasks_count = 5;
+}

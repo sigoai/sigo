@@ -1,38 +1,63 @@
-import { fork, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, watch, type FSWatcher } from "node:fs";
 import { join, relative } from "node:path";
 
+import { z } from "zod";
+
 import { hostDaemonChildEnvironment } from "./dev-environment.ts";
-import {
-  hostDaemonReportSchema,
-  type HostDaemonConfig,
-  type HostDaemonReport,
-} from "./host-daemon-protocol.ts";
+import { type HostDaemonConfig, type HostDaemonReport } from "./host-daemon-protocol.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
 
-// Host daemon for the dev entrypoint: runs directly from source in a child process; restarts whenever Host daemon, contexts, or packages sources change,
-// reusing the first port and local credential so page cookies and the Vite proxy stay valid and the frontend reconnects to the original terminal.
+// Host daemon for the dev entrypoint: runs the Rust `sigo daemon run --json` binary and rebuilds/restarts
+// when Rust daemon sources or Protobuf definitions change, reusing the first port so page cookies and the
+// Vite proxy stay valid and the frontend reconnects to the original terminal.
 
-const CHILD = join(import.meta.dirname, "host-daemon-child.ts");
-const HOOKS = join(import.meta.dirname, "source-hooks.ts");
-const RESTART_DEBOUNCE_MS = 150;
+const RESTART_DEBOUNCE_MS = 250;
 const STOP_TIMEOUT_MS = 5_000;
 
 export type HostDaemonReady = Extract<HostDaemonReport, { kind: "ready" }>;
 
-/** Source directories whose edits affect Host daemon: Host daemon itself plus src/ in all contexts and packages. */
+const daemonReadySchema = z.object({
+  type: z.literal("daemon_ready"),
+  origin: z.url(),
+  workbenchUrl: z.url(),
+});
+
+const daemonErrorSchema = z.object({
+  type: z.literal("error"),
+  error: z.object({ message: z.string() }),
+});
+
+/** Source directories whose edits affect the Rust Host daemon. */
 function watchedDirectories(root: string): string[] {
-  const directories = [join(root, "apps/host-daemon/src")];
-  for (const tier of ["contexts", "packages"])
-    for (const name of readdirSync(join(root, tier))) {
-      const source = join(root, tier, name, "src");
+  const directories: string[] = [];
+  const cratesDir = join(root, "crates");
+  if (existsSync(cratesDir)) {
+    for (const name of readdirSync(cratesDir)) {
+      const source = join(cratesDir, name, "src");
       if (existsSync(source)) directories.push(source);
     }
+  }
+  const protoDir = join(root, "proto");
+  if (existsSync(protoDir)) directories.push(protoDir);
   return directories;
 }
 
-function isRuntimeSource(file: string): boolean {
-  return /\.tsx?$/.test(file) && !/\.(test|spec)\.tsx?$/.test(file);
+function isRustOrProtoSource(file: string): boolean {
+  return /\.(?:rs|proto)$/.test(file);
+}
+
+function resolveRustBinary(root: string, forceBuild = false): string {
+  const explicit = process.env.SIGO_HOST_DAEMON_BIN;
+  if (explicit && existsSync(explicit) && !forceBuild) return explicit;
+  const debugBin = join(root, "target/debug/sigo");
+  const releaseBin = join(root, "target/release/sigo");
+  if (!forceBuild) {
+    if (existsSync(debugBin)) return debugBin;
+    if (existsSync(releaseBin)) return releaseBin;
+  }
+  execFileSync("cargo", ["build", "-p", "sigo"], { cwd: root, stdio: "inherit" });
+  return debugBin;
 }
 
 export interface DevHostDaemonOptions {
@@ -54,14 +79,14 @@ export class DevHostDaemon {
     this.#options = options;
   }
 
-  /** Initial start; begins watching source files once ready. */
+  /** Initial start; begins watching Rust/Proto source files once ready. */
   async start(): Promise<HostDaemonReady> {
-    const ready = await this.#spawn();
+    const ready = await this.#spawn(false);
     this.#config.port = ready.port;
     for (const directory of watchedDirectories(repositoryRoot))
       this.#watchers.push(
         watch(directory, { recursive: true }, (_event, file) => {
-          if (file && isRuntimeSource(file)) this.#schedule(join(directory, file));
+          if (file && isRustOrProtoSource(file)) this.#schedule(join(directory, file));
         }),
       );
     return ready;
@@ -71,18 +96,18 @@ export class DevHostDaemon {
     if (this.#stopped) return;
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => {
-      console.log(`[dev] ${relative(repositoryRoot, file)} changed; restarting Host daemon…`);
+      console.log(`[dev] ${relative(repositoryRoot, file)} changed; rebuilding Host daemon…`);
       void this.restart();
     }, RESTART_DEBOUNCE_MS);
   }
 
-  /** Stop the current child process and spawn a new one with the same config; logs the reason on failure and waits for the next change. */
+  /** Rebuild and restart the Rust daemon with the same config. */
   restart(): Promise<void> {
     this.#restarting ??= (async () => {
       await this.#kill();
       if (this.#stopped) return;
       try {
-        await this.#spawn();
+        await this.#spawn(true);
         console.log("[dev] Host daemon restarted; the page will reconnect automatically.");
       } catch (error: unknown) {
         console.error(
@@ -95,32 +120,76 @@ export class DevHostDaemon {
     return this.#restarting;
   }
 
-  #spawn(): Promise<HostDaemonReady> {
-    const child = fork(CHILD, [], {
-      execArgv: ["--import", HOOKS],
-      // SIGO_TOKEN belongs to the Desktop main process in agent mode; Host daemon never sees it.
-      env: hostDaemonChildEnvironment(process.env, this.#options.computerName),
-      stdio: ["inherit", "inherit", "inherit", "ipc"],
+  #spawn(forceBuild: boolean): Promise<HostDaemonReady> {
+    const binary = resolveRustBinary(repositoryRoot, forceBuild);
+    const childEnv = {
+      ...hostDaemonChildEnvironment(process.env, this.#options.computerName),
+      SIGO_STATE_DIR: this.#config.stateDirectory,
+      HC_SOCKET: this.#config.coreSocket,
+      SIGO_PORT: String(this.#config.port),
+      ...(this.#config.webAssets && { SIGO_WEB_ASSETS: this.#config.webAssets }),
+      ...(this.#config.pageOrigins?.length && {
+        SIGO_PAGE_ORIGINS: this.#config.pageOrigins.join(","),
+      }),
+    };
+    const child = spawn(binary, ["daemon", "run", "--json"], {
+      env: childEnv,
+      stdio: ["ignore", "pipe", "inherit"],
     });
     this.#child = child;
     return new Promise((resolve, reject) => {
-      child.once("message", (raw: unknown) => {
-        const report = hostDaemonReportSchema.parse(raw);
-        if (report.kind === "ready") resolve(report);
-        else
-          reject(
-            new Error(`Host daemon is already running for this state directory: ${report.detail}`),
-          );
+      let buffer = "";
+      let settled = false;
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+        if (settled) return;
+        buffer += chunk;
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (!trimmed) continue;
+          let parsedJson: unknown;
+          try {
+            parsedJson = JSON.parse(trimmed);
+          } catch {
+            continue;
+          }
+          const ready = daemonReadySchema.safeParse(parsedJson);
+          if (ready.success) {
+            settled = true;
+            const originUrl = new URL(ready.data.origin);
+            resolve({
+              kind: "ready",
+              port: Number(originUrl.port),
+              localWorkbenchUrl: ready.data.workbenchUrl,
+            });
+            return;
+          }
+          const err = daemonErrorSchema.safeParse(parsedJson);
+          if (err.success) {
+            settled = true;
+            reject(new Error(err.data.error.message));
+            return;
+          }
+        }
+      });
+      child.once("error", (error) => {
+        if (!settled) {
+          settled = true;
+          reject(error);
+        }
       });
       child.once("exit", (code, signal) => {
         if (this.#child === child) this.#child = undefined;
-        reject(new Error(`Host daemon child process exited (${signal ?? code})`));
+        if (!settled) {
+          settled = true;
+          reject(new Error(`Host daemon child process exited (${signal ?? code})`));
+        }
         if (!this.#stopped && !this.#restarting)
           console.error(
             "[dev] Host daemon exited unexpectedly; it will restart automatically on the next source change.",
           );
       });
-      child.send(this.#config);
     });
   }
 

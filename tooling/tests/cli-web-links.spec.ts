@@ -118,7 +118,8 @@ test("compiled Web links open the exact Workspace, Task, Document, and Project w
     await expect(page.getByText("Update the fleet")).toBeVisible();
     await expect(page).toHaveURL(new RegExp(`project=${projectReference}(?:&|$)`));
     await page.getByRole("link", { name: "Projects", exact: true }).click();
-    await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+k");
+    await expect(page.getByRole("heading", { name: "Projects", exact: true })).toBeVisible();
+    await page.keyboard.press(process.platform === "darwin" ? "Meta+k" : "Control+Shift+K");
     const commands = page.getByRole("dialog", { name: "Command palette" });
     await commands.getByRole("combobox").fill("Update the fleet");
     await commands.getByRole("option", { name: "12345678-1234-4234-8234" }).click();

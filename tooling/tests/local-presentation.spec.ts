@@ -135,8 +135,16 @@ test("本机回环页面的一个窗格走本地 VT：画面与 PTY 行列一致
 
     // Cross-origin isolation: page is crossOriginIsolated and no resources are blocked by COEP.
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
-    // Data channel owned by worker: main thread opens no WebSockets; page spawns channel and parser workers.
-    expect(await page.evaluate(() => Reflect.get(window, "__mainSockets"))).toEqual([]);
+    // Terminal data channel is owned by the worker: main-thread WebSockets are limited to the
+    // local protocol/inbox loopback channel; the page spawns channel and parser workers.
+    expect(
+      await page.evaluate(() =>
+        (Reflect.get(window, "__mainSockets") as string[]).filter((url) => {
+          const parsed = new URL(url);
+          return parsed.pathname !== "/api/channel/local";
+        }),
+      ),
+    ).toEqual([]);
     expect(hostChannels).toEqual([]);
     expect(
       page

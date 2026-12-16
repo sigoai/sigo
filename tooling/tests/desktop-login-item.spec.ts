@@ -3,9 +3,11 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
+import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
+import { isProtoTestBackend } from "./proto-backend/switch.ts";
 
 // "Start in the background at login" in General settings (SIGO-65): follows account state when untouched (on at sign-in, off at sign-out),
 // respects manual overrides afterwards, and runs only Host daemon in the background on login launch without opening a window.
@@ -125,15 +127,29 @@ test("start at login runs Host daemon in the background without opening a window
       { timeout: 15_000 },
     )
     .toBe(true);
-  await expect
-    .poll(() =>
-      electron.evaluate(({ app: electronApp }) =>
-        electronApp
-          .getAppMetrics()
-          .some((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon"),
-      ),
-    )
-    .toBe(true);
+  if (isProtoTestBackend()) {
+    await expect
+      .poll(
+        async () =>
+          (
+            await findServingHostDaemon(join(root!, "state"), AbortSignal.timeout(1_500)).catch(
+              () => undefined,
+            )
+          )?.host,
+        { timeout: 15_000 },
+      )
+      .toBe("desktop");
+  } else {
+    await expect
+      .poll(() =>
+        electron.evaluate(({ app: electronApp }) =>
+          electronApp
+            .getAppMetrics()
+            .some((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon"),
+        ),
+      )
+      .toBe(true);
+  }
   expect(electron.windows()).toHaveLength(0);
   expect(await electron.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(
     0,

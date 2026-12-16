@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -160,6 +168,145 @@ test("Chat for a Claude terminal shows the latest entries, streams appends, and 
     expect(channel.frames[4]).toEqual({ id: 4, op: "not_started" });
     await new Promise((resolve) => setTimeout(resolve, 2500));
     expect(channel.frames).toHaveLength(5);
+    channel.close();
+  } finally {
+    await local?.dispose();
+    if (coreStarted) {
+      try {
+        core("server", "stop");
+      } catch {
+        // The core may already be gone.
+      }
+    }
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+// Matrix Section 8 gap (SIGO-845): cancelling an in-flight image upload leaves no image in the
+// transcript or on disk and keeps the Conversations channel open for live updates.
+test("Cancelling an in-flight image upload via image_cancel leaves no image and keeps the channel open", async () => {
+  test.setTimeout(180_000);
+  const hc = process.env.SIGO_TEST_HC;
+  test.skip(!hc, "Requires an isolated real hc");
+  const root = mkdtempSync("/tmp/sigo-chat-image-cancel-");
+  const environment = {
+    PATH: process.env.PATH,
+    HOME: root,
+    HC_SOCKET: join(root, "hc.sock"),
+    XDG_RUNTIME_DIR: root,
+    XDG_CONFIG_HOME: root,
+    XDG_STATE_HOME: root,
+    XDG_DATA_HOME: root,
+    XDG_CACHE_HOME: root,
+  };
+  const core = (...args: string[]) =>
+    execFileSync(hc!, args, { env: environment, cwd: root, encoding: "utf8", timeout: 15_000 });
+  const get = (address: string) => JSON.parse(core("get", address, "--json")) as CoreTerminal;
+  let local: LocalEnvironment | undefined;
+  let coreStarted = false;
+  try {
+    core("server", "start");
+    coreStarted = true;
+    mkdirSync(join(root, "bin"));
+    writeFileSync(join(root, "bin", "fake-claude.py"), FAKE_CLAUDE);
+    copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
+    const claude = (
+      JSON.parse(
+        core(
+          "run",
+          "--bg",
+          "--no-parent",
+          "--no-notify",
+          "--name",
+          "claude",
+          "python3",
+          "-u",
+          join(root, "bin", "fake-claude.py"),
+          root,
+          join(root, "fixture.jsonl"),
+          SESSION_ID,
+        ),
+      ) as { address: string }
+    ).address;
+    local = await startLocalEnvironment({ root, coreSocket: environment.HC_SOCKET });
+    const owner = await local.owner();
+    await expect.poll(() => get(claude).foreground?.pid, { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect
+      .poll(
+        async () => {
+          const body = (await (await owner("/api/inbox")).json()) as {
+            entries: { reference: { environmentId: string; coreId: string; address: string } }[];
+          };
+          return body.entries.some(({ reference }) => reference.address === claude);
+        },
+        { timeout: 15_000 },
+      )
+      .toBe(true);
+    const inbox = (await (await owner("/api/inbox")).json()) as {
+      entries: { reference: { environmentId: string; coreId: string; address: string } }[];
+    };
+    const reference = inbox.entries.find((entry) => entry.reference.address === claude)!.reference;
+
+    const opened = await openLoopbackConversationsChannel(local.origin, owner.cookie);
+    expect(opened.status).toBe(200);
+    const channel = opened.channel!;
+    channel.send({ id: 1, op: "open", reference });
+    await expect.poll(() => channel.frames.length, { timeout: 10_000 }).toBe(1);
+    expect(channel.frames[0]).toMatchObject({ id: 1, op: "opened", conversationId: SESSION_ID });
+
+    // Start uploading a valid PNG in two chunks, then cancel after the first chunk.
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    const split = 24;
+    channel.send({
+      id: 1,
+      op: "image",
+      seq: 1,
+      type: "image/png",
+      total: png.byteLength,
+      offset: 0,
+      data: png.subarray(0, split).toString("base64"),
+    });
+    channel.send({ id: 1, op: "image_cancel", seq: 1 });
+    // Trailing slice after cancellation is ignored silently without closing or erroring the channel.
+    channel.send({
+      id: 1,
+      op: "image",
+      seq: 1,
+      type: "image/png",
+      total: png.byteLength,
+      offset: split,
+      data: png.subarray(split).toString("base64"),
+      last: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    expect(
+      channel.frames.some(
+        (frame) => frame.op === "image_saved" || frame.op === "image_failed" || frame.op === "end",
+      ),
+    ).toBe(false);
+
+    // No image file landed on disk and no image path entered the transcript.
+    const staged = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((path) =>
+      path.endsWith("sigo-chat.png"),
+    );
+    expect(staged).toEqual([]);
+    const transcriptText = readFileSync(
+      join(root, ".claude", "projects", "-work-app", `${SESSION_ID}.jsonl`),
+      "utf8",
+    );
+    expect(transcriptText).not.toContain("sigo-chat.png");
+
+    // The channel stays open and continues streaming live transcript appends.
+    core("keys", claude, "a", "enter");
+    await expect.poll(() => channel.frames.length, { timeout: 10_000 }).toBe(2);
+    expect(channel.frames[1]).toEqual({
+      id: 1,
+      op: "entries",
+      entries: [{ id: "appended-1", kind: "assistant", text: "appended reply" }],
+    });
     channel.close();
   } finally {
     await local?.dispose();

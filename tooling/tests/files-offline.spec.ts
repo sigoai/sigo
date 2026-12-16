@@ -3,15 +3,14 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
-import { issueLocalOwnerToken, readLocalCredential } from "../../contexts/access/src/server.ts";
 import {
   terminalDirectorySchema,
   type TerminalReference,
 } from "../../contexts/terminals/src/contract.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
-import { readLocalEnvironmentId, signInLocalOwner } from "./local-environment.ts";
+import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { localOwnerFetch, readLocalEnvironmentId, signInLocalOwner } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // Offline Files tree snapshot & auto-refresh E2E (ADR-0039, ADR-0012, Decision 0081, SIGO-426):
@@ -19,29 +18,26 @@ import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts"
 // aligned with DeskFiles `files=offline`, blocked file activation with zero requests + explanation,
 // automatic live refresh when Host daemon returns, and immediate clearing on logout.
 
-const STABLE_LOCAL_SECRET = "sigo-offline-test-local-secret-43-chars-000";
+function daemonEnv(root: string, coreSocket: string, port: number): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: root,
+    SIGO_STATE_DIR: join(root, "state"),
+    HC_SOCKET: coreSocket,
+    SIGO_CORE_SOCKETS: "[]",
+    SIGO_PORT: String(port),
+  };
+  delete env.SIGO_RELAY_ORIGIN;
+  return env;
+}
 
 async function findTerminalReference(
   origin: string,
   stateDirectory: string,
   terminalName: string,
 ): Promise<TerminalReference> {
-  const credential = readLocalCredential(stateDirectory);
-  if (!credential) throw new Error("Missing local credential.");
-  const redeemed = await fetch(new URL("/api/local/session", origin), {
-    method: "POST",
-    headers: { Origin: origin, "Content-Type": "application/json" },
-    body: JSON.stringify({ token: issueLocalOwnerToken(credential) }),
-  });
-  expect(redeemed.status).toBe(200);
-  const cookie = redeemed.headers.getSetCookie()[0]?.split(";")[0];
-  if (!cookie) throw new Error("Missing local owner cookie.");
-
-  const response = await fetch(new URL("/api/terminals", origin), {
-    method: "POST",
-    headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-    body: "{}",
-  });
+  const owner = await localOwnerFetch(stateDirectory, origin);
+  const response = await owner("/api/terminals");
   expect(response.status).toBe(200);
   const directory = terminalDirectorySchema.parse(await response.json());
   for (const core of directory.cores) {
@@ -120,21 +116,15 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       extraTerminals: [{ name: "repo-pane", cwd: fixture.nestedDir }],
     });
 
-    const firstStart = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      localSecret: STABLE_LOCAL_SECRET,
-      coreSockets: [core.socketPath],
-    });
-    if (firstStart.kind !== "started") throw new Error("Failed to start initial Host daemon.");
-    let activeHostDaemon: typeof firstStart.hostDaemon | undefined = firstStart.hostDaemon;
-    const port = firstStart.hostDaemon.port;
-    const origin = `http://127.0.0.1:${port}`;
+    let activeHostDaemon: ReturnType<typeof runHostDaemon> | undefined = runHostDaemon(
+      daemonEnv(root, core.socketPath, 0),
+    );
+    const origin = await activeHostDaemon.origin;
+    const port = Number(new URL(origin).port);
 
     try {
-      const environmentId = await readLocalEnvironmentId(origin);
       const repoRef = await findTerminalReference(origin, stateDirectory, "repo-pane");
+      const environmentId = await readLocalEnvironmentId(origin);
 
       const currentDoc = (await layoutRpc(core.socketPath, "doc.get")).result as {
         version: number;
@@ -314,15 +304,8 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       );
 
       trackingOffline = false;
-      const restarted = await startHostDaemon({
-        host: "desktop",
-        stateDirectory,
-        port,
-        localSecret: STABLE_LOCAL_SECRET,
-        coreSockets: [core.socketPath],
-      });
-      if (restarted.kind !== "started") throw new Error("Failed to restart Host daemon.");
-      activeHostDaemon = restarted.hostDaemon;
+      activeHostDaemon = runHostDaemon(daemonEnv(root, core.socketPath, port));
+      await activeHostDaemon.origin;
 
       // Without ANY manual user action, the offline banner clears and both root & expanded `src` refresh live!
       await expect(offlineNotice).toHaveCount(0, { timeout: 15_000 });
@@ -356,20 +339,14 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
       extraTerminals: [{ name: "repo-pane", cwd: fixture.nestedDir }],
     });
 
-    const started = await startHostDaemon({
-      host: "desktop",
-      stateDirectory,
-      port: 0,
-      localSecret: STABLE_LOCAL_SECRET,
-      coreSockets: [core.socketPath],
-    });
-    if (started.kind !== "started") throw new Error("Failed to start Host daemon.");
-    let activeHostDaemon: typeof started.hostDaemon | undefined = started.hostDaemon;
-    const origin = `http://127.0.0.1:${started.hostDaemon.port}`;
+    let activeHostDaemon: ReturnType<typeof runHostDaemon> | undefined = runHostDaemon(
+      daemonEnv(root, core.socketPath, 0),
+    );
+    const origin = await activeHostDaemon.origin;
 
     try {
-      const environmentId = await readLocalEnvironmentId(origin);
       const repoRef = await findTerminalReference(origin, stateDirectory, "repo-pane");
+      const environmentId = await readLocalEnvironmentId(origin);
       const currentDoc = (await layoutRpc(core.socketPath, "doc.get")).result as {
         version: number;
       };

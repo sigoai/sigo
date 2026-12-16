@@ -4,8 +4,6 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { Access } from "#test-fixtures/access-server";
-
 import {
   createTestAccount,
   seedSigningKey,
@@ -17,13 +15,11 @@ import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.
 import { cleanUp, startCore } from "./core-fixture.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
-  commitGrant,
   createDevice,
   environmentRequest,
   openTestChannel,
   proveDevice,
   proveGrant,
-  randomToken,
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
@@ -248,24 +244,6 @@ test("其他账号申请 grant 被中继拒绝；即使拿到给别的账号签�
     "sigo-grant+jwt",
   );
   expect((await redeem(device, genuine)).status).toBe(200);
-
-  // An older Service reports the pair without the admission capability.
-  const oldServiceAccess = new Access(join(root, "legacy-access"), {
-    environmentId: target.environmentId,
-    environmentKey: target.pin,
-    linkedAccount: () => ({ service: site.service.origin.origin, accountId: owner.accountId }),
-    readLinkStatus: async () => ({ linked: true }),
-  });
-  try {
-    const { nonce, commitment } = await commitGrant(device);
-    const accepted = await oldServiceAccess.redeemChannelGrant(
-      { nonce, grant: legacy },
-      { challenge: randomToken(), commitment, publicKey: device.publicKey },
-    );
-    expect(accepted).toEqual({ trusted: true });
-  } finally {
-    oldServiceAccess.close();
-  }
 });
 
 test("账号 JWT 不能当 grant 用：typ 与 aud 都不是 grant 的", async () => {

@@ -1,0 +1,288 @@
+syntax = "proto3";
+
+package sigo.layout.v1;
+
+// Shared `herdr-app` layout read, intent editing, and per-core watch service (ADR-0008, ADR-0017, ADR-0072).
+service LayoutService {
+  rpc ReadLayout(ReadLayoutRequest) returns (ReadLayoutResponse);
+  rpc EditLayout(EditLayoutRequest) returns (EditLayoutResponse);
+  rpc WatchLayout(WatchLayoutRequest) returns (stream WatchLayoutResponse);
+}
+
+enum SplitDirection {
+  SPLIT_DIRECTION_UNSPECIFIED = 0;
+  SPLIT_DIRECTION_RIGHT = 1;
+  SPLIT_DIRECTION_DOWN = 2;
+}
+
+enum CloseDisposition {
+  CLOSE_DISPOSITION_UNSPECIFIED = 0;
+  CLOSE_DISPOSITION_KEEP = 1;
+  CLOSE_DISPOSITION_END = 2;
+}
+
+enum MovePaneZone {
+  MOVE_PANE_ZONE_UNSPECIFIED = 0;
+  MOVE_PANE_ZONE_LEFT = 1;
+  MOVE_PANE_ZONE_RIGHT = 2;
+  MOVE_PANE_ZONE_TOP = 3;
+  MOVE_PANE_ZONE_BOTTOM = 4;
+  MOVE_PANE_ZONE_CENTER = 5;
+}
+
+enum AgentPreset {
+  AGENT_PRESET_UNSPECIFIED = 0;
+  AGENT_PRESET_CLAUDE = 1;
+  AGENT_PRESET_CODEX = 2;
+  AGENT_PRESET_OPENCODE = 3;
+  AGENT_PRESET_ANTIGRAVITY = 4;
+}
+
+// Order-preserving versioned `herdr-app` JSON document snapshot.
+// `value_json` is absent when the core document is null (never written or deleted).
+message VersionedLayoutDocument {
+  uint64 version = 1 [jstype = JS_NUMBER];
+  optional string value_json = 2;
+}
+
+message ReadLayoutRequest {
+  string core_id = 1;
+}
+
+message ReadLayoutResponse {
+  VersionedLayoutDocument snapshot = 1;
+  map<string, string> places = 2;
+  optional string home = 3;
+  repeated string pending_repositories = 4;
+  map<string, string> repositories_json = 5;
+}
+
+message SpacePlacement {
+  optional string name = 1;
+  optional string folder = 2;
+}
+
+message TabPlacement {
+  string space_id = 1;
+}
+
+message TabCurrentDirectoryPlacement {
+  string space_id = 1;
+  optional string terminal = 2;
+}
+
+message SplitPlacement {
+  string space_id = 1;
+  string tab_id = 2;
+  string pane_id = 3;
+  SplitDirection direction = 4;
+}
+
+message SplitCurrentDirectoryPlacement {
+  string space_id = 1;
+  string tab_id = 2;
+  string pane_id = 3;
+  SplitDirection direction = 4;
+  optional string terminal = 5;
+}
+
+message TerminalPlacement {
+  oneof kind {
+    SpacePlacement space = 1;
+    TabPlacement tab = 2;
+    TabCurrentDirectoryPlacement tab_current_directory = 3;
+    SplitPlacement split = 4;
+    SplitCurrentDirectoryPlacement split_current_directory = 5;
+  }
+}
+
+message ShellLaunch {}
+
+message CommandLaunch {
+  string command = 1;
+}
+
+message AgentPresetLaunch {
+  AgentPreset preset = 1;
+}
+
+message TerminalLaunch {
+  oneof kind {
+    ShellLaunch shell = 1;
+    CommandLaunch command = 2;
+    AgentPresetLaunch agent_preset = 3;
+  }
+}
+
+message NewWorktree {
+  string name = 1;
+  string branch = 2;
+}
+
+message CreateTerminalIntent {
+  string id = 1;
+  TerminalPlacement placement = 2;
+  TerminalLaunch run = 3;
+  optional string worktree = 4;
+  optional NewWorktree new_worktree = 5;
+  optional string name = 6;
+}
+
+message SplitPaneIntent {
+  string id = 1;
+  string space_id = 2;
+  string tab_id = 3;
+  string pane_id = 4;
+  string terminal = 5;
+  SplitDirection direction = 6;
+}
+
+message OpenFilePaneIntent {
+  string id = 1;
+  string space_id = 2;
+  string tab_id = 3;
+  string pane_id = 4;
+  string path = 5;
+  SplitDirection direction = 6;
+}
+
+message ClosePaneIntent {
+  string space_id = 1;
+  string tab_id = 2;
+  string pane_id = 3;
+  CloseDisposition disposition = 4;
+}
+
+message CloseTabIntent {
+  string space_id = 1;
+  string tab_id = 2;
+  CloseDisposition disposition = 3;
+}
+
+message RenameIntent {
+  string space_id = 1;
+  optional string tab_id = 2;
+  string name = 3;
+}
+
+message MoveTabIntent {
+  string space_id = 1;
+  string tab_id = 2;
+  uint32 index = 3;
+}
+
+message SplitChildSize {
+  string id = 1;
+  double weight = 2;
+}
+
+message ResizeSplitIntent {
+  string space_id = 1;
+  string tab_id = 2;
+  string split_id = 3;
+  repeated SplitChildSize sizes = 4;
+}
+
+message ReorderSpacesIntent {
+  repeated string order = 1;
+}
+
+message MovePaneTarget {
+  string pane_id = 1;
+  MovePaneZone zone = 2;
+}
+
+message MovePaneIntent {
+  optional string id = 1;
+  string space_id = 2;
+  string tab_id = 3;
+  string pane_id = 4;
+  MovePaneTarget target = 5;
+}
+
+message RenamePaneIntent {
+  string space_id = 1;
+  string tab_id = 2;
+  string pane_id = 3;
+  string name = 4;
+}
+
+message EditLayoutRequest {
+  string core_id = 1;
+  uint64 version = 2 [jstype = JS_NUMBER];
+  oneof intent {
+    CreateTerminalIntent create_terminal = 3;
+    SplitPaneIntent split_pane = 4;
+    OpenFilePaneIntent open_file_pane = 5;
+    ClosePaneIntent close_pane = 6;
+    CloseTabIntent close_tab = 7;
+    RenameIntent rename = 8;
+    MoveTabIntent move_tab = 9;
+    ResizeSplitIntent resize_split = 10;
+    ReorderSpacesIntent reorder_spaces = 11;
+    MovePaneIntent move_pane = 12;
+    RenamePaneIntent rename_pane = 13;
+  }
+}
+
+message LayoutReleaseFailure {
+  string address = 1;
+  string operation = 2;
+  string reason = 3;
+}
+
+message LayoutEditSettled {
+  VersionedLayoutDocument snapshot = 1;
+  bool obsolete = 2;
+  optional string created_tab_id = 3;
+  optional string created_pane_id = 4;
+  optional string focused_pane_id = 5;
+  repeated LayoutReleaseFailure release_failures = 6;
+}
+
+message LayoutEditConflict {
+  VersionedLayoutDocument snapshot = 1;
+}
+
+message LayoutEditRejected {
+  string code = 1;
+}
+
+message EditLayoutResponse {
+  oneof result {
+    LayoutEditSettled settled = 1;
+    LayoutEditConflict conflict = 2;
+    LayoutEditRejected rejected = 3;
+  }
+}
+
+message LayoutTopicCursor {
+  string generation = 1;
+  uint64 seq = 2 [jstype = JS_NUMBER];
+}
+
+message LayoutCaughtUp {
+  LayoutTopicCursor cursor = 1;
+}
+
+message LayoutPatch {
+  string core_id = 1;
+  string patch_json = 2;
+}
+
+message WatchLayoutRequest {
+  repeated string core_ids = 1;
+  optional LayoutTopicCursor resume_cursor = 2;
+}
+
+message WatchLayoutResponse {
+  string core_id = 1;
+  VersionedLayoutDocument snapshot = 2;
+  map<string, string> places = 3;
+  optional string home = 4;
+  optional LayoutTopicCursor cursor = 5;
+  optional LayoutCaughtUp caught_up = 6;
+  optional LayoutPatch patch = 7;
+  map<string, string> repositories_json = 8;
+  repeated string pending_repositories = 9;
+}

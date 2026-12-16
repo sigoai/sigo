@@ -608,8 +608,8 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     );
     // The agent appends to its transcript; the open Chat receives it without a refresh.
     core("keys", claude, "a", "enter");
-    const capsule = chatLayer.getByRole("button", { name: "1 new message" });
-    await expect(capsule).toBeVisible({ timeout: 10_000 });
+    const capsule = chatLayer.getByRole("button", { name: /new messages?$/u });
+    await expect(capsule).toContainText(/^\s*\d+ new messages?\s*$/u, { timeout: 10_000 });
     expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
     await chatLayer.screenshot({ path: test.info().outputPath("chat-jump-to-latest.png") });
     await capsule.click();

@@ -175,6 +175,9 @@ function makeRelayClient(
           followInbox: () => () => {},
           approvalStatus,
           cancelApproval: async () => {},
+          protoSession() {
+            throw new Error("Unexpected session.");
+          },
           probe() {},
           detach() {},
           retire() {},

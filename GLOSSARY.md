@@ -54,11 +54,11 @@ A workbench opened directly against the local environment on the same computerâ€
 _Avoid_: Local web, Companion page, localhost page
 
 **Host daemon**:
-The one long-running Sigo service on an environment, supervised by the operating system, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer ([ADR-0062](./docs/adr/0062-os-managed-host-daemon.md)). Quitting or updating Desktop leaves it running. UI copy describes the Computer's state (`This computer is online`). CLI operations commands such as `sigo daemon ...` and `sigo doctor` may use the word daemon.
+The one long-running Rust Sigo service on an environment (plus its on-demand Runtime process), supervised by the operating system under `sh.sigo.host.*`, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer ([ADR-0062](./docs/adr/0062-os-managed-host-daemon.md), [ADR-0072](./docs/adr/0072-rust-host-daemon-and-sigo-cli.md)). Quitting or updating Desktop leaves it running. UI copy describes the Computer's state (`This computer is online`). CLI operations commands such as `sigo daemon ...` and `sigo doctor` may use the word daemon.
 _Avoid_: Companion, sigod, background service, agent (in this sense)
 
 **Sigo CLI**:
-The `sigo` command, an account-wide client for people and coding agents that reaches the account's Computers and Workspaces and installs and manages the local Host daemon ([ADR-0063](./docs/adr/0063-sigo-cli.md)). `hc` remains the single-core terminal primitive.
+The standalone Rust `sigo` command, an account-wide client for people and coding agents that reaches the account's Computers and Workspaces and installs and manages the local Host daemon ([ADR-0063](./docs/adr/0063-sigo-cli.md), [ADR-0072](./docs/adr/0072-rust-host-daemon-and-sigo-cli.md)). `hc` remains the single-core terminal primitive.
 _Avoid_: Companion CLI, sigo client
 
 **Local owner**:

@@ -1,11 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import { startHostDaemon } from "../../apps/host-daemon/src/daemon.ts";
 import { createTestAccount, type TestAccount } from "../../apps/server/test/accounts.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
@@ -18,7 +16,7 @@ import {
 import { createWorkspaceHttpClient } from "../../contexts/workspaces/src/client.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
-import { readLocalEnvironmentId, signInLocalOwner } from "./local-environment.ts";
+import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
 // Full-text Document search in the Command palette (ADR-0069, SIGO-797):
 // 1. Live edit a Document with Chinese, Japanese, and English content -> BodySettled indexes it in DO FTS5.
@@ -27,7 +25,6 @@ import { readLocalEnvironmentId, signInLocalOwner } from "./local-environment.ts
 // 4. Going offline searches all synced Document titles (including unvisited Documents) and locally cached bodies.
 
 const OPEN_PALETTE = process.platform === "darwin" ? "Meta+k" : "Control+Shift+K";
-const WEB_ASSETS_DIR = fileURLToPath(new URL("../../apps/web/dist", import.meta.url));
 const paletteOf = (page: Page) => page.getByRole("dialog", { name: "Command palette" });
 
 async function createWorkspace(
@@ -92,24 +89,11 @@ test.describe("Command palette: Document full-text & offline search (SIGO-797)",
   }) => {
     const root = mkdtempSync("/tmp/sigo-palette-doc-search-");
     const core = await startCore(join(root, "core"), "palette-doc-search");
-    const stateDir = join(root, "state");
-    let stopDaemon: (() => Promise<void>) | undefined;
+    let localEnv: LocalEnvironment | undefined;
     let disposeService: (() => Promise<void>) | undefined;
     try {
-      const started = await startHostDaemon({
-        host: "cli",
-        port: 0,
-        webAssets: WEB_ASSETS_DIR,
-        stateDirectory: stateDir,
-        coreSockets: [core.socketPath],
-      });
-      if (started.kind !== "started") throw new Error("Expected Host daemon to start.");
-      stopDaemon = () => started.hostDaemon.stop();
-      const origin = started.hostDaemon.localWorkbenchUrl().origin;
-      const environmentId = await readLocalEnvironmentId(origin);
-      const workbenchHref = new URL(`/computers/${environmentId}`, origin).href;
-
-      const { service } = await startLocalService({ webOrigin: origin });
+      localEnv = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+      const { service } = await startLocalService({ webOrigin: localEnv.origin });
       disposeService = () => service.dispose();
       const d1 = await service.d1();
 
@@ -140,10 +124,10 @@ test.describe("Command palette: Document full-text & offline search (SIGO-797)",
         "机密内容包含中文词语检索。",
       );
 
-      await signInLocalOwner(context, stateDir, origin);
+      await localEnv.signIn(page);
       await signInAs(page, service, leen.sessionToken);
       await page.goto(
-        `${workbenchHref}?service=${encodeURIComponent(service.origin.origin)}&workspaces=${encodeURIComponent(payments.id)}&tab=documents`,
+        `${localEnv.href}?service=${encodeURIComponent(service.origin.origin)}&workspaces=${encodeURIComponent(payments.id)}&tab=documents`,
         { waitUntil: "domcontentloaded" },
       );
 
@@ -264,7 +248,7 @@ test.describe("Command palette: Document full-text & offline search (SIGO-797)",
         { timeout: 15_000 },
       );
     } finally {
-      await stopDaemon?.();
+      await localEnv?.dispose();
       await disposeService?.();
       await core.stop();
       rmSync(root, { recursive: true, force: true });

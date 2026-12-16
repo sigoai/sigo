@@ -217,11 +217,15 @@ test("深链接打开正确的 t7，窄屏查看和刷新都保留同一程序",
     await expect(peekB.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
     await expect.poll(readB).toContain("KEYS[62]");
     await page.setViewportSize({ width: 360, height: 720 });
-    // Observing Peek fits the original grid without overflowing; the process and keys stay intact.
+    // Observing Peek stays inside the narrow viewport and scrolls the original grid internally; the process and keys stay intact.
     const output = peekB.getByRole("region", { name: "Terminal screen" });
     await expect
       .poll(() => output.evaluate((element) => element.scrollWidth > element.clientWidth))
-      .toBe(false);
+      .toBe(true);
+    await expect.poll(async () => (await peekB.boundingBox())?.width ?? 0).toBeLessThanOrEqual(360);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
     const sameProgram = async (keys: string) => {
       if (!monitor || !before) return;
       const { pid, keys: received } = await readProbe(monitor);
@@ -470,7 +474,7 @@ test("Host and Secure channel interruption recover on the original Terminal", as
     }
 
     // Wait for fresh output on the recovered transport before entering input mode.
-    await expect(page.getByRole("button", { name: "Scratch", exact: true })).toBeEnabled({
+    await expect(page.getByRole("button", { name: "Create", exact: true })).toBeEnabled({
       timeout: 20_000,
     });
     core.update("r");

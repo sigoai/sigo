@@ -1,0 +1,211 @@
+syntax = "proto3";
+
+package sigo.terminals.v1;
+
+// Worktree catalog & entry, Scratch terminal lifecycle, coding-agent availability,
+// and local Agent limits RPCs served directly by `sigo-daemon` without waking `sigo-runtime`
+// (ADR-0008, ADR-0009, ADR-0053, ADR-0057, ADR-0072, Decision 0113).
+service WorktreeService {
+  rpc GetWorktreeCatalog(GetWorktreeCatalogRequest) returns (GetWorktreeCatalogResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc EnterWorktree(EnterWorktreeRequest) returns (EnterWorktreeResponse);
+  rpc GetAgentAvailability(GetAgentAvailabilityRequest) returns (GetAgentAvailabilityResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetAgentLimits(GetAgentLimitsRequest) returns (GetAgentLimitsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc SummonScratch(SummonScratchRequest) returns (SummonScratchResponse);
+  rpc RemoveScratch(RemoveScratchRequest) returns (RemoveScratchResponse);
+}
+
+message WorktreeSource {
+  string common_dir = 1;
+  string checkout = 2;
+}
+
+message WorktreeSpaceRef {
+  string id = 1;
+  string name = 2;
+}
+
+enum WorktreeCatalogKind {
+  WORKTREE_CATALOG_KIND_UNSPECIFIED = 0;
+  WORKTREE_CATALOG_KIND_NOT_GIT = 1;
+  WORKTREE_CATALOG_KIND_REPOSITORY = 2;
+}
+
+enum WorktreeIntentKind {
+  WORKTREE_INTENT_KIND_UNSPECIFIED = 0;
+  WORKTREE_INTENT_KIND_INVALID = 1;
+  WORKTREE_INTENT_KIND_CONFLICT = 2;
+  WORKTREE_INTENT_KIND_OPEN = 3;
+  WORKTREE_INTENT_KIND_EXISTING_BRANCH = 4;
+  WORKTREE_INTENT_KIND_NEW_BRANCH = 5;
+}
+
+message WorktreeIntent {
+  WorktreeIntentKind kind = 1;
+  optional string path = 2;
+}
+
+message WorktreeCatalogCheckout {
+  string path = 1;
+  optional string branch = 2;
+  optional string head = 3;
+  optional WorktreeSpaceRef space = 4;
+}
+
+message GetWorktreeCatalogRequest {
+  string core_id = 1;
+  string space_id = 2;
+  optional WorktreeSource source = 3;
+  optional string branch = 4;
+}
+
+message GetWorktreeCatalogResponse {
+  WorktreeCatalogKind kind = 1;
+  optional WorktreeSource source = 2;
+  string main = 3;
+  repeated WorktreeCatalogCheckout checkouts = 4;
+  optional WorktreeIntent intent = 5;
+}
+
+enum WorktreeBranchPlanKind {
+  WORKTREE_BRANCH_PLAN_KIND_UNSPECIFIED = 0;
+  WORKTREE_BRANCH_PLAN_KIND_OPEN = 1;
+  WORKTREE_BRANCH_PLAN_KIND_EXISTING_BRANCH = 2;
+  WORKTREE_BRANCH_PLAN_KIND_NEW_BRANCH = 3;
+}
+
+message WorktreeBranchPlan {
+  WorktreeBranchPlanKind kind = 1;
+  string path = 2;
+}
+
+message WorktreeOpenChoice {
+  string path = 1;
+}
+
+message WorktreeBranchChoice {
+  string branch = 1;
+  WorktreeBranchPlan expected = 2;
+}
+
+message EnterWorktreeRequest {
+  string core_id = 1;
+  string space_id = 2;
+  WorktreeSource source = 3;
+  oneof choice {
+    WorktreeOpenChoice open = 4;
+    WorktreeBranchChoice branch = 5;
+  }
+}
+
+message EnterWorktreeResponse {
+  string space_id = 1;
+  string checkout = 2;
+  uint64 snapshot_version = 3 [jstype = JS_NUMBER];
+  optional string snapshot_value_json = 4;
+}
+
+enum AgentPresetAvailability {
+  AGENT_PRESET_AVAILABILITY_UNSPECIFIED = 0;
+  AGENT_PRESET_AVAILABILITY_AVAILABLE = 1;
+  AGENT_PRESET_AVAILABILITY_MISSING = 2;
+}
+
+message GetAgentAvailabilityRequest {
+  string core_id = 1;
+}
+
+message GetAgentAvailabilityResponse {
+  AgentPresetAvailability claude = 1;
+  AgentPresetAvailability codex = 2;
+  AgentPresetAvailability opencode = 3;
+  AgentPresetAvailability antigravity = 4;
+}
+
+enum AgentLimitState {
+  AGENT_LIMIT_STATE_UNSPECIFIED = 0;
+  AGENT_LIMIT_STATE_NONE = 1;
+  AGENT_LIMIT_STATE_UNREPORTED = 2;
+  AGENT_LIMIT_STATE_REPORTED = 3;
+}
+
+enum AgentLimitWindowKind {
+  AGENT_LIMIT_WINDOW_KIND_UNSPECIFIED = 0;
+  AGENT_LIMIT_WINDOW_KIND_SESSION = 1;
+  AGENT_LIMIT_WINDOW_KIND_WEEKLY = 2;
+  AGENT_LIMIT_WINDOW_KIND_OTHER = 3;
+}
+
+message AgentLimitWindow {
+  AgentLimitWindowKind kind = 1;
+  optional string label = 2;
+  double used_percent = 3;
+  bool has_resets_at = 4;
+  int64 resets_at_ms = 5 [jstype = JS_NUMBER];
+}
+
+message AgentLimitEntry {
+  string agent = 1;
+  AgentLimitState state = 2;
+  bool has_reported_at = 3;
+  int64 reported_at_ms = 4 [jstype = JS_NUMBER];
+  repeated AgentLimitWindow windows = 5;
+}
+
+message GetAgentLimitsRequest {
+  string core_id = 1;
+  repeated string agents = 2;
+}
+
+message GetAgentLimitsResponse {
+  repeated AgentLimitEntry entries = 1;
+}
+
+message ScratchTerminalRef {
+  string environment_id = 1;
+  string core_id = 2;
+  string address = 3;
+}
+
+message ScratchTerminalTarget {
+  ScratchTerminalRef reference = 1;
+}
+
+message ScratchFileTarget {
+  string environment_id = 1;
+  string core_id = 2;
+  string path = 3;
+}
+
+message ScratchSpaceTarget {
+  string environment_id = 1;
+  string core_id = 2;
+  string space_id = 3;
+}
+
+message SummonScratchRequest {
+  oneof target {
+    ScratchTerminalTarget terminal = 1;
+    ScratchFileTarget file = 2;
+    ScratchSpaceTarget space = 3;
+  }
+}
+
+message SummonScratchResponse {
+  ScratchTerminalRef reference = 1;
+  string root = 2;
+  string name = 3;
+}
+
+message RemoveScratchRequest {
+  ScratchTerminalRef reference = 1;
+}
+
+message RemoveScratchResponse {
+  bool removed = 1;
+}

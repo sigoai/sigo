@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { TERMINAL_RECORDS_PATH } from "../../contexts/terminals/src/contract.ts";
+import { LOCAL_CHANNEL_PATH } from "../../contexts/relay/src/contract.ts";
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { startHoldProxy, type HoldProxy } from "./hold-proxy.ts";
 import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -65,7 +65,7 @@ test("代次过期时打的字被拒收，重新接管后按序送达：探针�
 
     // Page loads through the proxy: while held, data-channel downstream (receipts and control records) buffers in the proxy
     // and is delivered to the page in order on release.
-    proxy = await startHoldProxy(local.origin, TERMINAL_RECORDS_PATH);
+    proxy = await startHoldProxy(local.origin, LOCAL_CHANNEL_PATH);
     await local.signIn(page);
     await page.goto(local.href.replace(local.origin, proxy.origin));
     await expect(page.locator(".workbench-stage")).toBeVisible();
@@ -74,15 +74,17 @@ test("代次过期时打的字被拒收，重新接管后按序送达：探针�
     await expect.poll(async () => (await core!.probe()).keys).toBe(hex("a"));
     const takesBefore = (await localTakes(page)).length;
 
+    const reference = await referenceFor(page, "t7");
+    const cookie = await pageCookie(page);
     // Another viewer takes control; this page's downstream is held, so it thinks it still has control and sends "bcd" on the stale generation.
     proxy.hold();
     // Other viewer connects directly to Host daemon (bypassing proxy) on another data channel of the same Local owner session.
-    const other = await openRecordsChannel(local.origin, await pageCookie(page));
+    const other = await openRecordsChannel(local.origin, cookie);
     other.send({
       kind: "mount",
       mountId: 1,
       visible: true,
-      reference: await referenceFor(page, "t7"),
+      reference,
     });
     await other.control(1, 0);
     other.send({ kind: "take", mountId: 1, takeId: 1, cols: 75, rows: 23 });

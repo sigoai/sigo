@@ -21,6 +21,8 @@ test.beforeEach(() => {
 async function terminalInput(page: Page, name: string) {
   await page.getByRole("link", { name, exact: true }).click();
   const output = page.getByRole("region", { name: "Terminal screen" });
+  await expect(output).toBeVisible();
+  await expect(page.getByText("Observing · type to take control")).toBeVisible();
   await output.press("Enter");
   const input = page.getByRole("textbox", { name: "Terminal input" });
   await expect(input).toBeFocused();

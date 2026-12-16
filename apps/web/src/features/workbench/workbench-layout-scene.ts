@@ -307,7 +307,8 @@ export function useWorkbenchScene({
     coreId: core.coreId,
     client,
     stage,
-    spaces: (computerActive && layout.data?.value?.spaces) || NO_SPACES,
+    // Hidden layers keep their mounted sessions and retained remote mounts (ADR-0028, mount policy recents).
+    spaces: layout.data?.value?.spaces ?? NO_SPACES,
     // The runtime shows only this Tab's sessions and keeps a relayed Environment's selected Space mounted.
     selection: { space: space?.id, tab: tab?.id, hidden: windowRole === "hidden" },
     recoveries: coreLink.recoveries + machineRecoveries,

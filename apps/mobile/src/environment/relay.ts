@@ -1,15 +1,23 @@
 import { AddDeviceRefused } from "@sigo/access/client";
 import { type ChannelTicket } from "@sigo/access/contract";
+import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import {
   ChannelPendingTrust,
   ChannelPrewarm,
   createChannelManager,
   markPhase,
+  type ChannelManager,
+  type ChannelTopic,
   type PrewarmIntent,
 } from "@sigo/relay/channel-client";
-import type { ChannelManager } from "@sigo/relay/channel-client";
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
+import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
 import { createStore } from "@sigo/state";
+import { openProtoTerminalRecordsStream } from "@sigo/terminals/client";
+import {
+  INBOX_DISPLAY_SUBSCRIPTION_PATH,
+  INBOX_SUBSCRIPTION_PATH,
+  TERMINAL_RECORDS_PATH,
+} from "@sigo/terminals/contract";
 
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
@@ -19,6 +27,133 @@ import { channelKey, lightEnvironment, makeTarget, type Target } from "./relay-t
 const targets = new Map<string, Target>();
 const connections = new Map<string, Target>();
 const speculative = new Set<string>();
+
+const PROTO_MOBILE_INBOX_PATHS = new Set([
+  "/api/inbox",
+  "/api/inbox/mark",
+  "/api/inbox/preview",
+  "/api/inbox/reply",
+  "/api/inbox/approval",
+]);
+
+const PROTO_MOBILE_NOTIFICATIONS_PATHS = new Set(["/api/push/register", "/api/inbox/open"]);
+
+const protoMobileHandlers = {
+  openProtoRequest(
+    session: Parameters<
+      NonNullable<Parameters<typeof createChannelManager>[0]["openProtoRequest"]>
+    >[0],
+    path: string,
+    body: unknown,
+    options: Parameters<
+      NonNullable<Parameters<typeof createChannelManager>[0]["openProtoRequest"]>
+    >[3],
+  ) {
+    if (path === CHANNEL_PING_PATH) return undefined;
+    return import("@sigo/environment/proto-relay").then(async (mod) => {
+      const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);
+      if (pending) return pending;
+      const encoder = new TextEncoder();
+      if (path === INBOX_DISPLAY_SUBSCRIPTION_PATH) {
+        const { openProtoInboxDisplayChannelRead } = await import("@sigo/terminals/proto-inbox");
+        return openProtoInboxDisplayChannelRead(session, body, options.signal);
+      }
+      if (PROTO_MOBILE_INBOX_PATHS.has(path)) {
+        const { callProtoInboxChannelRoute } = await import("@sigo/terminals/proto-inbox");
+        const reply = await callProtoInboxChannelRoute(session, path, body, options.signal);
+        if (reply) {
+          const bytes = encoder.encode(JSON.stringify(reply.body ?? {}));
+          return {
+            head: { status: reply.status, headers: { "content-type": "application/json" } },
+            body: {
+              async *[Symbol.asyncIterator]() {
+                yield bytes;
+              },
+            },
+          };
+        }
+      }
+      if (PROTO_MOBILE_NOTIFICATIONS_PATHS.has(path)) {
+        const { callProtoNotificationsChannelRoute } = await import("@sigo/notifications/proto");
+        const reply = await callProtoNotificationsChannelRoute(session, path, body, options.signal);
+        if (reply) {
+          const bytes = encoder.encode(JSON.stringify(reply.body ?? {}));
+          return {
+            head: { status: reply.status, headers: { "content-type": "application/json" } },
+            body: {
+              async *[Symbol.asyncIterator]() {
+                yield bytes;
+              },
+            },
+          };
+        }
+      }
+      return {
+        head: { status: 404, headers: { "content-type": "application/json" } },
+        body: {
+          async *[Symbol.asyncIterator]() {
+            yield encoder.encode(JSON.stringify({ error: "not_found" }));
+          },
+        },
+      };
+    });
+  },
+  openProtoTopic(
+    session: Parameters<
+      NonNullable<Parameters<typeof createChannelManager>[0]["openProtoTopic"]>
+    >[0],
+    topic: ChannelTopic<unknown>,
+    cursor: TopicCursor | undefined,
+    signal: AbortSignal,
+  ) {
+    if (topic.path === INBOX_SUBSCRIPTION_PATH) {
+      return (async function* () {
+        const { streamProtoInboxTopic } = await import("@sigo/terminals/proto-inbox");
+        yield* streamProtoInboxTopic(session, cursor, signal);
+      })();
+    }
+    if (topic.path !== ENVIRONMENT_STREAM_PATH) {
+      return undefined;
+    }
+    return (async function* () {
+      const { createProtoChannelTopicHandler } = await import("@sigo/environment/proto-relay");
+      const stream = createProtoChannelTopicHandler()(session, topic, cursor, signal);
+      if (stream) yield* stream;
+    })();
+  },
+  acceptProtoEarlyTopic(
+    stream: Parameters<
+      NonNullable<Parameters<typeof createChannelManager>[0]["acceptProtoEarlyTopic"]>
+    >[0],
+    topic: ChannelTopic<unknown>,
+    cursor: TopicCursor | undefined,
+    signal: AbortSignal,
+  ) {
+    if (topic.path !== INBOX_SUBSCRIPTION_PATH) return undefined;
+    return (async function* () {
+      const { acceptProtoEarlyInboxTopic } = await import("@sigo/terminals/proto-inbox");
+      const accepted = acceptProtoEarlyInboxTopic(stream, cursor, signal);
+      if (!accepted) {
+        stream.reset();
+        throw new Error("Unexpected early topic stream.");
+      }
+      yield* accepted;
+    })();
+  },
+  openProtoStream(
+    session: Parameters<
+      NonNullable<Parameters<typeof createChannelManager>[0]["openProtoStream"]>
+    >[0],
+    path: string,
+    options: Parameters<
+      NonNullable<Parameters<typeof createChannelManager>[0]["openProtoStream"]>
+    >[2],
+    signal?: AbortSignal,
+  ) {
+    if (path !== TERMINAL_RECORDS_PATH) return undefined;
+    return Promise.resolve(openProtoTerminalRecordsStream(session, options, signal));
+  },
+};
 
 const manager: ChannelManager = createChannelManager({
   connect: createMobileConnector(targets, speculative, () => manager),
@@ -30,6 +165,7 @@ const manager: ChannelManager = createChannelManager({
       if (target) markPhase(target.environmentId, phase);
     },
   }),
+  ...protoMobileHandlers,
 });
 
 export function relayConnectionFor(service: URL, environmentId: string): EnvironmentConnection {
