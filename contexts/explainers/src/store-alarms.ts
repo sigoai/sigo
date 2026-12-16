@@ -12,7 +12,7 @@ import {
 import { purgeExpiredExplainers } from "./store-retention.ts";
 import { backfillExplainerSearch } from "./store-search.ts";
 
-export const SEARCH_BACKFILL_ALARM = "search-backfill";
+const SEARCH_BACKFILL_ALARM = "search-backfill";
 const HOUR = 60 * 60 * 1000;
 
 interface Options {
@@ -58,4 +58,16 @@ export async function processExplainerAlarms({
     if (owner === SEARCH_BACKFILL_ALARM && searchPending) return now + HOUR;
     return owner === SHARE_PROJECTION_ALARM && sharingPending ? now + 30_000 : undefined;
   });
+}
+
+export async function fillExplainerSearchIndex(
+  sync: SyncStore,
+  sqlite: SqliteStore,
+  content: ExplainerContent,
+): Promise<void> {
+  const pending = await backfillExplainerSearch(sqlite, (key) => content.get(key));
+  if (pending && !sync.hasAlarm(SEARCH_BACKFILL_ALARM)) {
+    const now = Date.now();
+    await sync.write(now, (context) => context.scheduleAlarm(SEARCH_BACKFILL_ALARM, now + HOUR));
+  }
 }

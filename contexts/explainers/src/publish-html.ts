@@ -1,6 +1,8 @@
 import { TokenType, tokenize } from "@csstools/css-tokenizer";
 import { defaultTreeAdapter as tree, parse, type DefaultTreeAdapterTypes } from "parse5";
 
+import { imageCandidates } from "./image-candidates.ts";
+
 type Element = DefaultTreeAdapterTypes.Element;
 
 const RESOURCE_ATTRIBUTES = new Set([
@@ -74,29 +76,13 @@ function externalCssResource(css: string): string | undefined {
   }
 }
 
-function externalImageCandidate(input: string): string | undefined {
-  // Srcset URLs end at ASCII whitespace, with trailing commas acting as candidate separators.
-  // Embedded data URLs carry their own commas, so splitting the attribute on commas would corrupt them.
-  let rest = input;
-  while (rest) {
-    rest = rest.replace(/^[,\t\n\f\r ]+/, "");
-    const match = /^[^\t\n\f\r ]+/.exec(rest);
-    if (!match) break;
-    const candidate = match[0].replace(/,+$/, "");
-    if (isExternal(candidate)) return candidate;
-    rest = rest.slice(match[0].length);
-    if (candidate.length < match[0].length) continue;
-    const comma = rest.indexOf(",");
-    rest = comma === -1 ? "" : rest.slice(comma + 1);
-  }
-}
-
 function externalElementResource(element: Element): string | undefined {
   const tag = element.tagName.toLowerCase();
   for (const { name, value } of element.attrs) {
     if (name === "srcset" || name === "imagesrcset") {
-      const candidate = externalImageCandidate(value);
-      if (candidate) return candidate;
+      for (const candidate of imageCandidates(value)) {
+        if (isExternal(candidate)) return candidate;
+      }
     }
     if (
       (RESOURCE_ATTRIBUTES.has(name) || (name === "href" && tag !== "a" && tag !== "area")) &&

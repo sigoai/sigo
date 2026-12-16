@@ -32,6 +32,12 @@ pub mod environment {
     }
 }
 
+pub mod explainers {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.explainers.v1.rs"));
+    }
+}
+
 pub mod files {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.files.v1.rs"));

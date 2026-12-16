@@ -391,3 +391,259 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
         .unwrap();
     let _ = fs::remove_dir_all(&root);
 }
+
+#[tokio::test]
+async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication() {
+    use sigo_daemon::daemon::ReplicaCredentialProvider;
+    use sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION;
+    use sigo_daemon::workspace_replica::StoredReplicaCredential;
+    use sigo_protocol::explainers::v1::{
+        DecidePublicationConsentRequest, DecidePublicationConsentResponse,
+        GetPublicationConsentRequest, GetPublicationConsentResponse, SubmitPublicationRequest,
+        SubmitPublicationResponse, decide_publication_consent_request::Choice,
+        submit_publication_response::Outcome,
+    };
+    use std::sync::Arc;
+
+    const CONSENT_PATH: &str =
+        "/sigo.explainers.v1.ExplainerPublicationService/GetPublicationConsent";
+    const DECIDE_PATH: &str =
+        "/sigo.explainers.v1.ExplainerPublicationService/DecidePublicationConsent";
+    let root = temp_dir("sigo-explainer-consent");
+    let state = root.join("state");
+    sigo_daemon::paths::ensure_private_socket_dir(&state).unwrap();
+    let service_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let service = format!("http://{}", service_listener.local_addr().unwrap());
+    sigo_daemon::account_link::load_or_create_environment_id(&state).unwrap();
+    let db = rusqlite::Connection::open(state.join("environment.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE account_link (
+             singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL,
+             linked_at INTEGER NOT NULL, unlinked_at INTEGER
+         );",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO account_link VALUES (1, ?1, 'fixture-account', 1, NULL)",
+        [&service],
+    )
+    .unwrap();
+    drop(db);
+    let opts = DaemonOptions {
+        state_dir: state.clone(),
+        app_version: "0.1.0".to_owned(),
+        host: "cli".to_owned(),
+        port: 0,
+        managed: true,
+        core_config: CoreConfig {
+            source: CoreSourceKind::Explicit,
+            sockets: vec![state.join("missing-core.sock")],
+        },
+        handoff_path: None,
+        replica_credential_reader: Some(ReplicaCredentialProvider(Arc::new(|_| {
+            Some(StoredReplicaCredential {
+                account_id: "fixture-account".into(),
+                receipt_id: "fixture-receipt".into(),
+                bearer: "fixture-credential".into(),
+            })
+        }))),
+    };
+    let daemon = match start_daemon(opts.clone()).await {
+        StartOutcome::Started(daemon) => daemon,
+        StartOutcome::Failed { code, .. } => {
+            panic!("Could not start isolated daemon fixture: {code}")
+        }
+        StartOutcome::AlreadyRunning(_) => panic!("Isolated daemon was already running"),
+    };
+    let native = LocalDaemonClient::connect(&state, Duration::from_secs(2))
+        .await
+        .unwrap();
+    let file = state.join("explicit.html");
+    let html = "<h1>只能在本机</h1>";
+    fs::write(&file, html).unwrap();
+    let request = SubmitPublicationRequest {
+        title: "Private draft".into(),
+        html: fs::read_to_string(&file).unwrap(),
+        source_note: "Based on the publication fixture.".into(),
+        ..Default::default()
+    };
+    let first: SubmitPublicationResponse = native
+        .rpc()
+        .unary(
+            METHOD_SUBMIT_EXPLAINER_PUBLICATION,
+            &request,
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(first.outcome, Outcome::WaitingForOwner as i32);
+
+    let native_list: Result<GetPublicationConsentResponse, _> = native
+        .rpc()
+        .unary(
+            CONSENT_PATH,
+            &GetPublicationConsentRequest {},
+            RpcCallOptions::default(),
+        )
+        .await;
+    assert!(
+        matches!(native_list, Err(RpcError::Status { status, .. }) if status == StatusCode::PermissionDenied as i32)
+    );
+
+    native.close();
+    daemon.stop().await;
+    let StartOutcome::Started(restarted) = start_daemon(opts).await else {
+        panic!("Could not restart isolated daemon fixture")
+    };
+    let port: u16 = restarted
+        .origin
+        .rsplit_once(':')
+        .unwrap()
+        .1
+        .parse()
+        .unwrap();
+    let secret = read_local_owner_info(&state).unwrap();
+    let token = issue_local_owner_token(&secret.secret, now_unix_ms());
+    let (status, headers, _) = redeem_token_http(port, &restarted.origin, &token).await;
+    assert_eq!(status, 200);
+    let cookie = extract_cookie_pair(&headers).unwrap();
+    let mut ws_req = format!("ws://127.0.0.1:{port}{LOCAL_CHANNEL_PATH}")
+        .into_client_request()
+        .unwrap();
+    ws_req
+        .headers_mut()
+        .insert("Origin", restarted.origin.parse().unwrap());
+    ws_req
+        .headers_mut()
+        .insert("Cookie", cookie.parse().unwrap());
+    ws_req.headers_mut().insert(
+        "Sec-WebSocket-Protocol",
+        LOCAL_CHANNEL_PROTOCOL.parse().unwrap(),
+    );
+    let (ws, _) = tokio_tungstenite::connect_async(ws_req).await.unwrap();
+    let session = MuxSession::open_local(
+        ws_client_carrier(ws),
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    );
+    let workbench = RpcClient::new(session.clone());
+    let pending: GetPublicationConsentResponse = workbench
+        .unary(
+            CONSENT_PATH,
+            &GetPublicationConsentRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let pending = pending.pending.unwrap();
+    assert_eq!(pending.title, "Private draft");
+    assert!(pending.terminal_address.is_none());
+
+    let native = LocalDaemonClient::connect(&state, Duration::from_secs(2))
+        .await
+        .unwrap();
+    let decision = DecidePublicationConsentRequest {
+        id: pending.id,
+        choice: Choice::KeepOnComputer as i32,
+    };
+    let native_decision: Result<DecidePublicationConsentResponse, _> = native
+        .rpc()
+        .unary(DECIDE_PATH, &decision, RpcCallOptions::default())
+        .await;
+    assert!(
+        matches!(native_decision, Err(RpcError::Status { status, .. }) if status == StatusCode::PermissionDenied as i32)
+    );
+    let _: DecidePublicationConsentResponse = workbench
+        .unary(DECIDE_PATH, &decision, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(fs::read_to_string(file).unwrap(), html);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(50), service_listener.accept())
+            .await
+            .is_err()
+    );
+
+    let second: SubmitPublicationResponse = native
+        .rpc()
+        .unary(
+            METHOD_SUBMIT_EXPLAINER_PUBLICATION,
+            &request,
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(second.outcome, Outcome::WaitingForOwner as i32);
+    let pending_again: GetPublicationConsentResponse = workbench
+        .unary(
+            CONSENT_PATH,
+            &GetPublicationConsentRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let next_request = pending_again.pending.unwrap().id;
+    assert_ne!(next_request, decision.id);
+    let approval = DecidePublicationConsentRequest {
+        id: next_request,
+        choice: Choice::KeepOnSigo as i32,
+    };
+    let _: DecidePublicationConsentResponse = workbench
+        .unary(DECIDE_PATH, &approval, RpcCallOptions::default())
+        .await
+        .unwrap();
+    let (mut upload, _) = tokio::time::timeout(Duration::from_secs(5), service_listener.accept())
+        .await
+        .unwrap()
+        .unwrap();
+    let body = read_publication_body(&mut upload).await;
+    assert_eq!(body["publishId"], second.publish_id);
+    assert_eq!(body["html"], html);
+    assert_eq!(body["sourceNote"], request.source_note);
+    let id = Uuid::new_v4();
+    let receipt = format!(r#"{{"id":"{id}","version":1}}"#);
+    upload.write_all(format!(
+        "HTTP/1.1 201 Created\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{receipt}", receipt.len()
+    ).as_bytes()).await.unwrap();
+    upload.shutdown().await.unwrap();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(75), service_listener.accept())
+            .await
+            .is_err()
+    );
+
+    native.close();
+    session.close("test finished");
+    restarted.stop().await;
+    fs::remove_dir_all(root).unwrap();
+}
+
+async fn read_publication_body(stream: &mut TcpStream) -> serde_json::Value {
+    let mut request = Vec::new();
+    let mut bytes = [0; 4096];
+    loop {
+        let read = tokio::time::timeout(Duration::from_secs(3), stream.read(&mut bytes))
+            .await
+            .unwrap()
+            .unwrap();
+        assert_ne!(read, 0);
+        request.extend_from_slice(&bytes[..read]);
+        let Some(head_end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") else {
+            continue;
+        };
+        let heads = std::str::from_utf8(&request[..head_end]).unwrap();
+        assert!(heads.starts_with("POST /v1/explainers HTTP/1.1\r\n"));
+        let length = heads
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find(|(key, _)| key.eq_ignore_ascii_case("content-length"))
+            .map(|(_, length)| length.trim().parse::<usize>().unwrap())
+            .unwrap();
+        let Some(body) = request.get(head_end + 4..head_end + 4 + length) else {
+            continue;
+        };
+        return serde_json::from_slice(body).unwrap();
+    }
+}

@@ -9,11 +9,11 @@ import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Button, cn } from "../../ui/index.ts";
 import { decideOperationApproval, useComputerInbox } from "../inbox/inbox-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
-import { useExplainerCornerPlacement } from "./explainer-corner-placement.ts";
 import { ExplainerThumbnail, type ExplainerAccess } from "./explainer-discovery.tsx";
 import { ExplainerPublicReview } from "./explainer-public-link.tsx";
 import { TerminalExplainerReady } from "./explainer-ready-card.tsx";
 import { useOwnerExplainers } from "./owner-explainers.tsx";
+import { useExplainerCornerPlacement } from "./use-explainer-corner-placement.ts";
 import {
   declineExplainerPublicRequest,
   useExplainerPublicLink,

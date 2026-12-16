@@ -88,6 +88,38 @@ function fixture(render?: ExplainerRenderer, options?: Partial<KernelOptions>) {
   };
 }
 
+it("queues new publications at the storage limit and still returns an existing receipt", async () => {
+  let remainingBytes = 8;
+  const options = { publicationBudget: async () => remainingBytes };
+  const { request, dispose } = fixture(undefined, options);
+  const html = "<p>字";
+  const sourceNote = "Based on the service contract.";
+  const input = {
+    publishId: "70ba73d4-2b96-4373-9cf6-14d5e5f116c1",
+    title: "Example",
+    html,
+    sourceNote,
+  };
+  try {
+    const first = await request("", "POST", input);
+    expect(first.status).toBe(201);
+    const receipt: unknown = await first.json();
+    remainingBytes = 6;
+    const pending = { ...input, publishId: "7808d43b-3c59-423b-8f2a-93ba125234ca" };
+    const blocked = await request("", "POST", pending);
+    expect(blocked.status).toBe(409);
+    expect(await blocked.json()).toMatchObject({ code: "STORAGE_LIMIT_REACHED" });
+    expect(await (await request("", "POST", input)).json()).toEqual(receipt);
+    expect(await (await request("")).json()).toMatchObject({ bytes: 6 });
+    remainingBytes = 12;
+    const retried = await request("", "POST", pending);
+    expect(retried.status).toBe(201);
+    expect(await (await request("")).json()).toMatchObject({ bytes: 12 });
+  } finally {
+    dispose();
+  }
+});
+
 it("applies the plan window to both history and access while keeping the latest version", async () => {
   const { request, setDays, dispose } = fixture();
   const html = "<p>Recent body</p>";

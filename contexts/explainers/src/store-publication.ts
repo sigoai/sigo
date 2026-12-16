@@ -11,7 +11,7 @@ import {
 import type { ValidatedPublication, ExplainerResult } from "./server.ts";
 import { refreshExplainerShare } from "./share-store.ts";
 import { prepareExplainerPreview, thumbnailKey, type ExplainerRenderer } from "./store-preview.ts";
-import { stagedRowSchema } from "./store-schema.ts";
+import { readExplainerBytes, stagedRowSchema } from "./store-schema.ts";
 import { replaceExplainerSearch } from "./store-search.ts";
 
 export interface ExplainerContent {
@@ -95,6 +95,7 @@ export async function commitExplainerPublication({
   getSummary,
   render,
   beforeCommit,
+  publicationBudget,
 }: {
   accountId: string;
   input: ValidatedPublication;
@@ -104,6 +105,7 @@ export async function commitExplainerPublication({
   getSummary: (id: string) => ExplainerSummary | undefined;
   render: ExplainerRenderer | undefined;
   beforeCommit: (id: string) => Promise<void>;
+  publicationBudget: ((accountId: string) => Promise<number>) | undefined;
 }): Promise<ExplainerResult<ExplainerPublishReceipt>> {
   if (input.id && getSummary(input.id)?.deletedAt != null) return { ok: false, code: "NOT_FOUND" };
   const digest = input.publishId ? await publicationDigest(input) : undefined;
@@ -138,6 +140,17 @@ export async function commitExplainerPublication({
     : existingPublication(sqlite, fileKey, getSummary);
   if (input.id && (!previous || previous.deletedAt != null))
     return { ok: false, code: "NOT_FOUND" };
+  if (publicationBudget) {
+    let budget: number;
+    try {
+      budget = await publicationBudget(accountId);
+    } catch {
+      return { ok: false, code: "STORAGE_UNAVAILABLE" };
+    }
+    if (readExplainerBytes(sqlite) + input.html.byteLength > budget) {
+      return { ok: false, code: "STORAGE_LIMIT_REACHED" };
+    }
+  }
   const id = previous?.id ?? crypto.randomUUID();
   const version = (previous?.version ?? 0) + 1;
   const now = Date.now();

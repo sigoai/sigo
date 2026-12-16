@@ -171,6 +171,7 @@ export type ExplainerErrorCode =
   | "SOURCE_NOTE_TOO_LONG"
   | "HTML_TOO_LARGE"
   | "EXTERNAL_RESOURCE"
+  | "STORAGE_LIMIT_REACHED"
   | "STORAGE_UNAVAILABLE"
   | "PUBLIC_LINK_REMOVED";
 
@@ -188,6 +189,7 @@ const errors: Record<ExplainerErrorCode, { status: number; message: string }> = 
   SOURCE_NOTE_TOO_LONG: { status: 400, message: "The source note must be at most 4000 characters" },
   HTML_TOO_LARGE: { status: 413, message: "HTML must be at most 16 MiB (16,777,216 bytes)" },
   EXTERNAL_RESOURCE: { status: 400, message: "HTML must contain its resources" },
+  STORAGE_LIMIT_REACHED: { status: 409, message: "Explainer storage limit reached" },
   STORAGE_UNAVAILABLE: { status: 503, message: "Explainer storage is unavailable" },
 };
 

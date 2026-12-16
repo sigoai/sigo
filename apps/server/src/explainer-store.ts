@@ -1,5 +1,6 @@
 import { HibernationPlugin } from "@orpc/server/hibernation";
 import { RPCHandler } from "@orpc/server/websocket";
+import { getOrInitAccountPlan } from "@sigo/cloud-environments/server";
 import {
   EXPLAINER_SYNC_PROTOCOL,
   type ExplainerPublicRequestInput,
@@ -31,6 +32,10 @@ import {
   explainerInitialSyncEvents,
   explainerSyncRouter,
   type ExplainerContent,
+  type FollowUpClaim,
+  type FollowUpDeliveryScope,
+  type FollowUpJob,
+  type FollowUpOutcome,
   type ExplainerResult,
   type ValidatedPublication,
 } from "@sigo/explainers/server";
@@ -38,8 +43,12 @@ import { openDurableObjectSqliteStore } from "@sigo/sqlite-store";
 import { DurableObject } from "cloudflare:workers";
 import { z } from "zod";
 
+import { openDatabase } from "./database.ts";
 import { createExplainerBrowserRenderer } from "./explainer-browser-renderer.ts";
-import { explainerWorkspaceMembership } from "./explainer-departures.ts";
+import {
+  accountWorkspaceExplainerBytes,
+  explainerWorkspaceMembership,
+} from "./explainer-departures.ts";
 import { publicExplainerStorage } from "./explainer-public-storage.ts";
 import { SyncSocketTransport } from "./sync-socket-transport.ts";
 import { adaptSyncStorage, durableSyncAlarmScheduler } from "./sync-store-durable-object.ts";
@@ -52,6 +61,8 @@ interface ExplainerStoreBindings {
   EXPLAINER_BROWSER?: Parameters<typeof createExplainerBrowserRenderer>[0];
   WORKSPACE_STORE: DurableObjectNamespace<WorkspaceStore>;
 }
+
+const storageLimitGb = { free: 1, pro: 50, max: 250 };
 
 function privateContent(bucket: R2Bucket): ExplainerContent {
   return {
@@ -102,6 +113,13 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
         publicExplainerStorage(publicBucket, env.EXPLAINER_CONTENT, () => this.accountId()),
       store: openDurableObjectSqliteStore(adaptSyncStorage(ctx.storage)),
       alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
+      async publicationBudget(accountId) {
+        const [{ plan }, copies] = await Promise.all([
+          getOrInitAccountPlan(openDatabase(env.DB), accountId),
+          accountWorkspaceExplainerBytes(env.DB, env.WORKSPACE_STORE, accountId),
+        ]);
+        return storageLimitGb[plan] * 1_000_000_000 - copies;
+      },
       workspaceCopies: {
         membership: (workspaceId, generation) =>
           explainerWorkspaceMembership(env.DB, this.accountId(), workspaceId, generation),
@@ -320,6 +338,18 @@ export class ExplainerStore extends DurableObject<ExplainerStoreBindings> {
 
   withdrawFollowUp(input: WithdrawFollowUp): Promise<FollowUpResult<FollowUp>> {
     return this.kernel.followUps.withdraw(input);
+  }
+
+  pullFollowUp(environmentId: string, days: ExplainerHistoryDays): Promise<FollowUpJob | null> {
+    return this.kernel.followUps.pull(environmentId, days);
+  }
+
+  claimFollowUp(scope: FollowUpDeliveryScope, input: FollowUpClaim): Promise<boolean> {
+    return this.kernel.followUps.claim(scope, input);
+  }
+
+  recordFollowUpOutcome(scope: FollowUpDeliveryScope, input: FollowUpOutcome): Promise<boolean> {
+    return this.kernel.followUps.outcome(scope, input);
   }
 
   retainDepartedShares(workspaceId: string): Promise<void> {

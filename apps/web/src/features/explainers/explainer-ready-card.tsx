@@ -6,9 +6,9 @@ import { createContext, use, useLayoutEffect, useRef, type RefObject } from "rea
 import { Button, cn } from "../../ui/index.ts";
 import { useShortcut, useShortcutHint } from "../workbench/shortcuts.ts";
 import { TERMINAL_TYPED } from "../workbench/terminal-typed.ts";
-import { useExplainerCornerPlacement } from "./explainer-corner-placement.ts";
 import { ExplainerThumbnail, type ExplainerAccess } from "./explainer-discovery.tsx";
 import { useOwnerExplainers } from "./owner-explainers.tsx";
+import { useExplainerCornerPlacement } from "./use-explainer-corner-placement.ts";
 
 export const OpenReadyExplainer = createContext<
   ((item: ExplainerSummary, reference: TerminalReference) => boolean) | null

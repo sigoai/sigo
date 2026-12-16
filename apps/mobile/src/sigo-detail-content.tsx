@@ -82,6 +82,7 @@ export function DetailContent(props: DetailContentProps) {
           target={entry.target}
           onBack={split ? onPopDetail : undefined}
           onCloseReview={onPopDetail}
+          openTerminal={(reference) => onOpenSpaceTerminal(reference, undefined, undefined)}
         />
       </Suspense>
     ) : null;

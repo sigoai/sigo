@@ -22,7 +22,7 @@ pub struct PublishExplainer<'a> {
     pub file_key: Option<&'a str>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExplainerOrigin {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -35,20 +35,20 @@ pub struct ExplainerOrigin {
     pub repository: Option<ExplainerRepository>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExplainerTerminal {
     pub core_id: String,
     pub address: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct ExplainerConversation {
     pub agent: String,
     pub id: String,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub struct ExplainerRepository {
     pub root: String,
     pub commit: String,

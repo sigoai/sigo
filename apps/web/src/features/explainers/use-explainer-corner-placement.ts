@@ -11,15 +11,17 @@ function safePlacement(viewport: HTMLElement, card: HTMLElement): Placement | un
   if (!shell || bounds.height === 0) return undefined;
   // The textarea follows the actual VT cursor, even when the application hides it.
   const style = getComputedStyle(card);
+  const surface = card.querySelector("[data-explainer-corner-surface]");
+  const padding = surface ? getComputedStyle(surface) : style;
   const gap = Number.parseFloat(style.insetInlineEnd) || 0;
   const details = card.querySelector<HTMLElement>("[data-explainer-corner-details]");
   const preview = card.querySelector<HTMLElement>("[data-explainer-corner-preview]");
   if (!details || !preview) return undefined;
   const compact =
     details.offsetHeight +
-    Number.parseFloat(style.paddingTop) +
-    Number.parseFloat(style.paddingBottom);
-  const full = compact + preview.offsetHeight;
+    Number.parseFloat(padding.paddingTop) +
+    Number.parseFloat(padding.paddingBottom);
+  const full = compact + preview.offsetHeight + (Number.parseFloat(padding.rowGap) || 0);
   const above = Math.min(bounds.bottom, input.top) - shell.top - gap * 2;
   const below = shell.bottom - Math.max(bounds.top, input.bottom) - gap * 2;
   if (below >= full) return { compact: false, bottom: gap };
@@ -32,7 +34,7 @@ function safePlacement(viewport: HTMLElement, card: HTMLElement): Placement | un
 export function useExplainerCornerPlacement(
   viewport: RefObject<HTMLElement | null>,
   card: RefObject<HTMLElement | null>,
-): Placement | undefined {
+) {
   const [placement, setPlacement] = useState<Placement>();
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -47,6 +49,7 @@ export function useExplainerCornerPlacement(
     }
     const resize = new ResizeObserver(measure);
     resize.observe(element);
+    resize.observe(overlay);
     const mutation = new MutationObserver(measure);
     mutation.observe(element, {
       childList: true,

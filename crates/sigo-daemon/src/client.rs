@@ -174,6 +174,23 @@ impl LocalDaemonClient {
             .map_err(map_rpc_error)
     }
 
+    /// Accepts an explicit answer from an assigned local Explainer follow-up agent.
+    pub async fn answer_explainer(
+        &self,
+        answer: String,
+        timeout: Duration,
+    ) -> Result<crate::explainer_follow_ups::AnswerResponse, LocalClientError> {
+        use crate::explainer_follow_ups::{ANSWER_METHOD, AnswerRequest};
+        let options = RpcCallOptions {
+            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+            ..Default::default()
+        };
+        self.rpc
+            .unary(ANSWER_METHOD, &AnswerRequest { answer }, options)
+            .await
+            .map_err(map_rpc_error)
+    }
+
     pub async fn native_explainer(
         &self,
         request: &sigo_protocol::conversations::v1::NativeExplainerRequest,

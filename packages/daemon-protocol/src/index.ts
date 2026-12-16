@@ -257,3 +257,5 @@ export type {
   ProtoMethodSpec,
   RpcMethodKind,
 } from "./schema-types.ts";
+export { ExplainerPublicationService } from "./gen/index.ts";
+export { DecidePublicationConsentRequest_Choice } from "./gen/sigo/explainers/v1/publication_pb.ts";

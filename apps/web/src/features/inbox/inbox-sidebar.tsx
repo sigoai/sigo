@@ -17,6 +17,10 @@ import { AgentMark } from "../../ui/index.ts";
 import { OperationApprovalCard } from "../../ui/operation-approval-card.tsx";
 import { useBotInboxActions } from "../bots/bots-api.ts";
 import {
+  ExplainerPublicationConsentInboxRow,
+  useExplainerPublicationConsent,
+} from "../explainers/explainer-publication-consent.tsx";
+import {
   InboxExplainerPublicRequests,
   WorkspaceOrDeleteRequest,
 } from "../explainers/explainer-request-card.tsx";
@@ -100,12 +104,15 @@ export function InboxBadge({
 }) {
   // Uses the same count definition as the Pane's "N more waiting" indicator (pane-status.ts), plus Bot and Workspace Needs you items.
   const requestCount = useOwnerExplainers()?.replica?.publicRequests.length ?? 0;
+  const workbench = useWorkbench();
+  const publishConsent = useExplainerPublicationConsent(workbench.client);
   const botAttentionCount = botTasks.filter((task) => task.inboxGroup === "attention").length;
   const count =
     waitingEntries(state.inbox?.entries ?? []).length +
     botAttentionCount +
     requestCount +
     workspaceItems.length +
+    Number(publishConsent !== undefined) +
     (state.inbox?.approvals?.filter(({ state }) => state === "pending").length ?? 0);
   if (count === 0) return null;
   return (
@@ -147,6 +154,7 @@ export function InboxPanel({
     : focused && { reference: focused };
   const { inbox, connection, disconnected } = state;
   const approvals = inbox?.approvals ?? [];
+  const publishConsent = useExplainerPublicationConsent(client.client);
   const openInbox = useInboxNavigation();
   const readOnOpen = useReadOnOpen();
   function onOpen(event: MouseEvent, entry: InboxEntry) {
@@ -174,6 +182,7 @@ export function InboxPanel({
     ((!inbox?.fallback && (inbox?.entries.length ?? 0) > 0) ||
       botTasks.length > 0 ||
       approvals.length > 0 ||
+      publishConsent !== undefined ||
       hasWorkspaceInbox);
   const now = useNow(hasInboxItems);
   const [closed, setClosed] = useState<ReadonlySet<InboxGroup | "snoozed">>(
@@ -226,17 +235,22 @@ export function InboxPanel({
           {connection === "update-required" ? "Update this computer" : "Reconnecting..."}
         </p>
       )}
-      {!inbox && !disconnected && botTasks.length === 0 && !hasWorkspaceInbox && (
-        <p aria-live="polite" className="m-0 px-2 text-body-sm text-fg-subtle">
-          Loading Inbox…
-        </p>
-      )}
+      {!inbox &&
+        !disconnected &&
+        botTasks.length === 0 &&
+        !hasWorkspaceInbox &&
+        !publishConsent && (
+          <p aria-live="polite" className="m-0 px-2 text-body-sm text-fg-subtle">
+            Loading Inbox…
+          </p>
+        )}
       {inbox &&
         !inbox.fallback &&
         botTasks.length === 0 &&
         !hasWorkspaceInbox &&
         approvals.length === 0 &&
         requestCount === 0 &&
+        !publishConsent &&
         sections.every(({ rows }) => rows.length === 0) &&
         !later && (
           <p role="status" className="m-0 px-2 text-body-sm text-fg-subtle">
@@ -247,13 +261,23 @@ export function InboxPanel({
         const groupBotRows = botTasks.filter((task) => task.inboxGroup === section.group);
         const leadingCount =
           section.group === "attention"
-            ? workspaceItems.length + approvals.length + requestCount
+            ? workspaceItems.length +
+              approvals.length +
+              requestCount +
+              Number(publishConsent !== undefined)
             : section.group === "done"
               ? workspaceNotifications.length
               : 0;
         const leadingRows =
           section.group === "attention" ? (
             <>
+              {publishConsent && (
+                <ExplainerPublicationConsentInboxRow
+                  key={publishConsent.id}
+                  client={client.client}
+                  pending={publishConsent}
+                />
+              )}
               <InboxExplainerPublicRequests />
               {approvals.map((approval) =>
                 approval.explainer && approval.state === "pending" ? (

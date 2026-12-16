@@ -7,8 +7,9 @@ use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
 use crate::{
-    account, agent, api, chat, computer, daemon, device, doctor, document, explainer, inbox,
-    project, status, task, terminal, terminal_attach, update, version, workbench, workspace,
+    account, agent, api, chat, computer, daemon, device, doctor, document, explainer,
+    explainer_answer, inbox, project, status, task, terminal, terminal_attach, update, version,
+    workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -68,7 +69,7 @@ enum Command {
         #[command(subcommand)]
         command: DocumentCommand,
     },
-    /// Publish private Explainers.
+    /// Publish and discuss private Explainers.
     Explainer {
         #[command(subcommand)]
         command: ExplainerCommand,
@@ -517,6 +518,12 @@ enum ExplainerCommand {
         yes: bool,
     },
 
+    /// Submit an explicit answer from the assigned follow-up agent terminal.
+    Answer {
+        /// Read the answer from standard input.
+        #[arg(long, required = true)]
+        stdin: bool,
+    },
     /// Publish a self-contained HTML file to your private Explainer list.
     Publish {
         /// Path to the UTF-8 HTML file, up to 16 MiB.
@@ -946,6 +953,7 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
                 yes,
                 output,
             ),
+            ExplainerCommand::Answer { .. } => explainer_answer::run(output),
             ExplainerCommand::Publish {
                 file,
                 source_note,

@@ -42,7 +42,7 @@ import {
   explainerSharingMigrations,
   type ExplainerShareProjection,
 } from "./share-store.ts";
-import { processExplainerAlarms, SEARCH_BACKFILL_ALARM } from "./store-alarms.ts";
+import { fillExplainerSearchIndex, processExplainerAlarms } from "./store-alarms.ts";
 import { markExplainerUsed, recoverExplainer, softDeleteExplainer } from "./store-lifecycle.ts";
 import { readExplainerThumbnail, type ExplainerRenderer } from "./store-preview.ts";
 import {
@@ -68,6 +68,7 @@ export class ExplainerKernel {
   private readonly sqlite: SqliteStore;
   private readonly content: ExplainerContent;
   private readonly render: ExplainerRenderer | undefined;
+  private readonly publicationBudget: ((accountId: string) => Promise<number>) | undefined;
   private readonly publicLinks: ExplainerPublicLinks;
   readonly sharing: ExplainerSharing;
   readonly followUps: ExplainerFollowUps;
@@ -79,12 +80,14 @@ export class ExplainerKernel {
     options: Pick<SyncStoreOptions, "store" | "onBroadcastChanges" | "alarmScheduler"> & {
       publicBucket?: PublicExplainerBucket | undefined;
       render?: ExplainerRenderer | undefined;
+      publicationBudget?: (accountId: string) => Promise<number>;
       projectShare: (projection: ExplainerShareProjection) => Promise<void>;
       workspaceCopies?: ExplainerWorkspaceCopyPort | undefined;
     },
   ) {
     this.content = content;
     this.render = options.render;
+    this.publicationBudget = options.publicationBudget;
     this.sqlite = options.store;
     this.sync = new SyncStore({
       ...options,
@@ -152,6 +155,7 @@ export class ExplainerKernel {
       sync: this.sync,
       getSummary: (id) => readExplainerSummary(this.sqlite, id),
       render: this.render,
+      publicationBudget: this.publicationBudget,
       beforeCommit: (id) => this.sharing.retainDeparted({ id }),
     });
     if (result.ok) await this.sharing.flush();
@@ -165,7 +169,7 @@ export class ExplainerKernel {
     return this.exclusive(async () => {
       this.sync.ensureMigrated();
       if (this.isDeleting()) return { ok: false, code: "NOT_FOUND" };
-      await this.fillSearchIndex();
+      await fillExplainerSearchIndex(this.sync, this.sqlite, this.content);
       const entries = shared?.entries.filter(({ id, entryId }) =>
         this.sharing.summary(id, shared.workspaceId, entryId),
       );
@@ -182,16 +186,6 @@ export class ExplainerKernel {
       });
       return { ok: true, value: { hits } };
     });
-  }
-
-  private async fillSearchIndex(): Promise<void> {
-    const pending = await backfillExplainerSearch(this.sqlite, (key) => this.content.get(key));
-    if (pending && !this.sync.hasAlarm(SEARCH_BACKFILL_ALARM)) {
-      const now = Date.now();
-      await this.sync.write(now, (context) =>
-        context.scheduleAlarm(SEARCH_BACKFILL_ALARM, now + HOUR),
-      );
-    }
   }
 
   thumbnail(

@@ -45,9 +45,42 @@ export const signedFollowUpSchema: z.ZodType<SignedFollowUp, SignedFollowUp> =
     signature,
   });
 
+export type FollowUpFailure =
+  | "untrusted-device"
+  | "invalid-proof"
+  | "source-unavailable"
+  | "repository-unavailable"
+  | "agent-unavailable"
+  | "launch-unconfirmed"
+  | "agent-exited";
+export const followUpFailureSchema: z.ZodType<FollowUpFailure, FollowUpFailure> = z.enum([
+  "untrusted-device",
+  "invalid-proof",
+  "source-unavailable",
+  "repository-unavailable",
+  "agent-unavailable",
+  "launch-unconfirmed",
+  "agent-exited",
+]);
+
+interface FollowUpTerminal {
+  coreId: string;
+  address: string;
+}
+export const followUpTerminalSchema: z.ZodType<FollowUpTerminal, FollowUpTerminal> = z.object({
+  coreId: z.string().min(1).max(256),
+  address: z.string().min(1).max(256),
+});
+export const followUpAnswerSchema: z.ZodType<string, string> = z.string().min(1).max(8000);
+
 export const followUpSchema: z.ZodType<FollowUp, FollowUp> = followUpIntentSchema.extend({
   createdAt: z.number().int().nonnegative(),
-  status: z.enum(["waiting", "withdrawn"]),
+  status: z.enum(["waiting", "withdrawn", "active", "answered", "failed"]),
+  responder: z.literal("new-agent").optional(),
+  terminal: followUpTerminalSchema.optional(),
+  answer: followUpAnswerSchema.optional(),
+  failure: followUpFailureSchema.optional(),
+  publishedVersion: revision.optional(),
 });
 export const followUpListSchema: z.ZodType<FollowUpList, FollowUpList> = z.object({
   items: z.array(followUpSchema),
@@ -71,7 +104,12 @@ export interface SignedFollowUp extends FollowUpIntent {
 }
 export interface FollowUp extends FollowUpIntent {
   createdAt: number;
-  status: "waiting" | "withdrawn";
+  status: "waiting" | "withdrawn" | "active" | "answered" | "failed";
+  responder?: "new-agent" | undefined;
+  terminal?: z.infer<typeof followUpTerminalSchema> | undefined;
+  answer?: string | undefined;
+  failure?: FollowUpFailure | undefined;
+  publishedVersion?: number | undefined;
 }
 export interface FollowUpList {
   items: FollowUp[];

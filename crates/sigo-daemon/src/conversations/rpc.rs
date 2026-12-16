@@ -139,36 +139,43 @@ fn register_caller_context(server: &RpcServer, state: Arc<DaemonRpcState>, calle
                         "Invalid caller context request.",
                     )
                 })?;
-                let Some(link) = read_environment_snapshot(&state.state_dir)
-                    .ok()
-                    .flatten()
-                    .filter(|link| link.unlinked_at.is_none())
-                else {
-                    return Ok(GetCallerContextResponse::default().encode_to_vec());
-                };
-                let environment_id = link.environment_id;
-                let mut response = GetCallerContextResponse {
-                    environment_id: environment_id.clone(),
-                    terminal: None,
-                    conversation: None,
-                    account_id: Some(link.account_id),
-                    service_origin: Some(link.service_origin),
-                };
-                if let AgentContext::Agent(pane) =
-                    classify_native_caller(peer, &state.streams, &environment_id).await
-                {
-                    let terminal = ConversationTerminalRef {
-                        environment_id,
-                        core_id: pane.terminal.core_id.clone(),
-                        address: pane.terminal.address.clone(),
-                    };
-                    response.conversation = caller_conversation(&state, &pane, &terminal).await;
-                    response.terminal = Some(terminal);
-                }
-                Ok(response.encode_to_vec())
+                Ok(resolve_caller_context(&state, peer).await.encode_to_vec())
             }
         },
     );
+}
+
+pub(crate) async fn resolve_caller_context(
+    state: &DaemonRpcState,
+    peer: &PeerCredentials,
+) -> GetCallerContextResponse {
+    let Some(link) = read_environment_snapshot(&state.state_dir)
+        .ok()
+        .flatten()
+        .filter(|link| link.unlinked_at.is_none())
+    else {
+        return GetCallerContextResponse::default();
+    };
+    let environment_id = link.environment_id;
+    let mut response = GetCallerContextResponse {
+        environment_id: environment_id.clone(),
+        terminal: None,
+        conversation: None,
+        account_id: Some(link.account_id),
+        service_origin: Some(link.service_origin),
+    };
+    if let AgentContext::Agent(pane) =
+        classify_native_caller(peer, &state.streams, &environment_id).await
+    {
+        let terminal = ConversationTerminalRef {
+            environment_id,
+            core_id: pane.terminal.core_id.clone(),
+            address: pane.terminal.address.clone(),
+        };
+        response.conversation = caller_conversation(state, &pane, &terminal).await;
+        response.terminal = Some(terminal);
+    }
+    response
 }
 
 async fn caller_conversation(
