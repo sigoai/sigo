@@ -1,5 +1,5 @@
 import { descriptionConversionSourceSchema } from "@sigo/collab/schema";
-import { createTaskInputSchema, MAX_CREATE_TASK_BATCH_SIZE } from "@sigo/tasks/contract";
+import { createTaskBatchItemSchema, MAX_CREATE_TASK_BATCH_SIZE } from "@sigo/tasks/contract";
 import { z } from "zod";
 
 const storagePrefix = "sigo:task-description-conversion:v1:";
@@ -20,7 +20,7 @@ const intentSchema = z.object({
   create: z
     .object({
       source: descriptionConversionSourceSchema,
-      tasks: z.array(createTaskInputSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
+      tasks: z.array(createTaskBatchItemSchema).min(1).max(MAX_CREATE_TASK_BATCH_SIZE),
     })
     .optional(),
   winner: z.string().optional(),

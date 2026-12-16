@@ -1,11 +1,12 @@
 import {
   WORKSPACE_TASK_LABEL_LIMIT_MESSAGE,
+  compareTaskLabels,
   leastUsedTaskLabelColor,
   taskLabelNameKey,
   type TaskLabelRow,
 } from "@sigo/tasks/contract";
 import { Check, Plus, X } from "lucide-react";
-import { useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { Fragment, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react";
 
 import { cn } from "../../ui/index.ts";
 import { TaskLabelDot } from "./task-label-chip.tsx";
@@ -21,6 +22,8 @@ export function TaskLabelPicker({
   labels,
   assigned,
   inputRef,
+  getSuggestions,
+  getRecent,
   onToggle,
   onCreate,
   onEscape,
@@ -28,6 +31,8 @@ export function TaskLabelPicker({
   readonly labels: readonly TaskLabelRow[];
   readonly assigned: readonly TaskLabelRow[];
   readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly getSuggestions?: (() => readonly string[]) | undefined;
+  readonly getRecent?: (() => readonly string[]) | undefined;
   readonly onToggle: (id: string, add: boolean) => void;
   readonly onCreate: (name: string) => void;
   readonly onEscape: () => void;
@@ -35,6 +40,11 @@ export function TaskLabelPicker({
   const listId = useId();
   const descriptionId = useId();
   const [openingAssignments] = useState(() => new Set(assigned.map(({ id }) => id)));
+  const [{ suggested, recent, openingOrder }] = useState(() => ({
+    suggested: getSuggestions?.() ?? [],
+    recent: getRecent?.() ?? [],
+    openingOrder: [...labels].sort(compareTaskLabels).map(({ id }) => id),
+  }));
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const composing = useRef(false);
@@ -42,6 +52,9 @@ export function TaskLabelPicker({
     labels,
     openingAssignments,
     query,
+    suggested,
+    recent,
+    openingOrder,
   );
   const assignmentIds = new Set(assigned.map(({ id }) => id));
   const createDisabled = atCapacity || invalidName;
@@ -89,6 +102,7 @@ export function TaskLabelPicker({
     }
     if (event.key === "Enter") {
       event.preventDefault();
+      event.stopPropagation();
       if (focusedKey) choose(focusedKey);
     }
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -153,52 +167,60 @@ export function TaskLabelPicker({
         aria-multiselectable="true"
         className="max-h-84 overflow-y-auto p-1"
       >
-        {options.map(({ label, match }) => {
+        {options.map(({ label, match, section }, index) => {
           const key = LABEL_OPTION_PREFIX + label.id;
           const checked = assignmentIds.has(label.id);
+          const heading =
+            section && section !== "Assigned" && section !== options[index - 1]?.section;
           return (
-            <button
-              type="button"
-              role="option"
-              tabIndex={-1}
-              key={label.id}
-              id={optionId(key)}
-              aria-selected={checked}
-              className={cn(
-                ROW_CLASS,
-                "cursor-pointer hover:bg-fill-hover",
-                focusedKey === key && "bg-fill-hover",
+            <Fragment key={label.id}>
+              {heading && (
+                <div role="presentation" className="px-2.5 pt-2 pb-1 text-label text-fg-subtle">
+                  {section}
+                </div>
               )}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => choose(key)}
-            >
-              <span
-                aria-hidden="true"
+              <button
+                type="button"
+                role="option"
+                tabIndex={-1}
+                id={optionId(key)}
+                aria-selected={checked}
                 className={cn(
-                  "grid size-4 flex-none place-items-center rounded-inner",
-                  checked ? "bg-fill-primary text-fg-on-primary" : "border border-line-control",
+                  ROW_CLASS,
+                  "cursor-pointer hover:bg-fill-hover",
+                  focusedKey === key && "bg-fill-hover",
                 )}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => choose(key)}
               >
-                {checked && <Check className="size-2.5" />}
-              </span>
-              <TaskLabelDot color={label.color} />
-              <span
-                className={cn(
-                  "truncate",
-                  (match === "name" || match === "similar") && "text-accent",
-                )}
-              >
-                {label.name}
-              </span>
-              {match === "description" && (
-                <span className="min-w-0 flex-1 truncate text-label text-fg-subtle">
-                  {descriptionMatch(label.description, name)}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "grid size-4 flex-none place-items-center rounded-inner",
+                    checked ? "bg-fill-primary text-fg-on-primary" : "border border-line-control",
+                  )}
+                >
+                  {checked && <Check className="size-2.5" />}
                 </span>
-              )}
-              {match === "similar" && (
-                <span className="ml-auto flex-none text-label text-fg-subtle">Similar name</span>
-              )}
-            </button>
+                <TaskLabelDot color={label.color} />
+                <span
+                  className={cn(
+                    "truncate",
+                    (match === "name" || match === "similar") && "text-accent",
+                  )}
+                >
+                  {label.name}
+                </span>
+                {match === "description" && (
+                  <span className="min-w-0 flex-1 truncate text-label text-fg-subtle">
+                    {descriptionMatch(label.description, name)}
+                  </span>
+                )}
+                {match === "similar" && (
+                  <span className="ml-auto flex-none text-label text-fg-subtle">Similar name</span>
+                )}
+              </button>
+            </Fragment>
           );
         })}
         {showCreate && (

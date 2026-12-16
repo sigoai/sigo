@@ -9,6 +9,7 @@ import {
   listTaskEvents,
   tasksCollectionDescriptor,
 } from "@sigo/tasks/client";
+import { CREATE_MANY_TASKS_MUTATION } from "@sigo/tasks/contract";
 import { openWorkspaceSyncSession, type WorkspaceSyncSession } from "@sigo/workspaces/client";
 import { IDBFactory } from "fake-indexeddb";
 import { expect, it } from "vitest";
@@ -72,6 +73,39 @@ it("converges offline labels and keeps concurrent Task additions, alias removals
     expect(read(a.session, task.id)).toMatchObject({ labelIds: [] });
 
     await createLabel(a.session, "checkout", "Checkout");
+    const received: (readonly string[])[] = [];
+    const stopObserving = b.session.getCollection(tasksCollectionDescriptor).subscribe(() => {
+      const added = read(b.session, "with-checkout");
+      if (added) received.push(added.labelIds);
+    });
+    try {
+      const created = createTaskOptimistically(a.session, {
+        id: "with-checkout",
+        title: "Exercise checkout",
+        labelIds: ["checkout"],
+      });
+      expect(read(a.session, "with-checkout")?.labelIds).toEqual(["checkout"]);
+      await created.confirmed;
+      await expect.poll(() => received[0]).toEqual(["checkout"]);
+      expect(received).not.toContainEqual([]);
+    } finally {
+      stopObserving();
+    }
+    const child = await createTaskOptimistically(a.session, {
+      title: "Exercise the child",
+      parentTaskId: "with-checkout",
+    }).confirmed;
+    expect(child.labelIds).toEqual([]);
+    await expect(
+      a.session.mutate({
+        mutationId: "reject-batch-with-labels",
+        type: CREATE_MANY_TASKS_MUTATION,
+        payload: {
+          tasks: [{ id: "batch-with-labels", title: "Rejected", labelIds: ["checkout"] }],
+        },
+      }),
+    ).rejects.toMatchObject({ code: "INVALID_MUTATION" });
+    expect(read(b.session, "batch-with-labels")).toBeUndefined();
     a.network.setOnline(false);
     b.network.setOnline(false);
     await expect

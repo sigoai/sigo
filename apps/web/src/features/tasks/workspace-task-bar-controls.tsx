@@ -14,6 +14,7 @@ import { NewTaskDialog } from "./new-task-dialog.tsx";
 import { TaskDeletedView } from "./task-deleted-view.tsx";
 import { TaskDetailCollabShell } from "./task-detail-collab-shell.tsx";
 import { TaskKeyHeader } from "./task-key-header.tsx";
+import { useWorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { TaskListView } from "./task-list-view.tsx";
 import { useOpenRecoveredTask } from "./use-open-recovered-task.ts";
 import {
@@ -397,6 +398,7 @@ export function WorkspaceTaskCapture() {
   } = useWorkspaceTasksSession();
   const statuses = useWorkspaceTaskStatuses(session);
   const { items } = useWorkspaceProjects(session);
+  const labels = useWorkspaceTaskLabels();
   if (!canMutate) return null;
   return (
     <NewTaskDialog
@@ -408,6 +410,7 @@ export function WorkspaceTaskCapture() {
       members={members}
       projects={items.filter(isActiveProject)}
       getToken={getAuthToken}
+      labels={labels}
       initialTitle={newTaskInitialTitle}
       initialProjectId={newTaskInitialProjectId}
       onCreate={(payload) => {
@@ -419,6 +422,7 @@ export function WorkspaceTaskCapture() {
           ownerId: payload.ownerId,
           dueDate: payload.dueDate,
           projectId: payload.projectId,
+          labelIds: payload.labelIds,
         });
         if (payload.description.trim().length > 0) {
           void queueNewTaskCollabSync(handle.id, payload.description, handle.confirmed);

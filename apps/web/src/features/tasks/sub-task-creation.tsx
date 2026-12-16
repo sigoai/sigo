@@ -18,6 +18,7 @@ import {
   writeNewTaskDraft,
   type NewTaskDraft,
 } from "./task-draft-storage.ts";
+import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 
 export function SubTaskCreation({
   parent,
@@ -28,6 +29,7 @@ export function SubTaskCreation({
   workspace,
   serviceOrigin,
   currentAccountId,
+  labels,
   initialDraft,
   composerOpen,
   onComposerOpenChange,
@@ -45,6 +47,7 @@ export function SubTaskCreation({
   readonly workspace: Workspace;
   readonly serviceOrigin: string;
   readonly currentAccountId: string | null;
+  readonly labels?: WorkspaceTaskLabels | undefined;
   readonly initialDraft?: NewTaskDraft | undefined;
   readonly composerOpen: boolean;
   readonly onComposerOpenChange: (open: boolean) => void;
@@ -139,6 +142,7 @@ export function SubTaskCreation({
           initialParent={parent}
           initialDraftOverride={dialogDraft}
           onCreate={create}
+          labels={labels}
           getToken={getToken}
         />
       )}

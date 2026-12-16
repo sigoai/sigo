@@ -7385,21 +7385,29 @@
       "board": "DeskNewTask",
       "state": {
         "state": "suggested|no-suggestions|label-picker",
+        "width": "wide|narrow",
         "platform": "desktop"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#New Task labels, drafts, and local suggestions in Electron @desktop",
+      "status": "partial"
     },
     {
       "board": "DeskNewTask",
       "state": {
         "state": "suggested|no-suggestions|label-picker",
+        "width": "wide|narrow",
         "platform": "web"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/tasks/new-task-dialog.tsx#NewTaskDialog"
+      },
+      "fixture": "e2e:tooling/tests/workspace-task-labels.spec.ts#New Task labels, drafts, and local suggestions",
+      "status": "partial"
     },
     {
       "board": "DeskTaskSearch",

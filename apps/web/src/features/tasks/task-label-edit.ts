@@ -24,11 +24,13 @@ export function startTaskLabelEdit({
   currentAccountId,
   workspaceKey,
   recordWorkspaceUndo,
+  recordRecent,
 }: {
   readonly session: WorkspaceSyncSession;
   readonly task: TaskRow;
   readonly currentAccountId: string | null;
   readonly workspaceKey: string;
+  readonly recordRecent: (ids: readonly string[]) => void;
   readonly recordWorkspaceUndo: WorkspaceTasksContextValue["recordWorkspaceUndo"];
 }): TaskLabelEdit {
   const labelOperationId = uuidv7();
@@ -73,6 +75,7 @@ export function startTaskLabelEdit({
       added: [...after].filter((id) => !before.has(id)),
       removed: [...before].filter((id) => !after.has(id)),
     };
+    recordRecent(step.changes.added);
     void confirmed.catch(() => {
       // Workspace sync reports each rejected write. A rejected step contributes no inverse.
       step.changes = NO_CHANGES;

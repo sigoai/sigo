@@ -32,8 +32,8 @@ Manifest records (`docs/design/manifest.json`):
 | state=create-more / draft-restored, platform=web | web | partial | 1 |
 | state=sub-task, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | state=sub-task, width=wide / narrow, platform=web | web | partial | 1 |
-| state=suggested / no-suggestions / label-picker, platform=desktop | desktop | not-started | 0 |
-| state=suggested / no-suggestions / label-picker, platform=web | web | not-started | 0 |
+| state=suggested / no-suggestions / label-picker, width=wide / narrow, platform=desktop | desktop | partial | 0 |
+| state=suggested / no-suggestions / label-picker, width=wide / narrow, platform=web | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export/DeskNewTask/`, 2×, not committed):
 
@@ -67,18 +67,30 @@ State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export
 | platform=web, state=sub-task, width=wide | light | `DeskNewTask/platform-web__state-sub-task__width-wide.light.png` |
 | platform=web, state=sub-task, width=narrow | dark | `DeskNewTask/platform-web__state-sub-task__width-narrow.dark.png` |
 | platform=web, state=sub-task, width=narrow | light | `DeskNewTask/platform-web__state-sub-task__width-narrow.light.png` |
-| platform=desktop, state=suggested | dark | `DeskNewTask/platform-desktop__state-suggested.dark.png` |
-| platform=desktop, state=suggested | light | `DeskNewTask/platform-desktop__state-suggested.light.png` |
-| platform=desktop, state=no-suggestions | dark | `DeskNewTask/platform-desktop__state-no-suggestions.dark.png` |
-| platform=desktop, state=no-suggestions | light | `DeskNewTask/platform-desktop__state-no-suggestions.light.png` |
-| platform=desktop, state=label-picker | dark | `DeskNewTask/platform-desktop__state-label-picker.dark.png` |
-| platform=desktop, state=label-picker | light | `DeskNewTask/platform-desktop__state-label-picker.light.png` |
-| platform=web, state=suggested | dark | `DeskNewTask/platform-web__state-suggested.dark.png` |
-| platform=web, state=suggested | light | `DeskNewTask/platform-web__state-suggested.light.png` |
-| platform=web, state=no-suggestions | dark | `DeskNewTask/platform-web__state-no-suggestions.dark.png` |
-| platform=web, state=no-suggestions | light | `DeskNewTask/platform-web__state-no-suggestions.light.png` |
-| platform=web, state=label-picker | dark | `DeskNewTask/platform-web__state-label-picker.dark.png` |
-| platform=web, state=label-picker | light | `DeskNewTask/platform-web__state-label-picker.light.png` |
+| platform=desktop, state=suggested, width=wide | dark | `DeskNewTask/platform-desktop__state-suggested__width-wide.dark.png` |
+| platform=desktop, state=suggested, width=wide | light | `DeskNewTask/platform-desktop__state-suggested__width-wide.light.png` |
+| platform=desktop, state=suggested, width=narrow | dark | `DeskNewTask/platform-desktop__state-suggested__width-narrow.dark.png` |
+| platform=desktop, state=suggested, width=narrow | light | `DeskNewTask/platform-desktop__state-suggested__width-narrow.light.png` |
+| platform=desktop, state=no-suggestions, width=wide | dark | `DeskNewTask/platform-desktop__state-no-suggestions__width-wide.dark.png` |
+| platform=desktop, state=no-suggestions, width=wide | light | `DeskNewTask/platform-desktop__state-no-suggestions__width-wide.light.png` |
+| platform=desktop, state=no-suggestions, width=narrow | dark | `DeskNewTask/platform-desktop__state-no-suggestions__width-narrow.dark.png` |
+| platform=desktop, state=no-suggestions, width=narrow | light | `DeskNewTask/platform-desktop__state-no-suggestions__width-narrow.light.png` |
+| platform=desktop, state=label-picker, width=wide | dark | `DeskNewTask/platform-desktop__state-label-picker__width-wide.dark.png` |
+| platform=desktop, state=label-picker, width=wide | light | `DeskNewTask/platform-desktop__state-label-picker__width-wide.light.png` |
+| platform=desktop, state=label-picker, width=narrow | dark | `DeskNewTask/platform-desktop__state-label-picker__width-narrow.dark.png` |
+| platform=desktop, state=label-picker, width=narrow | light | `DeskNewTask/platform-desktop__state-label-picker__width-narrow.light.png` |
+| platform=web, state=suggested, width=wide | dark | `DeskNewTask/platform-web__state-suggested__width-wide.dark.png` |
+| platform=web, state=suggested, width=wide | light | `DeskNewTask/platform-web__state-suggested__width-wide.light.png` |
+| platform=web, state=suggested, width=narrow | dark | `DeskNewTask/platform-web__state-suggested__width-narrow.dark.png` |
+| platform=web, state=suggested, width=narrow | light | `DeskNewTask/platform-web__state-suggested__width-narrow.light.png` |
+| platform=web, state=no-suggestions, width=wide | dark | `DeskNewTask/platform-web__state-no-suggestions__width-wide.dark.png` |
+| platform=web, state=no-suggestions, width=wide | light | `DeskNewTask/platform-web__state-no-suggestions__width-wide.light.png` |
+| platform=web, state=no-suggestions, width=narrow | dark | `DeskNewTask/platform-web__state-no-suggestions__width-narrow.dark.png` |
+| platform=web, state=no-suggestions, width=narrow | light | `DeskNewTask/platform-web__state-no-suggestions__width-narrow.light.png` |
+| platform=web, state=label-picker, width=wide | dark | `DeskNewTask/platform-web__state-label-picker__width-wide.dark.png` |
+| platform=web, state=label-picker, width=wide | light | `DeskNewTask/platform-web__state-label-picker__width-wide.light.png` |
+| platform=web, state=label-picker, width=narrow | dark | `DeskNewTask/platform-web__state-label-picker__width-narrow.dark.png` |
+| platform=web, state=label-picker, width=narrow | light | `DeskNewTask/platform-web__state-label-picker__width-narrow.light.png` |
 
 ## Shared components
 

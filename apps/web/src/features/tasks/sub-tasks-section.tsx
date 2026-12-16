@@ -22,6 +22,7 @@ import { useHideCompletedSubTasks, writeHideCompletedSubTasks } from "./sub-task
 import { SubTaskProgressChip } from "./sub-task-progress-chip.tsx";
 import { SubTaskRow } from "./sub-task-row.tsx";
 import type { NewTaskDraft } from "./task-draft-storage.ts";
+import type { WorkspaceTaskLabels } from "./task-label-controls.tsx";
 import { useSubTaskMoves } from "./use-sub-task-moves.ts";
 import { formatTaskRef } from "./use-task-detail-layout.ts";
 
@@ -35,6 +36,7 @@ export function SubTasksSection({
   workspace,
   serviceOrigin,
   currentAccountId,
+  labels,
   canMutate,
   now,
   composerOpen,
@@ -59,6 +61,7 @@ export function SubTasksSection({
   readonly workspace: Workspace;
   readonly serviceOrigin: string;
   readonly currentAccountId: string | null;
+  readonly labels?: WorkspaceTaskLabels | undefined;
   readonly canMutate: boolean;
   readonly now: number;
   readonly composerOpen: boolean;
@@ -285,6 +288,7 @@ export function SubTasksSection({
           onCreate={onCreate}
           onCreateBatch={onCreateBatch}
           onExpandRows={(ids) => setExpandedRows((previous) => new Set([...previous, ...ids]))}
+          labels={labels}
           getToken={getToken}
         />
       )}
