@@ -46,7 +46,7 @@ import {
 // - Handshake auth (cookie, Origin, subprotocol) works with the protocol fixture;
 // - Multiple terminals mounted on one channel match bytes written by programs to PTY byte-for-byte (real core; emit-bytes.py's own file copy is the independent ground truth);
 // - After one take+RESIZE record, input records are written to PTY in order (real core; probe.py's keys and grid).
-// Trusted device observe proof and immediate close on revocation are covered in apps/host-daemon/test/terminal-data-channel.test.ts (real Access).
+// Trusted device observe proof and immediate close on revocation are covered in `crates/sigo-daemon` integration tests (real Access).
 
 test.setTimeout(120_000);
 

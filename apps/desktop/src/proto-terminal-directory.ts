@@ -1,17 +1,12 @@
 import {
-  CONTROL_DENIED_DOMAIN_CODE,
   CORE_UNAVAILABLE_DOMAIN_CODE,
-  INVALID_REQUEST_DOMAIN_CODE,
   isDaemonRpcError,
-  OUTCOME_UNKNOWN_DOMAIN_CODE,
-  OWNER_ONLY_DOMAIN_CODE,
-  PREVIEW_UNAVAILABLE_DOMAIN_CODE,
   StatusCode,
-  TERMINAL_UNAVAILABLE_DOMAIN_CODE,
   TerminalDirectoryService,
 } from "@sigo/daemon-protocol";
 import { decodeProtoEnvironmentDirectory } from "@sigo/environment/proto-hello";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
+import { mapProtoTerminalDirectoryRpcError } from "@sigo/terminals/client";
 import {
   FINISHED_TERMINAL_SCREEN_PATH,
   MAX_SCREENSHOT_STAGE_BODY_BYTES,
@@ -23,55 +18,16 @@ import {
   terminalScreenshotStageSchema,
 } from "@sigo/terminals/contract";
 
+import { MAX_LOCAL_API_BODY_BYTES, parseJsonBody } from "./proto-http-utils.ts";
 import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
 
 const TERMINAL_DIRECTORY_PATH = "/api/terminals";
 const TERMINAL_RERUN_PATH = "/api/terminal/rerun";
-const MAX_LOCAL_API_BODY_BYTES = 4096;
 
 export interface ProtoTerminalDirectoryRequest {
   readonly path: string;
   readonly body?: Uint8Array;
   readonly signal: AbortSignal;
-}
-
-function parseJsonBody(body: Uint8Array | undefined): { ok: true; value: unknown } | { ok: false } {
-  if (!body || body.byteLength === 0) return { ok: true, value: {} };
-  try {
-    return { ok: true, value: JSON.parse(new TextDecoder().decode(body)) as unknown };
-  } catch {
-    return { ok: false };
-  }
-}
-
-function mapTerminalDirectoryRpcError(error: unknown): Response | undefined {
-  if (!isDaemonRpcError(error)) return undefined;
-  const code = error.domainCode;
-  if (code === OWNER_ONLY_DOMAIN_CODE) {
-    return Response.json({ error: OWNER_ONLY_DOMAIN_CODE }, { status: 403 });
-  }
-  if (code === CONTROL_DENIED_DOMAIN_CODE || error.status === StatusCode.PERMISSION_DENIED) {
-    return Response.json({ error: code || CONTROL_DENIED_DOMAIN_CODE }, { status: 403 });
-  }
-  if (code === INVALID_REQUEST_DOMAIN_CODE || error.status === StatusCode.INVALID_ARGUMENT) {
-    return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
-  }
-  if (code === TERMINAL_UNAVAILABLE_DOMAIN_CODE || error.status === StatusCode.NOT_FOUND) {
-    return Response.json({ error: TERMINAL_UNAVAILABLE_DOMAIN_CODE }, { status: 404 });
-  }
-  if (code === OUTCOME_UNKNOWN_DOMAIN_CODE || error.status === StatusCode.DEADLINE_EXCEEDED) {
-    return Response.json(
-      { error: OUTCOME_UNKNOWN_DOMAIN_CODE, outcomeUnknown: true },
-      { status: 504 },
-    );
-  }
-  if (code === PREVIEW_UNAVAILABLE_DOMAIN_CODE) {
-    return Response.json({ error: PREVIEW_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
-  }
-  if (code === CORE_UNAVAILABLE_DOMAIN_CODE || error.status === StatusCode.UNAVAILABLE) {
-    return Response.json({ error: CORE_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
-  }
-  return undefined;
 }
 
 /**
@@ -196,8 +152,8 @@ export async function dispatchProtoTerminalDirectoryRoute(
     if (request.signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
     // Allow minimal mock daemons that only implement `EnvironmentService/Hello` to fall back to loopback.
     if (isDaemonRpcError(error) && error.status === StatusCode.UNIMPLEMENTED) return undefined;
-    const mapped = mapTerminalDirectoryRpcError(error);
-    if (mapped) return mapped;
+    const mapped = mapProtoTerminalDirectoryRpcError(error);
+    if (mapped) return Response.json(mapped.body, { status: mapped.status });
     throw error;
   }
 }

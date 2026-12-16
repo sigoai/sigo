@@ -176,6 +176,16 @@ jobs:
           node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs
           target/x86_64-unknown-linux-musl/release/sigo
           --budget-p50 5 --baseline auto
+      - name: Require Rust Host daemon start-to-hello budget (p95 <= 50 ms)
+        run: >-
+          node --conditions=@sigo/source tooling/check/measure-daemon-startup.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --warmup 1 --samples 10 --budget-p95 50
+      - name: Require Rust Host daemon memory budgets (ADR-0072)
+        run: >-
+          node --conditions=@sigo/source tooling/check/measure-daemon-memory.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --hc "$(command -v hc)"
       - name: Run bidirectional Rust <-> TS Secure channel differential fuzzing
         run: node --conditions=@sigo/source tooling/check/channel-interop.mjs
       - name: Run sigo-service-client contract tests against local Workers
@@ -400,7 +410,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
-      - uses: ./.github/actions/setup-sigo-bun
       - run: pnpm build:e2e
       - name: Run fixture Web shard
         env:
@@ -538,7 +547,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install chromium
-      - uses: ./.github/actions/setup-sigo-bun
       - run: pnpm build:e2e
       - uses: ./.github/actions/setup-herdr-core
       - name: Run Web specs against the isolated core

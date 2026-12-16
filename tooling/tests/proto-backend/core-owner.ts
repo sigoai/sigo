@@ -24,7 +24,7 @@ const CORE_OWNER_ROUTES = [
 ] as const;
 
 /**
- * Register SIGO-840 Local-owner Environment, Account link, Core management, and Companion status
+ * Register SIGO-840 Local-owner Environment, Account link, Core management, and Host daemon status
  * routes onto the shared proto test-helper registry (see `docs/agents/proto-test-helpers.md`).
  */
 export function registerProtoCoreOwnerRoutes(registry: ProtoBackendRegistry): void {
@@ -38,17 +38,12 @@ export function registerProtoCoreOwnerRoutes(registry: ProtoBackendRegistry): vo
         const signal = context.signal ?? AbortSignal.timeout(10_000);
         const encoded =
           body === undefined ? undefined : new TextEncoder().encode(JSON.stringify(body));
-        const reply = await dispatchProtoOwnerRoute(
-          connection,
-          {
-            method: "POST",
-            path: routePath,
-            ...(encoded && { body: encoded }),
-            signal,
-          },
-          () => false,
-        );
-        return reply ?? Response.json({ error: "not_found" }, { status: 404 });
+        return await dispatchProtoOwnerRoute(connection, {
+          method: "POST",
+          path: routePath,
+          ...(encoded && { body: encoded }),
+          signal,
+        });
       } finally {
         connection.close();
       }

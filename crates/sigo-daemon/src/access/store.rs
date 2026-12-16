@@ -750,46 +750,55 @@ impl AccessStore {
                 "ATTACH DATABASE ?1 AS notifications",
                 params![notifications_path.to_string_lossy().as_ref()],
             )
-            .is_ok()
+            .map_err(|err| format!("failed to attach notifications database: {err}"))?;
+            true
         } else {
             false
         };
 
         let result = with_immediate_tx(&conn, |conn| {
-            let _ = conn.execute(
+            conn.execute(
                 "DELETE FROM sessions WHERE device_id = ?1",
                 params![device_id],
-            );
-            let _ = conn.execute(
+            )
+            .map_err(|err| err.to_string())?;
+            conn.execute(
                 "DELETE FROM pending_approvals WHERE device_id = ?1 AND denied_at IS NULL",
                 params![device_id],
-            );
+            )
+            .map_err(|err| err.to_string())?;
             if attached_notifications {
-                let reg_table_exists: bool = conn
+                let reg_table_exists = conn
                     .query_row(
                         "SELECT 1 FROM notifications.sqlite_master WHERE type = 'table' AND name = 'registrations'",
                         [],
-                        |_| Ok(true),
+                        |_| Ok(()),
                     )
-                    .unwrap_or(false);
+                    .optional()
+                    .map_err(|err| err.to_string())?
+                    .is_some();
                 if reg_table_exists {
-                    let _ = conn.execute(
+                    conn.execute(
                         "DELETE FROM notifications.registrations WHERE device = ?1",
                         params![device_id],
-                    );
+                    )
+                    .map_err(|err| err.to_string())?;
                 }
-                let legacy_push_table_exists: bool = conn
+                let legacy_push_table_exists = conn
                     .query_row(
                         "SELECT 1 FROM notifications.sqlite_master WHERE type = 'table' AND name = 'push_registrations'",
                         [],
-                        |_| Ok(true),
+                        |_| Ok(()),
                     )
-                    .unwrap_or(false);
+                    .optional()
+                    .map_err(|err| err.to_string())?
+                    .is_some();
                 if legacy_push_table_exists {
-                    let _ = conn.execute(
+                    conn.execute(
                         "DELETE FROM notifications.push_registrations WHERE device_id = ?1",
                         params![device_id],
-                    );
+                    )
+                    .map_err(|err| err.to_string())?;
                 }
             }
             let removed = conn
@@ -1536,6 +1545,106 @@ mod tests {
             .unwrap();
         assert_eq!(found.added_via, "ticket");
         assert!(found.confirmed);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn revoke_device_cleans_all_tables_atomically_and_rolls_back_on_error() {
+        let dir = temp_dir();
+        let store = AccessStore::new(dir.clone());
+        let device_id = "7".repeat(64);
+        let label = ValidatedDeviceLabel {
+            name: "Work Phone".to_owned(),
+            kind: "phone".to_owned(),
+        };
+        assert_eq!(
+            store
+                .redeem_grant(
+                    &sample_grant("jti-atomic"),
+                    &sample_link(),
+                    &device_id,
+                    Some(&label),
+                    "1234-5678",
+                )
+                .unwrap(),
+            GrantRedemptionOutcome::Trusted { new_device: true }
+        );
+
+        // Seed a session row in access.sqlite and a registration row in notifications.sqlite.
+        let access_conn = open_rw(&dir).unwrap();
+        access_conn
+            .execute(
+                "INSERT INTO sessions (digest, device_id, expires_at) VALUES (?1, ?2, ?3)",
+                params!["sess-digest-1", &device_id, now_unix_ms() + 60_000],
+            )
+            .unwrap();
+        drop(access_conn);
+
+        let notif_conn = Connection::open(dir.join(NOTIFICATIONS_DB_FILE)).unwrap();
+        notif_conn
+            .execute_batch(
+                "CREATE TABLE registrations (
+                    device TEXT NOT NULL,
+                    registration TEXT NOT NULL
+                );
+                CREATE TRIGGER fail_reg_delete BEFORE DELETE ON registrations
+                BEGIN
+                    SELECT RAISE(ABORT, 'simulated delete failure');
+                END;",
+            )
+            .unwrap();
+        notif_conn
+            .execute(
+                "INSERT INTO registrations (device, registration) VALUES (?1, ?2)",
+                params![&device_id, "reg-1"],
+            )
+            .unwrap();
+
+        // Trigger causes DELETE FROM notifications.registrations to fail -> full rollback!
+        let err = store.revoke_device(&device_id).unwrap_err();
+        assert!(err.contains("simulated delete failure"), "got: {err}");
+        assert_eq!(
+            store.check_device_trust(&device_id),
+            StoredDeviceTrust::Trusted
+        );
+        let access_conn = open_rw(&dir).unwrap();
+        let remaining_sessions: i64 = access_conn
+            .query_row(
+                "SELECT COUNT(*) FROM sessions WHERE device_id = ?1",
+                params![&device_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining_sessions, 1);
+        let revoked_count: i64 = access_conn
+            .query_row(
+                "SELECT COUNT(*) FROM revoked_devices WHERE id = ?1",
+                params![&device_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(revoked_count, 0);
+        drop(access_conn);
+
+        // Remove the failure trigger: revocation now cleans sessions, registrations, and devices atomically.
+        notif_conn
+            .execute_batch("DROP TRIGGER fail_reg_delete;")
+            .unwrap();
+        assert!(store.revoke_device(&device_id).unwrap());
+        assert_eq!(
+            store.check_device_trust(&device_id),
+            StoredDeviceTrust::Revoked
+        );
+        let remaining_regs: i64 = notif_conn
+            .query_row(
+                "SELECT COUNT(*) FROM registrations WHERE device = ?1",
+                params![&device_id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(remaining_regs, 0);
+        drop(notif_conn);
 
         let _ = fs::remove_dir_all(&dir);
     }

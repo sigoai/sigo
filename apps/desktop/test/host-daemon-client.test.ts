@@ -5,8 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { LocalOwnerAuth } from "@sigo/access/server";
-import { createDaemonRpcServer, EnvironmentService } from "@sigo/daemon-protocol";
-import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
+import {
+  CoreManagementService,
+  createDaemonRpcServer,
+  EnvironmentService,
+} from "@sigo/daemon-protocol";
 import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { afterEach, expect, test } from "vitest";
 
@@ -16,22 +19,12 @@ import {
   findServingHostDaemon,
 } from "../src/host-daemon-client.ts";
 
-// Desktop main process forwards to Host daemon over loopback (ADR-0014). Here we spin up a minimal
-// "Host daemon" with real LocalOwnerAuth: `/api/local/session` redeems tokens, `/api/echo` only
-// accepts the Local owner cookie, and `/api/stream` is an open-ended stream. Assertions check the
-// responses seen by the forwarder and connections seen by the server, without reading client internals.
-
-interface FakeHostDaemon {
+interface FakeLoopbackAuthServer {
   server: Server;
   origin: string;
-  /** Session value for each authenticated request (in arrival order). */
-  sessions: string[];
-  /** Number of times stream request connections closed. */
-  streamsClosed: number;
-  channelChecks: string[];
 }
 
-/** Single-instance lock holder reported by the fake Host daemon (CLI sigo). */
+/** Single-instance lock holder reported by the mock Host daemon (CLI sigo). */
 const HOLDER = { host: "cli", pid: 4242, startedAt: 1_700_000_000_000 };
 
 const cleanups: (() => void)[] = [];
@@ -45,14 +38,10 @@ function stateDirectory() {
   return directory;
 }
 
-/** Start a Host daemon instance on `port` (0 for OS-assigned): writes fresh credentials to the state directory and invalidates old sessions. */
-async function startFake(
-  directory: string,
-  port = 0,
-  secureChannel = true,
-): Promise<FakeHostDaemon> {
+/** Start a minimal loopback token-redemption endpoint for `OwnerSession.owner()` stream cookie tests. */
+async function startFakeAuthServer(directory: string, port = 0): Promise<FakeLoopbackAuthServer> {
   const auth = new LocalOwnerAuth(directory);
-  const fake: FakeHostDaemon = {
+  const fake: FakeLoopbackAuthServer = {
     server: createServer((request, response) => {
       if (request.url === "/api/local/session") {
         let body = "";
@@ -66,63 +55,28 @@ async function startFake(
         });
         return;
       }
-      const session = auth.session(request.headers.cookie);
-      if (!session || request.headers.origin !== fake.origin) {
-        request.resume();
-        response.writeHead(403, { "Content-Type": "application/json" });
-        return response.end(JSON.stringify({ error: "local_owner_required" }));
-      }
-      if (request.url === LOCAL_CHANNEL_PATH) {
-        fake.channelChecks.push(session);
-        request.resume();
-        return response.writeHead(secureChannel ? 204 : 404).end();
-      }
-      fake.sessions.push(session);
-      if (request.url === "/api/companion") {
-        request.resume();
-        response.writeHead(200, { "Content-Type": "application/json" });
-        return response.end(JSON.stringify(HOLDER));
-      }
-      if (request.url === "/api/stream") {
-        response.writeHead(200, { "Content-Type": "application/x-ndjson" });
-        response.write("first\n");
-        response.once("close", () => fake.streamsClosed++);
-        return;
-      }
-      request.pipe(response);
+      request.resume();
+      response.writeHead(404).end();
     }),
     origin: "",
-    sessions: [],
-    streamsClosed: 0,
-    channelChecks: [],
   };
   fake.server.listen(port, "127.0.0.1");
   await once(fake.server, "listening");
   const address = fake.server.address();
-  if (!address || typeof address === "string") throw new Error("没有监听地址。");
+  if (!address || typeof address === "string") throw new Error("Missing listen address.");
   fake.origin = `http://127.0.0.1:${address.port}`;
   auth.publish(new URL(fake.origin));
   cleanups.push(() => fake.server.close());
   return fake;
 }
 
-async function stopFake(fake: FakeHostDaemon) {
+async function stopFakeAuthServer(fake: FakeLoopbackAuthServer) {
   fake.server.closeAllConnections();
   fake.server.close();
   await once(fake.server, "close");
 }
 
-function echo(client: ReturnType<HostDaemonClient["session"]>, text: string) {
-  return client.fetch({
-    method: "POST",
-    path: "/api/echo",
-    contentType: "text/plain",
-    body: new TextEncoder().encode(text),
-    signal: AbortSignal.timeout(5_000),
-  });
-}
-
-function helloCarrier() {
+function mockProtoCarrier() {
   const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
   const ready = openLocalSession(serverCarrier, "responder").then((session) => {
     const rpc = createDaemonRpcServer(session);
@@ -141,6 +95,12 @@ function helloCarrier() {
       },
       degraded: [],
     }));
+    rpc.handleUnary(CoreManagementService.method.getHostDaemonStatus, () => ({
+      host: HOLDER.host,
+      pid: HOLDER.pid,
+      startedAtMs: HOLDER.startedAt,
+      appVersion: "1.0.0",
+    }));
     return session;
   });
   cleanups.push(() => {
@@ -149,113 +109,94 @@ function helloCarrier() {
   return clientCarrier;
 }
 
-function loopbackClient(
+function protoClient(
   directory: string,
   extra?: Partial<ConstructorParameters<typeof HostDaemonClient>[0]>,
 ) {
   const client = new HostDaemonClient({
     stateDirectory: directory,
-    openProtoCarrier: () => helloCarrier(),
+    openProtoCarrier: () => mockProtoCarrier(),
     ...extra,
   });
   cleanups.push(() => client.close());
   return client;
 }
 
-test("每个会话各兑换一次本机主人 cookie，之后的请求复用它", async () => {
+test("dispatches control-plane requests over the Unix socket proto mux and returns 404 for unknown routes", async () => {
   const directory = stateDirectory();
-  const fake = await startFake(directory);
-  const client = loopbackClient(directory);
-  const window = client.session();
-  const host = client.session();
-  for (const [session, text] of [
-    [window, "a"],
-    [window, "b"],
-    [host, "c"],
-  ] as const) {
-    const reply = await echo(session, text);
-    expect({ status: reply.status, body: await reply.text() }).toEqual({ status: 200, body: text });
-  }
-  const [first, second, third] = fake.sessions;
-  expect(first).toBe(second);
-  expect(third).not.toBe(first);
-  expect(fake.channelChecks).toEqual([]);
+  const session = protoClient(directory).session();
+
+  const statusReply = await session.fetch({
+    method: "POST",
+    path: "/api/companion",
+    contentType: "application/json",
+    body: new TextEncoder().encode("{}"),
+    signal: AbortSignal.timeout(5_000),
+  });
+  expect(statusReply.status).toBe(200);
+  expect(await statusReply.json()).toEqual(HOLDER);
+
+  const unknownReply = await session.fetch({
+    method: "POST",
+    path: "/api/nonexistent",
+    contentType: "application/json",
+    body: new TextEncoder().encode("{}"),
+    signal: AbortSignal.timeout(5_000),
+  });
+  expect(unknownReply.status).toBe(404);
+  expect(await unknownReply.json()).toEqual({ error: "not_found" });
 });
 
 test.each([false, true])(
   "refreshes a stream offer after holder replacement with reused port %s",
   async (reusePort) => {
     const directory = stateDirectory();
-    const before = await startFake(directory);
-    const window = loopbackClient(directory).session();
+    const before = await startFakeAuthServer(directory);
+    const window = protoClient(directory).session();
     const offer = () => window.owner(AbortSignal.timeout(5_000));
     const original = await offer();
     expect(await offer()).toEqual(original);
-    expect(before.channelChecks).toHaveLength(0);
 
-    await stopFake(before);
-    const after = await startFake(directory, reusePort ? Number(original.origin.port) : 0);
+    await stopFakeAuthServer(before);
+    const after = await startFakeAuthServer(
+      directory,
+      reusePort ? Number(original.origin.port) : 0,
+    );
     const replacement = await offer();
     expect(replacement.origin.origin).toBe(after.origin);
     expect(replacement.cookie === original.cookie).toBe(false);
     expect(await offer()).toEqual(replacement);
-    expect(after.channelChecks).toHaveLength(0);
   },
 );
 
-test("retries a refused connection after the Host daemon restarts on a different port", async () => {
-  const directory = stateDirectory();
-  const before = await startFake(directory);
-  const client = loopbackClient(directory);
-  const window = client.session();
-  expect((await echo(window, "x")).status).toBe(200);
-  await stopFake(before);
-  const after = await startFake(directory);
-  const reply = await echo(window, "y");
-  expect({ status: reply.status, body: await reply.text() }).toEqual({ status: 200, body: "y" });
-  expect(after.sessions).toHaveLength(1);
-});
-
-test("exchanges credentials again after a same-port restart and sends the request once", async () => {
-  const directory = stateDirectory();
-  const before = await startFake(directory);
-  const port = Number(new URL(before.origin).port);
-  const client = loopbackClient(directory);
-  const window = client.session();
-  expect((await echo(window, "x")).status).toBe(200);
-  await stopFake(before);
-  const after = await startFake(directory, port);
-  const reply = await echo(window, "y");
-  expect({ status: reply.status, body: await reply.text() }).toEqual({ status: 200, body: "y" });
-  expect(after.sessions).toHaveLength(1);
-});
-
-test("调用方取消回复流体：loopback 连接断开，服务端的流随之结束", async () => {
-  const directory = stateDirectory();
-  const fake = await startFake(directory);
-  const window = loopbackClient(directory).session();
-  const reply = await window.fetch({
-    method: "POST",
-    path: "/api/stream",
-    signal: new AbortController().signal,
-  });
-  const reader = reply.body!.pipeThrough(new TextDecoderStream()).getReader();
-  expect((await reader.read()).value).toBe("first\n");
-  await reader.cancel();
-  await expect.poll(() => fake.streamsClosed).toBe(1);
-});
-
 test("returns unavailable without sending a request when the Host daemon or credentials are missing", async () => {
   const directory = stateDirectory();
-  const missing = new HostDaemonClient({
+  const missingClient = new HostDaemonClient({
     stateDirectory: directory,
     openProtoCarrier: () => {
       throw new Error("ENOENT");
     },
-  }).session();
+  });
+  const missing = missingClient.session();
   await expect(missing.owner(AbortSignal.timeout(200))).rejects.toBeInstanceOf(
     HostDaemonUnavailable,
   );
+  await expect(
+    missing.fetch({
+      method: "POST",
+      path: "/api/companion",
+      signal: AbortSignal.timeout(100),
+    }),
+  ).rejects.toThrow(/aborted|timed out|timeout/i);
+  missingClient.close();
+  await expect(
+    missing.fetch({
+      method: "POST",
+      path: "/api/companion",
+      signal: AbortSignal.timeout(200),
+    }),
+  ).rejects.toBeInstanceOf(HostDaemonUnavailable);
+
   const waiting = new HostDaemonClient({
     stateDirectory: directory,
     whenServing: (signal) =>
@@ -317,16 +258,4 @@ test("discovers the existing holder through the Unix socket mux and returns none
     const session = await ready;
     session.close();
   }
-});
-
-test("the CLI-hosted carrier capability check distinguishes an older Host daemon", async () => {
-  const directory = stateDirectory();
-  const older = await startFake(directory, 0, false);
-  const signal = AbortSignal.timeout(5_000);
-  const session = loopbackClient(directory).session();
-  expect(await session.hasSecureChannel(await session.owner(signal), signal)).toBe(false);
-  await stopFake(older);
-  const current = await startFake(directory);
-  expect(await session.hasSecureChannel(await session.owner(signal), signal)).toBe(true);
-  expect(current.channelChecks).toHaveLength(1);
 });

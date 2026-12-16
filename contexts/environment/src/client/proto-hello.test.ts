@@ -12,11 +12,7 @@ import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/s
 import { describe, expect, it } from "vitest";
 
 import { environmentHello } from "../protocol.ts";
-import {
-  exchangeProtoEnvironmentHello,
-  parseDaemonProtocol,
-  requestProtoEnvironmentHello,
-} from "./proto-hello.ts";
+import { exchangeProtoEnvironmentHello, requestProtoEnvironmentHello } from "./proto-hello.ts";
 import { EnvironmentHelloRefused, EnvironmentUpdateRequired } from "./protocol-session.ts";
 
 function createTestProtoEndpoint(setup: (server: DaemonRpcServer) => void): {
@@ -39,14 +35,6 @@ function createTestProtoEndpoint(setup: (server: DaemonRpcServer) => void): {
 }
 
 describe("proto-hello adapter", () => {
-  it("defaults daemon protocol mode to orpc unless explicitly set to proto", () => {
-    expect(parseDaemonProtocol(undefined)).toBe("orpc");
-    expect(parseDaemonProtocol("")).toBe("orpc");
-    expect(parseDaemonProtocol("orpc")).toBe("orpc");
-    expect(parseDaemonProtocol("other")).toBe("orpc");
-    expect(parseDaemonProtocol("proto")).toBe("proto");
-  });
-
   it("negotiates compatible hello over local mux and preserves degraded capabilities", async () => {
     const endpoint = createTestProtoEndpoint((server) => {
       server.handleUnary(EnvironmentService.method.hello, () => ({

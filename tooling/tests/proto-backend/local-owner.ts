@@ -1,7 +1,6 @@
 import { issueLocalOwnerToken, readLocalCredential } from "../../../contexts/access/src/server.ts";
 import {
   decodeProtoEnvironmentStreamEvent,
-  ProtoCoreUnavailableError,
   streamProtoEnvironment,
 } from "../../../contexts/environment/src/client/proto-hello.ts";
 import { applyEnvironmentStreamEvent } from "../../../contexts/environment/src/contract.ts";
@@ -20,6 +19,8 @@ import {
 import {
   createDaemonRpcClient,
   EnvironmentService,
+  isDaemonRpcError,
+  StatusCode,
   type DaemonRpcClient,
   type HelloResponse,
   type RpcCallOptions,
@@ -269,10 +270,13 @@ export async function streamProtoEnvironmentAsNdjsonResponse(
     rpc.dispose();
     onClose();
     if (
-      error instanceof ProtoCoreUnavailableError ||
-      (error instanceof Error && error.message.includes("core"))
+      isDaemonRpcError(error) &&
+      (error.status === StatusCode.UNAUTHENTICATED || error.status === StatusCode.PERMISSION_DENIED)
     ) {
-      return Response.json({ error: "core_unavailable" }, { status: 503 });
+      return Response.json(
+        { error: error.domainCode || "local_owner_required" },
+        { status: error.status === StatusCode.UNAUTHENTICATED ? 401 : 403 },
+      );
     }
     return Response.json({ error: "core_unavailable" }, { status: 503 });
   }

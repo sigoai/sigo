@@ -8,8 +8,6 @@ import {
 } from "@sigo/access/server";
 import { type HostDaemonHolder } from "@sigo/environment/contract";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
-import { LOCAL_CHANNEL_PATH } from "@sigo/relay/contract";
-import { z } from "zod";
 
 import {
   type DesktopProtoCarrierFactory,
@@ -22,18 +20,12 @@ import {
   type DaemonStatusResponse,
 } from "./unix-daemon-connection.ts";
 
-// Desktop main process acting as a local Host daemon client (ADR-0014): reads the local credential in the state directory to sign a one-time token,
-// exchanges it at `POST /api/local/session` for a Local owner cookie, and forwards requests over loopback. The cookie stays in the main process
-// and is never given to the renderer. Independent of Electron: workbench API contract tests use this same class to drive the desktop protocol transport.
-//
-// Loopback forwarding was chosen after SIGO-162 benchmarks (ADR-0014 "How desktop protocols are forwarded"): ~0.1 ms slower per call than MessagePort,
-// but reuses Host daemon's single HTTP handler, backpressure, and cancel-on-disconnect, and works identically against a CLI-launched Host daemon.
+// Desktop main process acting as a local Host daemon client (ADR-0014, ADR-0072): control-plane
+// requests travel over the Rust Host daemon's local Unix domain socket mux, while loopback helpers
+// remain available for dev Vite forwarding and legacy loopback WebSocket session cookies.
 
 /** Max wait for Host daemon availability before replying unavailable. */
 const SERVING_TIMEOUT_MS = 15_000;
-
-/** Error code in refusal responses (Host daemon JSON `{ error }`). */
-const refusalSchema = z.object({ error: z.string() });
 
 /**
  * Dedicated connection pool for loopback: an explicit Agent bypasses env proxy variables (`NODE_USE_ENV_PROXY` only applies to the global Agent),
@@ -74,12 +66,7 @@ export function loopbackFetch(
         );
       },
     );
-    outgoing.once("error", (error) =>
-      // Reused idle keep-alive socket was closed by peer (Host daemon just exited): request never arrived, mark it for caller retry.
-      reject(
-        outgoing.reusedSocket && isCode(error, "ECONNRESET") ? new StaleConnection(error) : error,
-      ),
-    );
+    outgoing.once("error", reject);
     // Keystrokes are 1-2 byte packets: disable Nagle so they are not buffered.
     outgoing.setNoDelay(true);
     outgoing.end(init.body);
@@ -117,27 +104,7 @@ export interface HostDaemonRequest {
   signal: AbortSignal;
 }
 
-function isCode(error: unknown, code: string) {
-  return error instanceof Error && "code" in error && error.code === code;
-}
-
-/** Reused idle keep-alive connection was closed before sending: request never reached Host daemon. */
-class StaleConnection extends Error {
-  constructor(cause: unknown) {
-    super("Stale loopback connection.", { cause });
-    this.name = "StaleConnection";
-  }
-}
-
-/**
- * Request was not delivered (Host daemon just exited, port changed, or reused idle connection broke): retrying once with fresh credentials is safe.
- * Other connection errors (where the request may have been processed) are not retried.
- */
-function undelivered(error: unknown) {
-  return error instanceof StaleConnection || isCode(error, "ECONNREFUSED");
-}
-
-/** Local Host daemon on the state directory. Credentials are read and cached on demand and automatically refreshed when Host daemon restarts (credential rotation or port change). */
+/** Local Host daemon on the state directory. Control-plane RPCs travel over the Unix domain socket mux; loopback credentials are read on demand for loopback WebSocket sessions. */
 export class HostDaemonClient {
   readonly #stateDirectory: string;
   readonly #whenServing: (signal: AbortSignal) => Promise<void>;
@@ -192,15 +159,9 @@ export class HostDaemonClient {
 
   /**
    * Open a Local owner session: one per workbench window (for an independent takeover scope), and a separate one for the main process's own reports.
-   * Sessions live in Host daemon memory and expire on restart, re-exchanging on the next request.
    */
   session(): OwnerSession {
     return new OwnerSession(this);
-  }
-
-  /** Read local credential without throwing when loopback credentials are not written (e.g. proto-only Rust daemon). */
-  tryLocalCredential(): LocalCredential | undefined {
-    return readLocalCredential(this.#stateDirectory);
   }
 
   /** Local credential after Host daemon becomes available; when `fresh`, drop cache and re-read (credential rotated or port changed). */
@@ -257,91 +218,17 @@ export class OwnerSession {
   }
 
   /**
-   * Forward a workbench request to Host daemon and return its response (including streams) verbatim; aborting `signal` or canceling the response stream
-   * closes the loopback socket so Host daemon releases terminal streams. After a Host daemon restart, on a stale cookie or confirmed undelivered request,
-   * re-read credentials and retry once on a fresh connection to avoid picking an uncleaned stale socket from the pool.
+   * Dispatch a workbench request directly onto the Rust Host daemon's Unix domain socket mux
+   * (`dispatchProtoOwnerRoute`).
    */
   async fetch(request: HostDaemonRequest): Promise<Response> {
-    const protoReply = await this.#tryProtoFetch(request);
-    if (protoReply) return protoReply;
-    let fresh = false;
-    for (let attempt = 0; ; attempt++) {
-      const credential = await this.#client.credential(request.signal, fresh);
-      let response: Response;
-      try {
-        response = await this.#send(credential, request, fresh ? false : loopbackAgent);
-      } catch (error: unknown) {
-        if (request.signal.aborted) throw error;
-        if (attempt === 0 && undelivered(error)) {
-          fresh = true;
-          continue;
-        }
-        if (error instanceof EnvironmentUpdateRequired) throw error;
-        throw new HostDaemonUnavailable(error);
-      }
-      if (attempt > 0 || response.status !== 403) return response;
-      const refusal = refusalSchema.safeParse(
-        await response
-          .clone()
-          .json()
-          .catch(() => undefined),
-      );
-      if (!refusal.success || refusal.data.error !== "local_owner_required") return response;
-      await response.body?.cancel();
-      this.#cookie = undefined;
-      fresh = true;
-    }
-  }
-
-  async #tryProtoFetch(request: HostDaemonRequest): Promise<Response | undefined> {
-    const unix = this.#client.unixConnection;
-    if (!unix) return undefined;
     try {
-      return await dispatchProtoOwnerRoute(unix, request, () =>
-        Boolean(this.#client.tryLocalCredential()),
-      );
+      return await dispatchProtoOwnerRoute(this.#client.unixConnection, request);
     } catch (error: unknown) {
       if (request.signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
       if (error instanceof HostDaemonUnavailable) throw error;
       throw new HostDaemonUnavailable(error);
     }
-  }
-
-  async #send(
-    credential: LocalCredential,
-    request: HostDaemonRequest,
-    agent: Agent | false,
-  ): Promise<Response> {
-    const cookie = await this.#redeem(credential, request.signal);
-    const origin = credential.origin.origin;
-    const headers: Record<string, string> = { Origin: origin, Cookie: cookie };
-    if (request.contentType) headers["Content-Type"] = request.contentType;
-    return loopbackFetch(
-      new URL(request.path, origin),
-      {
-        method: request.method,
-        headers,
-        ...(request.body && { body: request.body }),
-        signal: request.signal,
-      },
-      agent,
-    );
-  }
-
-  /** Verify channel support for a separately installed Host daemon using its Local owner credentials. */
-  async hasSecureChannel(
-    owner: { origin: URL; cookie: string },
-    signal: AbortSignal,
-  ): Promise<boolean> {
-    const response = await loopbackFetch(
-      new URL(LOCAL_CHANNEL_PATH, owner.origin),
-      { method: "POST", headers: { Origin: owner.origin.origin, Cookie: owner.cookie }, signal },
-      false,
-    );
-    await response.body?.cancel();
-    if (response.status === 204) return true;
-    if (response.status === 404) return false;
-    throw new HostDaemonUnavailable(new Error(`local channel ${response.status}`));
   }
 
   /** Cookie for this session under this credential; if missing, exchange a one-time token. */

@@ -5,6 +5,7 @@ import {
   StatusCode,
   UPDATE_CLIENT_DOMAIN_CODE,
   UPDATE_DAEMON_DOMAIN_CODE,
+  type DaemonRpcClient,
   type HelloResponse,
 } from "@sigo/daemon-protocol";
 import { openLocalSession, type Carrier, type Session } from "@sigo/secure-channel";
@@ -16,19 +17,20 @@ import {
   EnvironmentUpdateRequired,
 } from "./protocol-session.ts";
 
-export type DaemonProtocolMode = "orpc" | "proto";
-
-export function parseDaemonProtocol(value: string | undefined): DaemonProtocolMode {
-  return value === "proto" ? "proto" : "orpc";
-}
-
 export interface ProtoHelloResult {
   readonly protocol: EnvironmentProtocol;
   readonly reply: EnvironmentHelloReply;
   readonly raw: HelloResponse;
 }
 
-function mapHelloRpcError(error: unknown): never {
+export class InvalidProtoHelloError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "InvalidProtoHelloError";
+  }
+}
+
+export function mapHelloRpcError(error: unknown): never {
   if (isDaemonRpcError(error)) {
     const daemonVersion = error.details["daemon_version"] || undefined;
     if (error.domainCode === UPDATE_CLIENT_DOMAIN_CODE) {
@@ -50,13 +52,13 @@ function mapHelloRpcError(error: unknown): never {
   throw error;
 }
 
-/** Negotiate Environment `hello` over an established mux Session using `@sigo/daemon-protocol`. */
-export async function exchangeProtoEnvironmentHello(
-  session: Session,
+/** Negotiate Environment `hello` over an existing `@sigo/daemon-protocol` RPC client. */
+export async function negotiateProtoEnvironmentHello(
+  client: DaemonRpcClient,
   hello: EnvironmentHello,
   signal: AbortSignal,
+  deadlineMs = 10_000,
 ): Promise<ProtoHelloResult> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   let response: HelloResponse;
   try {
     response = await client.unary(
@@ -66,12 +68,10 @@ export async function exchangeProtoEnvironmentHello(
         appVersion: hello.appVersion,
         features: hello.features,
       },
-      { signal, deadlineMs: 10_000 },
+      { signal, deadlineMs },
     );
   } catch (error) {
     mapHelloRpcError(error);
-  } finally {
-    client.dispose();
   }
 
   const daemonVersions =
@@ -90,11 +90,31 @@ export async function exchangeProtoEnvironmentHello(
     result: {
       kind: "compatible",
       protocolVersion: response.protocolVersion,
-      features: response.features,
+      features: [...response.features].sort(),
     },
   };
-  const protocol = acceptEnvironmentHello(hello, reply);
+  let protocol: EnvironmentProtocol;
+  try {
+    protocol = acceptEnvironmentHello(hello, reply);
+  } catch (error) {
+    if (error instanceof EnvironmentUpdateRequired) throw error;
+    throw new InvalidProtoHelloError("Invalid Environment protocol negotiation.", { cause: error });
+  }
   return { protocol, reply, raw: response };
+}
+
+/** Negotiate Environment `hello` over an established mux Session using `@sigo/daemon-protocol`. */
+export async function exchangeProtoEnvironmentHello(
+  session: Session,
+  hello: EnvironmentHello,
+  signal: AbortSignal,
+): Promise<ProtoHelloResult> {
+  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
+  try {
+    return await negotiateProtoEnvironmentHello(client, hello, signal);
+  } finally {
+    client.dispose();
+  }
 }
 
 /** Open a short-lived local mux session on `openCarrier` to negotiate `hello`. */

@@ -1,12 +1,11 @@
-import { encodeOpenHeader } from "@sigo/daemon-protocol";
+import { encodeOpenHeader, METHOD_TERMINAL_RECORDS } from "@sigo/daemon-protocol";
 import { LOCAL_CHANNEL_FRAME_BYTES } from "@sigo/relay/contract";
 import { openLocalSession, type Carrier, type Stream } from "@sigo/secure-channel";
 
 import { serveRecordPort, type RecordPortEnd } from "./record-port.ts";
 import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
 
-/** Raw binary revision-7 terminal records method name matching `crates/sigo-protocol/src/lib.rs`. */
-export const METHOD_TERMINAL_RECORDS = "/sigo.terminal.v1.TerminalService/Records";
+export { METHOD_TERMINAL_RECORDS };
 
 /** Subset of Electron `MessagePortMain` required by the main-process Unix mux bridge. */
 export type MuxBridgePort = RecordPortEnd;

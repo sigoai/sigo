@@ -5,23 +5,13 @@ import {
   isProtoNotificationsPath,
 } from "@sigo/notifications/proto";
 
+import { MAX_LOCAL_API_BODY_BYTES, parseJsonBody } from "./proto-http-utils.ts";
 import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
-
-const MAX_LOCAL_API_BODY_BYTES = 4096;
 
 export interface ProtoNotificationsRouteRequest {
   readonly path: string;
   readonly body?: Uint8Array;
   readonly signal: AbortSignal;
-}
-
-function parseJsonBody(body: Uint8Array | undefined): { ok: true; value: unknown } | { ok: false } {
-  if (!body || body.byteLength === 0) return { ok: true, value: {} };
-  try {
-    return { ok: true, value: JSON.parse(new TextDecoder().decode(body)) as unknown };
-  } catch {
-    return { ok: false };
-  }
 }
 
 /**

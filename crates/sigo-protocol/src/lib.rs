@@ -319,8 +319,8 @@ pub const METHOD_CORE_SELECT_CORE: &str = "/sigo.environment.v1.CoreManagementSe
 pub const METHOD_CORE_GET_CORE_LOG: &str = "/sigo.environment.v1.CoreManagementService/GetCoreLog";
 pub const METHOD_CORE_REPORT_CORE_POWER: &str =
     "/sigo.environment.v1.CoreManagementService/ReportCorePower";
-pub const METHOD_CORE_GET_COMPANION_STATUS: &str =
-    "/sigo.environment.v1.CoreManagementService/GetCompanionStatus";
+pub const METHOD_CORE_GET_HOST_DAEMON_STATUS: &str =
+    "/sigo.environment.v1.CoreManagementService/GetHostDaemonStatus";
 
 /// Fully qualified RPC method paths for `sigo.environment.v1.ComputerService`.
 pub const METHOD_COMPUTER_MUTATE: &str = "/sigo.environment.v1.ComputerService/MutateComputer";

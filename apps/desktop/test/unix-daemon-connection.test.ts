@@ -156,7 +156,7 @@ describe("DesktopUnixDaemonConnection", () => {
     let generation = 1;
 
     const registerHandlers = (rpc: DaemonRpcServer, pid: number) => {
-      const daemonFeatures = ["status", "diagnostics", "terminal_records_v7"];
+      const daemonFeatures = ["status", "diagnostics", "terminal-records-v7"];
       rpc.handleUnary(EnvironmentService.method.hello, (req) => ({
         protocolVersion: 1,
         appVersion: "1.0.0",

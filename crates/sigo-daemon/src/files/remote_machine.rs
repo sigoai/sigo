@@ -1129,20 +1129,59 @@ fn trim_preview_budget(bytes: &[u8]) -> Vec<u8> {
     bytes[..end].to_vec()
 }
 
-/// Reads a file on a remote `hc machine` via core `file.read` (text) and POSIX argv `cat` (images).
-#[allow(clippy::too_many_arguments)]
-pub async fn prepare_remote_file_read(
-    machine: &ConnectedRemoteMachine,
-    root: &ResolvedLocalRoot,
+/// Parameters for [`prepare_remote_file_read`].
+pub struct RemoteFileReadRequest<'a> {
+    pub root: &'a ResolvedLocalRoot,
+    pub platform: RemotePlatform,
+    pub root_handle: &'a str,
+    pub revision: u64,
+    pub relative_path: &'a str,
+    pub max_bytes: Option<u64>,
+    pub purpose: FilesFileReadPurpose,
+    pub timeout_secs: u32,
+}
+
+struct RemoteTextReplyArgs<'a> {
     platform: RemotePlatform,
-    root_handle: &str,
+    root_handle: &'a str,
     revision: u64,
-    relative_path: &str,
+    checked: &'a str,
+    abs_path: &'a str,
+    first_read: RemoteFileReadResult,
     max_bytes: Option<u64>,
     purpose: FilesFileReadPurpose,
+    sensitive: bool,
+    timeout: Duration,
+}
+
+struct RemoteBinaryReplyArgs<'a> {
+    root_str: &'a str,
+    platform: RemotePlatform,
+    root_handle: &'a str,
+    revision: u64,
+    checked: &'a str,
+    abs_path: &'a str,
+    max_bytes: Option<u64>,
+    sensitive: bool,
     timeout_secs: u32,
+}
+
+/// Reads a file on a remote `hc machine` via core `file.read` (text) and POSIX argv `cat` (images).
+pub async fn prepare_remote_file_read(
+    machine: &ConnectedRemoteMachine,
+    req: RemoteFileReadRequest<'_>,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<LocalFileReadPrepared, FilesError> {
+    let RemoteFileReadRequest {
+        root,
+        platform,
+        root_handle,
+        revision,
+        relative_path,
+        max_bytes,
+        purpose,
+        timeout_secs,
+    } = req;
     check_cancelled(cancel)?;
     let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
     if checked.is_empty() {
@@ -1174,16 +1213,18 @@ pub async fn prepare_remote_file_read(
         Ok(first_read) => {
             prepare_remote_text_reply(
                 machine,
-                platform,
-                root_handle,
-                revision,
-                checked,
-                &abs_path,
-                first_read,
-                max_bytes,
-                purpose,
-                sensitive,
-                timeout,
+                RemoteTextReplyArgs {
+                    platform,
+                    root_handle,
+                    revision,
+                    checked,
+                    abs_path: &abs_path,
+                    first_read,
+                    max_bytes,
+                    purpose,
+                    sensitive,
+                    timeout,
+                },
                 cancel,
             )
             .await
@@ -1191,15 +1232,17 @@ pub async fn prepare_remote_file_read(
         Err(CoreFileReadFailure::NotText) => {
             prepare_remote_binary_or_image(
                 machine,
-                &root_str,
-                platform,
-                root_handle,
-                revision,
-                checked,
-                &abs_path,
-                max_bytes,
-                sensitive,
-                timeout_secs,
+                RemoteBinaryReplyArgs {
+                    root_str: &root_str,
+                    platform,
+                    root_handle,
+                    revision,
+                    checked,
+                    abs_path: &abs_path,
+                    max_bytes,
+                    sensitive,
+                    timeout_secs,
+                },
                 cancel,
             )
             .await
@@ -1208,21 +1251,23 @@ pub async fn prepare_remote_file_read(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn prepare_remote_text_reply(
     machine: &ConnectedRemoteMachine,
-    platform: RemotePlatform,
-    root_handle: &str,
-    revision: u64,
-    checked: &str,
-    abs_path: &str,
-    first_read: RemoteFileReadResult,
-    max_bytes: Option<u64>,
-    purpose: FilesFileReadPurpose,
-    sensitive: bool,
-    timeout: Duration,
+    args: RemoteTextReplyArgs<'_>,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<LocalFileReadPrepared, FilesError> {
+    let RemoteTextReplyArgs {
+        platform,
+        root_handle,
+        revision,
+        checked,
+        abs_path,
+        first_read,
+        max_bytes,
+        purpose,
+        sensitive,
+        timeout,
+    } = args;
     let first_bytes = first_read.text.as_bytes();
     if first_read.lines == 0 && first_bytes.is_empty() {
         return Ok(LocalFileReadPrepared {
@@ -1497,20 +1542,22 @@ async fn prepare_remote_text_reply(
     })
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn prepare_remote_binary_or_image(
     machine: &ConnectedRemoteMachine,
-    root_str: &str,
-    platform: RemotePlatform,
-    root_handle: &str,
-    revision: u64,
-    checked: &str,
-    abs_path: &str,
-    max_bytes: Option<u64>,
-    sensitive: bool,
-    timeout_secs: u32,
+    args: RemoteBinaryReplyArgs<'_>,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<LocalFileReadPrepared, FilesError> {
+    let RemoteBinaryReplyArgs {
+        root_str,
+        platform,
+        root_handle,
+        revision,
+        checked,
+        abs_path,
+        max_bytes,
+        sensitive,
+        timeout_secs,
+    } = args;
     if platform == RemotePlatform::Windows {
         if has_image_extension(checked) {
             return Err(FilesError::remote_machine_unsupported());
@@ -1639,10 +1686,9 @@ fn map_change_status_to_diff(status: FilesChangeStatus) -> FilesDiffStatus {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn build_diff_meta(
-    root: &str,
-    path: &str,
+struct DiffMetaSpec<'a> {
+    root: &'a str,
+    path: &'a str,
     status: FilesDiffStatus,
     added: u64,
     removed: u64,
@@ -1650,33 +1696,47 @@ fn build_diff_meta(
     oversized: bool,
     untracked: bool,
     revision: u64,
-) -> FilesFileDiffMeta {
+}
+
+fn build_diff_meta(spec: DiffMetaSpec<'_>) -> FilesFileDiffMeta {
     FilesFileDiffMeta {
-        root: root.to_owned(),
-        path: path.to_owned(),
-        status: status as i32,
-        added,
-        removed,
-        binary,
-        oversized,
-        untracked,
-        sensitive: is_sensitive_file_path(path),
-        revision,
+        root: spec.root.to_owned(),
+        path: spec.path.to_owned(),
+        status: spec.status as i32,
+        added: spec.added,
+        removed: spec.removed,
+        binary: spec.binary,
+        oversized: spec.oversized,
+        untracked: spec.untracked,
+        sensitive: is_sensitive_file_path(spec.path),
+        revision: spec.revision,
     }
 }
 
+/// Parameters for [`compute_remote_file_diff`].
+pub struct RemoteFileDiffRequest<'a> {
+    pub root: &'a ResolvedLocalRoot,
+    pub platform: RemotePlatform,
+    pub root_handle: &'a str,
+    pub revision: u64,
+    pub relative_path: &'a str,
+    pub timeout_secs: u32,
+}
+
 /// Computes a structured unified diff relative to `HEAD` on a remote `hc machine` Git root.
-#[allow(clippy::too_many_arguments)]
 pub async fn compute_remote_file_diff(
     machine: &ConnectedRemoteMachine,
-    root: &ResolvedLocalRoot,
-    platform: RemotePlatform,
-    root_handle: &str,
-    revision: u64,
-    relative_path: &str,
-    timeout_secs: u32,
+    req: RemoteFileDiffRequest<'_>,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<LocalFileDiffResult, FilesError> {
+    let RemoteFileDiffRequest {
+        root,
+        platform,
+        root_handle,
+        revision,
+        relative_path,
+        timeout_secs,
+    } = req;
     check_cancelled(cancel)?;
     if root.kind != FilesRootKind::Git {
         return Err(FilesError::unavailable(
@@ -1740,17 +1800,17 @@ pub async fn compute_remote_file_diff(
             Ok(r) => r,
             Err(CoreFileReadFailure::NotText) => {
                 return Ok(LocalFileDiffResult {
-                    meta: build_diff_meta(
-                        root_handle,
-                        checked,
-                        FilesDiffStatus::Untracked,
-                        0,
-                        0,
-                        true,
-                        false,
-                        true,
+                    meta: build_diff_meta(DiffMetaSpec {
+                        root: root_handle,
+                        path: checked,
+                        status: FilesDiffStatus::Untracked,
+                        added: 0,
+                        removed: 0,
+                        binary: true,
+                        oversized: false,
+                        untracked: true,
                         revision,
-                    ),
+                    }),
                     hunks: Vec::new(),
                 });
             }
@@ -1761,17 +1821,17 @@ pub async fn compute_remote_file_diff(
         let mut byte_size = text.len() as u64;
         if byte_size > FILES_DIFF_MAX_BYTES {
             return Ok(LocalFileDiffResult {
-                meta: build_diff_meta(
-                    root_handle,
-                    checked,
-                    FilesDiffStatus::Untracked,
-                    0,
-                    0,
-                    false,
-                    true,
-                    true,
+                meta: build_diff_meta(DiffMetaSpec {
+                    root: root_handle,
+                    path: checked,
+                    status: FilesDiffStatus::Untracked,
+                    added: 0,
+                    removed: 0,
+                    binary: false,
+                    oversized: true,
+                    untracked: true,
                     revision,
-                ),
+                }),
                 hunks: Vec::new(),
             });
         }
@@ -1793,17 +1853,17 @@ pub async fn compute_remote_file_diff(
             }
             if byte_size > FILES_DIFF_MAX_BYTES {
                 return Ok(LocalFileDiffResult {
-                    meta: build_diff_meta(
-                        root_handle,
-                        checked,
-                        FilesDiffStatus::Untracked,
-                        0,
-                        0,
-                        false,
-                        true,
-                        true,
+                    meta: build_diff_meta(DiffMetaSpec {
+                        root: root_handle,
+                        path: checked,
+                        status: FilesDiffStatus::Untracked,
+                        added: 0,
+                        removed: 0,
+                        binary: false,
+                        oversized: true,
+                        untracked: true,
                         revision,
-                    ),
+                    }),
                     hunks: Vec::new(),
                 });
             }
@@ -1814,34 +1874,34 @@ pub async fn compute_remote_file_diff(
         let classified = classify_file_bytes(sniff, raw_bytes.len() as u64);
         if classified.kind != FilesFileKind::Text {
             return Ok(LocalFileDiffResult {
-                meta: build_diff_meta(
-                    root_handle,
-                    checked,
-                    FilesDiffStatus::Untracked,
-                    0,
-                    0,
-                    true,
-                    false,
-                    true,
+                meta: build_diff_meta(DiffMetaSpec {
+                    root: root_handle,
+                    path: checked,
+                    status: FilesDiffStatus::Untracked,
+                    added: 0,
+                    removed: 0,
+                    binary: true,
+                    oversized: false,
+                    untracked: true,
                     revision,
-                ),
+                }),
                 hunks: Vec::new(),
             });
         }
 
         let synthesized = synthesize_untracked_diff(&text);
         return Ok(LocalFileDiffResult {
-            meta: build_diff_meta(
-                root_handle,
-                checked,
-                FilesDiffStatus::Untracked,
-                synthesized.added,
-                synthesized.removed,
-                false,
-                false,
-                true,
+            meta: build_diff_meta(DiffMetaSpec {
+                root: root_handle,
+                path: checked,
+                status: FilesDiffStatus::Untracked,
+                added: synthesized.added,
+                removed: synthesized.removed,
+                binary: false,
+                oversized: false,
+                untracked: true,
                 revision,
-            ),
+            }),
             hunks: synthesized.hunks,
         });
     }
@@ -1887,17 +1947,17 @@ pub async fn compute_remote_file_diff(
                         Err(CoreFileReadFailure::NotText)
                     );
                     return Ok(LocalFileDiffResult {
-                        meta: build_diff_meta(
-                            root_handle,
-                            checked,
-                            fallback_status,
-                            0,
-                            0,
-                            is_binary,
-                            !is_binary,
-                            false,
+                        meta: build_diff_meta(DiffMetaSpec {
+                            root: root_handle,
+                            path: checked,
+                            status: fallback_status,
+                            added: 0,
+                            removed: 0,
+                            binary: is_binary,
+                            oversized: !is_binary,
+                            untracked: false,
                             revision,
-                        ),
+                        }),
                         hunks: Vec::new(),
                     });
                 }
@@ -1964,21 +2024,21 @@ pub async fn compute_remote_file_diff(
         Ok(res) if res.code == Some(0) => {
             if res.stdout.len() > FILES_DIFF_MAX_PAYLOAD_BYTES {
                 return Ok(LocalFileDiffResult {
-                    meta: build_diff_meta(
-                        root_handle,
-                        checked,
-                        if fallback_status == FilesDiffStatus::Unchanged {
+                    meta: build_diff_meta(DiffMetaSpec {
+                        root: root_handle,
+                        path: checked,
+                        status: if fallback_status == FilesDiffStatus::Unchanged {
                             FilesDiffStatus::Modified
                         } else {
                             fallback_status
                         },
-                        0,
-                        0,
-                        false,
-                        true,
-                        false,
+                        added: 0,
+                        removed: 0,
+                        binary: false,
+                        oversized: true,
+                        untracked: false,
                         revision,
-                    ),
+                    }),
                     hunks: Vec::new(),
                 });
             }
@@ -2006,33 +2066,33 @@ pub async fn compute_remote_file_diff(
 
     if parsed.binary {
         return Ok(LocalFileDiffResult {
-            meta: build_diff_meta(
-                root_handle,
-                checked,
-                resolved_status,
-                0,
-                0,
-                true,
-                false,
-                false,
+            meta: build_diff_meta(DiffMetaSpec {
+                root: root_handle,
+                path: checked,
+                status: resolved_status,
+                added: 0,
+                removed: 0,
+                binary: true,
+                oversized: false,
+                untracked: false,
                 revision,
-            ),
+            }),
             hunks: Vec::new(),
         });
     }
 
     Ok(LocalFileDiffResult {
-        meta: build_diff_meta(
-            root_handle,
-            checked,
-            resolved_status,
-            parsed.added,
-            parsed.removed,
-            false,
-            false,
-            false,
+        meta: build_diff_meta(DiffMetaSpec {
+            root: root_handle,
+            path: checked,
+            status: resolved_status,
+            added: parsed.added,
+            removed: parsed.removed,
+            binary: false,
+            oversized: false,
+            untracked: false,
             revision,
-        ),
+        }),
         hunks: parsed.hunks,
     })
 }

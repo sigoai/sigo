@@ -641,10 +641,10 @@ jobs:
           for attempt in 1 2 3 4 5 6 7 8; do
             manifest_file=$(mktemp)
             if curl -fsS --max-time 20 https://updates.sigo.sh/cli/latest.json -o "$manifest_file" && \
-                ./target/release/sigo-release verify \
+                verified_json=$(./target/release/sigo-release verify \
                   --manifest "$manifest_file" \
-                  --public-key "$SIGO_RUNTIME_PUBLIC_KEY" && \
-                jq -e --arg v "$VERSION" '.manifest.version == $v' "$manifest_file" >/dev/null; then
+                  --public-key "$SIGO_RUNTIME_PUBLIC_KEY") && \
+                jq -e --arg v "$VERSION" '.version == $v and .artifacts == 4' <<< "$verified_json" >/dev/null; then
               rm -f "$manifest_file"
               exit 0
             fi

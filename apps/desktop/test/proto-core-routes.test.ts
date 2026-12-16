@@ -190,7 +190,7 @@ describe("Desktop proto CoreManagementService routes and UnixHostDaemon adoption
               : CorePowerState.PROBING,
         };
       });
-      rpc.handleUnary(CoreManagementService.method.getCompanionStatus, () => {
+      rpc.handleUnary(CoreManagementService.method.getHostDaemonStatus, () => {
         guardOwner();
         return {
           host,

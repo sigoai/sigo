@@ -549,7 +549,7 @@ pub fn loopback_refusal(
 /// Searches for Local workbench static assets per ADR-0072:
 /// 1. `SIGO_WEB_ASSETS` (exclusive when set — if empty/missing `index.html`, serves diagnostic page).
 /// 2. Sibling `web/` directory next to the `sigo` executable.
-/// 3. Runtime store (`versions/<ver>/web` via `current` symlink in state dir or `$HOME/.sigo/runtime`).
+/// 3. Runtime store (`versions/<ver>/web` via `current` symlink in state dir or `paths::runtime_store_dir`).
 /// 4. Development checkout fallback (`apps/web/dist` relative to `target/{debug,release}/sigo`).
 pub fn resolve_web_assets_dir(state_dir: &Path) -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var("SIGO_WEB_ASSETS")
@@ -585,11 +585,28 @@ pub fn resolve_web_assets_dir(state_dir: &Path) -> Option<PathBuf> {
 }
 
 fn resolve_runtime_store_web_assets(state_dir: &Path) -> Option<PathBuf> {
-    let mut store_roots = vec![state_dir.join("runtime")];
-    if let Ok(home) = std::env::var("HOME")
+    let runtime_dir = if let Ok(home) = std::env::var("HOME")
         && !home.is_empty()
     {
-        store_roots.push(PathBuf::from(home).join(".sigo/runtime"));
+        Some(crate::paths::runtime_store_dir(&PathBuf::from(home)))
+    } else {
+        std::env::var("SIGO_RUNTIME_DIR")
+            .ok()
+            .filter(|dir| !dir.is_empty())
+            .map(PathBuf::from)
+    };
+    resolve_runtime_store_web_assets_in(state_dir, runtime_dir.as_deref())
+}
+
+fn resolve_runtime_store_web_assets_in(
+    state_dir: &Path,
+    runtime_store_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    let mut store_roots = vec![state_dir.join("runtime")];
+    if let Some(dir) = runtime_store_dir
+        && !store_roots.iter().any(|existing| existing == dir)
+    {
+        store_roots.push(dir.to_path_buf());
     }
 
     for store in store_roots {
@@ -609,7 +626,7 @@ fn resolve_runtime_store_web_assets(state_dir: &Path) -> Option<PathBuf> {
 }
 
 /// Loads Cross-Origin Isolation + security headers for Local workbench pages, merging `/*`
-/// entries from `<assets>/_headers` if present (matching `apps/host-daemon/src/loopback.ts`).
+/// entries from `<assets>/_headers` if present.
 pub fn load_page_headers(assets_dir: Option<&Path>) -> Vec<(String, String)> {
     let mut headers: Vec<(String, String)> = vec![
         (
@@ -2132,5 +2149,58 @@ mod tests {
             marked.contains(r#"<meta name="sigo-local-service" content="https://api.sigo.sh">"#)
         );
         assert!(marked.contains(r#"content="https://api.sigo.sh"></head>"#));
+    }
+
+    #[test]
+    fn runtime_store_web_assets_uses_sigo_host_runtime_and_ignores_legacy_sigo_dir() {
+        let root = PathBuf::from("/tmp").join(format!("sigo-lo-assets-{}", Uuid::new_v4()));
+        let state_dir = root.join("isolated-state");
+        let legacy_web = root.join(".sigo/runtime/current/web");
+        fs::create_dir_all(&legacy_web).unwrap();
+        fs::write(legacy_web.join("index.html"), "<html>legacy</html>").unwrap();
+
+        // Only legacy ~/.sigo/runtime exists: must NOT be picked up (ADR-0072 clean-slate).
+        let canonical_runtime = root
+            .join(crate::paths::DEFAULT_STATE_DIR_NAME)
+            .join("runtime");
+        assert_eq!(
+            resolve_runtime_store_web_assets_in(&state_dir, Some(&canonical_runtime)),
+            None
+        );
+
+        // Once ~/.sigo-host/runtime/current/web exists, it resolves cleanly.
+        let version_web = canonical_runtime.join("versions/1.0.0/web");
+        fs::create_dir_all(&version_web).unwrap();
+        fs::write(version_web.join("index.html"), "<html>rust</html>").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            canonical_runtime.join("versions/1.0.0"),
+            canonical_runtime.join("current"),
+        )
+        .unwrap();
+        #[cfg(not(unix))]
+        {
+            fs::create_dir_all(canonical_runtime.join("current/web")).unwrap();
+            fs::write(
+                canonical_runtime.join("current/web/index.html"),
+                "<html>rust</html>",
+            )
+            .unwrap();
+        }
+
+        let resolved =
+            resolve_runtime_store_web_assets_in(&state_dir, Some(&canonical_runtime)).unwrap();
+        assert_eq!(resolved, canonical_runtime.join("current/web"));
+
+        // State-local runtime takes precedence over global runtime store.
+        let state_web = state_dir.join("runtime/current/web");
+        fs::create_dir_all(&state_web).unwrap();
+        fs::write(state_web.join("index.html"), "<html>state</html>").unwrap();
+        assert_eq!(
+            resolve_runtime_store_web_assets_in(&state_dir, Some(&canonical_runtime)),
+            Some(state_web)
+        );
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

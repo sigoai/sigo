@@ -1,13 +1,10 @@
 import {
-  CONTROL_DENIED_DOMAIN_CODE,
   CORE_UNAVAILABLE_DOMAIN_CODE,
   createDaemonRpcClient,
   INVALID_REQUEST_DOMAIN_CODE,
   isDaemonRpcError,
-  OUTCOME_UNKNOWN_DOMAIN_CODE,
   PREVIEW_UNAVAILABLE_DOMAIN_CODE,
   StatusCode,
-  TERMINAL_UNAVAILABLE_DOMAIN_CODE,
   TerminalDirectoryService,
 } from "@sigo/daemon-protocol";
 import {
@@ -18,6 +15,7 @@ import {
 } from "@sigo/relay/channel-client";
 import type { TopicCursor } from "@sigo/relay/contract";
 import type { Session } from "@sigo/secure-channel";
+import { mapProtoTerminalDirectoryRpcError } from "@sigo/terminals/client";
 import {
   FINISHED_TERMINAL_SCREEN_PATH,
   TERMINAL_PREVIEWS_PATH,
@@ -41,24 +39,10 @@ function jsonReply(status: number, body: unknown): ChannelRead {
 }
 
 function mapError(error: unknown): ChannelRead {
+  const mapped = mapProtoTerminalDirectoryRpcError(error);
+  if (mapped) return jsonReply(mapped.status, mapped.body);
   if (isDaemonRpcError(error)) {
-    const code = error.domainCode;
-    if (error.status === StatusCode.UNAUTHENTICATED || code === "session_required") {
-      return jsonReply(401, { error: code || "session_required" });
-    }
-    if (code === CONTROL_DENIED_DOMAIN_CODE || error.status === StatusCode.PERMISSION_DENIED) {
-      return jsonReply(403, { error: code || CONTROL_DENIED_DOMAIN_CODE });
-    }
-    if (code === INVALID_REQUEST_DOMAIN_CODE || error.status === StatusCode.INVALID_ARGUMENT) {
-      return jsonReply(400, { error: INVALID_REQUEST_DOMAIN_CODE });
-    }
-    if (code === TERMINAL_UNAVAILABLE_DOMAIN_CODE || error.status === StatusCode.NOT_FOUND) {
-      return jsonReply(404, { error: TERMINAL_UNAVAILABLE_DOMAIN_CODE });
-    }
-    if (code === OUTCOME_UNKNOWN_DOMAIN_CODE || error.status === StatusCode.DEADLINE_EXCEEDED) {
-      return jsonReply(504, { error: OUTCOME_UNKNOWN_DOMAIN_CODE, outcomeUnknown: true });
-    }
-    return jsonReply(503, { error: code || CORE_UNAVAILABLE_DOMAIN_CODE });
+    return jsonReply(503, { error: error.domainCode || CORE_UNAVAILABLE_DOMAIN_CODE });
   }
   return jsonReply(503, { error: CORE_UNAVAILABLE_DOMAIN_CODE });
 }

@@ -3,15 +3,12 @@ import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import type { ChannelManagerOptions, ChannelTopic } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
 import type { Stream } from "@sigo/secure-channel";
-import { inboxChannelTopic } from "@sigo/terminals/client";
+import { inboxChannelTopic, openProtoTerminalRecordsStream } from "@sigo/terminals/client";
 import {
   INBOX_DISPLAY_SUBSCRIPTION_PATH,
   TERMINAL_PREVIEWS_PATH,
   TERMINAL_RECORDS_PATH,
 } from "@sigo/terminals/contract";
-
-/** Raw binary revision-7 terminal records method name matching `crates/sigo-protocol/src/lib.rs`. */
-const METHOD_TERMINAL_RECORDS = "/sigo.terminal.v1.TerminalService/Records";
 
 const PROTO_INBOX_UNARY_PATHS = new Set([
   "/api/inbox",
@@ -253,28 +250,7 @@ export function createWebProtoChannelHandlers(): Pick<
         });
       }
       if (path !== TERMINAL_RECORDS_PATH) return undefined;
-      return import("@sigo/daemon-protocol").then(({ encodeOpenHeader }) => {
-        signal?.throwIfAborted();
-        const stream = session.openStream({
-          ...options,
-          compressible: false,
-          metadata: encodeOpenHeader({
-            method: METHOD_TERMINAL_RECORDS,
-            deadlineMs: 0,
-            traceId: "",
-          }),
-        });
-        const cancel = () => stream.reset();
-        signal?.addEventListener("abort", cancel, { once: true });
-        void stream.finished.then(() => signal?.removeEventListener("abort", cancel));
-        return {
-          stream,
-          opened: {
-            head: { status: 200, headers: {} },
-            body: stream.messages,
-          },
-        };
-      });
+      return Promise.resolve(openProtoTerminalRecordsStream(session, options, signal));
     },
   };
 }

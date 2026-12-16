@@ -351,6 +351,13 @@ describe("desktop-package.yml workflow structure", () => {
     );
     expect(publishJob).toContain("R2_UPDATES_BUCKET:");
 
+    // Live signed CLI manifest smoke check parses `sigo-release verify` stdout JSON
+    // rather than indexing a nonexistent `.manifest` key on the raw signed envelope.
+    expect(publishJob).toContain("https://updates.sigo.sh/cli/latest.json");
+    expect(publishJob).toContain("verified_json=$(./target/release/sigo-release verify");
+    expect(publishJob).toContain(".version == $v and .artifacts == 4");
+    expect(publishJob).not.toContain(".manifest.version");
+
     // Live smoke check verifies schema, version, paused === false, and feedPath.
     expect(publishJob).toContain("updateManifestSchema");
     expect(publishJob).toContain("paused === false");

@@ -18,10 +18,12 @@ import {
   ACCOUNT_LINK_PATH,
   ACCOUNT_LINK_STATUS_PATH,
   accountLinkRequestSchema,
+  accountLinkStatusSchema,
   CORE_LOG_PATH,
   CORE_POWER_PATH,
   CORE_SELECT_PATH,
   CORE_STATE_PATH,
+  coreLogEntrySchema,
   corePowerEventSchema,
   coreSelectRequestSchema,
   ENVIRONMENT_HELLO_PATH,
@@ -36,13 +38,11 @@ import { ProtoCoreUnavailableError, streamProtoEnvironment } from "@sigo/environ
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 
 import { dispatchProtoAccessRoute } from "./proto-access-routes.ts";
+import { MAX_LOCAL_API_BODY_BYTES, parseJsonBody } from "./proto-http-utils.ts";
 import { dispatchProtoInboxRoute } from "./proto-inbox-routes.ts";
 import { dispatchProtoNotificationsRoute } from "./proto-notifications-routes.ts";
 import { dispatchProtoTerminalDirectoryRoute } from "./proto-terminal-directory.ts";
 import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
-
-/** Maximum JSON body bytes accepted by local owner control-plane routes (matches Host daemon). */
-const MAX_LOCAL_API_BODY_BYTES = 4096;
 
 export interface ProtoRouteRequest {
   readonly method: string;
@@ -51,20 +51,11 @@ export interface ProtoRouteRequest {
   readonly signal: AbortSignal;
 }
 
-function parseJsonBody(body: Uint8Array | undefined): { ok: true; value: unknown } | { ok: false } {
-  if (!body || body.byteLength === 0) return { ok: true, value: {} };
-  try {
-    return { ok: true, value: JSON.parse(new TextDecoder().decode(body)) as unknown };
-  } catch {
-    return { ok: false };
-  }
-}
-
 function decodeAccountLinkStatus(
   linked: ProtoLinkedAccountInfo | undefined,
   login: ProtoAccountLinkLogin | undefined,
 ): AccountLinkStatus {
-  return {
+  return accountLinkStatusSchema.parse({
     linked: linked
       ? {
           service: linked.service,
@@ -74,18 +65,16 @@ function decodeAccountLinkStatus(
       : null,
     login: login
       ? {
-          state: login.state as NonNullable<AccountLinkStatus["login"]>["state"],
+          state: login.state,
           service: login.service,
           userCode: login.userCode ?? null,
           verificationUri: login.verificationUri ?? null,
           expiresAt: login.expiresAtMs ?? null,
           ...(login.quota !== undefined ? { quota: login.quota } : {}),
-          ...(login.reason !== undefined
-            ? { reason: login.reason as NonNullable<AccountLinkStatus["login"]>["reason"] }
-            : {}),
+          ...(login.reason !== undefined ? { reason: login.reason } : {}),
         }
       : null,
-  };
+  });
 }
 
 function decodeCoreState(response: ProtoGetCoreStateResponse): CoreState {
@@ -118,18 +107,18 @@ function decodeCoreState(response: ProtoGetCoreStateResponse): CoreState {
 }
 
 function decodeCoreLogEntry(entry: ProtoCoreLogEntry): CoreLogEntry {
-  return {
+  return coreLogEntrySchema.parse({
     at: entry.atMs,
-    kind: entry.kind as CoreLogEntry["kind"],
+    kind: entry.kind,
     detail: entry.detail,
-    ...(entry.scope !== undefined ? { scope: entry.scope as CoreLogEntry["scope"] } : {}),
-    ...(entry.stage !== undefined ? { stage: entry.stage as CoreLogEntry["stage"] } : {}),
+    ...(entry.scope !== undefined ? { scope: entry.scope } : {}),
+    ...(entry.stage !== undefined ? { stage: entry.stage } : {}),
     ...(entry.code !== undefined ? { code: entry.code } : {}),
     ...(entry.durationMs !== undefined ? { durationMs: entry.durationMs } : {}),
     ...(entry.attempt !== undefined ? { attempt: entry.attempt } : {}),
     ...(entry.generation !== undefined ? { generation: entry.generation } : {}),
-    ...(entry.outcome !== undefined ? { outcome: entry.outcome as CoreLogEntry["outcome"] } : {}),
-  };
+    ...(entry.outcome !== undefined ? { outcome: entry.outcome } : {}),
+  });
 }
 
 function decodeSelectOutcome(outcome: CoreSelectOutcome): "selected" | "explicit" | "not_found" {
@@ -172,15 +161,14 @@ function mapRpcErrorToResponse(error: unknown): Response | undefined {
 }
 
 /**
- * Dispatches Local-owner Environment, Account link, Core management, and Companion status routes
+ * Dispatches Local-owner Environment, Account link, Core management, and Host daemon status routes
  * directly onto generated Protobuf RPCs (`EnvironmentService` and `CoreManagementService`) over
  * Desktop's shared Unix domain socket mux (SIGO-840).
  */
 export async function dispatchProtoOwnerRoute(
   unix: DesktopUnixDaemonConnection,
   request: ProtoRouteRequest,
-  hasLoopbackFallback: () => boolean,
-): Promise<Response | undefined> {
+): Promise<Response> {
   const screenshotReply = await dispatchProtoTerminalDirectoryRoute(unix, request);
   if (screenshotReply) return screenshotReply;
 
@@ -259,13 +247,13 @@ export async function dispatchProtoOwnerRoute(
 
     if (pathname === HOST_DAEMON_STATUS_PATH) {
       try {
-        const companion = await unix.unary(
-          CoreManagementService.method.getCompanionStatus,
+        const hostDaemon = await unix.unary(
+          CoreManagementService.method.getHostDaemonStatus,
           {},
           request.signal,
         );
         return Response.json(
-          { host: companion.host, pid: companion.pid, startedAt: companion.startedAtMs },
+          { host: hostDaemon.host, pid: hostDaemon.pid, startedAt: hostDaemon.startedAtMs },
           { status: 200 },
         );
       } catch (error: unknown) {
@@ -365,12 +353,9 @@ export async function dispatchProtoOwnerRoute(
     }
 
     // Ensure Unix socket hello succeeded (and surface update_client/update_daemon as 426) before
-    // falling back to any loopback route still migrating in subsequent slices.
+    // reporting 404 for unknown routes.
     await unix.hello(request.signal);
-    if (!hasLoopbackFallback()) {
-      return Response.json({ error: "not_found" }, { status: 404 });
-    }
-    return undefined;
+    return Response.json({ error: "not_found" }, { status: 404 });
   } catch (error: unknown) {
     if (request.signal.aborted || error instanceof EnvironmentUpdateRequired) throw error;
     const mapped = mapRpcErrorToResponse(error);

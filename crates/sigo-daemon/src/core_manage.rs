@@ -19,14 +19,14 @@ use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::environment::v1::{
     CoreCandidate, CoreDiagnostics, CoreHealthState, CoreLogEntry, CorePowerEventKind,
     CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
-    DegradedCapabilityCode, GetAccountLinkStatusRequest, GetCompanionStatusRequest,
-    GetCompanionStatusResponse, GetCoreLogRequest, GetCoreLogResponse, GetCoreStateRequest,
-    GetCoreStateResponse, GetLocalEnvironmentRequest, LinkAccountRequest, ReportCorePowerRequest,
-    ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
+    DegradedCapabilityCode, GetAccountLinkStatusRequest, GetCoreLogRequest, GetCoreLogResponse,
+    GetCoreStateRequest, GetCoreStateResponse, GetHostDaemonStatusRequest,
+    GetHostDaemonStatusResponse, GetLocalEnvironmentRequest, LinkAccountRequest,
+    ReportCorePowerRequest, ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
 };
 use sigo_protocol::{
     DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_OWNER_ONLY, METHOD_CORE_GET_ACCOUNT_LINK_STATUS,
-    METHOD_CORE_GET_COMPANION_STATUS, METHOD_CORE_GET_CORE_LOG, METHOD_CORE_GET_CORE_STATE,
+    METHOD_CORE_GET_CORE_LOG, METHOD_CORE_GET_CORE_STATE, METHOD_CORE_GET_HOST_DAEMON_STATUS,
     METHOD_CORE_GET_LOCAL_ENVIRONMENT, METHOD_CORE_LINK_ACCOUNT, METHOD_CORE_REPORT_CORE_POWER,
     METHOD_CORE_SELECT_CORE,
 };
@@ -1138,19 +1138,19 @@ pub fn register_core_management_handlers(
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CORE_GET_COMPANION_STATUS, move |body, _ctx| {
+        server.handle_unary_bytes(METHOD_CORE_GET_HOST_DAEMON_STATUS, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
                 require_strict_local_owner(&caller)?;
-                let _req = GetCompanionStatusRequest::decode(body.as_slice()).map_err(|err| {
+                let _req = GetHostDaemonStatusRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
                         DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid GetCompanionStatusRequest: {err}"),
+                        format!("Invalid GetHostDaemonStatusRequest: {err}"),
                     )
                 })?;
-                let resp = GetCompanionStatusResponse {
+                let resp = GetHostDaemonStatusResponse {
                     host: state.host.clone(),
                     pid: state.pid,
                     started_at_ms: state.started_at_ms,
@@ -1611,8 +1611,8 @@ mod tests {
                 .encode_to_vec(),
             ),
             (
-                METHOD_CORE_GET_COMPANION_STATUS,
-                GetCompanionStatusRequest {}.encode_to_vec(),
+                METHOD_CORE_GET_HOST_DAEMON_STATUS,
+                GetHostDaemonStatusRequest {}.encode_to_vec(),
             ),
         ];
 
@@ -1715,17 +1715,17 @@ mod tests {
             .unwrap();
             assert!(!env_resp.id.is_empty());
 
-            let comp_bytes = rpc
+            let status_bytes = rpc
                 .unary_bytes(
-                    METHOD_CORE_GET_COMPANION_STATUS,
-                    GetCompanionStatusRequest {}.encode_to_vec(),
+                    METHOD_CORE_GET_HOST_DAEMON_STATUS,
+                    GetHostDaemonStatusRequest {}.encode_to_vec(),
                     Default::default(),
                 )
                 .await
                 .unwrap();
-            let comp_resp = GetCompanionStatusResponse::decode(comp_bytes.as_slice()).unwrap();
-            assert_eq!(comp_resp.pid, 4242);
-            assert_eq!(comp_resp.host, "cli");
+            let status_resp = GetHostDaemonStatusResponse::decode(status_bytes.as_slice()).unwrap();
+            assert_eq!(status_resp.pid, 4242);
+            assert_eq!(status_resp.host, "cli");
 
             client_session.close("done");
             srv_task.abort();

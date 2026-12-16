@@ -65,7 +65,7 @@ export interface RoutineTurnExecutionResult {
   readonly reason?: string | undefined;
 }
 
-/** Narrow port wired in `apps/host-daemon` connecting `@sigo/routines` to `@sigo/bots` and `@sigo/skills`. */
+/** Narrow port wired in the Host daemon connecting `@sigo/routines` to `@sigo/bots` and `@sigo/skills`. */
 export interface RoutineExecutionPort {
   loadRoutineContext(botId: string): Promise<RoutineContextSnapshot> | RoutineContextSnapshot;
   executeRoutineTurn(input: {
@@ -85,7 +85,7 @@ export interface RoutineExecutionPort {
   isBotNotificationsMuted?(botId: string): boolean;
 }
 
-/** Narrow port wired in `apps/host-daemon` for deterministic repository Condition checks (zero LLM calls). */
+/** Narrow port wired in the Host daemon for deterministic repository Condition checks (zero LLM calls). */
 export interface RepositoryConditionPort {
   readRepositoryCondition(input: {
     readonly repoPath: string;
@@ -93,7 +93,7 @@ export interface RepositoryConditionPort {
   }): Promise<ConditionReading>;
 }
 
-/** Narrow port wired in `apps/host-daemon` to `ConnectorService.readCondition` (zero LLM calls). */
+/** Narrow port wired in the Host daemon to `ConnectorService.readCondition` (zero LLM calls). */
 export interface ConnectorConditionPort {
   readConnectorCondition(input: {
     readonly botId: string;
@@ -104,7 +104,7 @@ export interface ConnectorConditionPort {
   }): Promise<ConditionReading>;
 }
 
-/** Narrow port wired in `apps/host-daemon` to `ModelAccessService.quota` for anti-storm coalescing. */
+/** Narrow port wired in the Host daemon to `ModelAccessService.quota` for anti-storm coalescing. */
 export interface RoutineQuotaPort {
   checkSlotQuota(
     botId: string,
@@ -120,7 +120,7 @@ export interface RoutineQuotaPort {
   }): void;
 }
 
-/** Narrow port wired in `apps/host-daemon` to register/delete sealed webhook routes on the API Worker (`apps/server`). */
+/** Narrow port wired in the Host daemon to register/delete sealed webhook routes on the API Worker (`apps/server`). */
 export interface RelayWebhookRegistryPort {
   registerRoute(input: {
     readonly routeId: string;

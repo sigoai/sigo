@@ -12,7 +12,7 @@ service CoreManagementService {
   rpc SelectCore(SelectCoreRequest) returns (SelectCoreResponse);
   rpc GetCoreLog(GetCoreLogRequest) returns (GetCoreLogResponse);
   rpc ReportCorePower(ReportCorePowerRequest) returns (ReportCorePowerResponse);
-  rpc GetCompanionStatus(GetCompanionStatusRequest) returns (GetCompanionStatusResponse);
+  rpc GetHostDaemonStatus(GetHostDaemonStatusRequest) returns (GetHostDaemonStatusResponse);
 }
 
 message GetLocalEnvironmentRequest {}
@@ -137,9 +137,9 @@ message ReportCorePowerResponse {
   CorePowerState state = 2;
 }
 
-message GetCompanionStatusRequest {}
+message GetHostDaemonStatusRequest {}
 
-message GetCompanionStatusResponse {
+message GetHostDaemonStatusResponse {
   string host = 1;
   uint64 pid = 2 [jstype = JS_NUMBER];
   int64 started_at_ms = 3 [jstype = JS_NUMBER];

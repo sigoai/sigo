@@ -45,6 +45,7 @@ export {
   encodeTrailerFrame,
   FRAME_MESSAGE,
   FRAME_TRAILER,
+  METHOD_TERMINAL_RECORDS,
   type DecodedResponseFrame,
 } from "./framing.ts";
 export * from "./conversations.ts";
@@ -134,12 +135,12 @@ export {
   GetBotDocumentResponseSchema,
   GetBotRequestSchema,
   GetBotResponseSchema,
-  GetCompanionStatusRequestSchema,
-  GetCompanionStatusResponseSchema,
   GetCoreLogRequestSchema,
   GetCoreLogResponseSchema,
   GetCoreStateRequestSchema,
   GetCoreStateResponseSchema,
+  GetHostDaemonStatusRequestSchema,
+  GetHostDaemonStatusResponseSchema,
   GetLocalEnvironmentRequestSchema,
   GetLocalEnvironmentResponseSchema,
   GetRoutineRequestSchema,

@@ -104,7 +104,7 @@ export function isProtoCoreManagementPath(path: string): boolean {
   return PROTO_CORE_PATHS.has(path);
 }
 
-/** Dispatch local core management and companion status routes over an active mux `Session`. */
+/** Dispatch local core management and Host daemon status routes over an active mux `Session`. */
 export async function callProtoCoreManagementRoute(
   session: Session,
   path: string,
@@ -146,7 +146,7 @@ export async function callProtoCoreManagementRoute(
       return { status: 200, body: { ok: true, state: decodePowerState(reply.state) } };
     }
     if (path === HOST_DAEMON_STATUS_PATH) {
-      const reply = await rpc.unary(CoreManagementService.method.getCompanionStatus, {}, opts);
+      const reply = await rpc.unary(CoreManagementService.method.getHostDaemonStatus, {}, opts);
       return {
         status: 200,
         body: { host: reply.host, pid: reply.pid, startedAt: reply.startedAtMs },

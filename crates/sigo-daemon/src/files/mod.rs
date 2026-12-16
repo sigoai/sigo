@@ -55,8 +55,9 @@ use crate::files::paths::{
     split_parent_dir, to_posix_relative, validate_relative_path,
 };
 use crate::files::remote_machine::{
-    ConnectedRemoteMachine, DEFAULT_REMOTE_EXEC_TIMEOUT_SECS, RemotePlatform,
-    compute_remote_file_diff, list_remote_dir, prepare_remote_file_read, resolve_remote_root,
+    ConnectedRemoteMachine, DEFAULT_REMOTE_EXEC_TIMEOUT_SECS, RemoteFileDiffRequest,
+    RemoteFileReadRequest, RemotePlatform, compute_remote_file_diff, list_remote_dir,
+    prepare_remote_file_read, resolve_remote_root,
 };
 use crate::files::remote_poller::{
     RemoteChangesSubscription, RemoteFilesPoller, RemoteWatchSubscription,
@@ -640,12 +641,14 @@ impl FilesManager {
             let platform = managed.remote_platform.unwrap_or(RemotePlatform::Posix);
             return compute_remote_file_diff(
                 &machine,
-                &managed.resolved,
-                platform,
-                root_handle,
-                managed.info.revision,
-                checked,
-                DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                RemoteFileDiffRequest {
+                    root: &managed.resolved,
+                    platform,
+                    root_handle,
+                    revision: managed.info.revision,
+                    relative_path: checked,
+                    timeout_secs: DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                },
                 cancel,
             )
             .await;
@@ -1517,14 +1520,16 @@ impl FilesManager {
             let platform = managed.remote_platform.unwrap_or(RemotePlatform::Posix);
             return prepare_remote_file_read(
                 &machine,
-                &managed.resolved,
-                platform,
-                root_handle,
-                managed.info.revision,
-                checked,
-                max_bytes,
-                purpose,
-                DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                RemoteFileReadRequest {
+                    root: &managed.resolved,
+                    platform,
+                    root_handle,
+                    revision: managed.info.revision,
+                    relative_path: checked,
+                    max_bytes,
+                    purpose,
+                    timeout_secs: DEFAULT_REMOTE_EXEC_TIMEOUT_SECS,
+                },
                 cancel,
             )
             .await;

@@ -350,7 +350,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       const missing = await client.request("/api/layout/watch", { coreId: "missing-core" });
       expect(missing.status).toBe(404);
       // 501 only occurs when routed to an Environment without document notifications; real Host daemon always has watch, so this cannot be reproduced at the contract layer
-      // and is covered by handler tests in apps/host-daemon/test/layout-watch.test.ts.
+      // and is covered by Rust layout-watch tests in `crates/sigo-daemon`.
     },
   },
   {
