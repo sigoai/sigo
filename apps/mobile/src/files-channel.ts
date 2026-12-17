@@ -1,19 +1,18 @@
-import { createFilesChannelClient, type FilesChannelClient } from "@sigo/files/client";
+import { createFilesClient, type FilesChannelClient } from "@sigo/files/client";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
-import { openObserveTransport } from "./observe-transport.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
 
-// The Chat file picker uses a multiplexed Files stream on the Computer's Secure channel.
+// The Files client for one computer connection; it opens its first operation over FilesService.
 
 const clients = new WeakMap<EnvironmentConnection, FilesChannelClient>();
 
-/** The Files channel client for a computer connection; it connects on its first request. */
+/** The Files client for a computer connection; it uses the connection's gated RPC client. */
 export function filesClientFor(environment: EnvironmentConnection): FilesChannelClient {
   const existing = clients.get(environment);
   if (existing) return existing;
-  const created = createFilesChannelClient({
-    connect: (events) => openObserveTransport(environment, "files", events),
+  const created = createFilesClient({
+    rpc: environment.rpc,
     onEnd: (reason) => {
       if (reason === "access_revoked" && environment.access)
         void clearMobileEnvironment(environment.access);

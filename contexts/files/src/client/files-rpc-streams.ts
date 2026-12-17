@@ -14,7 +14,7 @@ import {
   type FilesFileReadOptions,
   type FilesFileReadReply,
   type FilesWatchOptions,
-} from "./files-channel-client-types.ts";
+} from "./files-client-types.ts";
 import {
   concatReadChunks,
   mapProtoChangesSnapshot,

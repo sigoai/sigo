@@ -6,7 +6,7 @@ import {
   type FilesSearchChunk,
   type FilesSearchOptions,
   type FilesSearchReply,
-} from "./files-channel-client-types.ts";
+} from "./files-client-types.ts";
 import { mapProtoRpcError, mapProtoSearchEntry } from "./files-codec.ts";
 import type { FilesRpcHost } from "./files-rpc-streams.ts";
 

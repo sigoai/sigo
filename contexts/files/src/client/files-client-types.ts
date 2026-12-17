@@ -11,17 +11,14 @@ import type {
   FilesFileReadMeta,
   FilesFileReadPurpose,
   FilesOperationPriority,
-  FilesRequestHeader,
-  FilesResponseHeader,
   FilesRootInfo,
   FilesSearchEntry,
   FilesTerminalPathTarget,
   FilesTerminalResolveMode,
-  FilesWatchCursor,
   FilesWatchEvent,
 } from "../contract.ts";
 
-// Public Files channel client types (ADR-0038, ADR-0039, SIGO-420).
+// Public Files client types (ADR-0038, ADR-0039, SIGO-420).
 
 export type FilesClientErrorCode = FilesErrorCode | "disconnected" | "protocol_error";
 
@@ -34,21 +31,6 @@ export class FilesClientError extends Error {
     this.code = code;
   }
 }
-
-export interface FilesClientTransport {
-  send(bytes: Uint8Array<ArrayBuffer>): void;
-  close(): void;
-}
-
-export interface FilesClientTransportEvents {
-  open(): void;
-  message(bytes: Uint8Array): void;
-  close(): void;
-}
-
-export type FilesTransportFactory = (
-  events: FilesClientTransportEvents,
-) => FilesClientTransport | Promise<FilesClientTransport>;
 
 export type FilesChannelStatus = "idle" | "connecting" | "open" | "reconnecting" | "closed";
 
@@ -119,14 +101,6 @@ export interface FilesSearchReply {
   readonly totalMatches: number;
   readonly truncated: boolean;
   readonly indexTruncated?: boolean | undefined;
-}
-
-export interface FilesChannelClientOptions {
-  readonly connect: FilesTransportFactory;
-  readonly maxConcurrentOps?: number | undefined;
-  readonly reconnectBaseDelayMs?: number | undefined;
-  readonly reconnectMaxDelayMs?: number | undefined;
-  readonly onEnd?: ((reason: FilesChannelEndReason) => void) | undefined;
 }
 
 export interface FilesWatchOptions {
@@ -214,104 +188,3 @@ export interface FilesChannelClient {
   subscribe(listener: () => void): () => void;
   dispose(): void;
 }
-
-const PRIORITY_RANK: Readonly<Record<FilesOperationPriority, number>> = {
-  pane: 0,
-  peek: 1,
-  prefetch: 2,
-};
-
-export interface StreamAccumulator {
-  meta: FilesFileReadMeta | undefined;
-  partial: boolean;
-  expectedSeq: number;
-  totalBytes: number;
-  readonly chunks: Uint8Array[];
-  readonly onMeta?: ((meta: FilesFileReadMeta) => void) | undefined;
-  readonly onChunk?: ((chunk: Uint8Array, seq: number) => void) | undefined;
-  readonly resolve: (reply: FilesFileReadReply) => void;
-}
-
-export interface DiffStreamAccumulator {
-  meta: FilesFileDiffMeta | undefined;
-  expectedSeq: number;
-  totalBytes: number;
-  readonly chunks: Uint8Array[];
-  readonly onMeta?: ((meta: FilesFileDiffMeta) => void) | undefined;
-  readonly resolve: (reply: FilesFileDiffReply) => void;
-}
-
-export interface SearchStreamAccumulator {
-  readonly root: string;
-  readonly query: string;
-  expectedSeq: number;
-  readonly entries: FilesSearchEntry[];
-  readonly ancestors: string[];
-  readonly seenAncestors: Set<string>;
-  readonly onChunk?: ((chunk: FilesSearchChunk) => void) | undefined;
-  readonly resolve: (reply: FilesSearchReply) => void;
-}
-
-export type FilesOpRequestHeader = Exclude<
-  FilesRequestHeader,
-  { op: "cancel" | "watch" | "changes.watch" | "visibility" | "open_files" }
->;
-
-export interface QueuedOp {
-  readonly id: number;
-  readonly priority: FilesOperationPriority;
-  readonly header: FilesOpRequestHeader;
-  readonly signal: AbortSignal | undefined;
-  readonly cleanupAbort: () => void;
-  readonly resolve?: ((response: FilesResponseHeader) => void) | undefined;
-  readonly stream?: StreamAccumulator | undefined;
-  readonly diffStream?: DiffStreamAccumulator | undefined;
-  readonly searchStream?: SearchStreamAccumulator | undefined;
-  readonly reject: (error: FilesClientError) => void;
-}
-
-export interface ActiveWatch {
-  wireId: number;
-  readonly op: "watch" | "changes.watch";
-  readonly root: string;
-  readonly onEvent?: ((event: FilesWatchEvent) => void) | undefined;
-  readonly onSnapshot?: ((snapshot: FilesChangesSnapshot) => void) | undefined;
-  acknowledged: boolean;
-  cursor?: FilesWatchCursor;
-  catchUpTo?: number;
-  readonly onReconnect?: (() => void) | undefined;
-  sentOnWire: boolean;
-  settled: boolean;
-  disposed: boolean;
-  readonly cleanupAbort: () => void;
-  resolveInitial: ((unsubscribe: () => void) => void) | undefined;
-  rejectInitial: ((error: FilesClientError) => void) | undefined;
-  readonly unsubscribe: () => void;
-}
-
-export interface FilesChannelClientContext {
-  readonly options: FilesChannelClientOptions;
-  readonly store: StoreApi<FilesChannelStoreState>;
-  readonly configuredMax: number;
-  readonly reconnectBaseMs: number;
-  readonly reconnectMaxMs: number;
-  readonly inFlight: Map<number, QueuedOp>;
-  readonly queue: QueuedOp[];
-  readonly activeWatches: Set<ActiveWatch>;
-  readonly watchesByWireId: Map<number, ActiveWatch>;
-  readonly openFileCounts: Map<string, Map<string, number>>;
-  transport: FilesClientTransport | undefined;
-  ready: boolean;
-  resumableWatches: boolean;
-  topicWatches: boolean;
-  disposed: boolean;
-  reconnectAttempt: number;
-  reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  nextId: number;
-  connectionSeq: number;
-  visible: boolean;
-  negotiatedMax: number;
-  ensureConnected: () => void;
-}
-
-export { PRIORITY_RANK };
