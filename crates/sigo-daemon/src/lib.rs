@@ -33,7 +33,6 @@ pub mod peer;
 pub mod relay_link;
 pub mod relay_responder;
 pub mod remote_computer;
-pub mod resume_ring;
 pub mod rpc_auth;
 pub mod rpc_router;
 pub mod rpc_server;
@@ -41,7 +40,6 @@ pub mod runtime_supervisor;
 mod source_comparison_rpc;
 pub mod streams;
 pub mod terminal_directory;
-pub mod terminal_images;
 #[cfg(test)]
 mod test_support;
 pub mod workbench;
