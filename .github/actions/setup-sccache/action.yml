@@ -55,6 +55,14 @@ runs:
         set -euo pipefail
         {
           printf 'RUSTC_WRAPPER=sccache\n'
+          printf 'CMAKE_C_COMPILER_LAUNCHER=sccache\n'
+          printf 'CMAKE_CXX_COMPILER_LAUNCHER=sccache\n'
+          # cc-rs 1.14 automatically wraps C/C++ compilers via RUSTC_WRAPPER=sccache; also
+          # set the Linux GNU host target wrapper explicitly without touching global CC so
+          # x86_64-unknown-linux-musl cross-compilation keeps using musl-gcc.
+          if [[ "${RUNNER_OS:-}" == "Linux" && "${RUNNER_ARCH:-}" == "X64" ]]; then
+            printf 'CC_x86_64_unknown_linux_gnu=sccache cc\n'
+          fi
           printf 'CARGO_INCREMENTAL=0\n'
           printf 'SCCACHE_BUCKET=sigo-rust-sccache\n'
           printf 'SCCACHE_ENDPOINT=%s\n' "$INPUT_ENDPOINT"

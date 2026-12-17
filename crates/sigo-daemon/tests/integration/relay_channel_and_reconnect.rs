@@ -4,7 +4,7 @@
 //!
 //! Default `cargo test` runs the self-contained local channel test.
 //! Run the real Miniflare Service + Relay test + benchmark with:
-//! `cargo test --locked -p sigo-daemon --test relay_channel_and_reconnect -- --ignored --nocapture`
+//! `cargo test --locked -p sigo-daemon --test integration relay_channel_and_reconnect:: -- --ignored --nocapture`
 
 use std::fs;
 use std::path::{Path, PathBuf};

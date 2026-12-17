@@ -6,7 +6,7 @@
 //! - Synchronous `sigo __complete` from cached Computers (<= 5 ms)
 //!
 //! Run with:
-//! `cargo test --locked -p sigo --test computer_miniflare -- --ignored --nocapture`
+//! `cargo test --locked -p sigo --test integration computer_miniflare:: -- --ignored --nocapture`
 
 use std::fs;
 use std::path::{Path, PathBuf};
