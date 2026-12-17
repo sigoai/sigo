@@ -10,24 +10,23 @@
 
 use std::collections::HashMap;
 use std::future::Future;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
+use sigo_host_core::EnvironmentStore;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
+use sigo_types::time::UnixMs;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::account_link::resolve_environment_name;
-use crate::agent_context::{AgentContext, classify_native_caller};
-use crate::agents::inbox::TerminalReference;
-use crate::clock::now_ms_u64;
-use crate::peer::PeerCredentials;
-use crate::relay_link::read_environment_snapshot;
-use crate::streams::TerminalStreamManager;
+use crate::agent_context::{AgentContext, CallerPeer};
+use crate::config::{Config, InboxEvent};
+use crate::inbox::TerminalReference;
+use crate::ports::{ApprovalOriginPort, ApprovalScopePort, CallerClassifierPort};
 
 pub const MAX_APPROVAL_REQUESTS: usize = 64;
 pub const APPROVAL_REQUEST_LIFETIME_MS: u64 = 120_000;
@@ -77,8 +76,8 @@ pub struct OperationApproval {
     pub terminal: TerminalReference,
     pub action: String,
     pub target: String,
-    pub created_at: u64,
-    pub expires_at: u64,
+    pub created_at: UnixMs,
+    pub expires_at: UnixMs,
     pub state: OperationApprovalState,
     pub decided_by: Option<String>,
     pub explainer: Option<ExplainerApprovalTarget>,
@@ -148,6 +147,7 @@ pub enum ApprovalExecutionOutcome {
 pub struct ApprovalAuthority {
     pub label: String,
     pub revocation_rx: Option<watch::Receiver<bool>>,
+    pub cancel_token: Option<tokio_util::sync::CancellationToken>,
     pub is_active: Box<dyn Fn() -> bool + Send + Sync>,
 }
 
@@ -156,6 +156,7 @@ impl ApprovalAuthority {
         Self {
             label: "This computer".to_owned(),
             revocation_rx: None,
+            cancel_token: None,
             is_active: Box::new(|| true),
         }
     }
@@ -164,17 +165,19 @@ impl ApprovalAuthority {
         if self.revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
             return false;
         }
+        if self
+            .cancel_token
+            .as_ref()
+            .is_some_and(tokio_util::sync::CancellationToken::is_cancelled)
+        {
+            return false;
+        }
         (self.is_active)()
     }
 }
 
 type BoxExecFuture = Pin<Box<dyn Future<Output = ApprovalExecutionOutcome> + Send>>;
 type ExecuteFn = Box<dyn FnOnce() -> BoxExecFuture + Send>;
-type ClassifierFn = Arc<
-    dyn Fn(PeerCredentials) -> Pin<Box<dyn Future<Output = AgentContext> + Send>> + Send + Sync,
->;
-type ScopeFn = Arc<dyn Fn() -> String + Send + Sync>;
-type OriginFn = Arc<dyn Fn() -> String + Send + Sync>;
 
 struct PendingEntry {
     view: OperationApproval,
@@ -216,23 +219,24 @@ pub fn sanitize_display(value: &str, fallback: &str) -> String {
 /// Computes the account-link scope string used to fence pending Operation Approvals across
 /// unlink/re-link transitions (mirrors `daemon-workbench-services.ts`).
 pub fn account_link_scope(state_dir: &Path) -> String {
-    match read_environment_snapshot(state_dir).ok().flatten() {
-        Some(snap) => format!(
+    match EnvironmentStore::new(state_dir).read_link_snapshot() {
+        Ok(Some(snap)) => format!(
             "{}\0{}\0{}\0{:?}",
             snap.service_origin, snap.account_id, snap.linked_at, snap.unlinked_at
         ),
-        None => String::new(),
+        _ => String::new(),
     }
 }
 
-/// Shared daemon-side Operation Approval registry and admission gate.
+/// Shared Operation Approval registry and admission gate.
 #[derive(Clone)]
 pub struct OperationApprovals {
     inner: Arc<StdMutex<ApprovalsInner>>,
     version_tx: Arc<watch::Sender<u64>>,
-    origin: OriginFn,
-    classifier: ClassifierFn,
-    scope: ScopeFn,
+    config: Config,
+    origin: Arc<dyn ApprovalOriginPort>,
+    classifier: Arc<dyn CallerClassifierPort>,
+    scope: Arc<dyn ApprovalScopePort>,
     shutdown_rx: watch::Receiver<bool>,
     request_lifetime: Duration,
     settled_lifetime: Duration,
@@ -243,31 +247,16 @@ impl OperationApprovals {
     /// Creates a production `OperationApprovals` wired to live `herdr-core` attribution and
     /// account-link scope fencing.
     pub fn new(
-        state_dir: PathBuf,
-        streams: TerminalStreamManager,
+        config: Config,
+        classifier: Arc<dyn CallerClassifierPort>,
+        origin: Arc<dyn ApprovalOriginPort>,
+        scope: Arc<dyn ApprovalScopePort>,
         shutdown_rx: watch::Receiver<bool>,
     ) -> Self {
-        let env_state_dir = state_dir.clone();
-        let classifier_streams = streams;
-        let classifier: ClassifierFn = Arc::new(move |peer: PeerCredentials| {
-            let streams = classifier_streams.clone();
-            let dir = env_state_dir.clone();
-            Box::pin(async move {
-                let env_id = read_environment_snapshot(&dir)
-                    .ok()
-                    .flatten()
-                    .map(|s| s.environment_id)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| streams.local_environment_id());
-                classify_native_caller(&peer, &streams, &env_id).await
-            })
-        });
-        let scope_dir = state_dir;
-        let scope: ScopeFn = Arc::new(move || account_link_scope(&scope_dir));
-        let origin: OriginFn = Arc::new(resolve_environment_name);
-        Self::with_hooks(
-            origin,
+        Self::with_timings(
+            config,
             classifier,
+            origin,
             scope,
             shutdown_rx,
             Duration::from_millis(APPROVAL_REQUEST_LIFETIME_MS),
@@ -276,11 +265,13 @@ impl OperationApprovals {
         )
     }
 
-    /// Creates an `OperationApprovals` with injectable classifier/scope/timings for deterministic testing.
-    pub fn with_hooks(
-        origin: OriginFn,
-        classifier: ClassifierFn,
-        scope: ScopeFn,
+    /// Creates an `OperationApprovals` with injectable ports and timings for deterministic testing.
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_timings(
+        config: Config,
+        classifier: Arc<dyn CallerClassifierPort>,
+        origin: Arc<dyn ApprovalOriginPort>,
+        scope: Arc<dyn ApprovalScopePort>,
         shutdown_rx: watch::Receiver<bool>,
         request_lifetime: Duration,
         settled_lifetime: Duration,
@@ -294,6 +285,7 @@ impl OperationApprovals {
                 shutdown: *shutdown_rx.borrow(),
             })),
             version_tx: Arc::new(version_tx),
+            config,
             origin,
             classifier,
             scope,
@@ -302,10 +294,10 @@ impl OperationApprovals {
             settled_lifetime,
             max_execution,
         };
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+        if tokio::runtime::Handle::try_current().is_ok() {
             let mgr = approvals.clone();
             let mut rx = shutdown_rx;
-            handle.spawn(async move {
+            approvals.config.tasks.spawn(async move {
                 if rx.wait_for(|&v| v).await.is_ok() {
                     mgr.shutdown_clear();
                 }
@@ -317,6 +309,7 @@ impl OperationApprovals {
     fn bump_version(&self) {
         let next = self.version_tx.borrow().wrapping_add(1);
         let _ = self.version_tx.send(next);
+        self.config.publish_event(InboxEvent::ApprovalsChanged);
     }
 
     fn shutdown_clear(&self) {
@@ -369,8 +362,8 @@ impl OperationApprovals {
         let mgr = self.clone();
         let remove_id = id.to_owned();
         let settled_lifetime = self.settled_lifetime;
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            entry.timer = Some(handle.spawn(async move {
+        if tokio::runtime::Handle::try_current().is_ok() {
+            entry.timer = Some(self.config.tasks.spawn(async move {
                 tokio::time::sleep(settled_lifetime).await;
                 mgr.remove_record(&remove_id);
             }));
@@ -421,7 +414,7 @@ impl OperationApprovals {
     ///     `Err(ApprovalRequired { request_id })` without running the operation yet.
     pub async fn admit<T, FI, FutI, FD, FutD>(
         &self,
-        peer: &PeerCredentials,
+        peer: &CallerPeer,
         facts: OperationApprovalFacts,
         immediate: FI,
         deferred: FD,
@@ -439,14 +432,14 @@ impl OperationApprovals {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
 
-        let captured_scope = (self.scope)();
-        let context = (self.classifier)(peer.clone()).await;
+        let captured_scope = self.scope.scope();
+        let context = self.classifier.classify(peer.clone()).await;
         // Boxed: this future holds `immediate`'s future a second time.
         Box::pin(self.admit_classified(context, captured_scope, facts, None, immediate, deferred))
             .await
     }
 
-    pub(crate) async fn admit_classified<T, FI, FutI, FD, FutD>(
+    pub async fn admit_classified<T, FI, FutI, FD, FutD>(
         &self,
         context: AgentContext,
         captured_scope: String,
@@ -461,7 +454,7 @@ impl OperationApprovals {
         FD: FnOnce() -> FutD + Send + 'static,
         FutD: Future<Output = ApprovalExecutionOutcome> + Send + 'static,
     {
-        if *self.shutdown_rx.borrow() || captured_scope != (self.scope)() {
+        if *self.shutdown_rx.borrow() || captured_scope != self.scope.scope() {
             return Err(OperationAdmissionError::ApprovalUnavailable);
         }
         match context {
@@ -471,18 +464,18 @@ impl OperationApprovals {
             AgentContext::Ordinary => Ok(immediate().await),
             AgentContext::Agent(pane) => {
                 let id = Uuid::new_v4().to_string();
-                let created_at = now_ms_u64();
+                let created_at = UnixMs(self.config.clock.now().0);
                 let lifetime_ms =
                     self.request_lifetime.as_millis().min(u128::from(u64::MAX)) as u64;
                 let view = OperationApproval {
                     id: id.clone(),
-                    origin: sanitize_display(&(self.origin)(), "This computer"),
+                    origin: sanitize_display(&self.origin.origin(), "This computer"),
                     agent: sanitize_display(pane.agent.as_deref().unwrap_or(""), "Coding agent"),
                     terminal: pane.terminal,
                     action: sanitize_display(&facts.action, "Operation"),
                     target: sanitize_display(&facts.target, "Target unavailable"),
                     created_at,
-                    expires_at: created_at.saturating_add(lifetime_ms),
+                    expires_at: created_at.saturating_add(Duration::from_millis(lifetime_ms)),
                     state: OperationApprovalState::Pending,
                     decided_by: None,
                     explainer,
@@ -497,8 +490,8 @@ impl OperationApprovals {
                     let mgr = self.clone();
                     let expire_id = id.clone();
                     let request_lifetime = self.request_lifetime;
-                    let timer = tokio::runtime::Handle::try_current().ok().map(|handle| {
-                        handle.spawn(async move {
+                    let timer = tokio::runtime::Handle::try_current().ok().map(|_| {
+                        self.config.tasks.spawn(async move {
                             tokio::time::sleep(request_lifetime).await;
                             mgr.expire_if_pending(&expire_id);
                         })
@@ -535,7 +528,7 @@ impl OperationApprovals {
             return None;
         }
         let actor = sanitize_display(&authority.label, "Trusted device");
-        let now = now_ms_u64();
+        let now = self.config.clock.now();
 
         enum Claimed {
             Immediate(Box<OperationApproval>),
@@ -599,7 +592,7 @@ impl OperationApprovals {
 
                 let final_state = if !authority.active()
                     || *shutdown_rx.borrow()
-                    || (self.scope)() != expected_scope
+                    || self.scope.scope() != expected_scope
                 {
                     OperationApprovalState::Unavailable
                 } else {
@@ -621,6 +614,13 @@ impl OperationApprovals {
                                 std::future::pending::<()>().await;
                             }
                         }, if rev_rx.is_some() => OperationApprovalState::Unavailable,
+                        _ = async {
+                            if let Some(ref token) = authority.cancel_token {
+                                token.cancelled().await;
+                            } else {
+                                std::future::pending::<()>().await;
+                            }
+                        }, if authority.cancel_token.is_some() => OperationApprovalState::Unavailable,
                     }
                 };
 
@@ -640,29 +640,57 @@ impl OperationApprovals {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::*;
     use crate::agent_context::CallerPane;
-    use crate::peer::PeerOrigin;
+    use crate::ports::PortFuture;
+    use tokio_util::task::TaskTracker;
 
-    fn sample_peer() -> PeerCredentials {
-        PeerCredentials {
+    struct FakeClassifier(AgentContext);
+
+    impl CallerClassifierPort for FakeClassifier {
+        fn classify<'a>(&'a self, _peer: CallerPeer) -> PortFuture<'a, AgentContext> {
+            let context = self.0.clone();
+            Box::pin(async move { context })
+        }
+    }
+
+    struct FakeOrigin;
+
+    impl ApprovalOriginPort for FakeOrigin {
+        fn origin(&self) -> String {
+            "My Mac".to_owned()
+        }
+    }
+
+    struct FakeScope(Arc<StdMutex<String>>);
+
+    impl ApprovalScopePort for FakeScope {
+        fn scope(&self) -> String {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    fn sample_peer() -> CallerPeer {
+        CallerPeer {
             uid: 501,
             pid: 4242,
             start_time_us: 1_700_000_000_000_000,
             is_local_owner: true,
-            origin: PeerOrigin::UnixSocket,
+            origin: crate::agent_context::CallerOrigin::UnixSocket,
         }
     }
 
     fn sample_pane() -> CallerPane {
         CallerPane {
-            terminal: TerminalReference {
-                environment_id: "env-1".to_owned(),
-                core_id: "core-1".to_owned(),
-                address: "t1".to_owned(),
-            },
+            terminal: TerminalReference::try_new(
+                "env-1".to_owned(),
+                "core-1".to_owned(),
+                "t1".to_owned(),
+            )
+            .unwrap(),
             root_pid: 100,
             foreground_pid: Some(200),
             reported: true,
@@ -675,20 +703,17 @@ mod tests {
 
     fn make_approvals(
         context: AgentContext,
-        scope: ScopeFn,
+        scope: Arc<StdMutex<String>>,
         lifetime: Duration,
         settled: Duration,
     ) -> (OperationApprovals, watch::Sender<bool>) {
         let (tx, rx) = watch::channel(false);
-        let classifier: ClassifierFn = Arc::new(move |_| {
-            let ctx = context.clone();
-            Box::pin(async move { ctx })
-        });
-        let origin: OriginFn = Arc::new(|| "My Mac".to_owned());
-        let approvals = OperationApprovals::with_hooks(
-            origin,
-            classifier,
-            scope,
+        let config = crate::config::Config::new("env-1", "/tmp", TaskTracker::new());
+        let approvals = OperationApprovals::with_timings(
+            config,
+            Arc::new(FakeClassifier(context)),
+            Arc::new(FakeOrigin),
+            Arc::new(FakeScope(scope)),
             rx,
             lifetime,
             settled,
@@ -701,7 +726,7 @@ mod tests {
     async fn unknown_caller_fails_closed_without_executing() {
         let (approvals, _tx) = make_approvals(
             AgentContext::Unknown,
-            Arc::new(|| "scope-1".to_owned()),
+            Arc::new(StdMutex::new("scope-1".to_owned())),
             Duration::from_secs(60),
             Duration::from_secs(30),
         );
@@ -733,7 +758,7 @@ mod tests {
     async fn agent_context_queues_request_and_consumes_one_time_on_approve() {
         let (approvals, _tx) = make_approvals(
             AgentContext::Agent(sample_pane()),
-            Arc::new(|| "scope-1".to_owned()),
+            Arc::new(StdMutex::new("scope-1".to_owned())),
             Duration::from_secs(60),
             Duration::from_secs(30),
         );
@@ -763,7 +788,6 @@ mod tests {
         assert_eq!(snap[0].state, OperationApprovalState::Pending);
         assert_eq!(snap[0].agent, "claude-code");
 
-        // Approve executes exactly once.
         let approved = approvals
             .decide(
                 &request_id,
@@ -776,7 +800,6 @@ mod tests {
         assert_eq!(approved.decided_by.as_deref(), Some("This computer"));
         assert_eq!(executed.load(Ordering::SeqCst), 1);
 
-        // Second decision (decline) returns settled view without re-executing or changing state.
         let repeated = approvals
             .decide(
                 &request_id,
@@ -792,15 +815,13 @@ mod tests {
     #[tokio::test]
     async fn scope_change_blocks_deferred_execution_and_expiry_settles() {
         let scope_val = Arc::new(StdMutex::new("scope-a".to_owned()));
-        let scope_reader = Arc::clone(&scope_val);
         let (approvals, _tx) = make_approvals(
             AgentContext::Agent(sample_pane()),
-            Arc::new(move || scope_reader.lock().unwrap().clone()),
+            Arc::clone(&scope_val),
             Duration::from_millis(80),
             Duration::from_millis(80),
         );
 
-        // Scope changes before approval -> settles as Unavailable without running.
         let ran = Arc::new(AtomicUsize::new(0));
         let ran_clone = Arc::clone(&ran);
         let Err(OperationAdmissionError::ApprovalRequired { request_id }) = approvals
@@ -832,7 +853,6 @@ mod tests {
         assert_eq!(settled.state, OperationApprovalState::Unavailable);
         assert_eq!(ran.load(Ordering::SeqCst), 0);
 
-        // Expiry timer transitions pending -> expired -> evicted.
         let Err(OperationAdmissionError::ApprovalRequired { request_id: exp_id }) = approvals
             .admit(
                 &sample_peer(),

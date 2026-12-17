@@ -30,6 +30,11 @@ pub trait WorkbenchCall: RpcCapability + Sync {
 /// Capability context that hands its peer identity to a terminal approval port.
 pub trait TerminalOwnerCall {
     fn terminal_peer(&self) -> Arc<dyn Any + Send + Sync>;
+
+    /// RPC context of this Local-owner call, when the capability carries one.
+    fn owner_rpc_context(&self) -> Option<&RpcContext> {
+        None
+    }
 }
 
 /// Turns a caller into the capability that the policy of a method requires, or rejects the call.

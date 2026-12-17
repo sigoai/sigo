@@ -10,9 +10,7 @@ use sigo_access::{
 };
 use sigo_rpc::Trailer;
 
-use crate::operation_approvals::{
-    ApprovalExecutionOutcome as OperationExecutionOutcome, OperationApprovals,
-};
+use sigo_inbox::{ApprovalExecutionOutcome as OperationExecutionOutcome, OperationApprovals};
 
 /// Host daemon adapter for Environment identity, Account link, and relay public-key reads.
 pub struct DaemonEnvironmentPort {
@@ -96,8 +94,8 @@ impl ApprovalGatePort for OperationApprovalGate {
         Box::pin(async move {
             let result = approvals
                 .admit(
-                    &peer,
-                    crate::operation_approvals::OperationApprovalFacts {
+                    &crate::inbox_wiring::inbox_peer(&peer),
+                    sigo_inbox::OperationApprovalFacts {
                         action: facts.action,
                         target: facts.target,
                     },

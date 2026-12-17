@@ -16,10 +16,9 @@ use sigo_protocol::conversations::v1::{
     StopFailureReason,
 };
 use sigo_protocol::terminals::v1::TerminalRef;
-use sigo_records::records::ControlHolder;
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind};
-use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+use sigo_types::id::EnvironmentId;
 use sigo_types::time::UnixMs;
 
 use sigo_access::AccessManager;
@@ -30,12 +29,12 @@ use sigo_conversations::{
     TerminalInputPort,
 };
 
-use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
-use crate::agents::inbox_service::{InboxHandlerRecord, InboxService};
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
+use sigo_inbox::{AgentContext, CallerPane};
+use sigo_inbox::{InboxHandlerRecord, InboxService};
 
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(15);
 const INTERRUPT_WATCH_SECONDS: f64 = 5.0;
@@ -97,7 +96,7 @@ impl ConversationsPort {
             pane: None,
         };
         if let AgentContext::Agent(pane) =
-            classify_native_caller(peer, &self.streams, &link.environment_id).await
+            crate::inbox_wiring::classify_caller(peer, &self.streams, &link.environment_id).await
         {
             input.pane = pane_snapshot(&link.environment_id, &pane);
         }
@@ -117,7 +116,7 @@ impl ConversationsPort {
         pane: &CallerPane,
         terminal: &TerminalRef,
     ) -> Option<CallerConversation> {
-        let snapshot = pane_snapshot(&pane.terminal.environment_id, pane)?;
+        let snapshot = pane_snapshot(pane.terminal.environment_id.as_str(), pane)?;
         self.catalog_from_port()
             .caller_conversation(&snapshot, terminal)
             .await
@@ -232,8 +231,8 @@ impl ConversationsPort {
 fn pane_snapshot(environment_id: &str, pane: &CallerPane) -> Option<NativeCallerPane> {
     Some(NativeCallerPane {
         environment_id: EnvironmentId::try_from(environment_id.to_owned()).ok()?,
-        core_id: CoreId::try_from(pane.terminal.core_id.clone()).ok()?,
-        terminal_id: TerminalId::try_from(pane.terminal.address.clone()).ok()?,
+        core_id: pane.terminal.core_id.clone(),
+        terminal_id: pane.terminal.address.clone(),
         agent: pane.agent.clone(),
         foreground_pid: pane.foreground_pid,
         created_at: pane.created_at,
@@ -439,9 +438,9 @@ fn map_send_core_error(err: &CoreError) -> SendFailureReason {
 impl InboxSeenPort for ConversationsPort {
     fn credit_chat_handler(&self, reference: &TerminalRef, holder: ChatHandlerHolder) {
         self.inbox.credit_chat_handler(
-            &reference.core_id,
-            &reference.terminal_id,
-            to_control_holder(holder),
+            reference.core_id.as_str(),
+            reference.terminal_id.as_str(),
+            to_handler_holder(holder),
         );
     }
 
@@ -454,13 +453,13 @@ impl InboxSeenPort for ConversationsPort {
         let since = since_ms.and_then(|ms| u64::try_from(ms.0).ok());
         self.inbox
             .try_claim_answer_handler(
-                &reference.core_id,
-                &reference.terminal_id,
-                to_control_holder(holder),
+                reference.core_id.as_str(),
+                reference.terminal_id.as_str(),
+                to_handler_holder(holder),
                 since,
             )
             .map(AnswerClaim::new)
-            .map_err(|()| {
+            .map_err(|_| {
                 DomainError::new(
                     ErrorKind::Conflict,
                     codes::INVALID_REQUEST,
@@ -473,15 +472,18 @@ impl InboxSeenPort for ConversationsPort {
         let previous: Option<InboxHandlerRecord> = claim
             .into_inner::<Option<InboxHandlerRecord>>()
             .unwrap_or(None);
-        self.inbox
-            .restore_handler(&reference.core_id, &reference.terminal_id, previous);
+        self.inbox.restore_handler(
+            reference.core_id.as_str(),
+            reference.terminal_id.as_str(),
+            previous,
+        );
     }
 }
 
-fn to_control_holder(holder: ChatHandlerHolder) -> ControlHolder {
+fn to_handler_holder(holder: ChatHandlerHolder) -> sigo_inbox::HandlerHolder {
     match holder {
-        ChatHandlerHolder::Computer => ControlHolder::Computer,
-        ChatHandlerHolder::Device { name } => ControlHolder::Device { name },
+        ChatHandlerHolder::Computer => sigo_inbox::HandlerHolder::Computer,
+        ChatHandlerHolder::Device { name } => sigo_inbox::HandlerHolder::Device { name },
     }
 }
 

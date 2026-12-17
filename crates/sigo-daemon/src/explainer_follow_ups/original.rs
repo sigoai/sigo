@@ -11,9 +11,9 @@ use herdr_client::types::{
 };
 
 use super::CORE_TIMEOUT;
-use crate::agent_context::is_bot_owned_terminal;
 use crate::rpc_server::DaemonRpcState;
 use sigo_conversations::{CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL};
+use sigo_inbox::is_bot_owned_terminal;
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -317,7 +317,7 @@ fn is_known_placeholder(agent: &str, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::inbox::BOT_OWNED_TERMINAL_LABEL;
+    use sigo_inbox::BOT_OWNED_TERMINAL_LABEL;
 
     fn sample_terminal(
         address: &str,

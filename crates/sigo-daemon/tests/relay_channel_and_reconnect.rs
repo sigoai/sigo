@@ -199,7 +199,7 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
             sockets: vec![state.join("missing.sock")],
         },
         handoff_path: None,
-        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
@@ -503,7 +503,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
             sockets: vec![state_dir.join("missing.sock")],
         },
         handoff_path: None,
-        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await

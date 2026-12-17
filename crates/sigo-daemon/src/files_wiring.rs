@@ -12,9 +12,9 @@ use sigo_files::{
 use sigo_types::time::SystemClock;
 use tokio_util::task::TaskTracker;
 
-use crate::agents::inbox::AgentState;
-use crate::agents::projection::AgentProjectionManager;
 use crate::streams::TerminalStreamManager;
+use sigo_inbox::AgentProjectionManager;
+use sigo_inbox::AgentState;
 
 /// Resolves the environment ID used by Files roots exactly like `DaemonRpcState::environment_id`.
 pub(crate) fn resolve_environment_id(
@@ -84,10 +84,10 @@ async fn resolve_local_working_agents(
 
     if let Some(projected) = agents.current() {
         for entry in projected.inbox.entries {
-            if !local_core_ids.contains(&entry.reference.core_id) {
+            if !local_core_ids.contains(entry.reference.core_id.as_str()) {
                 continue;
             }
-            if entry.reference.address.contains('/') {
+            if entry.reference.address.as_str().contains('/') {
                 continue;
             }
             let key = format!("{}:{}", entry.reference.core_id, entry.reference.address);
@@ -97,8 +97,8 @@ async fn resolve_local_working_agents(
             }
             let cwd = entry.cwd.or_else(|| {
                 agents
-                    .terminal_cwds(&entry.reference.core_id)
-                    .remove(&entry.reference.address)
+                    .terminal_cwds(entry.reference.core_id.as_str())
+                    .remove(entry.reference.address.as_str())
             });
             let Some(cwd) = cwd.filter(|c| !c.is_empty()) else {
                 continue;

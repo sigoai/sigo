@@ -12,12 +12,13 @@ use std::time::Duration;
 
 use herdr_client::types::{TerminalListParams, TerminalState};
 use sigo_types::sync::MutexExt;
+use sigo_types::time::UnixMs;
 use tokio::sync::watch;
 
-use crate::agents::inbox::{InboxHandoff, TerminalReference};
-use crate::agents::projection::AgentProjectionManager;
-use crate::clock::now_ms_u64;
-use crate::streams::TerminalStreamManager;
+use crate::config::{Config, InboxEvent};
+use crate::inbox::{InboxHandoff, TerminalReference};
+use crate::ports::{HandoffTitlePort, TerminalCorePort};
+use crate::projection::AgentProjectionManager;
 
 /// Minimum focus dwell duration before leaving produces a handoff entry (30 s).
 pub const HANDOFF_DWELL_MS: u64 = 30_000;
@@ -49,11 +50,12 @@ struct HandoffInnerState {
 }
 
 struct DesktopHandoffInner {
-    environment_id: String,
+    config: Config,
     dwell_ms: u64,
     ttl_ms: u64,
     agents: Option<AgentProjectionManager>,
-    streams: Option<TerminalStreamManager>,
+    core: Option<Arc<dyn TerminalCorePort>>,
+    title_port: Option<Arc<dyn HandoffTitlePort>>,
     state: Mutex<HandoffInnerState>,
     version_tx: watch::Sender<u64>,
 }
@@ -67,39 +69,52 @@ pub struct DesktopHandoffTracker {
 
 impl DesktopHandoffTracker {
     pub fn new(
-        environment_id: String,
+        config: Config,
         agents: AgentProjectionManager,
-        streams: TerminalStreamManager,
+        core: Arc<dyn TerminalCorePort>,
     ) -> Self {
         Self::with_timings(
-            environment_id,
+            config,
             Some(agents),
-            Some(streams),
+            Some(core),
+            None,
             HANDOFF_DWELL_MS,
             HANDOFF_TTL_MS,
         )
     }
 
-    /// Creates a lightweight standalone tracker for unit tests without live core wiring.
-    pub fn standalone(environment_id: String, dwell_ms: u64, ttl_ms: u64) -> Self {
-        Self::with_timings(environment_id, None, None, dwell_ms, ttl_ms)
+    /// Creates a standalone tracker with an injected title port for deterministic tests.
+    pub fn with_title_port(
+        config: Config,
+        dwell_ms: u64,
+        ttl_ms: u64,
+        title_port: Arc<dyn HandoffTitlePort>,
+    ) -> Self {
+        Self::with_timings(config, None, None, Some(title_port), dwell_ms, ttl_ms)
+    }
+
+    /// Creates a lightweight standalone tracker for tests without live core wiring.
+    pub fn standalone(config: Config, dwell_ms: u64, ttl_ms: u64) -> Self {
+        Self::with_timings(config, None, None, None, dwell_ms, ttl_ms)
     }
 
     fn with_timings(
-        environment_id: String,
+        config: Config,
         agents: Option<AgentProjectionManager>,
-        streams: Option<TerminalStreamManager>,
+        core: Option<Arc<dyn TerminalCorePort>>,
+        title_port: Option<Arc<dyn HandoffTitlePort>>,
         dwell_ms: u64,
         ttl_ms: u64,
     ) -> Self {
         let (version_tx, _) = watch::channel(0u64);
         Self {
             inner: Arc::new(DesktopHandoffInner {
-                environment_id,
+                config,
                 dwell_ms,
                 ttl_ms,
                 agents,
-                streams,
+                core,
+                title_port,
                 state: Mutex::new(HandoffInnerState {
                     focus: None,
                     away_since: None,
@@ -132,15 +147,19 @@ impl DesktopHandoffTracker {
         guard.desktop_away != Some(false)
     }
 
-    /// Reports the last focused terminal (`None` when unfocused) and focus start timestamp (ms).
+    /// Reports the last focused terminal (`None` when unfocused) and focus start timestamp.
     /// Does not modify an existing handoff entry.
-    pub fn focus(&self, target: Option<HandoffTarget>, since: u64) {
+    pub fn focus(&self, target: Option<HandoffTarget>, since: UnixMs) {
         let mut guard = self.inner.state.lock_unpoisoned();
-        guard.focus = target.map(|t| FocusState { target: t, since });
+        guard.focus = target.map(|t| FocusState {
+            target: t,
+            since: since.0.max(0) as u64,
+        });
     }
 
-    /// Reports computer lock/idle (`away = true`) or user return (`away = false`) at `at` (ms).
-    pub fn presence(&self, away: bool, at: u64) {
+    /// Reports computer lock/idle (`away = true`) or user return (`away = false`).
+    pub fn presence(&self, away: bool, at: UnixMs) {
+        let at = at.0.max(0) as u64;
         let mut guard = self.inner.state.lock_unpoisoned();
         let prev_desktop_away = guard.desktop_away;
         guard.desktop_away = Some(away);
@@ -181,7 +200,7 @@ impl DesktopHandoffTracker {
             return;
         }
         let expires_at = at.saturating_add(self.inner.ttl_ms);
-        if expires_at <= now_ms_u64() {
+        if expires_at <= self.inner.config.now_ms() {
             drop(guard);
             if away_changed {
                 self.notify();
@@ -195,7 +214,7 @@ impl DesktopHandoffTracker {
 
         let tracker = self.clone();
         let target_clone = target;
-        let task = tokio::spawn(async move {
+        let task = self.inner.config.tasks.spawn(async move {
             let title = tracker.resolve_title(&target_clone).await;
             let mut guard = tracker.inner.state.lock_unpoisoned();
             if guard.pending_target.as_ref() != Some(&target_clone) || guard.away_since != Some(at)
@@ -207,16 +226,16 @@ impl DesktopHandoffTracker {
             let Some(title) = title else {
                 return;
             };
-            let env_id = tracker.inner.agents.as_ref().map_or_else(
-                || tracker.inner.environment_id.clone(),
-                |a| a.local_environment_id(),
-            );
+            let env_id = tracker.inner.config.environment_id.clone();
+            let Some(reference) = TerminalReference::try_new(
+                env_id,
+                target_clone.core_id.clone(),
+                target_clone.address.clone(),
+            ) else {
+                return;
+            };
             let entry = InboxHandoff {
-                reference: TerminalReference {
-                    environment_id: env_id,
-                    core_id: target_clone.core_id,
-                    address: target_clone.address,
-                },
+                reference,
                 title,
                 left_at: at,
                 expires_at,
@@ -245,11 +264,9 @@ impl DesktopHandoffTracker {
         {
             Self::cancel_pending_locked(&mut guard);
         }
-        let changed = if guard
-            .handoff
-            .as_ref()
-            .is_some_and(|h| h.reference.core_id == core_id && h.reference.address == address)
-        {
+        let changed = if guard.handoff.as_ref().is_some_and(|h| {
+            h.reference.core_id.as_str() == core_id && h.reference.address.as_str() == address
+        }) {
             Self::set_handoff_locked(&mut guard, None, &self.inner)
         } else {
             false
@@ -270,17 +287,24 @@ impl DesktopHandoffTracker {
     }
 
     async fn resolve_title(&self, target: &HandoffTarget) -> Option<String> {
+        if let Some(ref port) = self.inner.title_port {
+            return port.title(target).await;
+        }
         if let Some(ref agents) = self.inner.agents
             && let Some(projected) = agents.current()
             && let Some(entry) = projected.inbox.entries.iter().find(|e| {
-                e.reference.core_id == target.core_id && e.reference.address == target.address
+                e.reference.core_id.as_str() == target.core_id
+                    && e.reference.address.as_str() == target.address
             })
         {
             return Some(entry.title.clone());
         }
-        let streams = self.inner.streams.as_ref()?;
-        let cores = streams.list_core_sessions().await;
-        let (_, _, session) = cores.into_iter().find(|(id, _, _)| id == &target.core_id)?;
+        let core = self.inner.core.as_ref()?;
+        let cores = core.list_core_sessions().await;
+        let session = cores
+            .into_iter()
+            .find(|entry| entry.core_id == target.core_id)?
+            .session;
         let list = session
             .terminal_list(TerminalListParams {
                 all: Some(false),
@@ -322,13 +346,13 @@ impl DesktopHandoffTracker {
         }
         guard.handoff = next.clone();
         if let Some(entry) = next {
-            let wait_ms = entry.expires_at.saturating_sub(now_ms_u64());
+            let wait_ms = entry.expires_at.saturating_sub(inner.config.now_ms());
             let tracker = DesktopHandoffTracker {
                 inner: Arc::clone(inner),
             };
             let expected_left_at = entry.left_at;
             let expected_expires_at = entry.expires_at;
-            guard.expiry_task = Some(tokio::spawn(async move {
+            guard.expiry_task = Some(inner.config.tasks.spawn(async move {
                 let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms.max(1));
                 tokio::time::sleep_until(deadline).await;
                 let mut g = tracker.inner.state.lock_unpoisoned();
@@ -349,6 +373,7 @@ impl DesktopHandoffTracker {
     fn notify(&self) {
         let next = self.inner.version_tx.borrow().wrapping_add(1);
         let _ = self.inner.version_tx.send(next);
+        self.inner.config.publish_event(InboxEvent::HandoffChanged);
     }
 }
 
@@ -358,12 +383,16 @@ mod tests {
 
     #[tokio::test]
     async fn brief_glance_does_not_create_handoff_and_away_flag_tracks_desktop_presence() {
-        let tracker = DesktopHandoffTracker::standalone("env-1".to_owned(), 30_000, 60_000);
+        let tracker = DesktopHandoffTracker::standalone(
+            Config::new("env-1", "/tmp", tokio_util::task::TaskTracker::new()),
+            30_000,
+            60_000,
+        );
         // Never reported (CLI host) -> treated as away
         assert!(tracker.is_away());
 
-        let now = now_ms_u64();
-        tracker.presence(false, now);
+        let now = 1_700_000_000_000u64;
+        tracker.presence(false, UnixMs(now as i64));
         assert!(!tracker.is_away());
 
         tracker.focus(
@@ -371,15 +400,15 @@ mod tests {
                 core_id: "c1".to_owned(),
                 address: "t1".to_owned(),
             }),
-            now,
+            UnixMs(now as i64),
         );
         // Only 5s dwell (< 30s)
-        tracker.presence(true, now + 5_000);
+        tracker.presence(true, UnixMs((now + 5_000) as i64));
         assert!(tracker.is_away());
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert!(tracker.current().is_none());
 
-        tracker.presence(false, now + 6_000);
+        tracker.presence(false, UnixMs((now + 6_000) as i64));
         assert!(!tracker.is_away());
     }
 }

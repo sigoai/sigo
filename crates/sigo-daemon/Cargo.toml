@@ -22,6 +22,7 @@ sigo-conversations.workspace = true
 sigo-explainer-capture.workspace = true
 sigo-files.workspace = true
 sigo-host-core.workspace = true
+sigo-inbox.workspace = true
 sigo-protocol.workspace = true
 sigo-records.workspace = true
 sigo-rpc.workspace = true
@@ -48,7 +49,6 @@ uuid = { workspace = true, features = ["v4"] }
 zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
 sigo-platform = { workspace = true, features = [
   "fd",
   "fs-watch",

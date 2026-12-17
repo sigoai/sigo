@@ -1,5 +1,5 @@
-//! Environment-side Inbox marks store (`notifications.sqlite` / `inbox_marks`) and zero-poll
-//! Remind-later reconciliation loop (ADR-0014, ADR-0068, ADR-0072).
+//! Environment-side Inbox marks store (`inbox.sqlite` / `inbox_marks`) and zero-poll
+//! Remind-later reconciliation loop (ADR-0014, ADR-0068, ADR-0072, ADR-0082).
 //!
 //! Stores Read state for `Needs you` / `Error`, Remind later (`snooze`), and Mute in SQLite via
 //! `sigo-store::SqliteStore` (WAL, single writer thread, `query_only` reader pool, explicit
@@ -7,29 +7,27 @@
 //! Remind-later deadline via `tokio::time::sleep_until` — zero periodic polling when idle.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rusqlite::{OptionalExtension, params};
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
+use sigo_types::error::DomainError;
 use sigo_types::sync::MutexExt;
-use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, watch};
 
-use crate::agents::inbox::{
+use crate::config::{Config, INBOX_DB_FILE, InboxEvent};
+use crate::error::InboxError;
+use crate::inbox::{
     AgentState, InboxEntry, InboxGroup, InboxMark, InboxResolution, ProjectedInbox, TerminalInbox,
     TerminalReference,
 };
-use crate::agents::projection::AgentProjectionManager;
-use crate::clock::unsigned_ms;
+use crate::projection::AgentProjectionManager;
 use sigo_host_core::SupervisionRegistry;
 
-/// SQLite filename shared with the Host daemon notifications store (`inbox-marks.ts`).
-pub const NOTIFICATIONS_DB_FILE: &str = "notifications.sqlite";
-
-/// Supervision module name reported in `HelloResponse.degraded` if `notifications.sqlite` is corrupt.
+/// Supervision module name reported in `HelloResponse.degraded` if `inbox.sqlite` is corrupt.
 pub const INBOX_MARKS_MODULE: &str = "inbox_marks";
 
 /// Default "Remind in 1 hour" snooze duration in milliseconds.
@@ -182,10 +180,10 @@ struct StoreState {
 }
 
 struct InboxMarksInner {
+    config: Config,
     db_path: PathBuf,
     environment_id: String,
     snooze_ms: u64,
-    clock: Arc<dyn Clock>,
     supervision: SupervisionRegistry,
     state: Mutex<StoreState>,
     version_tx: watch::Sender<u64>,
@@ -200,45 +198,29 @@ pub struct InboxMarksStore {
 }
 
 impl InboxMarksStore {
-    /// Creates a new marks store rooted at `<state_dir>/notifications.sqlite`.
+    /// Creates a new marks store rooted at `<state_dir>/inbox.sqlite`.
     ///
-    /// Lazily avoids creating `notifications.sqlite` until the first write when absent, keeping
+    /// Lazily avoids creating `inbox.sqlite` until the first write when absent, keeping
     /// idle daemon memory footprint minimal; if the database already exists on disk, validates and
     /// opens it under per-module supervision so corruption degrades only `inbox_marks`.
-    pub fn new(state_dir: &Path, environment_id: String, supervision: SupervisionRegistry) -> Self {
-        Self::with_snooze_ms(state_dir, environment_id, supervision, DEFAULT_SNOOZE_MS)
+    pub fn new(config: Config, supervision: SupervisionRegistry) -> Self {
+        Self::with_snooze_ms(config, supervision, DEFAULT_SNOOZE_MS)
     }
 
     pub fn with_snooze_ms(
-        state_dir: &Path,
-        environment_id: String,
+        config: Config,
         supervision: SupervisionRegistry,
         snooze_ms: u64,
     ) -> Self {
-        Self::with_options(
-            state_dir,
-            environment_id,
-            supervision,
-            snooze_ms,
-            Arc::new(SystemClock),
-        )
-    }
-
-    pub fn with_options(
-        state_dir: &Path,
-        environment_id: String,
-        supervision: SupervisionRegistry,
-        snooze_ms: u64,
-        clock: Arc<dyn Clock>,
-    ) -> Self {
-        let db_path = state_dir.join(NOTIFICATIONS_DB_FILE);
+        let db_path = config.state_dir.join(INBOX_DB_FILE);
+        let environment_id = config.environment_id.clone();
         let (version_tx, _) = watch::channel(0u64);
         let instance = Self {
             inner: Arc::new(InboxMarksInner {
+                config,
                 db_path: db_path.clone(),
                 environment_id,
                 snooze_ms: snooze_ms.max(1),
-                clock,
                 supervision,
                 state: Mutex::new(StoreState {
                     store: None,
@@ -260,7 +242,7 @@ impl InboxMarksStore {
     }
 
     fn now_ms(&self) -> u64 {
-        unsigned_ms(self.inner.clock.now())
+        self.inner.config.now_ms()
     }
 
     fn ensure_open(&self) -> Result<SqliteStore, StoreError> {
@@ -378,6 +360,7 @@ impl InboxMarksStore {
         let next = self.inner.version_tx.borrow().wrapping_add(1);
         let _ = self.inner.version_tx.send(next);
         self.inner.loop_wake.notify_one();
+        self.inner.config.publish_event(InboxEvent::MarkChanged);
     }
 
     /// Records a persisted user mark action (`read`, `unread`, `snooze`, `mute`, `unmute`).
@@ -385,10 +368,10 @@ impl InboxMarksStore {
         &self,
         action: PersistedMarkAction,
         entry: &InboxEntryIdentity,
-    ) -> Result<(), StoreError> {
-        let store = self.ensure_open()?;
-        let core_id = entry.reference.core_id.clone();
-        let address = entry.reference.address.clone();
+    ) -> Result<(), DomainError> {
+        let store = self.ensure_open().map_err(domain_error)?;
+        let core_id = entry.reference.core_id.to_string();
+        let address = entry.reference.address.to_string();
         let now = self.now_ms();
         let snooze_ms = self.inner.snooze_ms;
         let created_at = to_sql_opt_u64(entry.created_at);
@@ -454,7 +437,7 @@ impl InboxMarksStore {
                 }
             }
             Ok(())
-        })?;
+        }).map_err(domain_error)?;
 
         self.notify_changed();
         Ok(())
@@ -508,8 +491,8 @@ impl InboxMarksStore {
     /// - When a snooze is due (or already fired) and its entry changed, deletes the snooze row.
     /// - When a terminal is gone (`TerminalUnavailable` with a connected core), deletes all marks
     ///   for that terminal (including `mute`). Leaves marks untouched while core is disconnected.
-    pub fn settle(&self, projected: &ProjectedInbox) -> Result<bool, StoreError> {
-        let rows = self.load_rows()?;
+    pub fn settle(&self, projected: &ProjectedInbox) -> Result<bool, DomainError> {
+        let rows = self.load_rows().map_err(domain_error)?;
         if rows.is_empty() {
             return Ok(false);
         }
@@ -536,11 +519,14 @@ impl InboxMarksStore {
             let key = (row.core_id.as_str(), row.address.as_str());
             let entry = entries_by_terminal.get(&key).copied();
             let gone = entry.is_none()
-                && projected.resolve_reference(&TerminalReference {
-                    environment_id: self.inner.environment_id.clone(),
-                    core_id: row.core_id.clone(),
-                    address: row.address.clone(),
-                }) == InboxResolution::TerminalUnavailable;
+                && TerminalReference::try_new(
+                    self.inner.environment_id.clone(),
+                    row.core_id.clone(),
+                    row.address.clone(),
+                )
+                .is_some_and(|reference| {
+                    projected.resolve_reference(&reference) == InboxResolution::TerminalUnavailable
+                });
             if gone {
                 deletions.push((row.core_id.clone(), row.address.clone(), row.kind.as_str()));
                 continue;
@@ -573,7 +559,7 @@ impl InboxMarksStore {
             return Ok(false);
         }
 
-        let store = self.ensure_open()?;
+        let store = self.ensure_open().map_err(domain_error)?;
         store.write(move |conn| {
             let tx = conn.transaction()?;
             for (core_id, address, kind) in &deletions {
@@ -590,7 +576,7 @@ impl InboxMarksStore {
             }
             tx.commit()?;
             Ok(())
-        })?;
+        }).map_err(domain_error)?;
 
         self.notify_changed();
         Ok(true)
@@ -620,7 +606,7 @@ impl InboxMarksStore {
         mut shutdown: watch::Receiver<bool>,
     ) -> tokio::task::JoinHandle<()> {
         let store = self.clone();
-        tokio::spawn(async move {
+        self.inner.config.tasks.spawn(async move {
             let mut proj_rx = agents.subscribe_version();
             loop {
                 if *shutdown.borrow() {
@@ -673,6 +659,10 @@ impl InboxMarksStore {
     }
 }
 
+fn domain_error(err: StoreError) -> DomainError {
+    InboxError::from(err).into()
+}
+
 fn apply_marks_to_entry(entry: &InboxEntry, rows: &[&MarkRow]) -> InboxMark {
     let read_row = rows.iter().copied().find(|r| r.kind == MarkKind::Read);
     let snooze_row = rows.iter().copied().find(|r| r.kind == MarkKind::Snooze);
@@ -694,12 +684,15 @@ fn apply_marks_to_entry(entry: &InboxEntry, rows: &[&MarkRow]) -> InboxMark {
 mod tests {
     use std::fs;
 
+    use std::sync::Arc;
+
     use herdr_client::types::Terminal as CoreTerminal;
-    use sigo_types::time::{FakeClock, UnixMs};
+    use sigo_types::time::{Clock, FakeClock, UnixMs};
+    use tokio_util::task::TaskTracker;
     use uuid::Uuid;
 
     use super::*;
-    use crate::agents::inbox::{CoreTerminals, project_inbox};
+    use crate::inbox::{CoreTerminals, project_inbox};
     use sigo_host_core::ensure_private_socket_dir;
 
     fn temp_dir(label: &str) -> PathBuf {
@@ -764,12 +757,11 @@ mod tests {
     fn read_mark_tracks_entry_identity_and_resets_on_new_turn_or_state() {
         let dir = temp_dir("read-id");
         let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
-        let store = InboxMarksStore::with_options(
-            &dir,
-            "env-1".to_owned(),
+        let store = InboxMarksStore::with_snooze_ms(
+            Config::new("env-1", &dir, TaskTracker::new())
+                .with_clock(Arc::clone(&clock) as Arc<dyn Clock>),
             SupervisionRegistry::new(),
             60_000,
-            Arc::clone(&clock) as Arc<dyn Clock>,
         );
 
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
@@ -803,12 +795,11 @@ mod tests {
     fn snooze_hides_until_due_then_returns_unread_with_reminded_at_and_discards_when_handled() {
         let dir = temp_dir("snooze");
         let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
-        let store = InboxMarksStore::with_options(
-            &dir,
-            "env-1".to_owned(),
+        let store = InboxMarksStore::with_snooze_ms(
+            Config::new("env-1", &dir, TaskTracker::new())
+                .with_clock(Arc::clone(&clock) as Arc<dyn Clock>),
             SupervisionRegistry::new(),
             60_000,
-            Arc::clone(&clock) as Arc<dyn Clock>,
         );
 
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
@@ -856,12 +847,11 @@ mod tests {
     #[test]
     fn mute_persists_across_turns_and_clears_when_terminal_exits() {
         let dir = temp_dir("mute");
-        let store = InboxMarksStore::with_options(
-            &dir,
-            "env-1".to_owned(),
+        let store = InboxMarksStore::with_snooze_ms(
+            Config::new("env-1", &dir, TaskTracker::new())
+                .with_clock(Arc::new(FakeClock::new(UnixMs(1_000)))),
             SupervisionRegistry::new(),
             60_000,
-            Arc::new(FakeClock::new(UnixMs(1_000))),
         );
 
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
@@ -891,11 +881,14 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_notifications_sqlite_degrades_only_inbox_marks_module() {
+    fn corrupt_inbox_sqlite_degrades_only_inbox_marks_module() {
         let dir = temp_dir("corrupt");
-        fs::write(dir.join(NOTIFICATIONS_DB_FILE), b"corrupt sqlite bytes").unwrap();
+        fs::write(dir.join(INBOX_DB_FILE), b"corrupt sqlite bytes").unwrap();
         let supervision = SupervisionRegistry::new();
-        let store = InboxMarksStore::new(&dir, "env-1".to_owned(), supervision.clone());
+        let store = InboxMarksStore::new(
+            Config::new("env-1", &dir, TaskTracker::new()),
+            supervision.clone(),
+        );
         let degraded = supervision.snapshot();
         assert_eq!(degraded.len(), 1);
         assert_eq!(degraded[0].module, INBOX_MARKS_MODULE);

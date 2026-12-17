@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sigo_daemon::agents::inbox::{
+use sigo_inbox::{
     AgentState, InboxEntry, InboxGroup, TerminalReference, arrange_inbox, compare_inbox_entries,
     inbox_group_of, next_attention, partition_snoozed,
 };
@@ -207,11 +207,8 @@ fn replays_all_inbox_golden_vectors() {
     for step in &vectors.next_attention.steps {
         let current = step.current.as_deref().map(|id| {
             let (core_id, address) = id.split_once(':').unwrap();
-            TerminalReference {
-                environment_id: "env-1".to_owned(),
-                core_id: core_id.to_owned(),
-                address: address.to_owned(),
-            }
+            TerminalReference::try_new("env-1".to_owned(), core_id.to_owned(), address.to_owned())
+                .unwrap()
         });
         let actual = next_attention(&arranged, current.as_ref()).map(|e| entry_id(&e.reference));
         assert_eq!(

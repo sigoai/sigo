@@ -1209,11 +1209,21 @@ mod tests {
             core_manager,
             account_linker,
         );
-        let agents = crate::agents::projection::AgentProjectionManager::new(
-            dir.clone(),
-            core_config.clone(),
-            streams.clone(),
+        let access = crate::access_ports::daemon_access(dir.clone());
+        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
+            streams.local_environment_id(),
+            &dir,
+            &streams,
+            supervision.clone(),
+            sigo_inbox::DEFAULT_SNOOZE_MS,
+            access.clone(),
+            tokio::sync::watch::channel(false).1,
+            tokio_util::task::TaskTracker::new(),
         );
+        let agents = inbox_stack.agents;
+        let inbox = inbox_stack.inbox;
+        let notifications = inbox_stack.notifications;
+        let operation_approvals = inbox_stack.operation_approvals;
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
             streams.clone(),
@@ -1233,25 +1243,6 @@ mod tests {
             streams.clone(),
             agents.clone(),
             layout.clone(),
-        );
-        let marks = crate::agents::inbox_store::InboxMarksStore::new(
-            &dir,
-            streams.local_environment_id(),
-            supervision.clone(),
-        );
-        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let access = crate::access_ports::daemon_access(dir.clone());
-        let notifications = crate::notifications::NotificationsManager::new(
-            dir.clone(),
-            agents.clone(),
-            marks,
-            access.clone(),
-            streams.clone(),
-            crate::notifications::handoff::DesktopHandoffTracker::new(
-                streams.local_environment_id(),
-                agents.clone(),
-                streams.clone(),
-            ),
         );
         let state = Arc::new(DaemonRpcState {
             state_dir: dir.clone(),
@@ -1274,11 +1265,7 @@ mod tests {
             streams: streams.clone(),
             agents,
             inbox,
-            operation_approvals: crate::operation_approvals::OperationApprovals::new(
-                dir.clone(),
-                streams,
-                tokio::sync::watch::channel(false).1,
-            ),
+            operation_approvals,
             notifications,
             layout,
             terminal_directory,
@@ -1288,6 +1275,7 @@ mod tests {
             restart_tx: None,
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
+            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         });
         let router = crate::rpc_router::DaemonRouter::new(state);
 

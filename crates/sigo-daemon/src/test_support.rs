@@ -8,7 +8,6 @@ use sigo_protocol::environment::v1::CoreSourceKind;
 use tokio_util::task::TaskTracker;
 
 use crate::access_ports::daemon_access;
-use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::CoreConfig;
 use crate::layout::LayoutManager;
 use crate::relay_link::RelayState;
@@ -23,33 +22,24 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         sockets: vec![],
     };
     let streams = TerminalStreamManager::new(state_dir.to_path_buf(), core_config.clone());
-    let agents = AgentProjectionManager::new(
-        state_dir.to_path_buf(),
-        core_config.clone(),
-        streams.clone(),
+    let access = daemon_access(state_dir);
+    let inbox_stack = crate::inbox_wiring::wire_inbox_default(
+        "env-test".to_owned(),
+        state_dir,
+        &streams,
+        SupervisionRegistry::new(),
+        sigo_inbox::DEFAULT_SNOOZE_MS,
+        access.clone(),
+        tokio::sync::watch::channel(false).1,
+        TaskTracker::new(),
     );
+    let agents = inbox_stack.agents;
+    let inbox = inbox_stack.inbox;
+    let notifications = inbox_stack.notifications;
+    let operation_approvals = inbox_stack.operation_approvals;
     let layout = LayoutManager::new(streams.clone(), agents.clone());
     let terminal_directory =
         crate::terminal_directory::TerminalDirectoryManager::new(streams.clone(), layout.clone());
-    let marks = crate::agents::inbox_store::InboxMarksStore::new(
-        state_dir,
-        "env-test".to_owned(),
-        SupervisionRegistry::new(),
-    );
-    let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-    let access = daemon_access(state_dir);
-    let notifications = crate::notifications::NotificationsManager::new(
-        state_dir.to_path_buf(),
-        agents.clone(),
-        marks,
-        access.clone(),
-        streams.clone(),
-        crate::notifications::handoff::DesktopHandoffTracker::new(
-            "env-test".to_owned(),
-            agents.clone(),
-            streams.clone(),
-        ),
-    );
     let worktree = crate::worktree::WorktreeManager::new(
         state_dir.to_path_buf(),
         streams.clone(),
@@ -71,14 +61,10 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         supervision: SupervisionRegistry::new(),
         access,
         files,
-        streams: streams.clone(),
+        streams,
         agents,
         inbox,
-        operation_approvals: crate::operation_approvals::OperationApprovals::new(
-            state_dir.to_path_buf(),
-            streams,
-            tokio::sync::watch::channel(false).1,
-        ),
+        operation_approvals,
         notifications,
         layout,
         terminal_directory,
@@ -91,5 +77,6 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         restart_tx: None,
         allow_remote_writes: false,
         claude_home: sigo_conversations::resolve_claude_home(),
+        explainer_outbox: Arc::new(std::sync::OnceLock::new()),
     })
 }

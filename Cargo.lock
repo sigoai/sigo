@@ -2293,6 +2293,7 @@ dependencies = [
  "sigo-conversations",
  "sigo-daemon",
  "sigo-host-core",
+ "sigo-inbox",
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",
@@ -2402,7 +2403,6 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "herdr-client",
- "libc",
  "prost",
  "rusqlite",
  "serde",
@@ -2414,6 +2414,7 @@ dependencies = [
  "sigo-explainer-capture",
  "sigo-files",
  "sigo-host-core",
+ "sigo-inbox",
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",
@@ -2495,6 +2496,31 @@ dependencies = [
  "url",
  "uuid",
  "zeroize",
+]
+
+[[package]]
+name = "sigo-inbox"
+version = "0.1.0"
+dependencies = [
+ "herdr-client",
+ "libc",
+ "proptest",
+ "prost",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sigo-channel",
+ "sigo-host-core",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

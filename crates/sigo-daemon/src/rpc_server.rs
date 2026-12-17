@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -13,12 +13,6 @@ use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_platform::fd::adopt_inherited_fd;
 use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
 use sigo_protocol::environment::v1::{DaemonDescriptor, PrepareRestartResponse};
-use sigo_protocol::terminals::v1::{
-    AgentService, ListAgentsRequest, ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse,
-    StopAgentRequest, StopAgentResponse, WaitAgentRequest, WaitAgentResponse,
-};
-use sigo_rpc::{ResponseSink, StatusCode, Trailer};
-use sigo_types::error::codes;
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -26,20 +20,14 @@ use tokio_util::task::TaskTracker;
 
 use sigo_access::{AccessManager, SessionCaller};
 
-use crate::agents::inbox_service::InboxService;
-use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::CoreConfig;
 use crate::daemon::RestartError;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::layout::LayoutManager;
 use crate::notifications::NotificationsManager;
-use crate::operation_approvals::{
-    ApprovalExecutionOutcome, OperationApprovalFacts, OperationApprovals,
-};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
@@ -50,6 +38,8 @@ use sigo_files::FilesManager;
 use sigo_host_core::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };
+use sigo_inbox::OperationApprovals;
+use sigo_inbox::{AgentProjectionManager, InboxService};
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
 pub struct RestartRequest {
@@ -86,6 +76,18 @@ pub struct DaemonRpcState {
     pub allow_remote_writes: bool,
     /// Directory where Claude Code keeps its sessions and transcripts.
     pub claude_home: PathBuf,
+    /// Daemon-owned Explainer publication outbox started after Inbox construction.
+    pub explainer_outbox: Arc<OnceLock<crate::explainer_outbox::ExplainerOutbox>>,
+}
+
+impl DaemonRpcState {
+    pub fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
+        self.explainer_outbox.get().cloned()
+    }
+
+    pub fn attach_explainer_outbox(&self, outbox: crate::explainer_outbox::ExplainerOutbox) {
+        let _ = self.explainer_outbox.set(outbox);
+    }
 }
 
 impl DaemonRpcState {
@@ -439,160 +441,4 @@ pub async fn serve_authenticated_mux_session_with_token(
     }
     session_tracker.close();
     session_tracker.wait().await;
-}
-
-/// Generated `sigo.terminals.v1.AgentService` implementation (ADR-0081).
-pub struct AgentRpcService {
-    state: Arc<DaemonRpcState>,
-}
-
-impl AgentRpcService {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
-        Self { state }
-    }
-}
-
-impl AgentService<DaemonAuthorizer> for AgentRpcService {
-    async fn list_agents(
-        &self,
-        _caller: LocalOwnerCtx,
-        _request: ListAgentsRequest,
-    ) -> Result<ListAgentsResponse, Trailer> {
-        Ok(self.state.agents.list_agents().await)
-    }
-
-    async fn wait_agent(
-        &self,
-        caller: LocalOwnerCtx,
-        request: WaitAgentRequest,
-        responses: ResponseSink<WaitAgentResponse>,
-    ) -> Result<(), Trailer> {
-        self.state
-            .agents
-            .wait_agent(request, responses, caller.call())
-            .await
-    }
-
-    async fn reply_agent(
-        &self,
-        caller: LocalOwnerCtx,
-        request: ReplyAgentRequest,
-    ) -> Result<ReplyAgentResponse, Trailer> {
-        let state = &self.state;
-        let is_machine = match request.request.as_ref().and_then(|r| r.reference.as_ref()) {
-            Some(r) => {
-                state
-                    .streams
-                    .is_machine_target(&r.core_id, &r.terminal_id)
-                    .await
-            }
-            None => false,
-        };
-        if is_machine {
-            if !state.allow_remote_writes {
-                return Err(Trailer::error(
-                    StatusCode::PermissionDenied,
-                    codes::REMOTE_WRITE_DISABLED,
-                    "Cross-Computer writes are disabled by the Computer service.",
-                ));
-            }
-            let target_label = request
-                .request
-                .as_ref()
-                .and_then(|r| r.reference.as_ref())
-                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Agent".to_owned());
-            let facts = OperationApprovalFacts {
-                action: "Reply to agent".to_owned(),
-                target: target_label,
-            };
-            let immediate_state = Arc::clone(state);
-            let immediate_req = request.clone();
-            let deferred_state = Arc::clone(state);
-            let deferred_req = request;
-            state
-                .operation_approvals
-                .admit(
-                    caller.peer(),
-                    facts,
-                    move || async move { immediate_state.agents.reply_agent(immediate_req).await },
-                    move || async move {
-                        let res: ReplyAgentResponse =
-                            deferred_state.agents.reply_agent(deferred_req).await;
-                        if res.status == "sent" {
-                            ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == codes::OUTCOME_UNKNOWN {
-                            ApprovalExecutionOutcome::OutcomeUnknown
-                        } else {
-                            ApprovalExecutionOutcome::Unavailable
-                        }
-                    },
-                )
-                .await
-                .map_err(|err| err.into_trailer())
-        } else {
-            Ok(state.agents.reply_agent(request).await)
-        }
-    }
-
-    async fn stop_agent(
-        &self,
-        caller: LocalOwnerCtx,
-        request: StopAgentRequest,
-    ) -> Result<StopAgentResponse, Trailer> {
-        let state = &self.state;
-        let is_machine = match request.reference.as_ref() {
-            Some(r) => {
-                state
-                    .streams
-                    .is_machine_target(&r.core_id, &r.terminal_id)
-                    .await
-            }
-            None => false,
-        };
-        if is_machine {
-            if !state.allow_remote_writes {
-                return Err(Trailer::error(
-                    StatusCode::PermissionDenied,
-                    codes::REMOTE_WRITE_DISABLED,
-                    "Cross-Computer writes are disabled by the Computer service.",
-                ));
-            }
-            let target_label = request
-                .reference
-                .as_ref()
-                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Agent".to_owned());
-            let facts = OperationApprovalFacts {
-                action: "Stop agent".to_owned(),
-                target: target_label,
-            };
-            let immediate_state = Arc::clone(state);
-            let immediate_req = request.clone();
-            let deferred_state = Arc::clone(state);
-            let deferred_req = request;
-            state
-                .operation_approvals
-                .admit(
-                    caller.peer(),
-                    facts,
-                    move || async move { immediate_state.agents.stop_agent(immediate_req).await },
-                    move || async move {
-                        let res: StopAgentResponse =
-                            deferred_state.agents.stop_agent(deferred_req).await;
-                        if res.stopped {
-                            ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == codes::OUTCOME_UNKNOWN {
-                            ApprovalExecutionOutcome::OutcomeUnknown
-                        } else {
-                            ApprovalExecutionOutcome::Unavailable
-                        }
-                    },
-                )
-                .await
-                .map_err(|err| err.into_trailer())
-        } else {
-            Ok(state.agents.stop_agent(request).await)
-        }
-    }
 }

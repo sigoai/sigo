@@ -19,9 +19,9 @@ use serde::{Deserialize, Serialize};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 
-use crate::agents::inbox::{InboxRequest, TerminalReference};
 use crate::clock::now_ms_u64;
 use crate::notifications::crypto::{PushPlatform, request_key};
+use sigo_inbox::{InboxRequest, TerminalReference};
 
 const NOTIFICATIONS_DB_FILE: &str = "notifications.sqlite";
 

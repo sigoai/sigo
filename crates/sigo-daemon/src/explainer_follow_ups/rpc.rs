@@ -9,11 +9,11 @@ use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder
 use sigo_types::error::codes;
 
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};
-use crate::agent_context::{AgentContext, classify_native_caller};
 use crate::git_support::build_hardened_readonly_git_args;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_inbox::AgentContext;
 
 /// Generated `sigo.explainers.v1.ExplainerService` implementation mounted on `DaemonRouter`
 /// (ADR-0081).
@@ -82,7 +82,7 @@ async fn find_assignment(
     };
     let scope = ledger::scope(&link);
     let AgentContext::Agent(pane) =
-        classify_native_caller(peer, &state.streams, &link.environment_id).await
+        crate::inbox_wiring::classify_caller(peer, &state.streams, &link.environment_id).await
     else {
         return Ok(None);
     };
@@ -93,8 +93,8 @@ async fn find_assignment(
     let attempt = ledger::for_pane(
         &ledger::open(&state.state_dir).map_err(|_| unavailable())?,
         &scope,
-        &pane.terminal.core_id,
-        &pane.terminal.address,
+        pane.terminal.core_id.as_str(),
+        pane.terminal.address.as_str(),
         created,
     )
     .map_err(|_| unavailable())?;
@@ -105,13 +105,16 @@ async fn find_assignment(
     // Refuse an unbound publication until that assignment is visible.
     let (_, core) = state
         .streams
-        .find_core_session(&pane.terminal.core_id)
+        .find_core_session(pane.terminal.core_id.as_str())
         .await
         .ok_or_else(unavailable)?;
-    let terminal = tokio::time::timeout(CORE_TIMEOUT, core.terminal_get(&pane.terminal.address))
-        .await
-        .map_err(|_| unavailable())?
-        .map_err(|_| unavailable())?;
+    let terminal = tokio::time::timeout(
+        CORE_TIMEOUT,
+        core.terminal_get(pane.terminal.address.as_str()),
+    )
+    .await
+    .map_err(|_| unavailable())?
+    .map_err(|_| unavailable())?;
     if terminal.created_ms != created || terminal.labels.contains_key(LABEL) {
         return Err(unavailable());
     }

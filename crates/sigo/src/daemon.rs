@@ -277,7 +277,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
             managed,
             core_config: core_config.clone(),
             handoff_path,
-            inbox_snooze_ms: sigo_daemon::agents::inbox_store::snooze_ms_from_env(),
+            inbox_snooze_ms: sigo_inbox::snooze_ms_from_env(),
             replica_credential_reader,
         })
         .await

@@ -8,11 +8,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sigo_daemon::agents::inbox::{AgentState, InboxEntry, entry_from_proto};
-use sigo_daemon::agents::projection::{
-    MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
-};
 use sigo_host_core::{LocalClientError, LocalDaemonClient};
+use sigo_inbox::{AgentState, InboxEntry, entry_from_proto};
+use sigo_inbox::{MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text};
 use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, PendingApproval, RevokedDevice, TrustedDevice,
 };
@@ -277,10 +275,10 @@ fn api_agent_entry_json(entry: &InboxEntry) -> Value {
         AgentState::Error => "error",
     });
     let group = match entry.group {
-        sigo_daemon::agents::inbox::InboxGroup::Attention => "attention",
-        sigo_daemon::agents::inbox::InboxGroup::Done => "done",
-        sigo_daemon::agents::inbox::InboxGroup::Active => "active",
-        sigo_daemon::agents::inbox::InboxGroup::Idle => "idle",
+        sigo_inbox::InboxGroup::Attention => "attention",
+        sigo_inbox::InboxGroup::Done => "done",
+        sigo_inbox::InboxGroup::Active => "active",
+        sigo_inbox::InboxGroup::Idle => "idle",
     };
     json!({
         "reference": {
@@ -410,9 +408,9 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
             ApiTerminalWriteOperation::Send { reference, text } => {
                 let req = SendInputRequest {
                     reference: Some(TerminalRef {
-                        environment_id: reference.environment_id,
-                        core_id: reference.core_id,
-                        terminal_id: reference.address,
+                        environment_id: reference.environment_id.to_string(),
+                        core_id: reference.core_id.to_string(),
+                        terminal_id: reference.address.to_string(),
                     }),
                     data: text.into_bytes(),
                 };
@@ -446,9 +444,9 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
             ApiTerminalWriteOperation::Exec { reference, argv } => {
                 let req = ExecProgramRequest {
                     reference: Some(TerminalRef {
-                        environment_id: reference.environment_id,
-                        core_id: reference.core_id,
-                        terminal_id: reference.address,
+                        environment_id: reference.environment_id.to_string(),
+                        core_id: reference.core_id.to_string(),
+                        terminal_id: reference.address.to_string(),
                     }),
                     argv,
                     timeout_seconds: 10,
@@ -667,7 +665,7 @@ fn run_scoped_agent_command(
                         continue;
                     };
                     if let Some(ref cid) = computer_id
-                        && entry.reference.environment_id != *cid
+                        && entry.reference.environment_id.as_str() != cid.as_str()
                     {
                         return Err(CliError::new(
                             ErrorCode::Failed,
@@ -686,9 +684,9 @@ fn run_scoped_agent_command(
             ApiAgentOperation::Wait { agent, timeout_ms } => {
                 let req = WaitAgentRequest {
                     reference: Some(TerminalRef {
-                        environment_id: agent.reference.environment_id,
-                        core_id: agent.reference.core_id,
-                        terminal_id: agent.reference.address,
+                        environment_id: agent.reference.environment_id.to_string(),
+                        core_id: agent.reference.core_id.to_string(),
+                        terminal_id: agent.reference.address.to_string(),
                     }),
                     has_created_at: agent.created_at.is_some(),
                     created_at: agent.created_at.unwrap_or(0),
@@ -762,7 +760,7 @@ fn run_scoped_agent_command(
                                     {
                                         WaitAgentEventKind::Agent => {
                                             if let Some(e) = resp.entry.and_then(entry_from_proto) {
-                                                if e.reference.environment_id != computer_id {
+                                                if e.reference.environment_id.as_str() != computer_id.as_str() {
                                                     remote_wait.client.close();
                                                     return Err(CliError::new(
                                                         ErrorCode::Failed,
@@ -778,7 +776,7 @@ fn run_scoped_agent_command(
                                         }
                                         WaitAgentEventKind::Done => {
                                             if let Some(e) = resp.entry.and_then(entry_from_proto) {
-                                                if e.reference.environment_id != computer_id {
+                                                if e.reference.environment_id.as_str() != computer_id.as_str() {
                                                     remote_wait.client.close();
                                                     return Err(CliError::new(
                                                         ErrorCode::Failed,
@@ -838,9 +836,9 @@ fn run_scoped_agent_command(
                 let req = ReplyAgentRequest {
                     request: Some(ProtoAgentRequest {
                         reference: Some(TerminalRef {
-                            environment_id: request.reference.environment_id,
-                            core_id: request.reference.core_id,
-                            terminal_id: request.reference.address,
+                            environment_id: request.reference.environment_id.to_string(),
+                            core_id: request.reference.core_id.to_string(),
+                            terminal_id: request.reference.address.to_string(),
                         }),
                         created_at: request.created_at,
                         turn: request.turn,
@@ -890,9 +888,9 @@ fn run_scoped_agent_command(
             ApiAgentOperation::Stop { agent } => {
                 let req = StopAgentRequest {
                     reference: Some(TerminalRef {
-                        environment_id: agent.reference.environment_id,
-                        core_id: agent.reference.core_id,
-                        terminal_id: agent.reference.address,
+                        environment_id: agent.reference.environment_id.to_string(),
+                        core_id: agent.reference.core_id.to_string(),
+                        terminal_id: agent.reference.address.to_string(),
                     }),
                     has_created_at: agent.created_at.is_some(),
                     created_at: agent.created_at.unwrap_or(0),

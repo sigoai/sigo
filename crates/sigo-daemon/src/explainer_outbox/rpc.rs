@@ -320,7 +320,7 @@ fn require_human_origin(caller: &SessionCaller) -> Result<(), Trailer> {
 }
 
 fn outbox(state: &DaemonRpcState) -> Result<ExplainerOutbox, Trailer> {
-    state.inbox.explainer_outbox().ok_or_else(unavailable)
+    state.explainer_outbox().ok_or_else(unavailable)
 }
 
 fn invalid() -> Trailer {

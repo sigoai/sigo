@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use sigo_types::secret::SecretBytes;
 
-use crate::agents::inbox::{InboxRequest, TerminalReference};
+use sigo_inbox::{InboxRequest, TerminalReference};
 
 pub const PUSH_TTL_SECONDS: u64 = 24 * 60 * 60;
 pub const MAX_SEALED_PUSH_LENGTH: usize = 3072;

@@ -15,24 +15,24 @@ use sigo_service_client::push::validate_gateway_origin;
 use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 
-use crate::agents::inbox::{InboxRequest, InboxResolution, TerminalReference};
 use crate::notifications::crypto::{
     PushPlatform, is_valid_aes256_b64_key, is_valid_expo_token, is_valid_gateway_secret,
     is_valid_uuid,
 };
-use crate::notifications::handoff::HandoffTarget;
 use crate::notifications::store::{
     DeliveryRecord, DeliveryState, GatewayCredentialInput, LiveActivityKeyInput, OpenTarget,
     PushRegistrationInput,
 };
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, TrustedRelayCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_inbox::HandoffTarget;
+use sigo_inbox::{InboxRequest, InboxResolution, TerminalReference};
 
 fn ref_to_proto(reference: &TerminalReference) -> TerminalRef {
     TerminalRef {
-        environment_id: reference.environment_id.clone(),
-        core_id: reference.core_id.clone(),
-        terminal_id: reference.address.clone(),
+        environment_id: reference.environment_id.to_string(),
+        core_id: reference.core_id.to_string(),
+        terminal_id: reference.address.to_string(),
     }
 }
 
@@ -40,11 +40,7 @@ fn ref_from_proto(proto: TerminalRef) -> Option<TerminalReference> {
     if proto.environment_id.is_empty() || proto.core_id.is_empty() || proto.terminal_id.is_empty() {
         return None;
     }
-    Some(TerminalReference {
-        environment_id: proto.environment_id,
-        core_id: proto.core_id,
-        address: proto.terminal_id,
-    })
+    TerminalReference::try_new(proto.environment_id, proto.core_id, proto.terminal_id)
 }
 
 fn delivery_to_proto(record: DeliveryRecord) -> PushDeliveryStatus {
@@ -278,7 +274,7 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
         self.state
             .notifications
             .handoff()
-            .focus(target, request.since);
+            .focus(target, sigo_types::time::UnixMs(request.since as i64));
         Ok(ReportHandoffFocusResponse { reported: true })
     }
 
@@ -290,7 +286,7 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
         self.state
             .notifications
             .handoff()
-            .presence(request.away, request.at);
+            .presence(request.away, sigo_types::time::UnixMs(request.at as i64));
         Ok(ReportHandoffPresenceResponse { reported: true })
     }
 }

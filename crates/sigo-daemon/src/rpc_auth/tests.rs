@@ -68,30 +68,21 @@ fn make_rpc_state(
     };
     let streams =
         crate::streams::TerminalStreamManager::new(state_dir.to_path_buf(), core_config.clone());
-    let agents = crate::agents::projection::AgentProjectionManager::new(
-        state_dir.to_path_buf(),
-        core_config.clone(),
-        streams.clone(),
-    );
-    let marks = crate::agents::inbox_store::InboxMarksStore::new(
-        state_dir,
-        env_id.to_owned(),
-        SupervisionRegistry::new(),
-    );
-    let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
     let access = daemon_access(state_dir);
-    let notifications = crate::notifications::NotificationsManager::new(
-        state_dir.to_path_buf(),
-        agents.clone(),
-        marks,
+    let inbox_stack = crate::inbox_wiring::wire_inbox_default(
+        env_id.to_owned(),
+        state_dir,
+        &streams,
+        SupervisionRegistry::new(),
+        sigo_inbox::DEFAULT_SNOOZE_MS,
         access.clone(),
-        streams.clone(),
-        crate::notifications::handoff::DesktopHandoffTracker::new(
-            env_id.to_owned(),
-            agents.clone(),
-            streams.clone(),
-        ),
+        tokio::sync::watch::channel(false).1,
+        tokio_util::task::TaskTracker::new(),
     );
+    let agents = inbox_stack.agents;
+    let inbox = inbox_stack.inbox;
+    let notifications = inbox_stack.notifications;
+    let operation_approvals = inbox_stack.operation_approvals;
     let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
     let terminal_directory =
         crate::terminal_directory::TerminalDirectoryManager::new(streams.clone(), layout.clone());
@@ -120,14 +111,10 @@ fn make_rpc_state(
         supervision: SupervisionRegistry::new(),
         access,
         files,
-        streams: streams.clone(),
+        streams,
         agents,
         inbox,
-        operation_approvals: crate::operation_approvals::OperationApprovals::new(
-            state_dir.to_path_buf(),
-            streams,
-            tokio::sync::watch::channel(false).1,
-        ),
+        operation_approvals,
         notifications,
         layout,
         terminal_directory,
@@ -146,6 +133,7 @@ fn make_rpc_state(
         restart_tx: None,
         allow_remote_writes: false,
         claude_home: sigo_conversations::resolve_claude_home(),
+        explainer_outbox: Arc::new(std::sync::OnceLock::new()),
     })
 }
 
@@ -1549,7 +1537,7 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let mut state = make_rpc_state(&state_dir, &env_id);
     let outbox =
         crate::explainer_outbox::ExplainerOutbox::start(&state_dir, None, stop_rx.clone()).unwrap();
-    state.inbox.attach_explainer_outbox(outbox);
+    state.attach_explainer_outbox(outbox);
     Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
     let router = DaemonRouter::new(Arc::clone(&state));
 

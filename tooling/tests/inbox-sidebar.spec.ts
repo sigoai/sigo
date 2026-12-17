@@ -586,7 +586,7 @@ test("Inbox 标记归环境：两个浏览器（各自的本机会话）看到�
     await expect(row(sidebarB, again)).toHaveCount(1, { timeout: 15_000 });
     await expect(row(sidebarB, again).getByText("Muted")).toHaveCount(0);
     await expectCollapsedBadge(3);
-    const db = new DatabaseSync(join(root, "state", "notifications.sqlite"), {
+    const db = new DatabaseSync(join(root, "state", "inbox.sqlite"), {
       readOnly: true,
       // Host daemon's push loop may be writing: wait for the lock to clear instead of failing.
       timeout: 5000,

@@ -21,7 +21,6 @@ use sigo_service_client::push::{
 use sigo_service_client::signing::EnvironmentSigner;
 use url::Url;
 
-use crate::agents::inbox::{InboxEntry, InboxGroup, compare_inbox_entries};
 use crate::notifications::crypto::{
     LiveActivityBotSummary, LiveActivityFront, MAX_FRONT_PLAINTEXT_BYTES, PUSH_TTL_SECONDS,
     PushContent, build_push_message, done_turn_key, fit_live_activity_front,
@@ -29,6 +28,7 @@ use crate::notifications::crypto::{
 };
 use crate::notifications::store::{DeliveryState, NotificationsStore, Recipient};
 use crate::relay_link::read_environment_snapshot;
+use sigo_inbox::{InboxEntry, InboxGroup, compare_inbox_entries};
 
 pub const CREDENTIAL_VIA_PREFIX: &str = "credential ";
 pub const RECEIPT_MIN_WAIT_MS: u64 = 1_000;
@@ -770,7 +770,7 @@ impl PushTransport {
         let today = local_day(now);
         let done_keys: Vec<String> = visible
             .iter()
-            .filter(|e| e.state == Some(crate::agents::inbox::AgentState::Done))
+            .filter(|e| e.state == Some(sigo_inbox::AgentState::Done))
             .map(|e| done_turn_key(&e.reference, e.created_at, e.turn))
             .collect();
         let done_today = self.store.record_done_turns_and_count(&today, &done_keys);

@@ -56,6 +56,7 @@ pub const MIGRATION_PROGRESS_PREFIX: &str = "SIGO_MIGRATION_PROGRESS:";
 pub const REHEARSED_SQLITE_STORES: &[&str] = &[
     "environment.sqlite",
     "access.sqlite",
+    "inbox.sqlite",
     "notifications.sqlite",
     "bots.sqlite",
     "workspace-replica.sqlite",

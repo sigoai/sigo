@@ -68,7 +68,7 @@ export interface InboxMarksOptions {
 }
 
 /**
- * Environment-side Inbox marks (read, snooze, mute), stored in `inbox_marks` inside `notifications.sqlite`.
+ * Environment-side Inbox marks (read, snooze, mute), stored in `inbox_marks` inside `inbox.sqlite` owned by `sigo-inbox`.
  * At most one row per (terminal, mark kind); new marks overwrite prior ones. Host daemon is the sole writer (ADR-0014),
  * so both the local workbench and trusted devices read/write through it and see the same marks; writes notify subscribers directly without external process discovery.
  */
@@ -88,7 +88,7 @@ export class InboxMarks {
     this.#snoozeMs = options.snoozeMs ?? SNOOZE_MS;
     this.#now = options.now ?? Date.now;
     this.#onError = options.onError ?? (() => undefined);
-    this.#db = new DatabaseSync(join(directory, "notifications.sqlite"));
+    this.#db = new DatabaseSync(join(directory, "inbox.sqlite"));
     this.#db.exec(`
       PRAGMA busy_timeout = 5000;
       CREATE TABLE IF NOT EXISTS inbox_marks (

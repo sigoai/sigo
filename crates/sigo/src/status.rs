@@ -3,9 +3,9 @@
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_daemon::agents::cache::read_local_agents_cache;
-use sigo_daemon::agents::inbox::{InboxGroup, entry_from_proto};
 use sigo_host_core::{LocalClientError, LocalDaemonClient, now_ms_u64};
+use sigo_inbox::read_local_agents_cache;
+use sigo_inbox::{InboxGroup, entry_from_proto};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::{HolderRecord, read_instance_holder};

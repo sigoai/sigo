@@ -15,14 +15,10 @@ use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use sigo_access::SessionCaller;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::agents::inbox_service::InboxService;
-use sigo_daemon::agents::inbox_store::InboxMarksStore;
-use sigo_daemon::agents::projection::AgentProjectionManager;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::notifications::crypto::{
     BotPushCategory, BotPushOption, PushPlatform, push_associated_data,
 };
-use sigo_daemon::notifications::handoff::{DesktopHandoffTracker, HANDOFF_DWELL_MS};
 use sigo_daemon::notifications::store::{LiveActivityKeyInput, PushRegistrationInput};
 use sigo_daemon::notifications::transport::{BotLiveActivitySummary, PushTransportConfig};
 use sigo_daemon::notifications::{BotPushAlert, BotPushSource, NotificationsManager};
@@ -32,6 +28,7 @@ use sigo_daemon::rpc_router::DaemonRouter;
 use sigo_daemon::rpc_server::DaemonRpcState;
 use sigo_daemon::streams::TerminalStreamManager;
 use sigo_host_core::{EnvironmentStore, SupervisionRegistry};
+use sigo_inbox::HANDOFF_DWELL_MS;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::notifications::v1::{
     HandoffTerminalTarget, InboxOpenStatus, NotificationsServiceClient, OpenInboxFromPushRequest,
@@ -361,7 +358,7 @@ fn build_rpc_state(
     core_socket: PathBuf,
     transport_config: PushTransportConfig,
     snooze_ms: u64,
-    dwell_ms: u64,
+    _dwell_ms: u64,
 ) -> Arc<DaemonRpcState> {
     let core_config = CoreConfig {
         source: CoreSourceKind::Explicit,
@@ -371,32 +368,31 @@ fn build_rpc_state(
     let access = sigo_daemon::access_ports::daemon_access(state_dir);
     let streams = TerminalStreamManager::new(state_dir.to_path_buf(), core_config.clone());
     let env_id = streams.local_environment_id();
-    let agents = AgentProjectionManager::new(
-        state_dir.to_path_buf(),
-        core_config.clone(),
-        streams.clone(),
-    );
-    let marks = InboxMarksStore::with_options(
-        state_dir,
+    let inbox_stack = sigo_daemon::inbox_wiring::build_inbox_stack(
         env_id.clone(),
+        state_dir,
+        &streams,
         supervision.clone(),
         snooze_ms,
-        Arc::new(sigo_types::time::SystemClock),
-    );
-    let handoff = DesktopHandoffTracker::new(env_id.clone(), agents.clone(), streams.clone());
-    let _ = dwell_ms;
-    let notifications = NotificationsManager::with_config(
-        transport_config,
-        state_dir.to_path_buf(),
-        agents.clone(),
-        marks.clone(),
         access.clone(),
-        streams.clone(),
-        handoff.clone(),
+        tokio::sync::watch::channel(false).1,
+        tokio_util::task::TaskTracker::new(),
+        |agents, marks, access, handoff| {
+            NotificationsManager::with_config(
+                transport_config,
+                state_dir.to_path_buf(),
+                agents.clone(),
+                marks.clone(),
+                access.clone(),
+                streams.clone(),
+                handoff.clone(),
+            )
+        },
     );
-    let inbox = InboxService::new(agents.clone(), marks);
-    inbox.attach_handoff(handoff);
-    inbox.attach_notifications(notifications.clone());
+    let agents = inbox_stack.agents;
+    let inbox = inbox_stack.inbox;
+    let notifications = inbox_stack.notifications;
+    let operation_approvals = inbox_stack.operation_approvals;
     let layout = sigo_daemon::layout::LayoutManager::new(streams.clone(), agents.clone());
     let terminal_directory = sigo_daemon::terminal_directory::TerminalDirectoryManager::new(
         streams.clone(),
@@ -429,11 +425,7 @@ fn build_rpc_state(
         streams: streams.clone(),
         agents,
         inbox,
-        operation_approvals: sigo_daemon::operation_approvals::OperationApprovals::new(
-            state_dir.to_path_buf(),
-            streams,
-            tokio::sync::watch::channel(false).1,
-        ),
+        operation_approvals,
         notifications,
         layout,
         terminal_directory,
@@ -452,6 +444,7 @@ fn build_rpc_state(
         restart_tx: None,
         allow_remote_writes: false,
         claude_home: sigo_conversations::resolve_claude_home(),
+        explainer_outbox: Arc::new(std::sync::OnceLock::new()),
     })
 }
 
@@ -771,7 +764,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         .unwrap();
     assert!(matches!(
         opened.resolution,
-        sigo_daemon::agents::inbox::InboxResolution::Current(_)
+        sigo_inbox::InboxResolution::Current(_)
     ));
     let del = opened.delivery.unwrap();
     assert_eq!(

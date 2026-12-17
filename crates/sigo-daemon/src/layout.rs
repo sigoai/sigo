@@ -41,10 +41,10 @@ use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
 
-use crate::agents::projection::{AgentProjectionManager, DocInvalidationReason};
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
+use sigo_inbox::{AgentProjectionManager, DocInvalidationReason};
 
 const HERDR_SPACE_LABEL: &str = "herdr.space";
 const HERDR_TAB_LABEL: &str = "herdr.tab";

@@ -68,11 +68,6 @@ use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
-use crate::agents::inbox::{InboxRequest, TerminalReference};
-use crate::agents::projection::MAX_AGENT_WAIT_MS;
-use crate::operation_approvals::{
-    ApprovalExecutionOutcome, OperationAdmissionError, OperationApprovalFacts,
-};
 use crate::peer::PeerCredentials;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::relay_responder::relay_data_channel_to_carrier;
@@ -81,6 +76,9 @@ use crate::rpc_server::DaemonRpcState;
 use crate::workbench::{handle_get_catalog_for_caller, handle_read_screen};
 use sigo_access::verification_code;
 use sigo_host_core::{REMOTE_RUNTIME_UPDATE_FEATURE, get_remote_updater};
+use sigo_inbox::MAX_AGENT_WAIT_MS;
+use sigo_inbox::{ApprovalExecutionOutcome, OperationAdmissionError, OperationApprovalFacts};
+use sigo_inbox::{InboxRequest, TerminalReference};
 
 const DESKTOP_WORKBENCH_ORIGIN: &str = "sigo-local://workbench";
 const CHANNEL_ENROLLMENT_INTENT: &str = "access.enroll";
@@ -1603,7 +1601,7 @@ impl PeerEnvironmentService<DaemonAuthorizer> for PeerEnvironment {
         state
             .operation_approvals
             .admit(
-                caller.peer(),
+                &crate::inbox_wiring::inbox_peer(caller.peer()),
                 facts,
                 move || async move {
                     execute_reply_remote_agent(
@@ -1690,7 +1688,7 @@ impl PeerEnvironmentService<DaemonAuthorizer> for PeerEnvironment {
         state
             .operation_approvals
             .admit(
-                caller.peer(),
+                &crate::inbox_wiring::inbox_peer(caller.peer()),
                 facts,
                 move || async move {
                     execute_stop_remote_agent(&immediate_state, &immediate_target, immediate_req)
@@ -1774,7 +1772,7 @@ impl PeerEnvironmentService<DaemonAuthorizer> for PeerEnvironment {
         state
             .operation_approvals
             .admit(
-                caller.peer(),
+                &crate::inbox_wiring::inbox_peer(caller.peer()),
                 facts,
                 move || async move {
                     execute_send_remote_terminal_input(
@@ -1880,7 +1878,7 @@ impl PeerEnvironmentService<DaemonAuthorizer> for PeerEnvironment {
         state
             .operation_approvals
             .admit(
-                caller.peer(),
+                &crate::inbox_wiring::inbox_peer(caller.peer()),
                 facts,
                 move || async move {
                     execute_exec_remote_terminal_program(
@@ -1947,7 +1945,7 @@ impl PeerEnvironmentService<DaemonAuthorizer> for PeerEnvironment {
         state
             .operation_approvals
             .admit(
-                caller.peer(),
+                &crate::inbox_wiring::inbox_peer(caller.peer()),
                 facts,
                 move || async move {
                     execute_update_remote_computer(&immediate_state, &immediate_target).await
@@ -2563,11 +2561,11 @@ impl PeerEnvironmentTargetService<DaemonAuthorizer> for PeerEnvironmentTargetRpc
         let inbox_request = request.request.as_ref().and_then(|r| {
             let pref = r.reference.as_ref()?;
             Some(InboxRequest {
-                reference: TerminalReference {
-                    environment_id: pref.environment_id.clone(),
-                    core_id: pref.core_id.clone(),
-                    address: pref.terminal_id.clone(),
-                },
+                reference: TerminalReference::try_new(
+                    pref.environment_id.clone(),
+                    pref.core_id.clone(),
+                    pref.terminal_id.clone(),
+                )?,
                 created_at: r.created_at,
                 turn: r.turn,
                 blocked_at: r.blocked_at,
@@ -2943,9 +2941,10 @@ pub async fn handle_remote_attach_stream(
                             notify_tx: Some(decision_tx),
                         };
 
+                        let inbox_peer = crate::inbox_wiring::inbox_peer(&peer);
                         let admit_res = up_approvals
                             .admit(
-                                &peer,
+                                &inbox_peer,
                                 facts,
                                 move || async move {
                                     immediate_admitted.store(true, Ordering::Release);
@@ -3194,19 +3193,21 @@ mod tests {
         };
         let streams =
             crate::streams::TerminalStreamManager::new(state_dir_buf.clone(), core_config.clone());
-        let agents = crate::agents::projection::AgentProjectionManager::new(
-            state_dir_buf.clone(),
-            core_config.clone(),
-            streams.clone(),
+        let access = crate::access_ports::daemon_access(state_dir_buf.clone());
+        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
+            "env-test".to_owned(),
+            state_dir,
+            &streams,
+            SupervisionRegistry::new(),
+            sigo_inbox::DEFAULT_SNOOZE_MS,
+            access.clone(),
+            tokio::sync::watch::channel(false).1,
+            tokio_util::task::TaskTracker::new(),
         );
-        let inbox = crate::agents::inbox_service::InboxService::new(
-            agents.clone(),
-            crate::agents::inbox_store::InboxMarksStore::new(
-                state_dir,
-                "env-test".to_owned(),
-                SupervisionRegistry::new(),
-            ),
-        );
+        let agents = inbox_stack.agents;
+        let inbox = inbox_stack.inbox;
+        let notifications = inbox_stack.notifications;
+        let operation_approvals = inbox_stack.operation_approvals;
         let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
         let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
             streams.clone(),
@@ -3218,27 +3219,6 @@ mod tests {
             agents.clone(),
             layout.clone(),
         );
-        let access = crate::access_ports::daemon_access(state_dir_buf.clone());
-        let handoff = crate::notifications::handoff::DesktopHandoffTracker::new(
-            "env-test".to_owned(),
-            agents.clone(),
-            streams.clone(),
-        );
-        let notifications = crate::notifications::NotificationsManager::new(
-            state_dir_buf.clone(),
-            agents.clone(),
-            inbox.marks().clone(),
-            access.clone(),
-            streams.clone(),
-            handoff,
-        );
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-        let operation_approvals = crate::operation_approvals::OperationApprovals::new(
-            state_dir_buf.clone(),
-            streams.clone(),
-            shutdown_rx,
-        );
-        inbox.attach_operation_approvals(operation_approvals.clone());
         Arc::new(DaemonRpcState {
             state_dir: state_dir_buf.clone(),
             app_version: "1.2.3".to_owned(),
@@ -3279,6 +3259,7 @@ mod tests {
             restart_tx: None,
             allow_remote_writes,
             claude_home: sigo_conversations::resolve_claude_home(),
+            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         })
     }
 

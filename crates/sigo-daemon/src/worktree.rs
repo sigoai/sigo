@@ -45,11 +45,11 @@ use sigo_types::time::{Clock, SystemClock, parse_rfc3339};
 use tokio::process::Command;
 use tokio::sync::{Mutex, watch};
 
-use crate::agents::projection::AgentProjectionManager;
 use crate::layout::{LayoutManager, VersionedSnapshot};
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
+use sigo_inbox::AgentProjectionManager;
 
 const HERDR_SPACE_LABEL: &str = "herdr.space";
 const HERDR_TAB_LABEL: &str = "herdr.tab";

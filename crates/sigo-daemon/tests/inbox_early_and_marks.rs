@@ -620,7 +620,7 @@ for line in sys.stdin:
             sockets: vec![hc_socket.clone()],
         },
         handoff_path: None,
-        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await

@@ -13,6 +13,10 @@ use herdr_client::labels::{
 use herdr_client::tab_label::shown_title;
 use herdr_client::types::{AgentStatusState, Terminal as CoreTerminal, TerminalState};
 use serde::{Deserialize, Serialize};
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
+
+use crate::approvals::OperationApproval;
+use crate::collation::icu_root_cmp;
 
 /// Core terminal label recording the highest turn seen by a user (`herdr.seen`).
 pub const HERDR_SEEN_LABEL: &str = CLIENT_SEEN_LABEL;
@@ -185,12 +189,21 @@ pub fn inbox_group_of(state: Option<AgentState>, turn: u64, seen: Option<u64>) -
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalReference {
-    pub environment_id: String,
-    pub core_id: String,
-    pub address: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub address: TerminalId,
 }
 
 impl TerminalReference {
+    /// Builds a typed reference, rejecting invalid ID newtype values.
+    pub fn try_new(environment_id: String, core_id: String, address: String) -> Option<Self> {
+        Some(Self {
+            environment_id: EnvironmentId::try_from(environment_id).ok()?,
+            core_id: CoreId::try_from(core_id).ok()?,
+            address: TerminalId::try_from(address).ok()?,
+        })
+    }
+
     pub fn key(&self) -> String {
         serde_json::to_string(&[
             self.environment_id.as_str(),
@@ -263,8 +276,6 @@ pub struct InboxHandoff {
     pub left_at: u64,
     pub expires_at: u64,
 }
-
-use crate::operation_approvals::OperationApproval;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalInbox {
@@ -353,13 +364,13 @@ impl ProjectedInbox {
         reference: &TerminalReference,
         request: Option<&InboxRequest>,
     ) -> InboxResolution {
-        if reference.environment_id != self.environment_id {
+        if reference.environment_id.as_str() != self.environment_id {
             return InboxResolution::TerminalUnavailable;
         }
-        let Some(terminals) = self.answerable.get(&reference.core_id) else {
+        let Some(terminals) = self.answerable.get(reference.core_id.as_str()) else {
             return InboxResolution::CoreUnavailable;
         };
-        let Some(terminal) = terminals.get(&reference.address) else {
+        let Some(terminal) = terminals.get(reference.address.as_str()) else {
             return InboxResolution::TerminalUnavailable;
         };
         if let Some(req) = request
@@ -619,7 +630,7 @@ fn parent_reference(
         return Some(TerminalReference {
             environment_id: reference.environment_id.clone(),
             core_id: reference.core_id.clone(),
-            address: parent.to_owned(),
+            address: TerminalId::try_from(parent.to_owned()).ok()?,
         });
     };
     let prefix = &parent[..slash];
@@ -652,10 +663,12 @@ fn parent_reference(
             None
         }
     };
-    core_id.map(|cid| TerminalReference {
-        environment_id: reference.environment_id.clone(),
-        core_id: cid.to_owned(),
-        address: rest.to_owned(),
+    core_id.and_then(|cid| {
+        TerminalReference::try_new(
+            reference.environment_id.to_string(),
+            cid.to_owned(),
+            rest.to_owned(),
+        )
     })
 }
 
@@ -773,10 +786,12 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
                 );
                 continue;
             }
-            let reference = TerminalReference {
-                environment_id: environment_id.to_owned(),
-                core_id: core.core_id.clone(),
-                address: terminal.address.clone(),
+            let Some(reference) = TerminalReference::try_new(
+                environment_id.to_owned(),
+                core.core_id.clone(),
+                terminal.address.clone(),
+            ) else {
+                continue;
             };
             if has_non_empty_label(terminal, BOT_OWNED_TERMINAL_LABEL)
                 || has_non_empty_label(terminal, SCRATCH_TERMINAL_LABEL)
@@ -851,421 +866,5 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
             approvals: Vec::new(),
         },
         answerable,
-    }
-}
-
-/// Converts an `InboxEntry` to its Protobuf representation (`sigo.terminals.v1.AgentEntry`).
-pub fn entry_to_proto(entry: &InboxEntry) -> sigo_protocol::terminals::v1::AgentEntry {
-    use sigo_protocol::terminals::v1::{AgentEntry, AgentRequest, TerminalRef};
-
-    AgentEntry {
-        reference: Some(TerminalRef {
-            environment_id: entry.reference.environment_id.clone(),
-            core_id: entry.reference.core_id.clone(),
-            terminal_id: entry.reference.address.clone(),
-        }),
-        has_created_at: entry.created_at.is_some(),
-        created_at: entry.created_at.unwrap_or(0),
-        group: entry.group.to_proto(),
-        state: entry.state.map_or(0, AgentState::to_proto),
-        title: entry.title.clone(),
-        agent: entry.agent.clone().unwrap_or_default(),
-        kind: entry.kind.clone().unwrap_or_default(),
-        has_message: entry.message.is_some(),
-        message: entry.message.clone().unwrap_or_default(),
-        has_progress: entry.progress.is_some(),
-        progress: entry.progress.unwrap_or(0),
-        has_since: entry.since.is_some(),
-        since: entry.since.unwrap_or(0),
-        turn: entry.turn,
-        parent: entry.parent.as_ref().map(|p| TerminalRef {
-            environment_id: p.environment_id.clone(),
-            core_id: p.core_id.clone(),
-            terminal_id: p.address.clone(),
-        }),
-        detached: entry.detached,
-        cwd: entry.cwd.clone().unwrap_or_default(),
-        request: entry.request.as_ref().map(|r| AgentRequest {
-            reference: Some(TerminalRef {
-                environment_id: r.reference.environment_id.clone(),
-                core_id: r.reference.core_id.clone(),
-                terminal_id: r.reference.address.clone(),
-            }),
-            created_at: r.created_at,
-            turn: r.turn,
-            blocked_at: r.blocked_at,
-        }),
-        pinned: entry.mark.pinned,
-    }
-}
-
-/// Converts a Protobuf `sigo.terminals.v1.AgentEntry` back into an `InboxEntry`.
-pub fn entry_from_proto(proto: sigo_protocol::terminals::v1::AgentEntry) -> Option<InboxEntry> {
-    let pref = proto.reference?;
-    let reference = TerminalReference {
-        environment_id: pref.environment_id,
-        core_id: pref.core_id,
-        address: pref.terminal_id,
-    };
-    let state = AgentState::from_proto(proto.state);
-    let group = InboxGroup::from_proto(proto.group).unwrap_or(InboxGroup::Idle);
-    let parent = proto.parent.map(|p| TerminalReference {
-        environment_id: p.environment_id,
-        core_id: p.core_id,
-        address: p.terminal_id,
-    });
-    let request = proto.request.and_then(|r| {
-        let rref = r.reference?;
-        Some(InboxRequest {
-            reference: TerminalReference {
-                environment_id: rref.environment_id,
-                core_id: rref.core_id,
-                address: rref.terminal_id,
-            },
-            created_at: r.created_at,
-            turn: r.turn,
-            blocked_at: r.blocked_at,
-        })
-    });
-    Some(InboxEntry {
-        reference,
-        created_at: proto.has_created_at.then_some(proto.created_at),
-        group,
-        state,
-        title: proto.title,
-        agent: (!proto.agent.is_empty()).then_some(proto.agent),
-        kind: (!proto.kind.is_empty()).then_some(proto.kind),
-        message: proto.has_message.then_some(proto.message),
-        progress: proto.has_progress.then_some(proto.progress),
-        since: proto.has_since.then_some(proto.since),
-        turn: proto.turn,
-        parent,
-        detached: proto.detached,
-        cwd: (!proto.cwd.is_empty()).then_some(proto.cwd),
-        request,
-        mark: InboxMark {
-            read: group == InboxGroup::Idle,
-            snoozed_until: None,
-            reminded_at: None,
-            muted: false,
-            pinned: proto.pinned,
-        },
-    })
-}
-
-/// ICU root collation (UCA DUCET) comparison for deterministic `localeCompare` tie-breaking.
-///
-/// Avoids pulling large ICU collation data tables into the binary while preserving exact UCA
-/// primary/secondary/tertiary ordering for ASCII punctuation, digits, case-folded Latin letters,
-/// Latin-1 diacritics, and combining marks.
-pub fn icu_root_cmp(a: &str, b: &str) -> Ordering {
-    let ea = collation_elements(a);
-    let eb = collation_elements(b);
-
-    // Level 1: primary weights (skipping 0 = ignorable combining marks).
-    let l1 = ea
-        .iter()
-        .filter_map(|&(p, _, _)| (p != 0).then_some(p))
-        .cmp(eb.iter().filter_map(|&(p, _, _)| (p != 0).then_some(p)));
-    if l1 != Ordering::Equal {
-        return l1;
-    }
-
-    // Level 2: secondary weights (diacritics / accents).
-    let l2 = ea
-        .iter()
-        .filter_map(|&(_, s, _)| (s != 0).then_some(s))
-        .cmp(eb.iter().filter_map(|&(_, s, _)| (s != 0).then_some(s)));
-    if l2 != Ordering::Equal {
-        return l2;
-    }
-
-    // Level 3: tertiary weights (lowercase < uppercase).
-    let l3 = ea
-        .iter()
-        .filter_map(|&(_, _, t)| (t != 0).then_some(t))
-        .cmp(eb.iter().filter_map(|&(_, _, t)| (t != 0).then_some(t)));
-    if l3 != Ordering::Equal {
-        return l3;
-    }
-
-    // Level 4: identical code-point tie-break.
-    a.cmp(b)
-}
-
-/// Exact UCA DUCET ordering of ASCII whitespace, punctuation, and symbols (`0x20..0x7F`).
-const ASCII_DUCET_SYMBOLS: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
-
-fn ascii_symbol_primary(ch: char) -> Option<u32> {
-    ASCII_DUCET_SYMBOLS
-        .as_bytes()
-        .iter()
-        .position(|&b| u32::from(b) == ch as u32)
-        .map(|idx| (idx as u32) + 1)
-}
-
-fn latin1_decompose(ch: char) -> Option<(char, u16, bool)> {
-    // (base_lowercase_letter, accent_secondary_weight, is_uppercase)
-    // Secondary weights follow DUCET order: acute(0x21) < grave(0x22) < circumflex(0x24)
-    // < diaeresis(0x25) < tilde(0x26) < ring(0x27) < cedilla(0x28).
-    match ch {
-        'À' => Some(('a', 0x22, true)),
-        'Á' => Some(('a', 0x21, true)),
-        'Â' => Some(('a', 0x24, true)),
-        'Ã' => Some(('a', 0x26, true)),
-        'Ä' => Some(('a', 0x25, true)),
-        'Å' => Some(('a', 0x27, true)),
-        'Ç' => Some(('c', 0x28, true)),
-        'È' => Some(('e', 0x22, true)),
-        'É' => Some(('e', 0x21, true)),
-        'Ê' => Some(('e', 0x24, true)),
-        'Ë' => Some(('e', 0x25, true)),
-        'Ì' => Some(('i', 0x22, true)),
-        'Í' => Some(('i', 0x21, true)),
-        'Î' => Some(('i', 0x24, true)),
-        'Ï' => Some(('i', 0x25, true)),
-        'Ñ' => Some(('n', 0x26, true)),
-        'Ò' => Some(('o', 0x22, true)),
-        'Ó' => Some(('o', 0x21, true)),
-        'Ô' => Some(('o', 0x24, true)),
-        'Õ' => Some(('o', 0x26, true)),
-        'Ö' => Some(('o', 0x25, true)),
-        'Ù' => Some(('u', 0x22, true)),
-        'Ú' => Some(('u', 0x21, true)),
-        'Û' => Some(('u', 0x24, true)),
-        'Ü' => Some(('u', 0x25, true)),
-        'Ý' => Some(('y', 0x21, true)),
-        'à' => Some(('a', 0x22, false)),
-        'á' => Some(('a', 0x21, false)),
-        'â' => Some(('a', 0x24, false)),
-        'ã' => Some(('a', 0x26, false)),
-        'ä' => Some(('a', 0x25, false)),
-        'å' => Some(('a', 0x27, false)),
-        'ç' => Some(('c', 0x28, false)),
-        'è' => Some(('e', 0x22, false)),
-        'é' => Some(('e', 0x21, false)),
-        'ê' => Some(('e', 0x24, false)),
-        'ë' => Some(('e', 0x25, false)),
-        'ì' => Some(('i', 0x22, false)),
-        'í' => Some(('i', 0x21, false)),
-        'î' => Some(('i', 0x24, false)),
-        'ï' => Some(('i', 0x25, false)),
-        'ñ' => Some(('n', 0x26, false)),
-        'ò' => Some(('o', 0x22, false)),
-        'ó' => Some(('o', 0x21, false)),
-        'ô' => Some(('o', 0x24, false)),
-        'õ' => Some(('o', 0x26, false)),
-        'ö' => Some(('o', 0x25, false)),
-        'ù' => Some(('u', 0x22, false)),
-        'ú' => Some(('u', 0x21, false)),
-        'û' => Some(('u', 0x24, false)),
-        'ü' => Some(('u', 0x25, false)),
-        'ý' => Some(('y', 0x21, false)),
-        'ÿ' => Some(('y', 0x25, false)),
-        _ => None,
-    }
-}
-
-fn collation_elements(input: &str) -> Vec<(u32, u16, u8)> {
-    let mut out = Vec::with_capacity(input.len());
-    for ch in input.chars() {
-        if let Some(primary) = ascii_symbol_primary(ch) {
-            out.push((primary, 0x20, 0x02));
-        } else if ch.is_ascii_digit() {
-            out.push((40 + u32::from(ch as u8 - b'0'), 0x20, 0x02));
-        } else if ch.is_ascii_lowercase() {
-            out.push((60 + u32::from(ch as u8 - b'a'), 0x20, 0x02));
-        } else if ch.is_ascii_uppercase() {
-            out.push((60 + u32::from(ch as u8 - b'A'), 0x20, 0x08));
-        } else if let Some((base, accent, upper)) = latin1_decompose(ch) {
-            out.push((
-                60 + u32::from(base as u8 - b'a'),
-                0x20,
-                if upper { 0x08 } else { 0x02 },
-            ));
-            out.push((0, accent, 0x02));
-        } else if ('\u{0300}'..='\u{036F}').contains(&ch) {
-            // Combining diacritical marks are primary-ignorable and sort at Level 2.
-            let sec = match ch {
-                '\u{0301}' => 0x21,
-                '\u{0300}' => 0x22,
-                '\u{0302}' => 0x24,
-                '\u{0308}' => 0x25,
-                '\u{0303}' => 0x26,
-                '\u{030A}' => 0x27,
-                '\u{0327}' => 0x28,
-                _ => 0x30 + ((ch as u32 - 0x0300) as u16),
-            };
-            out.push((0, sec, 0x02));
-        } else if (ch as u32) < 0x20 || ch == '\u{7F}' {
-            // Control characters are completely ignorable at primary/secondary/tertiary levels.
-            out.push((0, 0, 0));
-        } else {
-            out.push((0x1000 + (ch as u32), 0x20, 0x02));
-        }
-    }
-    out
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn sample_core_terminal(
-        address: &str,
-        term_state: &str,
-        agent_state: &str,
-        turn: u64,
-        labels: serde_json::Value,
-    ) -> CoreTerminal {
-        serde_json::from_value(serde_json::json!({
-            "address": address,
-            "name": address,
-            "title": address,
-            "cwd": "/tmp",
-            "state": term_state,
-            "screen": "exact",
-            "argv": ["python3"],
-            "cols": 80,
-            "rows": 24,
-            "labels": labels,
-            "keep": false,
-            "reported": true,
-            "status": {
-                "state": agent_state,
-                "app": "claude",
-                "title": address
-            },
-            "created_ms": 1000,
-            "status_ms": 2000,
-            "turn": turn,
-            "foreground": {
-                "pid": 1,
-                "name": "python3",
-                "argv": [],
-                "cwd": "/tmp"
-            }
-        }))
-        .expect("valid CoreTerminal")
-    }
-
-    #[test]
-    fn project_inbox_ignores_finished_terminal_pin_and_honors_live_herdr_labels() {
-        let projected = project_inbox(
-            "env-1",
-            &[CoreTerminals {
-                core_id: "core-1".to_owned(),
-                core_name: None,
-                terminals: vec![
-                    sample_core_terminal(
-                        "live-pinned",
-                        "live",
-                        "done",
-                        2,
-                        serde_json::json!({ "herdr.pinned": "1", "herdr.seen": "2" }),
-                    ),
-                    sample_core_terminal(
-                        "live-unshared-done",
-                        "live",
-                        "done",
-                        2,
-                        serde_json::json!({}),
-                    ),
-                    sample_core_terminal(
-                        "live-unshared-idle",
-                        "live",
-                        "idle",
-                        2,
-                        serde_json::json!({}),
-                    ),
-                    sample_core_terminal(
-                        "finished-pinned",
-                        "finished",
-                        "done",
-                        2,
-                        serde_json::json!({ "herdr.pinned": "1" }),
-                    ),
-                ],
-                placed: None,
-                machine: None,
-            }],
-        );
-
-        assert_eq!(projected.inbox.entries.len(), 3);
-        let pinned_live = projected
-            .inbox
-            .entries
-            .iter()
-            .find(|e| e.reference.address == "live-pinned")
-            .unwrap();
-        assert!(pinned_live.mark.pinned);
-        assert_eq!(pinned_live.group, InboxGroup::Idle);
-        assert!(pinned_live.mark.read);
-
-        // Missing herdr.seen does NOT equal 0: idle stays Idle, done stays Done.
-        let unshared_done = projected
-            .inbox
-            .entries
-            .iter()
-            .find(|e| e.reference.address == "live-unshared-done")
-            .unwrap();
-        assert!(!unshared_done.mark.pinned);
-        assert_eq!(unshared_done.group, InboxGroup::Done);
-        assert!(!unshared_done.mark.read);
-
-        let unshared_idle = projected
-            .inbox
-            .entries
-            .iter()
-            .find(|e| e.reference.address == "live-unshared-idle")
-            .unwrap();
-        assert_eq!(unshared_idle.group, InboxGroup::Idle);
-        assert!(unshared_idle.mark.read);
-
-        // Finished terminal's herdr.pinned is ignored on projection.
-        assert!(
-            projected
-                .inbox
-                .entries
-                .iter()
-                .all(|e| e.reference.address != "finished-pinned")
-        );
-
-        // AgentEntry proto round-trip preserves pinned flag.
-        let roundtripped = entry_from_proto(entry_to_proto(pinned_live)).unwrap();
-        assert!(roundtripped.mark.pinned);
-        assert_eq!(roundtripped.group, InboxGroup::Idle);
-    }
-
-    #[test]
-    fn effective_agent_state_label_reflects_seen_group_and_error() {
-        assert_eq!(
-            effective_agent_state_label(Some(AgentState::Blocked), InboxGroup::Attention),
-            "Needs you"
-        );
-        assert_eq!(
-            effective_agent_state_label(Some(AgentState::Error), InboxGroup::Attention),
-            "Error"
-        );
-        assert_eq!(
-            effective_agent_state_label(Some(AgentState::Working), InboxGroup::Active),
-            "In progress"
-        );
-        assert_eq!(
-            effective_agent_state_label(Some(AgentState::Done), InboxGroup::Done),
-            "Done"
-        );
-        assert_eq!(
-            effective_agent_state_label(Some(AgentState::Done), InboxGroup::Idle),
-            "Idle"
-        );
-        assert_eq!(
-            effective_agent_state_label(Some(AgentState::Idle), InboxGroup::Done),
-            "Done"
-        );
-        assert_eq!(
-            effective_agent_state_label(Some(AgentState::Idle), InboxGroup::Idle),
-            "Idle"
-        );
     }
 }
