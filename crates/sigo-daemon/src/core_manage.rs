@@ -1566,6 +1566,7 @@ mod tests {
             worktree,
             workspace_replica,
             runtime,
+            chat_adapters: Arc::new(crate::conversations::adapter::ChatAdapterRegistry::default()),
             restart_tx: None,
             allow_remote_writes: false,
         });

@@ -17,14 +17,17 @@ use sigo_protocol::conversations::v1::{
 };
 use tokio::sync::{mpsc, watch};
 
+use crate::conversations::adapter::{
+    AdapterPaths, BoxFuture, ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest,
+    ResolvedConversation, ResolvedSession, TerminalFacts, VersionRange,
+};
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
 use crate::conversations::claude::{
-    FeedEvent, OpenFeed, TOOL_OUTPUT_MAX_CHARS, TOOL_OUTPUT_MAX_LINES, cut_output,
-    first_string_value, format_unix_ms_iso, input_lines, kept_hunks, now_iso_utc,
-    parse_ask_question, version_within,
+    TOOL_OUTPUT_MAX_CHARS, TOOL_OUTPUT_MAX_LINES, cut_output, first_string_value,
+    format_unix_ms_iso, input_lines, kept_hunks, now_iso_utc, parse_ask_question,
 };
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
-use crate::conversations::{ASK_MAX_QUESTIONS, PERMISSION_MAX_FILES};
+use crate::conversations::{ASK_MAX_QUESTIONS, CODEX_APP, CODEX_CHAT_LABEL, PERMISSION_MAX_FILES};
 
 const MAX_BASE_DEPTH: usize = 8;
 const DECLINE_TEXT: &str = "No, and tell Codex what to do differently";
@@ -41,8 +44,91 @@ const IGNORED_CODEX_RECORDS: &[&str] = &[
 
 const IGNORED_CODEX_ITEMS: &[&str] = &["ImageView", "SubAgentActivity", "CollabAgentToolCall"];
 
+/// Verified Codex semver range `[0.174.0, 1.0.0)`.
+pub const CODEX_VERSION_RANGE: VersionRange = VersionRange::new([0, 174, 0], [1, 0, 0]);
+
 pub fn supported_codex_version(version: &str) -> bool {
-    version_within(version, [0, 174, 0], [1, 0, 0])
+    CODEX_VERSION_RANGE.contains(version)
+}
+
+struct CodexResolved {
+    report_path: PathBuf,
+    report: CodexReport,
+}
+
+/// [`ChatAdapter`] implementation for native Codex terminals (ADR-0086).
+pub struct CodexAdapter;
+
+impl ChatAdapter for CodexAdapter {
+    fn app(&self) -> &str {
+        CODEX_APP
+    }
+
+    fn version_range(&self) -> VersionRange {
+        CODEX_VERSION_RANGE
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        terminal: &'a TerminalFacts,
+        paths: &'a AdapterPaths,
+    ) -> BoxFuture<'a, ResolvedConversation> {
+        let report_path = terminal
+            .label(CODEX_CHAT_LABEL)
+            .and_then(|token| codex_report_path(&paths.hook_reports_dir, token));
+        let range = self.version_range();
+        Box::pin(async move {
+            let Some(report_path) = report_path else {
+                return ResolvedConversation::Unavailable(UnavailableReason::NotLaunchedBySigo);
+            };
+            let rp = report_path.clone();
+            let res = tokio::task::spawn_blocking(move || {
+                resolve_codex_conversation_with_version(&rp, range)
+            })
+            .await
+            .unwrap_or(Err(UnavailableReason::UnreadableTranscript));
+
+            match res {
+                Ok((report, version)) => {
+                    let session_id = report.session_id.clone();
+                    let transcript_path = report.transcript_path.clone();
+                    ResolvedConversation::Open(
+                        ResolvedSession::new(session_id)
+                            .with_version(version)
+                            .with_transcript_path(Some(transcript_path))
+                            .with_metadata(CodexResolved {
+                                report_path,
+                                report,
+                            }),
+                    )
+                }
+                Err(UnavailableReason::NoSessionForPid | UnavailableReason::TranscriptNotFound) => {
+                    ResolvedConversation::NotStarted
+                }
+                Err(reason) => ResolvedConversation::Unavailable(reason),
+            }
+        })
+    }
+
+    fn read<'a>(
+        &'a self,
+        request: ReadFeedRequest,
+    ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+        Box::pin(async move {
+            let Ok(resolved) = request.resolved.metadata.downcast::<CodexResolved>() else {
+                return Err(UnavailableReason::UnreadableTranscript);
+            };
+            start_codex_feed(
+                resolved.report_path,
+                resolved.report,
+                request.latest_count,
+                request.poll_interval,
+                request.event_tx,
+            )
+            .await
+            .map_err(|_| UnavailableReason::TranscriptNotFound)
+        })
+    }
 }
 
 /// Validates that a launch token is a lowercase canonical UUID (prevents path traversal).
@@ -169,7 +255,10 @@ fn read_first_line(path: &Path) -> Option<String> {
     Some(line.trim_end_matches(['\r', '\n']).to_owned())
 }
 
-pub fn resolve_codex_conversation(report_path: &Path) -> Result<CodexReport, UnavailableReason> {
+fn resolve_codex_conversation_with_version(
+    report_path: &Path,
+    version_range: VersionRange,
+) -> Result<(CodexReport, Option<String>), UnavailableReason> {
     let Some(report) = read_codex_report(report_path) else {
         return Err(UnavailableReason::NoSessionForPid);
     };
@@ -179,12 +268,13 @@ pub fn resolve_codex_conversation(report_path: &Path) -> Result<CodexReport, Una
     let Some(meta) = codex_session_meta(&head) else {
         return Err(UnavailableReason::UnreadableTranscript);
     };
-    if let Some(ref version) = meta.version
-        && !supported_codex_version(version)
-    {
-        return Err(UnavailableReason::UnsupportedAgentVersion);
-    }
-    Ok(report)
+    version_range.check_optional(meta.version.as_deref())?;
+    Ok((report, meta.version))
+}
+
+pub fn resolve_codex_conversation(report_path: &Path) -> Result<CodexReport, UnavailableReason> {
+    resolve_codex_conversation_with_version(report_path, CODEX_VERSION_RANGE)
+        .map(|(report, _)| report)
 }
 
 fn find_file_with_suffix_recursive(dir: &Path, suffix: &str) -> Option<PathBuf> {

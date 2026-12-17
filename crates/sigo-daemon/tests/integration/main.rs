@@ -1,6 +1,7 @@
 //! Consolidated integration test binary for `sigo-daemon` (reduces 14 link units to 1).
 
 mod cloud_host;
+mod conversations_adapter;
 mod conversations_channel;
 mod explainer_outbox;
 mod explainer_sources;

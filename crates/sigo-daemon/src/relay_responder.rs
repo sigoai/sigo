@@ -1635,6 +1635,7 @@ mod tests {
                 ),
                 SupervisionRegistry::new(),
             ),
+            chat_adapters: Arc::new(crate::conversations::adapter::ChatAdapterRegistry::default()),
             restart_tx: None,
             allow_remote_writes: false,
         });
@@ -1816,6 +1817,7 @@ mod tests {
                 ),
                 SupervisionRegistry::new(),
             ),
+            chat_adapters: Arc::new(crate::conversations::adapter::ChatAdapterRegistry::default()),
             restart_tx: None,
             allow_remote_writes: false,
         });
@@ -1968,6 +1970,7 @@ mod tests {
                 ),
                 SupervisionRegistry::new(),
             ),
+            chat_adapters: Arc::new(crate::conversations::adapter::ChatAdapterRegistry::default()),
             restart_tx: None,
             allow_remote_writes: false,
         });
@@ -2155,6 +2158,7 @@ mod tests {
                 ),
                 SupervisionRegistry::new(),
             ),
+            chat_adapters: Arc::new(crate::conversations::adapter::ChatAdapterRegistry::default()),
             restart_tx: None,
             allow_remote_writes: false,
         });

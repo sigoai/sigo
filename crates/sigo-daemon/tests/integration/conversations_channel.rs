@@ -308,6 +308,9 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
             RuntimeSupervisorConfig::from_env(state_dir, "env-test".to_owned()),
             SupervisionRegistry::new(),
         ),
+        chat_adapters: Arc::new(
+            sigo_daemon::conversations::adapter::ChatAdapterRegistry::default(),
+        ),
         restart_tx: None,
         allow_remote_writes: true,
     })

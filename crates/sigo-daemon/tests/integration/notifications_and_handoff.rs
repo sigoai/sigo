@@ -481,6 +481,9 @@ fn build_rpc_state(
             ),
             supervision,
         ),
+        chat_adapters: Arc::new(
+            sigo_daemon::conversations::adapter::ChatAdapterRegistry::default(),
+        ),
         restart_tx: None,
         allow_remote_writes: false,
     })

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use sigo_protocol::conversations::v1::{
-    AskOption, AskQuestion, CommandEntry, CommandOutputEntry, ConfigOption, ConversationAsk,
+    AskOption, AskQuestion, CommandEntry, CommandOutputEntry, ConversationAsk, ConversationCommand,
     ConversationEntry, ConversationUsage, MessageEntry, MessageKind, NoticeEntry, NoticeTone,
     PermissionEntry, PermissionFile, PermissionFileChange, PermissionOption, PlanEntry, PlanTask,
     PlanTaskStatus, ThinkingEntry, ToolCallEntry, ToolHunk, ToolInputPair, ToolKind,
@@ -17,9 +17,18 @@ use sigo_protocol::conversations::v1::{
 };
 use tokio::sync::{mpsc, watch};
 
+use crate::conversations::adapter::{
+    AdapterPaths, BoxFuture, ChatAdapter, ReadFeedRequest, ResolvedConversation, ResolvedSession,
+    TerminalFacts, VersionRange,
+};
+pub use crate::conversations::adapter::{FeedEvent, OpenFeed, version_within};
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
+use crate::conversations::commands::list_claude_commands;
+use crate::conversations::hooks::claude_permission_path;
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
-use crate::conversations::{ASK_MAX_QUESTIONS, PERMISSION_MAX_FILES};
+use crate::conversations::{
+    ASK_MAX_QUESTIONS, CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP, PERMISSION_MAX_FILES,
+};
 
 /// Lines of output, excerpt, or diff kept per tool result.
 pub const TOOL_OUTPUT_MAX_LINES: usize = 200;
@@ -39,31 +48,119 @@ const INPUT_MAX_KEYS: usize = 12;
 const NESTED_LINE_MAX_CHARS: usize = 500;
 const FIND_SUBAGENT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Checks whether a semver string `major.minor.patch...` lies within `[from, below)`.
-pub fn version_within(version: &str, from: [u32; 3], below: [u32; 3]) -> bool {
-    let mut parts = version.split('.');
-    let Some(major) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
-        return false;
-    };
-    let Some(minor) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
-        return false;
-    };
-    let Some(patch_raw) = parts.next() else {
-        return false;
-    };
-    let patch_digits: String = patch_raw
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
-    let Ok(patch) = patch_digits.parse::<u32>() else {
-        return false;
-    };
-    let parsed = [major, minor, patch];
-    parsed >= from && parsed < below
-}
+/// Verified Claude Code semver range `[2.1.0, 3.0.0)`.
+pub const CLAUDE_VERSION_RANGE: VersionRange = VersionRange::new([2, 1, 0], [3, 0, 0]);
 
 pub fn supported_claude_version(version: &str) -> bool {
-    version_within(version, [2, 1, 0], [3, 0, 0])
+    CLAUDE_VERSION_RANGE.contains(version)
+}
+
+/// [`ChatAdapter`] implementation for native Claude Code terminals (ADR-0086).
+pub struct ClaudeAdapter;
+
+impl ChatAdapter for ClaudeAdapter {
+    fn app(&self) -> &str {
+        CLAUDE_CODE_APP
+    }
+
+    fn version_range(&self) -> VersionRange {
+        CLAUDE_VERSION_RANGE
+    }
+
+    fn hands_back(&self) -> bool {
+        true
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        terminal: &'a TerminalFacts,
+        paths: &'a AdapterPaths,
+    ) -> BoxFuture<'a, ResolvedConversation> {
+        let claude_home = paths.claude_home.clone();
+        let pid = terminal.pid;
+        let range = self.version_range();
+        Box::pin(async move {
+            let res = tokio::task::spawn_blocking(move || {
+                let session = read_claude_session_file(&claude_home, pid)?;
+                range.check_optional(session.version.as_deref())?;
+                let Some(transcript_path) =
+                    find_claude_transcript(&claude_home, &session.session_id)
+                else {
+                    return Err(UnavailableReason::TranscriptNotFound);
+                };
+                Ok((session, transcript_path))
+            })
+            .await
+            .unwrap_or(Err(UnavailableReason::InvalidSessionFile));
+
+            match res {
+                Ok((session, transcript_path)) => {
+                    let conv = ClaudeConversation {
+                        pid: session.pid,
+                        session_id: session.session_id.clone(),
+                        transcript_path: transcript_path.clone(),
+                    };
+                    ResolvedConversation::Open(
+                        ResolvedSession::new(session.session_id)
+                            .with_version(session.version)
+                            .with_transcript_path(Some(transcript_path))
+                            .with_metadata(conv),
+                    )
+                }
+                Err(UnavailableReason::NoSessionForPid | UnavailableReason::TranscriptNotFound) => {
+                    ResolvedConversation::NotStarted
+                }
+                Err(reason) => ResolvedConversation::Unavailable(reason),
+            }
+        })
+    }
+
+    fn read<'a>(
+        &'a self,
+        request: ReadFeedRequest,
+    ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+        Box::pin(async move {
+            let Ok(conv) = request.resolved.metadata.downcast::<ClaudeConversation>() else {
+                return Err(UnavailableReason::InvalidSessionFile);
+            };
+            let permission_path = request
+                .terminal
+                .label(CLAUDE_CHAT_LABEL)
+                .and_then(|token| claude_permission_path(&request.paths.hook_reports_dir, token));
+            start_claude_feed(
+                request.paths.claude_home,
+                *conv,
+                permission_path,
+                request.latest_count,
+                request.poll_interval,
+                request.event_tx,
+            )
+            .await
+            .map_err(|_| UnavailableReason::TranscriptNotFound)
+        })
+    }
+
+    fn commands<'a>(
+        &'a self,
+        terminal: &'a TerminalFacts,
+        paths: &'a AdapterPaths,
+    ) -> BoxFuture<'a, Vec<ConversationCommand>> {
+        let claude_home = paths.claude_home.clone();
+        let pid = terminal.pid;
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || list_claude_commands(&claude_home, pid))
+                .await
+                .unwrap_or_default()
+        })
+    }
+
+    fn supports_suggestion(&self) -> bool {
+        true
+    }
+
+    fn suggestion(&self, screen_text: &str) -> Option<String> {
+        claude_suggestion(screen_text)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1441,53 +1538,6 @@ fn list_subagents(transcript_path: &Path) -> Vec<SubagentFile> {
         });
     }
     found
-}
-
-/// Live events emitted by an open Claude, Codex, or Chat bridge feed.
-pub enum FeedEvent {
-    Entries(Vec<ConversationEntry>),
-    Config(Vec<ConfigOption>),
-    Unreadable,
-}
-
-/// Shared feed state implemented by Claude Code and Codex conversations.
-pub struct OpenFeed {
-    pub conversation_id: String,
-    pub initial_entries: Vec<ConversationEntry>,
-    pub initial_more: bool,
-    pub unreadable: bool,
-    pub(crate) history: Vec<ConversationEntry>,
-    pub(crate) from: usize,
-    pub(crate) stop_tx: watch::Sender<bool>,
-    pub(crate) handles: Vec<tokio::task::JoinHandle<()>>,
-    pub(crate) tails: Arc<StdMutex<Vec<ActiveTail>>>,
-}
-
-impl OpenFeed {
-    pub fn older(&mut self, count: usize) -> (Vec<ConversationEntry>, bool) {
-        let page = latest_within_budget(&self.history[..self.from], count, FRAME_ENTRIES_BUDGET);
-        self.from = self.from.saturating_sub(page.len());
-        (page, self.from > 0)
-    }
-
-    pub fn stop(&mut self) {
-        let _ = self.stop_tx.send(true);
-        for handle in self.handles.drain(..) {
-            handle.abort();
-        }
-        if let Ok(mut guard) = self.tails.lock() {
-            for tail in guard.iter_mut() {
-                tail.stop();
-            }
-            guard.clear();
-        }
-    }
-}
-
-impl Drop for OpenFeed {
-    fn drop(&mut self) {
-        self.stop();
-    }
 }
 
 pub(crate) fn now_iso_utc() -> String {

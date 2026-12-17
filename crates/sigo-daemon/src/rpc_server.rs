@@ -63,6 +63,7 @@ use crate::access::{AccessManager, SessionCaller};
 use crate::agents::inbox_service::{InboxService, register_inbox_handlers};
 use crate::agents::projection::AgentProjectionManager;
 use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
+use crate::conversations::adapter::ChatAdapterRegistry;
 use crate::conversations::register_conversations_handlers;
 use crate::core_manage::register_core_management_handlers;
 use crate::core_probe::CoreConfig;
@@ -123,11 +124,17 @@ pub struct DaemonRpcState {
     pub worktree: WorktreeManager,
     pub workspace_replica: WorkspaceReplicaManager,
     pub runtime: RuntimeSupervisor,
+    pub chat_adapters: Arc<ChatAdapterRegistry>,
     pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
     pub allow_remote_writes: bool,
 }
 
 impl DaemonRpcState {
+    /// Replaces the Chat adapter registry (intended for tests registering custom adapters).
+    pub fn with_chat_adapters(mut self, chat_adapters: Arc<ChatAdapterRegistry>) -> Self {
+        self.chat_adapters = chat_adapters;
+        self
+    }
     pub fn environment_id(&self) -> String {
         read_environment_snapshot(&self.state_dir)
             .ok()
