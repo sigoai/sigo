@@ -345,7 +345,7 @@ impl CloudHostReporter {
             self.inner.runtime.shutdown().await;
         }
         let _ = self.report_hibernate_now().await;
-        let _ = self.inner.stop_tx.send(true);
+        self.inner.stop_tx.send_replace(true);
     }
 
     fn should_idle_hibernate(&self) -> bool {
@@ -689,14 +689,14 @@ mod tests {
             },
         );
 
-        let mut stop_rx = reporter.subscribe_stop();
         let report = reporter.report_heartbeat_now(Some(45)).await;
         assert!(report.sent);
         assert!(report.warning80);
         assert!(report.quota_exhausted);
         assert!(reporter.is_hibernated());
         assert_eq!(hook_count.load(Ordering::SeqCst), 1);
-        assert!(*stop_rx.borrow_and_update());
+        // The stop request must reach a subscriber that arrives after it.
+        assert!(*reporter.subscribe_stop().borrow());
 
         // Strict ordering proof: heartbeat -> flush -> hibernate!
         assert_eq!(

@@ -672,7 +672,7 @@ impl CoreManager {
         save_core_selection(&self.inner.state_dir, &validated)?;
         self.inner.log.record_selected(&validated);
         let next = self.inner.selection_gen.fetch_add(1, Ordering::AcqRel) + 1;
-        let _ = self.inner.selection_tx.send(next);
+        self.inner.selection_tx.send_replace(next);
         Ok(SelectCoreResponse {
             outcome: CoreSelectOutcome::Selected as i32,
         })
@@ -698,7 +698,7 @@ impl CoreManager {
             CorePowerEventKind::Suspend => {
                 self.inner.suspended.store(true, Ordering::Release);
                 let rev = self.inner.power_tx.borrow().revision.saturating_add(1);
-                let _ = self.inner.power_tx.send(PowerSignal {
+                self.inner.power_tx.send_replace(PowerSignal {
                     suspended: true,
                     revision: rev,
                 });
@@ -723,7 +723,7 @@ impl CoreManager {
             CorePowerEventKind::Resume => {
                 self.inner.suspended.store(false, Ordering::Release);
                 let rev = self.inner.power_tx.borrow().revision.saturating_add(1);
-                let _ = self.inner.power_tx.send(PowerSignal {
+                self.inner.power_tx.send_replace(PowerSignal {
                     suspended: false,
                     revision: rev,
                 });
@@ -1456,6 +1456,24 @@ mod tests {
                 .any(|e| e.code.as_deref() == Some("power_resume"))
         );
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn power_report_reaches_a_later_subscriber() {
+        let dir = temp_dir("sigo-core-power-late");
+        let mgr = CoreManager::new(
+            dir.clone(),
+            &CoreConfig {
+                source: CoreSourceKind::Explicit,
+                sockets: vec![],
+            },
+            SupervisionRegistry::new(),
+        );
+        mgr.report_power(CorePowerEventKind::Suspend, 1).await;
+        let signal = *mgr.subscribe_power().borrow();
+        assert!(signal.suspended);
+        assert_eq!(signal.revision, 1);
         let _ = fs::remove_dir_all(&dir);
     }
 
