@@ -1,7 +1,6 @@
 //! HTTP pull (`pull_workspace_replica`) and hibernating WebSocket live sync (`sync_workspace_replica`)
 //! built directly on `sigo_service_client::workspaces` with chunked staging for low peak memory.
 
-use sigo_types::secret::SecretString;
 use std::time::Duration;
 
 use sigo_service_client::workspaces::{
@@ -9,13 +8,16 @@ use sigo_service_client::workspaces::{
     WorkspaceSyncEvent,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::secret::SecretString;
 use tokio::sync::watch;
 
-use super::store::{SyncResult, WorkspaceReplicaStore};
-use super::types::{
-    ReplicaChange, ReplicaEntity, ReplicaValidationError, WorkspaceReplicaScope,
-    WorkspaceSyncMetadata, is_replica_collection, is_valid_workspace_key, parse_replica_entity,
+use crate::model::SyncResult;
+use crate::mutations::{
+    ReplicaChange, ReplicaEntity, ReplicaValidationError, WorkspaceSyncMetadata,
+    parse_replica_entity,
 };
+use crate::store::WorkspaceReplicaStore;
+use crate::types::{WorkspaceReplicaScope, is_replica_collection, is_valid_workspace_key};
 
 const SNAPSHOT_CHUNK_BATCH: usize = 250;
 const INITIAL_CAUGHT_UP_DEADLINE: Duration = Duration::from_secs(10);

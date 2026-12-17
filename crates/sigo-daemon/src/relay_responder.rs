@@ -1367,10 +1367,7 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
-                state_dir.clone(),
-                None,
-            ),
+            workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
             runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
                 crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
@@ -1561,10 +1558,7 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
-                state_dir.clone(),
-                None,
-            ),
+            workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
             runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
                 crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
@@ -1719,10 +1713,7 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
-                state_dir.clone(),
-                None,
-            ),
+            workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
             runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
                 crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),
@@ -1935,10 +1926,7 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
-                state_dir.clone(),
-                None,
-            ),
+            workspace_replica: crate::new_workspace_replica_manager(&state_dir, None),
             runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
                 crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state_dir.clone(),

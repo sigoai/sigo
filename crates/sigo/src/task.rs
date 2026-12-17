@@ -5,12 +5,12 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
-use sigo_daemon::workspace_replica::types::{
+use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_workspace_replica::{
     COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, CacheInfo, ReplicaMutation, TaskComment,
     TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
     TaskStatusRow, UPDATE_TASK_MUTATION, parse_task_identifier, validate_replica_mutation,
 };
-use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
 use uuid::Uuid;
 
 use crate::codes::{ErrorCode, ExitCode};

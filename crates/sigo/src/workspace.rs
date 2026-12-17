@@ -13,18 +13,6 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sigo_daemon::workspace_replica::projects::{
-    ProjectProgress, WorkspaceProject, matching_workspace_projects, project_from_proto,
-    project_progress_from_proto, sort_workspace_projects, task_project_progress,
-};
-use sigo_daemon::workspace_replica::types::{
-    CacheInfo, PROJECTS_COLLECTION, ReplicaMutation, TASK_STATUSES_COLLECTION, TASKS_COLLECTION,
-    TaskComment, TaskFilters, TaskListRow, TaskProjectContext, TaskRow, TaskStatusRow,
-    WorkspaceDocument, WorkspaceDocumentListItem, cache_from_proto, comment_from_proto,
-    document_from_proto, document_list_item_from_proto, effective_task_project_id,
-    project_context_from_proto, select_task_rows, status_from_proto, task_from_proto,
-    workspace_from_proto,
-};
 use sigo_host_core::{
     LocalClientError, LocalDaemonClient, SocketPermissionError, read_local_owner_info,
 };
@@ -41,6 +29,15 @@ use sigo_service_client::workspaces::{
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::read_instance_holder;
+use sigo_workspace_replica::{
+    CacheInfo, PROJECTS_COLLECTION, ProjectProgress, ReplicaMutation, TASK_STATUSES_COLLECTION,
+    TASKS_COLLECTION, TaskComment, TaskFilters, TaskListRow, TaskProjectContext, TaskRow,
+    TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceProject,
+    cache_from_proto, comment_from_proto, document_from_proto, document_list_item_from_proto,
+    effective_task_project_id, matching_workspace_projects, project_context_from_proto,
+    project_from_proto, project_progress_from_proto, select_task_rows, sort_workspace_projects,
+    status_from_proto, task_from_proto, task_project_progress, workspace_from_proto,
+};
 use unicode_width::UnicodeWidthStr;
 use url::Url;
 use uuid::Uuid;
@@ -236,7 +233,7 @@ pub fn cache_text(cache: Option<CacheInfo>) -> String {
     match cache {
         None => "Live data from the Service.".to_owned(),
         Some(info) => {
-            let iso = format_iso_utc_ms(info.synced_at);
+            let iso = format_iso_utc_ms(info.synced_at.0);
             let secs = info.age_ms / 1_000;
             format!("Local replica as of {iso} ({secs}s ago).")
         }
