@@ -3,6 +3,7 @@ import { chatAgent } from "../contract.ts";
 import type {
   ConversationAnswerFailure,
   ConversationImageFailure,
+  ConversationNeedsTerminalReason,
   ConversationSendFailure,
   ConversationConfigFailure,
   ConversationStopFailure,
@@ -24,6 +25,22 @@ export const CHAT_UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string
   unreadable_transcript: "This conversation's transcript could not be read",
   codex_daemon_mode:
     "Codex is running in daemon mode, so Chat cannot match this terminal to its conversation. Start Codex from Sigo or run codex --no-daemon",
+};
+
+/** Banner heading shown when the agent terminal needs direct interaction before Chat can send input (ADR-0086). */
+export const CHAT_NEEDS_TERMINAL_TITLE = "Needs the terminal";
+
+/** Concise explanation for each blocking TUI state shown in the Needs-the-terminal banner across Web, Desktop, and Mobile. */
+export const CHAT_NEEDS_TERMINAL_COPY: Record<ConversationNeedsTerminalReason, string> = {
+  unrecognized_prompt:
+    "The agent is showing a prompt Chat does not recognize. Handle it in the terminal to continue.",
+  update_prompt:
+    "The agent is showing an update prompt. Handle it in the terminal before sending messages.",
+  trust_dialog:
+    "The agent is asking whether to trust this folder. Confirm it in the terminal to continue.",
+  picker:
+    "A terminal picker is open. Finish or close it in the terminal before continuing in Chat.",
+  sign_in: "The agent is waiting for you to sign in. Complete sign-in in the terminal to continue.",
 };
 
 export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {

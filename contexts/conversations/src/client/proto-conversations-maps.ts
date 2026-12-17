@@ -4,12 +4,16 @@ import {
   ChannelErrorCode,
   ConfigFailureReason,
   ImageFailureReason,
+  NeedsTerminalReason,
   SendFailureReason,
   StopFailureReason,
   UnavailableReason,
 } from "@sigo/daemon-protocol";
 
-import type { ConversationUnavailableReason } from "../contract/availability.ts";
+import type {
+  ConversationNeedsTerminalReason,
+  ConversationUnavailableReason,
+} from "../contract/availability.ts";
 import type {
   ConversationAnswerFailure,
   ConversationConfigFailure,
@@ -31,6 +35,14 @@ export const UNAVAILABLE_REASONS: Readonly<Record<number, ConversationUnavailabl
   [UnavailableReason.UNSUPPORTED_AGENT_VERSION]: "unsupported_agent_version",
   [UnavailableReason.UNREADABLE_TRANSCRIPT]: "unreadable_transcript",
   [UnavailableReason.CODEX_DAEMON_MODE]: "codex_daemon_mode",
+};
+
+export const NEEDS_TERMINAL_REASONS: Readonly<Record<number, ConversationNeedsTerminalReason>> = {
+  [NeedsTerminalReason.UNRECOGNIZED_PROMPT]: "unrecognized_prompt",
+  [NeedsTerminalReason.UPDATE_PROMPT]: "update_prompt",
+  [NeedsTerminalReason.TRUST_DIALOG]: "trust_dialog",
+  [NeedsTerminalReason.PICKER]: "picker",
+  [NeedsTerminalReason.SIGN_IN]: "sign_in",
 };
 
 export const ERROR_CODES: Readonly<Record<number, ConversationsErrorCode>> = {

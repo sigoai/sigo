@@ -34,6 +34,7 @@ import {
   END_REASONS,
   ERROR_CODES,
   IMAGE_FAILURES,
+  NEEDS_TERMINAL_REASONS,
   SEND_FAILURES,
   STOP_FAILURES,
   UNAVAILABLE_REASONS,
@@ -203,6 +204,16 @@ export function decodeProtoConversationResponse(
         seq: response.payload.value.seq,
         reason: ANSWER_FAILURES[response.payload.value.reason] ?? "unknown",
       };
+    case "needsTerminal": {
+      const ev = response.payload.value;
+      const reason = ev.reason !== undefined ? NEEDS_TERMINAL_REASONS[ev.reason] : undefined;
+      return {
+        id,
+        op: "needs_terminal",
+        active: ev.active,
+        ...(ev.active && { reason: reason ?? "unrecognized_prompt" }),
+      };
+    }
     default:
       return undefined;
   }

@@ -551,4 +551,73 @@ describe("PaneChatBody", () => {
     const summary = screen.getByRole("region", { name: "Summary kept after compaction" });
     expect(summary.querySelector("strong")?.textContent).toBe("summary");
   });
+
+  test("shows Needs-the-terminal top banner with reason and triggers detour on Open in terminal (SIGO-1035)", () => {
+    const onTerminal = vi.fn();
+    const onNeedsTerminalOpen = vi.fn();
+    const baseAgent = {
+      send: vi.fn(async () => "sent" as const),
+      stop: vi.fn(),
+      handsBack: false,
+      uploadImage: vi.fn(),
+      commands: vi.fn(async () => []),
+      setConfig: vi.fn(),
+      loadOlder: vi.fn(),
+      tasksFolded: undefined,
+      setTasksFolded: vi.fn(),
+    };
+    const { rerender } = render(
+      <PaneChatBody
+        state={{
+          status: "open",
+          conversationId: "c1",
+          entries: [{ id: "u1", kind: "user", text: "keep history" }],
+          needsTerminal: { reason: "update_prompt" },
+        }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={baseAgent}
+        onTerminal={onTerminal}
+        onNeedsTerminalOpen={onNeedsTerminalOpen}
+        onRetry={vi.fn()}
+      />,
+    );
+    const banner = screen.getByRole("alert");
+    expect(banner.getAttribute("data-slot")).toBe("chat-needs-terminal");
+    expect(banner.getAttribute("data-reason")).toBe("update_prompt");
+    expect(within(banner).getByText("Needs the terminal")).toBeTruthy();
+    expect(within(banner).getByText(/update prompt/i)).toBeTruthy();
+    expect(screen.getByText("keep history")).toBeTruthy();
+
+    fireEvent.click(within(banner).getByRole("button", { name: "Open in terminal" }));
+    expect(onNeedsTerminalOpen).toHaveBeenCalledOnce();
+    expect(onTerminal).not.toHaveBeenCalled();
+
+    // Also shows on notStarted (e.g. trust dialog before first prompt) and clears once resolved.
+    rerender(
+      <PaneChatBody
+        state={{
+          status: "notStarted",
+          needsTerminal: { reason: "trust_dialog" },
+        }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={baseAgent}
+        onTerminal={onTerminal}
+        onNeedsTerminalOpen={onNeedsTerminalOpen}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert").getAttribute("data-reason")).toBe("trust_dialog");
+
+    rerender(
+      <PaneChatBody
+        state={{ status: "open", conversationId: "c1", entries: [] }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={baseAgent}
+        onTerminal={onTerminal}
+        onNeedsTerminalOpen={onNeedsTerminalOpen}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

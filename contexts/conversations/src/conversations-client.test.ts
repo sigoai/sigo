@@ -705,4 +705,71 @@ describe("conversations client", () => {
     await expect(client.suggestion(REF)).resolves.toBe("commit it");
     stop();
   });
+
+  it("tracks needs_terminal entry and clearance on open and notStarted without wiping entries", async () => {
+    const events: { current?: ConversationsTransportEvents } = {};
+    let subId = 0;
+    const client = createConversationsClient({
+      connect: (next) => {
+        events.current = next;
+        queueMicrotask(() => next.open());
+        return {
+          send: (bytes) => {
+            const frame = JSON.parse(new TextDecoder().decode(bytes)) as {
+              id: number;
+              op: string;
+            };
+            if (frame.op === "open") {
+              subId = frame.id;
+              next.message(JSON.stringify({ id: frame.id, op: "not_started" }));
+            }
+          },
+          close: () => undefined,
+        };
+      },
+    });
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF)).toEqual({ status: "notStarted" }));
+
+    // NeedsTerminal on notStarted.
+    events.current!.message(
+      JSON.stringify({ id: subId, op: "needs_terminal", active: true, reason: "trust_dialog" }),
+    );
+    expect(client.getState(REF)).toEqual({
+      status: "notStarted",
+      needsTerminal: { reason: "trust_dialog" },
+    });
+
+    // Clears on notStarted.
+    events.current!.message(JSON.stringify({ id: subId, op: "needs_terminal", active: false }));
+    expect(client.getState(REF)).toEqual({ status: "notStarted" });
+
+    // Opens with an entry, then enters and exits needs_terminal while preserving entries.
+    events.current!.message(
+      JSON.stringify({
+        id: subId,
+        op: "opened",
+        conversationId: SESSION,
+        entries: [userEntry("u1", "keep me")],
+      }),
+    );
+    events.current!.message(
+      JSON.stringify({ id: subId, op: "needs_terminal", active: true, reason: "update_prompt" }),
+    );
+    expect(client.getState(REF)).toMatchObject({
+      status: "open",
+      conversationId: SESSION,
+      entries: [expect.objectContaining({ id: "u1", text: "keep me" })],
+      needsTerminal: { reason: "update_prompt" },
+    });
+
+    events.current!.message(JSON.stringify({ id: subId, op: "needs_terminal", active: false }));
+    expect(client.getState(REF)).toEqual({
+      status: "open",
+      conversationId: SESSION,
+      entries: [expect.objectContaining({ id: "u1", text: "keep me" })],
+    });
+    stop();
+    client.dispose();
+  });
 });

@@ -26,7 +26,7 @@ use herdr_client::types::{
 };
 use sigo_protocol::conversations::v1::{
     AnswerFailureReason, ConfigFailureReason, ConfigOption, ConversationCommand, ConversationEntry,
-    MessageKind, PermissionEntry, UnavailableReason, conversation_entry,
+    MessageKind, NeedsTerminalReason, PermissionEntry, UnavailableReason, conversation_entry,
 };
 use tokio::sync::{mpsc, watch};
 
@@ -275,7 +275,9 @@ pub enum ResolvedWithAdapter {
         adapter: Arc<dyn ChatAdapter>,
         session: ResolvedSession,
     },
-    NotStarted,
+    NotStarted {
+        adapter: Arc<dyn ChatAdapter>,
+    },
     Unavailable(UnavailableReason),
 }
 
@@ -405,16 +407,20 @@ pub struct OpenQuestion {
     pub at_ms: Option<u64>,
 }
 
-/// High-level state detected from a terminal screen snapshot (hook point for SIGO-1035 and
-/// SIGO-1036).
+/// High-level state detected from a terminal screen snapshot (ADR-0086, SIGO-1035, SIGO-1036).
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScreenState {
-    /// Agent is at its normal input prompt.
+    /// Agent is at its normal input prompt (safe for `SendMessage` and `SetConfig`).
     Ready,
-    /// Agent is displaying a recognized interactive permission request on screen.
+    /// Agent is displaying a recognized interactive prompt or question (safe for `AnswerQuestion`,
+    /// not safe for `SendMessage` or `SetConfig`).
+    RecognizedPrompt,
+    /// Agent is displaying a recognized interactive permission request parsed from the screen
+    /// (populated by SIGO-1036 for agy; safe for `AnswerQuestion`, not safe for `SendMessage`).
     PendingPermission(Box<PermissionEntry>),
-    /// Agent is in a TUI state Chat cannot safely drive (update prompt, trust dialog, picker, etc.).
-    NeedsTerminal { reason: String },
+    /// Agent is in a TUI state Chat cannot safely drive (update prompt, trust dialog, picker,
+    /// sign-in flow, or unrecognized dialog).
+    NeedsTerminal { reason: NeedsTerminalReason },
 }
 
 /// Default transcript question tracker shared by Claude Code, Codex, and test adapters.
@@ -559,14 +565,14 @@ pub trait ChatAdapter: Send + Sync + 'static {
         default_detect_open_question(current, entries)
     }
 
-    /// Whether `SendMessage` should inspect the terminal screen via [`Self::detect_screen`] before
-    /// pasting input into the terminal.
+    /// Whether `SendMessage`, `AnswerQuestion`, and `SetConfig` should inspect the terminal screen
+    /// via [`Self::detect_screen`] before sending input (true by default per ADR-0086).
     fn checks_screen_before_send(&self) -> bool {
-        false
+        true
     }
 
-    /// Inspects a terminal screen snapshot for input readiness or screen-based permission prompts.
-    /// Defaults to `ScreenState::Ready` until SIGO-1035 and SIGO-1036 wire screen parsers.
+    /// Inspects a terminal screen snapshot for input readiness, recognized prompts, or blocking
+    /// dialogs that require the terminal view.
     fn detect_screen(&self, _screen_text: &str) -> ScreenState {
         ScreenState::Ready
     }
@@ -634,7 +640,7 @@ impl ChatAdapterRegistry {
     /// Creates a registry pre-populated with all built-in production adapters.
     pub fn with_builtin_adapters() -> Self {
         let mut registry = Self::new();
-        registry.register(Arc::new(ClaudeAdapter));
+        registry.register(Arc::new(ClaudeAdapter::new()));
         registry.register(Arc::new(CodexAdapter::new()));
         registry.register(Arc::new(AgyAdapter::new()));
         registry
@@ -687,7 +693,7 @@ impl ChatAdapterRegistry {
                 }
                 ResolvedWithAdapter::Open { adapter, session }
             }
-            ResolvedConversation::NotStarted => ResolvedWithAdapter::NotStarted,
+            ResolvedConversation::NotStarted => ResolvedWithAdapter::NotStarted { adapter },
             ResolvedConversation::Unavailable(reason) => ResolvedWithAdapter::Unavailable(reason),
         }
     }
@@ -701,7 +707,7 @@ impl ChatAdapterRegistry {
     ) -> ResolvedConversation {
         match self.resolve_with_adapter(terminal, paths).await {
             ResolvedWithAdapter::Open { session, .. } => ResolvedConversation::Open(session),
-            ResolvedWithAdapter::NotStarted => ResolvedConversation::NotStarted,
+            ResolvedWithAdapter::NotStarted { .. } => ResolvedConversation::NotStarted,
             ResolvedWithAdapter::Unavailable(reason) => ResolvedConversation::Unavailable(reason),
         }
     }

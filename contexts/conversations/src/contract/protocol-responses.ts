@@ -2,7 +2,10 @@ import { topicCursorSchema } from "@sigo/relay/contract";
 import { z } from "zod";
 
 import { conversationDisplaySnapshotSchema } from "../offline-display.ts";
-import { conversationUnavailableReasonSchema } from "./availability.ts";
+import {
+  conversationNeedsTerminalReasonSchema,
+  conversationUnavailableReasonSchema,
+} from "./availability.ts";
 import { conversationEntrySchema } from "./entry.ts";
 import {
   configOptionsSchema,
@@ -134,6 +137,12 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       reason: typeof conversationAnswerFailureSchema;
     }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"needs_terminal">;
+      active: z.ZodBoolean;
+      reason: z.ZodOptional<typeof conversationNeedsTerminalReasonSchema>;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({
@@ -246,6 +255,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("answer_failed"),
     seq: requestIdSchema,
     reason: conversationAnswerFailureSchema,
+  }),
+  /** The terminal TUI entered or exited a state Chat cannot safely drive (ADR-0086, SIGO-1035). */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("needs_terminal"),
+    active: z.boolean(),
+    reason: conversationNeedsTerminalReasonSchema.optional(),
   }),
 ]);
 export type ConversationsResponse = z.infer<typeof conversationsResponseSchema>;

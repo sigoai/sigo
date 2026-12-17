@@ -557,3 +557,51 @@ test("preserves Chat draft per terminal across unmount/remount, keeps Terminal v
     terminalDrafts.clearAll();
   }
 });
+
+test("shows Needs-the-terminal callout with reason, triggers detour callback, and clears on ready (SIGO-1035)", async () => {
+  const onTerminal = vi.fn();
+  const onNeedsTerminalOpen = vi.fn();
+  const renderer = await render(
+    <TerminalChat
+      environment={{} as EnvironmentConnection}
+      reference={reference}
+      draftTarget={defaultDraftTarget}
+      active
+      onTerminal={onTerminal}
+      onNeedsTerminalOpen={onNeedsTerminalOpen}
+      onInbox={vi.fn()}
+    />,
+  );
+  await act(async () =>
+    setState({
+      status: "open",
+      conversationId: "c-needs",
+      entries: [{ kind: "user", id: "u1", text: "still visible" }],
+      needsTerminal: { reason: "trust_dialog" },
+    }),
+  );
+  const callout = renderer.container.queryAll(
+    (node) => node.type === "Callout" && node.props.testID === "chat-needs-terminal",
+  )[0];
+  expect(callout).toBeDefined();
+  expect(callout?.props.title).toBe("Needs the terminal");
+  expect(String(callout?.props.children)).toMatch(/trust this folder/i);
+  expect(callout?.props.action?.label).toBe("Open in terminal");
+
+  act(() => callout?.props.action.onPress());
+  expect(onNeedsTerminalOpen).toHaveBeenCalledOnce();
+  expect(onTerminal).not.toHaveBeenCalled();
+
+  await act(async () =>
+    setState({
+      status: "open",
+      conversationId: "c-needs",
+      entries: [{ kind: "user", id: "u1", text: "still visible" }],
+    }),
+  );
+  const cleared = renderer.container.queryAll(
+    (node) => node.type === "Callout" && node.props.testID === "chat-needs-terminal",
+  );
+  expect(cleared).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});

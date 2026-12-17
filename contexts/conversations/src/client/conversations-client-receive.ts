@@ -151,6 +151,9 @@ export function createConversationReceiver(
         conversationId: frame.conversationId,
         entries,
         ...(frame.more && { older: "available" as const }),
+        ...(frame.from &&
+          previous.status === "open" &&
+          previous.needsTerminal && { needsTerminal: previous.needsTerminal }),
       };
       if (frame.configFollows) subscription.opening = opened;
       else setState(subscription, opened);
@@ -164,11 +167,36 @@ export function createConversationReceiver(
         entries: [...frame.entries.filter(({ id }) => !seen.has(id)), ...state.entries],
         ...(frame.more && { older: "available" as const }),
         ...(state.config && { config: state.config }),
+        ...(state.needsTerminal && { needsTerminal: state.needsTerminal }),
       });
     } else if (frame.op === "config") {
       const state = subscription.opening ?? subscription.state;
       if (state.status !== "open" && state.status !== "notStarted") return;
       setState(subscription, { ...state, config: frame.options });
+    } else if (frame.op === "needs_terminal") {
+      const reason = frame.active ? (frame.reason ?? "unrecognized_prompt") : undefined;
+      if (subscription.opening) {
+        const opening = subscription.opening;
+        if (reason !== undefined) {
+          if (opening.needsTerminal?.reason !== reason) {
+            subscription.opening = { ...opening, needsTerminal: { reason } };
+          }
+        } else if (opening.needsTerminal) {
+          const { needsTerminal: _cleared, ...rest } = opening;
+          subscription.opening = rest;
+        }
+        return;
+      }
+      const state = subscription.state;
+      if (state.status !== "open" && state.status !== "notStarted") return;
+      if (reason !== undefined) {
+        if (state.needsTerminal?.reason === reason) return;
+        setState(subscription, { ...state, needsTerminal: { reason } });
+      } else {
+        if (!state.needsTerminal) return;
+        const { needsTerminal: _cleared, ...rest } = state;
+        setState(subscription, rest);
+      }
     } else if (frame.op === "entries") {
       if (subscription.state.status !== "open") return;
       if (

@@ -19,13 +19,14 @@ use tokio::sync::{mpsc, watch};
 
 use crate::conversations::adapter::{
     AdapterPaths, BoxFuture, ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest,
-    ResolvedConversation, ResolvedSession, TerminalFacts, VersionRange,
+    ResolvedConversation, ResolvedSession, ScreenState, TerminalFacts, VersionRange,
 };
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
 use crate::conversations::claude::{
     TOOL_OUTPUT_MAX_CHARS, TOOL_OUTPUT_MAX_LINES, cut_output, first_string_value,
     format_unix_ms_iso, input_lines, kept_hunks, now_iso_utc, parse_ask_question,
 };
+use crate::conversations::codex_screen::detect_codex_screen;
 use crate::conversations::hooks::codex_permission_path;
 use crate::conversations::proc_files::open_files_for_pid;
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
@@ -292,6 +293,10 @@ impl ChatAdapter for CodexAdapter {
             .await
             .map_err(|_| UnavailableReason::TranscriptNotFound)
         })
+    }
+
+    fn detect_screen(&self, screen_text: &str) -> ScreenState {
+        detect_codex_screen(screen_text)
     }
 }
 

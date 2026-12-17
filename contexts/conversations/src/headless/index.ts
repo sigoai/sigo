@@ -100,6 +100,8 @@ export type * from "../display/chat-view-types.ts";
 export {
   CHAT_ANSWER_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
+  CHAT_NEEDS_TERMINAL_COPY,
+  CHAT_NEEDS_TERMINAL_TITLE,
   CHAT_SEND_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   CHAT_CONFIG_FAILURE_COPY,
@@ -110,5 +112,6 @@ export {
 } from "./chat-status.ts";
 export { SETTING_CONFIRM_MS, useAgentSettings } from "./use-agent-settings.ts";
 export { SUGGESTION_READS_MS, useAgentSuggestion } from "./use-agent-suggestion.ts";
+export { useNeedsTerminalDetour } from "./use-needs-terminal-detour.ts";
 export { useOfflineConversation } from "./use-offline-conversation.ts";
 export { useQuestionSteps } from "./use-question-steps.ts";

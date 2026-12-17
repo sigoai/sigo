@@ -40,6 +40,7 @@ import { useNow } from "./inbox/inbox-screen.tsx";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { mobileOfflineSnapshot } from "./security/offline-snapshot.ts";
+import { TerminalChatBanners } from "./terminal-chat-banners.tsx";
 import { useTerminalChatImages } from "./terminal-chat-images.ts";
 import {
   CLIPBOARD_FAILURES,
@@ -47,7 +48,7 @@ import {
 } from "./terminal-clipboard-operation.ts";
 import { useTerminalDraft, type TerminalDraftTarget } from "./terminal-drafts.ts";
 import { TerminalSystemPaste, type ClipboardContent } from "./terminal-system-paste.tsx";
-import { Callout, ChatThread } from "./ui/index.ts";
+import { ChatThread } from "./ui/index.ts";
 
 // Chat view of an agent terminal on the phone (ADR-0012, decisions 0034, 0094, SIGO-496): the conversation from the
 // computer's Chat channel, the request card from its Inbox, and sending into the same terminal.
@@ -127,6 +128,7 @@ export function TerminalChat({
   active,
   pageHeader,
   onTerminal,
+  onNeedsTerminalOpen,
   onInbox,
   onOpenDiff,
   onViewing,
@@ -142,6 +144,8 @@ export function TerminalChat({
   /** Native bar description (title, place subtitle, and More), declared to the stack host while mounted. */
   readonly pageHeader?: PageHeader | undefined;
   readonly onTerminal: () => void;
+  /** Temporary detour to Terminal from the Needs-the-terminal banner that auto-returns on clearance. */
+  readonly onNeedsTerminalOpen?: (() => void) | undefined;
   readonly onInbox: () => void;
   readonly onOpenDiff?: ((file: string) => void) | undefined;
   /** Reading this terminal's conversation counts as viewing it, like the terminal view's live frame. */
@@ -349,27 +353,20 @@ export function TerminalChat({
     });
   }
 
+  const needsTerminal =
+    !saved && (state.status === "open" || state.status === "notStarted")
+      ? state.needsTerminal
+      : undefined;
+
   return (
     <View style={{ flex: 1 }}>
-      {notice.text !== "" && (
-        <View className="px-[16px] pb-[8px]">
-          <Callout
-            tone="warning"
-            alert
-            testID="terminal-chat-notice"
-            {...(notice.terminal && { action: { label: "Open in terminal", onPress: onTerminal } })}
-          >
-            {notice.text}
-          </Callout>
-        </View>
-      )}
-      {saved && (
-        <View className="px-[16px] pb-[8px]">
-          <Callout tone="warning" testID="chat-offline-snapshot">
-            Showing last known messages. This snapshot is not live.
-          </Callout>
-        </View>
-      )}
+      <TerminalChatBanners
+        needsTerminal={needsTerminal}
+        notice={notice}
+        saved={saved}
+        onTerminal={onTerminal}
+        onNeedsTerminalOpen={onNeedsTerminalOpen}
+      />
       <ChatThread
         // While the agent waits on the user, the current turn keeps its steps in view (decision 0102).
         entries={toChatEntries(state.status === "open" ? state.entries : (savedEntries ?? []), {

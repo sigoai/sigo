@@ -19,10 +19,11 @@ use tokio::sync::{mpsc, watch};
 
 use crate::conversations::adapter::{
     AdapterPaths, BoxFuture, ChatAdapter, ReadFeedRequest, ResolvedConversation, ResolvedSession,
-    TerminalFacts, VersionRange,
+    ScreenState, TerminalFacts, VersionRange,
 };
 pub use crate::conversations::adapter::{FeedEvent, OpenFeed, version_within};
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
+use crate::conversations::claude_screen::detect_claude_screen;
 use crate::conversations::commands::list_claude_commands;
 use crate::conversations::hooks::claude_permission_path;
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
@@ -56,7 +57,31 @@ pub fn supported_claude_version(version: &str) -> bool {
 }
 
 /// [`ChatAdapter`] implementation for native Claude Code terminals (ADR-0086).
-pub struct ClaudeAdapter;
+#[derive(Debug, Default, Clone)]
+pub struct ClaudeAdapter {
+    claude_home_override: Option<PathBuf>,
+}
+
+impl ClaudeAdapter {
+    pub const fn new() -> Self {
+        Self {
+            claude_home_override: None,
+        }
+    }
+
+    /// Creates a [`ClaudeAdapter`] pinned to an explicit Claude home directory for isolated tests.
+    pub fn with_claude_home(claude_home: PathBuf) -> Self {
+        Self {
+            claude_home_override: Some(claude_home),
+        }
+    }
+
+    fn claude_home(&self, paths: &AdapterPaths) -> PathBuf {
+        self.claude_home_override
+            .clone()
+            .unwrap_or_else(|| paths.claude_home.clone())
+    }
+}
 
 impl ChatAdapter for ClaudeAdapter {
     fn app(&self) -> &str {
@@ -76,7 +101,7 @@ impl ChatAdapter for ClaudeAdapter {
         terminal: &'a TerminalFacts,
         paths: &'a AdapterPaths,
     ) -> BoxFuture<'a, ResolvedConversation> {
-        let claude_home = paths.claude_home.clone();
+        let claude_home = self.claude_home(paths);
         let pid = terminal.pid;
         let range = self.version_range();
         Box::pin(async move {
@@ -119,6 +144,7 @@ impl ChatAdapter for ClaudeAdapter {
         &'a self,
         request: ReadFeedRequest,
     ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+        let claude_home = self.claude_home(&request.paths);
         Box::pin(async move {
             let Ok(conv) = request.resolved.metadata.downcast::<ClaudeConversation>() else {
                 return Err(UnavailableReason::InvalidSessionFile);
@@ -128,7 +154,7 @@ impl ChatAdapter for ClaudeAdapter {
                 .label(CLAUDE_CHAT_LABEL)
                 .and_then(|token| claude_permission_path(&request.paths.hook_reports_dir, token));
             start_claude_feed(
-                request.paths.claude_home,
+                claude_home,
                 *conv,
                 permission_path,
                 request.latest_count,
@@ -145,13 +171,17 @@ impl ChatAdapter for ClaudeAdapter {
         terminal: &'a TerminalFacts,
         paths: &'a AdapterPaths,
     ) -> BoxFuture<'a, Vec<ConversationCommand>> {
-        let claude_home = paths.claude_home.clone();
+        let claude_home = self.claude_home(paths);
         let pid = terminal.pid;
         Box::pin(async move {
             tokio::task::spawn_blocking(move || list_claude_commands(&claude_home, pid))
                 .await
                 .unwrap_or_default()
         })
+    }
+
+    fn detect_screen(&self, screen_text: &str) -> ScreenState {
+        detect_claude_screen(screen_text)
     }
 
     fn supports_suggestion(&self) -> bool {

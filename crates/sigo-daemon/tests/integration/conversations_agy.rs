@@ -862,12 +862,22 @@ async fn agy_channel_send_screen_guard_attachment_and_esc_stop() {
     })
     .await
     .unwrap();
-    let blocked = recv_response(&mut call).await.unwrap();
-    assert!(matches!(
-        blocked.payload,
-        Some(channel_response::Payload::SendFailed(ev))
-            if ev.seq == 2 && ev.reason == SendFailureReason::Blocked as i32
-    ));
+    // Both `NeedsTerminalEvent` (screen guard transition) and `SendFailed(Blocked)` may arrive.
+    let mut saw_blocked = false;
+    for _ in 0..4 {
+        let frame = recv_response(&mut call).await.unwrap();
+        match frame.payload {
+            Some(channel_response::Payload::SendFailed(ev))
+                if ev.seq == 2 && ev.reason == SendFailureReason::Blocked as i32 =>
+            {
+                saw_blocked = true;
+                break;
+            }
+            Some(channel_response::Payload::NeedsTerminal(_)) => continue,
+            other => panic!("expected SendFailed(Blocked) or NeedsTerminal, got {other:?}"),
+        }
+    }
+    assert!(saw_blocked);
     assert_eq!(mock_core.sent_keys.lock().await.len(), keys_before);
     assert_eq!(mock_core.sent_texts.lock().await.len(), texts_before);
 
@@ -893,14 +903,21 @@ async fn agy_channel_send_screen_guard_attachment_and_esc_stop() {
     })
     .await
     .unwrap();
-    let saved = recv_response(&mut call).await.unwrap();
-    match saved.payload {
-        Some(channel_response::Payload::ImageSaved(ev)) => {
-            assert_eq!(ev.seq, 3);
-            assert!(ev.path.contains("sigo-chat.png"));
+    let mut saw_saved = false;
+    for _ in 0..4 {
+        let frame = recv_response(&mut call).await.unwrap();
+        match frame.payload {
+            Some(channel_response::Payload::ImageSaved(ev)) => {
+                assert_eq!(ev.seq, 3);
+                assert!(ev.path.contains("sigo-chat.png"));
+                saw_saved = true;
+                break;
+            }
+            Some(channel_response::Payload::NeedsTerminal(_)) => continue,
+            other => panic!("expected ImageSaved or NeedsTerminal, got {other:?}"),
         }
-        other => panic!("expected ImageSaved, got {other:?}"),
     }
+    assert!(saw_saved);
 
     // 4. Stop sends agy's own stop key (`esc`).
     call.send_request(&ChannelRequest {

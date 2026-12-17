@@ -36,11 +36,21 @@ if 'no-pid-file' not in sys.argv[5:]:
         json.dump({'pid': os.getpid(), 'sessionId': session, 'cwd': '/work/app'}, f)
 def report(state):
     print('\x1b]7501;state=' + state + ':app=' + app + '\x1b\\', end='', flush=True)
+def draw_prompt():
+    rule = '\u2500' * 40
+    print('\x1b[2J\x1b[H' + rule + '\n\u276f \n' + rule, flush=True)
 report('idle')
+draw_prompt()
 typed = 0
 for line in sys.stdin:
     if line.strip() == 'b':
         report('blocked:kind=question:msg=' + base64.b64encode('Push to origin?'.encode()).decode())
+    elif line.strip() == 'u':
+        print('\x1b[2J\x1b[HUpdate available! 2.1.345 -> 2.1.346\n\nRun claude update.\n\n\u276f 1. Update now\n  2. Skip\n\nEnter to confirm', flush=True)
+    elif line.strip() == 't':
+        print('\x1b[2J\x1b[HDo you trust the files in this folder?\n\n/work/app\n\n\u276f 1. Yes, proceed\n  2. No, exit\n\nEnter to confirm', flush=True)
+    elif line.strip() == 'r':
+        draw_prompt()
     elif line.strip() == 'w':
         # Starts working: one model message with the usage Claude writes on it.
         report('working')

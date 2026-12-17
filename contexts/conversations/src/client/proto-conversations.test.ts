@@ -5,6 +5,7 @@ import {
   ConfigFailureReason,
   createProto,
   MessageKind,
+  NeedsTerminalReason,
   NoticeTone,
   PermissionFileChange,
   ToolKind,
@@ -473,6 +474,51 @@ describe("proto conversations codec", () => {
           files: [{ path: "src/app.rs", change: "update", lines: ["-old", "+new1", "+new2"] }],
         },
       ],
+    });
+  });
+
+  it("decodes needs_terminal active and cleared events with every reason", () => {
+    const cases = [
+      [NeedsTerminalReason.UNRECOGNIZED_PROMPT, "unrecognized_prompt"],
+      [NeedsTerminalReason.UPDATE_PROMPT, "update_prompt"],
+      [NeedsTerminalReason.TRUST_DIALOG, "trust_dialog"],
+      [NeedsTerminalReason.PICKER, "picker"],
+      [NeedsTerminalReason.SIGN_IN, "sign_in"],
+    ] as const;
+
+    for (const [protoReason, expected] of cases) {
+      const active = decodeProtoConversationResponse(
+        createProto(ChannelResponseSchema, {
+          id: 4,
+          payload: {
+            case: "needsTerminal",
+            value: { active: true, reason: protoReason },
+          },
+        }),
+      );
+      expect(conversationsResponseSchema.safeParse(active).success).toBe(true);
+      expect(active).toEqual({
+        id: 4,
+        op: "needs_terminal",
+        active: true,
+        reason: expected,
+      });
+    }
+
+    const cleared = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 4,
+        payload: {
+          case: "needsTerminal",
+          value: { active: false },
+        },
+      }),
+    );
+    expect(conversationsResponseSchema.safeParse(cleared).success).toBe(true);
+    expect(cleared).toEqual({
+      id: 4,
+      op: "needs_terminal",
+      active: false,
     });
   });
 });

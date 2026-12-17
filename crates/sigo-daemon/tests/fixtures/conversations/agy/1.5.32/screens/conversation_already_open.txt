@@ -1,0 +1,3 @@
+Conversation already open in another terminal.
+
+Use /fork to continue in a new branch of this conversation.

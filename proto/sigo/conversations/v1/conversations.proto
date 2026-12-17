@@ -414,6 +414,15 @@ enum UnavailableReason {
   UNAVAILABLE_REASON_CODEX_DAEMON_MODE = 12;
 }
 
+enum NeedsTerminalReason {
+  NEEDS_TERMINAL_REASON_UNSPECIFIED = 0;
+  NEEDS_TERMINAL_REASON_UNRECOGNIZED_PROMPT = 1;
+  NEEDS_TERMINAL_REASON_UPDATE_PROMPT = 2;
+  NEEDS_TERMINAL_REASON_TRUST_DIALOG = 3;
+  NEEDS_TERMINAL_REASON_PICKER = 4;
+  NEEDS_TERMINAL_REASON_SIGN_IN = 5;
+}
+
 enum ChannelErrorCode {
   CHANNEL_ERROR_CODE_UNSPECIFIED = 0;
   CHANNEL_ERROR_CODE_INVALID_REQUEST = 1;
@@ -616,6 +625,11 @@ message AnswerFailedEvent {
   AnswerFailureReason reason = 2;
 }
 
+message NeedsTerminalEvent {
+  bool active = 1;
+  optional NeedsTerminalReason reason = 2;
+}
+
 message ChannelResponse {
   uint64 id = 1 [jstype = JS_NUMBER];
   oneof payload {
@@ -641,5 +655,6 @@ message ChannelResponse {
     ConfigFailedEvent config_failed = 21;
     AnsweredEvent answered = 22;
     AnswerFailedEvent answer_failed = 23;
+    NeedsTerminalEvent needs_terminal = 24;
   }
 }

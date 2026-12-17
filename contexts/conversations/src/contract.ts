@@ -19,7 +19,9 @@ export {
   type ConversationToolKind,
 } from "./contract/entry.ts";
 export {
+  conversationNeedsTerminalReasonSchema,
   conversationUnavailableReasonSchema,
+  type ConversationNeedsTerminalReason,
   type ConversationUnavailableReason,
 } from "./contract/availability.ts";
 export {

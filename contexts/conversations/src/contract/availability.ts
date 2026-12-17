@@ -31,3 +31,13 @@ export const conversationUnavailableReasonSchema: z.ZodEnum<{
   "codex_daemon_mode",
 ]);
 export type ConversationUnavailableReason = z.infer<typeof conversationUnavailableReasonSchema>;
+
+// Why the agent terminal currently requires user action in the terminal view before Chat can type into it (ADR-0086).
+export const conversationNeedsTerminalReasonSchema: z.ZodEnum<{
+  unrecognized_prompt: "unrecognized_prompt";
+  update_prompt: "update_prompt";
+  trust_dialog: "trust_dialog";
+  picker: "picker";
+  sign_in: "sign_in";
+}> = z.enum(["unrecognized_prompt", "update_prompt", "trust_dialog", "picker", "sign_in"]);
+export type ConversationNeedsTerminalReason = z.infer<typeof conversationNeedsTerminalReasonSchema>;

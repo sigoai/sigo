@@ -10,7 +10,11 @@ import {
   type ConversationConfigFailure,
   type ConversationStopFailure,
 } from "@sigo/conversations/contract";
-import { useConversation, useOfflineConversation } from "@sigo/conversations/headless";
+import {
+  useConversation,
+  useNeedsTerminalDetour,
+  useOfflineConversation,
+} from "@sigo/conversations/headless";
 import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
 import { useMemo, useState } from "react";
 
@@ -35,6 +39,12 @@ export interface PaneChat {
   readonly setView: (view: PaneCardView) => void;
   /** A command or request needs the terminal in this pane only. */
   readonly openTerminal: () => void;
+  /**
+   * Temporary detour to Terminal triggered from the Needs-the-terminal banner (ADR-0086, SIGO-1035):
+   * keeps the conversation subscription alive and returns to Chat automatically once the terminal
+   * screen returns to normal input.
+   */
+  readonly openTerminalForNeedsTerminal: () => void;
   readonly conversation: ConversationState;
   /** The last known messages, read-only, while the live conversation is not open (Desktop only, SIGO-761). */
   readonly offlineEntries?: readonly ConversationEntry[] | undefined;
@@ -114,10 +124,6 @@ export function usePaneChat(
 ): PaneChat {
   const [stored, setStored] = useState(() => readViewportPreference(viewKey, 0));
   const [tasksFolded, setTasksFolded] = useState<string>();
-  const showView = (view: PaneCardView) => {
-    setStored(PANE_VIEW_STORED[view]);
-    saveViewportPreference(viewKey, PANE_VIEW_STORED[view]);
-  };
   const missing = missingChatSource(app, chatHook);
   const canFollow = live && missing === undefined;
   const desktop = Boolean(readDesktopBridge());
@@ -129,16 +135,26 @@ export function usePaneChat(
   // The registry caches one client per Environment, so this lookup is idempotent.
   const conversations = chosen && canFollow ? getConversationsClient(client) : undefined;
   const conversation = useConversation(conversations, reference, cache, desktop);
+  const detour = useNeedsTerminalDetour(conversations, reference, chosen && canFollow);
+  const showView = (view: PaneCardView) => {
+    detour.clear();
+    setStored(PANE_VIEW_STORED[view]);
+    saveViewportPreference(viewKey, PANE_VIEW_STORED[view]);
+  };
   const cached = useOfflineConversation(conversation, cache, lease?.signal);
   const offlineEntries = desktop && cached?.length ? cached : undefined;
   const available = canFollow || offlineEntries !== undefined;
-  const shown = chosen && available;
+  const shown = chosen && available && !detour.active;
   return {
     view: shown ? "chat" : "terminal",
     available,
     reason: chatUnavailableCopy(missing ?? "unsupported_agent"),
     setView: showView,
     openTerminal: () => showView("terminal"),
+    openTerminalForNeedsTerminal: () => {
+      if (canFollow && chosen) detour.enter();
+      else showView("terminal");
+    },
     conversation,
     offlineEntries,
     // Without a client the state is `loading` too, but nothing connects: Chat cannot follow the terminal now.

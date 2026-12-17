@@ -1,12 +1,15 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type {
   ConversationEntry,
+  ConversationNeedsTerminalReason,
   ConversationSendFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import {
   CHAT_CONFIG_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
+  CHAT_NEEDS_TERMINAL_COPY,
+  CHAT_NEEDS_TERMINAL_TITLE,
   CHAT_SEND_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
@@ -19,9 +22,11 @@ import {
 import type { ReadChatImage } from "@sigo/files/client";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
+import { SquareTerminal } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import {
+  Button,
   ChatThread,
   toast,
   type ChatActivity,
@@ -169,6 +174,33 @@ export type PaneChatAgent = Pick<
   | "setTasksFolded"
 >;
 
+/** Top banner shown in Chat when the native TUI requires direct interaction in the terminal (ADR-0086, SIGO-1035). */
+function NeedsTerminalBanner({
+  reason,
+  onOpenTerminal,
+}: {
+  readonly reason: ConversationNeedsTerminalReason;
+  readonly onOpenTerminal: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      data-slot="chat-needs-terminal"
+      data-reason={reason}
+      className="m-1.5 flex flex-none items-center gap-2.5 rounded-row bg-status-attention-dim py-2 pr-2 pl-3 font-sans text-body text-fg ring-1 ring-line-hair ring-inset"
+    >
+      <SquareTerminal aria-hidden="true" className="size-4 flex-none text-status-attention" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-medium text-fg">{CHAT_NEEDS_TERMINAL_TITLE}</span>
+        <span className="text-body-sm text-fg-muted">{CHAT_NEEDS_TERMINAL_COPY[reason]}</span>
+      </span>
+      <Button type="button" variant="float" size="small" onClick={onOpenTerminal}>
+        Open in terminal
+      </Button>
+    </div>
+  );
+}
+
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
   state,
@@ -185,6 +217,7 @@ export function PaneChatBody({
   usage,
   draftKey,
   onTerminal,
+  onNeedsTerminalOpen,
   onRetry,
 }: {
   readonly state: ConversationState;
@@ -209,6 +242,8 @@ export function PaneChatBody({
   /** The conversation the composer's draft belongs to, so it survives switching tabs (`ChatComposerOptions.draftKey`). */
   readonly draftKey?: string | undefined;
   readonly onTerminal: () => void;
+  /** Temporary detour to Terminal from the Needs-the-terminal banner that auto-returns on clearance. */
+  readonly onNeedsTerminalOpen?: (() => void) | undefined;
   readonly onRetry: () => void;
 }) {
   const desktopBridge = useDesktopBridge();
@@ -295,19 +330,31 @@ export function PaneChatBody({
       onTerminal={onTerminal}
     />
   );
-  if (!snapshot) return thread;
-  // The live conversation cannot be followed (offline Computer, closed, unavailable, failed): say what is shown. The
-  // thread is `h-full min-h-0`, so it shrinks to make room for the line.
+  const needsTerminal =
+    !snapshot && (state.status === "open" || state.status === "notStarted")
+      ? state.needsTerminal
+      : undefined;
+  if (!snapshot && !needsTerminal) return thread;
+  // The live conversation needs the terminal or cannot be followed: keep the thread `h-full min-h-0`
+  // so it shrinks cleanly to make room for the top banner or bottom offline notice.
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {needsTerminal && (
+        <NeedsTerminalBanner
+          reason={needsTerminal.reason}
+          onOpenTerminal={onNeedsTerminalOpen ?? onTerminal}
+        />
+      )}
       {thread}
-      <p
-        role="status"
-        data-slot="chat-offline-snapshot"
-        className="mx-auto w-full max-w-180 shrink-0 px-5 pb-3 text-caption text-fg-subtle"
-      >
-        Showing last known messages. This snapshot is not live.
-      </p>
+      {snapshot && (
+        <p
+          role="status"
+          data-slot="chat-offline-snapshot"
+          className="mx-auto w-full max-w-180 shrink-0 px-5 pb-3 text-caption text-fg-subtle"
+        >
+          Showing last known messages. This snapshot is not live.
+        </p>
+      )}
     </div>
   );
 }

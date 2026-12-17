@@ -8,6 +8,7 @@ import {
   type ConversationConfigOption,
   type ConversationEntry,
   type ConversationImageFailure,
+  type ConversationNeedsTerminalReason,
   type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsEndReason,
@@ -35,10 +36,18 @@ export interface ConversationDisplayOptions {
 // per watched terminal, deduplicated by entry source id. Platform shells inject the transport. A dropped channel
 // reconnects with backoff and reopens every watched conversation, like the Files channel client.
 
+export interface ConversationNeedsTerminal {
+  readonly reason: ConversationNeedsTerminalReason;
+}
+
 export type ConversationState =
   | { readonly status: "loading" }
   /** The agent has no conversation yet; becomes `open` by itself once one starts. */
-  | { readonly status: "notStarted"; readonly config?: readonly ConversationConfigOption[] }
+  | {
+      readonly status: "notStarted";
+      readonly config?: readonly ConversationConfigOption[];
+      readonly needsTerminal?: ConversationNeedsTerminal | undefined;
+    }
   | {
       readonly status: "open";
       readonly conversationId: string;
@@ -47,6 +56,8 @@ export type ConversationState =
       readonly older?: "available" | "loading" | undefined;
       /** The agent's settings, one selector each. */
       readonly config?: readonly ConversationConfigOption[] | undefined;
+      /** Active blocking TUI state that must be handled in the terminal before Chat can send input. */
+      readonly needsTerminal?: ConversationNeedsTerminal | undefined;
     }
   | { readonly status: "unavailable"; readonly reason: ConversationUnavailableReason }
   | { readonly status: "error"; readonly code: ConversationsErrorCode }

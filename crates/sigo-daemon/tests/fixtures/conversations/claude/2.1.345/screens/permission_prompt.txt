@@ -1,0 +1,10 @@
+Bash command
+
+  git status
+
+Do you want to proceed?
+❯ 1. Yes
+  2. Yes, and don't ask again for git status commands
+  3. No
+
+Esc to cancel · Tab to amend
