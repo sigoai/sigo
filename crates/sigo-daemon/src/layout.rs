@@ -17,14 +17,15 @@ use std::time::Duration;
 use herdr_client::error::CoreError;
 use herdr_client::layout::{
     CreateTerminalPlacement, HERDR_APP_DOC_NAME, LayoutEditOutcome, LayoutIntent, MovePaneTarget,
-    MovePaneZone, SplitChildSize, SplitDirection, StartedTerminal, already_placed,
-    closing_terminals, edit_layout_document, find_placed_terminal_ids, layout_ids,
-    layout_shows_terminal, resolve_placement_target, space_places, validate_layout_document,
+    MovePaneZone, RestoreClosed, RestoreOutcome, SplitChildSize, SplitDirection, StartedTerminal,
+    already_placed, closing_terminals, collect_node_terminals, edit_layout_document,
+    find_block_by_id, find_placed_terminal_ids, layout_ids, layout_shows_terminal,
+    resolve_placement_target, restore_closed, space_places, validate_layout_document,
 };
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
     DocGetParams, DocGetResult, DocSetParams, DocSetResult, METHOD_DOC_GET, METHOD_DOC_SET,
-    MachineState, MachineView, TerminalRunParams,
+    MachineState, MachineView, TerminalRunParams, TerminalState,
 };
 use prost::Message as _;
 use serde_json::Value;
@@ -34,10 +35,11 @@ use sigo_channel::rpc::{
 use sigo_protocol::layout::v1::{
     AgentPreset as ProtoAgentPreset, CloseDisposition, EditLayoutRequest, EditLayoutResponse,
     LayoutCaughtUp, LayoutEditConflict, LayoutEditRejected, LayoutEditSettled, LayoutPatch,
-    LayoutReleaseFailure, LayoutTopicCursor, MovePaneZone as ProtoMovePaneZone, ReadLayoutRequest,
-    ReadLayoutResponse, SplitDirection as ProtoSplitDirection, VersionedLayoutDocument,
-    WatchLayoutRequest, WatchLayoutResponse, edit_layout_request, edit_layout_response,
-    terminal_launch, terminal_placement,
+    LayoutReleaseFailure, LayoutRestored, LayoutTopicCursor, MovePaneZone as ProtoMovePaneZone,
+    ReadLayoutRequest, ReadLayoutResponse, RestoreClosedIntent,
+    SplitDirection as ProtoSplitDirection, VersionedLayoutDocument, WatchLayoutRequest,
+    WatchLayoutResponse, edit_layout_request, edit_layout_response, terminal_launch,
+    terminal_placement,
 };
 use sigo_protocol::{
     DOMAIN_CODE_CONTROL_DENIED, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
@@ -52,6 +54,7 @@ use crate::agents::projection::{AgentProjectionManager, DocInvalidationReason};
 use crate::peer::PeerCredentials;
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
+use crate::terminal_directory::resolve_program;
 
 const HERDR_SPACE_LABEL: &str = "herdr.space";
 const HERDR_TAB_LABEL: &str = "herdr.tab";
@@ -66,6 +69,7 @@ const MAX_COMMAND_LEN: usize = 1000;
 const MAX_SPLIT_WEIGHT: f64 = 1_000_000.0;
 const MAX_SPLIT_SIZES: usize = 64;
 const MAX_REORDER_SPACES: usize = 1024;
+const MAX_CLOSED_SPACE_LEN: usize = 256 * 1024;
 const MAX_WATCH_CORES: usize = 64;
 const MAX_TOPIC_REPLAY_KEYS: usize = 32;
 const MAX_TOPIC_CHECKPOINTS: usize = 64;
@@ -75,6 +79,9 @@ const MAX_PATCH_OPS: usize = 64;
 const PLACE_ATTEMPTS: usize = 3;
 const RECLAIM_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
+/// A shell that looks busy is checked again for about a second before the user is asked.
+const IDLE_CHECKS: u32 = 10;
+const IDLE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 const WATCH_RETRY_MIN: Duration = Duration::from_millis(250);
 const WATCH_RETRY_MAX: Duration = Duration::from_secs(5);
 
@@ -588,6 +595,27 @@ impl LayoutManager {
                 )
                 .await
             }
+            ParsedIntent::RestoreClosed(restore) => {
+                self.handle_restore_closed(
+                    &req.core_id,
+                    &session,
+                    on.as_deref(),
+                    req.version,
+                    restore,
+                )
+                .await
+            }
+            ParsedIntent::EndIfIdle(intent) => {
+                if !may_control {
+                    return Err(Trailer::error(
+                        StatusCode::PermissionDenied,
+                        DOMAIN_CODE_CONTROL_DENIED,
+                        "Control permission is required to end terminals.",
+                    ));
+                }
+                self.handle_end_if_idle(&req.core_id, &session, on.as_deref(), req.version, intent)
+                    .await
+            }
             ParsedIntent::Standard { intent, closing } => {
                 if closing == Some(CloseMode::End) && !may_control {
                     return Err(Trailer::error(
@@ -607,6 +635,179 @@ impl LayoutManager {
                 .await
             }
         }
+    }
+
+    /// Ends an idle shell right away; anything else is left alone for the user to confirm. Checked when
+    /// the user asks, because core does not announce what a terminal starts to run.
+    async fn handle_end_if_idle(
+        &self,
+        core_id: &str,
+        session: &CoreSession,
+        on: Option<&str>,
+        expected_version: u64,
+        intent: LayoutIntent,
+    ) -> Result<EditLayoutResponse, Trailer> {
+        let before = read_layout_doc(session, on)
+            .await
+            .map_err(map_layout_core_error)?;
+        if before.version != expected_version {
+            return conflict_response(&before);
+        }
+        for address in before
+            .value
+            .as_ref()
+            .map(|doc| closing_terminals(doc, &intent))
+            .unwrap_or_default()
+        {
+            // Background jobs on a remote machine cannot be seen from here, so it always asks.
+            let idle =
+                on.is_none() && !address.contains('/') && nothing_runs_in(session, &address).await;
+            if !idle {
+                return Ok(EditLayoutResponse {
+                    result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
+                        snapshot: Some(before.to_proto()?),
+                        needs_confirmation: true,
+                        ..Default::default()
+                    })),
+                });
+            }
+        }
+        self.handle_standard_edit(
+            core_id,
+            session,
+            on,
+            expected_version,
+            intent,
+            Some(CloseMode::End),
+        )
+        .await
+    }
+
+    /// Puts a closed pane or tab back without starting a program. A terminal only counts as exited
+    /// when core says so; if core cannot answer, nothing is written and the client may try again.
+    async fn handle_restore_closed(
+        &self,
+        core_id: &str,
+        session: &CoreSession,
+        on: Option<&str>,
+        expected_version: u64,
+        restore: ParsedRestoreClosed,
+    ) -> Result<EditLayoutResponse, Trailer> {
+        let before = read_layout_doc(session, on)
+            .await
+            .map_err(map_layout_core_error)?;
+        if before.version != expected_version {
+            return conflict_response(&before);
+        }
+
+        let mut exited = HashSet::new();
+        for address in &restore.terminals {
+            let live = match session
+                .terminal_get(route_terminal_address(on, address))
+                .await
+            {
+                Ok(terminal) => terminal.state == TerminalState::Live,
+                Err(CoreError::Rpc(ref rpc_err)) if rpc_err.is_not_found() => false,
+                Err(err) => return Err(map_layout_core_error(err)),
+            };
+            if !live {
+                exited.insert(address.clone());
+            }
+        }
+
+        let outcome = restore_closed(
+            before.value.as_ref(),
+            &RestoreClosed {
+                id: &restore.id,
+                closed_space: &restore.closed_space,
+                pane_id: restore.pane_id.as_deref(),
+                space_index: restore.space_index,
+                tab_index: restore.tab_index,
+                shared_terminals: &restore.shared_terminals,
+                exited: &exited,
+            },
+        )
+        .ok_or_else(|| invalid_req("Invalid restore_closed.closed_space_json."))?;
+
+        let settled = |snapshot: &VersionedSnapshot, obsolete, restored| {
+            Ok(EditLayoutResponse {
+                result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
+                    snapshot: Some(snapshot.to_proto()?),
+                    obsolete,
+                    created_tab_id: None,
+                    created_pane_id: None,
+                    focused_pane_id: None,
+                    release_failures: Vec::new(),
+                    restored,
+                    needs_confirmation: false,
+                })),
+            })
+        };
+        let (document, place, moved, exited, terminals) = match outcome {
+            RestoreOutcome::Gone { .. } => return settled(&before, true, None),
+            RestoreOutcome::AlreadyOpen { place, exited } => {
+                return settled(
+                    &before,
+                    false,
+                    Some(LayoutRestored {
+                        space_id: place.space_id,
+                        tab_id: place.tab_id,
+                        pane_id: place.pane_id,
+                        moved: false,
+                        already_open: true,
+                        exited: exited as u32,
+                    }),
+                );
+            }
+            RestoreOutcome::Restored {
+                document,
+                place,
+                moved,
+                exited,
+                terminals,
+            } => (document, place, moved, exited, terminals),
+        };
+
+        let version = match write_layout_doc(session, on, expected_version, document.clone()).await
+        {
+            Ok(written) => written.version,
+            Err(err) if err.is_conflict() => {
+                let latest = read_layout_doc(session, on)
+                    .await
+                    .map_err(map_layout_core_error)?;
+                return conflict_response(&latest);
+            }
+            Err(err) => return Err(map_layout_core_error(err)),
+        };
+        let snapshot = VersionedSnapshot {
+            version,
+            value: Some(document),
+        };
+        for address in &terminals {
+            let labels = BTreeMap::from([
+                (HERDR_SPACE_LABEL.to_owned(), place.space_id.clone()),
+                (HERDR_TAB_LABEL.to_owned(), place.tab_id.clone()),
+            ]);
+            // Labels only help other clients place the terminal; the layout is already correct.
+            let _ = tokio::time::timeout(
+                CLOSE_TIMEOUT,
+                session.terminal_label(route_terminal_address(on, address), labels),
+            )
+            .await;
+        }
+        self.notify(core_id, snapshot.clone()).await;
+        settled(
+            &snapshot,
+            false,
+            Some(LayoutRestored {
+                space_id: place.space_id,
+                tab_id: place.tab_id,
+                pane_id: place.pane_id,
+                moved,
+                already_open: false,
+                exited: exited as u32,
+            }),
+        )
     }
 
     async fn handle_standard_edit(
@@ -662,6 +863,8 @@ impl LayoutManager {
                     created_pane_id,
                     focused_pane_id,
                     release_failures: Vec::new(),
+                    restored: None,
+                    needs_confirmation: false,
                 })),
             });
         };
@@ -717,6 +920,8 @@ impl LayoutManager {
                 created_pane_id,
                 focused_pane_id,
                 release_failures,
+                restored: None,
+                needs_confirmation: false,
             })),
         })
     }
@@ -1562,6 +1767,8 @@ fn settled_response(
             created_pane_id,
             focused_pane_id,
             release_failures: Vec::new(),
+            restored: None,
+            needs_confirmation: false,
         })),
     })
 }
@@ -1764,7 +1971,6 @@ async fn release_closed_terminals(
                 let mut clear = BTreeMap::new();
                 clear.insert(HERDR_SPACE_LABEL.to_owned(), String::new());
                 clear.insert(HERDR_TAB_LABEL.to_owned(), String::new());
-                clear.insert(TERMINAL_NAME_LABEL.to_owned(), String::new());
                 tokio::time::timeout(CLOSE_TIMEOUT, session.terminal_label(&target_addr, clear))
                     .await
                     .map(|inner| inner.map(|_| ()))
@@ -1806,6 +2012,65 @@ fn home_dir() -> Option<String> {
         }
     }
     None
+}
+
+/// Whether ending the terminal loses nothing: it has exited, or its own shell waits at the prompt. A shell that
+/// just started has no foreground process yet or still runs its startup commands, so it gets a moment to settle.
+async fn nothing_runs_in(session: &CoreSession, address: &str) -> bool {
+    for attempt in 0..IDLE_CHECKS {
+        if attempt > 0 {
+            tokio::time::sleep(IDLE_CHECK_INTERVAL).await;
+        }
+        let Ok(terminal) = session.terminal_get(address).await else {
+            return false;
+        };
+        if terminal.state != TerminalState::Live {
+            return true;
+        }
+        let (Some(shell), Some(foreground)) = (terminal.pid, terminal.foreground.as_ref()) else {
+            continue;
+        };
+        if u32::try_from(foreground.pid) != Ok(shell)
+            || resolve_program(None, &foreground.argv).key != "shell"
+            || !is_interactive_shell_argv(&foreground.argv)
+        {
+            return false;
+        }
+        match has_child_process(shell).await {
+            Some(false) => return true,
+            Some(true) => {}
+            None => return false,
+        }
+    }
+    false
+}
+
+/// Whether the process has children, such as background jobs; `None` when the system cannot tell.
+async fn has_child_process(pid: u32) -> Option<bool> {
+    let listing = tokio::time::timeout(
+        CLOSE_TIMEOUT,
+        tokio::process::Command::new("ps")
+            .args(["-A", "-o", "ppid="])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    listing.status.success().then(|| {
+        String::from_utf8_lossy(&listing.stdout)
+            .lines()
+            .any(|parent| parent.trim().parse() == Ok(pid))
+    })
+}
+
+/// A shell started with a command or script (`-c`, or any operand) is running that, not waiting.
+fn is_interactive_shell_argv(argv: &[String]) -> bool {
+    !argv.is_empty()
+        && argv[1..].iter().all(|arg| match arg.strip_prefix("--") {
+            Some(long) => !long.starts_with("command"),
+            None => arg.len() > 1 && arg.starts_with('-') && !arg.contains('c'),
+        })
 }
 
 fn login_shell() -> String {
@@ -1879,8 +2144,23 @@ struct ParsedCreateTerminal {
     name: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct ParsedRestoreClosed {
+    id: String,
+    closed_space: Value,
+    pane_id: Option<String>,
+    space_index: usize,
+    tab_index: usize,
+    shared_terminals: Vec<String>,
+    /// Terminals to check for liveness: the closed pane's, or every one in the closed Tab.
+    terminals: Vec<String>,
+}
+
 enum ParsedIntent {
     CreateTerminal(ParsedCreateTerminal),
+    RestoreClosed(ParsedRestoreClosed),
+    /// `close-pane` that ends the terminal only when nothing would be lost.
+    EndIfIdle(LayoutIntent),
     Standard {
         intent: LayoutIntent,
         closing: Option<CloseMode>,
@@ -1985,6 +2265,8 @@ fn parse_split_direction(raw: i32) -> Result<SplitDirection, Trailer> {
     match ProtoSplitDirection::try_from(raw) {
         Ok(ProtoSplitDirection::Right) => Ok(SplitDirection::Right),
         Ok(ProtoSplitDirection::Down) => Ok(SplitDirection::Down),
+        Ok(ProtoSplitDirection::Left) => Ok(SplitDirection::Left),
+        Ok(ProtoSplitDirection::Up) => Ok(SplitDirection::Up),
         _ => Err(invalid_req("Invalid split direction.")),
     }
 }
@@ -1993,7 +2275,7 @@ fn parse_close_disposition(raw: i32) -> Result<CloseMode, Trailer> {
     match CloseDisposition::try_from(raw) {
         Ok(CloseDisposition::Unspecified) | Ok(CloseDisposition::Keep) => Ok(CloseMode::Keep),
         Ok(CloseDisposition::End) => Ok(CloseMode::End),
-        Err(_) => Err(invalid_req("Invalid close disposition.")),
+        Ok(CloseDisposition::EndIfIdle) | Err(_) => Err(invalid_req("Invalid close disposition.")),
     }
 }
 
@@ -2030,6 +2312,48 @@ fn validate_worktree_branch(branch: &str) -> Result<(), Trailer> {
         return Err(invalid_req("Invalid worktree branch."));
     }
     Ok(())
+}
+
+/// The closed Space is client input that ends up in the shared document, so it must be a valid
+/// layout on its own: one Space holding exactly one Tab.
+fn parse_restore_closed(rc: RestoreClosedIntent) -> Result<ParsedRestoreClosed, Trailer> {
+    validate_uuid(&rc.id, "intent.id")?;
+    if let Some(ref pane_id) = rc.pane_id {
+        validate_id(pane_id, "pane_id")?;
+    }
+    for address in &rc.shared_terminals {
+        validate_id(address, "shared_terminals[]")?;
+    }
+    let invalid = || invalid_req("Invalid restore_closed.closed_space_json.");
+    if rc.closed_space_json.len() > MAX_CLOSED_SPACE_LEN {
+        return Err(invalid());
+    }
+    let closed_space: Value = serde_json::from_str(&rc.closed_space_json).map_err(|_| invalid())?;
+    validate_layout_document(&serde_json::json!({ "spaces": [&closed_space] }))
+        .map_err(|_| invalid())?;
+    let root = match closed_space["tabs"].as_array().map(Vec::as_slice) {
+        Some([tab]) => &tab["root"],
+        _ => return Err(invalid()),
+    };
+    let mut terminals = Vec::new();
+    match rc.pane_id.as_deref() {
+        Some(pane_id) => {
+            let pane = find_block_by_id(root, pane_id).ok_or_else(invalid)?;
+            collect_node_terminals(pane, &mut terminals);
+        }
+        None => collect_node_terminals(root, &mut terminals),
+    }
+    terminals.sort_unstable();
+    terminals.dedup();
+    Ok(ParsedRestoreClosed {
+        id: rc.id,
+        closed_space,
+        pane_id: rc.pane_id,
+        space_index: rc.space_index as usize,
+        tab_index: rc.tab_index as usize,
+        shared_terminals: rc.shared_terminals,
+        terminals,
+    })
 }
 
 fn parse_proto_intent(
@@ -2198,6 +2522,14 @@ fn parse_proto_intent(
             validate_id(&cp.space_id, "space_id")?;
             validate_id(&cp.tab_id, "tab_id")?;
             validate_id(&cp.pane_id, "pane_id")?;
+            if cp.disposition == CloseDisposition::EndIfIdle as i32 {
+                return Ok(ParsedIntent::EndIfIdle(LayoutIntent::ClosePane {
+                    space_id: cp.space_id,
+                    tab_id: cp.tab_id,
+                    pane_id: cp.pane_id,
+                    disposition: Some("end".to_owned()),
+                }));
+            }
             let mode = parse_close_disposition(cp.disposition)?;
             Ok(ParsedIntent::Standard {
                 intent: LayoutIntent::ClosePane {
@@ -2327,6 +2659,9 @@ fn parse_proto_intent(
                 closing: None,
             })
         }
+        edit_layout_request::Intent::RestoreClosed(rc) => {
+            parse_restore_closed(rc).map(ParsedIntent::RestoreClosed)
+        }
         edit_layout_request::Intent::RenamePane(rp) => {
             validate_id(&rp.space_id, "space_id")?;
             validate_id(&rp.tab_id, "tab_id")?;
@@ -2344,6 +2679,36 @@ fn parse_proto_intent(
                 },
                 closing: None,
             })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_shell_without_a_command_or_script_counts_as_interactive() {
+        let check = |words: &[&str]| {
+            let argv: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+            is_interactive_shell_argv(&argv)
+        };
+        for argv in [
+            &["-zsh"][..],
+            &["/bin/zsh", "-l"],
+            &["bash", "--login", "-i"],
+        ] {
+            assert!(check(argv), "{argv:?}");
+        }
+        for argv in [
+            &[][..],
+            &["zsh", "-c", "build"],
+            &["bash", "-lc", "build"],
+            &["fish", "--command=build"],
+            &["sh", "build.sh"],
+            &["bash", "-"],
+        ] {
+            assert!(!check(argv), "{argv:?}");
         }
     }
 }

@@ -466,11 +466,9 @@ test("「＋」按焦点 cwd 建 Space；关闭窗格保留运行并清共享标
     .locator('[data-slot="pane-card"]:visible')
     .getByRole("button", { name: "Pane menu" })
     .click();
+  // Its shell sits at the prompt, so ending it needs no confirmation (Design Decision 0152).
   await page.getByRole("menuitem", { name: "End terminal" }).click();
-  await page
-    .getByRole("dialog", { name: "End terminal?" })
-    .getByRole("button", { name: "End terminal" })
-    .click();
+  await expect(page.getByRole("dialog", { name: "End terminal?" })).toHaveCount(0);
   await expect
     .poll(() => coreTerminalAddresses(core.socketPath), { timeout: 20_000 })
     .not.toContain(endedAddress);

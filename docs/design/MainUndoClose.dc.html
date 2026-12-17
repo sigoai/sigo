@@ -19,19 +19,22 @@ body{margin:0}
   <dc-import name="DeskShell" theme="{{theme}}" focus="claude" claude-view="terminal" panes="{{panes}}" toast="{{toast}}" hint-size="100%,900px"></dc-import>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"undo":{"editor":"enum","options":["offer","fallback","failed"],"default":"offer"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"undo":{"editor":"enum","options":["offer","several","fallback","partial","failed"],"default":"offer"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Undo close (SIGO-280): after "Close pane (keep running)" succeeds, a bottom toast shows for 8 seconds with "Undo ⌘⇧T";
-    // only remembers the latest close in the current window; not across devices, no multi-level stack. ⌘⇧T stays usable after the toast disappears, until the next close
-    // offer: zsh pane just closed, layout has only two cells left
-    // fallback: the original position was changed by another client; restored in a new tab in the original Space, with an explanation
-    // failed: the terminal exited in the meantime, undo unavailable, current layout kept
+    // Undo close (decision 0152): every close that keeps programs running shows one notice for 8 seconds; closes in a row update it.
+    // Undo reopens the latest close and can be pressed again; an exact restore shows no message.
+    // offer: the zsh pane just closed; several: more closes in a row share the notice
+    // fallback: the original position is gone, so the pane opened in a new tab of its Space
+    // partial: a tab came back without the terminals that had ended
+    // failed: the program ended in the meantime; the layout stays and the next undo reopens the close before it
     const undo = this.props.undo ?? 'offer';
     const toasts = {
-      offer: { text: 'Closed pane "zsh", terminal still running', detail: '', action: 'Undo', kbd: '⌘⇧T' },
-      fallback: { text: 'Restored "zsh" in a new tab', detail: 'The original tab layout was changed by iPhone, so it did not fit back in place', action: '', kbd: '' },
-      failed: { text: 'Could not restore "zsh"', detail: 'This terminal has exited; the current layout stays as is', action: '', kbd: '' }
+      offer: { text: 'Closed "zsh", still running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
+      several: { text: 'Closed 2 panes and 1 tab, still running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
+      fallback: { text: 'Reopened "zsh" in a new tab', detail: 'Its original place in the layout is gone.', action: '', kbd: '' },
+      partial: { text: 'Reopened tab "main"', detail: '1 ended terminal was left out.', action: '', kbd: '' },
+      failed: { text: 'Could not reopen "zsh"', detail: 'Its program has ended.', action: '', kbd: '' }
     };
     const panes = [
       { id: 'claude', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · feat/sigo-13', status: 'attention', chatAvailable: true, span: false, footer: 'Waiting for reply · 4 min' },

@@ -61,6 +61,8 @@ export async function editLayout(
       return { kind: "settled", snapshot, obsolete: false, createdPaneId: paneId };
     }
   }
+  if (intent.kind === "restore-closed")
+    throw new Error("The Host daemon applies restore-closed; it has to ask core what is live.");
   const value = applyIntent(currentDoc, intent);
   if (!value || value === snapshot.value) return { kind: "settled", snapshot, obsolete: !value };
   const result = await documents.write(DOCUMENT, version, value);

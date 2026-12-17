@@ -93,6 +93,17 @@ export function decodeProtoEditLayoutResponse(resp: EditLayoutResponse): ProtoEd
         ...(settled.createdTabId !== undefined && { createdTabId: settled.createdTabId }),
         ...(settled.createdPaneId !== undefined && { createdPaneId: settled.createdPaneId }),
         ...(settled.focusedPaneId !== undefined && { focusedPaneId: settled.focusedPaneId }),
+        ...(settled.needsConfirmation && { needsConfirmation: true }),
+        ...(settled.restored && {
+          restored: {
+            spaceId: settled.restored.spaceId,
+            tabId: settled.restored.tabId,
+            paneId: settled.restored.paneId,
+            moved: settled.restored.moved,
+            alreadyOpen: settled.restored.alreadyOpen,
+            exited: settled.restored.exited,
+          },
+        }),
         ...(settled.releaseFailures.length > 0 && {
           releaseFailures: settled.releaseFailures.map((item) => ({
             address: item.address,

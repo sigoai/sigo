@@ -8,7 +8,7 @@ import { z } from "zod";
 
 const metadata = z.tuple([
   z.string().min(1),
-  z.enum(["localStorage", "expo-sqlite/kv-store"]),
+  z.enum(["localStorage", "sessionStorage", "expo-sqlite/kv-store"]),
   z.enum(["device", "service", "environment"]),
 ]);
 const diagnostics = z.object({
@@ -46,12 +46,14 @@ function registryFromSource(sources) {
         expect(message.startsWith("["), `${filename}: ${message}`).toBe(true);
         const row = metadata.parse(JSON.parse(message));
         const [, medium] = row;
-        const expectedMedium = {
-          mobile: "expo-sqlite/kv-store",
-          web: "localStorage",
+        const expectedMedia = {
+          mobile: ["expo-sqlite/kv-store"],
+          web: ["localStorage", "sessionStorage"],
         }[filename.split("/")[1]];
-        if (expectedMedium && medium !== expectedMedium)
-          throw new Error(`${filename}: expected storage medium ${expectedMedium}, got ${medium}`);
+        if (expectedMedia && !expectedMedia.includes(medium))
+          throw new Error(
+            `${filename}: expected storage medium ${expectedMedia.join(" or ")}, got ${medium}`,
+          );
         return [row];
       });
   } finally {

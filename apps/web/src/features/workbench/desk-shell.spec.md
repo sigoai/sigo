@@ -69,7 +69,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 | `explainerEntry`   | Pending                              | Sidebar link after Inbox; the reference selects it in Explainers and shows the dot when opening was deferred (0146).      |
 | `inbox`            | —                                    | Board-only Inbox states cover pinning and row menus (SIGO-278) and public Explainer requests under Needs you (0146).      |
 | `paneProps`        | —                                    | Board-only overlay for demo PaneCard states                                                                               |
-| `toast`            | `sonner` `toast`                     | Undo-close toast is not yet implemented (SIGO-280); code uses global toast                                                |
+| `toast`            | `sonner` `toast`                     | Undo-close notice (decision 0152): `closed-notice.tsx` on the shared toast, centered on the workbench beside the sidebar  |
 | `workEmpty`        | —                                    | Empty work area for no core or no terminals (decision 0080); not implemented yet (SIGO-404)                               |
 | `bots`             | —                                    | Bots section, Inbox bot tasks, and footer are not yet implemented (SIGO-309)                                              |
 | `workspaces`       | —                                    | Footer Workspaces entry and Inbox Task rows are not yet implemented (decision 0069)                                       |

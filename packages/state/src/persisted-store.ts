@@ -12,7 +12,7 @@ export interface SyncKeyValueStorage {
 
 export interface PersistenceKey {
   name: string;
-  medium: "localStorage" | "expo-sqlite/kv-store";
+  medium: "localStorage" | "sessionStorage" | "expo-sqlite/kv-store";
   retention: "device" | "service" | "environment";
 }
 

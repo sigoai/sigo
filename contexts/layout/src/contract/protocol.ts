@@ -57,6 +57,27 @@ const layoutReleaseFailureSchema: z.ZodObject<{
 });
 export type LayoutReleaseFailure = z.infer<typeof layoutReleaseFailureSchema>;
 
+/** Where a `restore-closed` intent put the closed Pane or Tab. */
+const layoutRestoredSchema: z.ZodObject<{
+  spaceId: z.ZodString;
+  tabId: z.ZodString;
+  paneId: z.ZodString;
+  moved: z.ZodBoolean;
+  alreadyOpen: z.ZodBoolean;
+  exited: z.ZodNumber;
+}> = z.object({
+  spaceId: id,
+  tabId: id,
+  paneId: id,
+  /** The original position was gone, so the Pane went into a new Tab. */
+  moved: z.boolean(),
+  /** Nothing was written: the content is already shown at this position. */
+  alreadyOpen: z.boolean(),
+  /** Terminals left out because they had exited. */
+  exited: z.number().int().nonnegative(),
+});
+export type LayoutRestored = z.infer<typeof layoutRestoredSchema>;
+
 export const layoutReceiptSchema: z.ZodObject<{
   snapshot: z.ZodObject<{
     version: z.ZodNumber;
@@ -98,6 +119,8 @@ export const layoutReceiptSchema: z.ZodObject<{
   createdPaneId: z.ZodOptional<z.ZodString>;
   focusedPaneId: z.ZodOptional<z.ZodString>;
   releaseFailures: z.ZodOptional<z.ZodArray<typeof layoutReleaseFailureSchema>>;
+  restored: z.ZodOptional<typeof layoutRestoredSchema>;
+  needsConfirmation: z.ZodOptional<z.ZodLiteral<true>>;
 }> = z.object({
   snapshot: versionedLayoutSchema,
   obsolete: z.boolean(),
@@ -105,6 +128,9 @@ export const layoutReceiptSchema: z.ZodObject<{
   createdPaneId: id.optional(),
   focusedPaneId: id.optional(),
   releaseFailures: z.array(layoutReleaseFailureSchema).optional(),
+  restored: layoutRestoredSchema.optional(),
+  /** `end-if-idle` changed nothing: the terminal is busy or its state is unknown. */
+  needsConfirmation: z.literal(true).optional(),
 });
 
 /**
@@ -153,3 +179,4 @@ export async function* readLayoutEvents(
   }
   if (pending) throw new Error("Incomplete layout event.");
 }
+export type LayoutReceipt = z.infer<typeof layoutReceiptSchema>;

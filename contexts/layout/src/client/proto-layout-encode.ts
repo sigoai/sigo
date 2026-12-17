@@ -17,6 +17,7 @@ import {
   RenamePaneIntentSchema,
   ReorderSpacesIntentSchema,
   ResizeSplitIntentSchema,
+  RestoreClosedIntentSchema,
   ShellLaunchSchema,
   SpacePlacementSchema,
   SplitChildSizeSchema,
@@ -31,13 +32,30 @@ import {
   type EditLayoutRequest,
 } from "@sigo/daemon-protocol";
 
-import type { AgentPreset, LayoutIntent, MovePaneZone } from "../contract.ts";
+import type {
+  AgentPreset,
+  LayoutIntent,
+  MovePaneZone,
+  SplitDirection as SplitDirectionName,
+} from "../contract.ts";
 
-function encodeSplitDirection(direction: "right" | "down"): SplitDirection {
-  return direction === "down" ? SplitDirection.DOWN : SplitDirection.RIGHT;
+function encodeSplitDirection(direction: SplitDirectionName): SplitDirection {
+  switch (direction) {
+    case "right":
+      return SplitDirection.RIGHT;
+    case "down":
+      return SplitDirection.DOWN;
+    case "left":
+      return SplitDirection.LEFT;
+    case "up":
+      return SplitDirection.UP;
+  }
 }
 
-function encodeCloseDisposition(disposition: "keep" | "end" | undefined): CloseDisposition {
+function encodeCloseDisposition(
+  disposition: "keep" | "end" | "end-if-idle" | undefined,
+): CloseDisposition {
+  if (disposition === "end-if-idle") return CloseDisposition.END_IF_IDLE;
   if (disposition === "end") return CloseDisposition.END;
   if (disposition === "keep") return CloseDisposition.KEEP;
   return CloseDisposition.UNSPECIFIED;
@@ -265,6 +283,18 @@ export function encodeProtoLayoutIntent(
         case: "reorderSpaces",
         value: createProto(ReorderSpacesIntentSchema, {
           order: [...intent.order],
+        }),
+      };
+    case "restore-closed":
+      return {
+        case: "restoreClosed",
+        value: createProto(RestoreClosedIntentSchema, {
+          id: intent.id,
+          closedSpaceJson: JSON.stringify(intent.closedSpace),
+          ...(intent.paneId !== undefined && { paneId: intent.paneId }),
+          spaceIndex: intent.spaceIndex,
+          tabIndex: intent.tabIndex,
+          sharedTerminals: [...intent.sharedTerminals],
         }),
       };
     case "move-pane":

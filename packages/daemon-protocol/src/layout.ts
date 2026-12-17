@@ -28,6 +28,7 @@ export {
   RenamePaneIntentSchema,
   ReorderSpacesIntentSchema,
   ResizeSplitIntentSchema,
+  RestoreClosedIntentSchema,
   ShellLaunchSchema,
   SpacePlacementSchema,
   SplitChildSizeSchema,

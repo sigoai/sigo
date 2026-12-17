@@ -13,9 +13,17 @@ import {
 import { directCreateKind } from "./workbench-layout-intent.ts";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
 
+export interface LayoutApplied {
+  tabId?: string;
+  paneId?: string;
+  focusedPaneId?: string;
+  /** `end-if-idle` left the terminal running: ask the user first. */
+  needsConfirmation?: true;
+}
+
 export type SubmitLayout = (
   intent: LayoutIntent,
-  onApplied?: (created?: { tabId?: string; paneId?: string; focusedPaneId?: string }) => void,
+  onApplied?: (applied?: LayoutApplied) => void,
   previewVersion?: number,
   onRejected?: () => void,
 ) => false | undefined;
@@ -54,7 +62,7 @@ export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
   }
   function submit(
     intent: LayoutIntent,
-    onApplied?: (created?: { tabId?: string; paneId?: string; focusedPaneId?: string }) => void,
+    onApplied?: (applied?: LayoutApplied) => void,
     previewVersion?: number,
     onRejected?: () => void,
   ) {
@@ -74,7 +82,13 @@ export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
         ...(previewVersion !== undefined && { preview: true }),
       },
       {
-        onSuccess: ({ obsolete, createdTabId, createdPaneId, focusedPaneId }) => {
+        onSuccess: ({
+          obsolete,
+          createdTabId,
+          createdPaneId,
+          focusedPaneId,
+          needsConfirmation,
+        }) => {
           if (obsolete) {
             onRejected?.();
             if (directKind === "split") toast.error("The pane to split changed. Please try again.");
@@ -87,6 +101,7 @@ export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
             ...(createdTabId && { tabId: createdTabId }),
             ...(createdPaneId && { paneId: createdPaneId }),
             ...(focusedPaneId && { focusedPaneId }),
+            ...(needsConfirmation && { needsConfirmation }),
           });
         },
         onError: (error) => {

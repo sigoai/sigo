@@ -109,6 +109,8 @@ export function matchWebWorkbenchAction(
         id === "copy-terminal-id" ||
         // Root search (ADR-0065) works from anywhere outside editors and dialogs, Workspaces included.
         id === "command-palette" ||
+        // A close can leave nothing focused, or no workbench at all.
+        id === "reopen-closed" ||
         (inScratch && id === "toggle-pane-zoom") ||
         (peekRoot
           ? id === "next-attention"

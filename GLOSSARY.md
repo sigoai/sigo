@@ -118,7 +118,11 @@ The short identifier core assigns to a terminal, such as `t7`, or `vps/t3` on a 
 _Avoid_: Terminal address (in UI copy), pane ID
 
 **Close / End**:
-Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `Close tab (keep running)`) removes the terminal from the layout while core keeps running the program, and supports single-window undo for the most recent close. **End** (`End terminal`) removes it from the layout and asks core to terminate the program.
+Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `Close tab (keep running)`) removes the terminal from the layout while core keeps running the program, and can be undone repeatedly, most recent first, from the window that closed it; undo covers panes, tabs, and the space removed with its last tab. **End** (`End terminal`) removes it from the layout and asks core to terminate the program.
+
+**Unplaced terminal**:
+A live terminal that no pane in its core's layout displays, whether its pane was closed or it was started without one. The Scratch terminal is not one. User-facing UI groups these under **Running in background**.
+_Avoid_: Background terminal (also used for terminals in hidden tabs), parked terminal, detached terminal
 
 **Workbench scene**:
 The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
