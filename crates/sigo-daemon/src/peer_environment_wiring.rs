@@ -84,7 +84,7 @@ impl sigo_peer_environment::ApprovalGatePort for DaemonApprovalGatePort {
         Box::pin(async move {
             let result = approvals
                 .admit(
-                    &peer,
+                    &crate::inbox_wiring::inbox_peer(&peer),
                     OperationApprovalFacts {
                         action: facts.action,
                         target: facts.target,
@@ -186,11 +186,11 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
             let inbox_request = request.request.as_ref().and_then(|r| {
                 let pref = r.reference.as_ref()?;
                 Some(InboxRequest {
-                    reference: TerminalReference {
-                        environment_id: pref.environment_id.clone(),
-                        core_id: pref.core_id.clone(),
-                        address: pref.terminal_id.clone(),
-                    },
+                    reference: TerminalReference::try_new(
+                        pref.environment_id.clone(),
+                        pref.core_id.clone(),
+                        pref.terminal_id.clone(),
+                    )?,
                     created_at: r.created_at,
                     turn: r.turn,
                     blocked_at: r.blocked_at,
