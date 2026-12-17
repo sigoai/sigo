@@ -178,11 +178,11 @@ describe("proto conversations codec", () => {
         id: 2,
         payload: {
           case: "unavailable",
-          value: { reason: UnavailableReason.NOT_LAUNCHED_BY_SIGO },
+          value: { reason: UnavailableReason.CODEX_DAEMON_MODE },
         },
       }),
     );
-    expect(unavail).toEqual({ id: 2, op: "unavailable", reason: "not_launched_by_sigo" });
+    expect(unavail).toEqual({ id: 2, op: "unavailable", reason: "codex_daemon_mode" });
 
     const end = decodeProtoConversationResponse(
       createProto(ChannelResponseSchema, {

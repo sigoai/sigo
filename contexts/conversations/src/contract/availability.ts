@@ -11,7 +11,7 @@ export const conversationUnavailableReasonSchema: z.ZodEnum<{
   remote_machine: "remote_machine";
   unsupported_agent_version: "unsupported_agent_version";
   unreadable_transcript: "unreadable_transcript";
-  not_launched_by_sigo: "not_launched_by_sigo";
+  codex_daemon_mode: "codex_daemon_mode";
 }> = z.enum([
   "not_agent_terminal",
   "unsupported_agent",
@@ -26,8 +26,8 @@ export const conversationUnavailableReasonSchema: z.ZodEnum<{
   // to parse, so Chat could show a wrong or partial conversation.
   "unsupported_agent_version",
   "unreadable_transcript",
-  // Codex names its conversation only to the SessionStart hook Sigo adds when it launches Codex from the Create menu;
-  // a Codex typed into a terminal has no hook, so Chat cannot tell which conversation it is in.
-  "not_launched_by_sigo",
+  // Codex is running in its default shared app-server daemon mode, where the background daemon holds all rollouts and
+  // the terminal's foreground process holds none, so Chat cannot safely match it to a conversation (ADR-0086).
+  "codex_daemon_mode",
 ]);
 export type ConversationUnavailableReason = z.infer<typeof conversationUnavailableReasonSchema>;

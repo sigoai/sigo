@@ -5,12 +5,12 @@ import type { ConversationUnavailableReason } from "./availability.ts";
 // label.
 
 /**
- * Where an agent's Chat comes from: its own transcript, found by its process (`transcript`, Claude Code), or the
- * rollout the hook Sigo launches it with names (`rollout`, Codex).
+ * Where an agent's Chat comes from: its own transcript (`transcript`, Claude Code) or rollout (`rollout`, Codex),
+ * both discovered from the agent's local process (ADR-0086).
  */
 export type ChatSourceKind = "transcript" | "rollout";
 
-/** The hook Sigo launches an agent with: Codex's names its conversation, Claude Code's reports its permission requests. */
+/** The per-launch PermissionRequest hook Sigo attaches when launching Claude Code or Codex. */
 export type ChatHook = "claude" | "codex";
 
 /** An agent's runtime as host runtime discovery and Agent limits name it (ADR-0053). */
@@ -75,15 +75,14 @@ export function chatLaunch(runtime: string): ChatAgent | undefined {
 }
 
 /**
- * Why a terminal has no Chat source, or undefined when it has one (ADR-0086): a transcript always; a rollout only
- * when Sigo launched the agent with its hook (`launched`, the terminal's label).
+ * Why a terminal has no Chat source, or undefined when its agent has an adapter (ADR-0086). Host daemon determines
+ * live availability (for example, Codex in default daemon mode returns `codex_daemon_mode`).
  */
 export function missingChatSource(
   app: string | null | undefined,
-  launched: boolean,
+  _launched = false,
 ): ConversationUnavailableReason | undefined {
   const source = chatAgent(app)?.source;
-  if (source === "transcript") return undefined;
-  if (source === "rollout") return launched ? undefined : "not_launched_by_sigo";
+  if (source !== undefined) return undefined;
   return app ? "unsupported_agent" : "not_agent_terminal";
 }

@@ -407,18 +407,21 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     );
     await page.keyboard.press("Escape");
 
-    // A Codex typed into the terminal, without Sigo's Chat hook: Chat stays disabled once its status arrives, with a
-    // reason saying where Chat works.
+    // A Codex typed into the terminal in default daemon mode: Chat can be opened and explains why daemon mode is
+    // unavailable, telling the user to start Codex from Sigo or run `codex --no-daemon`.
     const codexPane = page.locator('[data-layout-pane="pane-codex"]');
     await expect(async () => {
       await codexPane.getByRole("button", { name: "Pane menu" }).click();
-      await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toContainText(
-        "Chat works for Codex and Antigravity started from the Create menu",
-        { timeout: 1000 },
-      );
+      await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toBeEnabled({
+        timeout: 1000,
+      });
     }).toPass({ timeout: 20_000 });
-    await expect(page.getByRole("menuitemradio", { name: /Chat/ })).toBeDisabled();
-    await page.keyboard.press("Escape");
+    await page.getByRole("menuitemradio", { name: /Chat/ }).click();
+    await expect(codexPane.locator('[data-slot="pane-card-chat"]')).toContainText(
+      "Codex is running in daemon mode, so Chat cannot match this terminal to its conversation. Start Codex from Sigo or run codex --no-daemon. The terminal view still works.",
+      { timeout: 15_000 },
+    );
+    await codexPane.getByRole("tab", { name: "Terminal" }).click();
 
     const claudePane = page.locator('[data-layout-pane="pane-claude"]');
     await expect(claudePane).toBeVisible();

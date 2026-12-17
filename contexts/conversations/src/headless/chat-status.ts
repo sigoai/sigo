@@ -22,7 +22,8 @@ export const CHAT_UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string
   transcript_not_found: "This conversation's transcript was not found",
   unsupported_agent_version: "This version of the agent is not supported by this version of Sigo",
   unreadable_transcript: "This conversation's transcript could not be read",
-  not_launched_by_sigo: "Chat works for Codex and Antigravity started from the Create menu",
+  codex_daemon_mode:
+    "Codex is running in daemon mode, so Chat cannot match this terminal to its conversation. Start Codex from Sigo or run codex --no-daemon",
 };
 
 export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {

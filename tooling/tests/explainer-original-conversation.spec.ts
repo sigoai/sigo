@@ -405,20 +405,16 @@ test("Codex delivers sequentially to original conversation with busy/draft safet
       const initialPage = join(temp, "original.html");
       writeFileSync(initialPage, PAGE_HTML);
 
-      const codexChat = crypto.randomUUID();
       const sessionId = crypto.randomUUID();
-      const transcript = join(temp, "codex-rollout.jsonl");
+      const sessionsDir = join(temp, ".codex", "sessions", "2026", "12", "17");
+      mkdirSync(sessionsDir, { recursive: true });
+      const transcript = join(sessionsDir, `rollout-2026-12-17T10-00-00-${sessionId}.jsonl`);
       writeFileSync(
         transcript,
         JSON.stringify({
           type: "session_meta",
           payload: { id: sessionId, cwd: repo, cli_version: "0.175.0" },
         }) + "\n",
-      );
-      mkdirSync(join(stateDir, "codex-chat"), { recursive: true });
-      writeFileSync(
-        join(stateDir, "codex-chat", `${codexChat}.json`),
-        JSON.stringify({ session_id: sessionId, transcript_path: transcript }),
       );
 
       const codexBin = join(bin, "codex");
@@ -429,14 +425,14 @@ test("Codex delivers sequentially to original conversation with busy/draft safet
         repo,
         serviceOrigin: service.origin.origin,
         initialPage,
+        rolloutPath: transcript,
       });
 
       try {
         const launch = await coreRpc(destinationSocket, "terminal.run", {
-          argv: [codexBin, "interactive"],
+          argv: [codexBin, "--no-daemon", "interactive"],
           cwd: repo,
           no_parent: true,
-          labels: { "sigo.codex-chat": codexChat },
         });
         expect(launch?.error).toBeUndefined();
         const originalAddress = z.object({ address: z.string() }).parse(launch?.result).address;

@@ -601,7 +601,7 @@ impl ChatAdapterRegistry {
     pub fn with_builtin_adapters() -> Self {
         let mut registry = Self::new();
         registry.register(Arc::new(ClaudeAdapter));
-        registry.register(Arc::new(CodexAdapter));
+        registry.register(Arc::new(CodexAdapter::new()));
         registry
     }
 

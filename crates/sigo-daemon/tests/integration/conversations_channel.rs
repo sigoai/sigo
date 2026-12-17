@@ -237,7 +237,11 @@ async fn spawn_mock_core(
     })
 }
 
-fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcState> {
+fn build_rpc_state(
+    state_dir: PathBuf,
+    core_socket: PathBuf,
+    codex_home: Option<PathBuf>,
+) -> Arc<DaemonRpcState> {
     let core_config = CoreConfig {
         source: CoreSourceKind::Explicit,
         sockets: vec![core_socket],
@@ -308,9 +312,15 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
             RuntimeSupervisorConfig::from_env(state_dir, "env-test".to_owned()),
             SupervisionRegistry::new(),
         ),
-        chat_adapters: Arc::new(
-            sigo_daemon::conversations::adapter::ChatAdapterRegistry::default(),
-        ),
+        chat_adapters: Arc::new({
+            let mut registry = sigo_daemon::conversations::adapter::ChatAdapterRegistry::default();
+            if let Some(home) = codex_home {
+                registry.register(Arc::new(
+                    sigo_daemon::conversations::codex::CodexAdapter::with_codex_home(home),
+                ));
+            }
+            registry
+        }),
         restart_tx: None,
         allow_remote_writes: true,
     })
@@ -331,10 +341,13 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     let root = temp_dir("sigo-conv-int");
     let state_dir = root.join("state");
     let claude_home = root.join(".claude");
+    let codex_home = root.join(".codex");
+    let codex_sessions_day = codex_home.join("sessions/2026/12/17");
     let codex_reports = state_dir.join("codex-chat");
     let put_dir = root.join("staged");
     fs::create_dir_all(claude_home.join("sessions")).unwrap();
     fs::create_dir_all(claude_home.join("projects/-work-app")).unwrap();
+    fs::create_dir_all(&codex_sessions_day).unwrap();
     fs::create_dir_all(&codex_reports).unwrap();
     fs::create_dir_all(&put_dir).unwrap();
 
@@ -374,10 +387,12 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     )
     .unwrap();
 
-    // Seed Codex rollout + SessionStart + PermissionRequest hooks.
+    // Seed Codex rollout (held open by this process to match process-based discovery) +
+    // PermissionRequest hook report.
     let codex_token = "019b0000-0000-7000-8000-000000000099";
     let codex_session = "019b0000-0000-7000-8000-0000000000aa";
-    let codex_rollout = root.join("codex.rollout.jsonl");
+    let codex_rollout =
+        codex_sessions_day.join(format!("rollout-2026-12-17T10-00-00-{codex_session}.jsonl"));
     fs::write(
         &codex_rollout,
         format!(
@@ -387,15 +402,16 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         ),
     )
     .unwrap();
-    fs::write(
-        codex_reports.join(format!("{codex_token}.json")),
-        serde_json::to_string(&json!({
-            "session_id": codex_session,
-            "transcript_path": codex_rollout.to_string_lossy(),
-        }))
-        .unwrap(),
-    )
-    .unwrap();
+    let _codex_rollout_fd = fs::File::open(&codex_rollout).unwrap();
+    let codex_rollout_for_child = fs::File::open(&codex_rollout).unwrap();
+    let mut codex_child = std::process::Command::new("/bin/sleep")
+        .arg("60")
+        .stdin(std::process::Stdio::from(codex_rollout_for_child))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn codex rollout holder");
+    let codex_pid = codex_child.id();
     fs::write(
         codex_reports.join(format!("{codex_token}.permission.json")),
         serde_json::to_string(&json!({
@@ -432,15 +448,20 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
             json!({
                 "address": "t-codex",
                 "state": "live",
-                "pid": 1002,
+                "pid": codex_pid,
                 "created_ms": 1700000000001u64,
                 "cwd": "/work/app",
                 "cols": 80,
                 "rows": 24,
                 "screen": "exact",
-                "argv": ["codex"],
+                "argv": ["codex", "--no-daemon"],
                 "labels": { "sigo.codex-chat": codex_token },
-                "foreground": { "pid": 5252, "name": "codex", "cwd": "/work/app" },
+                "foreground": {
+                    "pid": codex_pid,
+                    "name": "codex",
+                    "argv": ["codex", "--no-daemon"],
+                    "cwd": "/work/app"
+                },
                 "status": { "state": "working", "app": "codex" }
             }),
             json!({
@@ -453,8 +474,14 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
                 "rows": 24,
                 "screen": "exact",
                 "reported": true,
+                "argv": ["codex", "--no-daemon"],
                 "labels": { "sigo.codex-chat": codex_token },
-                "foreground": { "pid": publisher.pid, "name": "codex", "cwd": "/work/app" },
+                "foreground": {
+                    "pid": publisher.pid,
+                    "name": "codex",
+                    "argv": ["codex", "--no-daemon"],
+                    "cwd": "/work/app"
+                },
                 "status": { "state": "working", "app": "codex" }
             }),
             json!({
@@ -500,7 +527,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         )
         .unwrap();
     drop(environment_db);
-    let rpc_state = build_rpc_state(state_dir.clone(), core_socket);
+    let rpc_state = build_rpc_state(state_dir.clone(), core_socket, Some(codex_home));
     let env_id = rpc_state.environment_id();
 
     // 1. Local owner channel test: open, append, older, send, suggestion, stop, image_cancel, image, codex hooks.
@@ -898,6 +925,8 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
 
     r_dispatch.abort();
     core_handle.abort();
+    let _ = codex_child.kill();
+    let _ = codex_child.wait();
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -948,7 +977,7 @@ async fn antigravity_reports_unsupported_agent_and_set_config_returns_unavailabl
     let core_handle = spawn_mock_core(core_socket.clone(), Arc::clone(&mock_core)).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let rpc_state = build_rpc_state(state_dir.clone(), core_socket);
+    let rpc_state = build_rpc_state(state_dir.clone(), core_socket, None);
     let env_id = rpc_state.environment_id();
 
     let (server_sock, client_sock) = UnixStream::pair().unwrap();

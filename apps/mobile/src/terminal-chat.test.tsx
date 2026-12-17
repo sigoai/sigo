@@ -162,11 +162,11 @@ test("declares the Terminal native bar description to the stack host while mount
   expect(published.at(-1)).toBeUndefined();
 });
 
-test("agent-reported Claude Code has a Chat source, Codex only with Sigo's Chat hook", () => {
+test("agent-reported Claude Code and Codex always have a Chat source regardless of launch hook", () => {
   expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true }, false)).toBe(true);
   expect(hasChatSource({ key: "claude", name: "Claude Code", agent: false }, false)).toBe(false);
   expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, true)).toBe(true);
-  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, false)).toBe(false);
+  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, false)).toBe(true);
   expect(hasChatSource(undefined, true)).toBe(false);
 });
 

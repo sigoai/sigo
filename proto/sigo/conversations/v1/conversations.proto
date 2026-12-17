@@ -407,9 +407,11 @@ enum UnavailableReason {
   UNAVAILABLE_REASON_REMOTE_MACHINE = 7;
   UNAVAILABLE_REASON_UNSUPPORTED_AGENT_VERSION = 8;
   UNAVAILABLE_REASON_UNREADABLE_TRANSCRIPT = 9;
-  UNAVAILABLE_REASON_NOT_LAUNCHED_BY_SIGO = 10;
+  // Retired by ADR-0086; kept on wire for buf FILE compatibility.
+  UNAVAILABLE_REASON_NOT_LAUNCHED_BY_SIGO = 10 [deprecated = true];
   // Retired by ADR-0086; kept on wire for buf FILE compatibility.
   UNAVAILABLE_REASON_AGENT_SIGNED_OUT = 11 [deprecated = true];
+  UNAVAILABLE_REASON_CODEX_DAEMON_MODE = 12;
 }
 
 enum ChannelErrorCode {

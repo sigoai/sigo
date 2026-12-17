@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -14,7 +13,7 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 
 /**
  * Stand-in agent in raw mode: arguments are the test root, `claude-code` or `codex`, its conversation id, then
- * `stubborn` to keep working through Esc, or for Codex the launch token its Chat hook reports under. It starts a turn at once (the user's message and part of a reply), starts
+ * `stubborn` to keep working through Esc. It starts a turn at once (the user's message and part of a reply), starts
  * another on `w`, and on Esc writes the stop the way its agent does: Claude Code a `[Request interrupted by user]`
  * message after the partial reply, Codex only `turn_aborted`. Every read goes to `<root>/<session>.keys`.
  */
@@ -26,6 +25,7 @@ stubborn = extra == 'stubborn'
 keys = open(root + '/' + session + '.keys', 'ab', buffering=0)
 fd = sys.stdin.fileno()
 tty.setraw(fd)
+rollout_fd = None
 def report(state):
     os.write(1, ('\x1b]7501;state=' + state + ':app=' + app + '\x1b\\').encode())
 if app == 'claude-code':
@@ -35,12 +35,12 @@ if app == 'claude-code':
     with open(root + '/.claude/sessions/' + str(os.getpid()) + '.json', 'w') as f:
         json.dump({'pid': os.getpid(), 'sessionId': session, 'cwd': '/work/app'}, f)
 else:
-    path = root + '/' + session + '.rollout.jsonl'
-    os.makedirs(root + '/state/codex-chat', exist_ok=True)
-    with open(root + '/state/codex-chat/' + extra + '.json', 'w') as f:
-        json.dump({'session_id': session, 'transcript_path': path}, f)
+    sessions_dir = root + '/.codex/sessions/2026/12/17'
+    os.makedirs(sessions_dir, exist_ok=True)
+    path = sessions_dir + '/rollout-2026-12-17T10-00-00-' + session + '.jsonl'
     with open(path, 'w') as f:
         f.write(json.dumps({'type': 'session_meta', 'payload': {'id': session, 'cwd': '/work/app', 'cli_version': '0.175.0'}}) + '\n')
+    rollout_fd = open(path, 'rb')
 def append(record):
     with open(path, 'a') as f:
         f.write(json.dumps(record) + '\n')
@@ -102,9 +102,6 @@ test("Stop in Chat ends the agent's turn through core, keeps the PTY size, and s
     coreStarted = true;
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "bin", "stop-agent.py"), STOP_AGENT);
-    // Host daemon's state folder must stay private; the fake Codex's hook report goes inside it.
-    mkdirSync(join(root, "state", "codex-chat"), { recursive: true, mode: 0o700 });
-    const token = randomUUID();
     const sessions = {
       claude: "00000000-0000-4000-8000-000000000011",
       codex: "019b0000-0000-7000-8000-000000000012",
@@ -137,8 +134,8 @@ test("Stop in Chat ends the agent's turn through core, keeps the PTY size, and s
         ) as { address: string }
       ).address;
     const claude = agent("claude", "claude-code");
-    // Started from the Create menu, Codex carries the launch token its Chat hook reports under.
-    const codex = agent("codex", "codex", ["--label", `sigo.codex-chat=${token}`], [token]);
+    // Hand-typed Codex in `--no-daemon` mode holds its rollout open directly (ADR-0086).
+    const codex = agent("codex", "codex", [], ["--no-daemon"]);
     const stubborn = agent("stubborn", "claude-code", [], ["stubborn"]);
     const keys = (name: keyof typeof sessions) => {
       try {

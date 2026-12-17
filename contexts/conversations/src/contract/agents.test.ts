@@ -11,9 +11,9 @@ describe("Chat source", () => {
     expect(missingChatSource(undefined, false)).toBe("not_agent_terminal");
   });
 
-  test("Codex only when Sigo launched it with the Chat hook", () => {
+  test("Codex always has a Chat source regardless of whether Sigo launched it", () => {
     expect(missingChatSource("codex", true)).toBeUndefined();
-    expect(missingChatSource("codex", false)).toBe("not_launched_by_sigo");
+    expect(missingChatSource("codex", false)).toBeUndefined();
   });
 
   test("Antigravity reports unsupported_agent until its native adapter is wired", () => {

@@ -96,23 +96,16 @@ test("a real isolated Host delivers signed work once and records explicit answer
         writeFileSync(initialPage, html);
         writeFileSync(changedPage, "<!doctype html><p>Resume at the last confirmed cursor.</p>");
 
-        const codexChat = crypto.randomUUID();
         const session = crypto.randomUUID();
-        const transcript = join(temp, "synthetic-rollout.jsonl");
+        const sessionsDir = join(temp, ".codex", "sessions", "2026", "12", "17");
+        mkdirSync(sessionsDir, { recursive: true });
+        const transcript = join(sessionsDir, `rollout-2026-12-17T10-00-00-${session}.jsonl`);
         writeFileSync(
           transcript,
           JSON.stringify({
             type: "session_meta",
             payload: { id: session, cwd: repo, cli_version: "0.175.0" },
           }) + "\n",
-        );
-        mkdirSync(join(stateDir, "codex-chat"), { recursive: true });
-        writeFileSync(
-          join(stateDir, "codex-chat", codexChat + ".json"),
-          JSON.stringify({
-            session_id: session,
-            transcript_path: transcript,
-          }),
         );
 
         // This process implements the provider's OSC metadata locally. It never reads credentials
@@ -127,6 +120,7 @@ proof = Path(${JSON.stringify(temp)})
 state = ${JSON.stringify(stateDir)}
 expected = ${JSON.stringify(repo)}
 assert os.getcwd() == expected
+rollout_fd = open(${JSON.stringify(transcript)}, "rb")
 os.write(1, b"\\x1b]7501;state=working:app=codex\\x1b\\\\")
 time.sleep(1)
 environment = dict(os.environ)
@@ -174,10 +168,9 @@ command("explainer", "answer", "--stdin", stdin=b"Only this explicit fixture ans
         );
 
         const launch = await coreRpc(destinationSocket, "terminal.run", {
-          argv: [fixtureBin, "initial"],
+          argv: [fixtureBin, "--no-daemon", "initial"],
           cwd: repo,
           no_parent: true,
-          labels: { "sigo.codex-chat": codexChat },
         });
         expect(launch?.error).toBeUndefined();
         const localOrigin = await fixture.destinationOrigin();
@@ -418,9 +411,10 @@ test("a different Computer authorizes and delivers a retargeted v2 follow-up usi
       const initialPage = join(sourceTemp, "original.html");
       writeFileSync(initialPage, html);
 
-      const codexChat = crypto.randomUUID();
       const session = crypto.randomUUID();
-      const transcript = join(sourceTemp, "synthetic-rollout.jsonl");
+      const sourceSessionsDir = join(sourceTemp, ".codex", "sessions", "2026", "12", "17");
+      mkdirSync(sourceSessionsDir, { recursive: true });
+      const transcript = join(sourceSessionsDir, `rollout-2026-12-17T10-00-00-${session}.jsonl`);
       writeFileSync(
         transcript,
         JSON.stringify({
@@ -428,17 +422,13 @@ test("a different Computer authorizes and delivers a retargeted v2 follow-up usi
           payload: { id: session, cwd: sourceRepo, cli_version: "0.175.0" },
         }) + "\n",
       );
-      mkdirSync(join(sourceStateDir, "codex-chat"), { recursive: true });
-      writeFileSync(
-        join(sourceStateDir, "codex-chat", `${codexChat}.json`),
-        JSON.stringify({ session_id: session, transcript_path: transcript }),
-      );
 
       const sourceCodex = join(sourceBin, "codex");
       writeFileSync(
         sourceCodex,
         `#!/usr/bin/env python3
 import os, subprocess, sys, time
+rollout_fd = open(${JSON.stringify(transcript)}, "rb")
 os.write(1, b"\\x1b]7501;state=working:app=codex\\x1b\\\\")
 time.sleep(1)
 env = dict(os.environ)
@@ -491,10 +481,9 @@ subprocess.run([
       expect(keepAlive?.error).toBeUndefined();
 
       const launch = await coreRpc(sourceSocket, "terminal.run", {
-        argv: [sourceCodex],
+        argv: [sourceCodex, "--no-daemon"],
         cwd: sourceRepo,
         no_parent: true,
-        labels: { "sigo.codex-chat": codexChat },
       });
       expect(launch?.error).toBeUndefined();
 

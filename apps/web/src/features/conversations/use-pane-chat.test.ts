@@ -52,6 +52,16 @@ test("without a saved choice, Web and Desktop default to Terminal regardless of 
   expect(shownView(PANE_VIEW_STORED.chat, false)).toBe("terminal");
 });
 
+test("hand-typed Codex without a Sigo launch hook still offers the Chat switcher", () => {
+  const client = environmentClient({ via: "local", environmentId: "env" });
+  const reference = { environmentId: "env", coreId: "core", address: "t-codex-manual" };
+  const pane = renderHook(() =>
+    usePaneChat(client, reference, true, "codex", false, "t-codex-manual:view"),
+  );
+  expect(pane.result.current.available).toBe(true);
+  expect(pane.result.current.view).toBe("terminal");
+});
+
 test("Antigravity reports an explicit unsupported reason without mentioning the Create menu", () => {
   const client = environmentClient({ via: "local", environmentId: "env" });
   const reference = { environmentId: "env", coreId: "core", address: "t-agy" };

@@ -880,25 +880,9 @@ impl LayoutManager {
             labels.insert(TERMINAL_NAME_LABEL.to_owned(), name.clone());
         }
 
-        let mut agent_extra_args: Vec<String> = Vec::new();
-        if on.is_none()
-            && let Some(dir) = state_dir
-            && let ParsedTerminalLaunch::AgentPreset(preset) = req.run
-        {
-            let hook_agent = match preset {
-                ParsedAgentPreset::Claude => Some("claude"),
-                ParsedAgentPreset::Codex => Some("codex"),
-                _ => None,
-            };
-            if let Some(agent_name) = hook_agent {
-                let reports = dir.join("codex-chat");
-                if let Some(hook) =
-                    crate::conversations::hooks::prepare_agent_chat_hook(agent_name, &reports, &[])
-                {
-                    agent_extra_args = hook.args;
-                    labels.insert(hook.label_key.to_owned(), hook.label_value);
-                }
-            }
+        let (agent_extra_args, agent_label) = prepare_agent_launch_args(&req.run, on, state_dir);
+        if let Some((key, value)) = agent_label {
+            labels.insert(key.to_owned(), value);
         }
 
         let argv = if on.is_some() && matches!(req.run, ParsedTerminalLaunch::Shell) {
@@ -1887,6 +1871,41 @@ enum ParsedIntent {
     },
 }
 
+fn prepare_agent_launch_args(
+    run: &ParsedTerminalLaunch,
+    on: Option<&str>,
+    state_dir: Option<&Path>,
+) -> (Vec<String>, Option<(&'static str, String)>) {
+    let ParsedTerminalLaunch::AgentPreset(preset) = run else {
+        return (Vec::new(), None);
+    };
+    if on.is_none()
+        && let Some(dir) = state_dir
+    {
+        let hook_agent = match preset {
+            ParsedAgentPreset::Claude => Some("claude"),
+            ParsedAgentPreset::Codex => Some("codex"),
+            _ => None,
+        };
+        if let Some(agent_name) = hook_agent {
+            let reports = dir.join("codex-chat");
+            if let Some(hook) =
+                crate::conversations::hooks::prepare_agent_chat_hook(agent_name, &reports, &[])
+            {
+                return (hook.args, Some((hook.label_key, hook.label_value)));
+            }
+        }
+    }
+    if matches!(preset, ParsedAgentPreset::Codex) {
+        let base_args = crate::conversations::hooks::CODEX_LAUNCH_BASE_ARGS
+            .iter()
+            .map(|arg| (*arg).to_owned())
+            .collect();
+        return (base_args, None);
+    }
+    (Vec::new(), None)
+}
+
 fn terminal_argv(
     shell: &str,
     launch: &ParsedTerminalLaunch,
@@ -2345,5 +2364,55 @@ fn parse_proto_intent(
                 closing: None,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::conversations::CODEX_CHAT_LABEL;
+
+    #[test]
+    fn codex_create_launch_passes_no_daemon_update_disable_and_permission_hook() {
+        let state_dir =
+            std::env::temp_dir().join(format!("sigo-layout-codex-launch-{}", Uuid::new_v4()));
+        let (args, label) = prepare_agent_launch_args(
+            &ParsedTerminalLaunch::AgentPreset(ParsedAgentPreset::Codex),
+            None,
+            Some(&state_dir),
+        );
+        let (label_key, _label_val) = label.expect("codex permission hook label");
+        assert_eq!(label_key, CODEX_CHAT_LABEL);
+        assert_eq!(args[0], "--no-daemon");
+        assert_eq!(args[1], "-c");
+        assert_eq!(args[2], "check_for_update_on_startup=false");
+        assert!(
+            args.iter()
+                .any(|a| a.starts_with("hooks.PermissionRequest="))
+        );
+        assert!(!args.iter().any(|a| a.contains("SessionStart")));
+
+        let argv = terminal_argv(
+            "/bin/zsh",
+            &ParsedTerminalLaunch::AgentPreset(ParsedAgentPreset::Codex),
+            &args,
+        );
+        let cmd = argv.last().expect("login shell command");
+        assert!(cmd.starts_with("codex '--no-daemon' '-c' 'check_for_update_on_startup=false' "));
+        let _ = std::fs::remove_dir_all(&state_dir);
+    }
+
+    #[test]
+    fn codex_remote_or_stateless_launch_still_passes_no_daemon_and_update_disable() {
+        let (args, label) = prepare_agent_launch_args(
+            &ParsedTerminalLaunch::AgentPreset(ParsedAgentPreset::Codex),
+            Some("remote-host"),
+            None,
+        );
+        assert!(label.is_none());
+        assert_eq!(
+            args,
+            vec!["--no-daemon", "-c", "check_for_update_on_startup=false"]
+        );
     }
 }

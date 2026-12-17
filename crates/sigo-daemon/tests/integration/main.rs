@@ -3,6 +3,7 @@
 mod cloud_host;
 mod conversations_adapter;
 mod conversations_channel;
+mod conversations_codex;
 mod explainer_outbox;
 mod explainer_sources;
 mod inbox_early_and_marks;

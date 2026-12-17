@@ -60,9 +60,9 @@ const INBOX_RETRY_MS = 3_000;
 const CLIPBOARD_READ_MS = 15_000;
 
 /**
- * Whether a terminal's agent has a Chat source (ADR-0086): Claude Code always; Codex when Sigo launched it with its
- * Chat hook (`chatHook`). The program table resolves the reported app (`claude-code`, `codex`) to its key, so any
- * agent under that key counts; `agent` says the agent reported it, as Web's `status.app` check does.
+ * Whether a terminal's agent has a Chat adapter (ADR-0086). The program table resolves the reported app
+ * (`claude-code`, `codex`) to its key, so any agent under that key counts; `agent` says the agent reported it, as
+ * Web's `status.app` check does.
  */
 export function hasChatSource(
   program: ProjectedTerminalProgram | undefined,
