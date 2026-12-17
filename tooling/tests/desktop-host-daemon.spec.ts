@@ -4,9 +4,9 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
-import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { readServingHolder } from "./desktop-daemon-client.ts";
 import {
   answerQuitDialog,
   clickTray,
@@ -45,10 +45,7 @@ test.afterEach(async () => {
 async function hostDaemonPids(electron: ElectronApplication): Promise<number[]> {
   if (isProtoTestBackend()) {
     if (!root) return [];
-    const holder = await findServingHostDaemon(
-      join(root, "state"),
-      AbortSignal.timeout(1_500),
-    ).catch(() => undefined);
+    const holder = await readServingHolder(join(root, "state"));
     return holder?.host === "desktop" ? [holder.pid] : [];
   }
   return electron.evaluate(({ app: electronApp }) =>

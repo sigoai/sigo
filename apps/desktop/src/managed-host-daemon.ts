@@ -1,14 +1,15 @@
-import { setTimeout as delay } from "node:timers/promises";
-
 import type { HostDaemonHolder, HostDaemonState } from "@sigo/environment/contract";
 
 import type { ComputerServiceAction, ComputerServiceIntent } from "./computer-service.ts";
+import { holderFromHello, servingHello } from "./daemon-connection-state.ts";
+import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
 
 const STARTING_GRACE_MS = 10_000;
+const INSTALL_RETRY_MS = 15_000;
+const STOP_CHECK_MS = 1_500;
 
 interface ManagedHostOptions {
-  probe(signal: AbortSignal): Promise<HostDaemonHolder | undefined>;
-  readHolder(): Promise<HostDaemonHolder | undefined>;
+  readonly connection: DesktopUnixDaemonConnection;
   install(signal: AbortSignal): Promise<void>;
   onChange(): void;
   controls?: {
@@ -19,25 +20,46 @@ interface ManagedHostOptions {
   };
 }
 
-/** Observe the Local owner endpoint and request native installation at most once per attachment. */
+/**
+ * Follow the system-managed Host daemon through Desktop's single connection, and request its native installation
+ * (at most one success per attachment) when nothing answers while the computer should be online.
+ */
 export class ManagedHostDaemon {
   readonly #options: ManagedHostOptions;
+  readonly #connection: DesktopUnixDaemonConnection;
   readonly #lifetime = new AbortController();
+  readonly #stopListening: readonly (() => void)[];
   readonly #waiting = new Set<() => void>();
   #holder: HostDaemonHolder | undefined;
   #state: HostDaemonState = { state: "stopped" };
-  #monitoring = false;
+  #launched = false;
   #installed = false;
   #intent: ComputerServiceIntent;
   #action: ComputerServiceAction | undefined;
   #failed = false;
   #installing: Promise<void> | undefined;
-  #missingSince: number | undefined;
-  #wake = new AbortController();
+  /** Set while a failed install waits for its next try. */
+  #installRetry: ReturnType<typeof setTimeout> | undefined;
+  /** Runs while the service should be online but is not; afterwards Settings asks for attention. */
+  #startingTimer: ReturnType<typeof setTimeout> | undefined;
+  #overdue = false;
+  /** The last attempt found no socket, or nothing accepting on it. */
+  #absent = false;
 
   constructor(options: ManagedHostOptions) {
     this.#options = options;
+    this.#connection = options.connection;
     this.#intent = options.controls?.intent ?? "online";
+    this.#stopListening = [
+      this.#connection.onStateChange(({ status }) => {
+        if (status === "connected" || status === "incompatible") this.#absent = false;
+        this.#follow();
+      }),
+      this.#connection.onUnreachable((reason) => {
+        this.#absent = reason === "not_running" || reason === "refused";
+        this.#follow();
+      }),
+    ];
   }
 
   get state(): HostDaemonState {
@@ -70,10 +92,8 @@ export class ManagedHostDaemon {
     const { controls } = this.#options;
     const signal = this.#lifetime.signal;
     if (!controls || this.#action || signal.aborted) return false;
-    const previousIntent = this.#intent;
     this.#action = action;
     this.#failed = false;
-    this.#wake.abort();
     this.#options.onChange();
     try {
       // Suppress automatic install before the native operation, including across an app restart.
@@ -84,33 +104,32 @@ export class ManagedHostDaemon {
       await this.#installing?.catch(() => undefined);
       signal.throwIfAborted();
       if (action === "start") {
-        this.#missingSince = undefined;
+        this.#clearStarting();
         this.#setState("restarting");
         if (controls.start) await controls.start(signal);
         else await this.#options.install(signal);
         controls.persist("online");
         this.#intent = "online";
         this.#installed = true;
+        this.#connection.restart();
       } else {
         await controls.command(action, signal);
-        if (await this.#options.readHolder())
+        if (await this.#connection.answers(AbortSignal.any([signal, stopCheck()])))
           throw new Error("An independent Host daemon remains active.");
         if (action === "uninstall") {
           controls.persist("removed");
           this.#intent = "removed";
         }
-        this.#setState("stopped");
       }
       return true;
     } catch (error: unknown) {
       if (signal.aborted) return false;
-      if (action === "start") this.#intent = previousIntent;
       this.#failed = true;
       console.error(`Could not ${action} the managed Host daemon.`, error);
       return false;
     } finally {
       this.#action = undefined;
-      this.#wake.abort();
+      if (!signal.aborted) this.#follow();
       this.#options.onChange();
     }
   }
@@ -135,14 +154,91 @@ export class ManagedHostDaemon {
   }
 
   launch(): void {
-    if (this.#monitoring || this.#lifetime.signal.aborted) return;
-    this.#monitoring = true;
-    if (this.#intent === "online") this.#setState("restarting");
-    void this.#monitor();
+    if (this.#launched || this.#lifetime.signal.aborted) return;
+    this.#launched = true;
+    if (this.#intent === "online") this.#connection.start();
+    this.#follow();
   }
 
   detach(): void {
+    if (this.#lifetime.signal.aborted) return;
     this.#lifetime.abort();
+    for (const stop of this.#stopListening) stop();
+    this.#clearStarting();
+    clearTimeout(this.#installRetry);
+    this.#connection.close();
+  }
+
+  /** Derive the service state from the connection, and react to an absent service. */
+  #follow(): void {
+    if (!this.#launched || this.#lifetime.signal.aborted) return;
+    const holder = holderFromHello(servingHello(this.#connection.state));
+    if (holder?.host === "cli") {
+      // An explicit offline or removed intent stops reconnecting once the connected service is gone.
+      if (this.#intent !== "online" && !this.#action) {
+        if (this.#connection.state.status !== "connected") return this.#rest();
+      }
+      this.#clearStarting();
+      this.#setState("running", holder);
+      return;
+    }
+    if (this.#action) return;
+    if (this.#intent !== "online") return this.#rest();
+    if (this.#needsInstall()) void this.#install();
+    if (this.#installing) return this.#setState("restarting");
+    if (this.#installRetry) return this.#setState("stopped");
+    this.#startingTimer ??= setTimeout(() => {
+      this.#overdue = true;
+      this.#follow();
+    }, STARTING_GRACE_MS);
+    const { status } = this.#connection.state;
+    const attention = this.#overdue || status === "unavailable" || status === "incompatible";
+    this.#setState(attention && this.#options.controls ? "stopped" : "restarting");
+  }
+
+  #rest(): void {
+    this.#clearStarting();
+    this.#setState("stopped");
+    if (this.#connection.state.status !== "paused") this.#connection.pause();
+  }
+
+  #needsInstall(): boolean {
+    if (this.#installed || this.#installing || this.#installRetry) return false;
+    const { state } = this.#connection;
+    if (state.status === "incompatible") return state.updateTarget === "daemon";
+    // A managed service that just went away is restarting. A legacy Desktop holder never comes back.
+    if (state.status === "reconnecting" && holderFromHello(state.lastHello)?.host === "cli")
+      return false;
+    return this.#absent;
+  }
+
+  async #install(): Promise<void> {
+    const { signal } = this.#lifetime;
+    const installing = this.#options.install(signal);
+    this.#installing = installing;
+    try {
+      await installing;
+      this.#installed = true;
+      this.#installing = undefined;
+      this.#clearStarting();
+      // An action that began meanwhile decides what the connection does next.
+      if (!signal.aborted && !this.#action) this.#connection.restart();
+    } catch (error: unknown) {
+      this.#installing = undefined;
+      if (signal.aborted) return;
+      console.error("Could not install the managed Host daemon.", error);
+      this.#installRetry = setTimeout(() => {
+        this.#installRetry = undefined;
+        this.#follow();
+      }, INSTALL_RETRY_MS);
+    }
+    this.#follow();
+  }
+
+  #clearStarting(): void {
+    clearTimeout(this.#startingTimer);
+    this.#startingTimer = undefined;
+    this.#overdue = false;
   }
 
   #setState(state: "running" | "restarting" | "stopped", holder?: HostDaemonHolder): void {
@@ -157,56 +253,8 @@ export class ManagedHostDaemon {
     if (holder) for (const release of this.#waiting) release();
     this.#options.onChange();
   }
+}
 
-  async #monitor(): Promise<void> {
-    const signal = this.#lifetime.signal;
-    while (!signal.aborted) {
-      const wake = new AbortController();
-      this.#wake = wake;
-      let pause = 1_000;
-      try {
-        if (!this.#action) {
-          const holder = await this.#options.probe(
-            AbortSignal.any([signal, wake.signal, AbortSignal.timeout(1_500)]),
-          );
-          if (signal.aborted) return;
-          if (!wake.signal.aborted && !this.#action) {
-            if (holder?.host === "cli") {
-              this.#missingSince = undefined;
-              this.#setState("running", holder);
-              pause = 3_000;
-            } else if (this.#intent === "online") {
-              // Let the old Desktop release its lock before installing the managed service.
-              this.#missingSince ??= Date.now();
-              const needsAttention =
-                this.#options.controls && Date.now() - this.#missingSince >= STARTING_GRACE_MS;
-              this.#setState(needsAttention ? "stopped" : "restarting");
-              if (!this.#installed && !(await this.#options.readHolder()) && !wake.signal.aborted) {
-                signal.throwIfAborted();
-                this.#installing = this.#options.install(signal);
-                try {
-                  await this.#installing;
-                  this.#installed = true;
-                } finally {
-                  this.#installing = undefined;
-                }
-              }
-            } else {
-              this.#setState("stopped");
-            }
-          }
-        }
-      } catch (error: unknown) {
-        if (signal.aborted) return;
-        if (!wake.signal.aborted) {
-          console.error("Could not connect to the managed Host daemon.", error);
-          this.#setState("stopped");
-          pause = 15_000;
-        }
-      }
-      await delay(pause, undefined, {
-        signal: AbortSignal.any([signal, wake.signal]),
-      }).catch(() => undefined);
-    }
-  }
+function stopCheck(): AbortSignal {
+  return AbortSignal.timeout(STOP_CHECK_MS);
 }

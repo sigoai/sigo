@@ -30,6 +30,8 @@ export interface QuitGuardOptions {
    * Return `true` when the hook takes over quitting (for example, silent update install on exit).
    */
   beforeNormalQuit?(): boolean | Promise<boolean>;
+  /** An update could not be installed, so the app keeps running: undo `beforeExit`. */
+  onUpdateFailed?(): void;
 }
 
 export class QuitGuard {
@@ -104,6 +106,7 @@ export class QuitGuard {
       for (const window of visibleWindows) {
         if (!window.isDestroyed()) window.show();
       }
+      this.#options.onUpdateFailed?.();
       throw error;
     } finally {
       this.#pending = false;

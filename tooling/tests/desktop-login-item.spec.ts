@@ -3,9 +3,9 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
-import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { readServingHolder } from "./desktop-daemon-client.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { isProtoTestBackend } from "./proto-backend/switch.ts";
 
@@ -129,15 +129,7 @@ test("start at login runs Host daemon in the background without opening a window
     .toBe(true);
   if (isProtoTestBackend()) {
     await expect
-      .poll(
-        async () =>
-          (
-            await findServingHostDaemon(join(root!, "state"), AbortSignal.timeout(1_500)).catch(
-              () => undefined,
-            )
-          )?.host,
-        { timeout: 15_000 },
-      )
+      .poll(async () => (await readServingHolder(join(root!, "state")))?.host, { timeout: 15_000 })
       .toBe("desktop");
   } else {
     await expect

@@ -22,6 +22,16 @@ export async function withLocalDaemon<T>(
   }
 }
 
+/** The process serving a state directory, or undefined while none answers. */
+export function readServingHolder(
+  stateDirectory: string,
+): Promise<{ host: string; pid: number } | undefined> {
+  return withLocalDaemon(stateDirectory, async (client) => {
+    const { daemon } = await client.status({ deadlineMs: 1_500 });
+    return daemon && { host: daemon.host, pid: daemon.pid };
+  }).catch(() => undefined);
+}
+
 /** Finds a terminal by address in the Host daemon's catalog; undefined until its core is connected. */
 export function findLocalTerminal(
   stateDirectory: string,

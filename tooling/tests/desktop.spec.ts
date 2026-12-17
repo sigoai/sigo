@@ -119,6 +119,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
         "computerService",
         "addDeviceLogin",
         "onHostDaemonChange",
+        "onDaemonStateChange",
         "loginItem",
         "onLoginItemChange",
         "updates",

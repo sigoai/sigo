@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
-import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
+import { readServingHolder } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
 
@@ -86,7 +86,7 @@ async function launchWorkbench(directory: string) {
 
 /** Who runs the Host daemon that serves this state directory. */
 async function servingHost(directory: string) {
-  return (await findServingHostDaemon(join(directory, "state"), AbortSignal.timeout(5_000)))?.host;
+  return (await readServingHolder(join(directory, "state")))?.host;
 }
 
 /** Open the split-pane tab (sidebar Space -> tab). */

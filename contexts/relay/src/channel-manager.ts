@@ -63,7 +63,7 @@ function stop(target: Entry, preserve = false) {
 }
 
 export function createChannelManager(options: ChannelManagerOptions): ChannelManager {
-  const { readTopic, readProtoTopic, requestTopic, retryTopic } = channelTopics(
+  const { readTopic, readProtoTopic, requestTopic, retryTopic, resumeTopics } = channelTopics(
     (environmentId, phase) => options.mark?.(environmentId, phase),
     options.openProtoTopic
       ? (session, topic, cursor, signal) => options.openProtoTopic?.(session, topic, cursor, signal)
@@ -371,8 +371,10 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         (!target.topics.size && !target.operations)
       )
         return;
-      if (target.attempt) heartbeat(target, target.attempt);
-      else void start(target).catch(() => {});
+      if (target.attempt) {
+        heartbeat(target, target.attempt);
+        resumeTopics(target, target.attempt);
+      } else void start(target).catch(() => {});
     },
     setForeground(active) {
       if (!options.mobile || active === foreground) return;

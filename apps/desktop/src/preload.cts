@@ -85,6 +85,8 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
   // Local Host daemon Unix socket RPC bridge (ADR-0072).
   daemon: {
     protocol: "proto",
+    // State of the single Host daemon connection; `onDaemonStateChange` pushes later changes.
+    state: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-state"),
     hello: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-hello"),
     status: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-status"),
     diagnostics: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-diagnostics"),
@@ -148,6 +150,12 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     const notify = (_event: unknown, serving: unknown) => listener(serving);
     electron.ipcRenderer.on("host-daemon-changed", notify);
     return () => electron.ipcRenderer.off("host-daemon-changed", notify);
+  },
+  // Every state of the single Host daemon connection, including each new generation after a silent restart (ADR-0083).
+  onDaemonStateChange: (listener: (state: unknown) => void): (() => void) => {
+    const notify = (_event: unknown, state: unknown) => listener(state);
+    electron.ipcRenderer.on("daemon-state-changed", notify);
+    return () => electron.ipcRenderer.off("daemon-state-changed", notify);
   },
   computerService: {
     state: (): Promise<unknown> => electron.ipcRenderer.invoke("computer-service-state"),

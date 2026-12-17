@@ -210,15 +210,17 @@ describe("DesktopUnixDaemonConnection", () => {
     const conn = new DesktopUnixDaemonConnection({
       stateDirectory: stateDir,
       appVersion: "1.0.0",
-      silentReconnectGraceMs: 5_000,
+      graceMs: 5_000,
     });
     cleanups.push(() => conn.close());
 
     const servingChanges: boolean[] = [];
     let reconnects = 0;
-    conn.onServingChange((serving) => servingChanges.push(serving));
-    conn.onReconnect(() => {
-      reconnects += 1;
+    conn.onStateChange(() => {
+      if (servingChanges.at(-1) !== conn.serving) servingChanges.push(conn.serving);
+    });
+    conn.onStateChange(({ status }, previous) => {
+      if (status === "connected" && previous.status === "reconnecting") reconnects += 1;
     });
     conn.start();
 
@@ -315,15 +317,17 @@ describe("DesktopUnixDaemonConnection", () => {
       const conn = new DesktopUnixDaemonConnection({
         stateDirectory: stateDir,
         appVersion: "0.1.0",
-        silentReconnectGraceMs: 10_000,
+        graceMs: 10_000,
       });
       cleanups.push(() => conn.close());
 
       const servingChanges: boolean[] = [];
       let reconnects = 0;
-      conn.onServingChange((serving) => servingChanges.push(serving));
-      conn.onReconnect(() => {
-        reconnects += 1;
+      conn.onStateChange(() => {
+        if (servingChanges.at(-1) !== conn.serving) servingChanges.push(conn.serving);
+      });
+      conn.onStateChange(({ status }, previous) => {
+        if (status === "connected" && previous.status === "reconnecting") reconnects += 1;
       });
       conn.start();
 

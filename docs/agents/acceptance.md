@@ -96,6 +96,7 @@ Per the root `package.json`:
   Rust changes run `pnpm rust:check` last, with `-p` for each affected crate and its dependents. A global Rust input, such as `Cargo.lock` or `clippy.toml`, runs the whole Rust gate. `tooling/check/rust-affected.mjs` defines the Rust inputs; when a crate starts reading a file outside its own directory, add that file there.
 - `pnpm check` is the full local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
 - `pnpm rust:check` fails when `cargo`, `rustfmt`, `clippy`, or the `wasm32-unknown-unknown` target is missing. Without `cargo-nextest` a local run warns and uses `cargo test --locked`; without `cargo-deny` or `cargo-machete` it prints `[SKIP]`. Under `CI` or `--strict`, every missing tool fails the check. `-p <crate>` (repeatable) limits the run to crate-level checks of those crates, without `cargo-deny` and `cargo-machete`.
+- Rust property tests (`prop_*`) and simulations (`sim_*`) run in `pnpm rust:check` with the `fast` budget ([ADR-0085](../adr/0085-rust-proptest-and-deterministic-simulation-matrix.md)). See [Rust property tests](#rust-property-tests).
 - When changing UI or protocol behavior, also run targeted Playwright specs:
 
   ```sh
@@ -113,6 +114,31 @@ Per the root `package.json`:
 Always report quality-gate results, real-core tests, and native device checks separately. Unit tests or protocol fixtures do not substitute for native UI, OS IME behavior, or real-core verification.
 
 If Vitest browser tests in `pnpm check` fail with `VITEST_BROWSER_CONNECTION_CLOSED`, first re-run the failing file alone (for example, `pnpm exec vitest run --project terminal-view packages/terminal-view/src/screen-reader.test.ts`). Once it passes alone, re-run the gate with one Vitest worker per task (`VITEST_MAX_WORKERS=1 pnpm check`) and record both the initial error and the rerun result.
+
+### Rust property tests
+
+Name each property `prop_*` and each simulation `sim_*`; the deep CI step selects tests by that prefix. They must not start external processes, because they run in the default parallel `nextest` slots. Put a test that starts real processes in the `process-heavy` group of `.config/nextest.toml`.
+
+| Budget                                | Runs in                                                      | `Unit` cases | `Sim` cases | Interop iterations |
+| ------------------------------------- | ------------------------------------------------------------ | ------------ | ----------- | ------------------ |
+| `fast` (default)                      | Local checks, PRs, pushes to `main`                          | 64           | 32          | 24                 |
+| `deep` (`SIGO_PROPTEST_PROFILE=deep`) | Nightly, PRs labeled `ci:full`, manual dispatch (`rust` job) | 1024         | 256         | 128                |
+
+Run the deep budget locally for one crate:
+
+```sh
+SIGO_PROPTEST_PROFILE=deep cargo nextest run --locked -p <crate> \
+  -E 'test(/(^|::)(prop|sim)_/) | binary(/^(prop|sim)_/)'
+SIGO_FUZZ_ITERS=128 node --conditions=@sigo/source tooling/check/channel-interop.mjs
+```
+
+`PROPTEST_CASES=<n>` overrides the case count in either budget. A nightly failure is reported in the `ci-nightly` issue and does not block releases from `main`.
+
+A passing run leaves the working tree unchanged. A failing property writes its minimized case as a `cc` line to `crates/<crate>/proptest-regressions/<test target>.txt`, and later runs replay that file before generating new cases:
+
+- **Real defect**: commit the seed file together with the fix.
+- **Failure in CI**: the runner's file is discarded. Copy the `cc` line from the job log into the same path, then reproduce the failure locally.
+- **Mistake in the test itself, or a deliberate break while developing**: delete the new `cc` line.
 
 ## Cleanup
 
