@@ -1,0 +1,45 @@
+[package]
+name = "sigo-conversations"
+description = "Layer 3 Conversations domain: Claude/Codex transcript tailing, Chat view RPC, and the ACP Chat bridge (ADR-0082)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+prost.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-store.workspace = true
+sigo-types.workspace = true
+tokio = { workspace = true, features = [
+  "io-util",
+  "macros",
+  "net",
+  "process",
+  "rt",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
+tokio-util.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+sigo-platform = { workspace = true, features = ["process", "tty"] }
+
+[dev-dependencies]
+sigo-channel.workspace = true
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+sigo-platform = { workspace = true, features = ["process", "test-support", "tty"] }
+
+[lints]
+workspace = true

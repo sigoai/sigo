@@ -14,7 +14,7 @@ use sigo_types::error::codes;
 use uuid::Uuid;
 
 use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
-use crate::conversations::rpc::caller_conversation;
+use crate::conversations_port::caller_conversation;
 use crate::operation_approvals::{
     ApprovalExecutionOutcome, ExplainerApprovalTarget, OperationAdmissionError,
     OperationApprovalFacts, account_link_scope, sanitize_display,

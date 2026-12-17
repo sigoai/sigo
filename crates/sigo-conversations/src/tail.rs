@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_protocol::conversations::v1::{ConversationEntry, conversation_entry};
@@ -79,7 +79,6 @@ pub struct TranscriptReader {
 /// Result of reading new complete lines since the last byte offset.
 pub struct ReadDelta {
     pub entries: Vec<ConversationEntry>,
-    pub advanced: bool,
     pub became_unreadable: bool,
 }
 
@@ -99,10 +98,6 @@ impl TranscriptReader {
         self.unreadable
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
     /// Reads newly appended complete lines (`\n`-terminated) from disk.
     /// Incomplete trailing lines (including split UTF-8 sequences) stay buffered on disk until
     /// their terminating `\n` arrives. Truncation/rotation resets offset to 0 cleanly.
@@ -116,7 +111,6 @@ impl TranscriptReader {
         if file_len == self.offset {
             return Ok(ReadDelta {
                 entries: Vec::new(),
-                advanced: false,
                 became_unreadable: false,
             });
         }
@@ -137,7 +131,6 @@ impl TranscriptReader {
             // Half-written trailing line: wait for newline.
             return Ok(ReadDelta {
                 entries: Vec::new(),
-                advanced: false,
                 became_unreadable: false,
             });
         };
@@ -186,7 +179,6 @@ impl TranscriptReader {
 
         Ok(ReadDelta {
             entries: fresh,
-            advanced: true,
             became_unreadable: !was_unreadable && self.unreadable,
         })
     }
@@ -195,7 +187,7 @@ impl TranscriptReader {
 /// Active transcript tail handle: owns the background polling task and aborts it on stop/drop.
 pub struct ActiveTail {
     stop_tx: watch::Sender<bool>,
-    task: Option<tokio::task::JoinHandle<()>>,
+    tasks: tokio::task::JoinSet<()>,
 }
 
 impl ActiveTail {
@@ -219,10 +211,9 @@ impl ActiveTail {
         let unreadable = reader.is_unreadable();
         let (stop_tx, mut stop_rx) = watch::channel(false);
 
-        let task = if unreadable {
-            None
-        } else {
-            Some(tokio::spawn(async move {
+        let mut tasks = tokio::task::JoinSet::new();
+        if !unreadable {
+            tasks.spawn(async move {
                 let mut ticker = tokio::time::interval(ACTIVE_TAIL_POLL_INTERVAL);
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 // First tick fires immediately; skip it because we just read the initial snapshot.
@@ -254,17 +245,15 @@ impl ActiveTail {
                         }
                     }
                 }
-            }))
+            });
         };
 
-        Ok((delta.entries, unreadable, Self { stop_tx, task }))
+        Ok((delta.entries, unreadable, Self { stop_tx, tasks }))
     }
 
     pub fn stop(&mut self) {
         let _ = self.stop_tx.send(true);
-        if let Some(handle) = self.task.take() {
-            handle.abort();
-        }
+        self.tasks.abort_all();
     }
 }
 
@@ -334,7 +323,6 @@ mod tests {
         // Second read before newline yields nothing.
         let d2 = reader.read_delta().unwrap();
         assert!(d2.entries.is_empty());
-        assert!(!d2.advanced);
 
         // Complete the UTF-8 line and append newline.
         f.write_all(&bytes[split_at..]).unwrap();

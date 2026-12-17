@@ -10,6 +10,7 @@ use sigo_types::error::codes;
 use tokio::sync::watch;
 
 use crate::access::{AccessManager, RelayDeviceContext, SessionCaller};
+use crate::conversations_port::ConversationsPort;
 use crate::peer::PeerCredentials;
 
 /// `AUTH_POLICY_PUBLIC_NEGOTIATION`: any caller, with no trust implied.
@@ -21,6 +22,7 @@ pub struct PublicCtx {
 pub struct LocalOwnerCtx {
     call: RpcContext,
     peer: PeerCredentials,
+    conversation_context: Arc<ConversationsPort>,
 }
 
 /// `AUTH_POLICY_RELAY_DEVICE`: a device on a Relay channel that may not be trusted.
@@ -41,6 +43,7 @@ pub struct WorkbenchCtx {
     call: RpcContext,
     caller: SessionCaller,
     access: AccessManager,
+    allow_remote_writes: bool,
 }
 
 /// `AUTH_POLICY_INTERNAL_RUNTIME`: no caller of the Host daemon can ever have it.
@@ -59,6 +62,10 @@ impl LocalOwnerCtx {
 
     pub fn peer(&self) -> &PeerCredentials {
         &self.peer
+    }
+
+    pub(crate) fn conversation_context(&self) -> &Arc<ConversationsPort> {
+        &self.conversation_context
     }
 }
 
@@ -89,6 +96,14 @@ impl WorkbenchCtx {
 
     pub fn caller(&self) -> &SessionCaller {
         &self.caller
+    }
+
+    pub(crate) fn access(&self) -> &AccessManager {
+        &self.access
+    }
+
+    pub(crate) fn allow_remote_writes(&self) -> bool {
+        self.allow_remote_writes
     }
 }
 
@@ -134,13 +149,19 @@ impl RpcCapability for RuntimeInternalCtx {
 pub struct DaemonAuthorizer {
     access: AccessManager,
     allow_remote_writes: bool,
+    conversations: Arc<ConversationsPort>,
 }
 
 impl DaemonAuthorizer {
-    pub fn new(access: AccessManager, allow_remote_writes: bool) -> Self {
+    pub(crate) fn new(
+        access: AccessManager,
+        allow_remote_writes: bool,
+        conversations: Arc<ConversationsPort>,
+    ) -> Self {
         Self {
             access,
             allow_remote_writes,
+            conversations,
         }
     }
 
@@ -186,6 +207,7 @@ impl RpcAuthorizer for DaemonAuthorizer {
         Ok(LocalOwnerCtx {
             call: context,
             peer,
+            conversation_context: Arc::clone(&self.conversations),
         })
     }
 
@@ -224,6 +246,7 @@ impl RpcAuthorizer for DaemonAuthorizer {
             call: context,
             caller: caller.clone(),
             access: self.access.clone(),
+            allow_remote_writes: self.allow_remote_writes,
         })
     }
 

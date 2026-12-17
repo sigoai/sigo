@@ -31,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 use crate::access::SessionCaller;
 use crate::access::rpc::{DeviceAccess, OwnerAccess};
 use crate::agents::inbox_service::InboxRpcService;
-use crate::conversations::Conversations;
+use crate::conversations_port::ConversationsPort;
 use crate::core_manage::CoreManagement;
 use crate::environment_service::{Environment, EnvironmentStream};
 use crate::explainer_follow_ups::ExplainerFollowUps;
@@ -75,7 +75,16 @@ impl DaemonRouter {
     }
 
     fn services(state: &Arc<DaemonRpcState>) -> RpcRouter<DaemonAuthorizer> {
-        let authorizer = DaemonAuthorizer::new(state.access.clone(), state.allow_remote_writes);
+        let conversations_port = Arc::new(ConversationsPort::new(state));
+        let authorizer = DaemonAuthorizer::new(
+            state.access.clone(),
+            state.allow_remote_writes,
+            Arc::clone(&conversations_port),
+        );
+        let conversations_terminal: Arc<dyn sigo_conversations::TerminalInputPort> =
+            conversations_port.clone();
+        let conversations_inbox: Arc<dyn sigo_conversations::InboxSeenPort> =
+            conversations_port.clone();
         let mut router = RpcRouter::new(authorizer)
             .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
                 state,
@@ -92,9 +101,13 @@ impl DaemonRouter {
             .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(Arc::clone(
                 state,
             ))))
-            .with_service(ConversationsServiceServer::new(Conversations::new(
-                Arc::clone(state),
-            )))
+            .with_service(ConversationsServiceServer::new(
+                sigo_conversations::Conversations::new(
+                    conversations_port.config(),
+                    conversations_terminal,
+                    conversations_inbox,
+                ),
+            ))
             .with_service(FilesServiceServer::new(Files::new(Arc::clone(state))))
             .with_service(SourceComparisonServiceServer::new(SourceComparison::new(
                 Arc::clone(state),

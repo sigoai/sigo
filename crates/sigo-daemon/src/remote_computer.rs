@@ -3273,7 +3273,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes,
-            claude_home: crate::conversations::rpc::resolve_claude_home(),
+            claude_home: sigo_conversations::resolve_claude_home(),
         })
     }
 

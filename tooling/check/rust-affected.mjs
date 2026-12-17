@@ -24,7 +24,7 @@ const EXTERNAL_INPUTS = [
   },
   {
     pattern: /^contexts\/conversations\/test\/fixtures\//,
-    crates: ["sigo-daemon"],
+    crates: ["sigo-conversations", "sigo-daemon"],
     testOnly: true,
   },
   { pattern: /^tooling\/tests\/cli-attach-pty\.py$/, crates: ["sigo"], testOnly: true },

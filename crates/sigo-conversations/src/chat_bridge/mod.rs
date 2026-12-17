@@ -1,11 +1,11 @@
 //! Rust ACP Chat bridge (`sigo chat <agent>`) and Unix socket protocol
 //! (ADR-0012, SIGO-498, SIGO-512, SIGO-860).
 
-pub mod acp;
-pub mod protocol;
-pub mod runner;
-pub mod store;
-pub mod tty;
+pub(crate) mod acp;
+pub(crate) mod protocol;
+pub(crate) mod runner;
+pub(crate) mod store;
+pub(crate) mod tty;
 
 pub use protocol::{
     BridgeAgent, BridgeMessage, BridgeRequest, BridgeUnavailable, bridge_agent_at,

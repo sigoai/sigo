@@ -17,6 +17,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 sigo-channel.workspace = true
+sigo-conversations.workspace = true
 sigo-explainer-capture.workspace = true
 sigo-host-core.workspace = true
 sigo-protocol.workspace = true
