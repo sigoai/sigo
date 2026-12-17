@@ -1,5 +1,6 @@
 // Scoped quality gate (`pnpm check:affected`) using merge-base + working tree changes
 // and workspace/turbo dependency graph resolution (SIGO-562).
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path, { dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -18,6 +19,12 @@ import {
   resolveToolBin,
 } from "./diagnostic-runner.mjs";
 import { git } from "./git.mjs";
+import {
+  computeAffectedRustCrates,
+  isRustInput,
+  loadRustWorkspaceMetadata,
+  WASM_RENDERER_CRATE,
+} from "./rust-affected.mjs";
 import {
   loadWorkspaceGraph,
   ownerPackageForFile,
@@ -148,6 +155,99 @@ export function detectDesignImpact(cwd, files) {
   return { mode: "boards", boards: expandImportingBoards(cwd, boards) };
 }
 
+const EMPTY_RUST_PLAN = Object.freeze({
+  scope: "none",
+  crates: [],
+  includesWasmRenderer: false,
+  reasons: [],
+});
+
+export function detectRustImpact(cwd, files) {
+  if (!existsSync(join(cwd, "Cargo.toml")) || !files.some((file) => isRustInput(file))) {
+    return { ...EMPTY_RUST_PLAN, crates: [], reasons: [] };
+  }
+  try {
+    const metadata = loadRustWorkspaceMetadata(cwd);
+    return computeAffectedRustCrates({ changedFiles: files, metadata, workspaceRoot: cwd });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      scope: "all",
+      crates: [],
+      includesWasmRenderer: true,
+      reasons: [`Rust metadata unavailable: ${message}`],
+    };
+  }
+}
+
+function probeCargoNextest(cwd) {
+  try {
+    execFileSync("cargo", ["nextest", "--version"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function buildRustSteps(cwd, rust, { hasNextest } = {}) {
+  if (!rust || rust.scope === "none") return [];
+  if (rust.scope === "all") {
+    return [{ name: "rust:check", command: "pnpm", args: ["run", "--silent", "rust:check"] }];
+  }
+  if (rust.crates.length === 0) return [];
+
+  const packageArgs = rust.crates.flatMap((crate) => ["-p", crate]);
+  const steps = [
+    { name: "rust:fmt", command: "cargo", args: ["fmt", "--all", "--check"] },
+    {
+      name: "rust:clippy",
+      command: "cargo",
+      args: ["clippy", "--locked", ...packageArgs, "--all-targets", "--", "-D", "warnings"],
+    },
+  ];
+  const useNextest = hasNextest ?? probeCargoNextest(cwd);
+  if (useNextest) {
+    steps.push({
+      name: "rust:nextest",
+      command: "cargo",
+      args: ["nextest", "run", "--locked", ...packageArgs],
+    });
+    steps.push({
+      name: "rust:doctest",
+      command: "cargo",
+      args: ["test", "--doc", "--locked", ...packageArgs],
+    });
+  } else {
+    steps.push({
+      name: "rust:test",
+      command: "cargo",
+      args: ["test", "--locked", ...packageArgs],
+    });
+  }
+  if (rust.includesWasmRenderer) {
+    steps.push({
+      name: "rust:clippy:wasm",
+      command: "cargo",
+      args: [
+        "clippy",
+        "--locked",
+        "-p",
+        WASM_RENDERER_CRATE,
+        "--target",
+        "wasm32-unknown-unknown",
+        "--",
+        "-D",
+        "warnings",
+      ],
+    });
+  }
+  return steps;
+}
+
 export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   const { baseRef: resolvedRef, mergeBase, files } = changedFilesSinceBase(cwd, baseRef);
   const graph = loadWorkspaceGraph(cwd, mergeBase);
@@ -175,6 +275,7 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   const design = detectDesignImpact(cwd, files);
   const boardLead = detectBoardLead(cwd, files);
   const conformance = { boards: detectConformanceBoards(cwd, files, design) };
+  const rust = detectRustImpact(cwd, files);
 
   return {
     baseRef: resolvedRef,
@@ -190,6 +291,7 @@ export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
     design,
     boardLead,
     conformance,
+    rust,
     graph,
   };
 }
@@ -253,7 +355,7 @@ function buildDesignStep(cwd, design, graph) {
   };
 }
 
-export function buildAffectedSteps(cwd, plan) {
+export function buildAffectedSteps(cwd, plan, { hasNextest } = {}) {
   const steps = [];
   const oxfmtBin = resolveToolBin(cwd, "oxfmt");
   const oxlintBin = resolveToolBin(cwd, "oxlint");
@@ -328,6 +430,9 @@ export function buildAffectedSteps(cwd, plan) {
   const designStep = buildDesignStep(cwd, plan.design, plan.graph);
   if (designStep) steps.push(designStep);
 
+  // 6. Rust checks
+  steps.push(...buildRustSteps(cwd, plan.rust, { hasNextest }));
+
   return steps;
 }
 
@@ -373,6 +478,10 @@ function summarizeScope(plan) {
       `${plan.design.boards.length} design board${plan.design.boards.length === 1 ? "" : "s"}`,
     );
   }
+  if (plan.rust?.scope === "all") parts.push("rust:all");
+  else if (plan.rust?.scope === "partial") {
+    parts.push(`${plan.rust.crates.length} rust crate${plan.rust.crates.length === 1 ? "" : "s"}`);
+  }
   return parts.length > 0 ? parts.join(", ") : `${plan.changedFiles.length} changed file(s)`;
 }
 
@@ -403,6 +512,7 @@ export async function runCheckAffected(argv = [], { cwd = process.cwd(), out, er
             design: plan.design,
             boardLead: plan.boardLead,
             conformance: plan.conformance,
+            rust: plan.rust,
           },
           null,
           2,

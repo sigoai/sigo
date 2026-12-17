@@ -457,8 +457,23 @@ test("uses the execution plan only after incremental CI is enabled", () => {
 test.each([
   ["Cargo.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
   ["deny.toml", ["static", "types", "rust", "test", "test-discovery"]],
+  ["clippy.toml", ["static", "types", "rust", "test", "test-discovery"]],
   [".config/nextest.toml", ["static", "types", "rust", "test", "test-discovery"]],
+  [".cargo/config.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
   ["rust-toolchain.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
+  [
+    "proto/sigo/v1/daemon.proto",
+    ["static", "types", "rust", "test", "test-discovery", "cli-binary"],
+  ],
+  ["herdr.lock.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
+  [
+    "packages/golden-vectors/vectors/inbox/inbox.json",
+    ["static", "types", "rust", "test", "test-discovery"],
+  ],
+  [
+    "contexts/conversations/test/fixtures/fake-acp-agent.mjs",
+    ["static", "types", "rust", "test", "test-discovery", "cli-binary"],
+  ],
   [
     "crates/sigo/src/main.rs",
     ["static", "types", "rust", "test", "test-discovery", "cli-binary", "e2e-real-core", "desktop"],
@@ -471,4 +486,15 @@ test.each([
   expect(plan.fallbackReasons).toEqual([]);
   expect(plan.checks.rust?.reasons).toEqual([file]);
   expect(plan.jobs).toEqual(expectedJobs);
+});
+
+test("selects rust and cli-binary when tooling/tests/cli-attach-pty.py changes", () => {
+  const repo = repository();
+  const file = "tooling/tests/cli-attach-pty.py";
+  const base = repo.commit({ [file]: "baseline" });
+  const candidate = repo.commit({ [file]: "changed" });
+  const plan = planVerification({ cwd: repo.cwd, base, candidate });
+  expect(plan.fallbackReasons).toEqual([]);
+  expect(plan.checks.rust?.reasons).toEqual([file]);
+  expect(plan.checks["cli-binary"]?.reasons).toEqual([file]);
 });
