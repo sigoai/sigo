@@ -2,6 +2,7 @@
 // falling back to `main`). When the target branch does not yet contain `proto/`
 // (initial introduction PR), exits cleanly with an informational message.
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -40,9 +41,10 @@ function resolveTargetRef() {
   );
 }
 
-function resolveBufBin() {
-  const ext = process.platform === "win32" ? ".cmd" : "";
-  return path.join(repoRoot, "node_modules", ".bin", `buf${ext}`);
+function resolveBufScript() {
+  const requireFromRoot = createRequire(path.join(repoRoot, "package.json"));
+  const pkgPath = requireFromRoot.resolve("@bufbuild/buf/package.json");
+  return path.join(path.dirname(pkgPath), "bin", "buf");
 }
 
 const targetRef = resolveTargetRef();
@@ -52,7 +54,11 @@ if (!trackedProto) {
   process.exit(0);
 }
 
-execFileSync(resolveBufBin(), ["breaking", "--against", `.git#ref=${targetRef}`], {
-  cwd: repoRoot,
-  stdio: "inherit",
-});
+execFileSync(
+  process.execPath,
+  [resolveBufScript(), "breaking", "--against", `.git#ref=${targetRef}`],
+  {
+    cwd: repoRoot,
+    stdio: "inherit",
+  },
+);

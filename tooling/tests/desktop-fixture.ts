@@ -66,12 +66,14 @@ export async function launchDesktop(
     manageDaemon = true,
   }: LaunchOptions = {},
 ) {
-  const protoLaneExecutable =
-    daemonExecutable ?? (isProtoTestBackend() ? compiledSigo() : undefined);
-  const protoForegroundExecutable =
-    !installedRuntime && manageDaemon && env.SIGO_DESKTOP_DAEMON_MODE !== "external"
-      ? protoLaneExecutable
-      : undefined;
+  const needsForegroundProto =
+    !installedRuntime &&
+    !installedDesktop &&
+    manageDaemon &&
+    env.SIGO_DESKTOP_DAEMON_MODE !== "external";
+  const protoForegroundExecutable = needsForegroundProto
+    ? (daemonExecutable ?? (isProtoTestBackend() ? compiledSigo() : undefined))
+    : undefined;
   const isolated = Object.fromEntries(
     Object.entries({
       HOME: root,
