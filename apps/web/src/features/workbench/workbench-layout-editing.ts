@@ -1,7 +1,7 @@
 // Layout edit submission for one core workbench: version-guarded mutation, direct-create error copy,
 // preview outcomes, retry handling, and the can-split flag. Public `submit` behavior is unchanged.
+import { LayoutEditRefused } from "@sigo/layout/client";
 import type { LayoutIntent, RenamePaneIntent } from "@sigo/layout/contract";
-import { HTTPError } from "ky";
 import { toast } from "sonner";
 
 import {
@@ -107,7 +107,7 @@ export function useLayoutEditing(scene: WorkbenchScene): LayoutEditing {
               "Could not confirm whether the layout was saved. Check the current layout first.",
             );
             refreshLayout();
-          } else if (error instanceof HTTPError && error.response.status === 400)
+          } else if (error instanceof LayoutEditRefused && error.reason === "invalid")
             toast.error("Layout change was invalid and not saved.", {
               description: "Start the adjustment again.",
             });

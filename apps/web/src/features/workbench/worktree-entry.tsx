@@ -1,5 +1,5 @@
+import { LayoutEditRefused } from "@sigo/layout/client";
 import type { NewWorktree } from "@sigo/layout/contract";
-import { HTTPError } from "ky";
 import { GitBranch } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 
@@ -133,8 +133,8 @@ export function WorktreeDialog({
           setDraft(undefined);
           enter(created);
         },
-        onError: async (error) => {
-          setProblem(await failureProblem(error, failure));
+        onError: (error) => {
+          setProblem(failureProblem(error, failure));
         },
         onSettled: () => {
           creating.current = false;
@@ -315,15 +315,6 @@ export function WorktreeDialog({
 }
 
 /** User-facing message when Environment rejects a request; startup failures without a stable error code also use the caller's retryable fallback. */
-async function failureProblem(error: unknown, fallback: string): Promise<string> {
-  if (error instanceof HTTPError) {
-    const body: unknown = await error.response
-      .clone()
-      .json()
-      .catch(() => undefined);
-    const code = typeof body === "object" && body && "error" in body ? body.error : undefined;
-    const known = createFailure(code);
-    if (known) return known;
-  }
-  return fallback;
+function failureProblem(error: unknown, fallback: string): string {
+  return (error instanceof LayoutEditRefused && createFailure(error.code)) || fallback;
 }

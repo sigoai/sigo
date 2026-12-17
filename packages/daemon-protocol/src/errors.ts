@@ -69,6 +69,13 @@ export class DaemonRpcError extends Error {
   }
 }
 
+/** Recognizes the error by name, so it also matches when the caller's client came from another copy of this module. */
 export function isDaemonRpcError(error: unknown): error is DaemonRpcError {
-  return error instanceof DaemonRpcError;
+  return (
+    error instanceof DaemonRpcError ||
+    (error instanceof Error &&
+      error.name === "DaemonRpcError" &&
+      "status" in error &&
+      "domainCode" in error)
+  );
 }

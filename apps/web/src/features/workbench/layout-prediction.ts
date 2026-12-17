@@ -1,4 +1,4 @@
-import type { LayoutView } from "@sigo/layout/client";
+import { LayoutEditRefused, type LayoutView } from "@sigo/layout/client";
 import {
   applyMovePane,
   type LayoutNode,
@@ -7,7 +7,6 @@ import {
 } from "@sigo/layout/contract";
 import { useStore } from "@sigo/state/react";
 import { replaceEqualDeep, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { HTTPError } from "ky";
 
 import { useWorkbenchStores, type WorkbenchStores } from "./workbench-stores.tsx";
 
@@ -32,7 +31,7 @@ export type MovePaneOutcome =
     }
   | {
       readonly kind: "unsupported";
-      /** True only on the first HTTP 400 rejection for this computer in the current session. */
+      /** True only on the first refusal for this computer in the current session. */
       readonly firstNotice: boolean;
       readonly rolledBack: boolean;
       readonly error: unknown;
@@ -63,7 +62,7 @@ function markUnsupported(stores: WorkbenchStores, environmentId: string): boolea
 }
 
 export function isUnsupportedMovePaneError(error: unknown): boolean {
-  return error instanceof HTTPError && error.response.status === 400;
+  return error instanceof LayoutEditRefused && error.reason === "invalid";
 }
 
 export function tabRootOf(

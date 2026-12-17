@@ -56,8 +56,8 @@ export function readLocalInboxEntry(
   stateDirectory: string,
   address = "t7",
 ): Promise<InboxEntry | undefined> {
-  return withLocalDaemon(stateDirectory, async ({ session }) => {
-    const { entries } = await getProtoInbox(session, AbortSignal.timeout(5_000));
+  return withLocalDaemon(stateDirectory, async ({ rpc }) => {
+    const { entries } = await getProtoInbox(rpc, AbortSignal.timeout(5_000));
     return entries.find(({ reference }) => reference.address === address);
   });
 }

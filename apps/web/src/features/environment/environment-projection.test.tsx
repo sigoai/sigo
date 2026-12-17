@@ -1,12 +1,13 @@
 import { createDaemonRpcSession } from "@sigo/daemon-protocol";
-import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
+import type { EnvironmentStreamEvent } from "@sigo/environment/contract";
 import type { ChannelState } from "@sigo/relay/channel-client";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import ky from "ky";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
+import { ENVIRONMENT_TOPIC } from "./channel-port.ts";
 import { WebApprovalPending, type WebChannelAttachment } from "./channel-worker-bridge.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
 import {
@@ -18,6 +19,7 @@ import {
   useEnvironmentProjection,
 } from "./environment-projection.ts";
 import { RemoteAccessRefused } from "./remote-refusal.ts";
+import { environmentFeed } from "./testing/environment-feed.ts";
 /** Client for fixtures whose subject never issues a typed RPC. */
 const noRpc = createDaemonRpcSession({
   open() {
@@ -74,25 +76,6 @@ function makeSnapshotEvent(
     },
   };
 }
-function makeStreamResponse(
-  onStart: (push: (event: EnvironmentStreamEvent) => void, close: () => void) => void,
-) {
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      onStart(
-        (event) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\n")),
-        () => controller.close(),
-      );
-    },
-  });
-  return new Response(stream, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/x-ndjson",
-    },
-  });
-}
 function Probe({ client, host = true }: { client: EnvironmentClient; host?: boolean }) {
   const state = useEnvironmentProjection(client, host, true);
   const terminals = state.projection?.directory.cores[0]?.terminals ?? [];
@@ -110,22 +93,11 @@ function Probe({ client, host = true }: { client: EnvironmentClient; host?: bool
     </div>
   );
 }
-function stubRelativeRequest() {
-  const NodeRequest = Request;
-  vi.stubGlobal(
-    "Request",
-    class extends NodeRequest {
-      constructor(input: RequestInfo | URL, init?: RequestInit) {
-        super(typeof input === "string" ? new URL(input, window.location.href) : input, init);
-      }
-    },
-  );
-}
 async function noChannel(): Promise<WebChannelAttachment> {
   throw new Error("Unexpected channel request.");
 }
 function makeRelayClient(
-  mockFetch: typeof fetch,
+  topic: EnvironmentClient["topic"],
   id = "env-relay-1",
   approvalStatus?: WebChannelAttachment["approvalStatus"],
 ): EnvironmentClient {
@@ -157,11 +129,8 @@ function makeRelayClient(
       environmentId: id,
       account,
     },
-    api: ky.create({
-      retry: 0,
-      timeout: false,
-      fetch: mockFetch,
-    }),
+    api: ky,
+    topic,
     rpc: noRpc,
     connection: {
       relay: account.relay,
@@ -202,55 +171,17 @@ async function idle(ms: number) {
 }
 afterEach(() => {
   resetEnvironmentProjectionStores();
-  vi.unstubAllGlobals();
 });
 describe("Web/Desktop EnvironmentProjectionStore", () => {
-  test("消费首帧快照、增量与状态，遇跳号自动重连并收敛到新快照，不轮询 /api/terminals", async () => {
-    const requestedPaths: string[] = [];
-    const streams: {
-      push: (event: EnvironmentStreamEvent) => void;
-      close: () => void;
-    }[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      requestedPaths.push(pathname);
-      if (pathname !== ENVIRONMENT_STREAM_PATH) {
-        return new Response(
-          JSON.stringify({
-            error: "unexpected",
-          }),
-          {
-            status: 500,
-          },
-        );
-      }
-      return makeStreamResponse((push, close) => {
-        streams.push({
-          push,
-          close,
-        });
-      });
-    };
-    const NodeRequest = Request;
-    vi.stubGlobal(
-      "Request",
-      class extends NodeRequest {
-        constructor(input: RequestInfo | URL, init?: RequestInit) {
-          super(typeof input === "string" ? new URL(input, window.location.href) : input, init);
-        }
-      },
-    );
+  test("消费首帧快照、增量与状态，断线自动重连并收敛到新快照，不轮询终端目录", async () => {
+    const { topic, streams, targets } = environmentFeed();
     const client: EnvironmentClient = {
       target: {
         via: "local",
         environmentId: "env-web-1",
       },
-      api: ky.create({
-        retry: 0,
-        timeout: false,
-        fetch: mockFetch,
-      }),
+      api: ky,
+      topic,
       rpc: noRpc,
       connection: undefined,
       channel: noChannel,
@@ -310,21 +241,8 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       expect(screen.getByTestId("freshness")).toHaveTextContent("syncing");
     });
 
-    // Push a gapped delta (revision 9 != 3 + 1): triggers immediate client reconnect and converges on the new snapshot.
-    streams[0]!.push({
-      kind: "delta",
-      revision: 9,
-      generation: 1,
-      coreId: "core-1",
-      upserts: [
-        {
-          address: "t9",
-          name: null,
-          title: "skipped",
-          state: "live",
-        },
-      ],
-    });
+    // Losing the subscription reconnects at once and converges on the new snapshot.
+    streams[0]!.close();
     await waitFor(() => expect(streams).toHaveLength(2));
     streams[1]!.push(
       makeSnapshotEvent(10, 1, [
@@ -344,62 +262,22 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       expect(screen.getByTestId("terminals")).toHaveTextContent("t1:resynced,t2:new"),
     );
     expect(screen.getByTestId("freshness")).toHaveTextContent("fresh");
-    // Zero /api/terminals polling requests throughout.
-    expect(requestedPaths.every((p) => p === ENVIRONMENT_STREAM_PATH)).toBe(true);
+    // Only Environment subscriptions throughout; the client has no RPC for polling the directory.
+    expect(targets).toEqual([{ method: ENVIRONMENT_TOPIC }, { method: ENVIRONMENT_TOPIC }]);
   });
-  test("the local browser distinguishes Host daemon transport loss from a 503 core_unavailable", async () => {
-    stubRelativeRequest();
+  test("the local browser distinguishes Host daemon transport loss from an unavailable core", async () => {
     let mode: "core_unavailable" | "network_down" | "stream" = "core_unavailable";
-    const streams: {
-      push: (event: EnvironmentStreamEvent) => void;
-      close: () => void;
-    }[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname !== ENVIRONMENT_STREAM_PATH) {
-        return new Response(
-          JSON.stringify({
-            error: "unexpected",
-          }),
-          {
-            status: 500,
-          },
-        );
-      }
-      if (mode === "core_unavailable") {
-        return new Response(
-          JSON.stringify({
-            error: "core_unavailable",
-          }),
-          {
-            status: 503,
-            headers: {
-              "Content-Type": "application/json",
-            },
-          },
-        );
-      }
-      if (mode === "network_down") {
-        throw new TypeError("Failed to fetch");
-      }
-      return makeStreamResponse((push, close) => {
-        streams.push({
-          push,
-          close,
-        });
-      });
-    };
+    const { topic, streams } = environmentFeed(() => {
+      if (mode === "core_unavailable") return "unavailable";
+      if (mode === "network_down") throw new Error("The Environment channel closed.");
+    });
     const client: EnvironmentClient = {
       target: {
         via: "local",
         environmentId: "env-browser-local",
       },
-      api: ky.create({
-        retry: 0,
-        timeout: false,
-        fetch: mockFetch,
-      }),
+      api: ky,
+      topic,
       rpc: noRpc,
       connection: undefined,
       channel: noChannel,
@@ -439,38 +317,11 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     expect(screen.getByTestId("terminals")).toHaveTextContent("t1:ok");
   });
   test("a revoked channel clears the current projection and stops reconnecting", async () => {
-    stubRelativeRequest();
     let revoked = false;
-    let streamRequests = 0;
-    const requestedPaths: string[] = [];
-    const streams: {
-      push: (event: EnvironmentStreamEvent) => void;
-      close: () => void;
-    }[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      requestedPaths.push(pathname);
-      if (pathname === ENVIRONMENT_STREAM_PATH) {
-        streamRequests += 1;
-        if (revoked) throw new RemoteAccessRefused("device_revoked");
-        return makeStreamResponse((push, close) => {
-          streams.push({
-            push,
-            close,
-          });
-        });
-      }
-      return new Response(
-        JSON.stringify({
-          error: "unexpected",
-        }),
-        {
-          status: 500,
-        },
-      );
-    };
-    const client = makeRelayClient(mockFetch, "env-relay-revoke");
+    const { topic, streams, targets } = environmentFeed(() => {
+      if (revoked) throw new RemoteAccessRefused("device_revoked");
+    });
+    const client = makeRelayClient(topic, "env-relay-revoke");
     render(
       <QueryClientProvider client={createTestQueryClient()}>
         <Probe client={client} host={false} />
@@ -489,7 +340,6 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("ready"));
     expect(screen.getByTestId("transport")).toHaveTextContent("connected");
     expect(screen.getByTestId("terminals")).toHaveTextContent("t7:relay-ok");
-    expect(requestedPaths.includes("/api/terminals")).toBe(false);
 
     // Simulate server revoking the device and closing the stream: client detects immediately, clears protected directory, and stops silent retries.
     revoked = true;
@@ -500,39 +350,13 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     expect(screen.getByTestId("terminals")).toHaveTextContent("");
 
     // Wait past the backoff interval to verify silent retries have stopped.
-    const requestsAfterRevoke = streamRequests;
+    const requestsAfterRevoke = targets.length;
     await idle(700);
-    expect(streamRequests).toBe(requestsAfterRevoke);
+    expect(targets.length).toBe(requestsAfterRevoke);
   });
   test("经中继 Web：显式退出电脑后立即断开并停止重连", async () => {
-    stubRelativeRequest();
-    let streamRequests = 0;
-    const streams: {
-      push: (event: EnvironmentStreamEvent) => void;
-      close: () => void;
-    }[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname === ENVIRONMENT_STREAM_PATH) {
-        streamRequests += 1;
-        return makeStreamResponse((push, close) => {
-          streams.push({
-            push,
-            close,
-          });
-        });
-      }
-      return new Response(
-        JSON.stringify({
-          error: "unexpected",
-        }),
-        {
-          status: 500,
-        },
-      );
-    };
-    const client = makeRelayClient(mockFetch, "env-relay-signout");
+    const { topic, streams, targets } = environmentFeed();
+    const client = makeRelayClient(topic, "env-relay-signout");
     render(
       <QueryClientProvider client={createTestQueryClient()}>
         <Probe client={client} host={false} />
@@ -553,9 +377,9 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("disconnected"));
     expect(screen.getByTestId("transport")).toHaveTextContent("unauthorized");
     expect(screen.getByTestId("terminals")).toHaveTextContent("");
-    const countAfterSignOut = streamRequests;
+    const countAfterSignOut = targets.length;
     await idle(650);
-    expect(streamRequests).toBe(countAfterSignOut);
+    expect(targets.length).toBe(countAfterSignOut);
 
     // Clear signed-out flag after re-authorization and force reconnect: resumes projection stream immediately and receives new snapshot.
     await act(async () => {
@@ -565,7 +389,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       });
     });
     await waitFor(() => expect(streams).toHaveLength(2));
-    expect(streamRequests).toBe(countAfterSignOut + 1);
+    expect(targets.length).toBe(countAfterSignOut + 1);
     streams[1]!.push(
       makeSnapshotEvent(2, 1, [
         {
@@ -580,7 +404,6 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     expect(screen.getByTestId("terminals")).toHaveTextContent("t1:reconnected");
   });
   test("pending approval reports a distinct state and uses the channel denial", async () => {
-    stubRelativeRequest();
     const review = {
       code: "123-456",
       expiresAt: Date.now() + 60_000,
@@ -589,9 +412,9 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       status: "pending-approval",
     };
     const client = makeRelayClient(
-      async () => {
+      environmentFeed(() => {
         throw new WebApprovalPending(review);
-      },
+      }).topic,
       "env-relay-denied",
       () => ({
         state,

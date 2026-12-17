@@ -1,13 +1,9 @@
 import {
-  HOST_DAEMON_STATUS_PATH,
-  hostDaemonStatusSchema,
-  CORE_LOG_PATH,
-  CORE_SELECT_PATH,
-  CORE_STATE_PATH,
-  coreLogSchema,
-  coreSelectReplySchema,
-  coreStateSchema,
-} from "@sigo/environment/contract";
+  getCoreLog,
+  getCoreState,
+  getHostDaemonStatus,
+  selectCore,
+} from "@sigo/environment/client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { use } from "react";
 
@@ -38,13 +34,6 @@ export function requireLocalClient(client: EnvironmentClient | undefined): Envir
   return client;
 }
 
-async function post(client: EnvironmentClient | undefined, path: string, signal?: AbortSignal) {
-  const reply: unknown = await requireLocalClient(client)
-    .api.post(path, { json: {}, ...(signal && { signal }) })
-    .json();
-  return reply;
-}
-
 /** Local runtime status views (final segment of the query key). */
 type LocalView = "core" | "core-log" | "host-daemon";
 
@@ -57,8 +46,7 @@ export function useLocalCore() {
   const client = useLocalClient();
   return useQuery({
     queryKey: localKey(client, "core"),
-    queryFn: async ({ signal }) =>
-      coreStateSchema.parse(await post(client, CORE_STATE_PATH, signal)),
+    queryFn: ({ signal }) => getCoreState(requireLocalClient(client).rpc, signal),
     enabled: Boolean(client),
     retry: false,
   });
@@ -72,12 +60,7 @@ export function useSelectCore() {
   const client = useLocalClient();
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (socket: string) => {
-      const reply = await requireLocalClient(client)
-        .api.post(CORE_SELECT_PATH, { json: { socket } })
-        .json();
-      return coreSelectReplySchema.parse(reply).outcome;
-    },
+    mutationFn: async (socket: string) => selectCore(requireLocalClient(client).rpc, socket),
     onSuccess: (outcome) => {
       if (outcome === "selected") reloadPage();
     },
@@ -90,8 +73,7 @@ export function useCoreLog(open: boolean) {
   const client = useLocalClient();
   return useQuery({
     queryKey: localKey(client, "core-log"),
-    queryFn: async ({ signal }) =>
-      coreLogSchema.parse(await post(client, CORE_LOG_PATH, signal)).entries,
+    queryFn: ({ signal }) => getCoreLog(requireLocalClient(client).rpc, signal),
     enabled: open && Boolean(client),
     retry: false,
     gcTime: 0,
@@ -104,8 +86,7 @@ export function useHostDaemonStatus() {
   const client = useLocalClient();
   return useQuery({
     queryKey: localKey(client, "host-daemon"),
-    queryFn: async ({ signal }) =>
-      hostDaemonStatusSchema.parse(await post(client, HOST_DAEMON_STATUS_PATH, signal)),
+    queryFn: ({ signal }) => getHostDaemonStatus(requireLocalClient(client).rpc, signal),
     enabled: Boolean(client),
     retry: false,
   });

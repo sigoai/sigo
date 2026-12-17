@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { cleanUp, coreRpc, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
@@ -252,7 +253,7 @@ test("结束终端先确认，取消后继续运行", async ({ page }) => {
   expect((await layoutRpc(core.socketPath, "doc.get")).result.version).toBe(1);
   await pane.getByRole("button", { name: "Pane menu" }).click();
   await page.getByRole("menuitem", { name: "End terminal" }).click();
-  await probe.lose("/api/layout/edit", '"disposition":"end"');
+  await probe.lose(LayoutService.method.editLayout.path, '"disposition":"end"');
   await page
     .getByRole("dialog", { name: "End terminal?" })
     .getByRole("button", { name: "End terminal" })
@@ -266,7 +267,7 @@ test("结束终端先确认，取消后继续运行", async ({ page }) => {
   await captureCloseState(page, "end-unconfirmed");
   console.log("确认后真实退出", { address, pid: before.pid, listed: false, processAlive: false });
   expect(
-    (await probe.requests("/api/layout/edit")).filter(({ body }) =>
+    (await probe.requests(LayoutService.method.editLayout.path)).filter(({ body }) =>
       JSON.stringify(body).includes('"disposition":"end"'),
     ),
   ).toHaveLength(1);
@@ -305,7 +306,7 @@ test("确认 A 后同窗格换成 B，冲突后不结束 B 且要求重新确认
   await page.getByRole("menuitem", { name: "End terminal" }).click();
   const dialog = page.getByRole("dialog", { name: "End terminal?" });
   await expect(dialog).toBeVisible();
-  await probe.hold("/api/layout/edit", '"disposition":"end"');
+  await probe.hold(LayoutService.method.editLayout.path, '"disposition":"end"');
   await dialog.getByRole("button", { name: "End terminal" }).click();
   await expect.poll(() => probe.held()).toBe(1);
   expect(
@@ -319,7 +320,7 @@ test("确认 A 后同窗格换成 B，冲突后不结束 B 且要求重新确认
   expect(core.get(addressA).state).toBe("live");
   expect(core.get(addressB).state).toBe("live");
   expect(
-    (await probe.requests("/api/layout/edit")).filter(({ body }) =>
+    (await probe.requests(LayoutService.method.editLayout.path)).filter(({ body }) =>
       JSON.stringify(body).includes('"disposition":"end"'),
     ),
   ).toHaveLength(1);

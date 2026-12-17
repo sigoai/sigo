@@ -7,6 +7,8 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
+import { installApiProbe } from "./api-probe.ts";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { captureScreen, cleanUp, coreRpc, layoutRpc, SHOWN, startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -280,10 +282,18 @@ test("机器已连接但布局首读失败时，不显示会重复建的空入�
     ],
   });
   cores.push(core);
-  await page.route("**/api/layout", async (route) => {
-    const body = route.request().postDataJSON() as { coreId?: string } | undefined;
-    if (body?.coreId === "machine-tx") await route.abort();
-    else await route.continue();
+  // Neither the read nor the subscription may deliver the machine's layout.
+  await installApiProbe(page, {
+    initialTopicHold: LayoutService.method.watchLayout.path,
+    rejectResponses: [
+      {
+        path: LayoutService.method.readLayout.path,
+        match: '"machine-tx"',
+        status: 503,
+        value: { error: "layout_unavailable" },
+        repeat: true,
+      },
+    ],
   });
   local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
   await local.signIn(page);

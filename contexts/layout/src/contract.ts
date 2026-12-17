@@ -44,7 +44,6 @@ export {
 } from "./contract/intents.ts";
 
 export {
-  AGENT_AVAILABILITY_PATH,
   agentAvailabilitySchema,
   agentAvailabilityTargetSchema,
   layoutEditSchema,
@@ -52,7 +51,6 @@ export {
   layoutStreamEventSchema,
   layoutTargetSchema,
   layoutWatchTargetSchema,
-  unsupportedLayoutIntentErrorSchema,
   readLayoutEvents,
   type AgentAvailability,
   type LayoutEdit,

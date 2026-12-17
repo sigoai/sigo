@@ -1,16 +1,15 @@
 import {
-  createDaemonRpcClient,
   InboxControlHolderKind,
   InboxQuickReplyInputKind,
   InboxRequestStatus,
   InboxService,
+  type DaemonRpcClient,
   type InboxAgentSummary,
   type InboxHandlerInfo,
   type InboxQuickReplyInput,
   type PreviewInboxResponse,
   type ReplyInboxResponse,
 } from "@sigo/daemon-protocol";
-import type { Session } from "@sigo/secure-channel";
 
 import type { InboxRequest } from "../inbox.ts";
 import {
@@ -134,13 +133,12 @@ export function decodeProtoInboxReplyResult(response: ReplyInboxResponse): Inbox
 
 /** Verify a blocked Inbox request and return trailing lines via `InboxService/PreviewInbox`. */
 export async function previewProtoInbox(
-  session: Session,
+  rpc: DaemonRpcClient,
   request: InboxRequest,
   signal?: AbortSignal,
 ): Promise<InboxPreview> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    const response = await client.unary(
+    const response = await rpc.unary(
       InboxService.method.previewInbox,
       { request: encodeProtoAgentRequest(request) },
       signal ? { signal, priority: "control" } : { priority: "control" },
@@ -148,21 +146,18 @@ export async function previewProtoInbox(
     return decodeProtoInboxPreview(response);
   } catch (error) {
     mapInboxRpcError(error);
-  } finally {
-    client.dispose();
   }
 }
 
 /** Verify a blocked Inbox request and send an allowlisted Quick reply via `InboxService/ReplyInbox`. */
 export async function replyProtoInbox(
-  session: Session,
+  rpc: DaemonRpcClient,
   request: InboxRequest,
   input: QuickReplySend,
   signal?: AbortSignal,
 ): Promise<InboxReplyResult> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    const response = await client.unary(
+    const response = await rpc.unary(
       InboxService.method.replyInbox,
       {
         request: encodeProtoAgentRequest(request),
@@ -173,7 +168,5 @@ export async function replyProtoInbox(
     return decodeProtoInboxReplyResult(response);
   } catch (error) {
     mapInboxRpcError(error);
-  } finally {
-    client.dispose();
   }
 }

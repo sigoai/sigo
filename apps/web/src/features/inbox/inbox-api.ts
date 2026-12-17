@@ -4,19 +4,18 @@ import {
   type InboxProjection,
 } from "@sigo/environment/client";
 import { useInboxProjections } from "@sigo/environment/headless";
-import { topicBody } from "@sigo/relay/channel-client";
 import {
-  MAX_INBOX_SNAPSHOT_BYTES,
+  decideProtoOperationApproval,
   followOfflineInbox,
+  markProtoInbox,
+  MAX_INBOX_SNAPSHOT_BYTES,
+  previewProtoInbox,
   readOfflineInbox,
+  replyProtoInbox,
+  streamProtoInboxDisplay,
 } from "@sigo/terminals/client";
 import {
   inboxEntryIdentity,
-  INBOX_DISPLAY_SUBSCRIPTION_PATH,
-  inboxPreviewSchema,
-  inboxReplyResultSchema,
-  OPERATION_APPROVAL_PATH,
-  operationApprovalSchema,
   type OperationApproval,
   type OperationApprovalDecision,
   type ExtendedInboxMarkAction,
@@ -25,10 +24,7 @@ import {
   type QuickReplySend,
   type TerminalInbox,
 } from "@sigo/terminals/contract";
-import { HTTPError } from "ky";
 
-import { pageOrigin } from "../account/page-location.ts";
-import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import { LocalOwnerRequired } from "../environment/channel-port.ts";
 import {
   computerClient,
@@ -36,7 +32,6 @@ import {
   type EnvironmentClient,
 } from "../environment/environment-api.ts";
 import { getEnvironmentProjectionStore } from "../environment/environment-projection.ts";
-import { ensureLocalProtocolReady } from "../environment/local-protocol.ts";
 import { RemoteAccessRefused, remoteRefusal } from "../environment/remote-access.ts";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
@@ -46,22 +41,6 @@ async function* followInbox(
   client: EnvironmentClient,
   signal: AbortSignal,
 ): AsyncGenerator<TerminalInbox> {
-  if (client.target.via === "local" && !readDesktopBridge()) {
-    await ensureLocalProtocolReady(signal);
-    const { createProtoLoopbackInboxCarrier, openProtoInboxStream, ProtoInboxUnauthorizedError } =
-      await import("@sigo/terminals/proto-inbox");
-    try {
-      yield* openProtoInboxStream(
-        (active) => createProtoLoopbackInboxCarrier(new URL(pageOrigin()), active, true),
-        signal,
-        { early: true },
-      );
-    } catch (error) {
-      if (error instanceof ProtoInboxUnauthorizedError) throw new LocalOwnerRequired();
-      throw error;
-    }
-    return;
-  }
   const channel = await (client.backgroundChannel?.(signal) ?? client.channel());
   signal.throwIfAborted();
   let next: TerminalInbox | undefined;
@@ -73,6 +52,7 @@ async function* followInbox(
     if (access.failure === "revoked") failure = new RemoteAccessRefused("device_revoked");
     else if (access.status === "update-required")
       failure = new EnvironmentUpdateRequired("update_daemon");
+    else if (access.failure === "owner-required") failure = new LocalOwnerRequired();
     else if (live && (!inbox.live || access.status === "offline"))
       failure = new Error("Inbox disconnected.");
     if (inbox.live && inbox.value) {
@@ -126,15 +106,7 @@ function inboxStore(client: EnvironmentClient, host: boolean): InboxProjectionSt
       if (snapshot) {
         void followOfflineInbox(
           snapshot,
-          async function* (request) {
-            const response = await client.api.post(INBOX_DISPLAY_SUBSCRIPTION_PATH, {
-              json: request,
-              signal: displaySignal,
-              timeout: false,
-            });
-            if (!response.body) throw new Error("Missing Inbox display stream.");
-            yield* topicBody(response.body);
-          },
+          (cursor) => streamProtoInboxDisplay(client.rpc, cursor, displaySignal),
           displaySignal,
         ).catch(() => undefined);
       }
@@ -147,8 +119,7 @@ function inboxStore(client: EnvironmentClient, host: boolean): InboxProjectionSt
     refusalOf(error) {
       return (
         (error instanceof EnvironmentUpdateRequired ? "update-required" : remoteRefusal(error)) ??
-        (error instanceof LocalOwnerRequired ? "unauthorized" : undefined) ??
-        (error instanceof HTTPError && error.response.status === 403 ? "unauthorized" : undefined)
+        (error instanceof LocalOwnerRequired ? "unauthorized" : undefined)
       );
     },
     graceMs: RELEASE_MS,
@@ -229,22 +200,7 @@ export async function markInbox(
   signal?: AbortSignal,
 ) {
   const client = computerClient(current, entry.reference.environmentId);
-  if (client.target.via === "local" && !readDesktopBridge()) {
-    await ensureLocalProtocolReady(signal);
-    const { createProtoLoopbackInboxCarrier, requestProtoInboxMark } =
-      await import("@sigo/terminals/proto-inbox");
-    await requestProtoInboxMark(
-      (active) => createProtoLoopbackInboxCarrier(new URL(pageOrigin()), active, false),
-      inboxEntryIdentity(entry),
-      action,
-      signal,
-    );
-    return;
-  }
-  await client.api.post("/api/inbox/mark", {
-    json: { mark: { action, entry: inboxEntryIdentity(entry) } },
-    ...(signal && { signal }),
-  });
+  await markProtoInbox(client.rpc, inboxEntryIdentity(entry), action, signal);
 }
 
 /**
@@ -257,10 +213,7 @@ export async function replyToRequest(
   input: QuickReplySend,
   signal?: AbortSignal,
 ) {
-  const reply = await client.api
-    .post("/api/inbox/reply", { json: { request, input }, ...(signal && { signal }) })
-    .json();
-  return inboxReplyResultSchema.parse(reply);
+  return replyProtoInbox(client.rpc, request, input, signal);
 }
 
 /** Checks a request without sending: still current, or stale with who handled it and how. */
@@ -269,10 +222,7 @@ export async function previewRequest(
   request: InboxRequest,
   signal?: AbortSignal,
 ) {
-  const preview = await client.api
-    .post("/api/inbox/preview", { json: { request }, ...(signal && { signal }) })
-    .json();
-  return inboxPreviewSchema.parse(preview);
+  return previewProtoInbox(client.rpc, request, signal);
 }
 
 export async function decideOperationApproval(
@@ -281,14 +231,10 @@ export async function decideOperationApproval(
   decision: OperationApprovalDecision,
 ): Promise<OperationApproval> {
   const client = computerClient(current, approval.terminal.environmentId);
-  const signal = AbortSignal.timeout(35_000);
-  const action = { requestId: approval.id, decision };
-  return operationApprovalSchema.parse(
-    await client.api
-      .post(OPERATION_APPROVAL_PATH, {
-        json: client.target.via === "local" ? action : { approval: action },
-        signal,
-      })
-      .json(),
+  return decideProtoOperationApproval(
+    client.rpc,
+    approval.id,
+    decision,
+    AbortSignal.timeout(35_000),
   );
 }

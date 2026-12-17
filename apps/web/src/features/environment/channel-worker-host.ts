@@ -1,10 +1,9 @@
-import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import { environmentTopic } from "@sigo/environment/client";
 import {
   ChannelPrewarm,
   createChannelManager,
   type ChannelTopic,
   type TopicState,
-  valueTopic,
   type RelayPhase,
 } from "@sigo/relay/channel-client";
 import type { TopicCursor } from "@sigo/relay/contract";
@@ -39,6 +38,8 @@ import {
 } from "./channel-worker-admission.ts";
 import { refuseProtoStream, serveProtoStream } from "./channel-worker-proto-stream.ts";
 import { createWebProtoChannelHandlers } from "./channel-worker-proto.ts";
+import { topicOf } from "./channel-worker-topics.ts";
+
 export function createChannelWorkerHost(
   connect: ScopeConnect = connectRelay,
   options?: {
@@ -144,7 +145,7 @@ export function createChannelWorkerHost(
     publish: (state: TopicState<unknown>) => void,
     seed?: { cursor: TopicCursor; value: unknown },
   ) {
-    const key = definition.key ?? definition.path;
+    const { key } = definition;
     const entry = topicDefinitions.get(key) ?? { definition, references: 0 };
     topicDefinitions.set(key, entry);
     entry.references++;
@@ -159,7 +160,7 @@ export function createChannelWorkerHost(
     const binding = bindings.get(key);
     if (!binding || "type" in binding.scope) return noOp;
     binding.warm = true;
-    const stop = subscribeValue(binding, valueTopic(ENVIRONMENT_STREAM_PATH, {}), noOp);
+    const stop = subscribeValue(binding, environmentTopic, noOp);
     for (const owner of binding.owners) {
       syncInbox(owner);
       syncTopics(owner);
@@ -323,14 +324,13 @@ export function createChannelWorkerHost(
           owner.topics.has(input.request)
         )
           return;
-        const { path, ...parameters } = input.target;
-        const definition = valueTopic(path, parameters);
+        const { definition, light } = topicOf(input.target);
         let seed =
           input.seed && "value" in input.seed
             ? { cursor: input.seed.cursor, value: input.seed.value }
             : undefined;
         const topic: OwnerTopic = {
-          light: path === ENVIRONMENT_STREAM_PATH || path === "/api/layout/watch",
+          light,
           start: () =>
             subscribeValue(
               owner.binding,

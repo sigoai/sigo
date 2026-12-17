@@ -1,7 +1,7 @@
 import { DEVICE_ACCESS_PATHS, OWNER_ACCESS_PATHS } from "../../../contexts/access/src/contract.ts";
 import {
-  callProtoAccessOrCatalogRoute,
-  isProtoAccessOrCatalogPath,
+  callProtoAccessRoute,
+  isProtoAccessPath,
   mapProtoAccessError,
 } from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
@@ -72,9 +72,18 @@ async function dispatchProtoRouteOnSession(
   body: unknown,
   signal?: AbortSignal,
 ): Promise<{ status: number; body: unknown }> {
-  if (isProtoAccessOrCatalogPath(path)) {
-    const reply = await callProtoAccessOrCatalogRoute(session, path, body, signal);
+  if (isProtoAccessPath(path)) {
+    const reply = await callProtoAccessRoute(session, path, body, signal);
     if (reply) return reply;
+  }
+  if (isProtoTerminalDirectoryPath(path)) {
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const response = await callProtoTerminalDirectoryHttpRoute(rpc, path, body, signal);
+      return { status: response.status, body: await response.json() };
+    } finally {
+      rpc.dispose();
+    }
   }
   if (path === ENVIRONMENT_STREAM_PATH || path === "/api/layout/watch") {
     const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test, type Locator } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { layoutRpc } from "./core-fixture.ts";
 import { requestWorkbenchApi } from "./desktop-daemon-client.ts";
@@ -440,7 +441,7 @@ test("desktop discovers local core offline, edits layout and terminal, and resto
       (await layoutRpc(coreSocket, "doc.get")).result.value.spaces[0].tabs.map(
         ({ name }: { name: string }) => name,
       );
-    const editPath = "/api/layout/edit";
+    const editPath = LayoutService.method.editLayout.path;
     const beforeEdit = (await layoutProbe.requests(editPath)).length;
     await layoutProbe.holdReply(editPath, '"rename"');
     await tabs.getByRole("tab", { name: "Main" }).dblclick();

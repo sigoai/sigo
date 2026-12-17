@@ -454,7 +454,6 @@ export type BootstrapGrantClaims = z.infer<typeof bootstrapGrantClaimsSchema>;
 export {
   topicCursorSchema,
   topicRequestSchema,
-  type ChannelTopic,
   type TopicCursor,
   type TopicPublication,
   type TopicState,
