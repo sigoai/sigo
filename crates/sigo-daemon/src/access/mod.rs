@@ -6,7 +6,7 @@ pub mod rpc;
 pub mod store;
 pub mod watch;
 
-use sigo_types::secret::{SecretBytes, SecretString};
+use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -15,7 +15,6 @@ use std::time::Duration;
 use sigo_channel::limits::POINT_SIZE;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
-use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
@@ -310,42 +309,11 @@ impl AccessManager {
     }
 
     /// Reads the Environment identity public key (87-char base64url) from `environment.sqlite`.
-    ///
-    /// Reads `relay_identity.public` directly (without requiring an `account_link` row or
-    /// initializing `aws-lc-rs`), falling back to deriving from `relay_identity.secret` if needed.
     pub fn environment_public_key_b64u(&self) -> Option<String> {
-        use base64::Engine as _;
-        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        use sigo_store::open_query_only_existing;
-
-        let db_path = self.store.state_dir().join("environment.sqlite");
-        if db_path.exists()
-            && let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_secs(2))
-            && let Ok((public, secret)) = conn.query_row(
-                "SELECT public, secret FROM relay_identity WHERE singleton = 1",
-                [],
-                |row| {
-                    Ok((
-                        row.get::<_, Option<String>>(0)?,
-                        row.get::<_, Option<Vec<u8>>>(1)?.map(SecretBytes::new),
-                    ))
-                },
-            )
-        {
-            if let Some(pin) = public.filter(|p| !p.is_empty())
-                && URL_SAFE_NO_PAD
-                    .decode(pin.as_bytes())
-                    .is_ok_and(|raw| raw.len() == POINT_SIZE && raw[0] == 0x04)
-            {
-                return Some(pin);
-            }
-            if let Some(pkcs8) = secret
-                && let Ok(signer) = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret())
-            {
-                return Some(signer.public_key_b64u().to_owned());
-            }
-        }
-        None
+        sigo_host_core::EnvironmentStore::new(self.store.state_dir())
+            .read_environment_public_key_b64u()
+            .ok()
+            .flatten()
     }
 
     /// Computes the canonical 43-char base64url Environment public key fingerprint matching
@@ -850,8 +818,8 @@ mod tests {
     fn environment_key_fingerprint_reads_relay_identity_even_without_account_link() {
         use base64::Engine as _;
         use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-        use rusqlite::{Connection, params};
         use sha2::{Digest, Sha256};
+        use sigo_service_client::signing::EnvironmentSigner;
 
         let dir = PathBuf::from("/tmp").join(format!(
             "sigo-access-fp-{}-{}",
@@ -863,17 +831,9 @@ mod tests {
         let signer = EnvironmentSigner::generate().unwrap();
         let expected_fp = URL_SAFE_NO_PAD.encode(Sha256::digest(signer.public_key_bytes()));
 
-        let conn = Connection::open(dir.join("environment.sqlite")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE relay_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), secret BLOB NOT NULL, public TEXT NOT NULL);",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-            params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
-        )
-        .unwrap();
-        drop(conn);
+        sigo_host_core::EnvironmentStore::new(&dir)
+            .save_relay_identity(&signer)
+            .unwrap();
 
         let manager = AccessManager::new(dir.clone());
         assert_eq!(

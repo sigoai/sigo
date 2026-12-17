@@ -1,7 +1,6 @@
 use std::fs;
 
 use sigo_daemon::live_preview::IssuedPreviewGrant;
-use sigo_daemon::logging::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
 use sigo_daemon::loopback::{LOCAL_CREDENTIAL_FILE, LocalOwnerAuth, LocalOwnerInfo};
 use sigo_daemon::notifications::crypto::PushPlatform;
 use sigo_daemon::notifications::store::{
@@ -9,6 +8,7 @@ use sigo_daemon::notifications::store::{
 };
 use sigo_daemon::relay_link::LinkedEnvironmentSnapshot;
 use sigo_daemon::workspace_replica::StoredReplicaCredential;
+use sigo_host_core::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
 
 const SENTINEL: &str = "sentinel-daemon-credential";
 

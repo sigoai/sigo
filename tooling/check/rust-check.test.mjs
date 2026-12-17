@@ -21,6 +21,7 @@ afterEach(() => {
 const FAKE_CARGO = `#!/bin/sh
 case " $FAKE_MISSING " in *" $1 "*) exit 101 ;; esac
 [ "$1" = --version ] || [ "$2" = --version ] && exit 0
+if [ "$1" = metadata ]; then printf '{"workspace_root":"%s","packages":[]}\\n' "$PWD"; exit 0; fi
 echo "cargo $*" >> "$FAKE_LOG"
 case " $FAKE_FAILING " in *" $1 "*) exit 7 ;; esac
 exit 0

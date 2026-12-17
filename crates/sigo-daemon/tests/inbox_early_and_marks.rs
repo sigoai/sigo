@@ -19,7 +19,7 @@ use sigo_daemon::loopback::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, issue_local_owner_token,
     read_local_owner_info,
 };
-use sigo_daemon::paths::ensure_private_socket_dir;
+use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
     AgentState, GetInboxRequest, GetInboxResponse, InboxEntryIdentity, InboxGroup, InboxMarkAction,

@@ -405,6 +405,14 @@ pub fn verify_runtime_signature(executable: &Path) -> Result<(), ServiceError> {
     }
 }
 
+/// Verifies Developer ID signature and Apple notarization using an injected `OsServiceManager`.
+pub fn verify_runtime_signature_with(
+    control: &dyn OsServiceManager,
+    executable: &Path,
+) -> Result<(), ServiceError> {
+    verify_signature(control, executable)
+}
+
 fn verify_signature(control: &dyn OsServiceManager, executable: &Path) -> Result<(), ServiceError> {
     if control.verifies_signature(executable, RUNTIME_CODE_REQUIREMENT) {
         return Ok(());
@@ -420,6 +428,16 @@ fn verify_signature(control: &dyn OsServiceManager, executable: &Path) -> Result
 /// the Rust daemon (ADR-0072). Returns the labels removed.
 pub fn unregister_legacy_ts_services(home: &Path, manager: ServiceManagerKind) -> Vec<String> {
     unregister_legacy_units(home, manager, manager.control())
+}
+
+/// Idempotently unregisters legacy TypeScript `sh.sigo.daemon.*` services using an injected
+/// `OsServiceManager`.
+pub fn unregister_legacy_ts_services_with(
+    home: &Path,
+    manager: ServiceManagerKind,
+    control: &dyn OsServiceManager,
+) -> Vec<String> {
+    unregister_legacy_units(home, manager, control)
 }
 
 fn unregister_legacy_units(
@@ -603,24 +621,29 @@ fn acquire_registration_lock(home: &Path) -> Result<Connection, ServiceError> {
 }
 
 /// Runs service operations for one registration under the Sigo registration lock.
-struct ServiceController<'a> {
+pub struct ServiceController<'a> {
     reg: &'a ServiceRegistration,
     control: &'a dyn OsServiceManager,
 }
 
 impl<'a> ServiceController<'a> {
-    fn new(reg: &'a ServiceRegistration) -> Self {
+    pub fn new(reg: &'a ServiceRegistration) -> Self {
         Self {
             reg,
             control: reg.manager.control(),
         }
     }
 
+    /// Constructs a service facade backed by a caller-supplied `OsServiceManager` (for fakes/tests).
+    pub fn with_manager(reg: &'a ServiceRegistration, control: &'a dyn OsServiceManager) -> Self {
+        Self { reg, control }
+    }
+
     fn check<T>(&self, result: Result<T, ServiceControlError>) -> Result<T, ServiceError> {
         result.map_err(|error| control_error(self.reg.manager, error))
     }
 
-    fn status(&self) -> Result<ServiceStatus, ServiceError> {
+    pub fn status(&self) -> Result<ServiceStatus, ServiceError> {
         let installed = has_service_definition(self.reg)?;
         let unit = self.check(self.control.status(&self.reg.unit()))?;
         let state = match unit.state {
@@ -638,7 +661,7 @@ impl<'a> ServiceController<'a> {
         })
     }
 
-    fn install(&self) -> Result<InstallServiceOutcome, ServiceError> {
+    pub fn install(&self) -> Result<InstallServiceOutcome, ServiceError> {
         let reg = self.reg;
         let _lock = acquire_registration_lock(&reg.home)?;
         let remove_legacy = || unregister_legacy_units(&reg.home, reg.manager, self.control);
@@ -660,7 +683,7 @@ impl<'a> ServiceController<'a> {
         })
     }
 
-    fn uninstall(&self) -> Result<ServiceStatus, ServiceError> {
+    pub fn uninstall(&self) -> Result<ServiceStatus, ServiceError> {
         let _lock = acquire_registration_lock(&self.reg.home)?;
         if self.status()?.state != ServiceState::NotInstalled {
             self.check(self.control.unregister(&self.reg.unit()))?;
@@ -670,7 +693,7 @@ impl<'a> ServiceController<'a> {
         self.status()
     }
 
-    fn start(&self) -> Result<ServiceStatus, ServiceError> {
+    pub fn start(&self) -> Result<ServiceStatus, ServiceError> {
         let _lock = self.lock_installed()?;
         let _ = ensure_interactive_definition(self.reg);
         let retry_now = is_backing_off(self.reg);
@@ -678,13 +701,13 @@ impl<'a> ServiceController<'a> {
         self.status()
     }
 
-    fn stop(&self) -> Result<ServiceStatus, ServiceError> {
+    pub fn stop(&self) -> Result<ServiceStatus, ServiceError> {
         let _lock = self.lock_installed()?;
         self.check(self.control.stop(&self.reg.unit()))?;
         self.status()
     }
 
-    fn restart(&self) -> Result<ServiceStatus, ServiceError> {
+    pub fn restart(&self) -> Result<ServiceStatus, ServiceError> {
         let _lock = self.lock_installed()?;
         let _ = ensure_interactive_definition(self.reg);
         self.check(self.control.restart(&self.reg.unit()))?;

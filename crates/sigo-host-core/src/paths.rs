@@ -16,6 +16,18 @@ pub const DEFAULT_STATE_DIR_NAME: &str = ".sigo-host";
 /// Filename of the native local Unix socket when it fits directly inside the state directory.
 pub const DAEMON_SOCKET_FILE: &str = "daemon.sock";
 
+/// Owner-only Protobuf handoff state filename inside `<state_dir>`.
+pub const HANDOFF_STATE_FILE: &str = "handoff.pb";
+
+/// Environment variable pointing a newly spawned daemon process to its handoff state file.
+pub const ENV_HANDOFF_PATH: &str = "SIGO_HANDOFF_PATH";
+
+/// Current wall-clock timestamp in milliseconds since the Unix epoch.
+pub fn now_ms_u64() -> u64 {
+    use sigo_types::time::{Clock, SystemClock};
+    u64::try_from(SystemClock.now().0).unwrap_or(0)
+}
+
 /// Safe direct Unix socket path length ceiling leaving room for generation suffixes and NUL byte.
 #[cfg(target_os = "macos")]
 pub const MAX_DIRECT_SOCKET_PATH_BYTES: usize = 96;

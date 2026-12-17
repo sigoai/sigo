@@ -46,7 +46,6 @@ use uuid::Uuid;
 use super::DaemonAuthorizer;
 use crate::access::SessionCaller;
 use crate::access::rpc::tests::make_rpc_state;
-use crate::paths::ensure_private_socket_dir;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_responder::{
     LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel, identify_channel_device,
@@ -54,6 +53,7 @@ use crate::relay_responder::{
 };
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::serve_authenticated_mux_session;
+use sigo_host_core::{EnvironmentStore, ensure_private_socket_dir};
 
 const POLICIES: [&str; 7] = [
     "Public",
@@ -1441,21 +1441,11 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let root = PathBuf::from("/tmp").join(format!("sigo-rpc-outbox-relink-{}", Uuid::new_v4()));
     let state_dir = root.join("state");
     ensure_private_socket_dir(&state_dir).unwrap();
-    let env_id = crate::account_link::load_or_create_environment_id(&state_dir).unwrap();
-    let db = rusqlite::Connection::open(state_dir.join("environment.sqlite")).unwrap();
-    db.execute_batch(
-        "CREATE TABLE account_link (
-             singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL,
-             linked_at INTEGER NOT NULL, unlinked_at INTEGER
-         );",
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO account_link VALUES (1, 'https://service.example', 'acct-1', 1, NULL)",
-        [],
-    )
-    .unwrap();
-    drop(db);
+    let env_store = EnvironmentStore::new(&state_dir);
+    let env_id = env_store.load_or_create_environment_id().unwrap();
+    env_store
+        .save_account_link_at("https://service.example", "acct-1", 1, None, None)
+        .unwrap();
 
     let (stop_tx, stop_rx) = watch::channel(false);
     let mut state = make_rpc_state(&state_dir, &env_id);
@@ -1508,10 +1498,9 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     assert!(ok.pending.is_none());
 
     // Re-link the Computer to another Account while the old Relay session stays open.
-    let db = rusqlite::Connection::open(state_dir.join("environment.sqlite")).unwrap();
-    db.execute("UPDATE account_link SET account_id = 'acct-2'", [])
+    env_store
+        .save_account_link_at("https://service.example", "acct-2", 2, None, None)
         .unwrap();
-    drop(db);
 
     let err = client
         .unary::<_, GetPublicationConsentResponse>(

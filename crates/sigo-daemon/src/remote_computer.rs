@@ -79,8 +79,8 @@ use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::relay_responder::relay_data_channel_to_carrier;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, TrustedRelayCtx};
 use crate::rpc_server::DaemonRpcState;
-use crate::updater::{REMOTE_RUNTIME_UPDATE_FEATURE, get_remote_updater};
 use crate::workbench::{handle_get_catalog_for_caller, handle_read_screen};
+use sigo_host_core::{REMOTE_RUNTIME_UPDATE_FEATURE, get_remote_updater};
 
 const DESKTOP_WORKBENCH_ORIGIN: &str = "sigo-local://workbench";
 const CHANNEL_ENROLLMENT_INTENT: &str = "access.enroll";
@@ -3153,11 +3153,11 @@ mod tests {
 
     use crate::access::{RelayDeviceContext, SessionCaller};
     use crate::core_probe::CoreConfig;
-    use crate::paths::ensure_private_socket_dir;
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
     use crate::rpc_router::DaemonRouter;
-    use crate::supervisor::SupervisionRegistry;
+    use sigo_host_core::SupervisionRegistry;
+    use sigo_host_core::ensure_private_socket_dir;
 
     fn spawn_router_dispatch(
         session: MuxSession,
@@ -3810,7 +3810,6 @@ mod tests {
     async fn apply_remote_update_enforces_device_only_trust_write_gate_and_link_validation() {
         use std::sync::atomic::AtomicUsize;
 
-        use rusqlite::{Connection, params};
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         use tokio::net::TcpListener;
 
@@ -3973,31 +3972,12 @@ mod tests {
 
         // Seed `environment.sqlite` with local environment identity & account link.
         {
-            let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-            conn.execute_batch(
-                "CREATE TABLE environment (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);
-                 CREATE TABLE relay_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), secret BLOB NOT NULL, public TEXT NOT NULL);
-                 CREATE TABLE account_link (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), service TEXT NOT NULL, account_id TEXT NOT NULL, account_name TEXT, linked_at INTEGER NOT NULL, unlinked_at INTEGER);",
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO environment (singleton, id) VALUES (1, 'env-target')",
-                [],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-                params![
-                    target_signer.pkcs8_der().expose_secret(),
-                    target_signer.public_key_b64u()
-                ],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO account_link (singleton, service, account_id, account_name, linked_at, unlinked_at) VALUES (1, ?1, 'acct-1', 'Tester', 1000, NULL)",
-                params![service_origin],
-            )
-            .unwrap();
+            let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+            env_store.set_environment_id("env-target").unwrap();
+            env_store.save_relay_identity(&target_signer).unwrap();
+            env_store
+                .save_account_link_at(&service_origin, "acct-1", 1000, None, Some("Tester"))
+                .unwrap();
         }
 
         // Enroll trusted Relay device on target AccessStore.
@@ -4097,7 +4077,7 @@ mod tests {
         let runs = Arc::new(AtomicUsize::new(0));
         let (gate_tx, gate_rx) = tokio::sync::watch::channel(false);
         let runs_cb = Arc::clone(&runs);
-        let _guard = crate::updater::register_remote_updater(
+        let _guard = sigo_host_core::register_remote_updater(
             &state_dir,
             Arc::new(move |_port| {
                 let runs_cb = Arc::clone(&runs_cb);

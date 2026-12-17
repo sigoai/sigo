@@ -13,9 +13,6 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsE
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
-use sigo_daemon::loopback::read_local_owner_info;
-use sigo_daemon::paths::SocketPermissionError;
 use sigo_daemon::workspace_replica::projects::{
     ProjectProgress, WorkspaceProject, matching_workspace_projects, project_from_proto,
     project_progress_from_proto, sort_workspace_projects, task_project_progress,
@@ -27,6 +24,9 @@ use sigo_daemon::workspace_replica::types::{
     document_from_proto, document_list_item_from_proto, effective_task_project_id,
     project_context_from_proto, select_task_rows, status_from_proto, task_from_proto,
     workspace_from_proto,
+};
+use sigo_host_core::{
+    LocalClientError, LocalDaemonClient, SocketPermissionError, read_local_owner_info,
 };
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};

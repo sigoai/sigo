@@ -7,7 +7,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
+use sigo_host_core::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::terminals::v1::{
     EnvironmentCatalog, ExecProgramRequest, SendInputRequest, TerminalRef,
 };

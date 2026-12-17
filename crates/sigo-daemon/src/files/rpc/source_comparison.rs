@@ -546,8 +546,8 @@ mod tests {
     use tokio::net::UnixStream;
 
     use crate::access::RelayDeviceContext;
-    use crate::paths::ensure_private_socket_dir;
     use crate::rpc_router::DaemonRouter;
+    use sigo_host_core::ensure_private_socket_dir;
 
     #[test]
     fn merge_authorization_checkouts_prioritizes_registered_over_many_live_cwds_deterministically()

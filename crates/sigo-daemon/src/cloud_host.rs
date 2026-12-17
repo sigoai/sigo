@@ -419,9 +419,9 @@ mod tests {
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::paths::ensure_private_socket_dir;
     use crate::runtime_supervisor::RuntimeSupervisorConfig;
-    use crate::supervisor::SupervisionRegistry;
+    use sigo_host_core::SupervisionRegistry;
+    use sigo_host_core::ensure_private_socket_dir;
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -436,28 +436,12 @@ mod tests {
     fn seed_linked_environment(state_dir: &Path, service_origin: &str) -> String {
         let env_id = Uuid::new_v4().to_string();
         let signer = EnvironmentSigner::generate().unwrap();
-        let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE environment (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);
-             CREATE TABLE account_link (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), service TEXT NOT NULL, account_id TEXT NOT NULL, linked_at INTEGER NOT NULL, unlinked_at INTEGER);
-             CREATE TABLE relay_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), secret BLOB NOT NULL, public TEXT NOT NULL);",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO environment (singleton, id) VALUES (1, ?1)",
-            params![env_id],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at) VALUES (1, ?1, 'acc-1', 1700000000000, NULL)",
-            params![service_origin],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-            params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
-        )
-        .unwrap();
+        let env_store = sigo_host_core::EnvironmentStore::new(state_dir);
+        env_store.set_environment_id(&env_id).unwrap();
+        env_store
+            .save_account_link_at(service_origin, "acc-1", 1_700_000_000_000, None, None)
+            .unwrap();
+        env_store.save_relay_identity(&signer).unwrap();
         env_id
     }
 

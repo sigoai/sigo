@@ -3,7 +3,7 @@
 //! All `aws-lc-rs` crypto operations live in this module and are invoked lazily only when a
 //! Computer is linked and serving Relay tunnels — never on local daemon startup or `hello`.
 
-use sigo_types::secret::{SecretBytes, SecretKey32};
+use sigo_types::secret::SecretKey32;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,7 +13,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD};
 use prost::Message as _;
-use rusqlite::{Connection, params};
+use rusqlite::params;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sigo_channel::carrier::{
@@ -27,15 +27,13 @@ use sigo_channel::handshake::{
 };
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, SessionOptions, SessionRole};
+use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 use sigo_protocol::terminals::v1::{InboxCursor, StreamInboxRequest, inbox_service};
 use sigo_rpc::decode_open_header;
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
-use sigo_service_client::signing::{
-    CHANNEL_KEY_CERTIFICATE_LIFETIME_MS, ChannelKeyCertificate, EnvironmentSigner,
-    random_token_b64u,
-};
+use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner, random_token_b64u};
 use sigo_store::open_query_only_existing;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
@@ -46,11 +44,9 @@ use tokio::sync::{mpsc, watch};
 use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
-use crate::environment_store::EnvironmentStoreError;
 use crate::peer::PeerCredentials;
 use crate::rpc_router::DaemonRouter;
 
-const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
 pub const CHANNEL_KEY_ROTATE_BEFORE_MS: i64 = 86_400_000;
 pub const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
@@ -245,10 +241,8 @@ fn read_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), ChannelKeyError> {
 fn restore_channel_key(
     environment_id: &str,
     secret_pkcs8: &[u8],
-    cert_json: &str,
+    certificate: ChannelKeyCertificate,
 ) -> Result<EnvironmentChannelKey, ChannelKeyError> {
-    let certificate: ChannelKeyCertificate =
-        serde_json::from_str(cert_json).map_err(ChannelKeyError::Certificate)?;
     let decoded = URL_SAFE_NO_PAD
         .decode(&certificate.public_key)
         .map_err(ChannelKeyError::PublicKeyEncoding)?;
@@ -279,80 +273,16 @@ pub fn load_or_rotate_channel_keys(
     environment_id: &str,
     identity: &EnvironmentSigner,
 ) -> Result<ChannelKeySet, ChannelKeyError> {
-    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    let conn = Connection::open(&db_path).map_err(EnvironmentStoreError::Open)?;
-    let _ = conn.busy_timeout(Duration::from_secs(5));
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS relay_channel_keys (
-            identity_pin TEXT NOT NULL,
-            not_after INTEGER NOT NULL,
-            secret BLOB NOT NULL,
-            certificate TEXT NOT NULL,
-            PRIMARY KEY (identity_pin, not_after)
-        );",
-    )
-    .map_err(EnvironmentStoreError::from)?;
-
-    let now = SystemClock.now().0;
-    let pin = identity.public_key_b64u();
-    let rotate_at = now + CHANNEL_KEY_ROTATE_BEFORE_MS;
-    let _ = conn.execute(
-        "DELETE FROM relay_channel_keys WHERE not_after <= ?1",
-        params![now],
-    );
-
-    let read_top_two =
-        |conn: &Connection| -> Result<Vec<(i64, SecretBytes, String)>, rusqlite::Error> {
-            let mut stmt = conn.prepare(
-                "SELECT not_after, secret, certificate FROM relay_channel_keys
-                 WHERE identity_pin = ?1 AND not_after > ?2
-                 ORDER BY not_after DESC LIMIT 2",
-            )?;
-            let rows = stmt.query_map(params![pin, now], |row| {
-                Ok((row.get(0)?, SecretBytes::new(row.get(1)?), row.get(2)?))
-            })?;
-            let mut out = Vec::new();
-            for r in rows {
-                out.push(r?);
-            }
-            Ok(out)
-        };
-
-    let existing = read_top_two(&conn).map_err(EnvironmentStoreError::from)?;
-    let newest_not_after = existing.first().map(|r| r.0).unwrap_or(0);
-    if newest_not_after <= rotate_at {
-        let channel_key = EnvironmentSigner::generate().map_err(EnvironmentStoreError::from)?;
-        let cert = ChannelKeyCertificate::sign(
-            identity,
-            environment_id,
-            channel_key.public_key_b64u(),
-            now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
-        )
-        .map_err(EnvironmentStoreError::from)?;
-        let cert_json = serde_json::to_string(&cert).map_err(EnvironmentStoreError::from)?;
-        conn.execute(
-            "INSERT INTO relay_channel_keys (identity_pin, not_after, secret, certificate)
-             SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
-                 SELECT 1 FROM relay_channel_keys WHERE identity_pin = ?1 AND not_after > ?5
-             )",
-            params![
-                pin,
-                cert.not_after,
-                channel_key.pkcs8_der().expose_secret(),
-                cert_json,
-                rotate_at
-            ],
-        )
-        .map_err(EnvironmentStoreError::from)?;
-    }
-
-    let rows = read_top_two(&conn).map_err(EnvironmentStoreError::from)?;
-    let first = rows.first().ok_or(ChannelKeyError::Missing)?;
-    let current = restore_channel_key(environment_id, first.1.expose_secret(), &first.2)?;
-    let previous = rows
-        .get(1)
-        .and_then(|row| restore_channel_key(environment_id, row.1.expose_secret(), &row.2).ok());
-
+    let pair =
+        EnvironmentStore::new(state_dir).load_or_rotate_channel_keys(environment_id, identity)?;
+    let current = restore_channel_key(
+        environment_id,
+        pair.current.secret.expose_secret(),
+        pair.current.certificate,
+    )?;
+    let previous = pair.previous.and_then(|row| {
+        restore_channel_key(environment_id, row.secret.expose_secret(), row.certificate).ok()
+    });
     Ok(ChannelKeySet { current, previous })
 }
 
@@ -1245,11 +1175,10 @@ mod tests {
     use uuid::Uuid;
 
     use crate::core_probe::CoreConfig;
-    use crate::paths::ensure_private_socket_dir;
     use crate::relay_link::RelayState;
     use crate::rpc_server::DaemonRpcState;
     use crate::streams::TerminalStreamManager;
-    use crate::supervisor::SupervisionRegistry;
+    use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(

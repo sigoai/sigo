@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sigo_daemon::access::store::{AccessStore, StoredDevice, StoredPendingApproval};
-use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
+use sigo_host_core::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, ListOwnerDevicesResponse, PendingApproval, RevokedDevice,
     TrustedDevice,

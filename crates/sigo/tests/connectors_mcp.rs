@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use sigo_daemon::client::LocalDaemonClient;
+use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse, bots_service};
 use sigo_protocol::connectors::v1::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,

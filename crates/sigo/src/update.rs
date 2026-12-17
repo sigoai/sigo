@@ -12,20 +12,16 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
 use reqwest::redirect::Policy;
 use serde::Serialize;
-use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
-use sigo_daemon::loopback::resolve_web_assets_dir;
-use sigo_daemon::service::{
-    ServiceState, daemon_registration, has_service_definition, query_service_status,
-    resolve_current_runtime, unregister_legacy_ts_services, write_service_definition,
-};
-use sigo_daemon::updater::{
-    CutoverOptions, MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES, RuntimeInstallResult,
-    UpdateError, default_platform_verifier, install_bundled_runtime,
-    install_verified_archive_release, installed_runtime_version, noop_platform_verifier,
-    run_internal_runtime_cutover as execute_internal_cutover, spawn_detached_runtime_cutover,
-    stage_and_rehearse_verified_archive,
-};
 use sigo_daemon::workspace_replica::store::REPLICA_SCHEMA_PLAN;
+use sigo_host_core::{
+    CutoverOptions, ENVIRONMENT_SCHEMA_PLAN, LocalClientError, LocalDaemonClient,
+    MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES, RuntimeInstallResult, ServiceState,
+    UpdateError, daemon_registration, default_platform_verifier, has_service_definition,
+    install_bundled_runtime, install_verified_archive_release, installed_runtime_version,
+    noop_platform_verifier, query_service_status, resolve_current_runtime, resolve_web_assets_dir,
+    run_internal_runtime_cutover as execute_internal_cutover, spawn_detached_runtime_cutover,
+    stage_and_rehearse_verified_archive, unregister_legacy_ts_services, write_service_definition,
+};
 use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
     VerifyOptions, verify_manifest,
@@ -978,6 +974,12 @@ pub fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
         let path = copy_dir.join(store_name);
         let namespace = store_name.trim_end_matches(".sqlite");
         let step_result: Result<(), StoreError> = match *store_name {
+            "environment.sqlite" => SqliteStore::open(
+                &path,
+                Some(&ENVIRONMENT_SCHEMA_PLAN),
+                StoreConfig::default(),
+            )
+            .map(|store| store.close()),
             "bots.sqlite" => {
                 SqliteStore::open(&path, Some(&BOTS_SCHEMA_PLAN), StoreConfig::default())
                     .map(|store| store.close())

@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use rusqlite::Connection;
-use sigo_daemon::client::LocalDaemonClient;
-use sigo_daemon::health::{STARTUP_HEALTH_FILE, StartupHealth, read_startup_health};
-use sigo_daemon::paths::runtime_store_dir;
-use sigo_daemon::updater::INTERNAL_MIGRATE_ARGUMENT;
+use sigo_host_core::{
+    EnvironmentStore, INTERNAL_MIGRATE_ARGUMENT, LocalDaemonClient, STARTUP_HEALTH_FILE,
+    StartupHealth, read_startup_health, runtime_store_dir,
+};
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
@@ -1257,15 +1257,9 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     create_private_dir(&state_dir);
 
     // Seed environment.sqlite to confirm rollback preserves live state.
-    {
-        let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-        conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE marker (k TEXT PRIMARY KEY);
-             INSERT INTO marker VALUES ('preserve-me');",
-        )
+    EnvironmentStore::new(&state_dir)
+        .set_environment_id("preserve-me")
         .unwrap();
-    }
 
     // Stage healthy v1.0.0 in runtime store and start live v1.0.0 daemon.
     let v100_wrapper = root.path().join("v100.sh");
@@ -1425,7 +1419,7 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     write_executable_script(&cutover_broken_dir.join("sigo"), "#!/bin/sh\nexit 23\n");
     let cutover_out = Command::new(sigo_exe())
         .args([
-            sigo_daemon::updater::INTERNAL_CUTOVER_ARGUMENT,
+            sigo_host_core::INTERNAL_CUTOVER_ARGUMENT,
             "1.3.0",
             "versions/1.2.0",
         ])
@@ -1444,9 +1438,9 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     assert_eq!(after_cutover_ver, "1.2.0");
 
     // Confirm original environment.sqlite row survived all crash/hang rollbacks and final upgrade!
-    let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-    let val: String = conn
-        .query_row("SELECT k FROM marker", [], |r| r.get(0))
+    let val = EnvironmentStore::new(&state_dir)
+        .read_environment_id()
+        .unwrap()
         .unwrap();
     assert_eq!(val, "preserve-me");
 

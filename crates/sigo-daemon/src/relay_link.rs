@@ -31,7 +31,6 @@ use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::computer::mark_account_link_unlinked_cas;
-use crate::environment_store::EnvironmentStoreError;
 use crate::live_preview::{
     PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
 };
@@ -40,8 +39,8 @@ use crate::relay_responder::{
 };
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
+use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 
-const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
 const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const CHANNEL_KEY_RETRY_INTERVAL: Duration = Duration::from_secs(60);
@@ -163,47 +162,23 @@ impl RelayState {
 pub fn read_environment_snapshot(
     state_dir: &Path,
 ) -> Result<Option<LinkedEnvironmentSnapshot>, EnvironmentStoreError> {
-    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    if !db_path.exists() {
-        return Ok(None);
-    }
-    let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2))?;
-
-    let link = conn
-        .query_row(
-            "SELECT environment.id, service, account_id, linked_at, unlinked_at
-             FROM environment JOIN account_link USING (singleton)
-             WHERE singleton = 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-        )
-        .ok();
-    let Some((environment_id, service_origin, account_id, linked_at, unlinked_at)) = link else {
+    let Some(snapshot) = EnvironmentStore::new(state_dir).read_link_snapshot()? else {
         return Ok(None);
     };
-
-    let identity_pkcs8 = conn
-        .query_row(
-            "SELECT secret FROM relay_identity WHERE singleton = 1",
-            [],
-            |r| r.get(0).map(SecretBytes::new),
-        )
-        .ok();
-
-    let trusted_devices = read_trusted_device_count(state_dir, &conn);
+    let trusted_devices = read_trusted_device_count(state_dir);
 
     Ok(Some(LinkedEnvironmentSnapshot {
-        environment_id,
-        service_origin,
-        account_id,
-        linked_at,
-        unlinked_at,
-        identity_pkcs8,
+        environment_id: snapshot.environment_id,
+        service_origin: snapshot.service_origin,
+        account_id: snapshot.account_id,
+        linked_at: snapshot.linked_at,
+        unlinked_at: snapshot.unlinked_at,
+        identity_pkcs8: snapshot.identity_pkcs8,
         trusted_devices,
     }))
 }
 
-fn read_trusted_device_count(state_dir: &Path, env_conn: &rusqlite::Connection) -> u32 {
+fn read_trusted_device_count(state_dir: &Path) -> u32 {
     let access_path = state_dir.join(ACCESS_DB_FILE);
     if access_path.exists()
         && let Ok(conn) = open_query_only_existing(&access_path, -1024, Duration::from_millis(500))
@@ -212,13 +187,7 @@ fn read_trusted_device_count(state_dir: &Path, env_conn: &rusqlite::Connection) 
     {
         return count;
     }
-    env_conn
-        .query_row(
-            "SELECT COUNT(*) FROM trusted_devices WHERE revoked_at IS NULL",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap_or(0)
+    0
 }
 
 /// Spawns the supervised Relay host connector, account link poller, and Noise NK tunnel acceptor.

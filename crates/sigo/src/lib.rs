@@ -49,10 +49,10 @@ pub fn run_env() -> i32 {
     if args.first().map(String::as_str) == Some("--internal-runtime") {
         return runtime_host::run(&args[1..]);
     }
-    if args.first().map(String::as_str) == Some(sigo_daemon::updater::INTERNAL_MIGRATE_ARGUMENT) {
+    if args.first().map(String::as_str) == Some(sigo_host_core::INTERNAL_MIGRATE_ARGUMENT) {
         return update::run_internal_rehearse_migrations(&args[1..]);
     }
-    if args.first().map(String::as_str) == Some(sigo_daemon::updater::INTERNAL_CUTOVER_ARGUMENT) {
+    if args.first().map(String::as_str) == Some(sigo_host_core::INTERNAL_CUTOVER_ARGUMENT) {
         return update::run_internal_runtime_cutover(&args[1..]);
     }
 

@@ -13,7 +13,7 @@ use serde_json::json;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::paths::ensure_private_socket_dir;
+use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
     AgentLimitState, AgentLimitWindowKind, EnterWorktreeRequest, EnterWorktreeResponse,

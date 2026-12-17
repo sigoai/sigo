@@ -25,7 +25,7 @@ use herdr_client::types::{
     AgentStatusState, EventsSubscribeParams, Terminal, TerminalReadParams, TerminalRunParams,
     TerminalSendParams, TerminalState,
 };
-use sigo_store::open_query_only_existing;
+use sigo_host_core::EnvironmentStore;
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
 use tokio::sync::{Mutex as AsyncMutex, watch};
@@ -39,7 +39,6 @@ use super::worktrees::{
 
 const CORE_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const CORE_RPC_TIMEOUT: Duration = Duration::from_secs(15);
-const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 
 /// Parameters for spawning a coding-agent run inside `herdr-core`.
 #[derive(Debug, Clone)]
@@ -713,28 +712,10 @@ pub fn discover_core_sockets(state_dir: &Path) -> Vec<PathBuf> {
 }
 
 fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
-    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    if !db_path.exists() {
-        return None;
-    }
-    let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2)).ok()?;
-    let has_table: bool = conn
-        .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'core_selection'",
-            [],
-            |_| Ok(true),
-        )
-        .unwrap_or(false);
-    if !has_table {
-        return None;
-    }
-    let socket: String = conn
-        .query_row(
-            "SELECT socket FROM core_selection WHERE singleton = 1",
-            [],
-            |row| row.get(0),
-        )
-        .ok()?;
+    let socket = EnvironmentStore::new(state_dir)
+        .read_core_selection()
+        .ok()
+        .flatten()?;
     let p = PathBuf::from(socket.trim());
     p.is_absolute().then_some(p)
 }

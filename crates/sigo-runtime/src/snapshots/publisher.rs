@@ -8,15 +8,13 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use sigo_host_core::{EnvironmentStore, LinkedEnvironmentSigner};
 use sigo_protocol::bots::v1::PublishSnapshotsResponse;
+use sigo_service_client::ServiceClient;
 use sigo_service_client::cloud::{
     BotMigrationSnapshotUpload, BotPresenceSnapshotUpload, BotReadArchivePageUpload,
     BotReadSnapshotUpload,
 };
-use sigo_service_client::signing::EnvironmentSigner;
-use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_store::open_query_only_existing;
-use sigo_types::secret::SecretBytes;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
@@ -40,7 +38,6 @@ pub const ENV_SNAPSHOT_HOT_WINDOW: &str = "SIGO_BOT_SNAPSHOT_HOT_WINDOW";
 pub const ENV_SNAPSHOT_ARCHIVE_PAGE_SIZE: &str = "SIGO_BOT_SNAPSHOT_ARCHIVE_PAGE_SIZE";
 pub const ENV_SNAPSHOT_DEBOUNCE_MS: &str = "SIGO_BOT_SNAPSHOT_DEBOUNCE_MS";
 
-const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const SNAPSHOT_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone)]
@@ -108,48 +105,11 @@ pub fn split_conversation_archive_pages(
     }
 }
 
-#[derive(Debug, Clone)]
-struct LinkedCredentials {
-    environment_id: String,
-    service_origin: ServiceOrigin,
-    signer: Arc<EnvironmentSigner>,
-}
-
-fn read_linked_credentials(state_dir: &Path) -> Option<LinkedCredentials> {
-    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    if !db_path.exists() {
-        return None;
-    }
-    let conn = open_query_only_existing(&db_path, -1024, Duration::from_millis(500)).ok()?;
-    let environment_id: String = conn
-        .query_row("SELECT id FROM environment WHERE singleton = 1", [], |r| {
-            r.get(0)
-        })
-        .ok()?;
-    let (service_origin_str, unlinked_at): (String, Option<i64>) = conn
-        .query_row(
-            "SELECT service, unlinked_at FROM account_link WHERE singleton = 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .ok()?;
-    if unlinked_at.is_some() {
-        return None;
-    }
-    let pkcs8 = conn
-        .query_row(
-            "SELECT secret FROM relay_identity WHERE singleton = 1",
-            [],
-            |r| r.get(0).map(SecretBytes::new),
-        )
-        .ok()?;
-    let service_origin = ServiceOrigin::parse(&service_origin_str).ok()?;
-    let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
-    Some(LinkedCredentials {
-        environment_id,
-        service_origin,
-        signer: Arc::new(signer),
-    })
+fn read_linked_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSigner> {
+    EnvironmentStore::new(state_dir)
+        .read_linked_signer()
+        .ok()
+        .flatten()
 }
 
 #[derive(Debug, Clone)]
@@ -330,7 +290,7 @@ impl BotSnapshotPublisher {
     async fn publish_presence(
         &self,
         client: &ServiceClient,
-        creds: &LinkedCredentials,
+        creds: &LinkedEnvironmentSigner,
     ) -> Option<i64> {
         let updated_at = SystemClock.now().0;
         let seq = {
@@ -384,7 +344,7 @@ impl BotSnapshotPublisher {
     async fn publish_for_bot(
         &self,
         client: &ServiceClient,
-        creds: &LinkedCredentials,
+        creds: &LinkedEnvironmentSigner,
         bot_id: &str,
     ) -> bool {
         if self.inner.bots.turns.is_bot_busy(bot_id) {

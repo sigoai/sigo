@@ -2307,23 +2307,16 @@ mod tests {
         let store = WorkspaceReplicaStore::open(&dir).unwrap();
 
         // Seed Access `environment.sqlite` (separate SQLite WAL DB, simulating Access auth lookups).
-        let env_db_path = dir.join("environment.sqlite");
-        {
-            let env_conn = Connection::open(&env_db_path).unwrap();
-            env_conn
-                .execute_batch(
-                    "PRAGMA journal_mode = WAL;
-                     CREATE TABLE account_link (
-                       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-                       service TEXT NOT NULL,
-                       account_id TEXT NOT NULL,
-                       linked_at INTEGER NOT NULL,
-                       unlinked_at INTEGER
-                     );
-                     INSERT INTO account_link VALUES (1, 'http://127.0.0.1:4000', 'acct-1', 1700000000000, NULL);",
-                )
-                .unwrap();
-        }
+        let env_store = sigo_host_core::EnvironmentStore::new(&dir);
+        env_store
+            .save_account_link_at(
+                "http://127.0.0.1:4000",
+                "acct-1",
+                1_700_000_000_000,
+                None,
+                None,
+            )
+            .unwrap();
 
         let scope = WorkspaceReplicaScope {
             service: "http://127.0.0.1:4000".to_owned(),
@@ -2390,8 +2383,6 @@ mod tests {
 
         let mut cli_read_us = Vec::new();
         let mut access_read_us = Vec::new();
-        let access_conn =
-            open_query_only_existing(&env_db_path, -1024, Duration::from_secs(2)).unwrap();
 
         while !writer_done.load(Ordering::Acquire) || cli_read_us.len() < 40 {
             let t0 = Instant::now();
@@ -2403,13 +2394,7 @@ mod tests {
             assert_eq!(view.task.number, Some(1));
 
             let t1 = Instant::now();
-            let acct: String = access_conn
-                .query_row(
-                    "SELECT account_id FROM account_link WHERE singleton = 1",
-                    [],
-                    |r| r.get(0),
-                )
-                .unwrap();
+            let acct = env_store.read_account_link().unwrap().unwrap().account_id;
             access_read_us.push(t1.elapsed().as_micros());
             assert_eq!(acct, "acct-1");
 
@@ -2439,7 +2424,6 @@ mod tests {
             "Access read p99 was blocked by batch write: {access_p99_ms:.2}ms"
         );
 
-        drop(access_conn);
         store.close();
         let _ = fs::remove_dir_all(&dir);
     }

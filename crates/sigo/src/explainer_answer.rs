@@ -2,7 +2,7 @@ use std::io::{self, Read as _};
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_daemon::client::LocalDaemonClient;
+use sigo_host_core::LocalDaemonClient;
 
 use crate::account::build_runtime;
 use crate::codes::{ErrorCode, ExitCode};
