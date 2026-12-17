@@ -160,10 +160,10 @@ export function TerminalChatDraftGuard({
         testID="chat-draft-guard-dialog"
         className="flex-1 items-center justify-center bg-fill-scrim px-5"
       >
-        <View className="rounded-panel w-full max-w-md gap-3 border border-line-overlay bg-surface-modal p-5">
+        <View className="w-full max-w-md gap-3 rounded-card border border-line-overlay bg-surface-modal p-5">
           <Text className="text-title font-semibold text-fg">{CHAT_DRAFT_GUARD_TITLE}</Text>
           <Text className="text-body text-fg-muted">{CHAT_DRAFT_GUARD_DESCRIPTION}</Text>
-          <ScrollView className="rounded-control max-h-36 border border-line-hair bg-fill-faint px-3 py-2">
+          <ScrollView className="max-h-36 rounded-lg border border-line-hair bg-fill-faint px-3 py-2">
             <Text testID="chat-draft-guard-text" className="text-body-sm font-mono text-fg">
               {draft}
             </Text>

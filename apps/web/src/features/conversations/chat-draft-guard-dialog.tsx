@@ -55,7 +55,7 @@ export function ChatDraftGuardDialog({
         {draft !== undefined && (
           <pre
             data-slot="chat-draft-guard-text"
-            className="rounded-control m-0 max-h-36 overflow-auto bg-fill-faint px-3 py-2 font-mono text-body-sm break-words whitespace-pre-wrap text-fg ring-1 ring-line-hair ring-inset"
+            className="m-0 max-h-36 overflow-auto rounded-inner bg-fill-faint px-3 py-2 font-mono text-body-sm break-words whitespace-pre-wrap text-fg ring-1 ring-line-hair ring-inset"
           >
             {draft}
           </pre>
