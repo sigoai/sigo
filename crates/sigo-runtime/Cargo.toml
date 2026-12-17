@@ -19,8 +19,10 @@ sha2.workspace = true
 sigo-channel.workspace = true
 sigo-host-core.workspace = true
 sigo-protocol.workspace = true
+sigo-routines.workspace = true
 sigo-rpc.workspace = true
 sigo-service-client.workspace = true
+sigo-skills.workspace = true
 sigo-store.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
 thiserror.workspace = true

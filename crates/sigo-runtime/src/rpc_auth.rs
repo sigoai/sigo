@@ -5,7 +5,7 @@
 //! external RPCs, so `RuntimeAuthorizer` admits `AUTH_POLICY_WORKBENCH` and
 //! `AUTH_POLICY_INTERNAL_RUNTIME` from [`DaemonPeer`] and refuses every other policy.
 
-use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer};
+use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer, WorkbenchCall};
 use sigo_types::error::codes;
 
 /// The sole peer on the inherited private Unix socketpair: the parent `Host daemon`.
@@ -43,6 +43,18 @@ impl WorkbenchCtx {
 impl RuntimeInternalCtx {
     pub fn call(&self) -> &RpcContext {
         &self.call
+    }
+}
+
+impl WorkbenchCall for WorkbenchCtx {
+    fn rpc_context(&self) -> &RpcContext {
+        &self.call
+    }
+
+    fn record_activity(&self) {}
+
+    fn session_id(&self) -> String {
+        "runtime".to_owned()
     }
 }
 

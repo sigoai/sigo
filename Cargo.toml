@@ -24,7 +24,9 @@ sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "crates/sigo-records" }
 sigo-release = { version = "0.1.0", path = "crates/sigo-release" }
 sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
+sigo-routines = { version = "0.1.0", path = "crates/sigo-routines" }
 sigo-runtime = { version = "0.1.0", path = "crates/sigo-runtime" }
+sigo-skills = { version = "0.1.0", path = "crates/sigo-skills" }
 sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
 sigo-terminal-streams = { version = "0.1.0", path = "crates/sigo-terminal-streams" }

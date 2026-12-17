@@ -38,11 +38,11 @@ use crate::presets::{
 };
 use crate::proofs::ProofCoordinator;
 use crate::rpc_auth::{RuntimeAuthorizer, WorkbenchCtx};
-use crate::skills::SkillsServiceState;
 use crate::store::{BotStore, InsertBotRecord};
 use crate::tasks::TaskCoordinator;
 use crate::turns::TurnEngine;
 use crate::wake::RuntimeActivityTracker;
+use sigo_skills::SkillsServiceState;
 
 /// Shared state backing `BotsService` inside `sigo-runtime`.
 #[derive(Clone)]

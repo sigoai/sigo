@@ -16,6 +16,7 @@ pub struct ConditionReading {
     pub value: Option<f64>,
     pub fingerprint: Option<String>,
     pub summary: String,
+    #[allow(dead_code)]
     pub details: Option<serde_json::Value>,
     pub checked_at: i64,
 }

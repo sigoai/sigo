@@ -93,10 +93,6 @@ pub struct RoutineVault {
 }
 
 impl RoutineVault {
-    pub fn from_bytes(master_key: SecretKey32) -> Self {
-        Self { master_key }
-    }
-
     /// Loads or creates `<state_dir>/routines-vault.key` (`0600`).
     pub fn load_or_create(state_dir: &Path) -> Result<Self, RoutineCryptoError> {
         ensure_private_dir(state_dir).map_err(|source| RoutineCryptoError::Permissions {

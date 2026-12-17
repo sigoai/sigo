@@ -35,14 +35,15 @@ use crate::connectors::{
 };
 use crate::files::BotFileStore;
 use crate::model_access::{ModelAccessRpc, ModelAccessServiceState};
-use crate::routines::{RoutinesRpc, RoutinesServiceState};
 use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
-use crate::skills::{SkillsRpc, SkillsServiceState};
+use crate::runtime_ports::{BotStoreDirectory, RuntimeEventSinkAdapter};
 use crate::snapshots::{
     BotSnapshotPublisher, BotSnapshotsRpc, BotSnapshotsServiceState, SnapshotPublisherConfig,
 };
 use crate::store::BotStore;
 use crate::wake::{RuntimeActivityTracker, RuntimeWakeSource};
+use sigo_routines::{RoutinesRpc, RoutinesServiceState};
+use sigo_skills::{SkillsRpc, SkillsServiceState};
 
 /// Rooted cancellation token hierarchy and [`TaskTracker`] for an on-demand `sigo-runtime`
 /// process (ADR-0082 section 4):
@@ -259,6 +260,10 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     lifecycle: RuntimeLifecycle,
 ) -> Result<(), RuntimeHostError> {
     let store = BotStore::open_in_state_dir(&config.state_dir)?;
+    crate::store::apply_schema_plans(
+        store.sqlite(),
+        &[sigo_routines::schema_plan(), sigo_skills::schema_plan()],
+    )?;
     let files = BotFileStore::new(config.state_dir.join("bots"));
     let activity = RuntimeActivityTracker::new();
     let environment_id = config.environment_id.clone();
@@ -287,12 +292,13 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         }));
     }
     let routines_state = Arc::new(
-        RoutinesServiceState::open(
+        RoutinesServiceState::open(sigo_routines::Config::new(
             config.state_dir.clone(),
             config.environment_id,
-            store.clone(),
-            activity.clone(),
-        )
+            store.sqlite().clone(),
+            Arc::new(activity.clone()),
+            Arc::new(BotStoreDirectory::new(store.clone())),
+        ))
         .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
     );
 
@@ -347,8 +353,13 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     }
 
     let skills_state = Arc::new(
-        SkillsServiceState::open(store.sqlite().clone(), &config.state_dir, activity.clone())
-            .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
+        SkillsServiceState::open(sigo_skills::Config::new(
+            config.state_dir.clone(),
+            store.sqlite().clone(),
+            Arc::new(activity.clone()),
+            Arc::new(RuntimeEventSinkAdapter),
+        ))
+        .map_err(|err| RuntimeHostError::Io(std::io::Error::other(err)))?,
     );
     bots_state.set_skills(Arc::clone(&skills_state));
     bots_state.turns.set_routines(Arc::clone(&routines_state));

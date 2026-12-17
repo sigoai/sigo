@@ -26,7 +26,7 @@ use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
     VerifyOptions, verify_manifest,
 };
-use sigo_runtime::store::BOTS_SCHEMA_PLAN;
+use sigo_runtime::store::rehearse_bots_schema_plans;
 use sigo_store::{
     SqliteStore, StoreConfig, StoreError, read_instance_holder, verify_existing_wal_database,
 };
@@ -980,10 +980,7 @@ pub fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
                 StoreConfig::default(),
             )
             .map(|store| store.close()),
-            "bots.sqlite" => {
-                SqliteStore::open(&path, Some(&BOTS_SCHEMA_PLAN), StoreConfig::default())
-                    .map(|store| store.close())
-            }
+            "bots.sqlite" => rehearse_bots_schema_plans(&path),
             "workspace-replica.sqlite" => {
                 SqliteStore::open(&path, Some(&REPLICA_SCHEMA_PLAN), StoreConfig::default())
                     .map(|store| store.close())

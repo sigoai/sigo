@@ -79,13 +79,11 @@ use crate::model_access::readiness::bot_model_readiness;
 use crate::model_access::{ModelAccessServiceState, ModelStoreError};
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
 use crate::proofs::ProofCoordinator;
-use crate::routines::RoutinesServiceState;
-use crate::routines::crypto::scrub_webhook_tokens;
-use crate::routines::error::AutomationError;
-use crate::skills::SkillsServiceState;
 use crate::store::BotStore;
 use crate::tasks::{TaskCoordinator, list_bot_tasks_for_snapshot};
 use crate::wake::RuntimeActivityTracker;
+use sigo_routines::{AutomationError, RoutinesServiceState, scrub_webhook_tokens};
+use sigo_skills::SkillsServiceState;
 
 /// Reason a Bot has no usable model. The text is stored as the turn's failure summary.
 #[derive(Debug, Error)]
@@ -2480,7 +2478,11 @@ impl TurnEngine {
                 skills.execute_save_skill(bot_id, turn_id, tainted, args)
             };
             return self::tools::ExecutedToolOutcome {
-                result: out.result,
+                result: ToolExecutionResult {
+                    text: out.result.text,
+                    is_error: out.result.is_error,
+                    details: out.result.details,
+                },
                 memory_receipt: out.activity_receipt,
                 documents_updated: false,
                 tainted_output: out.tainted_output,
@@ -2537,7 +2539,7 @@ impl TurnEngine {
             Ok(card.id)
         };
         let result = match tool_name {
-            "list_routines" => match routines.store.list_routines(Some(bot_id)) {
+            "list_routines" => match routines.list_routines_for_bot(bot_id) {
                 Ok(list) if list.is_empty() => ToolExecutionResult {
                     text: "This Bot has no standing routines configured yet.".to_owned(),
                     is_error: false,
@@ -2550,7 +2552,7 @@ impl TurnEngine {
                             format!(
                                 "- {} ({}) [{}]",
                                 r.name,
-                                crate::routines::service::routine_trigger_kind(r),
+                                sigo_routines::routine_trigger_kind(r),
                                 if r.enabled { "enabled" } else { "paused" }
                             )
                         })
