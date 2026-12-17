@@ -190,6 +190,7 @@ export async function startRealCore(
         JSON.parse(run("get", address, "--json")) as {
           state: string;
           labels?: Record<string, string>;
+          pid?: number | null;
         },
       direct: (cols: number, rows: number) =>
         spawn("python3", [directViewer, hc, "t7", String(cols), String(rows)], {

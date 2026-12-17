@@ -17,8 +17,8 @@ use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::layout::v1::{
     CloseDisposition, CloseTabIntent, CommandLaunch, CreateTerminalIntent, EditLayoutRequest,
-    EditLayoutResponse, ReadLayoutRequest, ReadLayoutResponse, RenameIntent, TabPlacement,
-    TerminalLaunch, TerminalPlacement, WatchLayoutRequest, WatchLayoutResponse,
+    EditLayoutResponse, ReadLayoutRequest, ReadLayoutResponse, RenameIntent, RestoreClosedIntent,
+    TabPlacement, TerminalLaunch, TerminalPlacement, WatchLayoutRequest, WatchLayoutResponse,
     edit_layout_request, edit_layout_response, terminal_launch, terminal_placement,
 };
 use sigo_protocol::{
@@ -392,15 +392,109 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     assert_eq!(created_settled.snapshot.as_ref().unwrap().version, 4);
 
     let tab_id = format!("tb{}", create_id.replace('-', ""));
+
+    // 6a. CloseTab(Keep) then RestoreClosed: same document, same terminal, shared labels back.
+    let open_doc: Value = serde_json::from_str(
+        created_settled
+            .snapshot
+            .unwrap()
+            .value_json
+            .as_deref()
+            .unwrap(),
+    )
+    .unwrap();
+    let mut closed_space = open_doc["spaces"][0].clone();
+    let tabs = closed_space["tabs"].as_array().unwrap().clone();
+    let tab_index = tabs
+        .iter()
+        .position(|t| t["id"] == tab_id.as_str())
+        .unwrap();
+    closed_space["tabs"] = json!([tabs[tab_index]]);
+    let address = tabs[tab_index]["root"]["children"][0]["content"]["terminal"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let edit = |version, intent| EditLayoutRequest {
+        core_id: core_id.clone(),
+        version,
+        intent: Some(intent),
+    };
+    let kept: EditLayoutResponse = rpc
+        .unary(
+            METHOD_LAYOUT_EDIT,
+            &edit(
+                4,
+                edit_layout_request::Intent::CloseTab(CloseTabIntent {
+                    space_id: "sp1".to_owned(),
+                    tab_id: tab_id.clone(),
+                    disposition: CloseDisposition::Keep as i32,
+                }),
+            ),
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("EditLayout close-tab keep");
+    assert!(matches!(
+        kept.result,
+        Some(edit_layout_response::Result::Settled(_))
+    ));
+    let parked = core_session.terminal_get(&address).await.unwrap();
+    assert!(!parked.labels.contains_key("herdr.tab"));
+    assert_eq!(parked.labels["sigo.name"], "worker");
+
+    let restore = |version, space: &Value| {
+        edit(
+            version,
+            edit_layout_request::Intent::RestoreClosed(RestoreClosedIntent {
+                id: Uuid::new_v4().to_string(),
+                closed_space_json: space.to_string(),
+                pane_id: None,
+                space_index: 0,
+                tab_index: tab_index as u32,
+                shared_terminals: Vec::new(),
+            }),
+        )
+    };
+    let undone: EditLayoutResponse = rpc
+        .unary(
+            METHOD_LAYOUT_EDIT,
+            &restore(5, &closed_space),
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("EditLayout restore-closed");
+    let Some(edit_layout_response::Result::Settled(undone)) = undone.result else {
+        panic!("expected settled restore");
+    };
+    let restored = undone.restored.expect("restored place");
+    assert_eq!(restored.tab_id, tab_id);
+    assert!(!restored.moved && !restored.already_open && restored.exited == 0);
+    let undone_doc: Value =
+        serde_json::from_str(undone.snapshot.unwrap().value_json.as_deref().unwrap()).unwrap();
+    assert_eq!(undone_doc, open_doc);
+    let back = core_session.terminal_get(&address).await.unwrap();
+    assert_eq!(back.pid, parked.pid);
+    assert_eq!(back.labels["herdr.tab"], tab_id);
+
+    // A closed Space that is not a valid layout never reaches the document.
+    let invalid = rpc
+        .unary::<EditLayoutRequest, EditLayoutResponse>(
+            METHOD_LAYOUT_EDIT,
+            &restore(6, &json!({ "id": "sp1", "tabs": [] })),
+            RpcCallOptions::default(),
+        )
+        .await;
+    assert!(invalid.is_err());
+
     let closed: EditLayoutResponse = rpc
         .unary(
             METHOD_LAYOUT_EDIT,
             &EditLayoutRequest {
                 core_id: core_id.clone(),
-                version: 4,
+                version: 6,
                 intent: Some(edit_layout_request::Intent::CloseTab(CloseTabIntent {
                     space_id: "sp1".to_owned(),
-                    tab_id,
+                    tab_id: tab_id.clone(),
                     disposition: CloseDisposition::End as i32,
                 })),
             },
@@ -410,10 +504,27 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
         .expect("EditLayout close-tab end");
     match closed.result {
         Some(edit_layout_response::Result::Settled(s)) => {
-            assert_eq!(s.snapshot.unwrap().version, 5);
+            assert_eq!(s.snapshot.unwrap().version, 7);
             assert!(s.release_failures.is_empty());
         }
         other => panic!("expected settled close-tab, got {other:?}"),
+    }
+
+    // 6b. Once the program has ended there is nothing to restore, and nothing is written.
+    let gone: EditLayoutResponse = rpc
+        .unary(
+            METHOD_LAYOUT_EDIT,
+            &restore(7, &closed_space),
+            RpcCallOptions::default(),
+        )
+        .await
+        .expect("EditLayout restore-closed after end");
+    match gone.result {
+        Some(edit_layout_response::Result::Settled(s)) => {
+            assert!(s.obsolete && s.restored.is_none());
+            assert_eq!(s.snapshot.unwrap().version, 7);
+        }
+        other => panic!("expected settled restore, got {other:?}"),
     }
 
     // 7. Missing core returns NotFound / core_unavailable.

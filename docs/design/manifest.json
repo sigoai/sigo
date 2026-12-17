@@ -4608,20 +4608,110 @@
     {
       "board": "MainUndoClose",
       "state": {
-        "undo": "offer|fallback|failed"
+        "undo": "offer|several"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workbench/closed-notice.tsx#showClosedNotice"
+      },
+      "fixture": "e2e:tooling/tests/reopen-closed.spec.ts#Desktop: the close keys, one undo key, and a history that survives a restart @desktop",
+      "status": "partial"
     },
     {
       "board": "MainUndoClose",
       "state": {
-        "undo": "offer|fallback|failed"
+        "undo": "fallback|partial"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/reopen-closed-command.tsx#WindowCloseCommands"
+      },
+      "fixture": "e2e:tooling/tests/reopen-closed.spec.ts#Web: says what is missing from a reopened tab, and where a pane without its old place went",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "undo": "fallback|partial"
+          },
+          "what": "Reopen messages use the shared notification card",
+          "reason": "Messages after a reopen keep the shared width, close button, and red error text so that every failure in the app looks the same. Copy and position match."
+        }
+      ]
+    },
+    {
+      "board": "MainUndoClose",
+      "state": {
+        "undo": "failed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/features/workbench/reopen-closed-command.tsx#WindowCloseCommands"
+      },
+      "fixture": "e2e:tooling/tests/reopen-closed.spec.ts#Web: a program that ended is not brought back, and the next undo reopens the close before it",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "undo": "failed"
+          },
+          "what": "Reopen messages use the shared notification card",
+          "reason": "Messages after a reopen keep the shared width, close button, and red error text so that every failure in the app looks the same. Copy and position match."
+        }
+      ]
+    },
+    {
+      "board": "MainUndoClose",
+      "state": {
+        "undo": "offer|several"
       },
       "platform": "web",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/web/src/features/workbench/closed-notice.tsx#showClosedNotice"
+      },
+      "fixture": "e2e:tooling/tests/reopen-closed.spec.ts#Web: several closes share one notice and undo in order, across a reload and an emptied Space",
+      "status": "partial"
+    },
+    {
+      "board": "MainUndoClose",
+      "state": {
+        "undo": "fallback|partial"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/reopen-closed-command.tsx#WindowCloseCommands"
+      },
+      "fixture": "e2e:tooling/tests/reopen-closed.spec.ts#Web: says what is missing from a reopened tab, and where a pane without its old place went",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "undo": "fallback|partial"
+          },
+          "what": "Reopen messages use the shared notification card",
+          "reason": "Messages after a reopen keep the shared width, close button, and red error text so that every failure in the app looks the same. Copy and position match."
+        }
+      ]
+    },
+    {
+      "board": "MainUndoClose",
+      "state": {
+        "undo": "failed"
+      },
+      "platform": "web",
+      "target": {
+        "component": "apps/web/src/features/workbench/reopen-closed-command.tsx#WindowCloseCommands"
+      },
+      "fixture": "e2e:tooling/tests/reopen-closed.spec.ts#Web: a program that ended is not brought back, and the next undo reopens the close before it",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "undo": "failed"
+          },
+          "what": "Reopen messages use the shared notification card",
+          "reason": "Messages after a reopen keep the shared width, close button, and red error text so that every failure in the app looks the same. Copy and position match."
+        }
+      ]
     },
     {
       "board": "MainInsertFile",
@@ -11327,7 +11417,9 @@
       "fixture": "e2e:tooling/tests/explainer-public.spec.ts#approves a reviewed version through the Desktop Account proxy @desktop",
       "exceptions": [
         {
-          "state": { "view": "clean|named|secret|suspicious|update" },
+          "state": {
+            "view": "clean|named|secret|suspicious|update"
+          },
           "what": "Live authored preview and review markers",
           "reason": "The isolated Account fixture supplies its own page and shell. Review markers use the preview's contrast colors, mask credentials completely, and group source-only findings at the top.",
           "ticket": "SIGO-908"
@@ -11347,7 +11439,9 @@
       "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
       "exceptions": [
         {
-          "state": { "view": "clean|named|secret|suspicious|update" },
+          "state": {
+            "view": "clean|named|secret|suspicious|update"
+          },
           "what": "Live authored preview and review markers",
           "reason": "The isolated Account fixture supplies its own page and shell. Review markers use the preview's contrast colors, mask credentials completely, and group source-only findings at the top.",
           "ticket": "SIGO-908"

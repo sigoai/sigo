@@ -38,6 +38,11 @@ export function choosePaletteShortcut(
     id === "rename-pane" ||
     id === "move-tab" ||
     id === "resize-split" ||
+    id === "reopen-closed" ||
+    id === "split-right" ||
+    id === "split-down" ||
+    id === "split-left" ||
+    id === "split-up" ||
     isNavigationShortcut(id)
   ) {
     // Actions move focus to a target outside the palette, so tear down the focus trap first.

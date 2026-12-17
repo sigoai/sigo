@@ -28,6 +28,7 @@ import {
 import { useLayoutLiveBatch, useLayoutPushAvailable } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
 import { PaletteMemorySync } from "./palette-memory-sync.tsx";
+import { WindowCloseCommands } from "./reopen-closed-command.tsx";
 import { useShortcut, useShortcutHint } from "./shortcuts.ts";
 import { ComputerSpaces } from "./sidebar-spaces.tsx";
 import { useTerminalSpaceNames } from "./terminal-spaces.ts";
@@ -222,6 +223,7 @@ export function WorkbenchSidebar({
           <SidebarNewTerminalButton />
         </div>
         <SidebarSearchButton />
+        <WindowCloseCommands computers={computers} settled={settled} />
         <PaletteMemorySync computers={computers} settled={settled} selectedBotId={selectedBotId} />
         {visible.map(({ environmentId, directory: shown, status }) => (
           <ComputerLayoutLive

@@ -99,6 +99,10 @@ const snapshotShape: z.ZodObject<
 export type LayoutSnapshot = z.infer<typeof snapshotShape>;
 /** One herdr-core Space in a layout snapshot. */
 export type LayoutSpace = LayoutSnapshot["spaces"][number];
+/** A Space holding exactly the one Tab a client closed, with unknown JSON fields preserved. */
+export const closedSpaceSchema: z.ZodCustom<LayoutSpace, LayoutSpace> = z.custom<LayoutSpace>(
+  (value) => space.extend({ tabs: z.array(tab).length(1) }).safeParse(value).success,
+);
 const layoutSnapshotSchema = z.custom<LayoutSnapshot>(
   // Validate recognizable structure while preserving any extra JSON properties from core on write-back.
   (value) => snapshotShape.safeParse(value).success,

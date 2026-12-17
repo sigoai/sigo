@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0044 Undo closing a pane
 
+> Superseded by [0152](./0152-close-keys-and-repeatable-undo.md) (2026-12-17): undo is repeatable and also covers tabs and Spaces.
+
 ## Background
 
 ADR-0021 separated "close pane (keep running)" from "end terminal". After an accidental close, the terminal is still running, but users have to find it again and rebuild the split layout themselves (SIGO-280).

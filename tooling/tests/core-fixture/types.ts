@@ -137,6 +137,7 @@ export interface FixtureTerminal {
   argv?: string[];
   cwd?: string | null;
   labels?: Record<string, string>;
+  pid?: number | null;
   title?: string;
   cols?: number;
   rows?: number;
