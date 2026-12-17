@@ -7,6 +7,8 @@ date: 2026-12-10
 
 # 0106 Chat bridge permission requests: the request card shows the tool row with its change, and options come from the protocol
 
+> Superseded by [ADR-0086](../../adr/0086-chat-view-over-the-agents-own-program.md) (2026-12-17): the Chat bridge is removed. agy permission requests are read from its screen and answered with its own keys, like every other agent.
+
 ## Background
 
 A Chat bridge ([ADR-0012](../../adr/0012-chat-view-from-agent-transcripts.md)) receives the agent's permission requests as structured data (ACP `session/request_permission`): the tool call, its target path and change, and the options to offer. A transcript terminal's request card ([0031](./0031-chat-request-card.md), [0092](./0092-request-card-answered-elsewhere.md)) only has the Inbox question, so it shows keys or "Handle in terminal". Boards [RequestCard](../RequestCard.dc.html), [ChatToolRow](../ChatToolRow.dc.html).

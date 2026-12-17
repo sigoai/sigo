@@ -11,6 +11,8 @@ date: 2026-12-11
 
 > §3 partly superseded by [0120](./0120-chat-working-text-only-and-settings-after-the-turn.md) (2026-12-11): while the agent works, finished runs no longer stay as quiet lines; the turn shows only its text, and the live row opens to all its calls.
 
+> §8 "What Chat sends is what the composer holds" revised by [ADR-0086](../../adr/0086-chat-view-over-the-agents-own-program.md) (2026-12-17): Sigo clears the agent's input only when it holds a message the agent handed back. Other text there makes Chat ask first (`Replace and send` or `Open terminal`), so text typed in the terminal view is never dropped silently.
+
 ## Background
 
 - **The composer is two rows.** Text sits on top and a toolbar below it ([0097](./0097-chat-composer-card-corners.md)), and 0114 adds the agent's settings to that toolbar. Claude Code's input is one line, with its mode and model on a line under the box.

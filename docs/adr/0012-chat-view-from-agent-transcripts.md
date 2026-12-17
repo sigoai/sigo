@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: superseded by ADR-0086
 ---
 
 # Chat View: Always a View of a Core Terminal, Fed by Transcripts or a Chat Bridge
