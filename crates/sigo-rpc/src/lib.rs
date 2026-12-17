@@ -24,8 +24,8 @@ pub use framing::{
 };
 pub use router::{RpcRouter, ServiceDispatcher};
 pub use server::{
-    MethodTable, RpcCall, RpcContext, RpcHandlerFn, RpcHandlerFuture, RpcRequestReader,
-    RpcResponseWriter, RpcServer, ServerPushStream,
+    MethodTable, RawStreamFuture, RpcCall, RpcContext, RpcHandlerFn, RpcHandlerFuture,
+    RpcRequestReader, RpcResponseWriter, RpcServer, ServerPushStream,
 };
 pub use stream::{
     BidiReceiver, BidiSender, BidiStream, ClientRequestSink, RequestStream, ResponseSink,

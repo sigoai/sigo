@@ -779,6 +779,16 @@ impl MuxSession {
         self.inner.peer_device.as_ref()
     }
 
+    /// Number of streams currently tracked by this session (not yet retired).
+    pub fn active_stream_count(&self) -> usize {
+        self.inner.state.lock_unpoisoned().streams.len()
+    }
+
+    /// Bytes currently buffered across all streams and control queues in this session.
+    pub fn buffered_bytes(&self) -> usize {
+        self.inner.state.lock_unpoisoned().buffered_bytes
+    }
+
     /// Opens a new mux stream with the next local stream ID (odd for initiator, even for responder).
     pub fn open_stream(&self, options: StreamOptions) -> Result<MuxStream, MuxError> {
         let stream = {
@@ -1062,10 +1072,17 @@ fn receive_data(state: &mut SessionState, id: u32, payload: &[u8]) -> Result<boo
                 decompress_message(&inc.wire, inc.original_len)?
             };
             if let Some(reader) = stream.reader.take() {
-                consumed_reserved = Some(inc.reserved);
-                stream.incoming = None;
-                credit_frame_to_send = Some(stream.grant_credit_frame(true));
-                let _ = reader.send(Ok(Some(result)));
+                match reader.send(Ok(Some(result))) {
+                    Ok(()) => {
+                        consumed_reserved = Some(inc.reserved);
+                        stream.incoming = None;
+                        credit_frame_to_send = Some(stream.grant_credit_frame(true));
+                    }
+                    Err(Ok(Some(undelivered))) => {
+                        inc.completed = Some(undelivered);
+                    }
+                    Err(_) => {}
+                }
             } else {
                 inc.completed = Some(result);
             }
@@ -1251,7 +1268,31 @@ impl MuxStream {
             rx
         };
 
-        pending_rx.await.map_err(|_| MuxError::StreamReset)?
+        struct ReaderGuard<'a> {
+            session: &'a Arc<SessionInner>,
+            id: u32,
+            armed: bool,
+        }
+
+        impl Drop for ReaderGuard<'_> {
+            fn drop(&mut self) {
+                if self.armed {
+                    let mut state = self.session.state.lock_unpoisoned();
+                    if let Some(stream) = state.streams.get_mut(&self.id) {
+                        stream.reader = None;
+                    }
+                }
+            }
+        }
+
+        let mut guard = ReaderGuard {
+            session: &self.session,
+            id: self.id,
+            armed: true,
+        };
+        let outcome = pending_rx.await.map_err(|_| MuxError::StreamReset)?;
+        guard.armed = false;
+        outcome
     }
 
     /// Half-closes the sending direction after any queued write finishes.
