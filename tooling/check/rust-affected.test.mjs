@@ -86,7 +86,7 @@ test.each([
   ],
   [
     "contexts/conversations/test/fixtures/fake-acp-agent.mjs",
-    ["sigo-daemon"],
+    ["sigo-conversations", "sigo-daemon"],
     ["sigo-channel", "herdr-client"],
   ],
   ["tooling/tests/cli-attach-pty.py", ["sigo"], ["sigo-daemon", "sigo-runtime"]],

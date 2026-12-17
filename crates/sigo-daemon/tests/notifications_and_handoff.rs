@@ -448,7 +448,7 @@ fn build_rpc_state(
         ),
         restart_tx: None,
         allow_remote_writes: false,
-        claude_home: sigo_daemon::conversations::rpc::resolve_claude_home(),
+        claude_home: sigo_conversations::resolve_claude_home(),
     })
 }
 

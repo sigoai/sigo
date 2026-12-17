@@ -11,7 +11,7 @@ use sigo_protocol::conversations::v1::ConversationCommand;
 use crate::chat_bridge::protocol::{
     CONVERSATION_COMMAND_DESCRIPTION_CHARS, CONVERSATIONS_MAX_COMMANDS, is_valid_command_name,
 };
-use crate::conversations::claude::read_claude_session_file;
+use crate::claude::read_claude_session_file;
 
 const HEAD_BYTES: usize = 8 * 1024;
 

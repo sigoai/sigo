@@ -129,7 +129,7 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
         },
         { timeout: 15_000 },
       )
-      .toEqual(["blocked", "permission", question]);
+      .toEqual(["needs_you", "permission", question]);
     expect(streamed()).toContainEqual(
       expect.objectContaining({
         kind: "permission",
@@ -160,7 +160,7 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
     expect(await late.json()).toMatchObject({ status: "handled" });
     await expect
       .poll(async () => (await inboxEntry())?.state, { timeout: 10_000 })
-      .not.toBe("blocked");
+      .not.toBe("needs_you");
     channel.close();
   } finally {
     await local?.dispose();

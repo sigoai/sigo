@@ -18,11 +18,12 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot, watch};
 
+use crate::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget};
 use crate::chat_bridge::protocol::{
     BridgeMessage, BridgeRequest, parse_bridge_message, serialize_bridge_request,
 };
-use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget};
-use crate::conversations::claude::{FeedEvent, OpenFeed};
+use crate::feed::{FeedEvent, OpenFeed};
+use tokio_util::task::TaskTracker;
 
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -62,10 +63,6 @@ impl BridgeFeedHandle {
 
     pub fn commands(&self) -> Vec<ConversationCommand> {
         self.shared.lock_unpoisoned().commands.clone()
-    }
-
-    pub fn config(&self) -> Vec<ConfigOption> {
-        self.shared.lock_unpoisoned().config.clone()
     }
 
     /// Atomically transitions the bridge feed to live streaming mode, returning
@@ -250,7 +247,8 @@ pub async fn connect_bridge_feed(
 
     let mut stop_writer = stop_rx.clone();
     let shared_writer = Arc::clone(&shared);
-    let writer_handle = tokio::spawn(async move {
+    let tracker = TaskTracker::new();
+    tracker.spawn(async move {
         loop {
             let line = tokio::select! {
                 _ = async { let _ = stop_writer.wait_for(|&v| v).await; } => break,
@@ -272,7 +270,7 @@ pub async fn connect_bridge_feed(
     });
 
     let shared_reader = Arc::clone(&shared);
-    let reader_handle = tokio::spawn(async move {
+    tracker.spawn(async move {
         let mut line = String::new();
         loop {
             line.clear();
@@ -359,7 +357,7 @@ pub async fn connect_bridge_feed(
         history: initial_history,
         from,
         stop_tx,
-        handles: vec![writer_handle, reader_handle],
+        tracker,
         tails: Arc::new(StdMutex::new(Vec::new())),
     })
 }

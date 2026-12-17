@@ -1,23 +1,15 @@
 //! Chat image upload reassembly, structural image format validation (PNG/GIF/JPEG/WebP),
-//! shell path quoting, and `herdr-core` `terminal.put_*` transfer with atomic `image_cancel`
-//! (ADR-0027, decision 0090, SIGO-845).
+//! and shell path quoting (ADR-0027, decision 0090, SIGO-845).
 
 use std::collections::HashMap;
-use std::time::Duration;
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
-use herdr_client::session::{CoreRpcCallOptions, CoreSession};
-use herdr_client::types::TerminalState;
-use serde::Deserialize;
-use serde_json::json;
 use sigo_protocol::conversations::v1::{
     ChannelResponse, ImageFailedEvent, ImageFailureReason, ImageSavedEvent, ImageSlice,
     channel_response,
 };
 use sigo_protocol::terminals::v1::TerminalRef;
 use tokio::sync::{mpsc, watch};
-use uuid::Uuid;
+use tokio_util::task::TaskTracker;
 
 /// Max size of an uploaded image (8 MiB, aligned with `MAX_TERMINAL_IMAGE_BYTES`).
 pub const MAX_TERMINAL_IMAGE_BYTES: usize = 8 * 1024 * 1024;
@@ -28,8 +20,6 @@ pub const CONVERSATIONS_MAX_IMAGE_UPLOADS: usize = 4;
 
 const MAX_SIDE: u32 = 8192;
 const MAX_PIXELS: u64 = 16 * 1024 * 1024;
-const CORE_FILE_CHUNK_BYTES: usize = 64 * 1024;
-const CORE_PUT_TIMEOUT: Duration = Duration::from_secs(10);
 
 fn size_ok(width: u32, height: u32) -> bool {
     width > 0
@@ -309,166 +299,6 @@ pub fn terminal_image_path_argument(path: &str, foreground: Option<&str>) -> Opt
     None
 }
 
-#[derive(Deserialize)]
-struct PutBeginReply {
-    transfer: String,
-}
-
-#[derive(Deserialize)]
-struct PutChunkReply {
-    bytes: usize,
-}
-
-#[derive(Deserialize)]
-struct PutFinishReply {
-    bytes: usize,
-    path: String,
-}
-
-/// Saves `bytes` next to a live terminal using `herdr-core`'s `terminal.put_*` RPCs.
-/// Automatically calls `terminal.put_abort` if `cancel_rx` triggers mid-transfer or an error occurs.
-pub async fn put_terminal_file(
-    session: &CoreSession,
-    address: &str,
-    name: &str,
-    bytes: &[u8],
-    cancel_rx: &mut watch::Receiver<bool>,
-) -> Result<(String, Option<String>), ImageFailureReason> {
-    if *cancel_rx.borrow() {
-        return Err(ImageFailureReason::Failed);
-    }
-    let term = session
-        .terminal_get(address)
-        .await
-        .map_err(|_| ImageFailureReason::Unavailable)?;
-    if term.state != TerminalState::Live {
-        return Err(ImageFailureReason::Unavailable);
-    }
-    let expected_pid = term.pid;
-    let expected_created_ms = term.created_ms;
-
-    let transfer = Uuid::new_v4().simple().to_string();
-    let opts = CoreRpcCallOptions {
-        timeout: Some(CORE_PUT_TIMEOUT),
-        write: true,
-    };
-    let begin: PutBeginReply = session
-        .call_typed(
-            "terminal.put_begin",
-            &json!({
-                "terminal": address,
-                "name": name,
-                "bytes": bytes.len(),
-                "transfer": transfer,
-            }),
-            opts.clone(),
-        )
-        .await
-        .map_err(|_| ImageFailureReason::Failed)?;
-    if begin.transfer != transfer {
-        return Err(ImageFailureReason::Failed);
-    }
-
-    let mut offset = 0usize;
-    while offset < bytes.len() {
-        if *cancel_rx.borrow() {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Failed);
-        }
-        let end = (offset + CORE_FILE_CHUNK_BYTES).min(bytes.len());
-        let encoded = BASE64_STANDARD.encode(&bytes[offset..end]);
-        let chunk_params = json!({
-            "transfer": transfer,
-            "offset": offset,
-            "data": encoded,
-        });
-        let chunk_res: Result<PutChunkReply, _> = tokio::select! {
-            biased;
-            _ = async { let _ = cancel_rx.wait_for(|&v| v).await; } => {
-                abort_core_transfer(session, &transfer).await;
-                return Err(ImageFailureReason::Failed);
-            }
-            res = session.call_typed(
-                "terminal.put_chunk",
-                &chunk_params,
-                opts.clone(),
-            ) => res,
-        };
-        let Ok(reply) = chunk_res else {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Failed);
-        };
-        if reply.bytes != end {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Failed);
-        }
-        offset = end;
-    }
-
-    if *cancel_rx.borrow() {
-        abort_core_transfer(session, &transfer).await;
-        return Err(ImageFailureReason::Failed);
-    }
-
-    // Re-check terminal identity before committing the file.
-    let after = match session.terminal_get(address).await {
-        Ok(t)
-            if t.state == TerminalState::Live
-                && t.pid == expected_pid
-                && t.created_ms == expected_created_ms =>
-        {
-            t
-        }
-        _ => {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Unavailable);
-        }
-    };
-
-    let finish: PutFinishReply = match session
-        .call_typed::<_, PutFinishReply>(
-            "terminal.put_finish",
-            &json!({ "transfer": transfer }),
-            opts,
-        )
-        .await
-    {
-        Ok(r) if r.bytes == bytes.len() && !r.path.is_empty() => r,
-        _ => {
-            abort_core_transfer(session, &transfer).await;
-            return Err(ImageFailureReason::Failed);
-        }
-    };
-
-    if *cancel_rx.borrow() {
-        // Cancelled right as finish completed: remove staged file so nothing leaks on disk.
-        let _ = std::fs::remove_file(&finish.path);
-        return Err(ImageFailureReason::Failed);
-    }
-
-    let foreground = after.foreground.and_then(|fg| {
-        if fg.name.is_empty() {
-            None
-        } else {
-            Some(fg.name)
-        }
-    });
-    Ok((finish.path, foreground))
-}
-
-async fn abort_core_transfer(session: &CoreSession, transfer: &str) {
-    let _: Result<serde_json::Value, _> = session
-        .call_typed(
-            "terminal.put_abort",
-            &json!({ "transfer": transfer }),
-            CoreRpcCallOptions {
-                timeout: Some(Duration::from_secs(2)),
-                write: true,
-            },
-        )
-        .await;
-}
-
 struct PendingUpload {
     reference: TerminalRef,
     media_type: String,
@@ -500,6 +330,7 @@ pub struct ChatImageUploads {
     in_flight: HashMap<(u64, u64), InFlightSave>,
     out_tx: mpsc::UnboundedSender<ChannelResponse>,
     save_fn: Option<SaveImageFn>,
+    tasks: TaskTracker,
 }
 
 impl ChatImageUploads {
@@ -512,6 +343,7 @@ impl ChatImageUploads {
             in_flight: HashMap::new(),
             out_tx,
             save_fn,
+            tasks: TaskTracker::new(),
         }
     }
 
@@ -607,7 +439,7 @@ impl ChatImageUploads {
         };
         let (cancel_tx, cancel_rx) = watch::channel(false);
         let out_tx = self.out_tx.clone();
-        let task = tokio::spawn(async move {
+        let task = self.tasks.spawn(async move {
             let result = (save_fn)(
                 finished.reference,
                 finished.media_type,
@@ -664,6 +496,7 @@ impl ChatImageUploads {
     /// Aborts all uploads on channel close.
     pub fn close_all(&mut self) {
         self.pending.clear();
+        self.tasks.close();
         for (_, in_flight) in self.in_flight.drain() {
             let _ = in_flight.cancel_tx.send(true);
             in_flight.task.abort();
@@ -688,6 +521,9 @@ impl ChatImageUploads {
 
 #[cfg(test)]
 mod tests {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+
     use super::*;
 
     const TINY_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";

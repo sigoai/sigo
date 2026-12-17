@@ -16,14 +16,15 @@ use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::task::TaskTracker;
 
+use crate::budget::truncate_chars;
 use crate::chat_bridge::protocol::{
     CONVERSATION_COMMAND_DESCRIPTION_CHARS, CONVERSATION_COMMAND_HINT_CHARS,
     CONVERSATIONS_MAX_COMMANDS, CONVERSATIONS_MAX_CONFIG_CHOICES, CONVERSATIONS_MAX_CONFIG_OPTIONS,
     is_valid_command_name,
 };
-use crate::conversations::budget::truncate_chars;
-use crate::conversations::claude::{PLAN_MAX_TASKS, PLAN_TASK_MAX_CHARS, cut_output, kept_hunks};
+use crate::claude::{PLAN_MAX_TASKS, PLAN_TASK_MAX_CHARS, cut_output, kept_hunks};
 
 /// ACP's `auth_required` JSON-RPC error code.
 pub const ACP_AUTH_REQUIRED: i64 = -32000;
@@ -86,6 +87,7 @@ pub struct AcpConnection {
     next_id: Arc<AtomicU64>,
     exited_rx: watch::Receiver<bool>,
     kill_tx: watch::Sender<bool>,
+    tasks: TaskTracker,
 }
 
 fn id_key(id: &Value) -> Option<String> {
@@ -109,8 +111,10 @@ impl AcpConnection {
         let args = command.get(1..).map(|s| s.to_vec()).unwrap_or_default();
         let cwd_buf = cwd.to_path_buf();
         let pending_bg = Arc::clone(&pending);
-
-        tokio::spawn(async move {
+        let tasks = TaskTracker::new();
+        let spawn_tasks = tasks.clone();
+        let inner_tasks = tasks.clone();
+        spawn_tasks.spawn(async move {
             let mut cmd = Command::new(&program);
             cmd.args(&args)
                 .current_dir(&cwd_buf)
@@ -138,7 +142,7 @@ impl AcpConnection {
                 return;
             };
 
-            let writer_task = tokio::spawn(async move {
+            let writer_task = inner_tasks.spawn(async move {
                 while let Some(line) = writer_rx.recv().await {
                     if stdin.write_all(line.as_bytes()).await.is_err() {
                         break;
@@ -148,7 +152,7 @@ impl AcpConnection {
             });
 
             let pending_read = Arc::clone(&pending_bg);
-            let reader_task = tokio::spawn(async move {
+            let reader_task = inner_tasks.spawn(async move {
                 let mut reader = BufReader::new(stdout);
                 let mut line = String::new();
                 while let Ok(n) = reader.read_line(&mut line).await {
@@ -227,6 +231,7 @@ impl AcpConnection {
             next_id: Arc::new(AtomicU64::new(1)),
             exited_rx,
             kill_tx,
+            tasks,
         };
         (conn, incoming_rx)
     }
@@ -304,6 +309,7 @@ impl AcpConnection {
     /// Terminates the agent subprocess.
     pub fn close(&self) {
         let _ = self.kill_tx.send(true);
+        self.tasks.close();
     }
 }
 

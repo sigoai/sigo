@@ -2290,6 +2290,7 @@ dependencies = [
  "sigo-access",
  "sigo-channel",
  "sigo-connectors",
+ "sigo-conversations",
  "sigo-daemon",
  "sigo-host-core",
  "sigo-platform",
@@ -2375,6 +2376,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-conversations"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "prost",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "tokio",
+ "tokio-util",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-daemon"
 version = "0.1.0"
 dependencies = [
@@ -2390,6 +2411,7 @@ dependencies = [
  "sha2",
  "sigo-access",
  "sigo-channel",
+ "sigo-conversations",
  "sigo-explainer-capture",
  "sigo-files",
  "sigo-host-core",

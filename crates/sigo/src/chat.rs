@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Serialize;
-use sigo_daemon::chat_bridge::{
+use sigo_conversations::{
     BridgeOutputFn, ChatBridgeOptions, bridge_agent_at, is_valid_conversation_id,
     lookup_bridge_agent, run_chat_bridge,
 };

@@ -6,11 +6,10 @@ pub mod access_ports;
 pub mod account_link;
 pub mod agent_context;
 pub mod agents;
-pub mod chat_bridge;
 pub mod clock;
 pub mod cloud_host;
 pub mod computer;
-pub mod conversations;
+mod conversations_port;
 pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
@@ -318,7 +317,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
-            claude_home: crate::conversations::rpc::resolve_claude_home(),
+            claude_home: sigo_conversations::resolve_claude_home(),
         });
 
         let foreign_peer = PeerCredentials {

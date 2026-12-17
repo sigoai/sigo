@@ -16,7 +16,7 @@ use sigo_service_client::explainers::{
 use sigo_types::error::codes;
 use uuid::Uuid;
 
-use crate::conversations::rpc::resolve_caller_context_with_pane_created;
+use crate::conversations_port::resolve_caller_context_with_pane_created;
 use crate::explainer_sources::{read_repository_origin, read_source_origin, register_checkout};
 use crate::peer::PeerOrigin;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};

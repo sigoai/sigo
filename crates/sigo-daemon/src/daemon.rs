@@ -24,7 +24,6 @@ use crate::agents::inbox_service::InboxService;
 use crate::agents::inbox_store::InboxMarksStore;
 use crate::agents::projection::AgentProjectionManager;
 use crate::cloud_host::CloudHostReporter;
-use crate::conversations::rpc::resolve_claude_home;
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
 use crate::handoff::{
@@ -54,6 +53,7 @@ use sigo_workspace_replica::{
 pub type ReplicaCredentialReader =
     Arc<dyn Fn(&str) -> Option<StoredReplicaCredential> + Send + Sync>;
 use crate::worktree::WorktreeManager;
+use sigo_conversations::resolve_claude_home;
 use sigo_host_core::{
     DaemonExitClass, StartupHealth, SupervisionRegistry, record_startup_failure,
     record_startup_serving, startup_retry_delay_ms,
