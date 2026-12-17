@@ -1001,7 +1001,6 @@ impl LayoutManager {
         req: WatchLayoutRequest,
         resp: &ResponseSink<WatchLayoutResponse>,
         ctx: &RpcContext,
-        mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
         if req.core_ids.is_empty() || req.core_ids.len() > MAX_WATCH_CORES {
             return Err(Trailer::error(
@@ -1218,13 +1217,6 @@ impl LayoutManager {
         loop {
             tokio::select! {
                 _ = ctx.cancelled() => break,
-                _ = async {
-                    if let Some(ref mut rx) = revocation_rx {
-                        let _ = rx.wait_for(|&revoked| revoked).await;
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                }, if revocation_rx.is_some() => break,
                 _ = repo_tick.tick(), if !local_core_ids.is_empty() => {
                     let mut send_failed = false;
                     for core_id in &local_core_ids {
@@ -1388,13 +1380,9 @@ impl LayoutService<DaemonAuthorizer> for LayoutRpcService {
         request: WatchLayoutRequest,
         responses: ResponseSink<WatchLayoutResponse>,
     ) -> Result<(), Trailer> {
-        let revocation_rx = caller
-            .caller()
-            .relay_context()
-            .and_then(|relay| relay.revocation_receiver());
         self.state
             .layout
-            .watch_layout(request, &responses, caller.call(), revocation_rx)
+            .watch_layout(request, &responses, caller.call())
             .await
     }
 }

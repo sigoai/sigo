@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_REMOTE_WRITE_DISABLED};
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer};
+use tokio::sync::watch;
 
 use crate::access::{AccessManager, RelayDeviceContext, SessionCaller};
 use crate::peer::PeerCredentials;
@@ -155,6 +156,12 @@ impl RpcAuthorizer for DaemonAuthorizer {
 
     fn caller_kind(&self, caller: &SessionCaller) -> &'static str {
         caller.kind()
+    }
+
+    fn revocation_signal(&self, caller: &SessionCaller) -> Option<watch::Receiver<bool>> {
+        caller
+            .relay_context()
+            .and_then(|relay| relay.revocation_receiver())
     }
 
     fn authorize_public(

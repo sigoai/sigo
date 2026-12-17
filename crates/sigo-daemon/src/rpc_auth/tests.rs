@@ -1,16 +1,30 @@
 //! Every policy against every caller kind, over the code path of each transport.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use prost::Message as _;
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner as _};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
-use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
+use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
+use sigo_protocol::environment::v1::{
+    RemoteComputerOutcome, RemoteTerminalAttachInit, RemoteTerminalAttachReply,
+};
+use sigo_protocol::{
+    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+    METHOD_TERMINAL_RECORDS,
+};
+use sigo_records::records::{
+    ChannelEndReason, DownstreamRecord, RecordDecoder, TERMINAL_RECORDS_VERSION,
+};
 use sigo_rpc::{
-    RpcAuthorizer as _, RpcCall, RpcCallOptions, RpcCapability, RpcClient, RpcError,
-    RpcHandlerFuture, ServiceDispatcher, StatusCode, Trailer,
+    OpenHeader, ResponseFrame, RpcAuthorizer as _, RpcCall, RpcCallOptions, RpcCapability,
+    RpcClient, RpcError, RpcHandlerFuture, ServiceDispatcher, StatusCode, Trailer,
+    decode_response_frame, encode_open_header,
 };
 use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
 use sigo_service_client::signing::EnvironmentSigner;
@@ -85,9 +99,25 @@ fn expected(policy: &str, caller: Caller, remote_writes: bool) -> Option<&'stati
 
 type Capabilities = Arc<Mutex<Vec<Box<dyn RpcCapability>>>>;
 
-/// Service with one method for each policy. It keeps the capability of every call that passes.
+/// Service with one method for each policy plus streaming shapes for revocation tests.
 struct Probe {
     passed: Capabilities,
+    live_streams: Arc<AtomicUsize>,
+}
+
+struct LiveStreamGuard(Arc<AtomicUsize>);
+
+impl LiveStreamGuard {
+    fn enter(counter: &Arc<AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::AcqRel);
+        Self(Arc::clone(counter))
+    }
+}
+
+impl Drop for LiveStreamGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
 }
 
 impl ServiceDispatcher<DaemonAuthorizer> for Probe {
@@ -103,6 +133,96 @@ impl ServiceDispatcher<DaemonAuthorizer> for Probe {
         call: RpcCall,
     ) -> Result<Option<RpcHandlerFuture>, Trailer> {
         let context = call.context;
+        let requests = call.requests;
+        let responses = call.responses;
+        match method {
+            "ServerStream" => {
+                let _cap = auth.authorize_workbench(caller, context.clone())?;
+                let live = Arc::clone(&self.live_streams);
+                return Ok(Some(Box::pin(async move {
+                    let _guard = LiveStreamGuard::enter(&live);
+                    let _ = requests.recv_bytes().await;
+                    let mut seq: u8 = 0;
+                    loop {
+                        seq = seq.wrapping_add(1);
+                        if responses.send_bytes(&[seq]).await.is_err() {
+                            return Ok(());
+                        }
+                        tokio::select! {
+                            () = context.cancelled() => return Ok(()),
+                            () = tokio::time::sleep(Duration::from_millis(20)) => {}
+                        }
+                    }
+                })));
+            }
+            "ClientStream" => {
+                let _cap = auth.authorize_workbench(caller, context)?;
+                let live = Arc::clone(&self.live_streams);
+                return Ok(Some(Box::pin(async move {
+                    let _guard = LiveStreamGuard::enter(&live);
+                    let mut count: u8 = 0;
+                    loop {
+                        match requests.recv_bytes().await {
+                            Ok(Some(_)) => count = count.wrapping_add(1),
+                            Ok(None) => {
+                                let _ = responses.send_bytes(&[count]).await;
+                                return Ok(());
+                            }
+                            Err(err) => {
+                                return match err {
+                                    RpcError::Status {
+                                        status,
+                                        domain_code,
+                                        message,
+                                        details,
+                                    } => Err(Trailer {
+                                        status,
+                                        domain_code,
+                                        message,
+                                        details,
+                                    }),
+                                    _ => Ok(()),
+                                };
+                            }
+                        }
+                    }
+                })));
+            }
+            "BidiStream" => {
+                let _cap = auth.authorize_workbench(caller, context)?;
+                let live = Arc::clone(&self.live_streams);
+                return Ok(Some(Box::pin(async move {
+                    let _guard = LiveStreamGuard::enter(&live);
+                    loop {
+                        match requests.recv_bytes().await {
+                            Ok(Some(bytes)) => {
+                                if responses.send_bytes(&bytes).await.is_err() {
+                                    return Ok(());
+                                }
+                            }
+                            Ok(None) => return Ok(()),
+                            Err(err) => {
+                                return match err {
+                                    RpcError::Status {
+                                        status,
+                                        domain_code,
+                                        message,
+                                        details,
+                                    } => Err(Trailer {
+                                        status,
+                                        domain_code,
+                                        message,
+                                        details,
+                                    }),
+                                    _ => Ok(()),
+                                };
+                            }
+                        }
+                    }
+                })));
+            }
+            _ => {}
+        }
         let capability: Box<dyn RpcCapability> = match method {
             "Public" => Box::new(auth.authorize_public(caller, context)?),
             "LocalOwner" => Box::new(auth.authorize_local_owner(caller, context)?),
@@ -125,6 +245,7 @@ impl ServiceDispatcher<DaemonAuthorizer> for Probe {
 struct Daemon {
     router: Arc<DaemonRouter>,
     passed: Capabilities,
+    live_streams: Arc<AtomicUsize>,
     state_dir: PathBuf,
     environment_id: String,
     identity: Arc<EnvironmentSigner>,
@@ -146,12 +267,15 @@ impl Daemon {
         let mut state = make_rpc_state(&state_dir, &environment_id);
         Arc::get_mut(&mut state).unwrap().allow_remote_writes = allow_remote_writes;
         let passed = Capabilities::default();
+        let live_streams = Arc::new(AtomicUsize::new(0));
         let probe = Probe {
             passed: Arc::clone(&passed),
+            live_streams: Arc::clone(&live_streams),
         };
         Self {
             router: DaemonRouter::new_with(state, probe),
             passed,
+            live_streams,
             state_dir,
             environment_id,
             identity: Arc::new(EnvironmentSigner::generate().unwrap()),
@@ -159,16 +283,19 @@ impl Daemon {
         }
     }
 
-    async fn connect(&self, caller: Caller) -> RpcClient {
+    async fn connect(&self, caller: Caller) -> (RpcClient, MuxSession) {
         match caller {
             Caller::TrustedDevice | Caller::UntrustedDevice => {
-                self.connect_device(caller == Caller::TrustedDevice).await.0
+                let (rpc, session, _) = self
+                    .connect_device_session(caller == Caller::TrustedDevice)
+                    .await;
+                (rpc, session)
             }
-            _ => self.connect_local(caller),
+            _ => self.connect_local_session(caller),
         }
     }
 
-    fn connect_local(&self, caller: Caller) -> RpcClient {
+    fn connect_local_session(&self, caller: Caller) -> (RpcClient, MuxSession) {
         let (client, server) = memory_carrier_pair(LOCAL_CHANNEL_FRAME_BYTES);
         let options = SessionOptions::default;
         let server = MuxSession::open_local(server, SessionRole::Responder, options());
@@ -191,15 +318,12 @@ impl Daemon {
                 serve_authenticated_mux_session(server, router, peer, &mut stop).await;
             }
         });
-        RpcClient::new(MuxSession::open_local(
-            client,
-            SessionRole::Initiator,
-            options(),
-        ))
+        let session = MuxSession::open_local(client, SessionRole::Initiator, options());
+        (RpcClient::new(session.clone()), session)
     }
 
-    /// Opens a Noise NK Relay channel and returns its client and device ID.
-    async fn connect_device(&self, trusted: bool) -> (RpcClient, String) {
+    /// Opens a Noise NK Relay channel and returns its client, mux session, and device ID.
+    async fn connect_device_session(&self, trusted: bool) -> (RpcClient, MuxSession, String) {
         let signer = AwsLcDeviceSigner::generate().unwrap();
         let device_id = identify_channel_device(&signer.public_key());
         let access = &self.router.state().access;
@@ -235,7 +359,12 @@ impl Daemon {
             br#"{"status":"untrusted"}"#
         };
         assert_eq!(session.reply(), status);
-        (RpcClient::new(session), device_id)
+        (RpcClient::new(session.clone()), session, device_id)
+    }
+
+    async fn connect_device(&self, trusted: bool) -> (RpcClient, String) {
+        let (rpc, _session, device_id) = self.connect_device_session(trusted).await;
+        (rpc, device_id)
     }
 }
 
@@ -268,7 +397,7 @@ async fn every_policy_accepts_and_rejects_the_right_callers_on_every_transport()
     for remote_writes in [false, true] {
         let daemon = Daemon::start(remote_writes);
         for caller in CALLERS {
-            let client = daemon.connect(caller).await;
+            let (client, _session) = daemon.connect(caller).await;
             for policy in POLICIES {
                 let outcome = call(&client, &format!("/sigo.probe.v1.ProbeService/{policy}")).await;
                 let expected = match expected(policy, caller, remote_writes) {
@@ -346,7 +475,7 @@ async fn migrated_core_stream_workbench_terminal_and_agent_services_reject_befor
         Caller::TrustedDevice,
         Caller::UntrustedDevice,
     ] {
-        let client = daemon.connect(caller).await;
+        let (client, _session) = daemon.connect(caller).await;
         for &(path, policy) in cases {
             let Some(code) = expected(policy, caller, true) else {
                 continue;
@@ -382,7 +511,7 @@ async fn migrated_notifications_and_inbox_services_reject_before_request() {
     ];
 
     for caller in CALLERS {
-        let client = daemon.connect(caller).await;
+        let (client, _session) = daemon.connect(caller).await;
         for &(path, policy) in cases {
             let Some(code) = expected(policy, caller, true) else {
                 continue;
@@ -392,6 +521,291 @@ async fn migrated_notifications_and_inbox_services_reject_before_request() {
                 outcome,
                 (status_of(code), code.to_owned()),
                 "{path} for {caller:?}"
+            );
+        }
+    }
+}
+
+fn open_raw_stream(session: &MuxSession, method: &str) -> MuxStream {
+    let metadata = encode_open_header(&OpenHeader {
+        method: method.to_owned(),
+        deadline_ms: 0,
+        trace_id: "raw-auth-test".to_owned(),
+    });
+    session
+        .open_stream(
+            StreamOptions::new(StreamPriority::InteractiveTerminal)
+                .with_compressible(false)
+                .with_metadata(metadata),
+        )
+        .unwrap()
+}
+
+async fn read_raw_rejection(stream: &MuxStream) -> (StatusCode, String) {
+    let raw = tokio::time::timeout(Duration::from_secs(5), stream.recv())
+        .await
+        .expect("raw auth rejection must not wait for request")
+        .unwrap()
+        .expect("rejection trailer frame");
+    match decode_response_frame(&raw).unwrap() {
+        ResponseFrame::Trailer(trailer) => (trailer.status_code(), trailer.domain_code),
+        other => panic!("expected rejection trailer frame, got {other:?}"),
+    }
+}
+
+async fn read_records_hello(stream: &MuxStream) -> RecordDecoder<DownstreamRecord> {
+    let mut decoder = RecordDecoder::downstream();
+    let raw = tokio::time::timeout(Duration::from_secs(5), stream.recv())
+        .await
+        .expect("timed out waiting for rev-7 hello")
+        .unwrap()
+        .expect("hello frame");
+    let records = decoder.push(&raw).expect("valid rev-7 hello record");
+    assert!(
+        records.iter().any(|r| matches!(
+            r,
+            DownstreamRecord::Hello {
+                version: TERMINAL_RECORDS_VERSION,
+                ..
+            }
+        )),
+        "expected rev-7 hello, got {records:?}"
+    );
+    decoder
+}
+
+#[tokio::test]
+async fn raw_binary_streams_enforce_the_same_declarative_policies_and_error_codes() {
+    const RAW_STREAMS: [(&str, &str); 3] = [
+        (METHOD_TERMINAL_RECORDS, "Workbench"),
+        (METHOD_REMOTE_COMPUTER_ATTACH, "LocalOwner"),
+        (
+            METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+            "TrustedRelay",
+        ),
+    ];
+
+    let daemon = Daemon::start(true);
+    for caller in CALLERS {
+        let (_rpc, session) = daemon.connect(caller).await;
+        for (path, policy) in RAW_STREAMS {
+            let stream = open_raw_stream(&session, path);
+            if let Some(code) = expected(policy, caller, true) {
+                let actual = read_raw_rejection(&stream).await;
+                assert_eq!(
+                    actual,
+                    (status_of(code), code.to_owned()),
+                    "{path} ({policy}) for {caller:?}"
+                );
+                stream.close();
+                continue;
+            }
+            if path == METHOD_REMOTE_COMPUTER_ATTACH {
+                // Authorized Local owner enters handle_remote_attach_stream handshake.
+                let init = RemoteTerminalAttachInit {
+                    target: None,
+                    environment_id: String::new(),
+                    core_id: String::new(),
+                    address: String::new(),
+                };
+                stream.send(init.encode_to_vec()).await.unwrap();
+                let reply_bytes = tokio::time::timeout(Duration::from_secs(5), stream.recv())
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .expect("attach reply");
+                let reply = RemoteTerminalAttachReply::decode(reply_bytes.as_slice()).unwrap();
+                assert_eq!(reply.outcome, RemoteComputerOutcome::Error as i32);
+                assert_eq!(reply.error_code, "failed");
+                stream.close();
+            } else {
+                // Authorized caller receives raw binary rev-7 Hello (no RPC trailer framing).
+                let _decoder = read_records_hello(&stream).await;
+                stream.reset();
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn revoking_a_device_cancels_all_its_active_streams_without_affecting_other_callers() {
+    let daemon = Daemon::start(true);
+    let (dev_a_rpc, dev_a_session, dev_a_id) = daemon.connect_device_session(true).await;
+    let (dev_b_rpc, dev_b_session, _dev_b_id) = daemon.connect_device_session(true).await;
+    let (owner_rpc, owner_session) = daemon.connect_local_session(Caller::UnixOwner);
+
+    struct ActiveStreams {
+        server_stream: sigo_rpc::RpcCallStream,
+        client_stream: sigo_rpc::RpcCallStream,
+        bidi_stream: sigo_rpc::RpcCallStream,
+        raw_records: MuxStream,
+        raw_target_records: Option<MuxStream>,
+    }
+
+    async fn open_active_streams(
+        rpc: &RpcClient,
+        session: &MuxSession,
+        include_target: bool,
+    ) -> ActiveStreams {
+        let mut server_stream = rpc
+            .server_stream_bytes(
+                "/sigo.probe.v1.ProbeService/ServerStream",
+                Vec::new(),
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+        assert!(server_stream.recv_response_bytes().await.unwrap().is_some());
+
+        let client_stream = rpc
+            .open_call(
+                "/sigo.probe.v1.ProbeService/ClientStream",
+                RpcCallOptions::default(),
+            )
+            .unwrap();
+        client_stream.send_request_bytes(vec![1]).await.unwrap();
+
+        let mut bidi_stream = rpc
+            .open_call(
+                "/sigo.probe.v1.ProbeService/BidiStream",
+                RpcCallOptions::default(),
+            )
+            .unwrap();
+        bidi_stream
+            .send_request_bytes(b"ping".to_vec())
+            .await
+            .unwrap();
+        assert_eq!(
+            bidi_stream.recv_response_bytes().await.unwrap().as_deref(),
+            Some(b"ping".as_slice())
+        );
+
+        let raw_records = open_raw_stream(session, METHOD_TERMINAL_RECORDS);
+        let _ = read_records_hello(&raw_records).await;
+
+        let raw_target_records = if include_target {
+            let s = open_raw_stream(session, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS);
+            let _ = read_records_hello(&s).await;
+            Some(s)
+        } else {
+            None
+        };
+
+        ActiveStreams {
+            server_stream,
+            client_stream,
+            bidi_stream,
+            raw_records,
+            raw_target_records,
+        }
+    }
+
+    let mut a = open_active_streams(&dev_a_rpc, &dev_a_session, true).await;
+    let mut b = open_active_streams(&dev_b_rpc, &dev_b_session, true).await;
+    let mut owner = open_active_streams(&owner_rpc, &owner_session, false).await;
+
+    // 3 RPC streams per caller * 3 callers = 9 live probe handlers.
+    assert_eq!(daemon.live_streams.load(Ordering::Acquire), 9);
+
+    // Revoke device A only!
+    assert!(
+        daemon
+            .router
+            .state()
+            .access
+            .revoke_known_device(&dev_a_id)
+            .unwrap()
+    );
+
+    // Every in-flight stream of device A (server, client, bidi, and both raw binary streams)
+    // must end within a bounded deadline.
+    let deadline = Duration::from_secs(3);
+    tokio::time::timeout(deadline, async {
+        while matches!(a.server_stream.recv_response_bytes().await, Ok(Some(_))) {}
+    })
+    .await
+    .expect("device A server stream must end on revocation");
+
+    tokio::time::timeout(deadline, a.client_stream.recv_response_bytes())
+        .await
+        .expect("device A client stream must end on revocation")
+        .unwrap_err();
+
+    tokio::time::timeout(deadline, async {
+        while matches!(a.bidi_stream.recv_response_bytes().await, Ok(Some(_))) {}
+    })
+    .await
+    .expect("device A bidi stream must end on revocation");
+
+    tokio::time::timeout(deadline, async {
+        while matches!(a.raw_records.recv().await, Ok(Some(_))) {}
+    })
+    .await
+    .expect("device A raw TerminalService/Records must end on revocation");
+
+    let raw_target = a.raw_target_records.take().unwrap();
+    tokio::time::timeout(deadline, async {
+        while matches!(raw_target.recv().await, Ok(Some(_))) {}
+    })
+    .await
+    .expect("device A raw RemoteComputerTargetService/TerminalRecords must end on revocation");
+
+    // Device A's 3 RPC handlers must have dropped; device B + Local owner's 6 stay live.
+    for _ in 0..50 {
+        if daemon.live_streams.load(Ordering::Acquire) == 6 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(daemon.live_streams.load(Ordering::Acquire), 6);
+
+    // Device B and Local owner must remain completely unaffected across all stream shapes.
+    for (label, active) in [("device B", &mut b), ("local owner", &mut owner)] {
+        assert!(
+            tokio::time::timeout(deadline, active.server_stream.recv_response_bytes())
+                .await
+                .unwrap()
+                .unwrap()
+                .is_some(),
+            "{label} server stream must continue streaming"
+        );
+        active
+            .bidi_stream
+            .send_request_bytes(b"still-alive".to_vec())
+            .await
+            .unwrap();
+        assert_eq!(
+            tokio::time::timeout(deadline, active.bidi_stream.recv_response_bytes())
+                .await
+                .unwrap()
+                .unwrap()
+                .as_deref(),
+            Some(b"still-alive".as_slice()),
+            "{label} bidi stream must continue echoing"
+        );
+        active
+            .client_stream
+            .send_request_bytes(vec![2])
+            .await
+            .unwrap();
+        active.client_stream.close_requests();
+        assert_eq!(
+            tokio::time::timeout(deadline, active.client_stream.recv_response_bytes())
+                .await
+                .unwrap()
+                .unwrap()
+                .as_deref(),
+            Some([2u8].as_slice()),
+            "{label} client stream must complete cleanly"
+        );
+        assert!(
+            !active.raw_records.is_cancelled(),
+            "{label} raw records stream must stay open"
+        );
+        if let Some(ref target) = active.raw_target_records {
+            assert!(
+                !target.is_cancelled(),
+                "{label} raw target records stream must stay open"
             );
         }
     }
@@ -428,7 +842,7 @@ async fn migrated_directory_layout_and_worktree_services_reject_before_request()
         Caller::TrustedDevice,
         Caller::UntrustedDevice,
     ] {
-        let client = daemon.connect(caller).await;
+        let (client, _session) = daemon.connect(caller).await;
         for &(path, policy) in cases {
             let Some(code) = expected(policy, caller, true) else {
                 continue;
@@ -441,4 +855,111 @@ async fn migrated_directory_layout_and_worktree_services_reject_before_request()
             );
         }
     }
+}
+
+#[tokio::test]
+async fn router_per_call_cancellation_terminates_raw_and_rpc_streams_directly_on_revocation() {
+    // Directly exercise DaemonRouter::dispatch_stream without relay_responder closing the outer
+    // MuxSession, verifying sigo-rpc itself cancels every active call and sends AccessRevoked.
+    let daemon = Daemon::start(true);
+    let access = &daemon.router.state().access;
+    let device_id = "aabbccddeeff00112233445566778899";
+    let (ticket, _) = access.store().issue_ticket().unwrap();
+    access.redeem_channel_ticket(device_id, &ticket, None);
+    let watch = access.watch_device(device_id);
+    let added_at = access.store().device_enrollment(device_id).unwrap();
+    let (relay_ctx, _logout_rx, _rev_rx_rx) = crate::access::RelayDeviceContext::new(
+        device_id.to_owned(),
+        [9u8; sigo_channel::limits::POINT_SIZE],
+        "env-key".to_owned(),
+        None,
+        None,
+        Some((watch, added_at)),
+    );
+    let caller = Arc::new(SessionCaller::Relay(relay_ctx));
+
+    let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+    let server_session = MuxSession::open_local(
+        server_carrier,
+        SessionRole::Responder,
+        SessionOptions::default(),
+    );
+    let client_session = MuxSession::open_local(
+        client_carrier,
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    );
+    let server = Arc::new(sigo_rpc::RpcServer::new(server_session.clone()));
+    let router = Arc::clone(&daemon.router);
+    let dispatch = tokio::spawn(async move {
+        while let Some(stream) = server_session.accept_stream().await {
+            let router = Arc::clone(&router);
+            let caller = Arc::clone(&caller);
+            let server = Arc::clone(&server);
+            tokio::spawn(async move {
+                router.dispatch_stream(stream, &caller, &server).await;
+            });
+        }
+    });
+
+    let rpc = RpcClient::new(client_session.clone());
+    let mut bidi = rpc
+        .open_call(
+            "/sigo.probe.v1.ProbeService/BidiStream",
+            RpcCallOptions::default(),
+        )
+        .unwrap();
+    bidi.send_request_bytes(b"ok".to_vec()).await.unwrap();
+    assert_eq!(
+        bidi.recv_response_bytes().await.unwrap().as_deref(),
+        Some(b"ok".as_slice())
+    );
+
+    let raw = open_raw_stream(&client_session, METHOD_TERMINAL_RECORDS);
+    let mut decoder = read_records_hello(&raw).await;
+
+    // Revoke device while the outer MuxSession stays open!
+    assert!(access.revoke_known_device(device_id).unwrap());
+
+    // Bidi RPC ends with Unauthenticated / device_revoked via sigo-rpc per-call CancellationToken.
+    let err = tokio::time::timeout(Duration::from_secs(3), bidi.recv_response_bytes())
+        .await
+        .unwrap()
+        .unwrap_err();
+    match err {
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } => {
+            assert_eq!(status, StatusCode::Unauthenticated as i32);
+            assert_eq!(domain_code, "device_revoked");
+        }
+        other => panic!("expected device_revoked status, got {other:?}"),
+    }
+
+    // Raw TerminalService/Records stream emits rev-7 End { AccessRevoked } and closes cleanly.
+    let mut saw_access_revoked = false;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while let Ok(Some(bytes)) = raw.recv().await {
+            for rec in decoder.push(&bytes).unwrap() {
+                if matches!(
+                    rec,
+                    DownstreamRecord::End {
+                        reason: ChannelEndReason::AccessRevoked
+                    }
+                ) {
+                    saw_access_revoked = true;
+                }
+            }
+        }
+    })
+    .await
+    .expect("raw records stream must close after AccessRevoked");
+    assert!(
+        saw_access_revoked,
+        "expected rev-7 End(AccessRevoked) on raw records stream"
+    );
+
+    dispatch.abort();
 }

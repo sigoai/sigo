@@ -38,11 +38,10 @@ use sigo_protocol::{
     DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING, DOMAIN_CODE_USAGE,
     METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW,
     METHOD_COMPUTER_LIST_LOCAL_DEVICES, METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK,
-    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_RECORDS, METHOD_WORKSPACES_CATALOG,
-    METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT,
-    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
-    METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
-    SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method,
+    METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT,
+    METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
+    METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
+    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method,
 };
 use sigo_rpc::{
     ResponseSink, RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame,
@@ -72,8 +71,7 @@ use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_soc
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::remote_computer::{
-    handle_remote_attach_stream, register_remote_computer_handlers,
-    register_remote_computer_target_handlers,
+    register_remote_computer_handlers, register_remote_computer_target_handlers,
 };
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
 use crate::rpc_router::DaemonRouter;
@@ -398,32 +396,7 @@ pub async fn serve_authenticated_mux_session_with_options(
                 continue;
             }
             let decoded_header = decode_open_header(&mux_stream.options().metadata).ok();
-            if decoded_header
-                .as_ref()
-                .is_some_and(|hdr| hdr.method == METHOD_TERMINAL_RECORDS)
-            {
-                if !dispatch_peer.is_local_owner {
-                    mux_stream.reset();
-                    continue;
-                }
-                let streams = dispatch_state.streams.clone();
-                tokio::spawn(async move {
-                    streams.handle_records_stream(mux_stream).await;
-                });
-            } else if decoded_header
-                .as_ref()
-                .is_some_and(|hdr| hdr.method == METHOD_REMOTE_COMPUTER_ATTACH)
-            {
-                if !dispatch_peer.is_local_owner {
-                    mux_stream.reset();
-                    continue;
-                }
-                let attach_state = Arc::clone(&dispatch_state);
-                let attach_peer = dispatch_peer.clone();
-                tokio::spawn(async move {
-                    handle_remote_attach_stream(mux_stream, attach_state, attach_peer).await;
-                });
-            } else if let Some(hdr) = decoded_header
+            if let Some(hdr) = decoded_header
                 && is_runtime_method(&hdr.method)
                 && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
                 && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW

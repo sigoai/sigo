@@ -134,10 +134,6 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         request: StreamEnvironmentRequest,
         responses: ResponseSink<StreamEnvironmentResponse>,
     ) -> Result<(), Trailer> {
-        let mut revocation_rx = caller
-            .caller()
-            .relay_context()
-            .and_then(|relay| relay.revocation_receiver());
         let ctx = caller.call();
 
         let environment_id = self.state.environment_id();
@@ -180,13 +176,6 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                         break;
                     }
                 }
-                _ = async {
-                    if let Some(ref mut rx) = revocation_rx {
-                        let _ = rx.wait_for(|&revoked| revoked).await;
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                }, if revocation_rx.is_some() => break,
                 _ = heartbeat.tick() => {
                     let hb = StreamEnvironmentResponse {
                         event: Some(stream_environment_response::Event::Heartbeat(

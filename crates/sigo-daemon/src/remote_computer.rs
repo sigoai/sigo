@@ -71,7 +71,7 @@ use sigo_records::records::{
     encode_upstream,
 };
 use sigo_rpc::{
-    OpenHeader, RpcCallOptions, RpcClient, RpcError, RpcServer, StatusCode, Trailer,
+    OpenHeader, RpcCallOptions, RpcClient, RpcContext, RpcError, RpcServer, StatusCode, Trailer,
     encode_open_header, new_trace_id,
 };
 use sigo_service_client::environments::{AccountEnvironment, EnvironmentLinkStatusRequest};
@@ -2997,9 +2997,6 @@ pub fn register_remote_computer_target_handlers(
                 let caller = caller.clone();
                 Box::pin(async move {
                     caller.require_trusted_relay_device(&state.access)?;
-                    let revocation_rx = caller
-                        .relay_context()
-                        .and_then(|relay| relay.revocation_receiver());
                     let Some(body) = req_reader
                         .recv_bytes()
                         .await
@@ -3026,11 +3023,10 @@ pub fn register_remote_computer_target_handlers(
                     };
                     state
                         .agents
-                        .wait_agent_with_revocation(
+                        .wait_agent_mapped(
                             local_req,
                             sigo_rpc::ResponseSink::new(resp_writer),
                             &ctx,
-                            revocation_rx,
                             wait_agent_resp_to_target,
                         )
                         .await
@@ -3353,18 +3349,27 @@ impl Drop for DeferredApprovalDropGuard {
 /// handshake, then bridges rev-7 binary terminal records bidirectionally over the cached Relay
 /// Noise NK session while enforcing both `allow_remote_writes` and Operation Approval gates.
 pub async fn handle_remote_attach_stream(
-    client_stream: MuxStream,
+    client_stream: Arc<MuxStream>,
     state: Arc<DaemonRpcState>,
     peer: PeerCredentials,
+    ctx: RpcContext,
 ) {
-    let init_bytes =
-        match tokio::time::timeout(ATTACH_HANDSHAKE_TIMEOUT, client_stream.recv()).await {
-            Ok(Ok(Some(bytes))) => bytes,
-            _ => {
-                client_stream.reset();
-                return;
+    let init_bytes = tokio::select! {
+        biased;
+        () = ctx.cancelled() => {
+            client_stream.reset();
+            return;
+        }
+        res = tokio::time::timeout(ATTACH_HANDSHAKE_TIMEOUT, client_stream.recv()) => {
+            match res {
+                Ok(Ok(Some(bytes))) => bytes,
+                _ => {
+                    client_stream.reset();
+                    return;
+                }
             }
-        };
+        }
+    };
     let Ok(init) = RemoteTerminalAttachInit::decode(init_bytes.as_slice()) else {
         client_stream.reset();
         return;
@@ -3462,7 +3467,7 @@ pub async fn handle_remote_attach_stream(
         return;
     }
 
-    let client_arc = Arc::new(client_stream);
+    let client_arc = client_stream;
     let remote_arc = Arc::new(remote_stream);
     let admitted = Arc::new(AtomicBool::new(false));
     let closed = Arc::new(AtomicBool::new(false));
@@ -3700,7 +3705,21 @@ pub async fn handle_remote_attach_stream(
         down_client.close();
     });
 
-    let _ = tokio::join!(up_task, down_task);
+    let mut up_task = up_task;
+    let mut down_task = down_task;
+    tokio::select! {
+        () = ctx.cancelled() => {
+            closed.store(true, Ordering::Release);
+            up_task.abort();
+            down_task.abort();
+            if let Some((_, tx)) = pending_take.lock_unpoisoned().take() {
+                let _ = tx.send(false);
+            }
+        }
+        _ = async {
+            let _ = tokio::join!(&mut up_task, &mut down_task);
+        } => {}
+    }
     client_arc.close();
     remote_arc.close();
 }

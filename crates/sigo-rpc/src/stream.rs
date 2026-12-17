@@ -10,6 +10,7 @@ use crate::client::{RpcCallStream, decode_response};
 use crate::error::RpcError;
 use crate::server::{
     RpcRequestReader, RpcResponseWriter, ServerPushStream, decode_request, internal_trailer,
+    rpc_error_to_trailer,
 };
 use crate::wire::Trailer;
 
@@ -29,7 +30,12 @@ impl<Req: Message + Default> RequestStream<Req> {
 
     /// Receives the next request, or `None` after the client's half-close.
     pub async fn recv(&mut self) -> Result<Option<Req>, Trailer> {
-        match self.requests.recv_bytes().await.map_err(internal_trailer)? {
+        match self
+            .requests
+            .recv_bytes()
+            .await
+            .map_err(rpc_error_to_trailer)?
+        {
             Some(bytes) => decode_request(&bytes).map(Some),
             None => Ok(None),
         }

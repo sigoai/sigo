@@ -1263,7 +1263,6 @@ impl InboxService {
         req: StreamInboxRequest,
         sink: ResponseSink<StreamInboxResponse>,
         ctx: &RpcContext,
-        mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
         let enable_resume = req.enable_resume || req.resume_cursor.is_some();
         let checkpoint = req
@@ -1284,7 +1283,7 @@ impl InboxService {
             ));
         };
 
-        if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+        if ctx.is_cancelled() {
             return Ok(());
         }
 
@@ -1306,13 +1305,6 @@ impl InboxService {
         loop {
             tokio::select! {
                 _ = ctx.cancelled() => return Ok(()),
-                _ = async {
-                    if let Some(ref mut rx) = revocation_rx {
-                        let _ = rx.wait_for(|&revoked| revoked).await;
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                }, if revocation_rx.is_some() => return Ok(()),
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -1885,7 +1877,6 @@ impl InboxService {
         req: StreamInboxDisplayRequest,
         sink: ResponseSink<StreamInboxDisplayResponse>,
         ctx: &RpcContext,
-        mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
         let saved = req
             .resume_cursor
@@ -1903,7 +1894,7 @@ impl InboxService {
             ));
         };
 
-        if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+        if ctx.is_cancelled() {
             return Ok(());
         }
 
@@ -1932,13 +1923,6 @@ impl InboxService {
         loop {
             tokio::select! {
                 _ = ctx.cancelled() => return Ok(()),
-                _ = async {
-                    if let Some(ref mut rx) = revocation_rx {
-                        let _ = rx.wait_for(|&revoked| revoked).await;
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                }, if revocation_rx.is_some() => return Ok(()),
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -2169,13 +2153,9 @@ impl ProtoInboxService<DaemonAuthorizer> for InboxRpcService {
         request: StreamInboxRequest,
         responses: ResponseSink<StreamInboxResponse>,
     ) -> Result<(), Trailer> {
-        let revocation_rx = caller
-            .caller()
-            .relay_context()
-            .and_then(|relay| relay.revocation_receiver());
         self.state
             .inbox
-            .stream_inbox(request, responses, caller.call(), revocation_rx)
+            .stream_inbox(request, responses, caller.call())
             .await
     }
 
@@ -2213,13 +2193,9 @@ impl ProtoInboxService<DaemonAuthorizer> for InboxRpcService {
         request: StreamInboxDisplayRequest,
         responses: ResponseSink<StreamInboxDisplayResponse>,
     ) -> Result<(), Trailer> {
-        let revocation_rx = caller
-            .caller()
-            .relay_context()
-            .and_then(|relay| relay.revocation_receiver());
         self.state
             .inbox
-            .stream_inbox_display(request, responses, caller.call(), revocation_rx)
+            .stream_inbox_display(request, responses, caller.call())
             .await
     }
 

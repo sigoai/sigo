@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,6 +13,7 @@ use sigo_channel::error::MuxError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream};
 use sigo_types::sync::MutexExt;
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::RpcError;
@@ -24,12 +26,16 @@ use crate::wire::{OpenHeader, StatusCode, Trailer};
 /// Caller kind recorded for a server that did not name one.
 const UNSPECIFIED_CALLER: &str = "unspecified";
 
-/// Context provided to an RPC server handler.
+/// Grace period after device revocation before a non-cooperative handler is dropped.
+const REVOCATION_GRACE: Duration = Duration::from_millis(200);
+
+/// Context provided to an RPC server handler or raw stream handler.
 ///
-/// The token fires when the client sends mux `RESET`, the session closes, or the call ends for any
-/// other reason, so it also stops tasks that the handler spawned. After `RESET` the handler keeps
-/// running and must return by itself. When the deadline expires it is dropped at its current
-/// `.await`: release resources in `Drop`, and wrap work that must finish in
+/// The token fires when the client sends mux `RESET`, the caller's device is revoked, the session
+/// closes, or the call ends for any other reason, so it also stops tasks that the handler spawned.
+/// After `RESET` the handler keeps running and must return by itself. When the deadline expires (or
+/// when a handler does not exit after revocation within the grace window) it is dropped at its
+/// current `.await`: release resources in `Drop`, and wrap work that must finish in
 /// [`run_to_completion`](crate::run_to_completion).
 #[derive(Clone)]
 pub struct RpcContext {
@@ -38,11 +44,17 @@ pub struct RpcContext {
     pub deadline_ms: u64,
     pub trace_id: String,
     cancel: CancellationToken,
+    revoked: Arc<AtomicBool>,
 }
 
 impl RpcContext {
     pub fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
+    }
+
+    /// Returns `true` when this call was cancelled because the caller's device trust was revoked.
+    pub fn is_revoked(&self) -> bool {
+        self.revoked.load(Ordering::Acquire)
     }
 
     pub async fn cancelled(&self) {
@@ -137,11 +149,29 @@ impl RpcResponseWriter {
 /// Server-side handle for reading raw request messages from a client-initiated RPC stream.
 pub struct RpcRequestReader {
     stream: Arc<MuxStream>,
+    cancel: CancellationToken,
+    revoked: Arc<AtomicBool>,
+    initially_revoked: bool,
 }
 
 impl RpcRequestReader {
     pub async fn recv_bytes(&self) -> Result<Option<Vec<u8>>, RpcError> {
-        self.stream.recv().await.map_err(RpcError::Mux)
+        if self.cancel.is_cancelled() {
+            return Err(self.cancelled_error());
+        }
+        tokio::select! {
+            biased;
+            () = self.cancel.cancelled() => Err(self.cancelled_error()),
+            res = self.stream.recv() => res.map_err(RpcError::Mux),
+        }
+    }
+
+    fn cancelled_error(&self) -> RpcError {
+        if self.revoked.load(Ordering::Acquire) {
+            revocation_trailer(self.initially_revoked).into_rpc_error()
+        } else {
+            RpcError::Mux(MuxError::StreamReset)
+        }
     }
 
     pub async fn recv<M: Message + Default>(&self) -> Result<Option<M>, RpcError> {
@@ -155,14 +185,19 @@ impl RpcRequestReader {
 
     /// Reads the only request of the call, up to the client's half-close.
     pub(crate) async fn recv_single_bytes(&self) -> Result<Vec<u8>, Trailer> {
-        let Some(body) = self.recv_bytes().await.map_err(internal_trailer)? else {
+        let Some(body) = self.recv_bytes().await.map_err(rpc_error_to_trailer)? else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
                 "",
                 "Missing request message.",
             ));
         };
-        if self.recv_bytes().await.map_err(internal_trailer)?.is_some() {
+        if self
+            .recv_bytes()
+            .await
+            .map_err(rpc_error_to_trailer)?
+            .is_some()
+        {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
                 "",
@@ -185,6 +220,39 @@ fn invalid_request_trailer(err: prost::DecodeError) -> Trailer {
     )
 }
 
+pub(crate) fn revocation_trailer(initially_revoked: bool) -> Trailer {
+    if initially_revoked {
+        Trailer::error(
+            StatusCode::Unauthenticated,
+            "session_required",
+            "Trusted device session required.",
+        )
+    } else {
+        Trailer::error(
+            StatusCode::Unauthenticated,
+            "device_revoked",
+            "Device access was revoked.",
+        )
+    }
+}
+
+pub(crate) fn rpc_error_to_trailer(err: RpcError) -> Trailer {
+    match err {
+        RpcError::Status {
+            status,
+            domain_code,
+            message,
+            details,
+        } => Trailer {
+            status,
+            domain_code,
+            message,
+            details,
+        },
+        other => internal_trailer(other),
+    }
+}
+
 pub(crate) fn internal_trailer(err: RpcError) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
 }
@@ -196,8 +264,17 @@ pub struct RpcCall {
     pub context: RpcContext,
 }
 
-/// The running handler of one call.
+/// The running handler of one framed RPC call.
 pub type RpcHandlerFuture = BoxFuture<'static, Result<(), Trailer>>;
+
+/// The running handler of one raw binary stream (e.g. rev-7 terminal records).
+pub type RawStreamFuture = BoxFuture<'static, ()>;
+
+/// Dispatched stream outcome after authorization.
+pub(crate) enum ResolvedStream {
+    Rpc(RpcHandlerFuture),
+    Raw(RawStreamFuture),
+}
 
 /// Handle for a server-initiated push stream (even stream ID, e.g., ADR-0066 early data).
 #[derive(Clone)]
@@ -316,7 +393,21 @@ impl MethodTable {
     /// Serves a single incoming client-opened RPC stream to completion. `caller_kind` names the kind
     /// of peer in the tracing span, such as `local` or `relay`.
     pub async fn dispatch_stream(&self, stream: MuxStream, caller_kind: &'static str) {
-        dispatch_rpc_stream(stream, caller_kind, &|call| Ok(self.resolve(call))).await;
+        self.dispatch_stream_with_revocation(stream, caller_kind, None)
+            .await;
+    }
+
+    /// Serves a single incoming client-opened RPC stream with an optional revocation watch channel.
+    pub async fn dispatch_stream_with_revocation(
+        &self,
+        stream: MuxStream,
+        caller_kind: &'static str,
+        revocation: Option<watch::Receiver<bool>>,
+    ) {
+        dispatch_rpc_stream(stream, caller_kind, revocation, &|call, _| {
+            Ok(self.resolve(call).map(ResolvedStream::Rpc))
+        })
+        .await;
     }
 
     pub(crate) fn resolve(&self, call: RpcCall) -> Option<RpcHandlerFuture> {
@@ -335,6 +426,7 @@ pub struct RpcServer {
     session: MuxSession,
     methods: MethodTable,
     caller_kind: &'static str,
+    revocation: Option<watch::Receiver<bool>>,
 }
 
 impl RpcServer {
@@ -343,12 +435,19 @@ impl RpcServer {
             session,
             methods: MethodTable::new(),
             caller_kind: UNSPECIFIED_CALLER,
+            revocation: None,
         }
     }
 
     /// Names the kind of peer on this session for the tracing span, such as `local` or `relay`.
     pub fn with_caller_kind(mut self, caller_kind: &'static str) -> Self {
         self.caller_kind = caller_kind;
+        self
+    }
+
+    /// Wires a caller revocation watch into every call served by this server.
+    pub fn with_revocation(mut self, revocation: Option<watch::Receiver<bool>>) -> Self {
+        self.revocation = revocation;
         self
     }
 
@@ -410,7 +509,9 @@ impl RpcServer {
 
     /// Dispatches a single incoming client-opened RPC stream.
     pub async fn dispatch_stream(&self, stream: MuxStream) {
-        self.methods.dispatch_stream(stream, self.caller_kind).await;
+        self.methods
+            .dispatch_stream_with_revocation(stream, self.caller_kind, self.revocation.clone())
+            .await;
     }
 
     /// Starts dispatching incoming client-opened RPC streams on this session until the session closes.
@@ -418,26 +519,31 @@ impl RpcServer {
         let session = self.session.clone();
         let methods = self.methods.clone();
         let caller_kind = self.caller_kind;
+        let revocation = self.revocation.clone();
         tokio::spawn(async move {
             while let Some(stream) = session.accept_stream().await {
                 let methods = methods.clone();
+                let revocation = revocation.clone();
                 tokio::spawn(async move {
-                    methods.dispatch_stream(stream, caller_kind).await;
+                    methods
+                        .dispatch_stream_with_revocation(stream, caller_kind, revocation)
+                        .await;
                 });
             }
         })
     }
 }
 
-/// Finds and authorizes the handler of one call without waiting for anything, so a rejected call never
-/// reads its request. `Ok(None)` means that nothing serves the method.
+/// Finds and authorizes the handler of one call or raw stream without waiting for anything, so a
+/// rejected call never reads its request. `Ok(None)` means that nothing serves the method.
 pub(crate) type ResolveCall<'a> =
-    dyn Fn(RpcCall) -> Result<Option<RpcHandlerFuture>, Trailer> + Send + Sync + 'a;
+    dyn Fn(RpcCall, &Arc<MuxStream>) -> Result<Option<ResolvedStream>, Trailer> + Send + Sync + 'a;
 
-/// Serves one incoming stream to the end. Every served call, generated or not, runs through here.
+/// Serves one incoming stream to the end. Every served call or raw stream runs through here.
 pub(crate) async fn dispatch_rpc_stream(
     stream: MuxStream,
     caller_kind: &'static str,
+    revocation: Option<watch::Receiver<bool>>,
     resolve: &ResolveCall<'_>,
 ) {
     let stream = Arc::new(stream);
@@ -452,7 +558,7 @@ pub(crate) async fn dispatch_rpc_stream(
             }
             let method = header.method.clone();
             let trace_id = header.trace_id.clone();
-            let call = serve_call(frames, resolve, header);
+            let call = serve_call(frames, resolve, header, revocation);
             in_rpc_span(&method, stream.id(), &trace_id, caller_kind, call).await;
         }
         Err(err) => frames.finish(&invalid_header_trailer(err)).await,
@@ -483,14 +589,25 @@ fn invalid_header_trailer(err: RpcError) -> Trailer {
     }
 }
 
-/// Resolves one call, runs its handler against the deadline, and sends the only trailer.
-async fn serve_call(frames: Arc<ResponseFrames>, resolve: &ResolveCall<'_>, header: OpenHeader) {
+/// Resolves one call or raw stream, runs its handler against the deadline and revocation signal,
+/// and sends the only trailer for framed RPC calls (or auth rejections on raw streams).
+async fn serve_call(
+    frames: Arc<ResponseFrames>,
+    resolve: &ResolveCall<'_>,
+    header: OpenHeader,
+    revocation: Option<watch::Receiver<bool>>,
+) {
     let cancel = CancellationToken::new();
     let _cancel_on_exit = cancel.clone().drop_guard();
+    let revoked = Arc::new(AtomicBool::new(false));
+    let initially_revoked = revocation.as_ref().is_some_and(|rx| *rx.borrow());
     let deadline_ms = header.deadline_ms;
     let call = RpcCall {
         requests: RpcRequestReader {
             stream: Arc::clone(&frames.stream),
+            cancel: cancel.clone(),
+            revoked: Arc::clone(&revoked),
+            initially_revoked,
         },
         responses: RpcResponseWriter {
             frames: Arc::clone(&frames),
@@ -501,31 +618,69 @@ async fn serve_call(frames: Arc<ResponseFrames>, resolve: &ResolveCall<'_>, head
             deadline_ms,
             trace_id: header.trace_id,
             cancel: cancel.clone(),
+            revoked: Arc::clone(&revoked),
         },
     };
-    let trailer = match resolve(call) {
-        Ok(Some(work)) => run_handler(&frames.stream, work, &cancel, deadline_ms).await,
-        Ok(None) => Trailer::error(
-            StatusCode::Unimplemented,
-            "",
-            format!("Unimplemented RPC method: {}", header.method),
-        ),
-        Err(rejection) => rejection,
-    };
-    tracing::debug!(status = ?trailer.status_code(), "RPC finished");
-    frames.finish(&trailer).await;
+    match resolve(call, &frames.stream) {
+        Ok(Some(ResolvedStream::Rpc(work))) => {
+            let trailer = run_handler(
+                &frames.stream,
+                work,
+                &cancel,
+                &revoked,
+                initially_revoked,
+                revocation,
+                deadline_ms,
+            )
+            .await;
+            tracing::debug!(status = ?trailer.status_code(), "RPC finished");
+            frames.finish(&trailer).await;
+        }
+        Ok(Some(ResolvedStream::Raw(work))) => {
+            run_raw_stream(&frames.stream, work, &cancel, &revoked, revocation).await;
+            tracing::debug!("Raw stream finished");
+            if !frames.stream.is_cancelled() {
+                frames.stream.close();
+            }
+        }
+        Ok(None) => {
+            let trailer = Trailer::error(
+                StatusCode::Unimplemented,
+                "",
+                format!("Unimplemented RPC method: {}", header.method),
+            );
+            tracing::debug!(status = ?trailer.status_code(), "RPC finished");
+            frames.finish(&trailer).await;
+        }
+        Err(rejection) => {
+            tracing::debug!(status = ?rejection.status_code(), "RPC finished");
+            frames.finish(&rejection).await;
+        }
+    }
 }
 
-/// Runs the handler until it returns or the deadline expires. Either way it is dropped on return, so
-/// it cannot send anything before the trailer.
+async fn wait_revocation(rx: &mut Option<watch::Receiver<bool>>) -> bool {
+    if let Some(rx) = rx {
+        rx.wait_for(|&revoked| revoked).await.is_ok()
+    } else {
+        std::future::pending::<bool>().await
+    }
+}
+
+/// Runs the handler until it returns, the deadline expires, or revocation grace elapses. Either way
+/// it is dropped on return, so it cannot send anything before the trailer.
 async fn run_handler(
     stream: &MuxStream,
     mut work: RpcHandlerFuture,
     cancel: &CancellationToken,
+    revoked: &Arc<AtomicBool>,
+    initially_revoked: bool,
+    mut revocation: Option<watch::Receiver<bool>>,
     deadline_ms: u64,
 ) -> Trailer {
     let expiry = deadline(deadline_ms);
     tokio::pin!(expiry);
+    let mut revocation_grace: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
     loop {
         tokio::select! {
             // Expiry wins over a handler that becomes ready in the same poll.
@@ -539,8 +694,63 @@ async fn run_handler(
                     format!("RPC exceeded its {deadline_ms} ms deadline."),
                 );
             }
+            () = async {
+                if let Some(sleep) = revocation_grace.as_mut() {
+                    sleep.as_mut().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            }, if revocation_grace.is_some() => {
+                tracing::warn!("RPC revocation grace exceeded; handler dropped");
+                return revocation_trailer(initially_revoked);
+            }
             outcome = &mut work => {
                 return outcome.err().unwrap_or_else(Trailer::ok);
+            }
+            fired = wait_revocation(&mut revocation), if revocation.is_some() => {
+                revocation = None;
+                if fired {
+                    revoked.store(true, Ordering::Release);
+                    cancel.cancel();
+                    revocation_grace = Some(Box::pin(tokio::time::sleep(REVOCATION_GRACE)));
+                }
+            }
+            () = stream.cancelled(), if !cancel.is_cancelled() => cancel.cancel(),
+        }
+    }
+}
+
+/// Runs a raw binary stream handler until it returns or revocation grace elapses.
+async fn run_raw_stream(
+    stream: &MuxStream,
+    mut work: RawStreamFuture,
+    cancel: &CancellationToken,
+    revoked: &Arc<AtomicBool>,
+    mut revocation: Option<watch::Receiver<bool>>,
+) {
+    let mut revocation_grace: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+    loop {
+        tokio::select! {
+            biased;
+            () = async {
+                if let Some(sleep) = revocation_grace.as_mut() {
+                    sleep.as_mut().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            }, if revocation_grace.is_some() => {
+                tracing::warn!("Raw stream revocation grace exceeded; handler dropped");
+                stream.reset();
+                return;
+            }
+            () = &mut work => return,
+            fired = wait_revocation(&mut revocation), if revocation.is_some() => {
+                revocation = None;
+                if fired {
+                    revoked.store(true, Ordering::Release);
+                    cancel.cancel();
+                    revocation_grace = Some(Box::pin(tokio::time::sleep(REVOCATION_GRACE)));
+                }
             }
             () = stream.cancelled(), if !cancel.is_cancelled() => cancel.cancel(),
         }
