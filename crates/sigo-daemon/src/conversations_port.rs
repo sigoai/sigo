@@ -18,6 +18,7 @@ use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_records::records::ControlHolder;
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind};
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use sigo_types::time::UnixMs;
 
 use sigo_conversations::{
@@ -94,7 +95,7 @@ impl ConversationsPort {
         if let AgentContext::Agent(pane) =
             classify_native_caller(peer, &self.streams, &link.environment_id).await
         {
-            input.pane = Some(pane_snapshot(&link.environment_id, &pane));
+            input.pane = pane_snapshot(&link.environment_id, &pane);
         }
         input
     }
@@ -112,7 +113,7 @@ impl ConversationsPort {
         pane: &CallerPane,
         terminal: &TerminalRef,
     ) -> Option<CallerConversation> {
-        let snapshot = pane_snapshot(&pane.terminal.environment_id, pane);
+        let snapshot = pane_snapshot(&pane.terminal.environment_id, pane)?;
         self.catalog_from_port()
             .caller_conversation(&snapshot, terminal)
             .await
@@ -224,15 +225,15 @@ impl ConversationsPort {
     }
 }
 
-fn pane_snapshot(environment_id: &str, pane: &CallerPane) -> NativeCallerPane {
-    NativeCallerPane {
-        environment_id: environment_id.to_owned(),
-        core_id: pane.terminal.core_id.clone(),
-        terminal_id: pane.terminal.address.clone(),
+fn pane_snapshot(environment_id: &str, pane: &CallerPane) -> Option<NativeCallerPane> {
+    Some(NativeCallerPane {
+        environment_id: EnvironmentId::try_from(environment_id.to_owned()).ok()?,
+        core_id: CoreId::try_from(pane.terminal.core_id.clone()).ok()?,
+        terminal_id: TerminalId::try_from(pane.terminal.address.clone()).ok()?,
         agent: pane.agent.clone(),
         foreground_pid: pane.foreground_pid,
         created_at: pane.created_at,
-    }
+    })
 }
 
 impl TerminalInputPort for ConversationsPort {

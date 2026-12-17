@@ -533,9 +533,9 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
             account_id: Some(publisher_account.to_owned()),
             service_origin: Some(publisher_service.to_owned()),
             pane: Some(NativeCallerPane {
-                environment_id: env_id.to_owned(),
-                core_id: "core-mock-1".to_owned(),
-                terminal_id: "t-publisher".to_owned(),
+                environment_id: env_id.parse().unwrap(),
+                core_id: "core-mock-1".parse().unwrap(),
+                terminal_id: "t-publisher".parse().unwrap(),
                 agent: Some("codex".to_owned()),
                 foreground_pid: Some(7777),
                 created_at: Some(1700000000003),

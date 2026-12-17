@@ -41,8 +41,8 @@ pub(crate) async fn resolve_caller_context(
     if let Some(pane) = input.pane {
         let terminal_ref = TerminalRef {
             environment_id: environment_id.clone(),
-            core_id: pane.core_id.clone(),
-            terminal_id: pane.terminal_id.clone(),
+            core_id: pane.core_id.as_str().to_owned(),
+            terminal_id: pane.terminal_id.as_str().to_owned(),
         };
         response.conversation = caller_conversation(config, terminal, &pane, &terminal_ref).await;
         response.terminal = Some(terminal_ref);

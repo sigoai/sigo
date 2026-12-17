@@ -13,6 +13,7 @@ use sigo_protocol::conversations::v1::{
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::RpcContext;
 use sigo_types::error::DomainError;
+use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use sigo_types::time::UnixMs;
 use tokio::sync::watch;
 
@@ -150,9 +151,9 @@ pub trait InboxSeenPort: Send + Sync {
 /// Host facts gathered for `ConversationsService/GetCallerContext`.
 #[derive(Debug, Clone)]
 pub struct NativeCallerPane {
-    pub environment_id: String,
-    pub core_id: String,
-    pub terminal_id: String,
+    pub environment_id: EnvironmentId,
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
     pub agent: Option<String>,
     pub foreground_pid: Option<u32>,
     pub created_at: Option<u64>,
