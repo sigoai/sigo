@@ -1,0 +1,506 @@
+use std::collections::HashMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::project_validation::{is_strict_uuid, is_valid_short_id, project_short_id};
+use crate::types::{TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow};
+
+pub const CREATE_PROJECT_MUTATION: &str = "projects.create";
+pub const UPDATE_PROJECT_MUTATION: &str = "projects.update";
+pub const DELETE_PROJECT_MUTATION: &str = "projects.delete";
+pub const RESTORE_PROJECT_MUTATION: &str = "projects.restore";
+
+/// 30 days in milliseconds (matches `PROJECT_RESTORE_WINDOW_MS`).
+pub const PROJECT_RESTORE_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1000;
+pub const MAX_PROJECT_BRIEF_BYTES: usize = 512 * 1024;
+pub const MAX_PROJECT_REPOSITORIES: usize = 20;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectStatus {
+    Backlog,
+    Planned,
+    InProgress,
+    Paused,
+    Completed,
+    Canceled,
+}
+
+impl ProjectStatus {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "backlog" => Some(Self::Backlog),
+            "planned" => Some(Self::Planned),
+            "in_progress" => Some(Self::InProgress),
+            "paused" => Some(Self::Paused),
+            "completed" => Some(Self::Completed),
+            "canceled" => Some(Self::Canceled),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Backlog => "backlog",
+            Self::Planned => "planned",
+            Self::InProgress => "in_progress",
+            Self::Paused => "paused",
+            Self::Completed => "completed",
+            Self::Canceled => "canceled",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Backlog => "Backlog",
+            Self::Planned => "Planned",
+            Self::InProgress => "In progress",
+            Self::Paused => "Paused",
+            Self::Completed => "Completed",
+            Self::Canceled => "Canceled",
+        }
+    }
+
+    pub fn sort_order(self) -> u8 {
+        match self {
+            Self::InProgress => 0,
+            Self::Planned => 1,
+            Self::Backlog => 2,
+            Self::Paused => 3,
+            Self::Completed => 4,
+            Self::Canceled => 5,
+        }
+    }
+
+    pub fn is_closed(self) -> bool {
+        matches!(self, Self::Completed | Self::Canceled)
+    }
+}
+
+fn default_project_color() -> String {
+    "tile-1".to_owned()
+}
+
+/// Full Workspace Project row matching `canonicalWorkspaceProjectSchema` and `workspaceProjectSchema`.
+///
+/// Every field always serializes (using `null` for `None`) to match `docs/cli-output.schema.json`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkspaceProject {
+    pub id: String,
+    #[serde(default)]
+    pub short_id: String,
+    pub name: String,
+    pub summary: String,
+    pub icon: Option<String>,
+    #[serde(default = "default_project_color")]
+    pub color: String,
+    #[serde(default)]
+    pub brief_markdown: String,
+    pub status: ProjectStatus,
+    pub lead_account_id: Option<String>,
+    pub target_date: Option<String>,
+    pub repositories: Vec<String>,
+    #[serde(default)]
+    pub created_by: Option<String>,
+    pub created_at: i64,
+    #[serde(default)]
+    pub started_at: Option<i64>,
+    #[serde(default)]
+    pub closed_at: Option<i64>,
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
+    #[serde(default)]
+    pub deleted_by: Option<String>,
+    #[serde(default)]
+    pub deleted_by_name: Option<String>,
+    pub updated_at: i64,
+}
+
+impl WorkspaceProject {
+    /// Ensures `short_id` is populated from `id` when deserialized from a legacy row.
+    pub fn with_default_short_id(mut self) -> Self {
+        if self.short_id.is_empty() {
+            self.short_id = project_short_id(&self.id);
+        }
+        self
+    }
+
+    pub fn into_task_context(self) -> Option<TaskProjectContext> {
+        if self.deleted_at.is_some() {
+            return None;
+        }
+        Some(TaskProjectContext {
+            id: self.id,
+            brief_markdown: self.brief_markdown,
+            default_repository: self.repositories.into_iter().next(),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectProgress {
+    pub completed: i64,
+    pub total: i64,
+    pub ratio: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ProjectLinkLookup {
+    Id(String),
+    ShortId(String),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ProjectUpdateFields {
+    pub name: Option<String>,
+    pub summary: Option<String>,
+    pub icon: Option<Option<String>>,
+    pub color: Option<String>,
+    pub status: Option<ProjectStatus>,
+    pub lead_account_id: Option<Option<String>>,
+    pub target_date: Option<Option<String>>,
+    pub repositories: Option<Vec<String>>,
+}
+
+impl ProjectUpdateFields {
+    pub fn is_empty(&self) -> bool {
+        self.name.is_none()
+            && self.summary.is_none()
+            && self.icon.is_none()
+            && self.color.is_none()
+            && self.status.is_none()
+            && self.lead_account_id.is_none()
+            && self.target_date.is_none()
+            && self.repositories.is_none()
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum ProjectOverlay {
+    Update {
+        now: i64,
+        fields: ProjectUpdateFields,
+    },
+    Delete {
+        now: i64,
+        actor_id: Option<String>,
+        actor_name: Option<String>,
+    },
+    Restore {
+        now: i64,
+    },
+    AutoStart {
+        now: i64,
+    },
+}
+
+/// Validates a hyphenated UUID matching Zod v4 `z.uuid()`.
+pub fn update_workspace_project(
+    project: &WorkspaceProject,
+    fields: &ProjectUpdateFields,
+    now: i64,
+) -> WorkspaceProject {
+    let status = fields.status.unwrap_or(project.status);
+    let is_closed = status.is_closed();
+    let status_changed_at = (status != project.status).then_some(now);
+
+    WorkspaceProject {
+        id: project.id.clone(),
+        short_id: project.short_id.clone(),
+        name: fields.name.clone().unwrap_or_else(|| project.name.clone()),
+        summary: fields
+            .summary
+            .clone()
+            .unwrap_or_else(|| project.summary.clone()),
+        icon: match &fields.icon {
+            Some(v) => v.clone(),
+            None => project.icon.clone(),
+        },
+        color: fields
+            .color
+            .clone()
+            .unwrap_or_else(|| project.color.clone()),
+        brief_markdown: project.brief_markdown.clone(),
+        status,
+        lead_account_id: match &fields.lead_account_id {
+            Some(v) => v.clone(),
+            None => project.lead_account_id.clone(),
+        },
+        target_date: match &fields.target_date {
+            Some(v) => v.clone(),
+            None => project.target_date.clone(),
+        },
+        repositories: fields
+            .repositories
+            .clone()
+            .unwrap_or_else(|| project.repositories.clone()),
+        created_by: project.created_by.clone(),
+        created_at: project.created_at,
+        started_at: project.started_at.or_else(|| {
+            (status == ProjectStatus::InProgress)
+                .then_some(status_changed_at)
+                .flatten()
+        }),
+        closed_at: if is_closed {
+            project.closed_at.or(status_changed_at)
+        } else {
+            None
+        },
+        deleted_at: project.deleted_at,
+        deleted_by: project.deleted_by.clone(),
+        deleted_by_name: project.deleted_by_name.clone(),
+        updated_at: now,
+    }
+}
+
+pub fn apply_project_overlay(
+    project: &WorkspaceProject,
+    overlay: ProjectOverlay,
+) -> WorkspaceProject {
+    match overlay {
+        ProjectOverlay::Restore { now } => {
+            if project.deleted_at.is_none() {
+                return project.clone();
+            }
+            let mut next = project.clone();
+            next.deleted_at = None;
+            next.deleted_by = None;
+            next.deleted_by_name = None;
+            next.updated_at = now.max(project.updated_at);
+            next
+        }
+        ProjectOverlay::Update { now, fields } => {
+            if project.deleted_at.is_some() {
+                return project.clone();
+            }
+            let mut next = update_workspace_project(project, &fields, now);
+            next.updated_at = now.max(project.updated_at);
+            next
+        }
+        ProjectOverlay::Delete {
+            now,
+            actor_id,
+            actor_name,
+        } => {
+            if project.deleted_at.is_some() {
+                return project.clone();
+            }
+            let mut next = project.clone();
+            next.deleted_at = Some(now);
+            next.deleted_by = actor_id;
+            next.deleted_by_name = actor_name;
+            next.updated_at = now.max(project.updated_at);
+            next
+        }
+        ProjectOverlay::AutoStart { now } => {
+            if project.deleted_at.is_some() {
+                return project.clone();
+            }
+            if !matches!(
+                project.status,
+                ProjectStatus::Backlog | ProjectStatus::Planned
+            ) {
+                return project.clone();
+            }
+            let fields = ProjectUpdateFields {
+                status: Some(ProjectStatus::InProgress),
+                ..Default::default()
+            };
+            let mut next = update_workspace_project(project, &fields, now);
+            next.updated_at = now.max(project.updated_at);
+            next
+        }
+    }
+}
+
+/// Parses a Project link reference into an exact UUID or 12-hex short ID lookup
+/// matching `parseProjectLinkReference` in `project-links.ts`.
+pub fn parse_project_link_reference(reference: &str) -> Option<ProjectLinkLookup> {
+    let normalized = reference.to_lowercase();
+    if is_strict_uuid(&normalized) {
+        return Some(ProjectLinkLookup::Id(normalized));
+    }
+    let short_id = normalized.rsplit('-').next()?;
+    if is_valid_short_id(short_id) {
+        return Some(ProjectLinkLookup::ShortId(short_id.to_owned()));
+    }
+    None
+}
+
+/// Strips common Latin diacritics to approximate NFKD + `\p{Mark}` removal for URL slugs.
+fn ascii_base_for_slug(ch: char) -> Option<char> {
+    if ch.is_ascii_alphanumeric() {
+        return Some(ch.to_ascii_lowercase());
+    }
+    match ch {
+        'À'..='Å' | 'à'..='å' | 'Ā'..='ą' => Some('a'),
+        'Ç' | 'ç' | 'Ć'..='č' => Some('c'),
+        'Ď'..='đ' => Some('d'),
+        'È'..='Ë' | 'è'..='ë' | 'Ē'..='ě' => Some('e'),
+        'Ĝ'..='ģ' => Some('g'),
+        'Ĥ'..='ħ' => Some('h'),
+        'Ì'..='Ï' | 'ì'..='ï' | 'Ĩ'..='ı' => Some('i'),
+        'Ĵ' | 'ĵ' => Some('j'),
+        'Ķ' | 'ķ' => Some('k'),
+        'Ĺ'..='ł' => Some('l'),
+        'Ñ' | 'ñ' | 'Ń'..='ň' => Some('n'),
+        'Ò'..='Ö' | 'Ø' | 'ò'..='ö' | 'ø' | 'Ō'..='ő' => Some('o'),
+        'Ŕ'..='ř' => Some('r'),
+        'Ś'..='š' => Some('s'),
+        'Ţ'..='ŧ' => Some('t'),
+        'Ù'..='Ü' | 'ù'..='ü' | 'Ũ'..='ų' => Some('u'),
+        'Ŵ' | 'ŵ' => Some('w'),
+        'Ý' | 'ý' | 'ÿ' | 'Ŷ'..='Ÿ' => Some('y'),
+        'Ź'..='ž' => Some('z'),
+        _ => None,
+    }
+}
+
+fn is_combining_mark(ch: char) -> bool {
+    let cp = ch as u32;
+    matches!(
+        cp,
+        0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F
+    )
+}
+
+/// Builds a canonical `<slug>-<shortId>` link reference with `fallback` when the slug is empty
+/// or the combined string is UUID-shaped.
+pub(crate) fn slugify_link_reference(name: &str, short_id: &str, fallback: &str) -> String {
+    let mut slug = String::new();
+    let mut prev_hyphen = true;
+    for ch in name.chars() {
+        if is_combining_mark(ch) {
+            continue;
+        }
+        if let Some(base) = ascii_base_for_slug(ch) {
+            slug.push(base);
+            prev_hyphen = false;
+        } else if !prev_hyphen {
+            slug.push('-');
+            prev_hyphen = true;
+        }
+    }
+    let slug = slug.trim_matches('-');
+    let short_lower = short_id.to_ascii_lowercase();
+    let reference = if slug.is_empty() {
+        format!("{fallback}-{short_lower}")
+    } else {
+        format!("{slug}-{short_lower}")
+    };
+    if is_strict_uuid(&reference) {
+        format!("{fallback}-{reference}")
+    } else {
+        reference
+    }
+}
+
+/// Builds the canonical URL/CLI link reference matching `projectLinkReference` in `project-links.ts`.
+pub fn project_link_reference(name: &str, short_id: &str) -> String {
+    slugify_link_reference(name, short_id, "project")
+}
+
+pub fn find_linked_project<'a>(
+    projects: &'a [WorkspaceProject],
+    reference: &str,
+) -> Option<&'a WorkspaceProject> {
+    match parse_project_link_reference(reference)? {
+        ProjectLinkLookup::Id(id) => projects.iter().find(|p| p.id == id),
+        ProjectLinkLookup::ShortId(short) => projects.iter().find(|p| p.short_id == short),
+    }
+}
+
+/// Resolves a Project reference by UUID, `<slug>-<shortId>`, `<shortId>`, or case-insensitive name
+/// (preferring active projects over deleted projects on name collisions), matching
+/// `matchingWorkspaceProjects` in `project-contract.ts`.
+pub fn matching_workspace_projects<'a>(
+    projects: &'a [WorkspaceProject],
+    reference: &str,
+) -> Vec<&'a WorkspaceProject> {
+    let normalized = reference.to_lowercase();
+    if let Some(exact) = find_linked_project(projects, &normalized) {
+        return vec![exact];
+    }
+    let matching_names: Vec<&WorkspaceProject> = projects
+        .iter()
+        .filter(|p| p.name.to_lowercase() == normalized)
+        .collect();
+    let active: Vec<&WorkspaceProject> = matching_names
+        .iter()
+        .copied()
+        .filter(|p| p.deleted_at.is_none())
+        .collect();
+    if !active.is_empty() {
+        active
+    } else {
+        matching_names
+    }
+}
+
+pub fn sort_workspace_projects(projects: &mut [WorkspaceProject]) {
+    projects.sort_by(|a, b| {
+        a.status
+            .sort_order()
+            .cmp(&b.status.sort_order())
+            .then_with(|| {
+                let da = a.target_date.as_deref().unwrap_or("9999-99-99");
+                let db = b.target_date.as_deref().unwrap_or("9999-99-99");
+                da.cmp(db)
+            })
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
+
+pub fn calculate_project_progress<I>(categories: I) -> ProjectProgress
+where
+    I: IntoIterator<Item = TaskStatusCategory>,
+{
+    let mut completed: i64 = 0;
+    let mut total: i64 = 0;
+    for category in categories {
+        if category == TaskStatusCategory::Canceled {
+            continue;
+        }
+        total += 1;
+        if category == TaskStatusCategory::Completed {
+            completed += 1;
+        }
+    }
+    ProjectProgress {
+        completed,
+        total,
+        ratio: if total == 0 {
+            None
+        } else {
+            Some(completed as f64 / total as f64)
+        },
+    }
+}
+
+pub fn task_project_progress(
+    project_id: &str,
+    tasks: &[TaskRow],
+    statuses: &[TaskStatusRow],
+) -> ProjectProgress {
+    let categories: HashMap<&str, TaskStatusCategory> = statuses
+        .iter()
+        .map(|s| (s.id.as_str(), s.category))
+        .collect();
+    calculate_project_progress(
+        tasks
+            .iter()
+            .filter(|t| t.project_id.as_deref() == Some(project_id) && t.deleted_at.is_none())
+            .map(|t| {
+                categories
+                    .get(t.status_id.as_str())
+                    .copied()
+                    .unwrap_or(TaskStatusCategory::Unstarted)
+            }),
+    )
+}
+
+// ---- Protobuf conversions ----

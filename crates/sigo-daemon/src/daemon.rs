@@ -46,7 +46,13 @@ use crate::rpc_server::{
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 use crate::terminal_directory::TerminalDirectoryManager;
-use crate::workspace_replica::{ReplicaCredentialReader, WorkspaceReplicaManager};
+use sigo_workspace_replica::{
+    ReplicaCredentialPort, StoredReplicaCredential, WorkspaceReplicaManager,
+};
+
+/// Callback injected by the `sigo` binary so the daemon can read stored credentials lazily.
+pub type ReplicaCredentialReader =
+    Arc<dyn Fn(&str) -> Option<StoredReplicaCredential> + Send + Sync>;
 use crate::worktree::WorktreeManager;
 use sigo_host_core::{
     DaemonExitClass, StartupHealth, SupervisionRegistry, record_startup_failure,
@@ -60,6 +66,12 @@ pub struct ReplicaCredentialProvider(pub ReplicaCredentialReader);
 impl std::fmt::Debug for ReplicaCredentialProvider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ReplicaCredentialProvider(<fn>)")
+    }
+}
+
+impl ReplicaCredentialPort for ReplicaCredentialProvider {
+    fn read(&self, service: &str) -> Option<StoredReplicaCredential> {
+        (self.0)(service)
     }
 }
 
@@ -423,9 +435,12 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         core_manager,
         account_linker,
     );
-    let workspace_replica = WorkspaceReplicaManager::new(
-        options.state_dir.clone(),
-        options.replica_credential_reader.clone().map(|p| p.0),
+    let workspace_replica = crate::new_workspace_replica_manager(
+        &options.state_dir,
+        options
+            .replica_credential_reader
+            .clone()
+            .map(|provider| Arc::new(provider) as Arc<dyn ReplicaCredentialPort>),
     );
     let agents = AgentProjectionManager::new(
         options.state_dir.clone(),

@@ -26,7 +26,6 @@
     "crates/sigo-daemon/src/remote_computer.rs": 5,
     "crates/sigo-daemon/src/runtime_supervisor.rs": 5,
     "crates/sigo-daemon/src/terminal_directory.rs": 2,
-    "crates/sigo-daemon/src/workspace_replica/mod.rs": 5,
     "crates/sigo-daemon/src/worktree.rs": 1,
     "crates/sigo-rpc/src/client.rs": 1,
     "crates/sigo-rpc/src/trace.rs": 1,

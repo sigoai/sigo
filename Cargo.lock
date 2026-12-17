@@ -2299,6 +2299,7 @@ dependencies = [
  "sigo-service-client",
  "sigo-store",
  "sigo-types",
+ "sigo-workspace-replica",
  "tar",
  "thiserror",
  "tokio",
@@ -2351,6 +2352,7 @@ dependencies = [
  "sigo-store",
  "sigo-terminal-streams",
  "sigo-types",
+ "sigo-workspace-replica",
  "thiserror",
  "tokio",
  "tokio-tungstenite",
@@ -2614,6 +2616,28 @@ dependencies = [
  "serde_json",
  "sigo-types",
  "thiserror",
+ "zeroize",
+]
+
+[[package]]
+name = "sigo-workspace-replica"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
  "zeroize",
 ]
 

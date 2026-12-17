@@ -1,0 +1,161 @@
+//! SQLite WAL store for the Workspace replica (`workspace-replica.sqlite`).
+
+mod backend;
+mod catalog;
+mod documents;
+mod helpers;
+mod outbox;
+mod projects;
+mod snapshots;
+mod tasks;
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use sigo_store::{SqliteStore, StoreConfig, StoreError, open_query_only_existing};
+use sigo_types::time::{Clock, SystemClock};
+
+use crate::schema::REPLICA_SCHEMA_PLAN;
+use crate::types::{REPLICA_DATABASE_FILE, WorkspaceReplicaScope};
+
+pub use backend::StoreBackend;
+
+/// Checks whether `workspace-replica.sqlite` already exists and has pending outbox services
+/// without creating the database or spawning a writer thread.
+pub fn pending_services_if_exists(state_dir: &Path) -> Vec<String> {
+    let db_path = state_dir.join(REPLICA_DATABASE_FILE);
+    if !db_path.exists() {
+        return Vec::new();
+    }
+    let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_secs(2)) else {
+        return Vec::new();
+    };
+    let has_table: bool = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'replica_outbox'",
+            [],
+            |_| Ok(true),
+        )
+        .unwrap_or(false);
+    if !has_table {
+        return Vec::new();
+    }
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT DISTINCT scope.service
+         FROM replica_scopes AS scope
+         WHERE EXISTS (
+           SELECT 1
+           FROM replica_outbox AS item
+           WHERE item.scope_id = scope.id AND item.finished_at IS NULL
+         )",
+    ) else {
+        return Vec::new();
+    };
+    stmt.query_map([], |row| row.get::<_, String>(0))
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
+}
+
+/// Thread-safe handle to `workspace-replica.sqlite` backed by `sigo_store::SqliteStore` (or an
+/// in-memory SQLite connection for deterministic simulations).
+#[derive(Clone)]
+pub struct WorkspaceReplicaStore {
+    backend: StoreBackend,
+    clock: Arc<dyn Clock>,
+}
+
+impl WorkspaceReplicaStore {
+    fn config() -> StoreConfig {
+        StoreConfig {
+            writer_cache_size_kib: -2048,
+            reader_cache_size_kib: -1024,
+            reader_pool_size: 2,
+            busy_timeout: Duration::from_secs(5),
+            writer_stack_size: 256 * 1024,
+        }
+    }
+
+    pub fn open(state_dir: &Path) -> Result<Self, StoreError> {
+        Self::open_with_clock(state_dir, Arc::new(SystemClock))
+    }
+
+    pub fn open_with_clock(state_dir: &Path, clock: Arc<dyn Clock>) -> Result<Self, StoreError> {
+        let db_path = state_dir.join(REPLICA_DATABASE_FILE);
+        let store = SqliteStore::open(&db_path, Some(&REPLICA_SCHEMA_PLAN), Self::config())?;
+        let now_ms = clock.now().0;
+        store.write(move |conn| {
+            conn.execute_batch("PRAGMA secure_delete = ON;")?;
+            outbox::upgrade_task_outbox_tx(conn, now_ms)?;
+            Ok(())
+        })?;
+        Ok(Self {
+            backend: StoreBackend::File(store),
+            clock,
+        })
+    }
+
+    /// Opens a private in-memory SQLite replica with the identical schema and SQL statements.
+    pub fn open_in_memory(clock: Arc<dyn Clock>) -> Result<Self, StoreError> {
+        let backend = StoreBackend::open_in_memory(clock.now().0)?;
+        Ok(Self { backend, clock })
+    }
+
+    pub(crate) fn now_ms(&self) -> i64 {
+        self.clock.now().0
+    }
+
+    pub fn close(&self) {
+        self.backend.close();
+    }
+
+    pub fn pending_services(&self) -> Result<Vec<String>, StoreError> {
+        self.backend.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT DISTINCT scope.service
+                 FROM replica_scopes AS scope
+                 WHERE EXISTS (
+                   SELECT 1
+                   FROM replica_outbox AS item
+                   WHERE item.scope_id = scope.id AND item.finished_at IS NULL
+                 )",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })
+    }
+
+    pub fn receipt_revoked(&self, scope: &WorkspaceReplicaScope) -> Result<bool, StoreError> {
+        let Some(ref receipt_id) = scope.receipt_id else {
+            return Ok(false);
+        };
+        let scope_id = scope.scope_key();
+        let receipt_id = receipt_id.clone();
+        self.backend
+            .read(|conn| outbox::is_receipt_revoked(conn, &scope_id, Some(&receipt_id)))
+    }
+}
+
+/// Forgets a replica scope directly when the Host daemon is stopped (preserving revocation fence
+/// and secure-delete + WAL truncation so purged titles never remain on disk).
+pub fn forget_stopped_workspace_replica(
+    state_dir: &Path,
+    scope: &WorkspaceReplicaScope,
+) -> Result<(), StoreError> {
+    let db_path = state_dir.join(REPLICA_DATABASE_FILE);
+    if !db_path.exists() {
+        return Ok(());
+    }
+    let store = WorkspaceReplicaStore::open(state_dir)?;
+    let result = store.forget(scope);
+    store.close();
+    result
+}
+
+pub(crate) fn invalid_data(msg: String) -> StoreError {
+    StoreError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, msg))
+}

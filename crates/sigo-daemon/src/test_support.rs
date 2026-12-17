@@ -15,7 +15,6 @@ use crate::relay_link::RelayState;
 use crate::rpc_server::DaemonRpcState;
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
-use crate::workspace_replica::WorkspaceReplicaManager;
 
 pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
     let core_config = CoreConfig {
@@ -83,7 +82,7 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         layout,
         terminal_directory,
         worktree,
-        workspace_replica: WorkspaceReplicaManager::new(state_dir.to_path_buf(), None),
+        workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
         runtime: RuntimeSupervisor::new(
             RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".to_owned()),
             SupervisionRegistry::new(),

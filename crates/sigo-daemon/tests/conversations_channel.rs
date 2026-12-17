@@ -27,7 +27,6 @@ use sigo_daemon::rpc_router::DaemonRouter;
 use sigo_daemon::rpc_server::DaemonRpcState;
 use sigo_daemon::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use sigo_daemon::streams::TerminalStreamManager;
-use sigo_daemon::workspace_replica::WorkspaceReplicaManager;
 use sigo_daemon::worktree::WorktreeManager;
 use sigo_host_core::{EnvironmentStore, SupervisionRegistry, ensure_private_socket_dir};
 use sigo_protocol::conversations::v1::{
@@ -314,7 +313,7 @@ fn build_rpc_state(
         layout,
         terminal_directory,
         worktree,
-        workspace_replica: WorkspaceReplicaManager::new(state_dir.clone(), None),
+        workspace_replica: sigo_daemon::new_workspace_replica_manager(&state_dir, None),
         runtime: RuntimeSupervisor::new(
             RuntimeSupervisorConfig::from_env(state_dir, "env-test".to_owned()),
             SupervisionRegistry::new(),

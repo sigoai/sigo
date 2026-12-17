@@ -32,6 +32,7 @@ sigo-runtime.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
+sigo-workspace-replica.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = [
   "io-util",

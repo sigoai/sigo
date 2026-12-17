@@ -12,7 +12,6 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
 use reqwest::redirect::Policy;
 use serde::Serialize;
-use sigo_daemon::workspace_replica::store::REPLICA_SCHEMA_PLAN;
 use sigo_host_core::{
     CutoverOptions, ENVIRONMENT_SCHEMA_PLAN, LocalClientError, LocalDaemonClient,
     MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES, RuntimeInstallResult, ServiceState,
@@ -31,6 +30,7 @@ use sigo_store::{
     SqliteStore, StoreConfig, StoreError, read_instance_holder, verify_existing_wal_database,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_workspace_replica::schema_plan;
 use url::Url;
 use uuid::Uuid;
 
@@ -985,7 +985,7 @@ pub fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
                     .map(|store| store.close())
             }
             "workspace-replica.sqlite" => {
-                SqliteStore::open(&path, Some(&REPLICA_SCHEMA_PLAN), StoreConfig::default())
+                SqliteStore::open(&path, Some(schema_plan()), StoreConfig::default())
                     .map(|store| store.close())
             }
             _ => verify_existing_wal_database(&path),
