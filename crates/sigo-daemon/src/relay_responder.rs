@@ -1326,17 +1326,15 @@ mod tests {
                 streams.clone(),
             ),
         );
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &state_dir,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
         );
-        let worktree = crate::worktree::WorktreeManager::new(
-            state_dir.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
-        );
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1520,17 +1518,15 @@ mod tests {
                 streams.clone(),
             ),
         );
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &state_dir,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
         );
-        let worktree = crate::worktree::WorktreeManager::new(
-            state_dir.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
-        );
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1678,17 +1674,15 @@ mod tests {
                 streams.clone(),
             ),
         );
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &state_dir,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
         );
-        let worktree = crate::worktree::WorktreeManager::new(
-            state_dir.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
-        );
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
@@ -1894,17 +1888,15 @@ mod tests {
                 streams.clone(),
             ),
         );
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &state_dir,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
         );
-        let worktree = crate::worktree::WorktreeManager::new(
-            state_dir.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
-        );
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),

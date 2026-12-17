@@ -37,7 +37,6 @@ use crate::environment_service::{Environment, EnvironmentStream};
 use crate::explainer_follow_ups::ExplainerFollowUps;
 use crate::explainer_native::NativeExplainer;
 use crate::explainer_outbox::ExplainerPublicationRpc;
-use crate::layout::LayoutRpcService;
 use crate::live_preview::LivePreview;
 use crate::notifications::rpc::NotificationsRpcService;
 use crate::peer::PeerCredentials;
@@ -47,10 +46,11 @@ use crate::remote_computer::{
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::{AgentRpcService, DaemonRpcState};
 use crate::source_comparison_rpc::SourceComparison;
-use crate::terminal_directory::TerminalDirectoryRpcService;
 use crate::workbench::Workbench;
 use crate::workspace_replica::rpc::WorkspaceReplica;
-use crate::worktree::WorktreeRpcService;
+use sigo_workbench::LayoutRpcService;
+use sigo_workbench::TerminalDirectoryRpcService;
+use sigo_workbench::WorktreeRpcService;
 
 /// Daemon state together with the services that run on it. Build it once at startup.
 pub struct DaemonRouter {
@@ -159,13 +159,13 @@ impl DaemonRouter {
                 NotificationsRpcService::new(Arc::clone(state)),
             ))
             .with_service(TerminalDirectoryServiceServer::new(
-                TerminalDirectoryRpcService::new(Arc::clone(state)),
+                TerminalDirectoryRpcService::new(state.terminal_directory.clone()),
             ))
-            .with_service(LayoutServiceServer::new(LayoutRpcService::new(Arc::clone(
-                state,
-            ))))
+            .with_service(LayoutServiceServer::new(LayoutRpcService::new(
+                state.layout.clone(),
+            )))
             .with_service(WorktreeServiceServer::new(WorktreeRpcService::new(
-                Arc::clone(state),
+                state.worktree.clone(),
             )))
             .with_service(LivePreviewServiceServer::new(LivePreview::new(Arc::clone(
                 state,

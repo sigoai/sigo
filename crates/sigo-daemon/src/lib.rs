@@ -14,7 +14,6 @@ pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
 mod diff_support;
-pub mod environment_projection;
 pub mod environment_service;
 pub mod explainer_follow_ups;
 mod explainer_native;
@@ -24,7 +23,6 @@ pub use files_wiring::new_files_manager;
 pub mod explainer_outbox;
 pub mod explainer_sources;
 pub mod handoff;
-pub mod layout;
 pub mod live_preview;
 pub mod loopback;
 pub mod notifications;
@@ -39,12 +37,11 @@ pub mod rpc_server;
 pub mod runtime_supervisor;
 mod source_comparison_rpc;
 pub mod streams;
-pub mod terminal_directory;
 #[cfg(test)]
 mod test_support;
 pub mod workbench;
+pub mod workbench_wiring;
 pub mod workspace_replica;
-pub mod worktree;
 
 #[cfg(test)]
 mod tests {
@@ -260,22 +257,20 @@ mod tests {
             streams.clone(),
             handoff,
         );
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &state,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
+        );
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
         let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let operation_approvals = crate::operation_approvals::OperationApprovals::new(
             state.clone(),
             streams.clone(),
             shutdown_rx,
-        );
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
-        );
-        let worktree = crate::worktree::WorktreeManager::new(
-            state.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
         );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state.clone(),

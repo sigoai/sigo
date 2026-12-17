@@ -32,6 +32,7 @@ sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
 sigo-terminal-streams = { version = "0.1.0", path = "crates/sigo-terminal-streams" }
 sigo-types = { version = "0.1.0", path = "crates/sigo-types" }
+sigo-workbench = { version = "0.1.0", path = "crates/sigo-workbench" }
 
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"

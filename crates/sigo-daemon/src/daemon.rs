@@ -30,7 +30,6 @@ use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
     write_handoff_file,
 };
-use crate::layout::LayoutManager;
 use crate::loopback::{RunningLoopback, bind_loopback_listener};
 use crate::notifications::NotificationsManager;
 use crate::notifications::bot_push::SqliteBotPushSource;
@@ -44,9 +43,7 @@ use crate::rpc_server::{
 };
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
-use crate::terminal_directory::TerminalDirectoryManager;
 use crate::workspace_replica::{ReplicaCredentialReader, WorkspaceReplicaManager};
-use crate::worktree::WorktreeManager;
 use sigo_conversations::resolve_claude_home;
 use sigo_host_core::{
     DaemonExitClass, StartupHealth, SupervisionRegistry, record_startup_failure,
@@ -468,14 +465,19 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         shutdown_rx.clone(),
     );
     inbox.attach_operation_approvals(operation_approvals.clone());
-    let layout = LayoutManager::new(streams.clone(), agents.clone());
-    let terminal_directory = TerminalDirectoryManager::new(streams.clone(), layout.clone());
-    let worktree = WorktreeManager::new(
-        options.state_dir.clone(),
-        streams.clone(),
-        agents.clone(),
-        layout.clone(),
+    let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES")
+        .map(|v| v == "1")
+        .unwrap_or(true);
+    let tracker = TaskTracker::new();
+    let workbench_config = crate::workbench_wiring::workbench_config(
+        &options.state_dir,
+        &streams,
+        &agents,
+        tracker.clone(),
+        allow_remote_writes,
     );
+    let (layout, terminal_directory, worktree) =
+        crate::workbench_wiring::build_managers(workbench_config, &streams);
     let runtime = RuntimeSupervisor::new(
         RuntimeSupervisorConfig::from_env(
             options.state_dir.clone(),
@@ -542,9 +544,6 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     };
 
     // 4. Bind or adopt local Unix socket RPC + terminal-records listener immediately.
-    let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES")
-        .map(|v| v == "1")
-        .unwrap_or(true);
     let mut features = vec![
         "access".to_owned(),
         "bots".to_owned(),
@@ -568,7 +567,6 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     if sigo_host_core::has_remote_updater(&options.state_dir) {
         features.push(sigo_host_core::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
     }
-    let tracker = TaskTracker::new();
     let files = crate::files_wiring::new_files_manager(
         &streams,
         &agents,

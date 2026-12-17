@@ -1214,11 +1214,15 @@ mod tests {
             core_config.clone(),
             streams.clone(),
         );
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &dir,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
         );
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
         let workspace_replica =
             crate::workspace_replica::WorkspaceReplicaManager::new(dir.clone(), None);
         let runtime = crate::runtime_supervisor::RuntimeSupervisor::new(
@@ -1227,12 +1231,6 @@ mod tests {
                 streams.local_environment_id(),
             ),
             supervision.clone(),
-        );
-        let worktree = crate::worktree::WorktreeManager::new(
-            dir.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
         );
         let marks = crate::agents::inbox_store::InboxMarksStore::new(
             &dir,

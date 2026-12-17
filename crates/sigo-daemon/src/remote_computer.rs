@@ -3207,17 +3207,15 @@ mod tests {
                 SupervisionRegistry::new(),
             ),
         );
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &state_dir_buf,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
         );
-        let worktree = crate::worktree::WorktreeManager::new(
-            state_dir_buf.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
-        );
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
         let access = crate::access_ports::daemon_access(state_dir_buf.clone());
         let handoff = crate::notifications::handoff::DesktopHandoffTracker::new(
             "env-test".to_owned(),

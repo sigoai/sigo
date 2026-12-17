@@ -397,17 +397,15 @@ fn build_rpc_state(
     let inbox = InboxService::new(agents.clone(), marks);
     inbox.attach_handoff(handoff);
     inbox.attach_notifications(notifications.clone());
-    let layout = sigo_daemon::layout::LayoutManager::new(streams.clone(), agents.clone());
-    let terminal_directory = sigo_daemon::terminal_directory::TerminalDirectoryManager::new(
-        streams.clone(),
-        layout.clone(),
+    let wb_config = sigo_daemon::workbench_wiring::workbench_config(
+        state_dir,
+        &streams,
+        &agents,
+        tokio_util::task::TaskTracker::new(),
+        false,
     );
-    let worktree = sigo_daemon::worktree::WorktreeManager::new(
-        state_dir.to_path_buf(),
-        streams.clone(),
-        agents.clone(),
-        layout.clone(),
-    );
+    let (layout, terminal_directory, worktree) =
+        sigo_daemon::workbench_wiring::build_managers(wb_config, &streams);
     Arc::new(DaemonRpcState {
         state_dir: state_dir.to_path_buf(),
         app_version: "0.1.0".to_owned(),
