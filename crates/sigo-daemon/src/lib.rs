@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-pub mod access;
+pub mod access_ports;
 pub mod account_link;
 pub mod agent_context;
 pub mod agents;
@@ -34,7 +34,6 @@ pub mod peer;
 pub mod relay_link;
 pub mod relay_responder;
 pub mod remote_computer;
-pub mod resume_ring;
 pub mod rpc_auth;
 pub mod rpc_router;
 pub mod rpc_server;
@@ -42,7 +41,6 @@ pub mod runtime_supervisor;
 mod source_comparison_rpc;
 pub mod streams;
 pub mod terminal_directory;
-pub mod terminal_images;
 #[cfg(test)]
 mod test_support;
 pub mod workbench;
@@ -249,7 +247,7 @@ mod tests {
             SupervisionRegistry::new(),
         );
         let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let access = crate::access::AccessManager::new(state.clone());
+        let access = crate::access_ports::daemon_access(state.clone());
         let handoff = crate::notifications::handoff::DesktopHandoffTracker::new(
             "env-test".to_owned(),
             agents.clone(),

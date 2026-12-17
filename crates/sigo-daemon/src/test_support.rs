@@ -7,7 +7,7 @@ use sigo_host_core::SupervisionRegistry;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use tokio_util::task::TaskTracker;
 
-use crate::access::AccessManager;
+use crate::access_ports::daemon_access;
 use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::CoreConfig;
 use crate::layout::LayoutManager;
@@ -37,7 +37,7 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         SupervisionRegistry::new(),
     );
     let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-    let access = AccessManager::new(state_dir.to_path_buf());
+    let access = daemon_access(state_dir);
     let notifications = crate::notifications::NotificationsManager::new(
         state_dir.to_path_buf(),
         agents.clone(),

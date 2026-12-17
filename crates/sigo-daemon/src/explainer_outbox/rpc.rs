@@ -16,12 +16,12 @@ use sigo_service_client::explainers::{
 use sigo_types::error::codes;
 use uuid::Uuid;
 
-use crate::access::SessionCaller;
 use crate::conversations::rpc::resolve_caller_context_with_pane_created;
 use crate::explainer_sources::{read_repository_origin, read_source_origin, register_checkout};
 use crate::peer::PeerOrigin;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_access::SessionCaller;
 
 use super::store::{Publication, Scope};
 use super::{ExplainerOutbox, PublicationStatus};
@@ -304,7 +304,7 @@ async fn source_repository(
 fn human_scope(outbox: &ExplainerOutbox, caller: &SessionCaller) -> Result<Option<Scope>, Trailer> {
     let current = outbox.scope();
     if let Some(relay) = caller.relay_context() {
-        let relay_scope = relay.explainer_scope();
+        let relay_scope = relay.session_attachment::<Scope>();
         if relay_scope.is_none() || current != relay_scope {
             return Err(denied());
         }

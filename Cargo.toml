@@ -13,6 +13,7 @@ publish = false
 # features it needs. The WASM terminal renderer (packages/terminal-renderer) stays independent.
 [workspace.dependencies]
 herdr-client = { version = "0.1.0", path = "crates/herdr-client" }
+sigo-access = { version = "0.1.0", path = "crates/sigo-access" }
 sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
 sigo-connectors = { version = "0.1.0", path = "crates/sigo-connectors" }
 sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }
@@ -28,6 +29,7 @@ sigo-rpc = { version = "0.1.0", path = "crates/sigo-rpc" }
 sigo-runtime = { version = "0.1.0", path = "crates/sigo-runtime" }
 sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
+sigo-terminal-streams = { version = "0.1.0", path = "crates/sigo-terminal-streams" }
 sigo-types = { version = "0.1.0", path = "crates/sigo-types" }
 
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }

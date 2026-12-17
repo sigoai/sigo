@@ -4,7 +4,6 @@
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::params;
 use sigo_protocol::access::v1::{
     ListOwnerDevicesResponse, PendingApproval, RevokedDevice, TrustedDevice,
 };
@@ -13,14 +12,12 @@ use sigo_protocol::environment::v1::{
     MutateEnvironmentResponse, RefreshLinkResponse,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
-use sigo_store::open_query_only_existing;
 use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
 
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 
-const ACCESS_DB_FILE: &str = "access.sqlite";
 const ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(12);
 
 fn error_response(code: &str) -> MutateEnvironmentResponse {
@@ -192,102 +189,54 @@ pub fn handle_refresh_link(state_dir: &Path, relay_state: &RelayState) -> Refres
 /// Reads a snapshot of local trusted devices, pending approvals, and revoked devices from
 /// `access.sqlite` without creating or mutating any database files (used as offline CLI fallback).
 pub fn read_owner_devices_snapshot(state_dir: &Path) -> ListOwnerDevicesResponse {
-    let db_path = state_dir.join(ACCESS_DB_FILE);
-    if !db_path.exists() {
-        return ListOwnerDevicesResponse {
-            policy: "trust".to_owned(),
-            approvals: Vec::new(),
-            devices: Vec::new(),
-            revoked: Vec::new(),
-        };
-    }
-    let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_millis(500)) else {
-        return ListOwnerDevicesResponse {
-            policy: "trust".to_owned(),
-            approvals: Vec::new(),
-            devices: Vec::new(),
-            revoked: Vec::new(),
-        };
-    };
-
-    let policy: String = conn
-        .query_row(
-            "SELECT policy FROM access_policy WHERE singleton = 1",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap_or_else(|_| "trust".to_owned());
-
-    let mut devices = Vec::new();
-    if let Ok(mut stmt) = conn.prepare(
-        "SELECT id, name, kind, added_via, added_at, last_active_at, confirmed FROM devices ORDER BY added_at DESC",
-    ) && let Ok(rows) = stmt.query_map([], |row| {
-        let name: Option<String> = row.get(1)?;
-        let kind: Option<String> = row.get(2)?;
-        let added_at: Option<i64> = row.get(4)?;
-        let last_active_at: Option<i64> = row.get(5)?;
-        let confirmed: i64 = row.get(6)?;
-        Ok(TrustedDevice {
-            id: row.get(0)?,
-            has_name: name.is_some(),
-            name: name.unwrap_or_default(),
-            has_kind: kind.is_some(),
-            kind: kind.unwrap_or_default(),
-            added_via: row
-                .get::<_, Option<String>>(3)?
-                .unwrap_or_else(|| "grant".to_owned()),
-            added_at_ms: added_at.unwrap_or(0),
-            has_added_at: added_at.is_some(),
-            last_active_at_ms: last_active_at.unwrap_or(0),
-            has_last_active_at: last_active_at.is_some(),
+    let snapshot =
+        sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir)).owner_devices();
+    let mut devices: Vec<TrustedDevice> = snapshot
+        .devices
+        .into_iter()
+        .map(|d| TrustedDevice {
+            id: d.id.into_inner(),
+            has_name: d.name.is_some(),
+            name: d.name.unwrap_or_default(),
+            has_kind: d.kind.is_some(),
+            kind: d.kind.unwrap_or_default(),
+            added_via: d.added_via,
+            added_at_ms: d.added_at.map(|t| t.0).unwrap_or(0),
+            has_added_at: d.added_at.is_some(),
+            last_active_at_ms: d.last_active_at.map(|t| t.0).unwrap_or(0),
+            has_last_active_at: d.last_active_at.is_some(),
             online: false,
-            confirmed: confirmed != 0,
+            confirmed: d.confirmed,
         })
-    }) {
-        for item in rows.flatten() {
-            devices.push(item);
-        }
-    }
-
-    let now = SystemClock.now().0;
-    let mut approvals = Vec::new();
-    if let Ok(mut stmt) = conn.prepare(
-        "SELECT device_id, name, kind, code, expires_at FROM pending_approvals WHERE expires_at > ?1 ORDER BY expires_at ASC",
-    ) && let Ok(rows) = stmt.query_map(params![now], |row| {
-        let name: Option<String> = row.get(1)?;
-        let kind: Option<String> = row.get(2)?;
-        Ok(PendingApproval {
-            device_id: row.get(0)?,
-            has_name: name.is_some(),
-            name: name.unwrap_or_default(),
-            has_kind: kind.is_some(),
-            kind: kind.unwrap_or_default(),
-            code: row.get(3)?,
-            expires_at_ms: row.get(4)?,
+        .collect();
+    devices.sort_by(|a, b| {
+        let at = a.has_added_at.then_some(a.added_at_ms);
+        let bt = b.has_added_at.then_some(b.added_at_ms);
+        bt.cmp(&at)
+    });
+    let approvals = snapshot
+        .approvals
+        .into_iter()
+        .map(|p| PendingApproval {
+            device_id: p.device_id.into_inner(),
+            has_name: p.name.is_some(),
+            name: p.name.unwrap_or_default(),
+            has_kind: p.kind.is_some(),
+            kind: p.kind.unwrap_or_default(),
+            code: p.code,
+            expires_at_ms: p.expires_at.0,
         })
-    }) {
-        for item in rows.flatten() {
-            approvals.push(item);
-        }
-    }
-
-    let mut revoked = Vec::new();
-    if let Ok(mut stmt) =
-        conn.prepare("SELECT id, revoked_at FROM revoked_devices ORDER BY revoked_at DESC")
-        && let Ok(rows) = stmt.query_map([], |row| {
-            Ok(RevokedDevice {
-                id: row.get(0)?,
-                revoked_at_ms: row.get(1)?,
-            })
+        .collect();
+    let revoked = snapshot
+        .revoked
+        .into_iter()
+        .map(|r| RevokedDevice {
+            id: r.id.into_inner(),
+            revoked_at_ms: r.revoked_at.0,
         })
-    {
-        for item in rows.flatten() {
-            revoked.push(item);
-        }
-    }
-
+        .collect();
     ListOwnerDevicesResponse {
-        policy,
+        policy: snapshot.policy.as_str().to_owned(),
         approvals,
         devices,
         revoked,

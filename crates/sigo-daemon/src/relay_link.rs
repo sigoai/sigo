@@ -25,7 +25,6 @@ use sigo_service_client::webhooks::{
     RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_store::open_query_only_existing;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, mpsc, watch};
@@ -43,7 +42,6 @@ use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
 use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 
-const ACCESS_DB_FILE: &str = "access.sqlite";
 const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const CHANNEL_KEY_RETRY_INTERVAL: Duration = Duration::from_secs(60);
 const LINK_POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
@@ -181,15 +179,7 @@ pub fn read_environment_snapshot(
 }
 
 fn read_trusted_device_count(state_dir: &Path) -> u32 {
-    let access_path = state_dir.join(ACCESS_DB_FILE);
-    if access_path.exists()
-        && let Ok(conn) = open_query_only_existing(&access_path, -1024, Duration::from_millis(500))
-        && let Ok(count) =
-            conn.query_row("SELECT COUNT(*) FROM devices", [], |r| r.get::<_, u32>(0))
-    {
-        return count;
-    }
-    0
+    sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir)).trusted_device_count()
 }
 
 /// Spawns the supervised Relay host connector, account link poller, and Noise NK tunnel acceptor.

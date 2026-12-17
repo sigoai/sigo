@@ -5,7 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use herdr_client::session::CoreSession;
-use sigo_rpc::{RpcCapability, RpcContext};
+pub use sigo_rpc::WorkbenchCall;
 use sigo_types::time::{Clock, SystemClock};
 use tokio_util::task::TaskTracker;
 
@@ -35,16 +35,6 @@ pub trait AgentActivityPort: Send + Sync {
     /// Returns local terminals whose agent is currently working.
     fn working_agents(&self)
     -> Pin<Box<dyn Future<Output = Vec<ActiveAgentTerminal>> + Send + '_>>;
-}
-
-/// Authorization capability used by the generated `FilesService` implementation.
-///
-/// The daemon implements this for its `WorkbenchCtx`; tests implement it with their own
-/// capability context.
-pub trait WorkbenchCall: RpcCapability + Sync {
-    fn rpc_context(&self) -> &RpcContext;
-    fn record_activity(&self);
-    fn session_id(&self) -> String;
 }
 
 /// Construction-time configuration for the Files service.

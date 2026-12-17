@@ -44,8 +44,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::DaemonAuthorizer;
-use crate::access::SessionCaller;
-use crate::access::rpc::tests::make_rpc_state;
+use crate::access_ports::daemon_access;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_responder::{
     LOCAL_CHANNEL_FRAME_BYTES, accept_relay_channel, identify_channel_device,
@@ -53,7 +52,102 @@ use crate::relay_responder::{
 };
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::serve_authenticated_mux_session;
+use sigo_access::{RelayDeviceContext, SessionCaller};
 use sigo_host_core::{EnvironmentStore, ensure_private_socket_dir};
+use sigo_types::id::DeviceId;
+
+fn make_rpc_state(
+    state_dir: &std::path::Path,
+    env_id: &str,
+) -> Arc<crate::rpc_server::DaemonRpcState> {
+    use sigo_host_core::SupervisionRegistry;
+
+    let core_config = crate::core_probe::CoreConfig {
+        source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
+        sockets: vec![],
+    };
+    let streams =
+        crate::streams::TerminalStreamManager::new(state_dir.to_path_buf(), core_config.clone());
+    let agents = crate::agents::projection::AgentProjectionManager::new(
+        state_dir.to_path_buf(),
+        core_config.clone(),
+        streams.clone(),
+    );
+    let marks = crate::agents::inbox_store::InboxMarksStore::new(
+        state_dir,
+        env_id.to_owned(),
+        SupervisionRegistry::new(),
+    );
+    let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
+    let access = daemon_access(state_dir);
+    let notifications = crate::notifications::NotificationsManager::new(
+        state_dir.to_path_buf(),
+        agents.clone(),
+        marks,
+        access.clone(),
+        streams.clone(),
+        crate::notifications::handoff::DesktopHandoffTracker::new(
+            env_id.to_owned(),
+            agents.clone(),
+            streams.clone(),
+        ),
+    );
+    let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
+    let terminal_directory =
+        crate::terminal_directory::TerminalDirectoryManager::new(streams.clone(), layout.clone());
+    let worktree = crate::worktree::WorktreeManager::new(
+        state_dir.to_path_buf(),
+        streams.clone(),
+        agents.clone(),
+        layout.clone(),
+    );
+    let files = crate::files_wiring::new_files_manager(
+        &streams,
+        &agents,
+        env_id,
+        tokio_util::task::TaskTracker::new(),
+    );
+    Arc::new(crate::rpc_server::DaemonRpcState {
+        state_dir: state_dir.to_path_buf(),
+        app_version: "0.1.0".to_owned(),
+        host: "cli".to_owned(),
+        pid: 1,
+        started_at_ms: 1000,
+        features: vec!["access".to_owned()],
+        workbench_origin: "http://127.0.0.1:1".to_owned(),
+        core_config,
+        relay_state: crate::relay_link::RelayState::new(),
+        supervision: SupervisionRegistry::new(),
+        access,
+        files,
+        streams: streams.clone(),
+        agents,
+        inbox,
+        operation_approvals: crate::operation_approvals::OperationApprovals::new(
+            state_dir.to_path_buf(),
+            streams,
+            tokio::sync::watch::channel(false).1,
+        ),
+        notifications,
+        layout,
+        terminal_directory,
+        worktree,
+        workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
+            state_dir.to_path_buf(),
+            None,
+        ),
+        runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
+            crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
+                state_dir.to_path_buf(),
+                env_id.to_owned(),
+            ),
+            SupervisionRegistry::new(),
+        ),
+        restart_tx: None,
+        allow_remote_writes: false,
+        claude_home: crate::conversations::rpc::resolve_claude_home(),
+    })
+}
 
 const POLICIES: [&str; 7] = [
     "Public",
@@ -335,12 +429,14 @@ impl Daemon {
     }
 
     /// Opens a Noise NK Relay channel and returns its client, mux session, and device ID.
-    async fn connect_device_session(&self, trusted: bool) -> (RpcClient, MuxSession, String) {
+    async fn connect_device_session(&self, trusted: bool) -> (RpcClient, MuxSession, DeviceId) {
         let signer = AwsLcDeviceSigner::generate().unwrap();
-        let device_id = identify_channel_device(&signer.public_key());
+        let device_id: DeviceId = identify_channel_device(&signer.public_key())
+            .parse()
+            .unwrap();
         let access = &self.router.state().access;
         if trusted {
-            let (ticket, _) = access.store().issue_ticket().unwrap();
+            let ticket = access.issue_add_device_code().unwrap().code;
             access.redeem_channel_ticket(&device_id, &ticket, None);
         }
         let keys =
@@ -374,7 +470,7 @@ impl Daemon {
         (RpcClient::new(session.clone()), session, device_id)
     }
 
-    async fn connect_device(&self, trusted: bool) -> (RpcClient, String) {
+    async fn connect_device(&self, trusted: bool) -> (RpcClient, DeviceId) {
         let (rpc, _session, device_id) = self.connect_device_session(trusted).await;
         (rpc, device_id)
     }
@@ -1286,13 +1382,15 @@ async fn router_per_call_cancellation_terminates_raw_and_rpc_streams_directly_on
     // MuxSession, verifying sigo-rpc itself cancels every active call and sends AccessRevoked.
     let daemon = Daemon::start(true);
     let access = &daemon.router.state().access;
-    let device_id = "aabbccddeeff00112233445566778899";
-    let (ticket, _) = access.store().issue_ticket().unwrap();
-    access.redeem_channel_ticket(device_id, &ticket, None);
-    let watch = access.watch_device(device_id);
-    let added_at = access.store().device_enrollment(device_id).unwrap();
-    let (relay_ctx, _logout_rx, _rev_rx_rx) = crate::access::RelayDeviceContext::new(
-        device_id.to_owned(),
+    let device_id: DeviceId = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
+        .parse()
+        .unwrap();
+    let ticket = access.issue_add_device_code().unwrap().code;
+    access.redeem_channel_ticket(&device_id, &ticket, None);
+    let watch = access.watch_device(&device_id);
+    let added_at = access.device_enrollment(&device_id).unwrap();
+    let (relay_ctx, _logout_rx, _rev_rx_rx) = RelayDeviceContext::new(
+        device_id.clone(),
         [9u8; sigo_channel::limits::POINT_SIZE],
         "env-key".to_owned(),
         None,
@@ -1340,7 +1438,7 @@ async fn router_per_call_cancellation_terminates_raw_and_rpc_streams_directly_on
     let mut decoder = read_records_hello(&raw).await;
 
     // Revoke device while the outer MuxSession stays open!
-    assert!(access.revoke_known_device(device_id).unwrap());
+    assert!(access.revoke_known_device(&device_id).unwrap());
 
     // Bidi RPC ends with Unauthenticated / device_revoked via sigo-rpc per-call CancellationToken.
     let err = tokio::time::timeout(Duration::from_secs(3), bidi.recv_response_bytes())
@@ -1458,8 +1556,10 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
     let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
     let device = AwsLcDeviceSigner::generate().unwrap();
-    let device_id = identify_channel_device(&device.public_key());
-    let (ticket, _) = state.access.store().issue_ticket().unwrap();
+    let device_id: DeviceId = identify_channel_device(&device.public_key())
+        .parse()
+        .unwrap();
+    let ticket = state.access.issue_add_device_code().unwrap().code;
     state
         .access
         .redeem_channel_ticket(&device_id, &ticket, None);

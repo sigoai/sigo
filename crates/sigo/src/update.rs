@@ -999,6 +999,12 @@ pub fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
                 SqliteStore::open(&path, Some(&REPLICA_SCHEMA_PLAN), StoreConfig::default())
                     .map(|store| store.close())
             }
+            "access.sqlite" => SqliteStore::open(
+                &path,
+                Some(sigo_access::schema_plan()),
+                StoreConfig::default(),
+            )
+            .map(|store| store.close()),
             _ => verify_existing_wal_database(&path),
         };
 

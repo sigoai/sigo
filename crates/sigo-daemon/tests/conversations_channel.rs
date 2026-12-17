@@ -13,8 +13,8 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde_json::{Value, json};
+use sigo_access::{DeviceId, RelayDeviceContext, SessionCaller};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::access::{AccessManager, RelayDeviceContext, SessionCaller};
 use sigo_daemon::agents::projection::AgentProjectionManager;
 use sigo_daemon::chat_bridge::{
     ChatBridgeOptions, bridge_agent_at, lookup_bridge_agent, run_chat_bridge,
@@ -270,7 +270,7 @@ fn build_rpc_state(
         agents.clone(),
         layout.clone(),
     );
-    let access = AccessManager::new(state_dir.clone());
+    let access = sigo_daemon::access_ports::daemon_access(state_dir.clone());
     let handoff = sigo_daemon::notifications::handoff::DesktopHandoffTracker::new(
         "env-test".to_owned(),
         agents.clone(),
@@ -817,19 +817,17 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     dispatch.abort();
 
     // 2. Live device revocation teardown test on a Relay device caller.
-    let device_id = "revokable-device-hex-id";
-    let (ticket, _) = rpc_state.access.store().issue_ticket().unwrap();
+    let device_id: DeviceId = "5555555555555555555555555555555555555555555555555555555555555555"
+        .parse()
+        .unwrap();
+    let ticket = rpc_state.access.issue_add_device_code().unwrap().code;
     let _ = rpc_state
         .access
-        .redeem_channel_ticket(device_id, &ticket, None);
-    let watch = rpc_state.access.watch_device(device_id);
-    let added_at = rpc_state
-        .access
-        .store()
-        .device_enrollment(device_id)
-        .unwrap();
+        .redeem_channel_ticket(&device_id, &ticket, None);
+    let watch = rpc_state.access.watch_device(&device_id);
+    let added_at = rpc_state.access.device_enrollment(&device_id).unwrap();
     let (relay_ctx, _logout_rx, _rev_rx_rx) = RelayDeviceContext::new(
-        device_id.to_owned(),
+        device_id.clone(),
         [4u8; 65],
         "env-pub-key".to_owned(),
         None,
@@ -879,7 +877,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     ));
 
     // Revoke the device while the conversation stream is live!
-    rpc_state.access.revoke_device(device_id).unwrap();
+    rpc_state.access.revoke_device(&device_id).unwrap();
 
     // Must immediately emit EndEvent { reason: AccessRevoked } and close stream.
     let end = recv_response(&mut r_call).await.unwrap();
