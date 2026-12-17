@@ -37,7 +37,6 @@ use crate::environment_service::{Environment, EnvironmentStream};
 use crate::explainer_follow_ups::ExplainerFollowUps;
 use crate::explainer_native::NativeExplainer;
 use crate::explainer_outbox::ExplainerPublicationRpc;
-use crate::files::rpc::{Files, SourceComparison};
 use crate::layout::LayoutRpcService;
 use crate::live_preview::LivePreview;
 use crate::notifications::rpc::NotificationsRpcService;
@@ -46,7 +45,8 @@ use crate::remote_computer::{
     PeerEnvironment, PeerEnvironmentTargetRpc, handle_remote_attach_stream,
 };
 use crate::rpc_auth::DaemonAuthorizer;
-use crate::rpc_server::{AgentRpcService, DaemonRpcState, TerminalRpcService};
+use crate::rpc_server::{AgentRpcService, DaemonRpcState};
+use crate::source_comparison_rpc::SourceComparison;
 use crate::terminal_directory::TerminalDirectoryRpcService;
 use crate::workbench::Workbench;
 use crate::workspace_replica::rpc::WorkspaceReplica;
@@ -98,7 +98,9 @@ impl DaemonRouter {
             .with_service(ConversationsServiceServer::new(Conversations::new(
                 Arc::clone(state),
             )))
-            .with_service(FilesServiceServer::new(Files::new(Arc::clone(state))))
+            .with_service(FilesServiceServer::new(sigo_files::FilesRpc::new(
+                state.files.clone(),
+            )))
             .with_service(SourceComparisonServiceServer::new(SourceComparison::new(
                 Arc::clone(state),
             )))
@@ -120,9 +122,15 @@ impl DaemonRouter {
             .with_service(WorkspaceReplicaServiceServer::new(WorkspaceReplica::new(
                 Arc::clone(state),
             )))
-            .with_service(TerminalServiceServer::new(TerminalRpcService::new(
-                Arc::clone(state),
-            )))
+            .with_service(TerminalServiceServer::new(
+                sigo_terminal_streams::TerminalRpcService::new(
+                    state.streams.stream_handle(),
+                    Arc::new(crate::streams::DaemonTerminalApprovalPort::new(
+                        state.operation_approvals.clone(),
+                        state.allow_remote_writes,
+                    )),
+                ),
+            ))
             .with_service(AgentServiceServer::new(AgentRpcService::new(Arc::clone(
                 state,
             ))))

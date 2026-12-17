@@ -1,6 +1,9 @@
 //! Capability contexts: the proof of authorization that a generated handler receives (ADR-0081
 //! section 4).
 
+use std::any::Any;
+use std::sync::Arc;
+
 use sigo_types::error::codes;
 use tokio::sync::watch;
 
@@ -15,6 +18,18 @@ pub trait RpcCapability: Send + 'static {
     /// when that request arrives. The dispatcher therefore calls this between the two, so a caller
     /// that loses its access while it holds the request back never reaches the handler.
     fn revalidate(&self) -> Result<(), Trailer>;
+}
+
+/// Capability context used by Workbench services that need the RPC context and session hooks.
+pub trait WorkbenchCall: RpcCapability + Sync {
+    fn rpc_context(&self) -> &RpcContext;
+    fn record_activity(&self);
+    fn session_id(&self) -> String;
+}
+
+/// Capability context that hands its peer identity to a terminal approval port.
+pub trait TerminalOwnerCall {
+    fn terminal_peer(&self) -> Arc<dyn Any + Send + Sync>;
 }
 
 /// Turns a caller into the capability that the policy of a method requires, or rejects the call.

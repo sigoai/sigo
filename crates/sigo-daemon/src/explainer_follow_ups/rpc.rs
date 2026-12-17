@@ -10,7 +10,7 @@ use sigo_types::error::codes;
 
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};
 use crate::agent_context::{AgentContext, classify_native_caller};
-use crate::files::remote_machine::build_hardened_readonly_git_args;
+use crate::git_support::build_hardened_readonly_git_args;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_server::DaemonRpcState;

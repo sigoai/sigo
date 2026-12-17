@@ -14,13 +14,16 @@ pub mod conversations;
 pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
+mod diff_support;
 pub mod environment_projection;
 pub mod environment_service;
 pub mod explainer_follow_ups;
 mod explainer_native;
+mod files_wiring;
+pub mod git_support;
+pub use files_wiring::new_files_manager;
 pub mod explainer_outbox;
 pub mod explainer_sources;
-pub mod files;
 pub mod handoff;
 pub mod layout;
 pub mod live_preview;
@@ -31,14 +34,15 @@ pub mod peer;
 pub mod relay_link;
 pub mod relay_responder;
 pub mod remote_computer;
-pub mod resume_ring;
 pub mod rpc_auth;
 pub mod rpc_router;
 pub mod rpc_server;
 pub mod runtime_supervisor;
+mod source_comparison_rpc;
 pub mod streams;
 pub mod terminal_directory;
-pub mod terminal_images;
+#[cfg(test)]
+mod test_support;
 pub mod workbench;
 pub mod workspace_replica;
 pub mod worktree;
@@ -289,7 +293,12 @@ mod tests {
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access,
-            files: crate::files::FilesManager::new(),
+            files: crate::files_wiring::new_files_manager(
+                &streams,
+                &agents,
+                "env-test",
+                tokio_util::task::TaskTracker::new(),
+            ),
             streams,
             agents,
             inbox,

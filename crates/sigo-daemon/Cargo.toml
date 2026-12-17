@@ -19,12 +19,14 @@ sha2.workspace = true
 sigo-access.workspace = true
 sigo-channel.workspace = true
 sigo-explainer-capture.workspace = true
+sigo-files.workspace = true
 sigo-host-core.workspace = true
 sigo-protocol.workspace = true
 sigo-records.workspace = true
 sigo-rpc.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
+sigo-terminal-streams.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = [

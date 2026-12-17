@@ -3,6 +3,7 @@
 //! [`DaemonAuthorizer`] is the only place that creates the capability types below. Their fields are
 //! private, so a handler that receives one knows that the check has passed.
 
+use std::any::Any;
 use std::sync::Arc;
 
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer};
@@ -62,6 +63,12 @@ impl LocalOwnerCtx {
     }
 }
 
+impl sigo_rpc::TerminalOwnerCall for LocalOwnerCtx {
+    fn terminal_peer(&self) -> Arc<dyn Any + Send + Sync> {
+        Arc::new(self.peer.clone())
+    }
+}
+
 impl RelayDeviceCtx {
     pub fn call(&self) -> &RpcContext {
         &self.call
@@ -89,6 +96,25 @@ impl WorkbenchCtx {
 
     pub fn caller(&self) -> &SessionCaller {
         &self.caller
+    }
+}
+
+impl sigo_rpc::WorkbenchCall for WorkbenchCtx {
+    fn rpc_context(&self) -> &RpcContext {
+        &self.call
+    }
+
+    fn record_activity(&self) {
+        if let Some(relay) = self.caller.relay_context() {
+            relay.record_activity(&self.access);
+        }
+    }
+
+    fn session_id(&self) -> String {
+        match &self.caller {
+            SessionCaller::Relay(relay) => format!("relay:{}", relay.device_id),
+            SessionCaller::Local(_) => "local".to_owned(),
+        }
     }
 }
 

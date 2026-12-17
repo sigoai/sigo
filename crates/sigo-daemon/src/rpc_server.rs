@@ -14,9 +14,8 @@ use sigo_platform::fd::adopt_inherited_fd;
 use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
 use sigo_protocol::environment::v1::{DaemonDescriptor, PrepareRestartResponse};
 use sigo_protocol::terminals::v1::{
-    AgentService, ExecProgramRequest, ExecProgramResponse, ListAgentsRequest, ListAgentsResponse,
-    ReplyAgentRequest, ReplyAgentResponse, SendInputRequest, SendInputResponse, StopAgentRequest,
-    StopAgentResponse, TerminalService, WaitAgentRequest, WaitAgentResponse,
+    AgentService, ListAgentsRequest, ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse,
+    StopAgentRequest, StopAgentResponse, WaitAgentRequest, WaitAgentResponse,
 };
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
 use sigo_types::error::codes;
@@ -31,7 +30,6 @@ use crate::agents::inbox_service::InboxService;
 use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::CoreConfig;
 use crate::daemon::RestartError;
-use crate::files::FilesManager;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::layout::LayoutManager;
@@ -48,6 +46,7 @@ use crate::streams::TerminalStreamManager;
 use crate::terminal_directory::TerminalDirectoryManager;
 use crate::workspace_replica::WorkspaceReplicaManager;
 use crate::worktree::WorktreeManager;
+use sigo_files::FilesManager;
 use sigo_host_core::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };
@@ -440,143 +439,6 @@ pub async fn serve_authenticated_mux_session_with_token(
     }
     session_tracker.close();
     session_tracker.wait().await;
-}
-
-/// Generated `sigo.terminals.v1.TerminalService` implementation (ADR-0081).
-pub struct TerminalRpcService {
-    state: Arc<DaemonRpcState>,
-}
-
-impl TerminalRpcService {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
-        Self { state }
-    }
-}
-
-impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
-    async fn send_input(
-        &self,
-        caller: LocalOwnerCtx,
-        request: SendInputRequest,
-    ) -> Result<SendInputResponse, Trailer> {
-        let state = &self.state;
-        let is_machine = match request.reference.as_ref() {
-            Some(r) => {
-                state
-                    .streams
-                    .is_machine_target(&r.core_id, &r.terminal_id)
-                    .await
-            }
-            None => false,
-        };
-        if is_machine {
-            if !state.allow_remote_writes {
-                return Err(Trailer::error(
-                    StatusCode::PermissionDenied,
-                    codes::REMOTE_WRITE_DISABLED,
-                    "Cross-Computer writes are disabled by the Computer service.",
-                ));
-            }
-            let target_label = request
-                .reference
-                .as_ref()
-                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Terminal".to_owned());
-            let facts = OperationApprovalFacts {
-                action: "terminal send".to_owned(),
-                target: target_label,
-            };
-            let immediate_state = Arc::clone(state);
-            let immediate_req = request.clone();
-            let deferred_state = Arc::clone(state);
-            let deferred_req = request;
-            state
-                .operation_approvals
-                .admit(
-                    caller.peer(),
-                    facts,
-                    move || async move { immediate_state.streams.send_input(immediate_req).await },
-                    move || async move {
-                        let res: SendInputResponse =
-                            deferred_state.streams.send_input(deferred_req).await;
-                        if res.accepted {
-                            ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == codes::OUTCOME_UNKNOWN {
-                            ApprovalExecutionOutcome::OutcomeUnknown
-                        } else {
-                            ApprovalExecutionOutcome::Unavailable
-                        }
-                    },
-                )
-                .await
-                .map_err(|err| err.into_trailer())
-        } else {
-            Ok(state.streams.send_input(request).await)
-        }
-    }
-
-    async fn exec_program(
-        &self,
-        caller: LocalOwnerCtx,
-        request: ExecProgramRequest,
-    ) -> Result<ExecProgramResponse, Trailer> {
-        let state = &self.state;
-        let is_machine = match request.reference.as_ref() {
-            Some(r) => {
-                state
-                    .streams
-                    .is_machine_target(&r.core_id, &r.terminal_id)
-                    .await
-            }
-            None => false,
-        };
-        if is_machine {
-            if !state.allow_remote_writes {
-                return Err(Trailer::error(
-                    StatusCode::PermissionDenied,
-                    codes::REMOTE_WRITE_DISABLED,
-                    "Cross-Computer writes are disabled by the Computer service.",
-                ));
-            }
-            let target_label = request
-                .reference
-                .as_ref()
-                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Terminal".to_owned());
-            let facts = OperationApprovalFacts {
-                action: "terminal exec".to_owned(),
-                target: target_label,
-            };
-            let immediate_state = Arc::clone(state);
-            let immediate_req = request.clone();
-            let deferred_state = Arc::clone(state);
-            let deferred_req = request;
-            state
-                .operation_approvals
-                .admit(
-                    caller.peer(),
-                    facts,
-                    move || async move {
-                        immediate_state.streams.exec_program(immediate_req).await
-                    },
-                    move || async move {
-                        let res: ExecProgramResponse =
-                            deferred_state.streams.exec_program(deferred_req).await;
-                        if res.error_code.is_empty() {
-                            ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == codes::OUTCOME_UNKNOWN {
-                            ApprovalExecutionOutcome::OutcomeUnknown
-                        } else {
-                            ApprovalExecutionOutcome::Unavailable
-                        }
-                    },
-                )
-                .await
-                .map_err(|err| err.into_trailer())
-        } else {
-            Ok(state.streams.exec_program(request).await)
-        }
-    }
 }
 
 /// Generated `sigo.terminals.v1.AgentService` implementation (ADR-0081).

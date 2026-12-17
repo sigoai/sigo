@@ -25,7 +25,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::clock::now_ms_u64;
-use crate::files::remote_machine::build_hardened_readonly_git_args;
+use crate::git_support::build_hardened_readonly_git_args;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::rpc_server::DaemonRpcState;
 use ledger::{Attempt, Phase, Provenance};
@@ -1103,7 +1103,7 @@ mod tests {
             std::env::temp_dir().join(format!("sigo-followup-rw-disabled-{}", Uuid::new_v4()));
         let state_dir = base.join("state");
         fs::create_dir_all(&state_dir).unwrap();
-        let state = crate::files::rpc::tests::make_test_rpc_state(&state_dir);
+        let state = crate::test_support::make_test_rpc_state(&state_dir);
         assert!(!state.allow_remote_writes);
 
         let rng = SystemRandom::new();
@@ -1190,7 +1190,7 @@ mod tests {
             std::env::temp_dir().join(format!("sigo-followup-transient-core-{}", Uuid::new_v4()));
         let state_dir = base.join("state");
         fs::create_dir_all(&state_dir).unwrap();
-        let mut state = crate::files::rpc::tests::make_test_rpc_state(&state_dir);
+        let mut state = crate::test_support::make_test_rpc_state(&state_dir);
         Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
         let device_id: sigo_types::id::DeviceId =
             "3333333333333333333333333333333333333333333333333333333333333333"

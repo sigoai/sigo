@@ -101,6 +101,12 @@ fn make_rpc_state(
         agents.clone(),
         layout.clone(),
     );
+    let files = crate::files_wiring::new_files_manager(
+        &streams,
+        &agents,
+        env_id,
+        tokio_util::task::TaskTracker::new(),
+    );
     Arc::new(crate::rpc_server::DaemonRpcState {
         state_dir: state_dir.to_path_buf(),
         app_version: "0.1.0".to_owned(),
@@ -113,7 +119,7 @@ fn make_rpc_state(
         relay_state: crate::relay_link::RelayState::new(),
         supervision: SupervisionRegistry::new(),
         access,
-        files: crate::files::FilesManager::new(),
+        files,
         streams: streams.clone(),
         agents,
         inbox,

@@ -420,7 +420,12 @@ fn build_rpc_state(
         relay_state: RelayState::new(),
         supervision: supervision.clone(),
         access,
-        files: sigo_daemon::files::FilesManager::new(),
+        files: sigo_daemon::new_files_manager(
+            &streams,
+            &agents,
+            "env-test",
+            tokio_util::task::TaskTracker::new(),
+        ),
         streams: streams.clone(),
         agents,
         inbox,

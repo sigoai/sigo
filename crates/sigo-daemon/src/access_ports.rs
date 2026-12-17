@@ -34,7 +34,7 @@ impl EnvironmentPort for DaemonEnvironmentPort {
         {
             return snapshot.environment_id;
         }
-        crate::streams::resolve_local_environment_id(&self.state_dir)
+        sigo_terminal_streams::resolve_local_environment_id(&self.state_dir)
     }
 
     fn environment_name(&self) -> String {

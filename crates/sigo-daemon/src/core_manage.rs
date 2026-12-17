@@ -479,12 +479,7 @@ struct CoreManagerInner {
     power_tx: watch::Sender<PowerSignal>,
 }
 
-/// Broadcast signal for system suspend/resume transitions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PowerSignal {
-    pub suspended: bool,
-    pub revision: u64,
-}
+pub use sigo_terminal_streams::PowerSignal;
 
 /// Manages local `herdr-core` discovery, selection, power suspend/resume, and connection logging.
 #[derive(Clone)]
@@ -1270,7 +1265,12 @@ mod tests {
             relay_state,
             supervision,
             access,
-            files: crate::files::FilesManager::new(),
+            files: crate::files_wiring::new_files_manager(
+                &streams,
+                &agents,
+                "env-test",
+                tokio_util::task::TaskTracker::new(),
+            ),
             streams: streams.clone(),
             agents,
             inbox,
