@@ -1,33 +1,32 @@
 //! Runtime-side port adapters wiring the Layer 3 Model Access and Connectors crates to the
 //! Bots store and Runtime activity tracker (ADR-0082 section 3).
 
+use std::sync::Arc;
+
+use sigo_bots::BotsStore;
 use sigo_connectors::ActivityLease as ConnectorsActivityLease;
 use sigo_model_access::ActivityLease as ModelAccessActivityLease;
-use sigo_types::error::{DomainError, ErrorKind};
+use sigo_types::error::DomainError;
 use sigo_types::id::BotId;
 use sigo_types::time::UnixMs;
 
 use crate::rpc_auth::WorkbenchCtx;
-use crate::store::BotStore;
 use crate::wake::RuntimeActivityTracker;
 
-/// Narrow `BotExistsPort` adapter backed by the Runtime `BotStore`.
+/// Narrow `BotExistsPort` adapter backed by the Runtime `BotsStore`.
 pub(crate) struct BotStoreExistsPort {
-    store: BotStore,
+    store: BotsStore,
 }
 
 impl BotStoreExistsPort {
-    pub(crate) fn new(store: BotStore) -> Self {
+    pub(crate) fn new(store: BotsStore) -> Self {
         Self { store }
     }
 }
 
 impl sigo_model_access::BotExistsPort for BotStoreExistsPort {
     fn bot_exists(&self, bot_id: &BotId) -> Result<bool, DomainError> {
-        self.store
-            .get_bot(bot_id.as_str())
-            .map(|bot| bot.is_some())
-            .map_err(|err| DomainError::new(ErrorKind::Internal, "", err.to_string()))
+        self.store.bot_exists(bot_id)
     }
 }
 
@@ -54,12 +53,14 @@ impl sigo_model_access::ActivityPort for ModelAccessActivityPort {
 
 /// Adapts the Runtime activity tracker to the Connectors activity port.
 pub(crate) struct ConnectorsActivityPort {
-    tracker: RuntimeActivityTracker,
+    tracker: Arc<RuntimeActivityTracker>,
 }
 
 impl ConnectorsActivityPort {
     pub(crate) fn new(tracker: RuntimeActivityTracker) -> Self {
-        Self { tracker }
+        Self {
+            tracker: Arc::new(tracker),
+        }
     }
 }
 

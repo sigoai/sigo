@@ -1,0 +1,62 @@
+[package]
+name = "sigo-bots"
+description = "Layer 3 Bot execution aggregate: durable Turn engine, Tasks/Run supervision, Proofs, Bots service, and encrypted Snapshots (ADR-0082)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aws-lc-rs.workspace = true
+base64.workspace = true
+herdr-client.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }
+rusqlite.workspace = true
+rustls.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sigo-connectors.workspace = true
+sigo-host-core.workspace = true
+sigo-model-access.workspace = true
+sigo-protocol.workspace = true
+sigo-routines.workspace = true
+sigo-rpc.workspace = true
+sigo-service-client.workspace = true
+sigo-skills.workspace = true
+sigo-store.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = [
+  "io-util",
+  "net",
+  "process",
+  "rt",
+  "rt-multi-thread",
+  "signal",
+  "sync",
+  "time",
+] }
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+sigo-platform = { workspace = true, features = ["process"] }
+
+[dev-dependencies]
+sigo-channel.workspace = true
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = [
+  "macros",
+  "io-util",
+  "net",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
+
+[lints]
+workspace = true

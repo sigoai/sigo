@@ -1,48 +1,27 @@
 //! On-demand Sigo Runtime host library (ADR-0068, ADR-0072, ADR-0081).
 //!
-//! Runs inside the same `sigo` executable as a separate process spawned on demand by `sigo-daemon`.
-//! Hosts Bots CRUD and Materials (`SOUL.md`, `MEMORY.md`) over `sigo-store` SQLite WAL and
-//! provides the wake / active-lease substrate for Model access, Routines, Connectors, and Skills.
+//! Thin process assembly shell: wires the `sigo-bots` aggregate and the four capability crates
+//! over a private inherited Unix socketpair.
 
 #![forbid(unsafe_code)]
 
-pub mod bots_service;
 mod domain_ports;
-pub mod files;
-pub mod presets;
-pub mod proofs;
-pub mod rpc_auth;
+mod rpc_auth;
 mod runtime_ports;
-pub mod server;
-pub mod snapshots;
-pub mod store;
-pub mod tasks;
-pub mod turns;
-pub mod wake;
+mod server;
+mod wake;
 
-pub use bots_service::{BotsRpc, BotsServiceState};
-pub use files::BotFileStore;
-pub use proofs::{
-    BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, ProofCoordinator,
-};
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
 pub use server::{
     RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle, serve_runtime_unix_stream,
     serve_runtime_unix_stream_with_lifecycle,
 };
-pub use snapshots::{
-    BotSnapshotPublisher, BotSnapshotsRpc, BotSnapshotsServiceState, SnapshotPublisherConfig,
-};
-pub use store::{BOTS_SCHEMA_PLAN, BOTS_SQLITE_FILE, BotStore};
-pub use tasks::TaskCoordinator;
-pub use turns::{StreamEventEnvelope, TurnEngine};
-pub use wake::{ActiveLeaseGuard, RuntimeActivityTracker, RuntimeWakeSource};
 
 /// Aggregated copy-rehearsed schema plans for the tables owned inside `bots.sqlite`.
 pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
     vec![
-        BOTS_SCHEMA_PLAN,
+        sigo_bots::schema_plan(),
         sigo_model_access::schema_plan(),
         sigo_connectors::schema_plan(),
         sigo_routines::schema_plan(),
@@ -69,7 +48,6 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 
     #[tokio::test]
     async fn bots_crud_materials_and_internal_lifecycle_work_end_to_end() {
@@ -179,13 +157,13 @@ mod tests {
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+                    protocol_version: 2,
                 },
                 Default::default(),
             )
             .await
             .unwrap();
-        assert_eq!(fetched.protocol_version, BOT_CONVERSATION_PROTOCOL_VERSION);
+        assert_eq!(fetched.protocol_version, 2);
         assert_eq!(fetched.bot.as_ref().unwrap().id, bot_id);
         assert_eq!(fetched.items.len(), 2);
 
@@ -286,7 +264,7 @@ mod tests {
             .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
-                    protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+                    protocol_version: 2,
                 },
                 Default::default(),
             )

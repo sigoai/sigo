@@ -1,0 +1,588 @@
+//! Durable SQLite WAL state-machine store for Bot turns, write-ahead tool idempotency,
+//! CAS-versioned Decision cards, compaction checkpoints, CLI session cursors, and startup
+//! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
+use super::types::*;
+use crate::store::{map_item_row, query_bot_by_id};
+use crate::tasks::store::sync_bot_task_counts_tx;
+use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
+use crate::turns::taint::ToolEffect;
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde_json::Value;
+use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
+use sigo_store::StoreError;
+use thiserror::Error;
+use uuid::Uuid;
+
+// ---- Transaction helpers ----
+
+pub(crate) fn short_hex_12() -> String {
+    let mut buf = Uuid::encode_buffer();
+    let hex = Uuid::new_v4().simple().encode_lower(&mut buf);
+    hex[..12].to_owned()
+}
+
+pub(crate) fn format_worked_duration(duration_ms: i64) -> String {
+    let total_secs = (duration_ms.max(0) / 1000) as u64;
+    if total_secs < 60 {
+        format!("Worked for {}s", total_secs.max(1))
+    } else {
+        let mins = total_secs / 60;
+        let secs = total_secs % 60;
+        if secs == 0 {
+            format!("Worked for {mins}m")
+        } else {
+            format!("Worked for {mins}m {secs}s")
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn append_conversation_item_tx(
+    conn: &Connection,
+    bot_id: &str,
+    kind: &str,
+    turn_id: Option<&str>,
+    payload: &Value,
+    created_at: i64,
+    preview: Option<&str>,
+    mark_read: bool,
+) -> Result<(BotConversationItem, BotSummary), StoreError> {
+    let next_seq: u32 = conn.query_row(
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_conversation_items WHERE bot_id = ?1",
+        params![bot_id],
+        |r| r.get(0),
+    )?;
+    let item_id = format!("item_{}", short_hex_12());
+    let payload_json =
+        serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+
+    conn.execute(
+        "INSERT INTO bot_conversation_items (bot_id, seq, id, kind, turn_id, payload_json, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![bot_id, next_seq, item_id, kind, turn_id, payload_json, created_at],
+    )?;
+
+    if let Some(preview_text) = preview {
+        if mark_read {
+            conn.execute(
+                "UPDATE bot_bots
+                 SET last_message_seq = ?1,
+                     read_seq = MAX(read_seq, ?1),
+                     last_message_preview = ?2,
+                     last_activity_at = MAX(last_activity_at, ?3),
+                     updated_at = ?3
+                 WHERE id = ?4",
+                params![next_seq, preview_text, created_at, bot_id],
+            )?;
+        } else {
+            conn.execute(
+                "UPDATE bot_bots
+                 SET last_message_seq = ?1,
+                     last_message_preview = ?2,
+                     last_activity_at = MAX(last_activity_at, ?3),
+                     updated_at = ?3
+                 WHERE id = ?4",
+                params![next_seq, preview_text, created_at, bot_id],
+            )?;
+        }
+    } else if mark_read {
+        conn.execute(
+            "UPDATE bot_bots
+             SET last_message_seq = ?1,
+                 read_seq = MAX(read_seq, ?1),
+                 last_activity_at = MAX(last_activity_at, ?2),
+                 updated_at = ?2
+             WHERE id = ?3",
+            params![next_seq, created_at, bot_id],
+        )?;
+    } else {
+        conn.execute(
+            "UPDATE bot_bots
+             SET last_activity_at = MAX(last_activity_at, ?1),
+                 updated_at = ?1
+             WHERE id = ?2",
+            params![created_at, bot_id],
+        )?;
+    }
+
+    let item = conn.query_row(
+        "SELECT id, bot_id, seq, kind, turn_id, payload_json, created_at
+         FROM bot_conversation_items
+         WHERE bot_id = ?1 AND seq = ?2",
+        params![bot_id, next_seq],
+        map_item_row,
+    )?;
+    let bot = query_bot_by_id(conn, bot_id)?
+        .ok_or_else(|| StoreError::Io(std::io::Error::other("bot missing after append")))?;
+    Ok((item, bot))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn append_turn_message_tx(
+    conn: &Connection,
+    bot_id: &str,
+    turn_id: &str,
+    role: &str,
+    tool_name: Option<&str>,
+    tool_call_id: Option<&str>,
+    content: &str,
+    tainted: bool,
+    created_at: i64,
+) -> Result<(), StoreError> {
+    let next_seq: u32 = conn.query_row(
+        "SELECT COALESCE(MAX(seq), 0) + 1 FROM bot_turn_messages WHERE bot_id = ?1 AND turn_id = ?2",
+        params![bot_id, turn_id],
+        |r| r.get(0),
+    )?;
+    let id = format!("tmsg_{}", short_hex_12());
+    conn.execute(
+        "INSERT INTO bot_turn_messages (
+            id, bot_id, turn_id, seq, role, tool_name, tool_call_id, content, tainted, created_at
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            id,
+            bot_id,
+            turn_id,
+            next_seq,
+            role,
+            tool_name,
+            tool_call_id,
+            content,
+            i32::from(tainted),
+            created_at,
+        ],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn create_or_dedupe_card_tx(
+    conn: &Connection,
+    bot_id: &str,
+    kind: &str,
+    intent_hash: &str,
+    payload: &Value,
+    expires_at: Option<i64>,
+    now_ms: i64,
+) -> Result<(bool, DecisionCardView), StoreError> {
+    let existing = conn
+        .query_row(
+            "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
+                    answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+             FROM bot_decision_cards
+             WHERE scope_id = ?1 AND intent_hash = ?2 AND status = 'pending'",
+            params![bot_id, intent_hash],
+            map_card_row,
+        )
+        .optional()?;
+    if let Some(card) = existing {
+        if card.expires_at.is_some_and(|exp| now_ms >= exp) {
+            conn.execute(
+                "UPDATE bot_decision_cards
+                 SET status = 'expired', version = version + 1, updated_at = ?1, settled_at = ?1
+                 WHERE id = ?2 AND status = 'pending' AND version = ?3",
+                params![now_ms, card.id, card.version],
+            )?;
+        } else {
+            return Ok((false, card));
+        }
+    }
+
+    let id = format!("card_{}", short_hex_12());
+    let payload_json =
+        serde_json::to_string(payload).map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+    conn.execute(
+        "INSERT INTO bot_decision_cards (
+            id, scope_id, kind, intent_hash, status, version, payload_json,
+            created_at, updated_at, expires_at
+         ) VALUES (?1, ?2, ?3, ?4, 'pending', 1, ?5, ?6, ?6, ?7)",
+        params![
+            id,
+            bot_id,
+            kind,
+            intent_hash,
+            payload_json,
+            now_ms,
+            expires_at
+        ],
+    )?;
+    let created = query_card_by_id(conn, &id)?
+        .ok_or_else(|| StoreError::Io(std::io::Error::other("card missing after insert")))?;
+    Ok((true, created))
+}
+
+pub(crate) fn expire_stale_turn_error_cards_tx(
+    conn: &Connection,
+    bot_id: &str,
+    answered_turn_id: &str,
+    now_ms: i64,
+) -> Result<Vec<DecisionCardView>, StoreError> {
+    let cards = query_cards_by_bot(conn, bot_id)?;
+    let mut expired = Vec::new();
+    for card in cards {
+        if card.status != "pending" || card.kind != "error" {
+            continue;
+        }
+        let cause = card.payload.get("cause").and_then(Value::as_str);
+        if !matches!(cause, Some("model" | "interrupted")) {
+            continue;
+        }
+        if card.payload.get("turnId").and_then(Value::as_str) == Some(answered_turn_id) {
+            continue;
+        }
+        let changed = conn.execute(
+            "UPDATE bot_decision_cards
+             SET status = 'expired', version = version + 1,
+                 stale_reason = 'A newer message already went through',
+                 updated_at = ?1, settled_at = ?1
+             WHERE id = ?2 AND status = 'pending' AND version = ?3",
+            params![now_ms, card.id, card.version],
+        )?;
+        if changed == 1
+            && let Some(updated) = query_card_by_id(conn, &card.id)?
+        {
+            expired.push(updated);
+        }
+    }
+    Ok(expired)
+}
+
+pub(crate) fn recompute_needs_you_count_tx(
+    conn: &Connection,
+    bot_id: &str,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    sync_bot_task_counts_tx(conn, bot_id)?;
+    conn.execute(
+        "UPDATE bot_bots SET updated_at = ?1 WHERE id = ?2",
+        params![now_ms, bot_id],
+    )?;
+    Ok(())
+}
+
+/// Reason an answer does not fit its Decision card. The text is returned to the client.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+pub(crate) enum CardAnswerError {
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error("Unknown option key \"{0}\".")]
+    UnknownOption(String),
+    #[error("Unknown DecisionCard kind: {0}")]
+    UnknownKind(String),
+}
+
+pub(crate) fn validate_card_answer(
+    kind: &str,
+    payload: &Value,
+    answer: &Value,
+) -> Result<(), CardAnswerError> {
+    let Some(obj) = answer.as_object() else {
+        return Err(CardAnswerError::Invalid(
+            "Decision card answer must be an object.",
+        ));
+    };
+    match kind {
+        "guardrail" => match obj.get("decision").and_then(Value::as_str) {
+            Some("approve" | "reject") => Ok(()),
+            _ => Err(CardAnswerError::Invalid(
+                "Guardrail answer decision must be 'approve' or 'reject'.",
+            )),
+        },
+        "error" => match obj.get("decision").and_then(Value::as_str) {
+            Some("retry" | "dismiss" | "cancel_task") => Ok(()),
+            Some("retry_direction") => {
+                let instr = obj
+                    .get("instruction")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if instr.is_empty() {
+                    Err(CardAnswerError::Invalid(
+                        "retry_direction requires a non-empty instruction.",
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
+            _ => Err(CardAnswerError::Invalid("Invalid error decision answer.")),
+        },
+        "question" => match obj.get("kind").and_then(Value::as_str) {
+            Some("option") => {
+                let option_key = obj.get("optionKey").and_then(Value::as_str).unwrap_or("");
+                if let Some(options) = payload.get("options").and_then(Value::as_array) {
+                    let valid = options
+                        .iter()
+                        .any(|opt| opt.get("key").and_then(Value::as_str) == Some(option_key));
+                    if !valid {
+                        return Err(CardAnswerError::UnknownOption(option_key.to_owned()));
+                    }
+                }
+                Ok(())
+            }
+            Some("text") => {
+                let text = obj
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .unwrap_or("");
+                if text.is_empty() {
+                    Err(CardAnswerError::Invalid(
+                        "Question text answer must be non-empty.",
+                    ))
+                } else {
+                    Ok(())
+                }
+            }
+            Some("picks") => {
+                let Some(questions) = payload.get("questions").and_then(Value::as_array) else {
+                    return Err(CardAnswerError::Invalid(
+                        "Picks do not answer every question.",
+                    ));
+                };
+                let Some(picks) = obj.get("picks").and_then(Value::as_array) else {
+                    return Err(CardAnswerError::Invalid(
+                        "Picks do not answer every question.",
+                    ));
+                };
+                if questions.is_empty() || picks.len() != questions.len() {
+                    return Err(CardAnswerError::Invalid(
+                        "Picks do not answer every question.",
+                    ));
+                }
+                for (index, question) in questions.iter().enumerate() {
+                    let Some(picked) = picks.get(index).and_then(Value::as_array) else {
+                        return Err(CardAnswerError::Invalid(
+                            "Picks do not answer every question.",
+                        ));
+                    };
+                    let multiple = question.get("multiple").and_then(Value::as_bool) == Some(true);
+                    if picked.is_empty() || (!multiple && picked.len() != 1) {
+                        return Err(CardAnswerError::Invalid(
+                            "Picks do not answer every question.",
+                        ));
+                    }
+                    let valid_keys: std::collections::HashSet<&str> = question
+                        .get("options")
+                        .and_then(Value::as_array)
+                        .map(|opts| {
+                            opts.iter()
+                                .filter(|o| o.get("typed").and_then(Value::as_bool) != Some(true))
+                                .filter_map(|o| o.get("key").and_then(Value::as_str))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    if !picked
+                        .iter()
+                        .all(|k| k.as_str().is_some_and(|s| valid_keys.contains(s)))
+                    {
+                        return Err(CardAnswerError::Invalid(
+                            "Picks do not answer every question.",
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            _ => Err(CardAnswerError::Invalid(
+                "Question answer kind must be 'option', 'text', or 'picks'.",
+            )),
+        },
+        "delivery" => match obj.get("decision").and_then(Value::as_str) {
+            Some("approve_merge" | "request_changes") => Ok(()),
+            _ => Err(CardAnswerError::Invalid(
+                "Delivery answer decision must be 'approve_merge' or 'request_changes'.",
+            )),
+        },
+        "setting" => match obj.get("decision").and_then(Value::as_str) {
+            Some("confirm" | "later") => Ok(()),
+            _ => Err(CardAnswerError::Invalid(
+                "Setting answer decision must be 'confirm' or 'later'.",
+            )),
+        },
+        _ => Err(CardAnswerError::UnknownKind(kind.to_owned())),
+    }
+}
+
+pub(crate) fn query_turn_by_id(
+    conn: &Connection,
+    turn_id: &str,
+) -> Result<Option<TurnRecord>, StoreError> {
+    conn.query_row(
+        "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
+                started_at, finished_at, steering_count, parked_card_id,
+                parked_call_id, prompt_text, updated_at
+         FROM bot_turns WHERE id = ?1",
+        params![turn_id],
+        map_turn_row,
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+pub(crate) fn query_turn_by_op(
+    conn: &Connection,
+    op_id: &str,
+) -> Result<Option<TurnRecord>, StoreError> {
+    conn.query_row(
+        "SELECT id, bot_id, operation_id, kind, status, tainted, taint_source,
+                started_at, finished_at, steering_count, parked_card_id,
+                parked_call_id, prompt_text, updated_at
+         FROM bot_turns WHERE operation_id = ?1",
+        params![op_id],
+        map_turn_row,
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+pub(crate) fn query_tool_call(
+    conn: &Connection,
+    bot_id: &str,
+    call_id: &str,
+) -> Result<Option<ToolIdempotencyRecord>, StoreError> {
+    conn.query_row(
+        "SELECT bot_id, pi_tool_call_id, turn_id, tool_name, effect_class,
+                args_json, args_hash, status, result_json, task_id,
+                signal_key, card_id, tainted_at_call, updated_at
+         FROM bot_tool_idempotency
+         WHERE bot_id = ?1 AND pi_tool_call_id = ?2",
+        params![bot_id, call_id],
+        map_tool_row,
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+pub(crate) fn query_card_by_id(
+    conn: &Connection,
+    card_id: &str,
+) -> Result<Option<DecisionCardView>, StoreError> {
+    conn.query_row(
+        "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
+                answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+         FROM bot_decision_cards WHERE id = ?1",
+        params![card_id],
+        map_card_row,
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+pub(crate) fn query_cards_by_bot(
+    conn: &Connection,
+    bot_id: &str,
+) -> Result<Vec<DecisionCardView>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
+                answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+         FROM bot_decision_cards
+         WHERE scope_id = ?1
+         ORDER BY created_at ASC, id ASC",
+    )?;
+    let rows = stmt.query_map(params![bot_id], map_card_row)?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+pub(crate) fn query_compaction_mirror(
+    conn: &Connection,
+    bot_id: &str,
+) -> Result<Option<CompactionMirrorRecord>, StoreError> {
+    conn.query_row(
+        "SELECT bot_id, compaction_epoch, summary, constraints_json,
+                compacted_through_seq, tainted, updated_at
+         FROM bot_compaction_mirror
+         WHERE bot_id = ?1",
+        params![bot_id],
+        |r| {
+            let constraints_raw: String = r.get(3)?;
+            let constraints: Vec<ConstraintLedgerEntry> =
+                serde_json::from_str(&constraints_raw).unwrap_or_default();
+            Ok(CompactionMirrorRecord {
+                bot_id: r.get(0)?,
+                compaction_epoch: r.get(1)?,
+                summary: r.get(2)?,
+                constraints,
+                compacted_through_seq: r.get(4)?,
+                tainted: r.get::<_, i32>(5)? != 0,
+                updated_at: r.get(6)?,
+            })
+        },
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+pub(crate) fn map_turn_row(row: &Row<'_>) -> rusqlite::Result<TurnRecord> {
+    Ok(TurnRecord {
+        id: row.get(0)?,
+        bot_id: row.get(1)?,
+        operation_id: row.get(2)?,
+        kind: row.get(3)?,
+        status: row.get(4)?,
+        tainted: row.get::<_, i32>(5)? != 0,
+        taint_source: row.get(6)?,
+        started_at: row.get(7)?,
+        finished_at: row.get(8)?,
+        steering_count: row.get(9)?,
+        parked_card_id: row.get(10)?,
+        parked_call_id: row.get(11)?,
+        prompt_text: row.get(12)?,
+        updated_at: row.get(13)?,
+    })
+}
+
+pub(crate) fn map_tool_row(row: &Row<'_>) -> rusqlite::Result<ToolIdempotencyRecord> {
+    let effect_raw: String = row.get(4)?;
+    let result_raw: Option<String> = row.get(8)?;
+    let result = result_raw.and_then(|raw| serde_json::from_str::<ToolExecutionResult>(&raw).ok());
+    Ok(ToolIdempotencyRecord {
+        bot_id: row.get(0)?,
+        pi_tool_call_id: row.get(1)?,
+        turn_id: row.get(2)?,
+        tool_name: row.get(3)?,
+        effect_class: ToolEffect::from_str_lossy(&effect_raw),
+        args_json: row.get(5)?,
+        args_hash: row.get(6)?,
+        status: row.get(7)?,
+        result,
+        task_id: row.get(9)?,
+        signal_key: row.get(10)?,
+        card_id: row.get(11)?,
+        tainted_at_call: row.get::<_, i32>(12)? != 0,
+        updated_at: row.get(13)?,
+    })
+}
+
+pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> {
+    let payload_raw: String = row.get(5)?;
+    let payload: Value = serde_json::from_str(&payload_raw).unwrap_or(Value::Null);
+    let answer_raw: Option<String> = row.get(6)?;
+    let answer = answer_raw.and_then(|s| serde_json::from_str::<Value>(&s).ok());
+    let task_id = payload
+        .get("taskId")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
+    let task_number = payload
+        .get("taskNumber")
+        .and_then(Value::as_u64)
+        .map(|n| n as u32);
+    Ok(DecisionCardView {
+        id: row.get(0)?,
+        bot_id: row.get(1)?,
+        task_id,
+        task_number,
+        kind: row.get(2)?,
+        status: row.get(3)?,
+        version: row.get(4)?,
+        payload,
+        answer,
+        answered_by: row.get(7)?,
+        stale_reason: row.get(8)?,
+        created_at: row.get(9)?,
+        updated_at: row.get(10)?,
+        expires_at: row.get(11)?,
+        settled_at: row.get(12)?,
+    })
+}

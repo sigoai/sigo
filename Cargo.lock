@@ -2335,6 +2335,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-bots"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "herdr-client",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-connectors",
+ "sigo-host-core",
+ "sigo-model-access",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-routines",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-skills",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "sigo-channel"
 version = "0.1.0"
 dependencies = [
@@ -2629,24 +2663,16 @@ dependencies = [
 name = "sigo-runtime"
 version = "0.1.0"
 dependencies = [
- "aws-lc-rs",
- "base64 0.22.1",
- "herdr-client",
- "reqwest",
  "rusqlite",
- "rustls",
- "serde",
  "serde_json",
- "sha2",
+ "sigo-bots",
  "sigo-channel",
  "sigo-connectors",
- "sigo-host-core",
  "sigo-model-access",
  "sigo-platform",
  "sigo-protocol",
  "sigo-routines",
  "sigo-rpc",
- "sigo-service-client",
  "sigo-skills",
  "sigo-store",
  "sigo-types",
@@ -2654,9 +2680,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "url",
  "uuid",
- "zeroize",
 ]
 
 [[package]]

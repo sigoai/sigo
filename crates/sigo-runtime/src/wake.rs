@@ -38,7 +38,6 @@ impl TryFrom<WakeSource> for RuntimeWakeSource {
 pub struct RuntimeActivityTracker {
     active_leases: Arc<AtomicUsize>,
     next_wake_at_ms: Arc<Mutex<Option<i64>>>,
-    last_wake_source: Arc<Mutex<Option<RuntimeWakeSource>>>,
 }
 
 /// RAII lease guard keeping the Runtime process from idle-exiting while a long-running task runs.
@@ -76,11 +75,5 @@ impl RuntimeActivityTracker {
         *self.next_wake_at_ms.lock_unpoisoned()
     }
 
-    pub fn record_wake(&self, source: RuntimeWakeSource) {
-        *self.last_wake_source.lock_unpoisoned() = Some(source);
-    }
-
-    pub fn last_wake_source(&self) -> Option<RuntimeWakeSource> {
-        *self.last_wake_source.lock_unpoisoned()
-    }
+    pub fn record_wake(&self, _source: RuntimeWakeSource) {}
 }

@@ -1,0 +1,81 @@
+//! Durable SQLite WAL state-machine store for Bot turns, write-ahead tool idempotency,
+//! CAS-versioned Decision cards, compaction checkpoints, CLI session cursors, and startup
+//! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
+
+mod cards;
+mod helpers;
+mod recovery;
+mod tools;
+mod turns;
+mod types;
+
+pub(crate) use helpers::*;
+pub(crate) use types::*;
+
+use serde_json::Value;
+use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
+use sigo_store::{SqliteStore, StoreError};
+
+use crate::presets::truncate_preview;
+use crate::store::{map_item_row, query_bot_by_id};
+use crate::tasks::store::apply_decision_answer_to_task_tx;
+use crate::turns::compaction::CompactionMirrorRecord;
+use crate::turns::provider::BrainMessage;
+use crate::turns::taint::{ToolEffect, compute_intent_hash, sha256_hex};
+
+/// Thread-safe durable turn state-machine store sharing `BotStore`'s `SqliteStore`.
+#[derive(Clone)]
+pub struct TurnStore {
+    pub(super) sqlite: SqliteStore,
+}
+
+impl TurnStore {
+    pub fn new(sqlite: SqliteStore) -> Self {
+        Self { sqlite }
+    }
+
+    pub fn sqlite(&self) -> &SqliteStore {
+        &self.sqlite
+    }
+}
+
+pub(crate) fn compute_cli_cursor_prefix_hash(
+    adapter: &str,
+    model_id: &str,
+    system_prompt: &str,
+    messages: &[BrainMessage],
+) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(b"sigo-cli-cursor-v1\0");
+    hasher.update(adapter.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(model_id.trim().as_bytes());
+    hasher.update(b"\0");
+    hasher.update(sha256_hex(system_prompt.as_bytes()).as_bytes());
+    hasher.update(b"\0");
+    for msg in messages {
+        hasher.update(msg.role.as_bytes());
+        hasher.update(b"|");
+        if let Some(ref call_id) = msg.tool_call_id {
+            hasher.update(call_id.as_bytes());
+        }
+        hasher.update(b"|");
+        if let Some(ref tool_name) = msg.tool_name {
+            hasher.update(tool_name.as_bytes());
+        }
+        hasher.update(b"|");
+        hasher.update(msg.text.as_bytes());
+        hasher.update(b"\n");
+    }
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write;
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;
