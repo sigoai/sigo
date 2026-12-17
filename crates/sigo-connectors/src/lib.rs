@@ -24,7 +24,7 @@ pub use error::ConnectorsError;
 pub use inspect::ConnectorDegradation;
 pub use migration::ConnectorMigrationGrant;
 pub use service::{
-    BotConnectorTool, BotConnectorToolRoute, BotConnectorTools, ConnectorsRpc,
+    BotConnectorTool, BotConnectorToolRoute, BotConnectorTools, ConnectorChangeHook, ConnectorsRpc,
     ConnectorsServiceState,
 };
 

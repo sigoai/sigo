@@ -321,6 +321,46 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
             StartOutcome::Started(mut daemon) => {
                 let probe_state_dir = state_dir.clone();
                 daemon.supervision.register_probe(move || {
+                    let snapshot_path =
+                        sigo_protocol::runtime_state::runtime_state_path(&probe_state_dir);
+                    let db_path = probe_state_dir.join("bots.sqlite");
+                    let snapshot = sigo_protocol::runtime_state::read_runtime_state(&probe_state_dir)
+                        .ok()
+                        .flatten();
+                    let snapshot_time =
+                        std::fs::metadata(&snapshot_path).and_then(|meta| meta.modified());
+                    let mut database_time: Option<std::time::SystemTime> = None;
+                    for suffix in ["", "-wal", "-shm"] {
+                        let path = if suffix.is_empty() {
+                            db_path.clone()
+                        } else {
+                            probe_state_dir.join(format!("bots.sqlite{suffix}"))
+                        };
+                        if let Ok(modified) = std::fs::metadata(path).and_then(|meta| meta.modified())
+                        {
+                            database_time = Some(match database_time {
+                                Some(current) => current.max(modified),
+                                None => modified,
+                            });
+                        }
+                    }
+                    let snapshot_is_fresh = match (snapshot_time, database_time) {
+                        (Ok(snapshot), Some(database)) => snapshot >= database,
+                        (Ok(_), None) => true,
+                        _ => false,
+                    };
+                    if let Some(snapshot) = snapshot.filter(|_| snapshot_is_fresh) {
+                        return snapshot
+                            .degraded_connectors
+                            .into_iter()
+                            .map(|item| DegradedCapability {
+                                module: format!("connector:{}", item.connection_id),
+                                code: DegradedCapabilityCode::CredentialUnavailable as i32,
+                                message: item.message,
+                                recovery_action: item.recovery_action,
+                            })
+                            .collect();
+                    }
                     sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(
                         &probe_state_dir,
                     )

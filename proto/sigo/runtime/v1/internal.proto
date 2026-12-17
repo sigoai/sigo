@@ -25,6 +25,7 @@ service RuntimeInternalService {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
   rpc BotEvents(BotEventsRequest) returns (stream BotEventsResponse);
+  rpc WatchRuntimeState(WatchRuntimeStateRequest) returns (stream WatchRuntimeStateResponse);
 }
 
 enum WakeSource {
@@ -106,3 +107,108 @@ message FlushSnapshotsResponse {
 message BotEventsRequest {}
 
 message BotEventsResponse {}
+
+message WatchRuntimeStateRequest {}
+
+// Compact owner-only snapshot persisted at `<state_dir>/runtime-state.pb` and pushed as
+// incremental updates over `RuntimeInternalService/WatchRuntimeState` (ADR-0082 section 2).
+message RuntimeStateSnapshot {
+  uint64 revision = 1;
+  bool has_configured_work = 2;
+  bool has_webhook_endpoints = 3;
+  RuntimeDemand demand = 4;
+  repeated RuntimeBot bots = 5;
+  repeated RuntimeRoutine routines = 6;
+  repeated RuntimeBotPushAlert push_alerts = 7;
+  RuntimeLiveActivity live_activity = 8;
+  repeated RuntimeConnectorDegradation degraded_connectors = 9;
+}
+
+message WatchRuntimeStateResponse {
+  uint64 revision = 1;
+  optional bool has_configured_work = 2;
+  optional bool has_webhook_endpoints = 3;
+  optional RuntimeDemand demand = 4;
+  optional RuntimeBotList bots = 5;
+  optional RuntimeRoutineList routines = 6;
+  optional RuntimeBotPushAlertList push_alerts = 7;
+  optional RuntimeLiveActivity live_activity = 8;
+  optional RuntimeConnectorDegradationList degraded_connectors = 9;
+}
+
+message RuntimeDemand {
+  bool wake_now = 1;
+  optional int64 next_wake_at_ms = 2;
+}
+
+message RuntimeBot {
+  string id = 1;
+  string name = 2;
+  string status = 3;
+  bool notifications_muted = 4;
+}
+
+message RuntimeBotList {
+  repeated RuntimeBot items = 1;
+}
+
+message RuntimeRoutine {
+  string id = 1;
+  string bot_id = 2;
+  string name = 3;
+  bool enabled = 4;
+  string trigger_kind = 5;
+  optional int64 next_run_at_ms = 6;
+}
+
+message RuntimeRoutineList {
+  repeated RuntimeRoutine items = 1;
+}
+
+message RuntimeBotPushOption {
+  string key = 1;
+  string label = 2;
+}
+
+message RuntimeBotPushAlert {
+  string key = 1;
+  string category = 2;
+  string environment_id = 3;
+  string bot_id = 4;
+  string bot_name = 5;
+  string card_id = 6;
+  uint64 card_version = 7;
+  optional string task_id = 8;
+  optional uint64 task_number = 9;
+  string title = 10;
+  string message = 11;
+  repeated string tail = 12;
+  repeated RuntimeBotPushOption options = 13;
+  uint64 created_at = 14;
+  bool resolved = 15;
+  optional uint64 expires_at_ms = 16;
+}
+
+message RuntimeBotPushAlertList {
+  repeated RuntimeBotPushAlert items = 1;
+}
+
+message RuntimeLiveActivity {
+  uint32 running = 1;
+  uint32 waiting = 2;
+  optional string front_title = 3;
+  optional string front_message = 4;
+  optional uint64 front_since = 5;
+}
+
+message RuntimeConnectorDegradation {
+  string connection_id = 1;
+  string connector_id = 2;
+  string display_name = 3;
+  string message = 4;
+  string recovery_action = 5;
+}
+
+message RuntimeConnectorDegradationList {
+  repeated RuntimeConnectorDegradation items = 1;
+}

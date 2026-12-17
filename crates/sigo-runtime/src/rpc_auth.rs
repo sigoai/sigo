@@ -34,12 +34,6 @@ pub struct RuntimeInternalCtx {
     call: RpcContext,
 }
 
-impl WorkbenchCtx {
-    pub fn call(&self) -> &RpcContext {
-        &self.call
-    }
-}
-
 impl RuntimeInternalCtx {
     pub fn call(&self) -> &RpcContext {
         &self.call

@@ -1,0 +1,695 @@
+//! Single-owner `TurnSupervisor` Actor owning the active-turn session table and the
+//! active-turn [`TaskTracker`] (ADR-0082 section 4).
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::Value;
+use tokio::sync::{Notify, mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+use crate::core::BotCore;
+use crate::turns::provider::ProviderStreamEvent;
+
+pub(crate) type BoxTurnFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
+type TurnViewMap = HashMap<String, ActiveTurnView>;
+
+#[derive(Debug, Clone, Default)]
+struct ActiveTurnView {
+    turn_id: String,
+    started_at: i64,
+    status: String,
+    tool_name: Option<String>,
+    reply_text: String,
+    reply_part_started: bool,
+    activities: Vec<Value>,
+}
+
+impl ActiveTurnView {
+    fn snapshot_json(&self) -> Value {
+        let mut parts: Vec<Value> = Vec::new();
+        let mut status_part = serde_json::json!({
+            "kind": "status",
+            "id": "status",
+            "status": self.status,
+        });
+        if let Some(ref tool) = self.tool_name
+            && let Some(obj) = status_part.as_object_mut()
+        {
+            obj.insert("toolName".to_owned(), Value::String(tool.clone()));
+        }
+        parts.push(status_part);
+        if !self.activities.is_empty() {
+            parts.push(serde_json::json!({
+                "kind": "activity",
+                "id": "activity_live",
+                "entries": self.activities,
+            }));
+        }
+        if self.reply_part_started {
+            parts.push(serde_json::json!({
+                "kind": "text",
+                "id": "reply",
+                "text": self.reply_text,
+            }));
+        }
+        serde_json::json!({
+            "turnId": self.turn_id,
+            "startedAt": self.started_at,
+            "parts": parts,
+        })
+    }
+}
+
+struct ActiveTurnState {
+    view: ActiveTurnView,
+    cancel_tx: watch::Sender<bool>,
+    done_notify: Arc<Notify>,
+    finished: bool,
+}
+
+impl ActiveTurnState {
+    fn to_view(&self) -> ActiveTurnView {
+        self.view.clone()
+    }
+}
+
+/// Shared state captured when an active turn finishes (activities + live reply part).
+pub(crate) struct TurnFinishSnapshot {
+    pub activities: Vec<Value>,
+    pub reply_part_started: bool,
+    pub done_notify: Arc<Notify>,
+}
+
+enum TurnCommand {
+    Register {
+        bot_id: String,
+        turn_id: String,
+        started_at: i64,
+        cancelled: bool,
+        reply: oneshot::Sender<(watch::Sender<bool>, watch::Receiver<bool>)>,
+    },
+    PushActivity {
+        bot_id: String,
+        entry: Value,
+    },
+    StreamEvent {
+        bot_id: String,
+        turn_id: String,
+        event: ProviderStreamEvent,
+    },
+    TakeFinished {
+        bot_id: String,
+        turn_id: String,
+        reply: oneshot::Sender<Option<TurnFinishSnapshot>>,
+    },
+    TakeParked {
+        bot_id: String,
+        turn_id: String,
+        reply: oneshot::Sender<Option<Arc<Notify>>>,
+    },
+    CancelMatching {
+        bot_id: String,
+        turn_id: String,
+        reply: oneshot::Sender<Option<Arc<Notify>>>,
+    },
+    CancelMigration {
+        bot_id: String,
+        reply: oneshot::Sender<Option<Arc<Notify>>>,
+    },
+    CancelBot {
+        bot_id: String,
+    },
+    WaitIdle {
+        bot_id: String,
+        reply: oneshot::Sender<Option<Arc<Notify>>>,
+    },
+    Spawn {
+        future: BoxTurnFuture,
+        reply: oneshot::Sender<JoinHandle<()>>,
+    },
+    WaitEmpty {
+        reply: oneshot::Sender<()>,
+    },
+    Shutdown,
+}
+
+/// Handle to the single-owner [`TurnSupervisor`] Actor.
+#[derive(Clone)]
+pub struct TurnSupervisor {
+    tx: mpsc::UnboundedSender<TurnCommand>,
+    view_rx: watch::Receiver<Arc<TurnViewMap>>,
+}
+
+impl TurnSupervisor {
+    pub(crate) fn new(
+        core: Arc<BotCore>,
+        tracker: TaskTracker,
+        shutdown_token: CancellationToken,
+    ) -> Self {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let (view_tx, view_rx) = watch::channel(Arc::new(HashMap::new()));
+        let actor = TurnSupervisorActor {
+            core,
+            tracker: tracker.clone(),
+            sessions: HashMap::new(),
+            view_tx,
+            empty_waiters: Vec::new(),
+            shutdown_token,
+            rx,
+        };
+        // The actor task is owned by the same Runtime lifecycle tracker as active turns.
+        tracker.spawn(async move {
+            let mut actor = actor;
+            actor.run().await;
+        });
+        Self { tx, view_rx }
+    }
+
+    pub(crate) async fn register(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+        started_at: i64,
+        cancelled: bool,
+    ) -> (watch::Sender<bool>, watch::Receiver<bool>) {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let _ = self.tx.send(TurnCommand::Register {
+            bot_id: bot_id.to_owned(),
+            turn_id: turn_id.to_owned(),
+            started_at,
+            cancelled,
+            reply: reply_tx,
+        });
+        reply_rx
+            .await
+            .unwrap_or_else(|_| (watch::channel(cancelled).0, watch::channel(cancelled).1))
+    }
+
+    pub(crate) fn push_live_activity(&self, bot_id: &str, entry: Value) {
+        let _ = self.tx.send(TurnCommand::PushActivity {
+            bot_id: bot_id.to_owned(),
+            entry,
+        });
+    }
+
+    pub(crate) fn apply_provider_stream_event(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+        event: ProviderStreamEvent,
+    ) {
+        let _ = self.tx.send(TurnCommand::StreamEvent {
+            bot_id: bot_id.to_owned(),
+            turn_id: turn_id.to_owned(),
+            event,
+        });
+    }
+
+    pub(crate) async fn finish_snapshot(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+    ) -> Option<TurnFinishSnapshot> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let _ = self.tx.send(TurnCommand::TakeFinished {
+            bot_id: bot_id.to_owned(),
+            turn_id: turn_id.to_owned(),
+            reply: reply_tx,
+        });
+        reply_rx.await.ok().flatten()
+    }
+
+    pub(crate) async fn take_parked(&self, bot_id: &str, turn_id: &str) -> Option<Arc<Notify>> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let _ = self.tx.send(TurnCommand::TakeParked {
+            bot_id: bot_id.to_owned(),
+            turn_id: turn_id.to_owned(),
+            reply: reply_tx,
+        });
+        reply_rx.await.ok().flatten()
+    }
+
+    pub(crate) async fn cancel_matching(&self, bot_id: &str, turn_id: &str) -> Option<Arc<Notify>> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let _ = self.tx.send(TurnCommand::CancelMatching {
+            bot_id: bot_id.to_owned(),
+            turn_id: turn_id.to_owned(),
+            reply: reply_tx,
+        });
+        reply_rx.await.ok().flatten()
+    }
+
+    pub(crate) async fn cancel_for_migration(&self, bot_id: &str) -> Option<Arc<Notify>> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let _ = self.tx.send(TurnCommand::CancelMigration {
+            bot_id: bot_id.to_owned(),
+            reply: reply_tx,
+        });
+        reply_rx.await.ok().flatten()
+    }
+
+    pub(crate) fn cancel_bot(&self, bot_id: &str) {
+        let _ = self.tx.send(TurnCommand::CancelBot {
+            bot_id: bot_id.to_owned(),
+        });
+    }
+
+    pub(crate) async fn idle_notify(&self, bot_id: &str) -> Option<Arc<Notify>> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let _ = self.tx.send(TurnCommand::WaitIdle {
+            bot_id: bot_id.to_owned(),
+            reply: reply_tx,
+        });
+        reply_rx.await.ok().flatten()
+    }
+
+    pub(crate) async fn spawn_task(&self, future: BoxTurnFuture) -> Option<JoinHandle<()>> {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let _ = self.tx.send(TurnCommand::Spawn {
+            future,
+            reply: reply_tx,
+        });
+        reply_rx.await.ok()
+    }
+
+    pub(crate) fn shutdown(&self) {
+        let _ = self.tx.send(TurnCommand::Shutdown);
+    }
+
+    pub(crate) async fn wait_empty(&self) {
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let _ = self.tx.send(TurnCommand::WaitEmpty { reply: reply_tx });
+        let _ = reply_rx.await;
+    }
+
+    pub(crate) fn active_turn_json(&self, bot_id: &str) -> String {
+        let guard = self.view_rx.borrow();
+        guard
+            .get(bot_id)
+            .and_then(|view| serde_json::to_string(&view.snapshot_json()).ok())
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn active_turn_value(&self, bot_id: &str) -> Value {
+        let guard = self.view_rx.borrow();
+        guard
+            .get(bot_id)
+            .map(ActiveTurnView::snapshot_json)
+            .unwrap_or(Value::Null)
+    }
+
+    pub(crate) fn is_bot_busy(&self, bot_id: &str) -> bool {
+        self.view_rx.borrow().contains_key(bot_id)
+    }
+
+    pub(crate) fn reply_text(&self, bot_id: &str) -> Option<String> {
+        self.view_rx
+            .borrow()
+            .get(bot_id)
+            .map(|view| view.reply_text.clone())
+    }
+
+    pub(crate) fn steered_turn_id(&self, bot_id: &str) -> Option<String> {
+        self.view_rx
+            .borrow()
+            .get(bot_id)
+            .map(|view| view.turn_id.clone())
+    }
+
+    pub(crate) async fn wait_for_turn_idle(&self, bot_id: &str) {
+        let notify = self.idle_notify(bot_id).await;
+        if let Some(done) = notify {
+            let _ = tokio::time::timeout(Duration::from_secs(5), done.notified()).await;
+        }
+    }
+
+    pub(crate) async fn cancel_active_turn_for_migration(&self, bot_id: &str) {
+        let notify = self.cancel_for_migration(bot_id).await;
+        if let Some(done) = notify {
+            let _ = tokio::time::timeout(Duration::from_secs(3), done.notified()).await;
+        }
+    }
+}
+
+struct TurnSupervisorActor {
+    core: Arc<BotCore>,
+    tracker: TaskTracker,
+    sessions: HashMap<String, ActiveTurnState>,
+    view_tx: watch::Sender<Arc<TurnViewMap>>,
+    empty_waiters: Vec<oneshot::Sender<()>>,
+    shutdown_token: CancellationToken,
+    rx: mpsc::UnboundedReceiver<TurnCommand>,
+}
+
+impl TurnSupervisorActor {
+    async fn run(&mut self) {
+        loop {
+            let command = tokio::select! {
+                biased;
+                () = self.shutdown_token.cancelled(), if self.sessions.is_empty() => break,
+                command = self.rx.recv() => command,
+            };
+            let Some(command) = command else {
+                break;
+            };
+            match command {
+                TurnCommand::Register {
+                    bot_id,
+                    turn_id,
+                    started_at,
+                    cancelled,
+                    reply,
+                } => {
+                    let (cancel_tx, _) = watch::channel(cancelled);
+                    let state = ActiveTurnState {
+                        view: ActiveTurnView {
+                            turn_id,
+                            started_at,
+                            status: "thinking".to_owned(),
+                            tool_name: None,
+                            reply_text: String::new(),
+                            reply_part_started: false,
+                            activities: Vec::new(),
+                        },
+                        cancel_tx: cancel_tx.clone(),
+                        done_notify: Arc::new(Notify::new()),
+                        finished: false,
+                    };
+                    let rx = state.cancel_tx.subscribe();
+                    self.sessions.insert(bot_id, state);
+                    self.publish_view();
+                    let _ = reply.send((cancel_tx, rx));
+                }
+                TurnCommand::PushActivity { bot_id, entry } => {
+                    self.push_activity(&bot_id, entry);
+                }
+                TurnCommand::StreamEvent {
+                    bot_id,
+                    turn_id,
+                    event,
+                } => {
+                    self.apply_stream_event(&bot_id, &turn_id, event);
+                }
+                TurnCommand::TakeFinished {
+                    bot_id,
+                    turn_id,
+                    reply,
+                } => {
+                    let snapshot = self
+                        .sessions
+                        .get_mut(&bot_id)
+                        .filter(|state| state.view.turn_id == turn_id)
+                        .map(|state| {
+                            state.finished = true;
+                            TurnFinishSnapshot {
+                                activities: state.view.activities.clone(),
+                                reply_part_started: state.view.reply_part_started,
+                                done_notify: Arc::clone(&state.done_notify),
+                            }
+                        });
+                    if snapshot.is_some() {
+                        self.sessions.remove(&bot_id);
+                        self.publish_view();
+                    }
+                    let _ = reply.send(snapshot);
+                }
+                TurnCommand::TakeParked {
+                    bot_id,
+                    turn_id,
+                    reply,
+                } => {
+                    let matches = self
+                        .sessions
+                        .get(&bot_id)
+                        .is_some_and(|state| state.view.turn_id == turn_id);
+                    let notify = if matches {
+                        self.sessions
+                            .remove(&bot_id)
+                            .map(|state| Arc::clone(&state.done_notify))
+                    } else {
+                        None
+                    };
+                    if matches {
+                        self.publish_view();
+                    }
+                    let _ = reply.send(notify);
+                }
+                TurnCommand::CancelMatching {
+                    bot_id,
+                    turn_id,
+                    reply,
+                } => {
+                    let notify = self.sessions.get(&bot_id).and_then(|state| {
+                        if state.view.turn_id == turn_id && !state.finished {
+                            state.cancel_tx.send_replace(true);
+                            Some(Arc::clone(&state.done_notify))
+                        } else {
+                            None
+                        }
+                    });
+                    let _ = reply.send(notify);
+                }
+                TurnCommand::CancelMigration { bot_id, reply } => {
+                    let notify = self.sessions.get(&bot_id).and_then(|state| {
+                        if !state.finished {
+                            state.cancel_tx.send_replace(true);
+                            Some(Arc::clone(&state.done_notify))
+                        } else {
+                            None
+                        }
+                    });
+                    let _ = reply.send(notify);
+                }
+                TurnCommand::CancelBot { bot_id } => {
+                    if let Some(state) = self.sessions.remove(&bot_id) {
+                        state.cancel_tx.send_replace(true);
+                        state.done_notify.notify_waiters();
+                        self.publish_view();
+                    }
+                }
+                TurnCommand::WaitIdle { bot_id, reply } => {
+                    let notify = self.sessions.get(&bot_id).and_then(|state| {
+                        (!state.finished).then(|| Arc::clone(&state.done_notify))
+                    });
+                    let _ = reply.send(notify);
+                }
+                TurnCommand::Spawn { future, reply } => {
+                    let handle = self.tracker.spawn(future);
+                    let _ = reply.send(handle);
+                }
+                TurnCommand::WaitEmpty { reply } => {
+                    if self.sessions.is_empty() {
+                        let _ = reply.send(());
+                    } else {
+                        self.empty_waiters.push(reply);
+                    }
+                }
+                TurnCommand::Shutdown => break,
+            }
+        }
+    }
+
+    fn publish_view(&mut self) {
+        let views: TurnViewMap = self
+            .sessions
+            .iter()
+            .map(|(bot_id, state)| (bot_id.clone(), state.to_view()))
+            .collect();
+        self.view_tx.send_replace(Arc::new(views));
+        if self.sessions.is_empty() {
+            for waiter in self.empty_waiters.drain(..) {
+                let _ = waiter.send(());
+            }
+        }
+    }
+
+    fn push_activity(&mut self, bot_id: &str, entry: Value) {
+        let Some(state) = self.sessions.get_mut(bot_id) else {
+            return;
+        };
+        if state.finished {
+            return;
+        }
+        let turn_id = state.view.turn_id.clone();
+        state.view.activities.push(entry.clone());
+        self.publish_view();
+
+        let rev = self.core.next_revision();
+        let part_id = format!("activity_{}", short_hex_12());
+        self.core.emit_event(
+            "part_completed",
+            rev,
+            Some(bot_id),
+            &serde_json::json!({
+                "kind": "part_completed",
+                "revision": rev,
+                "botId": bot_id,
+                "turnId": turn_id,
+                "part": {
+                    "kind": "activity",
+                    "id": part_id,
+                    "entries": [entry],
+                }
+            }),
+        );
+    }
+
+    fn apply_stream_event(&mut self, bot_id: &str, turn_id: &str, evt: ProviderStreamEvent) {
+        match evt {
+            ProviderStreamEvent::Thinking => {
+                let emit_status = {
+                    let Some(state) = self.sessions.get_mut(bot_id) else {
+                        return;
+                    };
+                    if state.view.turn_id != turn_id
+                        || state.finished
+                        || state.view.status == "thinking"
+                    {
+                        false
+                    } else {
+                        state.view.status = "thinking".to_owned();
+                        state.view.tool_name = None;
+                        true
+                    }
+                };
+                if emit_status {
+                    self.publish_view();
+                    let rev = self.core.next_revision();
+                    self.core.emit_event(
+                        "part_completed",
+                        rev,
+                        Some(bot_id),
+                        &serde_json::json!({
+                            "kind": "part_completed",
+                            "revision": rev,
+                            "botId": bot_id,
+                            "turnId": turn_id,
+                            "part": { "kind": "status", "id": "status", "status": "thinking" },
+                        }),
+                    );
+                }
+            }
+            ProviderStreamEvent::TextDelta(delta) => {
+                if delta.is_empty() {
+                    return;
+                }
+                let (started_now, switch_writing, utf16_offset, started_at) = {
+                    let Some(state) = self.sessions.get_mut(bot_id) else {
+                        return;
+                    };
+                    if state.view.turn_id != turn_id || state.finished {
+                        return;
+                    }
+                    let switch = state.view.status != "writing" || state.view.tool_name.is_some();
+                    state.view.status = "writing".to_owned();
+                    state.view.tool_name = None;
+                    let started_now = !state.view.reply_part_started;
+                    state.view.reply_part_started = true;
+                    let offset = state.view.reply_text.encode_utf16().count();
+                    state.view.reply_text.push_str(&delta);
+                    (started_now, switch, offset, state.view.started_at)
+                };
+                self.publish_view();
+
+                if switch_writing {
+                    let rev = self.core.next_revision();
+                    self.core.emit_event(
+                        "part_completed",
+                        rev,
+                        Some(bot_id),
+                        &serde_json::json!({
+                            "kind": "part_completed",
+                            "revision": rev,
+                            "botId": bot_id,
+                            "turnId": turn_id,
+                            "part": { "kind": "status", "id": "status", "status": "writing" },
+                        }),
+                    );
+                }
+                if started_now {
+                    let rev = self.core.next_revision();
+                    self.core.emit_event(
+                        "part_started",
+                        rev,
+                        Some(bot_id),
+                        &serde_json::json!({
+                            "kind": "part_started",
+                            "revision": rev,
+                            "botId": bot_id,
+                            "turnId": turn_id,
+                            "startedAt": started_at,
+                            "part": { "kind": "text", "id": "reply", "text": "" },
+                        }),
+                    );
+                }
+                let rev = self.core.next_revision();
+                self.core.emit_event(
+                    "part_delta",
+                    rev,
+                    Some(bot_id),
+                    &serde_json::json!({
+                        "kind": "part_delta",
+                        "revision": rev,
+                        "botId": bot_id,
+                        "turnId": turn_id,
+                        "partId": "reply",
+                        "offset": utf16_offset,
+                        "delta": delta,
+                    }),
+                );
+            }
+            ProviderStreamEvent::ToolStarted { id: _, name } => {
+                let clean_name = name.trim_start_matches("mcp__sigo__").to_owned();
+                {
+                    let Some(state) = self.sessions.get_mut(bot_id) else {
+                        return;
+                    };
+                    if state.view.turn_id != turn_id || state.finished {
+                        return;
+                    }
+                    state.view.status = "tool".to_owned();
+                    state.view.tool_name = Some(clean_name.clone());
+                }
+                self.publish_view();
+                let rev = self.core.next_revision();
+                self.core.emit_event(
+                    "part_completed",
+                    rev,
+                    Some(bot_id),
+                    &serde_json::json!({
+                        "kind": "part_completed",
+                        "revision": rev,
+                        "botId": bot_id,
+                        "turnId": turn_id,
+                        "part": {
+                            "kind": "status",
+                            "id": "status",
+                            "status": "tool",
+                            "toolName": clean_name,
+                        },
+                    }),
+                );
+            }
+            ProviderStreamEvent::ToolFinished { .. } => {
+                if let Some(state) = self.sessions.get_mut(bot_id)
+                    && state.view.turn_id == turn_id
+                    && !state.finished
+                {
+                    state.view.tool_name = None;
+                    state.view.status = "thinking".to_owned();
+                    self.publish_view();
+                }
+            }
+        }
+    }
+}
+
+fn short_hex_12() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..12].to_owned()
+}

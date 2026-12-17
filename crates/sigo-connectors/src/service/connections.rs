@@ -224,6 +224,7 @@ impl ConnectorsServiceState {
         .map_err(internal_err)?
         .map_err(internal_err)?;
 
+        self.notify_changed();
         Ok(CompleteConnectorOAuthResponse {
             connection: Some(connection),
             grant,
@@ -309,6 +310,7 @@ impl ConnectorsServiceState {
         .map_err(internal_err)?
         .map_err(internal_err)?;
 
+        self.notify_changed();
         Ok(ConnectConnectorTokenResponse {
             connection: Some(connection),
             grant,
@@ -330,6 +332,7 @@ impl ConnectorsServiceState {
         let Some(connection) = updated else {
             return Err(connection_not_found(&req.connection_id));
         };
+        self.notify_changed();
         Ok(DisconnectConnectorResponse {
             connection: Some(connection),
         })

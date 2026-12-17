@@ -1,6 +1,4 @@
 use sigo_routines::{WebhookEndpointRecord, generate_webhook_crypto_material};
-use sigo_runtime::snapshots::crypto::{SnapshotKeyMaterial, load_or_create_snapshot_key};
-use sigo_runtime::turns::provider::ResolvedBrainTarget;
 
 const SENTINEL: &str = "sentinel-runtime-credential";
 
@@ -12,18 +10,6 @@ fn assert_redacted(value: &impl std::fmt::Debug) {
 
 fn sentinel<T: From<String>>() -> T {
     SENTINEL.to_owned().into()
-}
-
-#[test]
-fn runtime_provider_target_secret_never_renders() {
-    assert_redacted(&ResolvedBrainTarget::HttpApi {
-        credential_id: "cred_1".to_owned(),
-        provider: "openai".to_owned(),
-        protocol: "openai-chat".to_owned(),
-        base_url: "http://127.0.0.1".to_owned(),
-        api_key: sentinel(),
-        model_id: "m".to_owned(),
-    });
 }
 
 #[test]
@@ -49,27 +35,4 @@ fn routine_webhook_secrets_never_render() {
         rendered.contains("ingress_private_key_pkcs8_b64: [REDACTED]"),
         "{rendered}"
     );
-}
-
-#[test]
-fn snapshot_key_is_redacted_in_debug_and_keeps_its_file_format() {
-    assert_redacted(&SnapshotKeyMaterial {
-        key_id: "skey_1".to_owned(),
-        key_base64_url: sentinel(),
-    });
-
-    let dir = std::env::temp_dir().join(format!("sigo-snapshot-key-{}", uuid::Uuid::new_v4()));
-    let created = load_or_create_snapshot_key(&dir).unwrap();
-    let raw = std::fs::read_to_string(dir.join("snapshot-key.json")).unwrap();
-    let parsed: serde_json::Value = serde_json::from_str(&raw).unwrap();
-    let key = parsed["keyBase64Url"].as_str().unwrap();
-    assert_eq!(key.len(), 43);
-    assert_eq!(
-        raw,
-        format!(
-            "{{\n  \"keyId\": \"{}\",\n  \"keyBase64Url\": \"{key}\"\n}}\n",
-            created.key_id
-        )
-    );
-    let _ = std::fs::remove_dir_all(&dir);
 }

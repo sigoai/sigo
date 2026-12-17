@@ -2,7 +2,7 @@
 //! ADR-0072). Every handler acquires a `RuntimeActivityTracker` active lease so idle exit never
 //! interrupts in-flight OAuth exchanges, MCP inspections, or tool calls.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
 use sigo_protocol::connectors::v1::{
@@ -20,6 +20,7 @@ use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer};
 use sigo_store::SqliteStore;
 use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
+use sigo_types::sync::MutexExt;
 use sigo_types::time::Clock;
 use url::Url;
 
@@ -72,6 +73,9 @@ pub struct BotConnectorTools {
     pub has_mcp_connection: bool,
 }
 
+/// Callback notified whenever Connector connections or credentials change.
+pub type ConnectorChangeHook = Arc<dyn Fn() + Send + Sync>;
+
 /// Shared state backing `sigo.connectors.v1.ConnectorsService` inside the Runtime.
 #[derive(Clone)]
 pub struct ConnectorsServiceState {
@@ -79,6 +83,7 @@ pub struct ConnectorsServiceState {
     http: ConnectorHttpClient,
     activity: Arc<dyn ActivityPort>,
     clock: Arc<dyn Clock>,
+    on_change: Arc<Mutex<Option<ConnectorChangeHook>>>,
 }
 
 impl ConnectorsServiceState {
@@ -96,7 +101,20 @@ impl ConnectorsServiceState {
             http,
             activity,
             clock: config.clock,
+            on_change: Arc::new(Mutex::new(None)),
         })
+    }
+
+    /// Registers the Runtime snapshot hook invoked synchronously after connector mutations.
+    pub fn set_on_change(&self, hook: ConnectorChangeHook) {
+        *self.on_change.lock_unpoisoned() = Some(hook);
+    }
+
+    pub(crate) fn notify_changed(&self) {
+        let hook = self.on_change.lock_unpoisoned().clone();
+        if let Some(callback) = hook {
+            callback();
+        }
     }
 
     /// Exports a Bot's Connector grants for a Bot migration bundle.
