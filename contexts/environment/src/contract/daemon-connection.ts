@@ -42,6 +42,7 @@ export const daemonDegradedModuleSchema: z.ZodObject<{
   message: z.string(),
   recoveryAction: z.string(),
 });
+export type DaemonDegradedModule = z.infer<typeof daemonDegradedModuleSchema>;
 
 /** The part of the negotiated `Hello` that Desktop passes to its renderer. */
 export const desktopDaemonHelloSchema: z.ZodObject<{
@@ -59,11 +60,14 @@ export type DesktopDaemonHello = z.infer<typeof desktopDaemonHelloSchema>;
 
 /**
  * State of Desktop's single connection to the local Host daemon (ADR-0083). `generation` increases with every
- * new socket. `reconnecting` still counts as in service until `graceDeadline` (epoch milliseconds).
+ * new socket. `paused` follows an explicit offline or removed intent. `reconnecting` still counts as in service until `graceDeadline` (epoch milliseconds).
  */
 export const desktopDaemonStateSchema: z.ZodDiscriminatedUnion<
   [
-    z.ZodObject<{ status: z.ZodLiteral<"paused"> }>,
+    z.ZodObject<{
+      status: z.ZodLiteral<"paused">;
+      startupHealth: z.ZodOptional<typeof daemonStartupFailureSchema>;
+    }>,
     z.ZodObject<{ status: z.ZodLiteral<"connecting"> }>,
     z.ZodObject<{
       status: z.ZodLiteral<"connected">;
@@ -88,7 +92,10 @@ export const desktopDaemonStateSchema: z.ZodDiscriminatedUnion<
   ],
   "status"
 > = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("paused") }),
+  z.object({
+    status: z.literal("paused"),
+    startupHealth: daemonStartupFailureSchema.optional(),
+  }),
   z.object({ status: z.literal("connecting") }),
   z.object({
     status: z.literal("connected"),

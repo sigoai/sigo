@@ -281,7 +281,12 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
   ipcMain.handle("computer-service-action", (event, raw: unknown) => {
     guard.assertWorkbench(event);
     const action = computerServiceActionSchema.safeParse(raw);
-    return action.success ? (services.managedHost?.change(action.data) ?? false) : false;
+    if (!action.success) return false;
+    if (services.managedHost) return services.managedHost.change(action.data);
+    // Without a managed service there is nothing to stop or remove, but going online can be tried again.
+    if (action.data !== "start") return false;
+    services.unixHost?.retry();
+    return true;
   });
   ipcMain.handle(loginItemChannels.state, (event) => {
     guard.assertWorkbench(event);

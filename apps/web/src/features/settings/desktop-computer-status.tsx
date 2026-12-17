@@ -1,11 +1,8 @@
 import { describeHostDaemonHolder, type HostDaemonStatus } from "@sigo/environment/contract";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { z } from "zod";
 
 import {
-  Alert,
-  AlertDescription,
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -21,42 +18,38 @@ import {
   SettingsSection,
   Skeleton,
 } from "../../ui/index.ts";
+import { useDaemonState, useDegradedModules } from "../desktop/daemon-state.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useUpdateDesktop } from "../desktop/use-desktop-updates.ts";
 import { useHostDaemonStatus } from "../environment/use-local-environment.ts";
+import { copyText } from "../files/file-view-shared.tsx";
+import {
+  ComputerServiceView,
+  type ComputerServiceAction,
+  type ComputerServiceViewProps,
+} from "./computer-service-view.tsx";
+import {
+  computerServiceSchema,
+  computerServiceState,
+  type ComputerService,
+} from "./computer-service.ts";
+import { DesktopUpdatesSection } from "./desktop-updates.tsx";
 
-// DeskComputerService (decision 0143): "This computer" holds only the service status and its one action;
+// "This computer" in Settings (DeskComputerService, decisions 0143 and 0152): the service status and its one action, with
+// the diagnosis of a failed start, degraded modules, or the update that is needed.
 // "Remove Sigo from this computer" lives under General > Advanced (DeskSettingsGeneral) and confirms.
 
-const computerServiceSchema = z.object({
-  status: z.enum(["running", "offline", "starting", "attention", "removed"]),
-  serving: z.boolean(),
-  busy: z.boolean(),
-});
-type ComputerService = z.infer<typeof computerServiceSchema>;
 type ComputerServiceControls = NonNullable<DesktopWorkbench["computerService"]>;
-
-const computerCopy = {
-  running: [
-    "Computer service is running",
-    "Sigo stays running on this computer after you quit the app.",
-  ],
-  offline: ["Computer offline", "Other devices cannot connect until you go online."],
-  starting: ["Starting computer service", "Other devices can connect once the service is ready."],
-  attention: [
-    "Computer service needs attention",
-    "Try again to restore access from your other devices.",
-  ],
-  removed: [
-    "Computer service removed",
-    "The background service and its system registration were removed.",
-  ],
-} satisfies Record<ComputerService["status"], [string, string]>;
 
 const computerServiceKey = ["desktop-computer-service"] as const;
 
-/** Standalone General settings for an offline Desktop with no local Environment route. */
+/**
+ * Standalone Settings for a Desktop without a Host daemon (DeskComputerOffline): no local Environment exists yet, so only
+ * what the main process knows is shown. An update may be the fix, so Updates stays available.
+ */
 export function OfflineComputerSettings() {
+  const updatable = useDesktopBridge()?.updates !== undefined;
   const removable = useSigoRemovable();
   return (
     <main className="min-h-dvh bg-surface-card">
@@ -64,6 +57,7 @@ export function OfflineComputerSettings() {
       <div className="mx-auto flex max-w-180 flex-col gap-6 px-panel-p pt-4 pb-8">
         <h1 className="text-body-lg font-semibold text-fg">Settings</h1>
         <DesktopComputerStatus />
+        {updatable && <DesktopUpdatesSection />}
         {removable && (
           <SettingsSection title="Advanced">
             <SettingsGroup>
@@ -128,58 +122,51 @@ export function DesktopComputerStatus() {
       }),
     [desktop, queryClient],
   );
-  const { controls, query: managed } = useComputerService();
-
-  if (controls && managed.isPending) {
+  const { controls, query } = useComputerService();
+  if (controls && query.isPending) {
     return (
       <SettingsSection title="This computer">
         <Skeleton className="h-15.5 w-full" />
       </SettingsSection>
     );
   }
-  if (controls && managed.data) {
-    return <ManagedComputerStatus controls={controls} service={managed.data} />;
-  }
-  return <ForegroundComputerStatus />;
+  return controls ? (
+    <DesktopComputerService controls={controls} service={query.data ?? null} />
+  ) : (
+    <ForegroundComputerStatus />
+  );
 }
 
-function ManagedComputerStatus({
+function DesktopComputerService({
   controls,
   service,
 }: {
   controls: ComputerServiceControls;
-  service: ComputerService;
+  service: ComputerService | null;
 }) {
+  const desktop = useDesktopBridge();
+  const daemon = useDaemonState();
+  const degraded = useDegradedModules({ follow: true });
   const change = useChangeComputerService(controls);
-  const [label, description] = computerCopy[service.status];
-  const attention = service.status === "attention";
-  // Going online again after attention or removal is the fix, so it is the accent action; Go offline stays quiet.
-  const fix = attention || service.status === "removed";
+  const update = useUpdateDesktop();
+  const state = computerServiceState(service, daemon);
+  const props = {
+    state,
+    degraded,
+    updateLabel: update.label,
+    busy: Boolean(service?.busy) || change.isPending || update.isPending,
+    failed: change.isError,
+    onAction: (action: ComputerServiceAction) =>
+      action === "update-desktop" ? update.run() : change.mutate(action),
+    onCopy: (text: string) => copyText(text, "Could not copy.", desktop),
+  };
+  if (!service && state.kind === "running") return <ForegroundComputerStatus {...props} />;
   return (
-    <SettingsSection title="This computer">
-      <SettingsGroup>
-        <SettingsRow
-          label={attention ? <span className="text-status-attention">{label}</span> : label}
-          description={description}
-        >
-          {service.status !== "starting" && (
-            <Button
-              size="small"
-              variant={fix ? "accent" : "secondary"}
-              disabled={service.busy || change.isPending}
-              onClick={() => change.mutate(service.serving ? "stop" : "start")}
-            >
-              {service.serving ? "Go offline" : "Go online"}
-            </Button>
-          )}
-        </SettingsRow>
-      </SettingsGroup>
-      {change.isError && (
-        <Alert variant="destructive">
-          <AlertDescription>Could not make that change. Please try again.</AlertDescription>
-        </Alert>
-      )}
-    </SettingsSection>
+    <ComputerServiceView
+      {...props}
+      managed={service !== null}
+      serving={Boolean(service?.serving)}
+    />
   );
 }
 
@@ -242,23 +229,38 @@ function RemoveSigo({ controls, busy }: { controls: ComputerServiceControls; bus
   );
 }
 
-function ForegroundComputerStatus() {
+const copyInBrowser = (text: string) => copyText(text, "Could not copy.");
+
+/** A service that Desktop does not manage: the CLI runs it, or this Desktop is an unpackaged build. */
+function ForegroundComputerStatus({
+  degraded,
+  onCopy = copyInBrowser,
+}: Partial<Pick<ComputerServiceViewProps, "degraded" | "onCopy">>) {
   const hostDaemon = useHostDaemonStatus();
-  const text = hostDaemon.data && describe(hostDaemon.data);
+  if (hostDaemon.data)
+    return (
+      <ComputerServiceView
+        state={{ kind: "running" }}
+        running={describe(hostDaemon.data)}
+        {...(degraded && { degraded })}
+        managed={false}
+        serving
+        onAction={() => undefined}
+        onCopy={onCopy}
+      />
+    );
   return (
     <SettingsSection title="This computer">
       {hostDaemon.isPending && <Skeleton className="h-15.5 w-full" />}
       {hostDaemon.isError && (
-        <Alert variant="destructive">
-          <AlertDescription>
-            Could not read this computer's status. The service may be restarting. Phones cannot
-            connect until it is available again.
-          </AlertDescription>
-        </Alert>
-      )}
-      {text && (
-        <SettingsGroup role="status">
-          <SettingsRow label={text.title} description={text.detail} />
+        <SettingsGroup>
+          <SettingsRow
+            role="status"
+            label={
+              <span className="text-status-attention">Could not read this computer's status</span>
+            }
+            description="The service may be restarting. Phones cannot connect until it is available again."
+          />
         </SettingsGroup>
       )}
     </SettingsSection>

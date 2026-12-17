@@ -42,6 +42,10 @@ const GALLERY_SELECTORS: Record<string, (state: Record<string, string>) => strin
     state.requestMode === undefined
       ? undefined
       : `[data-gallery-state="requestMode=${state.requestMode}"] > div`,
+  "computer-service": (state) =>
+    state.state === undefined
+      ? undefined
+      : `[data-gallery-state="state=${state.state}"] > div > div`,
   "pane-card": (state) =>
     state.status === undefined ? undefined : `[data-gallery-state="status=${state.status}"] > div`,
   "pane-card-chat": (state) =>

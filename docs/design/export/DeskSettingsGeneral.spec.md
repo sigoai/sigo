@@ -3,7 +3,7 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:bbd79c2ed991292b`
+- Source hash: `sha256:2420511524616e77`
 - Page title: Sigo general settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,13 +17,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `view` | enum | default / updateReady / attention / removeConfirm | "default" |
+| `view` | enum | default / updateReady / attention / degraded / removeConfirm | "default" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, view=default / updateReady / attention / removeConfirm | desktop | implemented | 0 |
+| platform=desktop, view=default / updateReady / attention / degraded / removeConfirm | desktop | implemented | 0 |
 | platform=web, view=default | web | implemented | 1 |
 
 State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/design/export/DeskSettingsGeneral/`, 2×, not committed):
@@ -36,6 +36,8 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 | platform=desktop, view=updateReady | light | `DeskSettingsGeneral/platform-desktop__view-updateReady.light.png` |
 | platform=desktop, view=attention | dark | `DeskSettingsGeneral/platform-desktop__view-attention.dark.png` |
 | platform=desktop, view=attention | light | `DeskSettingsGeneral/platform-desktop__view-attention.light.png` |
+| platform=desktop, view=degraded | dark | `DeskSettingsGeneral/platform-desktop__view-degraded.dark.png` |
+| platform=desktop, view=degraded | light | `DeskSettingsGeneral/platform-desktop__view-degraded.light.png` |
 | platform=desktop, view=removeConfirm | dark | `DeskSettingsGeneral/platform-desktop__view-removeConfirm.dark.png` |
 | platform=desktop, view=removeConfirm | light | `DeskSettingsGeneral/platform-desktop__view-removeConfirm.light.png` |
 | platform=web, view=default | dark | `DeskSettingsGeneral/platform-web__view-default.dark.png` |
@@ -43,8 +45,9 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}})
-- **DeskSettingsNav** (theme={{theme}}, page=general, platform=desktop)
+- **DeskShell** (theme={{theme}}, computer-notice={{degraded}})
+- **DeskSettingsNav** (theme={{theme}}, page=general, platform=desktop, computer-notice={{degraded}})
+- **DeskComputerService** (theme={{theme}}, state=degraded)
 
 ## Token
 
@@ -84,11 +87,14 @@ Only semantic elements, control flow (if / each) and component references are ke
         - label “Download updates automatically”
         - “Verified updates download in the background”
         - button role=“switch” aria-checked=“true” type=“button”
-    - section
-      - h2 “This computer”
-      - “{{serviceLabel}}”
-      - “{{serviceBody}}”
-      - button type=“button” “{{serviceAction}}”
+    - if `{{degraded}}`
+      - component **DeskComputerService**
+    - if `{{plainService}}`
+      - section
+        - h2 “This computer”
+        - “{{serviceLabel}}”
+        - “{{serviceBody}}”
+        - button type=“button” “{{serviceAction}}”
     - section
       - h2 “Advanced”
       - “Local core”
