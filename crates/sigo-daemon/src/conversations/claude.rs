@@ -2172,6 +2172,7 @@ pub async fn start_claude_feed(
         conversation_id: conversation.session_id,
         initial_entries: opening_entries,
         initial_more: from > 0,
+        initial_config: Vec::new(),
         unreadable,
         history: main_initial,
         from,

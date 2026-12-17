@@ -696,4 +696,82 @@ describe("PaneChatBody", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
     await waitFor(() => expect(box).toHaveValue(""));
   });
+
+  test("renders Antigravity model and effort selectors, applies choices, and omits selectors when unreadable (SIGO-1038)", async () => {
+    const setConfig = vi.fn(async () => "set" as const);
+    const agent = {
+      send: vi.fn(async () => "sent" as const),
+      stop: vi.fn(),
+      handsBack: false,
+      uploadImage: vi.fn(),
+      commands: vi.fn(async () => []),
+      setConfig,
+      loadOlder: vi.fn(),
+      tasksFolded: undefined,
+      setTasksFolded: vi.fn(),
+    };
+    const agyConfig = (modelValue: string, effortValue: string) => [
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        value: modelValue,
+        note: "Antigravity also keeps this as its default for new sessions",
+        more: { name: "More models in terminal", command: "model" },
+        choices: [
+          { value: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" },
+          { value: "claude-sonnet-5-5-medium", name: "Claude Sonnet 5.5 (Medium)" },
+        ],
+      },
+      {
+        id: "effort",
+        name: "Effort",
+        category: "thought_level",
+        value: effortValue,
+        note: "For this session only",
+        choices: [
+          { value: "low", name: "Low" },
+          { value: "medium", name: "Medium" },
+          { value: "high", name: "High" },
+        ],
+      },
+    ];
+
+    const { rerender } = render(
+      <PaneChatBody
+        state={{
+          status: "open",
+          conversationId: "conv-agy-1",
+          entries: [],
+          config: agyConfig("gemini-4-neon-high", "high"),
+        }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={agent}
+        agentName="Antigravity"
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Model: Gemini 4 Neon (High)" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Claude Sonnet 5.5 (Medium)" }));
+    expect(setConfig).toHaveBeenCalledExactlyOnceWith("model", "claude-sonnet-5-5-medium");
+
+    await user.click(screen.getByRole("button", { name: "Effort: High" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Low" }));
+    expect(setConfig).toHaveBeenLastCalledWith("effort", "low");
+
+    // Empty config (unreadable settings) omits the settings group cleanly.
+    rerender(
+      <PaneChatBody
+        state={{ status: "open", conversationId: "conv-agy-1", entries: [], config: [] }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={agent}
+        agentName="Antigravity"
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("group", { name: "Antigravity settings" })).toBeNull();
+  });
 });

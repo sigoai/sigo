@@ -683,6 +683,8 @@ struct OpenTaskConfig {
 
 async fn run_open_subscription(mut cfg: OpenTaskConfig) {
     let mut told_not_started = false;
+    let mut last_not_started_config: Vec<sigo_protocol::conversations::v1::ConfigOption> =
+        Vec::new();
     loop {
         if *cfg.cancel_rx.borrow() {
             return;
@@ -734,7 +736,7 @@ async fn run_open_subscription(mut cfg: OpenTaskConfig) {
 
                 let read_result = adapter
                     .read(ReadFeedRequest {
-                        terminal: facts,
+                        terminal: facts.clone(),
                         resolved: session,
                         paths: cfg.paths.clone(),
                         latest_count: CONVERSATIONS_OPEN_LATEST_COUNT,
@@ -775,17 +777,31 @@ async fn run_open_subscription(mut cfg: OpenTaskConfig) {
                     }
                     Err(reason) if is_not_started_reason(reason) => {
                         forward_handle.abort();
+                        let config = if adapter.supports_config() {
+                            adapter.initial_config(&facts, &cfg.paths).await
+                        } else {
+                            Vec::new()
+                        };
                         if !told_not_started {
                             told_not_started = true;
+                            last_not_started_config = config.clone();
                             let _ = cfg.out_tx.send(ChannelResponse {
                                 id: cfg.id,
                                 payload: Some(channel_response::Payload::NotStarted(
-                                    NotStartedEvent { config: Vec::new() },
+                                    NotStartedEvent { config },
                                 )),
                             });
                             let _ = cfg.internal_tx.send(InternalEvent::NotStarted {
                                 id: cfg.id,
                                 adapter: Arc::clone(&adapter),
+                            });
+                        } else if config != last_not_started_config {
+                            last_not_started_config = config.clone();
+                            let _ = cfg.out_tx.send(ChannelResponse {
+                                id: cfg.id,
+                                payload: Some(channel_response::Payload::Config(ConfigEvent {
+                                    options: config,
+                                })),
                             });
                         }
                         tokio::select! {
@@ -804,17 +820,31 @@ async fn run_open_subscription(mut cfg: OpenTaskConfig) {
                 }
             }
             ResolvedWithAdapter::NotStarted { adapter } => {
+                let config = if adapter.supports_config() {
+                    adapter.initial_config(&facts, &cfg.paths).await
+                } else {
+                    Vec::new()
+                };
                 if !told_not_started {
                     told_not_started = true;
+                    last_not_started_config = config.clone();
                     let _ = cfg.out_tx.send(ChannelResponse {
                         id: cfg.id,
                         payload: Some(channel_response::Payload::NotStarted(NotStartedEvent {
-                            config: Vec::new(),
+                            config,
                         })),
                     });
                     let _ = cfg.internal_tx.send(InternalEvent::NotStarted {
                         id: cfg.id,
                         adapter,
+                    });
+                } else if config != last_not_started_config {
+                    last_not_started_config = config.clone();
+                    let _ = cfg.out_tx.send(ChannelResponse {
+                        id: cfg.id,
+                        payload: Some(channel_response::Payload::Config(ConfigEvent {
+                            options: config,
+                        })),
                     });
                 }
                 tokio::select! {
@@ -932,6 +962,7 @@ async fn run_channel_coordinator(
 ) {
     let (internal_tx, mut internal_rx) = mpsc::unbounded_channel::<InternalEvent>();
     let mut openings: HashMap<u64, OpeningHandle> = HashMap::new();
+    let mut not_started_adapters: HashMap<u64, Arc<dyn ChatAdapter>> = HashMap::new();
     let mut feeds: HashMap<u64, ActiveFeed> = HashMap::new();
     let mut references: HashMap<u64, ConversationTerminalRef> = HashMap::new();
     let mut screen_monitors: HashMap<u64, ScreenMonitorHandle> = HashMap::new();
@@ -998,25 +1029,29 @@ async fn run_channel_coordinator(
             Some(internal) = internal_rx.recv() => {
                 match internal {
                     InternalEvent::NotStarted { id, adapter } => {
-                        if openings.contains_key(&id)
-                            && !screen_monitors.contains_key(&id)
-                            && adapter.checks_screen_before_send()
-                            && let Some(reference) = references.get(&id).cloned()
-                        {
-                            let (cancel_tx, cancel_rx) = watch::channel(false);
-                            let task = tokio::spawn(run_screen_monitor(
-                                id,
-                                reference,
-                                adapter,
-                                Arc::clone(&state),
-                                internal_tx.clone(),
-                                cancel_rx,
-                            ));
-                            screen_monitors.insert(id, ScreenMonitorHandle { cancel_tx, task });
+                        if openings.contains_key(&id) {
+                            not_started_adapters.insert(id, Arc::clone(&adapter));
+                            if !screen_monitors.contains_key(&id)
+                                && adapter.checks_screen_before_send()
+                                && let Some(reference) = references.get(&id).cloned()
+                            {
+                                let (cancel_tx, cancel_rx) = watch::channel(false);
+                                let task = tokio::spawn(run_screen_monitor(
+                                    id,
+                                    reference,
+                                    adapter,
+                                    Arc::clone(&state),
+                                    internal_tx.clone(),
+                                    cancel_rx,
+                                ));
+                                screen_monitors
+                                    .insert(id, ScreenMonitorHandle { cancel_tx, task });
+                            }
                         }
                     }
                     InternalEvent::OpenFinished { id } => {
                         openings.remove(&id);
+                        not_started_adapters.remove(&id);
                         if !feeds.contains_key(&id) {
                             references.remove(&id);
                             if let Some(monitor) = screen_monitors.remove(&id) {
@@ -1035,11 +1070,14 @@ async fn run_channel_coordinator(
                         }
                     }
                     InternalEvent::FeedOpened { id, adapter, mut feed } => {
+                        not_started_adapters.remove(&id);
                         if openings.remove(&id).is_none() {
                             feed.stop();
                             continue;
                         }
                         let initial_entries = std::mem::take(&mut feed.initial_entries);
+                        let initial_config = std::mem::take(&mut feed.initial_config);
+                        let config_follows = !initial_config.is_empty();
                         if let Ok(mut guard) = asked_by_sub.lock() {
                             if let Some(q) = adapter.detect_open_question(None, &initial_entries) {
                                 guard.insert(id, q);
@@ -1063,7 +1101,7 @@ async fn run_channel_coordinator(
                             refuses_images: false,
                             cursor: None,
                             from: None,
-                            config_follows: false,
+                            config_follows,
                         };
                         let monitor_adapter = Arc::clone(&adapter);
                         feeds.insert(id, ActiveFeed { adapter, feed });
@@ -1071,6 +1109,14 @@ async fn run_channel_coordinator(
                             id,
                             payload: Some(channel_response::Payload::Opened(opened)),
                         });
+                        if config_follows {
+                            let _ = out_tx.send(ChannelResponse {
+                                id,
+                                payload: Some(channel_response::Payload::Config(ConfigEvent {
+                                    options: initial_config,
+                                })),
+                            });
+                        }
                         if let Some(Some(reason)) = needs_terminal_by_sub.get(&id).copied() {
                             let _ = out_tx.send(ChannelResponse {
                                 id,
@@ -1165,6 +1211,7 @@ async fn run_channel_coordinator(
                                 conversation_id,
                                 history,
                                 latest_count,
+                                initial_config,
                             } => {
                                 let (entries, more) =
                                     active.feed.reopen(conversation_id.clone(), history, latest_count);
@@ -1175,6 +1222,7 @@ async fn run_channel_coordinator(
                                         guard.remove(&id);
                                     }
                                 }
+                                let config_follows = !initial_config.is_empty();
                                 if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
                                     if let Some(text) = update_last_unanswered_user(None, &entries)
                                     {
@@ -1197,12 +1245,22 @@ async fn run_channel_coordinator(
                                     refuses_images: false,
                                     cursor: None,
                                     from: None,
-                                    config_follows: false,
+                                    config_follows,
                                 };
                                 let _ = out_tx.send(ChannelResponse {
                                     id,
                                     payload: Some(channel_response::Payload::Opened(opened)),
                                 });
+                                if config_follows {
+                                    let _ = out_tx.send(ChannelResponse {
+                                        id,
+                                        payload: Some(channel_response::Payload::Config(
+                                            ConfigEvent {
+                                                options: initial_config,
+                                            },
+                                        )),
+                                    });
+                                }
                             }
                             FeedEvent::Unreadable => {
                                 if let Some(mut active) = feeds.remove(&id) {
@@ -1300,6 +1358,7 @@ async fn run_channel_coordinator(
                                 if let Some(handle) = openings.remove(&id) {
                                     handle.stop();
                                 }
+                                not_started_adapters.remove(&id);
                                 if let Some(mut active) = feeds.remove(&id) {
                                     active.feed.stop();
                                 }
@@ -1510,8 +1569,12 @@ async fn run_channel_coordinator(
                             }
                             channel_request::Payload::SetConfig(cfg_req) => {
                                 let seq = cfg_req.seq;
-                                let (Some(reference), Some(active)) =
-                                    (references.get(&id).cloned(), feeds.get(&id))
+                                let adapter = feeds
+                                    .get(&id)
+                                    .map(|active| Arc::clone(&active.adapter))
+                                    .or_else(|| not_started_adapters.get(&id).cloned());
+                                let (Some(reference), Some(adapter)) =
+                                    (references.get(&id).cloned(), adapter)
                                 else {
                                     let _ = out_tx.send(ChannelResponse {
                                         id,
@@ -1524,7 +1587,6 @@ async fn run_channel_coordinator(
                                     });
                                     continue;
                                 };
-                                let adapter = Arc::clone(&active.adapter);
                                 if !adapter.supports_config() {
                                     let _ = out_tx.send(ChannelResponse {
                                         id,
@@ -1776,6 +1838,7 @@ async fn run_channel_coordinator(
     for (_, handle) in openings.drain() {
         handle.stop();
     }
+    not_started_adapters.clear();
     for (_, mut active) in feeds.drain() {
         active.feed.stop();
     }

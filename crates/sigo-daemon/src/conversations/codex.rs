@@ -1657,6 +1657,7 @@ async fn start_codex_feed(
         conversation_id: resolved.session_id,
         initial_entries: opening_entries,
         initial_more: from > 0,
+        initial_config: Vec::new(),
         unreadable,
         history,
         from,

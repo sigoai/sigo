@@ -3,6 +3,7 @@
 mod cloud_host;
 mod conversations_adapter;
 mod conversations_agy;
+mod conversations_agy_settings;
 mod conversations_channel;
 mod conversations_codex;
 mod conversations_draft_guard;

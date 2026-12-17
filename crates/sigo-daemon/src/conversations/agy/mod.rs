@@ -1,10 +1,10 @@
-//! Antigravity (`agy`) native TUI Chat adapter (ADR-0086, SIGO-1033).
+//! Antigravity (`agy`) native TUI Chat adapter (ADR-0086, SIGO-1033, SIGO-1038).
 //!
 //! Submodule layout (split cleanly so SIGO-1035/1036/1037/1038 extend separate files):
 //! - [`resolve`]: live presence-lock (`presence/<conversation>.lock`) discovery and version probing.
 //! - [`transcript`]: `transcript_full.jsonl` parser (`USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC`).
 //! - [`screen`]: normal-input readiness check before sending (extended in SIGO-1035/1036/1037).
-//! - [`settings`]: agent settings stub (implemented in SIGO-1038).
+//! - [`settings`]: Decision 0114 agent settings reader, live tracker, and command builder (SIGO-1038).
 
 pub mod resolve;
 pub mod screen;
@@ -16,19 +16,24 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use sigo_protocol::conversations::v1::UnavailableReason;
+use herdr_client::session::{CoreRpcCallOptions, CoreSession};
+use herdr_client::types::{METHOD_TERMINAL_SEND, SendResult, TerminalSendParams};
+use sigo_protocol::conversations::v1::{ConfigFailureReason, ConfigOption, UnavailableReason};
 use tokio::sync::{mpsc, watch};
 
 use crate::conversations::ANTIGRAVITY_APP;
 use crate::conversations::adapter::{
-    AdapterPaths, BoxFuture, ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest,
+    AdapterPaths, BoxFuture, CORE_INPUT_TIMEOUT, ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest,
     ResolvedConversation, ResolvedSession, ScreenState, StopAction, TerminalFacts, VersionRange,
 };
 use crate::conversations::agy::resolve::{
     agy_transcript_path, detect_agy_version, find_agy_lock_for_pid,
 };
 use crate::conversations::agy::screen::{detect_agy_screen, read_agy_input_draft};
-use crate::conversations::agy::transcript::open_agy_transcript_reader;
+use crate::conversations::agy::settings::{
+    AgySettingsTracker, agy_setting_command, read_initial_agy_config,
+};
+use crate::conversations::agy::transcript::open_agy_transcript_reader_with_settings;
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget};
 use crate::conversations::tail::TranscriptReader;
 use crate::files::watch::{RawDirectoryWatcher, RawFsEvent};
@@ -45,6 +50,8 @@ const LOCK_RECHECK_INTERVAL: Duration = Duration::from_millis(300);
 struct AgyResolved {
     pid: u32,
     agy_home: PathBuf,
+    argv: Vec<String>,
+    allow_live_probe: bool,
     conversation_id: String,
     transcript_path: PathBuf,
 }
@@ -94,6 +101,7 @@ impl ChatAdapter for AgyAdapter {
             .home_override
             .clone()
             .unwrap_or_else(|| paths.agy_home.clone());
+        let allow_live_probe = self.home_override.is_none() && self.version_override.is_none();
         let version_override = self.version_override.clone();
         let argv = terminal.argv.clone();
         let range = self.version_range();
@@ -113,6 +121,8 @@ impl ChatAdapter for AgyAdapter {
                         let resolved = AgyResolved {
                             pid,
                             agy_home,
+                            argv,
+                            allow_live_probe,
                             conversation_id: conversation_id.clone(),
                             transcript_path: transcript_path.clone(),
                         };
@@ -166,6 +176,70 @@ impl ChatAdapter for AgyAdapter {
     fn stop_action(&self) -> StopAction {
         StopAction::Keys(vec!["esc".to_owned()])
     }
+
+    fn supports_config(&self) -> bool {
+        true
+    }
+
+    fn initial_config<'a>(
+        &'a self,
+        terminal: &'a TerminalFacts,
+        paths: &'a AdapterPaths,
+    ) -> BoxFuture<'a, Vec<ConfigOption>> {
+        let agy_home = self
+            .home_override
+            .clone()
+            .unwrap_or_else(|| paths.agy_home.clone());
+        let allow_live_probe = self.home_override.is_none() && self.version_override.is_none();
+        let pid = terminal.pid;
+        let argv = terminal.argv.clone();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                read_initial_agy_config(pid, &agy_home, &argv, allow_live_probe)
+            })
+            .await
+            .unwrap_or_default()
+        })
+    }
+
+    fn set_config<'a>(
+        &'a self,
+        session: &'a CoreSession,
+        terminal_address: &'a str,
+        config_id: &'a str,
+        value: &'a str,
+    ) -> BoxFuture<'a, Result<(), ConfigFailureReason>> {
+        let command = agy_setting_command(config_id, value);
+        Box::pin(async move {
+            let Some(command) = command else {
+                return Err(ConfigFailureReason::Failed);
+            };
+            let opts = CoreRpcCallOptions {
+                timeout: Some(CORE_INPUT_TIMEOUT),
+                write: true,
+            };
+            match session
+                .call_typed::<_, SendResult>(
+                    METHOD_TERMINAL_SEND,
+                    &TerminalSendParams {
+                        caller: None,
+                        condition: None,
+                        force: Some(false),
+                        text: command,
+                        terminal: terminal_address.to_owned(),
+                        timeout: None,
+                        wait: Some(false),
+                    },
+                    opts,
+                )
+                .await
+            {
+                Ok(_) => Ok(()),
+                Err(err) if err.is_write_outcome_unknown() => Err(ConfigFailureReason::Unknown),
+                Err(_) => Err(ConfigFailureReason::Failed),
+            }
+        })
+    }
 }
 
 async fn start_agy_feed(
@@ -178,13 +252,27 @@ async fn start_agy_feed(
     let watcher_res = RawDirectoryWatcher::start(&resolved.agy_home);
 
     let initial_path = resolved.transcript_path.clone();
-    let (reader, history, unreadable) =
-        tokio::task::spawn_blocking(move || open_agy_transcript_reader(&initial_path))
-            .await
-            .map_err(io::Error::other)??;
+    let agy_home_for_init = resolved.agy_home.clone();
+    let argv_for_init = resolved.argv.clone();
+    let pid_for_init = resolved.pid;
+    let allow_live_probe = resolved.allow_live_probe;
+    let (reader, history, unreadable, settings_tracker) = tokio::task::spawn_blocking(move || {
+        let opened = open_agy_transcript_reader_with_settings(&initial_path)?;
+        let tracker = AgySettingsTracker::new(
+            pid_for_init,
+            agy_home_for_init,
+            argv_for_init,
+            allow_live_probe,
+            opened.settings,
+        );
+        Ok::<_, io::Error>((opened.reader, opened.entries, opened.unreadable, tracker))
+    })
+    .await
+    .map_err(io::Error::other)??;
 
     let initial_entries = latest_within_budget(&history, latest_count, FRAME_ENTRIES_BUDGET);
     let from = history.len().saturating_sub(initial_entries.len());
+    let initial_config = settings_tracker.current_options();
 
     let (stop_tx, stop_rx) = watch::channel(false);
     let mut handles = Vec::new();
@@ -195,6 +283,7 @@ async fn start_agy_feed(
             resolved.agy_home,
             resolved.conversation_id.clone(),
             reader,
+            settings_tracker,
             latest_count,
             watcher_res.ok(),
             event_tx,
@@ -207,6 +296,7 @@ async fn start_agy_feed(
         conversation_id: resolved.conversation_id,
         initial_entries,
         initial_more: from > 0,
+        initial_config,
         unreadable,
         history,
         from,
@@ -222,6 +312,7 @@ async fn run_agy_watcher(
     agy_home: PathBuf,
     initial_conversation_id: String,
     initial_reader: TranscriptReader,
+    initial_settings: AgySettingsTracker,
     latest_count: usize,
     watcher: Option<(RawDirectoryWatcher, mpsc::UnboundedReceiver<RawFsEvent>)>,
     event_tx: mpsc::UnboundedSender<FeedEvent>,
@@ -235,6 +326,7 @@ async fn run_agy_watcher(
 
     let mut current_conversation_id = initial_conversation_id;
     let mut reader = initial_reader;
+    let mut settings_tracker = initial_settings;
     let mut lock_ticker = tokio::time::interval(LOCK_RECHECK_INTERVAL);
     lock_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     lock_ticker.tick().await;
@@ -286,53 +378,64 @@ async fn run_agy_watcher(
             && new_conv_id != current_conversation_id
         {
             let new_path = agy_transcript_path(&agy_home, &new_conv_id);
-            let reopened =
-                tokio::task::spawn_blocking(move || open_agy_transcript_reader(&new_path))
-                    .await
-                    .ok()
-                    .and_then(Result::ok);
-            if let Some((next_reader, next_history, next_unreadable)) = reopened {
+            let step = tokio::task::spawn_blocking(move || {
+                let reopened = open_agy_transcript_reader_with_settings(&new_path).ok();
+                let next_config = reopened
+                    .as_ref()
+                    .map(|opened| settings_tracker.switch_transcript(Arc::clone(&opened.settings)));
+                (settings_tracker, reopened, next_config)
+            })
+            .await;
+            let Ok((next_tracker, reopened, next_config)) = step else {
+                break;
+            };
+            settings_tracker = next_tracker;
+            if let Some(opened) = reopened {
                 current_conversation_id = new_conv_id.clone();
-                reader = next_reader;
-                if next_unreadable {
+                reader = opened.reader;
+                if opened.unreadable {
                     let _ = event_tx.send(FeedEvent::Unreadable);
                     break;
                 }
                 let _ = event_tx.send(FeedEvent::Reopened {
                     conversation_id: new_conv_id,
-                    history: next_history,
+                    history: opened.entries,
                     latest_count,
+                    initial_config: next_config.unwrap_or_default(),
                 });
             }
             continue;
         }
 
-        // Read incremental transcript delta when triggered by OS filesystem events (or fallback
-        // when OS watcher is unavailable on unsupported platforms).
+        // Read incremental transcript delta and check settings sources when triggered by OS
+        // filesystem events (or fallback when OS watcher is unavailable on unsupported platforms).
         if !is_fs_event && fs_rx.is_some() {
             continue;
         }
 
         let step = tokio::task::spawn_blocking(move || {
             let res = reader.read_delta();
-            (reader, res)
+            let config_update = settings_tracker.poll_update();
+            (reader, settings_tracker, res, config_update)
         })
         .await;
-        let Ok((next_reader, delta_res)) = step else {
+        let Ok((next_reader, next_tracker, delta_res, config_update)) = step else {
             break;
         };
         reader = next_reader;
+        settings_tracker = next_tracker;
 
-        let Ok(delta) = delta_res else {
-            // File may not exist yet right after `/clear` before the first prompt.
-            continue;
-        };
-        if delta.became_unreadable {
-            let _ = event_tx.send(FeedEvent::Unreadable);
-            break;
+        if let Ok(delta) = delta_res {
+            if delta.became_unreadable {
+                let _ = event_tx.send(FeedEvent::Unreadable);
+                break;
+            }
+            if !delta.entries.is_empty() {
+                let _ = event_tx.send(FeedEvent::Entries(delta.entries));
+            }
         }
-        if !delta.entries.is_empty() {
-            let _ = event_tx.send(FeedEvent::Entries(delta.entries));
+        if let Some(options) = config_update {
+            let _ = event_tx.send(FeedEvent::Config(options));
         }
     }
 }

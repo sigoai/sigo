@@ -1,0 +1,8 @@
+{
+  "agentMode": "accept-edits",
+  "model": "Gemini 4 Neon (High)",
+  "toolPermission": "always-proceed",
+  "trustedWorkspaces": [
+    "/work/demo"
+  ]
+}
