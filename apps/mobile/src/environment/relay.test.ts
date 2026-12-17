@@ -5,6 +5,7 @@ import {
   encodeMessageFrame,
   encodeTrailerFrame,
   EnvironmentService,
+  InboxService,
   StatusCode,
   TerminalService,
 } from "@sigo/daemon-protocol";
@@ -114,6 +115,7 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
         const { method } = decodeOpenHeader(streamOptions.metadata);
         const isHello = method === EnvironmentService.method.hello.path;
         const isCatalog = method === TerminalService.method.listCatalog.path;
+        const isInboxStream = method === InboxService.method.streamInbox.path;
         if (!isHello) fixture.endpoints.push({ method });
         return {
           id: fixture.endpoints.length,
@@ -137,6 +139,23 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
                     host: "cli",
                   },
                   degraded: [],
+                });
+                yield encodeTrailerFrame({ status: StatusCode.OK, message: "", domainCode: "" });
+                return;
+              }
+              if (isInboxStream) {
+                yield encodeMessageFrame(InboxService.method.streamInbox.output, {
+                  cursor: { id: "inbox-1", seq: 1 },
+                  event: {
+                    case: "snapshot",
+                    value: {
+                      $typeName: "sigo.terminals.v1.InboxSnapshot",
+                      entries: [],
+                      approvals: [],
+                      hasFallback: false,
+                      fallback: [],
+                    },
+                  },
                 });
                 yield encodeTrailerFrame({ status: StatusCode.OK, message: "", domainCode: "" });
                 return;
@@ -217,6 +236,7 @@ vi.mock("./device-label.ts", () => ({
 
 const { reconnectMobileEnvironment, relayConnectionFor } = await import("./relay.ts");
 const { readJson } = await import("./connection.ts");
+const { subscribeInbox } = await import("../environment-api.ts");
 const { AccessRefused, ApprovalPending } = await import("./join.ts");
 const service = new URL("https://api.example.test");
 
@@ -263,6 +283,17 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
     ]),
   );
   expect(fixture.endpoints).toHaveLength(4);
+});
+
+test("the Inbox subscription reaches the Computer and yields its snapshot", async () => {
+  const inboxes = [];
+  for await (const inbox of subscribeInbox(
+    relayConnectionFor(service, "env-1"),
+    AbortSignal.timeout(1_000),
+  ))
+    inboxes.push(inbox);
+  expect(fixture.endpoints).toEqual([{ method: InboxService.method.streamInbox.path }]);
+  expect(inboxes).toEqual([{ entries: [], fallback: null }]);
 });
 
 test.each([

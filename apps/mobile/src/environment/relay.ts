@@ -29,6 +29,8 @@ const targets = new Map<string, Target>();
 const connections = new Map<string, Target>();
 const speculative = new Set<string>();
 
+const INBOX_STREAM_PATH = "/api/inbox/stream";
+
 const PROTO_MOBILE_INBOX_PATHS = new Set([
   "/api/inbox",
   "/api/inbox/mark",
@@ -58,6 +60,10 @@ const protoMobileHandlers = {
       if (path === INBOX_DISPLAY_SUBSCRIPTION_PATH) {
         const { openProtoInboxDisplayChannelRead } = await import("@sigo/terminals/proto-inbox");
         return openProtoInboxDisplayChannelRead(session, body, options.signal);
+      }
+      if (path === INBOX_STREAM_PATH) {
+        const { openInboxStreamChannelRead } = await import("../inbox/inbox-stream-channel.ts");
+        return openInboxStreamChannelRead(session, body, options.signal);
       }
       if (path === followUpAuthorizationPath || path === followUpResponderProbePath) {
         const { openMobileExplainerChannelRequest } =
