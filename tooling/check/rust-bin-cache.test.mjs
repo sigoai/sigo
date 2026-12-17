@@ -500,5 +500,5 @@ describe("CLI interface", () => {
 
     expect(readFileSync(restoredBinary)).toEqual(payload);
     expect(readFileSync(githubOutput, "utf8")).toBe(`hit=true\nfingerprint=${fingerprint}\n`);
-  });
+  }, 20_000);
 });

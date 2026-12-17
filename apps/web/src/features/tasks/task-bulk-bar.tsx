@@ -142,7 +142,7 @@ export function TaskBulkBar({
           >
             <Trash2 aria-hidden="true" className="size-3.5" />
             <span>Delete</span>
-            <Kbd variant="plain" aria-hidden="true">
+            <Kbd variant="plain" aria-hidden="true" className="opacity-100">
               {isAppleTaskKeyboard ? "\u2318\u232b" : "Ctrl+Backspace"}
             </Kbd>
           </button>
