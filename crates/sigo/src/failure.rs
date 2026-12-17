@@ -562,7 +562,7 @@ fn api_call(mut error: DomainError) -> CliError {
             "sigo update",
         ),
         "update_daemon" => NEGOTIATION,
-        "permission_denied" => PERMISSION,
+        "permission_denied" | "owner_only" => PERMISSION,
         _ => match error.kind {
             ErrorKind::InvalidArgument => INPUT,
             ErrorKind::Unauthenticated => SIGN_IN,
