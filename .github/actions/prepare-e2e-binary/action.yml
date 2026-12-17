@@ -1,0 +1,149 @@
+name: Prepare sigo release binary
+description: >-
+  Restore the platform sigo release binary from the L3 R2 cache when available, or build it once
+  with sccache and optionally save it back on trusted write runs.
+inputs:
+  cache-url:
+    description: Base URL of the L3 Rust binary cache worker.
+    default: https://turbo-cache.sigo.sh
+  cache-token:
+    description: Bearer token for reading the L3 Rust binary cache.
+    default: ""
+  restore-cache:
+    description: Set to "false" (for example on schedule) to bypass L3 restore and rebuild.
+    default: "true"
+  save-cache:
+    description: Set to "true" on trusted write runs to upload newly compiled binaries to the L3 cache.
+    default: "false"
+  save-cache-token:
+    description: Write-capable bearer token for saving newly compiled binaries to the L3 cache.
+    default: ""
+  sccache-endpoint:
+    description: S3-compatible R2 endpoint URL for sccache.
+    default: ""
+  sccache-access-key-id:
+    description: R2 S3 access key ID for sccache.
+    default: ""
+  sccache-secret-access-key:
+    description: R2 S3 secret access key for sccache.
+    default: ""
+  sccache-recache:
+    description: Set to "true" to force sccache to refresh existing cache entries.
+    default: "false"
+  sccache-read-only:
+    description: Set to "true" to run sccache in S3 READ_ONLY mode.
+    default: "true"
+  check-size-budget:
+    description: Set to "true" to enforce the <= 16 MiB executable size budget after preparing the binary.
+    default: "true"
+  require-bloat:
+    description: Set to "true" on Linux to require the isolated [profile.bloat] cargo-bloat breakdown.
+    default: "false"
+outputs:
+  cache-hit:
+    description: Whether the release binary was restored from the L3 cache.
+    value: ${{ steps.restore.outputs.hit || 'false' }}
+  fingerprint:
+    description: Content-addressed SHA-256 fingerprint of the Rust release binary.
+    value: ${{ steps.restore.outputs.fingerprint || '' }}
+  binary-path:
+    description: Staged path of the executable sigo release binary.
+    value: target/release/sigo
+runs:
+  using: composite
+  steps:
+    - id: restore
+      name: Restore Rust release binary from L3 cache
+      if: inputs.restore-cache == 'true'
+      shell: bash
+      env:
+        SIGO_RUST_BIN_CACHE_URL: ${{ inputs.cache-url }}
+        SIGO_RUST_BIN_CACHE_TOKEN: ${{ inputs.cache-token }}
+        RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || 'aarch64-apple-darwin' }}
+        BIN_OUT: ${{ runner.os == 'Linux' && 'target/x86_64-unknown-linux-musl/release/sigo' || 'target/release/sigo' }}
+      run: node tooling/check/rust-bin-cache.mjs restore --target "$RUST_TARGET" --out "$BIN_OUT"
+    - name: Stage restored release binary
+      if: steps.restore.outputs.hit == 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ "$RUNNER_OS" == "Linux" ]]; then
+          mkdir -p target/release
+          cp target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
+          chmod +x target/x86_64-unknown-linux-musl/release/sigo
+        fi
+        chmod +x target/release/sigo
+    - name: Install Linux musl target
+      if: runner.os == 'Linux' && (steps.restore.outputs.hit != 'true' || (inputs.check-size-budget == 'true' && inputs.require-bloat == 'true'))
+      shell: bash
+      run: |
+        set -euo pipefail
+        # The hosted runner image can ship a stale packages.microsoft.com source whose
+        # InRelease now returns 403; drop only that source before updating Ubuntu lists.
+        sudo sh -c '
+          for list in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+            if [ -f "$list" ] && grep -q "packages.microsoft.com" "$list"; then rm -f "$list"; fi
+          done
+        '
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends musl-tools
+        rustup target add x86_64-unknown-linux-musl
+    - name: Install cargo-bloat
+      if: runner.os == 'Linux' && inputs.check-size-budget == 'true' && inputs.require-bloat == 'true'
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-bloat
+    - name: Set up sccache and Cargo registry cache
+      if: steps.restore.outputs.hit != 'true' || (runner.os == 'Linux' && inputs.check-size-budget == 'true' && inputs.require-bloat == 'true')
+      uses: ./.github/actions/setup-sccache
+      with:
+        endpoint: ${{ inputs.sccache-endpoint }}
+        access-key-id: ${{ inputs.sccache-access-key-id }}
+        secret-access-key: ${{ inputs.sccache-secret-access-key }}
+        recache: ${{ inputs.sccache-recache }}
+        read-only: ${{ inputs.sccache-read-only }}
+    - name: Build static Linux musl release binary
+      if: runner.os == 'Linux' && steps.restore.outputs.hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
+        mkdir -p target/release
+        cp target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
+        chmod +x target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
+    - name: Build macOS release binary
+      if: runner.os == 'macOS' && steps.restore.outputs.hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        cargo build --release --locked -p sigo
+        chmod +x target/release/sigo
+    - name: Enforce <= 16 MiB executable size budget (Linux)
+      if: runner.os == 'Linux' && inputs.check-size-budget == 'true'
+      shell: bash
+      env:
+        REQUIRE_BLOAT: ${{ inputs.require-bloat == 'true' && '--require-bloat' || '' }}
+      run: node tooling/check/rust-size-budget.mjs --target x86_64-unknown-linux-musl ${REQUIRE_BLOAT:+"$REQUIRE_BLOAT"}
+    - name: Enforce <= 16 MiB executable size budget (macOS)
+      if: runner.os == 'macOS' && inputs.check-size-budget == 'true'
+      shell: bash
+      run: node tooling/check/rust-size-budget.mjs
+    - name: Save Rust release binary to L3 cache
+      if: steps.restore.outputs.hit != 'true' && inputs.save-cache == 'true'
+      shell: bash
+      env:
+        SIGO_RUST_BIN_CACHE_URL: ${{ inputs.cache-url }}
+        SIGO_RUST_BIN_CACHE_TOKEN: ${{ inputs.save-cache-token || inputs.cache-token }}
+        RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || 'aarch64-apple-darwin' }}
+        BIN_PATH: ${{ runner.os == 'Linux' && 'target/x86_64-unknown-linux-musl/release/sigo' || 'target/release/sigo' }}
+      run: node tooling/check/rust-bin-cache.mjs save --target "$RUST_TARGET" --binary "$BIN_PATH"
+    - name: Report sccache statistics
+      if: always() && env.RUSTC_WRAPPER == 'sccache'
+      shell: bash
+      run: |
+        {
+          echo "### sccache stats"
+          echo '```text'
+          sccache --show-stats || true
+          echo '```'
+        } | tee -a "$GITHUB_STEP_SUMMARY" || true

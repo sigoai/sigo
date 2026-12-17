@@ -38,6 +38,7 @@ jobs:
       e2e-shards: ${{ steps.scope.outputs.e2e-shards }}
       e2e-real-core-shards: ${{ steps.scope.outputs.e2e-real-core-shards }}
       mobile-bundle-shards: ${{ steps.scope.outputs.mobile-bundle-shards }}
+      sigo-bin-platforms: ${{ steps.scope.outputs.sigo-bin-platforms }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -367,9 +368,55 @@ jobs:
       - run: pnpm proto:gen
       - run: pnpm build:test --filter=@sigo/terminal-renderer... --filter=@sigo/terminal-view...
       - run: node tooling/check/run-ci-test-suite.mjs test-browser
+  sigo-bin:
+    # Build or L3-restore the platform sigo release binary once so cli-binary, e2e, e2e-real-core,
+    # and desktop reuse the exact same executable without recompiling Rust.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'sigo-bin')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.plan.outputs.sigo-bin-platforms) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: ./.github/actions/prepare-e2e-binary
+        with:
+          cache-url: https://turbo-cache.sigo.sh
+          cache-token: ${{ env.TURBO_TOKEN }}
+          restore-cache: ${{ github.event_name != 'schedule' && 'true' || 'false' }}
+          save-cache: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && 'true' || 'false' }}
+          save-cache-token: ${{ secrets.TURBO_TOKEN }}
+          sccache-endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          sccache-access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          sccache-secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+          sccache-recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          sccache-read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
+          check-size-budget: "true"
+          require-bloat: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sigo-bin-${{ matrix.os }}
+          path: target/release/sigo
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+      - uses: ./.github/actions/record-ci-shard
+        with:
+          job: sigo-bin
+          shard: ${{ matrix.os }}
   cli-binary:
     if: contains(fromJSON(needs.plan.outputs.jobs), 'cli-binary')
-    needs: plan
+    needs: [plan, sigo-bin]
     strategy:
       fail-fast: false
       matrix:
@@ -387,71 +434,32 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          # Only Linux builds @sigo/web for standalone CLI E2E; macOS only verifies daemon-service.spec.ts.
+          # Only Linux builds @sigo/web (WASM terminal renderer + VT) for standalone CLI E2E;
+          # macOS only builds @sigo/server and @sigo/relay-worker for daemon-service.spec.ts.
+          rust: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}
           terminal-vt: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}
           playwright-cache: "false"
-      - name: Install Linux musl target
-        if: runner.os == 'Linux'
+      - name: Download prepared sigo release binary
+        uses: actions/download-artifact@v4
+        with:
+          name: sigo-bin-${{ matrix.os }}
+          path: target/release
+      - name: Stage sigo release binary
         shell: bash
         run: |
-          # The hosted runner image can ship a stale packages.microsoft.com source whose
-          # InRelease now returns 403; drop only that source before updating Ubuntu lists.
-          sudo sh -c '
-            for list in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
-              if [ -f "$list" ] && grep -q "packages.microsoft.com" "$list"; then rm -f "$list"; fi
-            done
-          '
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools
-          rustup target add x86_64-unknown-linux-musl
-      - if: runner.os == 'Linux'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-bloat
-      - uses: ./.github/actions/setup-sccache
-        with:
-          endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
-          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
-          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
-          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
-          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
-      - id: rust-bin-cache
-        name: Restore Rust release binary from L3 cache
-        if: github.event_name != 'schedule'
-        env:
-          SIGO_RUST_BIN_CACHE_URL: https://turbo-cache.sigo.sh
-          SIGO_RUST_BIN_CACHE_TOKEN: ${{ env.TURBO_TOKEN }}
-          RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || 'aarch64-apple-darwin' }}
-          BIN_OUT: ${{ runner.os == 'Linux' && 'target/x86_64-unknown-linux-musl/release/sigo' || 'target/release/sigo' }}
-        run: node tooling/check/rust-bin-cache.mjs restore --target "$RUST_TARGET" --out "$BIN_OUT"
-      - name: Stage restored Linux release binary
-        if: runner.os == 'Linux' && steps.rust-bin-cache.outputs.hit == 'true'
-        run: |
-          mkdir -p target/release
-          cp target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
+          set -euo pipefail
+          chmod +x target/release/sigo
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            mkdir -p target/x86_64-unknown-linux-musl/release
+            cp target/release/sigo target/x86_64-unknown-linux-musl/release/sigo
+            chmod +x target/x86_64-unknown-linux-musl/release/sigo
+          fi
       - name: Build Linux E2E test dependencies
         if: runner.os == 'Linux'
         run: pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
-      - name: Build static Linux musl release binary
-        if: runner.os == 'Linux' && steps.rust-bin-cache.outputs.hit != 'true'
-        run: |
-          cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
-          mkdir -p target/release
-          cp target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
       - name: Build macOS service test dependencies
         if: runner.os == 'macOS'
         run: pnpm build:test --filter=@sigo/server... --filter=@sigo/relay-worker...
-      - name: Build macOS release binary
-        if: runner.os == 'macOS' && steps.rust-bin-cache.outputs.hit != 'true'
-        run: pnpm build:cli
-      - name: Enforce <= 16 MiB executable size budget (Linux)
-        if: runner.os == 'Linux'
-        env:
-          REQUIRE_BLOAT: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--require-bloat' || '' }}
-        run: node tooling/check/rust-size-budget.mjs --target x86_64-unknown-linux-musl ${REQUIRE_BLOAT:+"$REQUIRE_BLOAT"}
-      - name: Enforce <= 16 MiB executable size budget (macOS)
-        if: runner.os == 'macOS'
-        run: node tooling/check/rust-size-budget.mjs
       - name: Require CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
         if: runner.os == 'Linux'
         run: node tooling/check/measure-cli-startup.mjs --warmup 1 --samples 100 --baseline auto --budget-p50 5 --budget-p99 15 target/x86_64-unknown-linux-musl/release/sigo
@@ -502,30 +510,10 @@ jobs:
       - name: Verify offline overview and completion against the isolated Service and core
         if: runner.os == 'Linux'
         run: pnpm test:e2e --project=web --workers=1 tooling/tests/cli-agent.spec.ts tooling/tests/cli-workspace.spec.ts --grep 'offline overview|compiled completion'
-      - name: Save Rust release binary to L3 cache
-        if: >-
-          steps.rust-bin-cache.outputs.hit != 'true' &&
-          ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule')
-        env:
-          SIGO_RUST_BIN_CACHE_URL: https://turbo-cache.sigo.sh
-          SIGO_RUST_BIN_CACHE_TOKEN: ${{ secrets.TURBO_TOKEN }}
-          RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || 'aarch64-apple-darwin' }}
-          BIN_PATH: ${{ runner.os == 'Linux' && 'target/x86_64-unknown-linux-musl/release/sigo' || 'target/release/sigo' }}
-        run: node tooling/check/rust-bin-cache.mjs save --target "$RUST_TARGET" --binary "$BIN_PATH"
-      - name: Report sccache statistics
-        if: always() && env.RUSTC_WRAPPER == 'sccache'
-        shell: bash
-        run: |
-          {
-            echo "### sccache stats"
-            echo '```text'
-            sccache --show-stats || true
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY" || true
   e2e:
     # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.
     # e2e-real-core runs the Web project against an isolated core when selected.
-    needs: [plan, test-discovery]
+    needs: [plan, test-discovery, sigo-bin]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e')
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -545,7 +533,14 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm build:e2e
+      - name: Download prepared sigo release binary
+        uses: actions/download-artifact@v4
+        with:
+          name: sigo-bin-ubuntu-24.04
+          path: target/release
+      - name: Mark sigo release binary executable
+        run: chmod +x target/release/sigo
+      - run: pnpm build:test
       - name: Run fixture Web shard
         env:
           SHARD: ${{ matrix.shard }}
@@ -673,7 +668,7 @@ jobs:
     # (SIGO-343). macOS on purpose: frame-by-frame and rendering specs need a real GPU (Metal/WebGPU).
     # One worker per runner: the hosted runner has 3 vCPUs and a paravirtual GPU, and every test already runs a
     # browser, an isolated core, and a Host daemon.
-    needs: [plan, test-discovery]
+    needs: [plan, test-discovery, sigo-bin]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core')
     runs-on: macos-15
     timeout-minutes: 40
@@ -694,7 +689,14 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
       - run: pnpm exec playwright install chromium
-      - run: pnpm build:e2e
+      - name: Download prepared sigo release binary
+        uses: actions/download-artifact@v4
+        with:
+          name: sigo-bin-macos-15
+          path: target/release
+      - name: Mark sigo release binary executable
+        run: chmod +x target/release/sigo
+      - run: pnpm build:test
       - uses: ./.github/actions/setup-herdr-core
       - name: Run Web specs against the isolated core
         env:
@@ -717,12 +719,13 @@ jobs:
           if-no-files-found: ignore
   desktop:
     # Desktop packaging runs the same workflow before it builds (desktop-package.yml).
-    needs: [plan, test-discovery]
+    needs: [plan, test-discovery, sigo-bin]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'desktop')
     uses: ./.github/workflows/desktop-e2e.yml
     with:
       coverage: ${{ needs.test-discovery.outputs.coverage || '{}' }}
       force: ${{ needs.plan.outputs.force == 'true' }}
+      sigo-bin-artifact: sigo-bin-ubuntu-24.04
     secrets:
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
   clean-build:
@@ -756,6 +759,7 @@ jobs:
         test-integration,
         test-browser,
         mobile-bundle,
+        sigo-bin,
         e2e,
         cli-binary,
         gallery-linux,
@@ -777,6 +781,7 @@ jobs:
         if: >-
           needs.plan.result == 'success' &&
           (contains(fromJSON(needs.plan.outputs.jobs), 'test-web') ||
+          contains(fromJSON(needs.plan.outputs.jobs), 'sigo-bin') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'e2e-real-core') ||
           contains(fromJSON(needs.plan.outputs.jobs), 'mobile-bundle'))
@@ -806,6 +811,7 @@ jobs:
         test-integration,
         test-browser,
         mobile-bundle,
+        sigo-bin,
         e2e,
         cli-binary,
         gallery-linux,

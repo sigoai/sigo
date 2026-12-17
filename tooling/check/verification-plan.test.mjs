@@ -75,7 +75,7 @@ test("retains the baseline's reverse dependency after a workspace edge is remove
       "@sigo/server": ["apps/server/package.json", "packages/state/src/index.ts"],
       "@sigo/state": ["packages/state/src/index.ts"],
     },
-    jobs: ["static", "types", "test", "test-discovery", "test-integration", "e2e"],
+    jobs: ["static", "types", "test", "test-discovery", "test-integration", "sigo-bin", "e2e"],
   });
 });
 
@@ -90,7 +90,7 @@ test.each([
     checks: {
       "e2e-real-core": {
         reasons: [file],
-        prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
+        prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "herdr-core"],
       },
     },
     releaseRisk: ["e2e-real-core"],
@@ -111,6 +111,7 @@ test("reports failures outside the plan when the full matrix executed", () => {
     "test-discovery": { result: "success" },
     "test-web": { result: "success" },
     "test-integration": { result: "success" },
+    "sigo-bin": { result: "success" },
     "cli-binary": { result: "success" },
     "test-browser": { result: "success" },
     "mobile-bundle": { result: "success" },
@@ -134,7 +135,15 @@ test("reports failures outside the plan when the full matrix executed", () => {
     plan: {
       base,
       candidate,
-      jobs: ["static", "types", "test", "test-discovery", "test-integration", "desktop"],
+      jobs: [
+        "static",
+        "types",
+        "test",
+        "test-discovery",
+        "test-integration",
+        "sigo-bin",
+        "desktop",
+      ],
     },
     comparison: {
       fullMatrix: true,
@@ -155,6 +164,7 @@ test.each([
       "test-discovery",
       "test-web",
       "test-integration",
+      "sigo-bin",
       "gallery-linux",
       "e2e",
     ],
@@ -169,6 +179,7 @@ test.each([
       "test-discovery",
       "test-web",
       "test-integration",
+      "sigo-bin",
       "test-browser",
       "gallery-linux",
       "e2e",
@@ -177,7 +188,7 @@ test.each([
   ],
   [
     "apps/server/src/routes.ts",
-    ["static", "types", "test", "test-discovery", "test-integration", "e2e"],
+    ["static", "types", "test", "test-discovery", "test-integration", "sigo-bin", "e2e"],
     undefined,
   ],
 ])("selects ordinary verification for %s", (file, jobs, desktopImpact) => {
@@ -209,6 +220,7 @@ test.each([
       "rust",
       "test",
       "test-discovery",
+      "sigo-bin",
       "test-browser",
       "renderer-gpu",
       "e2e-real-core",
@@ -219,7 +231,7 @@ test.each([
     "apps/desktop",
     "@sigo/desktop",
     "src/clipboard-image.ts",
-    ["static", "types", "test", "test-discovery", "test-integration", "desktop"],
+    ["static", "types", "test", "test-discovery", "test-integration", "sigo-bin", "desktop"],
   ],
   [
     "Mobile",
@@ -287,11 +299,11 @@ test("recomputes release risk for the exact baseline and each candidate without 
       checks: {
         e2e: {
           reasons: expect.arrayContaining([relay]),
-          prerequisites: ["build:e2e", "playwright:chromium"],
+          prerequisites: ["sigo-bin", "build:test", "playwright:chromium"],
         },
         "e2e-real-core": {
           reasons: [relay],
-          prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
+          prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "herdr-core"],
         },
       },
       releaseRisk: ["e2e-real-core"],
@@ -308,6 +320,7 @@ const matrix = [
   "test-discovery",
   "test-web",
   "test-integration",
+  "sigo-bin",
   "cli-binary",
   "mobile-bundle",
   "test-browser",
@@ -393,6 +406,7 @@ test("compares the tested PR merge tree with its target base", () => {
         "test-discovery",
         "test-web",
         "test-integration",
+        "sigo-bin",
         "gallery-linux",
         "e2e",
       ],
@@ -455,28 +469,47 @@ test("uses the execution plan only after incremental CI is enabled", () => {
 });
 
 test.each([
-  ["Cargo.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
+  ["Cargo.toml", ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"]],
   ["deny.toml", ["static", "types", "rust", "test", "test-discovery"]],
   ["clippy.toml", ["static", "types", "rust", "test", "test-discovery"]],
   [".config/nextest.toml", ["static", "types", "rust", "test", "test-discovery"]],
-  [".cargo/config.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
-  ["rust-toolchain.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
+  [
+    ".cargo/config.toml",
+    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
+  ],
+  [
+    "rust-toolchain.toml",
+    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
+  ],
   [
     "proto/sigo/v1/daemon.proto",
-    ["static", "types", "rust", "test", "test-discovery", "cli-binary"],
+    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
   ],
-  ["herdr.lock.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
+  [
+    "herdr.lock.toml",
+    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
+  ],
   [
     "packages/golden-vectors/vectors/inbox/inbox.json",
     ["static", "types", "rust", "test", "test-discovery"],
   ],
   [
     "contexts/conversations/test/fixtures/fake-acp-agent.mjs",
-    ["static", "types", "rust", "test", "test-discovery", "cli-binary"],
+    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
   ],
   [
     "crates/sigo/src/main.rs",
-    ["static", "types", "rust", "test", "test-discovery", "cli-binary", "e2e-real-core", "desktop"],
+    [
+      "static",
+      "types",
+      "rust",
+      "test",
+      "test-discovery",
+      "sigo-bin",
+      "cli-binary",
+      "e2e-real-core",
+      "desktop",
+    ],
   ],
 ])("selects the expected checks for root workspace Rust file %s", (file, expectedJobs) => {
   const repo = repository();

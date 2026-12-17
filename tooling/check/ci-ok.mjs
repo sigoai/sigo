@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { planCi } from "./ci-scope.mjs";
+import { planCi, plannedSigoBinPlatforms } from "./ci-scope.mjs";
 import { plannedMatrices } from "./ci-shard-plan.mjs";
 
 function requireValidJobs(jobs, knownJobs) {
@@ -13,6 +13,13 @@ function requireValidJobs(jobs, knownJobs) {
     throw new Error("Expected a list of unique, recognized planned jobs");
   }
   if (!jobs.includes("static")) throw new Error("The plan must include static");
+  const sigoBinPlatforms = plannedSigoBinPlatforms(jobs);
+  if (sigoBinPlatforms.length > 0 && !jobs.includes("sigo-bin")) {
+    throw new Error("The plan must include sigo-bin when binary consumer jobs are selected");
+  }
+  if (jobs.includes("sigo-bin") && sigoBinPlatforms.length === 0) {
+    throw new Error("sigo-bin requires at least one binary consumer job in the plan");
+  }
 }
 
 function requireSuccessfulShards(job, shards, directory, candidate) {
@@ -50,7 +57,10 @@ function main() {
   });
   if (problems.length) throw new Error(problems.join("\n"));
 
-  const matrices = plannedMatrices(CI_WEB_SHARDS);
+  const matrices = {
+    ...plannedMatrices(CI_WEB_SHARDS),
+    ...(jobs.includes("sigo-bin") ? { "sigo-bin": plannedSigoBinPlatforms(jobs) } : {}),
+  };
   const matrixJobs = jobs.filter((job) => Object.hasOwn(matrices, job));
   if (matrixJobs.length && (!CI_SHARD_PROOFS || !/^[a-f0-9]{40}$/.test(GITHUB_SHA))) {
     throw new Error("Expected a candidate SHA and proof directory for planned matrix jobs");

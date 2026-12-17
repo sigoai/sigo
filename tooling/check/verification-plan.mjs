@@ -72,8 +72,12 @@ const CHECKS = {
     matches: (file) => artifactTestFiles.includes(file),
     packages: [...WEB_PROCESSES, "@sigo/turbo-cache", "@sigo/desktop", "@sigo/dev"],
   },
+  "sigo-bin": {
+    prerequisites: ["rust:release-binary"],
+    requiredBy: ["cli-binary", "e2e", "e2e-real-core", "desktop"],
+  },
   "cli-binary": {
-    prerequisites: ["build:e2e", "herdr-core"],
+    prerequisites: ["sigo-bin", "build:test", "herdr-core"],
     matches: (file) => isRustCliBinaryInput(file) || CLI_BINARY_TOOLING_INPUT.test(file),
   },
   "mobile-bundle": {
@@ -100,7 +104,7 @@ const CHECKS = {
     matches: (file) => DESIGN_INPUT.test(file),
   },
   e2e: {
-    prerequisites: ["build:e2e", "playwright:chromium"],
+    prerequisites: ["sigo-bin", "build:test", "playwright:chromium"],
     packages: [...WEB_PROCESSES, "@sigo/test-fixtures"],
     matches: (file) => BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file),
   },
@@ -110,7 +114,7 @@ const CHECKS = {
     releaseRisk: true,
   },
   "e2e-real-core": {
-    prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
+    prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "herdr-core"],
     packages: [...CORE_PACKAGES, "@sigo/test-fixtures"],
     matches: (file) =>
       CORE_INPUT.test(file) ||
@@ -119,7 +123,7 @@ const CHECKS = {
     releaseRisk: true,
   },
   desktop: {
-    prerequisites: ["build:e2e", "playwright:chromium", "electron", "herdr-core"],
+    prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "electron", "herdr-core"],
     matches: (file) =>
       DESKTOP_INPUTS.some((input) => input.test(file)) ||
       (BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file)),
@@ -182,11 +186,13 @@ function affectedPackages(files, graphs) {
 
 function describePlan({ base, candidate, files, affected = {}, fallbackReasons = [] }) {
   const docsOnly = files !== null && isDocsOnly(files);
-  const checks = {};
+  const selected = new Map();
   const releaseRisk = [];
-  for (const [id, { prerequisites, packages, matches, releaseRisk: risk }] of Object.entries(
-    CHECKS,
-  )) {
+  for (const [
+    id,
+    { prerequisites, packages, matches, requiredBy, releaseRisk: risk },
+  ] of Object.entries(CHECKS)) {
+    if (requiredBy) continue;
     const reasons = new Set(fallbackReasons);
     if (fallbackReasons.length === 0) {
       if (id === "static" || (!docsOnly && !packages && !matches)) {
@@ -201,11 +207,29 @@ function describePlan({ base, candidate, files, affected = {}, fallbackReasons =
       if (reasons.size === 0 && id === "static") reasons.add("No changed paths");
       if (reasons.size === 0) continue;
     }
-    checks[id] = {
+    selected.set(id, {
       prerequisites: docsOnly ? [] : prerequisites,
       reasons: [...reasons].sort((a, b) => a.localeCompare(b)),
-    };
+    });
     if (risk) releaseRisk.push(id);
+  }
+  for (const [id, { prerequisites, requiredBy }] of Object.entries(CHECKS)) {
+    if (!requiredBy) continue;
+    const consumers = requiredBy.filter((consumer) => selected.has(consumer));
+    if (consumers.length === 0) continue;
+    const reasons = new Set(
+      fallbackReasons.length > 0
+        ? fallbackReasons
+        : consumers.flatMap((consumer) => selected.get(consumer).reasons),
+    );
+    selected.set(id, {
+      prerequisites: docsOnly ? [] : prerequisites,
+      reasons: [...reasons].sort((a, b) => a.localeCompare(b)),
+    });
+  }
+  const checks = {};
+  for (const id of Object.keys(CHECKS)) {
+    if (selected.has(id)) checks[id] = selected.get(id);
   }
   return {
     base,

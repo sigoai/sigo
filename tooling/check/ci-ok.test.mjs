@@ -10,11 +10,22 @@ const gate = fileURLToPath(new URL("./ci-ok.mjs", import.meta.url));
 const candidate = "a".repeat(40);
 const jobs = ["static", "test-discovery", "test-web"];
 
-function replay({ selected = jobs, updates = {}, recorded = [1, 2], sha = candidate } = {}) {
+function replay({
+  selected = jobs,
+  updates = {},
+  recorded = [1, 2],
+  extraProofs = [],
+  sha = candidate,
+} = {}) {
   const proofs = mkdtempSync(join(tmpdir(), "sigo-ci-ok-"));
   onTestFinished(() => rmSync(proofs, { recursive: true, force: true }));
   for (const shard of recorded) {
     const path = join(proofs, `ci-shard-test-web-${shard}`);
+    mkdirSync(path);
+    writeFileSync(join(path, "sha"), `${sha}\n`);
+  }
+  for (const [job, shard] of extraProofs) {
+    const path = join(proofs, `ci-shard-${job}-${shard}`);
     mkdirSync(path);
     writeFileSync(join(path, "sha"), `${sha}\n`);
   }
@@ -85,4 +96,46 @@ test("blocks the nightly gate when its clean build is skipped", () => {
   });
   expect(result.status).toBe(1);
   expect(result.stderr).toContain("clean-build: skipped, expected success");
+});
+
+test("requires sigo-bin platform proofs matching selected binary consumers", () => {
+  const linuxOnly = replay({
+    selected: ["static", "sigo-bin", "desktop"],
+    recorded: [],
+    extraProofs: [["sigo-bin", "ubuntu-24.04"]],
+    updates: {
+      "test-discovery": { result: "skipped" },
+      "test-web": { result: "skipped" },
+      "sigo-bin": { result: "success" },
+      desktop: { result: "success" },
+    },
+  });
+  expect(linuxOnly.stderr).toBe("");
+  expect(linuxOnly.status).toBe(0);
+
+  const missingMacProof = replay({
+    selected: ["static", "sigo-bin", "cli-binary"],
+    recorded: [],
+    extraProofs: [["sigo-bin", "ubuntu-24.04"]],
+    updates: {
+      "test-discovery": { result: "skipped" },
+      "test-web": { result: "skipped" },
+      "sigo-bin": { result: "success" },
+      "cli-binary": { result: "success" },
+    },
+  });
+  expect(missingMacProof.status).toBe(1);
+  expect(missingMacProof.stderr).toContain("sigo-bin/macos-15: missing success proof");
+
+  const omittedSigoBin = replay({
+    selected: ["static", "desktop"],
+    recorded: [],
+    updates: {
+      "test-discovery": { result: "skipped" },
+      "test-web": { result: "skipped" },
+      desktop: { result: "success" },
+    },
+  });
+  expect(omittedSigoBin.status).toBe(1);
+  expect(omittedSigoBin.stderr).toContain("plan must include sigo-bin");
 });
