@@ -128,6 +128,9 @@ export function decodeProtoConversationResponse(
         op: "send_failed",
         seq: response.payload.value.seq,
         reason: SEND_FAILURES[response.payload.value.reason] ?? "unknown",
+        ...(response.payload.value.draft !== undefined && {
+          draft: response.payload.value.draft,
+        }),
       };
     case "stopped":
       return { id, op: "stopped", seq: response.payload.value.seq };
@@ -286,7 +289,11 @@ export function encodeProtoConversationRequest(
           id: req.id,
           payload: {
             case: "send",
-            value: createProto(SendMessageSchema, { seq: req.seq, text: req.text }),
+            value: createProto(SendMessageSchema, {
+              seq: req.seq,
+              text: req.text,
+              replaceDraft: req.replaceDraft === true,
+            }),
           },
         }),
       };

@@ -7,7 +7,8 @@
 //! - [`ScreenState::NeedsTerminal`]: update prompt, folder trust dialog, interactive picker
 //!   (`/resume`, `/model`, etc.), sign-in flow, or unrecognized non-input screen.
 //!
-//! Input-line draft extraction extends this module in SIGO-1037.
+//! Input-line draft extraction (ADR-0086, SIGO-1037) reads user-typed text from the prompt line
+//! while ignoring empty prompts, example placeholders (`Try "..."`), and dim suggestions.
 
 use sigo_protocol::conversations::v1::NeedsTerminalReason;
 
@@ -162,6 +163,104 @@ fn is_numbered_menu_choice(body: &str) -> bool {
     digit_end > 0 && bytes.get(digit_end) == Some(&b'.')
 }
 
+fn is_horizontal_rule(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.chars().count() >= 8 && trimmed.chars().all(|c| c == '─' || c == '━')
+}
+
+fn is_dim_ansi_prefix(text: &str) -> bool {
+    let trimmed = text.trim_start_matches(' ');
+    trimmed.starts_with("\x1b[2m")
+        || trimmed.starts_with("\x1b[90m")
+        || trimmed.starts_with("\x1b[38;5;24")
+}
+
+fn is_claude_placeholder(body: &str) -> bool {
+    if body.is_empty() {
+        return true;
+    }
+    if body.starts_with("Try \"") && body.ends_with('"') {
+        return true;
+    }
+    matches!(
+        body,
+        "Type a message..."
+            | "Type a message…"
+            | "Message Claude..."
+            | "Message Claude…"
+            | "Ask anything..."
+            | "Ask anything…"
+    )
+}
+
+fn strip_box_sides(line: &str) -> &str {
+    let trimmed = line.trim();
+    let stripped = trimmed
+        .strip_prefix('│')
+        .or_else(|| trimmed.strip_prefix('┃'))
+        .unwrap_or(trimmed);
+    let stripped = stripped
+        .strip_suffix('│')
+        .or_else(|| stripped.strip_suffix('┃'))
+        .unwrap_or(stripped);
+    stripped.trim()
+}
+
+/// Extracts real user-typed draft text from Claude Code's input line, returning `None` when the
+/// screen is not at a normal input prompt or holds only empty/placeholder/suggestion text
+/// (ADR-0086, SIGO-1037).
+pub fn read_claude_input_draft(screen_text: &str) -> Option<String> {
+    if detect_claude_screen(screen_text) != ScreenState::Ready {
+        return None;
+    }
+    let lines: Vec<&str> = screen_text.lines().collect();
+    let window_start = lines.len().saturating_sub(ACTIVE_WINDOW_LINES * 2);
+    let prompt_rel = lines[window_start..]
+        .iter()
+        .rposition(|line| is_claude_prompt_line(line))?;
+    let prompt_idx = window_start + prompt_rel;
+
+    let raw_line = strip_box_sides(lines[prompt_idx]);
+    let after = raw_line
+        .strip_prefix('❯')
+        .or_else(|| raw_line.strip_prefix('>'))?;
+
+    // Claude Code separates dim next-message suggestions with NBSP (`\u{00a0}`) or ANSI dim.
+    if after.starts_with('\u{00a0}') || is_dim_ansi_prefix(after) {
+        return None;
+    }
+
+    let first = after.trim();
+    let mut parts = Vec::new();
+    if !first.is_empty() {
+        if is_claude_placeholder(first) {
+            return None;
+        }
+        parts.push(first);
+    }
+
+    // If the prompt sits inside horizontal input box rules, include any continuation lines until
+    // the closing rule.
+    let has_top_rule = prompt_idx > 0 && is_horizontal_rule(lines[prompt_idx - 1]);
+    if has_top_rule {
+        for &next_line in &lines[prompt_idx + 1..] {
+            if is_horizontal_rule(next_line) {
+                break;
+            }
+            let cont = strip_box_sides(next_line);
+            if !cont.is_empty() {
+                parts.push(cont);
+            }
+        }
+    }
+
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n"))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +326,36 @@ mod tests {
             ScreenState::NeedsTerminal {
                 reason: NeedsTerminalReason::UnrecognizedPrompt,
             }
+        );
+    }
+
+    #[test]
+    fn reads_claude_input_draft_and_ignores_empty_placeholder_and_suggestion() {
+        assert_eq!(read_claude_input_draft(&fixture("normal.txt")), None);
+        assert_eq!(
+            read_claude_input_draft(&fixture("draft.txt")).as_deref(),
+            Some("fix the flaky retry test before")
+        );
+        assert_eq!(read_claude_input_draft(&fixture("update_prompt.txt")), None);
+        assert_eq!(
+            read_claude_input_draft(&fixture("permission_prompt.txt")),
+            None
+        );
+
+        let rule = "─".repeat(40);
+        let suggestion = format!("{rule}\n❯\u{00a0}run the tests\n{rule}\n");
+        assert_eq!(read_claude_input_draft(&suggestion), None);
+
+        let example = format!("{rule}\n❯ Try \"fix lint errors\"\n{rule}\n");
+        assert_eq!(read_claude_input_draft(&example), None);
+
+        let dim_ansi = format!("{rule}\n❯ \x1b[2mrun the tests\x1b[0m\n{rule}\n");
+        assert_eq!(read_claude_input_draft(&dim_ansi), None);
+
+        let multiline = format!("{rule}\n❯ first line\n  second line\n{rule}\n");
+        assert_eq!(
+            read_claude_input_draft(&multiline).as_deref(),
+            Some("first line\nsecond line")
         );
     }
 }

@@ -225,6 +225,7 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
       op: z.ZodLiteral<"send">;
       seq: z.ZodNumber;
       text: z.ZodString;
+      replaceDraft: z.ZodOptional<z.ZodBoolean>;
     }>,
     typeof conversationImageSliceSchema,
     typeof conversationImageCancelSchema,
@@ -262,6 +263,7 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
     op: z.literal("send"),
     seq: requestIdSchema,
     text: conversationMessageTextSchema,
+    replaceDraft: z.boolean().optional(),
   }),
   conversationImageSliceSchema,
   conversationImageCancelSchema,
@@ -313,7 +315,8 @@ export const conversationSendFailureSchema: z.ZodEnum<{
   unavailable: "unavailable";
   not_open: "not_open";
   unknown: "unknown";
-}> = z.enum(["blocked", "forbidden", "unavailable", "not_open", "unknown"]);
+  has_draft: "has_draft";
+}> = z.enum(["blocked", "forbidden", "unavailable", "not_open", "unknown", "has_draft"]);
 export type ConversationSendFailure = z.infer<typeof conversationSendFailureSchema>;
 
 /**

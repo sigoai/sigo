@@ -28,6 +28,13 @@ tty.setraw(fd)
 rollout_fd = None
 def report(state):
     os.write(1, ('\x1b]7501;state=' + state + ':app=' + app + '\x1b\\').encode())
+def draw_prompt():
+    if app == 'claude-code':
+        rule = '\u2500' * 40
+        os.write(1, ('\x1b[2J\x1b[H' + rule + '\r\n\u276f \r\n' + rule + '\r\n').encode())
+    else:
+        os.write(1, '\x1b[2J\x1b[H\u203a \r\n'.encode())
+draw_prompt()
 if app == 'claude-code':
     os.makedirs(root + '/.claude/sessions', exist_ok=True)
     os.makedirs(root + '/.claude/projects/-work-app', exist_ok=True)

@@ -5,6 +5,7 @@ mod conversations_adapter;
 mod conversations_agy;
 mod conversations_channel;
 mod conversations_codex;
+mod conversations_draft_guard;
 mod conversations_screen_guard;
 mod explainer_outbox;
 mod explainer_sources;

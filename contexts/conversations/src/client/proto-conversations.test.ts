@@ -8,6 +8,7 @@ import {
   NeedsTerminalReason,
   NoticeTone,
   PermissionFileChange,
+  SendFailureReason,
   ToolKind,
   ToolResultStatus,
   UnavailableReason,
@@ -519,6 +520,65 @@ describe("proto conversations codec", () => {
       id: 4,
       op: "needs_terminal",
       active: false,
+    });
+  });
+
+  it("encodes send replaceDraft and decodes has_draft send_failed with draft text (SIGO-1037)", () => {
+    const regular = encodeProtoConversationRequest({
+      id: 2,
+      op: "send",
+      seq: 11,
+      text: "hello",
+    });
+    expect(regular).toMatchObject({
+      kind: "proto",
+      message: {
+        id: 2,
+        payload: {
+          case: "send",
+          value: { seq: 11, text: "hello", replaceDraft: false },
+        },
+      },
+    });
+
+    const replacing = encodeProtoConversationRequest({
+      id: 2,
+      op: "send",
+      seq: 12,
+      text: "hello",
+      replaceDraft: true,
+    });
+    expect(replacing).toMatchObject({
+      kind: "proto",
+      message: {
+        id: 2,
+        payload: {
+          case: "send",
+          value: { seq: 12, text: "hello", replaceDraft: true },
+        },
+      },
+    });
+
+    const decoded = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 2,
+        payload: {
+          case: "sendFailed",
+          value: {
+            seq: 11,
+            reason: SendFailureReason.HAS_DRAFT,
+            draft: "unsent terminal line",
+          },
+        },
+      }),
+    );
+    expect(conversationsResponseSchema.safeParse(decoded).success).toBe(true);
+    expect(decoded).toEqual({
+      id: 2,
+      op: "send_failed",
+      seq: 11,
+      reason: "has_draft",
+      draft: "unsent terminal line",
     });
   });
 });

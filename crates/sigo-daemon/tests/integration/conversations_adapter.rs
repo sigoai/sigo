@@ -593,6 +593,7 @@ async fn custom_adapter_works_end_to_end_and_enforces_version_range() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 3,
             text: "hello mock adapter".to_owned(),
+            replace_draft: false,
         })),
     })
     .await

@@ -510,6 +510,7 @@ async fn agy_channel_not_started_fixture_live_tail_clear_resume_and_pagination()
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 1,
             text: "first prompt".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -835,6 +836,7 @@ async fn agy_channel_send_screen_guard_attachment_and_esc_stop() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 1,
             text: "hello agy".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -858,6 +860,7 @@ async fn agy_channel_send_screen_guard_attachment_and_esc_stop() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 2,
             text: "do not blind type".to_owned(),
+            replace_draft: false,
         })),
     })
     .await

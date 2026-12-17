@@ -40,6 +40,21 @@ export interface ConversationNeedsTerminal {
   readonly reason: ConversationNeedsTerminalReason;
 }
 
+export interface ConversationSendOptions {
+  readonly replaceDraft?: boolean | undefined;
+}
+
+export interface ConversationSendDraftConflict {
+  readonly ok: false;
+  readonly reason: "has_draft";
+  readonly draft: string;
+}
+
+export type ConversationSendOutcome =
+  | "sent"
+  | Exclude<ConversationSendFailure, "has_draft">
+  | ConversationSendDraftConflict;
+
 export type ConversationState =
   | { readonly status: "loading" }
   /** The agent has no conversation yet; becomes `open` by itself once one starts. */
@@ -99,9 +114,15 @@ export interface ConversationsClient {
   retry(reference: TerminalReference): void;
   /**
    * Types `text` into the watched terminal as paste plus Enter (ADR-0012). Only while its Chat is open or waiting for
-   * a first message; a dropped channel answers `unknown`, and nothing is ever resent.
+   * a first message; a dropped channel answers `unknown`, and nothing is ever resent. Returns a `has_draft` conflict
+   * with the terminal input text when the user has unsent typing in the terminal unless `replaceDraft: true` is set
+   * (ADR-0086, SIGO-1037).
    */
-  send(reference: TerminalReference, text: string): Promise<"sent" | ConversationSendFailure>;
+  send(
+    reference: TerminalReference,
+    text: string,
+    options?: ConversationSendOptions,
+  ): Promise<ConversationSendOutcome>;
   /**
    * Stops the agent's current turn with its own stop key (SIGO-511), under the same conditions as `send`; a dropped
    * channel answers `unknown`.

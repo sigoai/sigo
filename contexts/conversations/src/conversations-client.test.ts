@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createConversationsClient,
+  type ConversationSendOutcome,
   type ConversationState,
   type ConversationsTransportEvents,
 } from "./client.ts";
@@ -10,7 +11,6 @@ import {
   type ConversationCommand,
   type ConversationConfigOption,
   type ConversationEntry,
-  type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsRequest,
   type ConversationsResponse,
@@ -25,7 +25,10 @@ interface MockPeerOptions {
     req: Extract<ConversationsRequest, { op: "open" }>,
     send: (frame: ConversationsResponse) => void,
   ) => void;
-  readonly send?: (text: string) => Promise<"sent" | ConversationSendFailure>;
+  readonly send?: (
+    text: string,
+    options?: { readonly replaceDraft?: boolean | undefined },
+  ) => Promise<ConversationSendOutcome>;
   readonly stop?: () => Promise<"stopped" | ConversationStopFailure>;
   readonly saveImage?: (bytes: Uint8Array) => Promise<{ path: string }>;
   readonly commands?: readonly ConversationCommand[];
@@ -76,11 +79,19 @@ function connected(options: MockPeerOptions = {}) {
             }
             case "send": {
               const run = options.send ?? (async () => "sent" as const);
-              void run(req.text).then((outcome) =>
+              void run(req.text, { replaceDraft: req.replaceDraft }).then((outcome) =>
                 reply(
                   outcome === "sent"
                     ? { id: req.id, op: "sent", seq: req.seq }
-                    : { id: req.id, op: "send_failed", seq: req.seq, reason: outcome },
+                    : typeof outcome === "string"
+                      ? { id: req.id, op: "send_failed", seq: req.seq, reason: outcome }
+                      : {
+                          id: req.id,
+                          op: "send_failed",
+                          seq: req.seq,
+                          reason: outcome.reason,
+                          draft: outcome.draft,
+                        },
                 ),
               );
               break;
@@ -769,6 +780,33 @@ describe("conversations client", () => {
       conversationId: SESSION,
       entries: [expect.objectContaining({ id: "u1", text: "keep me" })],
     });
+    stop();
+    client.dispose();
+  });
+
+  it("propagates has_draft with terminal draft text and sends replaceDraft when requested (SIGO-1037)", async () => {
+    const { client, received } = connected({
+      send: async (_text, options) =>
+        options?.replaceDraft
+          ? "sent"
+          : { ok: false, reason: "has_draft", draft: "half typed in terminal" },
+    });
+    const stop = client.watch(REF, () => undefined);
+    await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
+
+    await expect(client.send(REF, "from chat")).resolves.toEqual({
+      ok: false,
+      reason: "has_draft",
+      draft: "half typed in terminal",
+    });
+    await expect(client.send(REF, "from chat", { replaceDraft: true })).resolves.toBe("sent");
+
+    const sendFrames = received.filter((r) => r.op === "send");
+    expect(sendFrames).toEqual([
+      expect.objectContaining({ op: "send", text: "from chat" }),
+      expect.objectContaining({ op: "send", text: "from chat", replaceDraft: true }),
+    ]);
+    expect(sendFrames[0]).not.toHaveProperty("replaceDraft");
     stop();
     client.dispose();
   });
