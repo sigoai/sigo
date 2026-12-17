@@ -98,8 +98,8 @@ pub(crate) async fn conversation_from_facts(
     Some(CallerConversation { agent, id })
 }
 
-pub(crate) async fn check_caller_may_control(caller: &ConversationCaller) -> bool {
-    caller.may_control()
+pub(crate) fn caller_may_control(service: &Conversations, caller: &ConversationCaller) -> bool {
+    service.access.may_control(caller.session_id())
 }
 
 pub(crate) async fn send_chat_message(
@@ -108,14 +108,14 @@ pub(crate) async fn send_chat_message(
     reference: &TerminalRef,
     text: String,
 ) -> Result<(), SendFailureReason> {
-    if !check_caller_may_control(caller).await {
+    if !caller_may_control(service, caller) {
         return Err(SendFailureReason::Forbidden);
     }
     let result = service.terminal.send_chat_message(reference, text).await;
     if result.is_ok() {
         service
             .inbox
-            .credit_chat_handler(reference, caller.holder());
+            .credit_chat_handler(reference, service.access.holder(caller.session_id()));
     }
     result
 }
@@ -125,7 +125,7 @@ pub(crate) async fn stop_agent_turn(
     caller: &ConversationCaller,
     reference: &TerminalRef,
 ) -> Result<(), StopFailureReason> {
-    if !check_caller_may_control(caller).await {
+    if !caller_may_control(service, caller) {
         return Err(StopFailureReason::Forbidden);
     }
     service.terminal.stop_turn(reference).await
@@ -185,13 +185,13 @@ pub(crate) async fn answer_open_question(
     since_ms: Option<u64>,
     asked_by_sub: &Arc<StdMutex<HashMap<u64, AskedQuestion>>>,
 ) -> Result<(), AnswerFailureReason> {
-    if !check_caller_may_control(caller).await {
+    if !caller_may_control(service, caller) {
         return Err(AnswerFailureReason::Forbidden);
     }
     if reference.environment_id != service.terminal.environment_id() {
         return Err(AnswerFailureReason::Unavailable);
     }
-    let holder: ChatHandlerHolder = caller.holder();
+    let holder: ChatHandlerHolder = service.access.holder(caller.session_id());
     let Ok(claim) = service.inbox.claim_answer_handler(
         reference,
         holder.clone(),

@@ -25,7 +25,6 @@ use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
-use crate::access::AccessManager;
 use crate::agents::inbox::{AgentState, InboxEntry, InboxRequest, InboxResolution, ProjectedInbox};
 use crate::agents::inbox_store::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
 use crate::agents::projection::{AgentProjectionManager, ProjectionOrigin};
@@ -46,6 +45,7 @@ use crate::notifications::transport::{
     RECEIPT_MIN_WAIT_MS,
 };
 use crate::streams::TerminalStreamManager;
+use sigo_access::AccessManager;
 
 const TAIL_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -376,7 +376,8 @@ impl NotificationsManager {
 
         // Re-check device trust after async core read (matches `inbox-api.ts:234`).
         if let Some(dev) = device_id
-            && !self.inner.access.store().is_trusted(dev)
+            && !sigo_types::id::DeviceId::try_from(dev.to_owned())
+                .is_ok_and(|id| self.inner.access.is_trusted(&id))
         {
             return Err("session_required");
         }
@@ -525,7 +526,13 @@ impl NotificationsManager {
         if !self.inner.store.db_exists() {
             return false;
         }
-        let trusted: HashSet<String> = self.inner.access.trusted_device_ids().into_iter().collect();
+        let trusted: HashSet<String> = self
+            .inner
+            .access
+            .trusted_device_ids()
+            .into_iter()
+            .map(sigo_types::id::DeviceId::into_inner)
+            .collect();
         self.inner.store.prune_untrusted(&trusted);
         self.inner.transport.sync_gateway(&trusted).await;
         self.inner.transport.sync_credentials(&trusted).await;

@@ -1,9 +1,9 @@
 //! Lazy SQLite store for `<state_dir>/notifications.sqlite` (registrations, deliveries,
 //! gateway registrations, gateway credentials, Live Activity keys, and daily done turns).
 //!
-//! 100% schema-compatible with `contexts/notifications/src/server.ts`, `InboxMarksStore`, and
-//! `AccessStore::revoke_device` cascade deletes. Never creates `notifications.sqlite` until the
-//! first push registration write.
+//! 100% schema-compatible with `contexts/notifications/src/server.ts` and `InboxMarksStore`.
+//! Device revocation cleanup reacts to Access revocation signals (no cross-database SQL).
+//! Never creates `notifications.sqlite` until the first push registration write.
 
 use std::collections::HashSet;
 use std::fs;

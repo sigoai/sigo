@@ -13,6 +13,7 @@ publish = false
 # features it needs. The WASM terminal renderer (packages/terminal-renderer) stays independent.
 [workspace.dependencies]
 herdr-client = { version = "0.1.0", path = "crates/herdr-client" }
+sigo-access = { version = "0.1.0", path = "crates/sigo-access" }
 sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
 sigo-conversations = { version = "0.1.0", path = "crates/sigo-conversations" }
 sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }

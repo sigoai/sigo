@@ -146,7 +146,7 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
         let input = validate_register_push(request)?;
         self.state
             .notifications
-            .register_push(&caller.device().device_id, &input)
+            .register_push(caller.device().device_id.as_str(), &input)
             .map_err(|err| {
                 Trailer::error(
                     StatusCode::Internal,

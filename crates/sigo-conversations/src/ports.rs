@@ -11,7 +11,6 @@ use sigo_protocol::conversations::v1::{
     StopFailureReason, UnavailableReason,
 };
 use sigo_protocol::terminals::v1::TerminalRef;
-use sigo_rpc::RpcContext;
 use sigo_types::error::DomainError;
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use sigo_types::time::UnixMs;
@@ -61,31 +60,36 @@ impl AnswerClaim {
     }
 }
 
-/// Per-request caller authority projected into the Conversations domain.
-#[derive(Clone)]
+/// Per-request caller identity projected into the Conversations domain.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConversationCaller {
-    inner: Arc<dyn ConversationCallerOps>,
-}
-
-pub trait ConversationCallerOps: Send + Sync {
-    fn may_control(&self) -> bool;
-    fn holder(&self) -> ChatHandlerHolder;
+    session_id: String,
 }
 
 impl ConversationCaller {
-    pub fn new(ops: impl ConversationCallerOps + 'static) -> Self {
+    pub fn new(session_id: impl Into<String>) -> Self {
         Self {
-            inner: Arc::new(ops),
+            session_id: session_id.into(),
         }
     }
 
-    pub fn may_control(&self) -> bool {
-        self.inner.may_control()
+    pub fn session_id(&self) -> &str {
+        &self.session_id
     }
+}
 
-    pub fn holder(&self) -> ChatHandlerHolder {
-        self.inner.holder()
-    }
+/// Per-caller control permission and Inbox handler identity (daemon adapter).
+pub trait ConversationAccessPort: Send + Sync {
+    fn may_control(&self, session_id: &str) -> bool;
+    fn holder(&self, session_id: &str) -> ChatHandlerHolder;
+}
+
+/// Host-side native caller attribution input (daemon adapter).
+pub trait CallerContextPort: Send + Sync {
+    fn native_caller_input<'a>(
+        &'a self,
+        peer: Arc<dyn Any + Send + Sync>,
+    ) -> PortFuture<'a, NativeCallerInput>;
 }
 
 /// Terminal input, transcription, and file-placement port (implemented by the daemon adapter).
@@ -194,16 +198,6 @@ pub fn schema_plan() -> sigo_store::SchemaPlan {
     }
 }
 
-/// Authorizer context requirements for the generated `ConversationsService` implementation.
-pub trait ConversationsWorkbenchContext {
-    fn rpc_context(&self) -> RpcContext;
-    fn conversation_caller(&self) -> ConversationCaller;
-}
-
-pub trait ConversationsLocalOwnerContext {
-    fn native_caller_input<'a>(&'a self) -> PortFuture<'a, NativeCallerInput>;
-}
-
 /// Public resolution handle used by the daemon composition root and explainers.
 #[derive(Clone)]
 pub struct ConversationCatalog {
@@ -254,6 +248,8 @@ pub struct Conversations {
     pub(crate) config: ConversationsConfig,
     pub(crate) terminal: Arc<dyn TerminalInputPort>,
     pub(crate) inbox: Arc<dyn InboxSeenPort>,
+    pub(crate) access: Arc<dyn ConversationAccessPort>,
+    pub(crate) context: Arc<dyn CallerContextPort>,
 }
 
 impl Conversations {
@@ -261,11 +257,15 @@ impl Conversations {
         config: ConversationsConfig,
         terminal: Arc<dyn TerminalInputPort>,
         inbox: Arc<dyn InboxSeenPort>,
+        access: Arc<dyn ConversationAccessPort>,
+        context: Arc<dyn CallerContextPort>,
     ) -> Self {
         Self {
             config,
             terminal,
             inbox,
+            access,
+            context,
         }
     }
 

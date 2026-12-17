@@ -15,10 +15,10 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde_json::json;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_conversations::{
-    AnswerClaim, AnswerKeyFailure, ChatBridgeOptions, ChatHandlerHolder, ConversationCaller,
-    ConversationCallerOps, Conversations, ConversationsConfig, ConversationsLocalOwnerContext,
-    ConversationsWorkbenchContext, InboxSeenPort, NativeCallerInput, NativeCallerPane, PortFuture,
-    TerminalFacts, TerminalInputPort, bridge_agent_at, lookup_bridge_agent, run_chat_bridge,
+    AnswerClaim, AnswerKeyFailure, CallerContextPort, ChatBridgeOptions, ChatHandlerHolder,
+    ConversationAccessPort, Conversations, ConversationsConfig, InboxSeenPort, NativeCallerInput,
+    NativeCallerPane, PortFuture, TerminalFacts, TerminalInputPort, bridge_agent_at,
+    lookup_bridge_agent, run_chat_bridge,
 };
 use sigo_protocol::conversations::v1::{
     ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConfigFailureReason,
@@ -29,7 +29,8 @@ use sigo_protocol::conversations::v1::{
 };
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{
-    BidiStream, RpcAuthorizer, RpcCapability, RpcClient, RpcContext, RpcRouter, Trailer,
+    BidiStream, RpcAuthorizer, RpcCapability, RpcClient, RpcContext, RpcRouter, TerminalOwnerCall,
+    Trailer, WorkbenchCall,
 };
 use sigo_types::time::UnixMs;
 use tokio::net::UnixStream;
@@ -182,25 +183,9 @@ impl InboxSeenPort for FakeInbox {
     }
 }
 
-struct TestCaller {
-    may_control: bool,
-    holder: ChatHandlerHolder,
-}
-
-impl ConversationCallerOps for TestCaller {
-    fn may_control(&self) -> bool {
-        self.may_control
-    }
-
-    fn holder(&self) -> ChatHandlerHolder {
-        self.holder.clone()
-    }
-}
-
-#[derive(Clone)]
 struct TestWorkbenchCtx {
     call: RpcContext,
-    caller: ConversationCaller,
+    session_id: String,
 }
 
 impl RpcCapability for TestWorkbenchCtx {
@@ -209,13 +194,15 @@ impl RpcCapability for TestWorkbenchCtx {
     }
 }
 
-impl ConversationsWorkbenchContext for TestWorkbenchCtx {
-    fn rpc_context(&self) -> RpcContext {
-        self.call.clone()
+impl WorkbenchCall for TestWorkbenchCtx {
+    fn rpc_context(&self) -> &RpcContext {
+        &self.call
     }
 
-    fn conversation_caller(&self) -> ConversationCaller {
-        self.caller.clone()
+    fn record_activity(&self) {}
+
+    fn session_id(&self) -> String {
+        self.session_id.clone()
     }
 }
 
@@ -230,9 +217,43 @@ impl RpcCapability for TestLocalCtx {
     }
 }
 
-impl ConversationsLocalOwnerContext for TestLocalCtx {
-    fn native_caller_input<'a>(&'a self) -> PortFuture<'a, NativeCallerInput> {
-        let input = self.input.clone();
+impl TerminalOwnerCall for TestLocalCtx {
+    fn terminal_peer(&self) -> Arc<dyn std::any::Any + Send + Sync> {
+        Arc::new(self.input.clone())
+    }
+}
+
+struct FakeAccess;
+
+impl ConversationAccessPort for FakeAccess {
+    fn may_control(&self, _session_id: &str) -> bool {
+        true
+    }
+
+    fn holder(&self, session_id: &str) -> ChatHandlerHolder {
+        if session_id.starts_with("relay:") {
+            ChatHandlerHolder::Device {
+                name: Some("phone".to_owned()),
+            }
+        } else {
+            ChatHandlerHolder::Computer
+        }
+    }
+}
+
+struct FakeContext {
+    input: NativeCallerInput,
+}
+
+impl CallerContextPort for FakeContext {
+    fn native_caller_input<'a>(
+        &'a self,
+        peer: Arc<dyn std::any::Any + Send + Sync>,
+    ) -> PortFuture<'a, NativeCallerInput> {
+        let input = peer
+            .downcast_ref::<NativeCallerInput>()
+            .cloned()
+            .unwrap_or_else(|| self.input.clone());
         Box::pin(async move { input })
     }
 }
@@ -313,18 +334,13 @@ impl RpcAuthorizer for FakeAuthorizer {
         caller: &Self::Caller,
         context: RpcContext,
     ) -> Result<Self::WorkbenchCtx, Trailer> {
-        let conversation_caller = ConversationCaller::new(TestCaller {
-            may_control: true,
-            holder: match caller {
-                FakeCaller::Owner => ChatHandlerHolder::Computer,
-                FakeCaller::Revokable => ChatHandlerHolder::Device {
-                    name: Some("phone".to_owned()),
-                },
-            },
-        });
+        let session_id = match caller {
+            FakeCaller::Owner => "local",
+            FakeCaller::Revokable => "relay:phone",
+        };
         Ok(TestWorkbenchCtx {
             call: context,
-            caller: conversation_caller,
+            session_id: session_id.to_owned(),
         })
     }
 
@@ -518,29 +534,34 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
         state_dir.join("codex-chat"),
         state_dir.join("chat-bridges"),
     );
+    let native_input = NativeCallerInput {
+        is_native_unix: true,
+        environment_id: Some(env_id.to_owned()),
+        account_id: Some(publisher_account.to_owned()),
+        service_origin: Some(publisher_service.to_owned()),
+        pane: Some(NativeCallerPane {
+            environment_id: env_id.parse().unwrap(),
+            core_id: "core-mock-1".parse().unwrap(),
+            terminal_id: "t-publisher".parse().unwrap(),
+            agent: Some("codex".to_owned()),
+            foreground_pid: Some(7777),
+            created_at: Some(1700000000003),
+        }),
+    };
     let service = Conversations::new(
         config,
         Arc::new(FakeTerminal::new(env_id, Arc::clone(&terminal_state))),
         Arc::new(FakeInbox {
             state: Arc::clone(&inbox_state),
         }),
+        Arc::new(FakeAccess),
+        Arc::new(FakeContext {
+            input: native_input.clone(),
+        }),
     );
     let (revoke_tx, revoke_rx) = watch::channel(false);
     let auth = FakeAuthorizer {
-        native_input: NativeCallerInput {
-            is_native_unix: true,
-            environment_id: Some(env_id.to_owned()),
-            account_id: Some(publisher_account.to_owned()),
-            service_origin: Some(publisher_service.to_owned()),
-            pane: Some(NativeCallerPane {
-                environment_id: env_id.parse().unwrap(),
-                core_id: "core-mock-1".parse().unwrap(),
-                terminal_id: "t-publisher".parse().unwrap(),
-                agent: Some("codex".to_owned()),
-                foreground_pid: Some(7777),
-                created_at: Some(1700000000003),
-            }),
-        },
+        native_input,
         revocation: revoke_rx.clone(),
     };
     let (rpc, _session, dispatch) = spawn_router(auth, service, FakeCaller::Owner);
@@ -840,6 +861,10 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
             Arc::new(FakeInbox {
                 state: Arc::clone(&inbox_state),
             }),
+            Arc::new(FakeAccess),
+            Arc::new(FakeContext {
+                input: NativeCallerInput::default(),
+            }),
         ),
         FakeCaller::Revokable,
     );
@@ -949,6 +974,10 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
         Arc::new(FakeTerminal::new(env_id, Arc::clone(&terminal_state))),
         Arc::new(FakeInbox {
             state: Arc::clone(&inbox_state),
+        }),
+        Arc::new(FakeAccess),
+        Arc::new(FakeContext {
+            input: NativeCallerInput::default(),
         }),
     );
     let (_tx, rx) = watch::channel(false);

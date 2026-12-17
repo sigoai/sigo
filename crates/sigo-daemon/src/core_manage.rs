@@ -1240,7 +1240,7 @@ mod tests {
             supervision.clone(),
         );
         let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let access = crate::access::AccessManager::new(dir.clone());
+        let access = crate::access_ports::daemon_access(dir.clone());
         let notifications = crate::notifications::NotificationsManager::new(
             dir.clone(),
             agents.clone(),
@@ -1351,15 +1351,17 @@ mod tests {
                 SessionRole::Responder,
                 SessionOptions::default(),
             );
-            let (relay_ctx, _logout_rx, _rev_rx) = crate::access::RelayDeviceContext::new(
-                "trusted-device-1".to_owned(),
+            let (relay_ctx, _logout_rx, _rev_rx) = sigo_access::RelayDeviceContext::new(
+                "4444444444444444444444444444444444444444444444444444444444444444"
+                    .parse()
+                    .unwrap(),
                 [0x04; sigo_channel::limits::POINT_SIZE],
                 "env-key".to_owned(),
                 None,
                 None,
                 None,
             );
-            let caller = crate::access::SessionCaller::Relay(relay_ctx);
+            let caller = sigo_access::SessionCaller::Relay(relay_ctx);
             let r = Arc::clone(&router);
             let srv_task = tokio::spawn(async move {
                 while let Some(stream) = server_session.accept_stream().await {
@@ -1416,7 +1418,7 @@ mod tests {
                 is_local_owner: true,
                 origin: crate::peer::PeerOrigin::UnixSocket,
             };
-            let caller = crate::access::SessionCaller::Local(local_peer);
+            let caller = sigo_access::SessionCaller::Local(local_peer);
             let r = Arc::clone(&router);
             let srv_task = tokio::spawn(async move {
                 while let Some(stream) = server_session.accept_stream().await {

@@ -1,5 +1,6 @@
 //! Host-daemon port adapters for the extracted `sigo-conversations` Layer 3 domain crate.
 
+use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,19 +22,18 @@ use sigo_types::error::{DomainError, ErrorKind};
 use sigo_types::id::{CoreId, EnvironmentId, TerminalId};
 use sigo_types::time::UnixMs;
 
+use sigo_access::AccessManager;
 use sigo_conversations::{
-    AnswerClaim, AnswerKeyFailure, CLAUDE_CHAT_LABEL, CODEX_CHAT_LABEL, ChatHandlerHolder,
-    ConversationCaller, ConversationCallerOps, ConversationCatalog, ConversationsConfig,
-    ConversationsLocalOwnerContext, ConversationsWorkbenchContext, InboxSeenPort,
-    NativeCallerInput, NativeCallerPane, PortFuture, TerminalFacts, TerminalInputPort,
+    AnswerClaim, AnswerKeyFailure, CLAUDE_CHAT_LABEL, CODEX_CHAT_LABEL, CallerContextPort,
+    ChatHandlerHolder, ConversationAccessPort, ConversationCatalog, ConversationsConfig,
+    InboxSeenPort, NativeCallerInput, NativeCallerPane, PortFuture, TerminalFacts,
+    TerminalInputPort,
 };
 
-use crate::access::{AccessManager, SessionCaller};
 use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
 use crate::agents::inbox_service::{InboxHandlerRecord, InboxService};
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
-use crate::rpc_auth::{LocalOwnerCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
 
@@ -49,6 +49,8 @@ pub(crate) struct ConversationsPort {
     claude_home: PathBuf,
     streams: TerminalStreamManager,
     inbox: InboxService,
+    access: AccessManager,
+    allow_remote_writes: bool,
 }
 
 impl ConversationsPort {
@@ -58,6 +60,8 @@ impl ConversationsPort {
             claude_home: state.claude_home.clone(),
             streams: state.streams.clone(),
             inbox: state.inbox.clone(),
+            access: state.access.clone(),
+            allow_remote_writes: state.allow_remote_writes,
         }
     }
 
@@ -73,7 +77,7 @@ impl ConversationsPort {
         ConversationCatalog::new(self.config(), Arc::new(self.clone()))
     }
 
-    pub(crate) async fn native_caller_input(&self, peer: &PeerCredentials) -> NativeCallerInput {
+    async fn native_caller_input_for_peer(&self, peer: &PeerCredentials) -> NativeCallerInput {
         let is_native_unix = peer.origin == PeerOrigin::UnixSocket;
         let Some(link) = read_environment_snapshot(&self.state_dir)
             .ok()
@@ -104,7 +108,7 @@ impl ConversationsPort {
         &self,
         peer: &PeerCredentials,
     ) -> (GetCallerContextResponse, Option<u64>) {
-        let input = self.native_caller_input(peer).await;
+        let input = self.native_caller_input_for_peer(peer).await;
         self.catalog_from_port().resolve_caller_context(input).await
     }
 
@@ -481,52 +485,6 @@ fn to_control_holder(holder: ChatHandlerHolder) -> ControlHolder {
     }
 }
 
-/// Caller authority wrapper for `ConversationsWorkbenchContext`.
-struct DaemonConversationCaller {
-    caller: SessionCaller,
-    access: AccessManager,
-    allow_remote_writes: bool,
-}
-
-impl ConversationCallerOps for DaemonConversationCaller {
-    fn may_control(&self) -> bool {
-        match &self.caller {
-            SessionCaller::Local(peer) => peer.is_local_owner,
-            SessionCaller::Relay(ctx) => {
-                self.allow_remote_writes && ctx.is_active_trusted(&self.access)
-            }
-        }
-    }
-
-    fn holder(&self) -> ChatHandlerHolder {
-        match &self.caller {
-            SessionCaller::Local(_) => ChatHandlerHolder::Computer,
-            SessionCaller::Relay(relay) => {
-                let name = self
-                    .access
-                    .store()
-                    .list_devices()
-                    .into_iter()
-                    .find(|device| device.id == relay.device_id)
-                    .and_then(|device| device.name);
-                ChatHandlerHolder::Device { name }
-            }
-        }
-    }
-}
-
-pub(crate) fn conversation_caller(
-    caller: SessionCaller,
-    access: AccessManager,
-    allow_remote_writes: bool,
-) -> ConversationCaller {
-    ConversationCaller::new(DaemonConversationCaller {
-        caller,
-        access,
-        allow_remote_writes,
-    })
-}
-
 pub(crate) fn catalog(state: &DaemonRpcState) -> ConversationCatalog {
     ConversationsPort::new(state).catalog_from_port()
 }
@@ -550,26 +508,45 @@ pub(crate) async fn caller_conversation(
         .await
 }
 
-impl ConversationsWorkbenchContext for WorkbenchCtx {
-    fn rpc_context(&self) -> sigo_rpc::RpcContext {
-        self.call().clone()
+impl ConversationAccessPort for ConversationsPort {
+    fn may_control(&self, session_id: &str) -> bool {
+        if session_id == "local" {
+            return true;
+        }
+        let Some(raw) = session_id.strip_prefix("relay:") else {
+            return false;
+        };
+        let Ok(device_id) = sigo_types::id::DeviceId::try_from(raw.to_owned()) else {
+            return false;
+        };
+        self.allow_remote_writes && self.access.is_trusted(&device_id)
     }
 
-    fn conversation_caller(&self) -> ConversationCaller {
-        conversation_caller(
-            self.caller().clone(),
-            self.access().clone(),
-            self.allow_remote_writes(),
-        )
+    fn holder(&self, session_id: &str) -> ChatHandlerHolder {
+        if let Some(raw) = session_id.strip_prefix("relay:") {
+            let name = self
+                .access
+                .list_trusted_devices()
+                .into_iter()
+                .find(|device| device.id.as_str() == raw)
+                .and_then(|device| device.name);
+            ChatHandlerHolder::Device { name }
+        } else {
+            ChatHandlerHolder::Computer
+        }
     }
 }
 
-impl ConversationsLocalOwnerContext for LocalOwnerCtx {
-    fn native_caller_input<'a>(&'a self) -> PortFuture<'a, NativeCallerInput> {
+impl CallerContextPort for ConversationsPort {
+    fn native_caller_input<'a>(
+        &'a self,
+        peer: Arc<dyn Any + Send + Sync>,
+    ) -> PortFuture<'a, NativeCallerInput> {
         Box::pin(async move {
-            self.conversation_context()
-                .native_caller_input(self.peer())
-                .await
+            let Some(peer) = peer.downcast_ref::<PeerCredentials>() else {
+                return NativeCallerInput::default();
+            };
+            self.native_caller_input_for_peer(peer).await
         })
     }
 }

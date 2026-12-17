@@ -2287,6 +2287,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-access",
  "sigo-channel",
  "sigo-conversations",
  "sigo-daemon",
@@ -2308,6 +2309,27 @@ dependencies = [
  "uuid",
  "webpki-roots",
  "zeroize",
+]
+
+[[package]]
+name = "sigo-access"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "proptest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -2360,6 +2382,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-access",
  "sigo-channel",
  "sigo-conversations",
  "sigo-explainer-capture",

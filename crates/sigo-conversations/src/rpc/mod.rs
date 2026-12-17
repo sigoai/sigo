@@ -10,10 +10,13 @@ use sigo_protocol::conversations::v1::{
     ChannelRequest, ChannelResponse, ConversationsService, GetCallerContextRequest,
     GetCallerContextResponse,
 };
-use sigo_rpc::{RequestStream, ResponseSink, RpcAuthorizer, StatusCode, Trailer};
+use sigo_rpc::{
+    RequestStream, ResponseSink, RpcAuthorizer, StatusCode, TerminalOwnerCall, Trailer,
+    WorkbenchCall,
+};
 use sigo_types::error::codes;
 
-use crate::ports::{Conversations, ConversationsLocalOwnerContext, ConversationsWorkbenchContext};
+use crate::ports::{ConversationCaller, Conversations};
 
 /// Resolves the Claude home directory (`SIGO_CLAUDE_HOME` override or `$HOME/.claude`).
 pub fn resolve_claude_home() -> PathBuf {
@@ -33,8 +36,8 @@ pub fn resolve_claude_home() -> PathBuf {
 impl<A> ConversationsService<A> for Conversations
 where
     A: RpcAuthorizer,
-    A::WorkbenchCtx: ConversationsWorkbenchContext,
-    A::LocalOwnerCtx: ConversationsLocalOwnerContext,
+    A::WorkbenchCtx: WorkbenchCall,
+    A::LocalOwnerCtx: TerminalOwnerCall,
 {
     async fn channel(
         &self,
@@ -42,8 +45,8 @@ where
         requests: RequestStream<ChannelRequest>,
         responses: ResponseSink<ChannelResponse>,
     ) -> Result<(), Trailer> {
-        let ctx = caller.rpc_context();
-        let session_caller = caller.conversation_caller();
+        let ctx = caller.rpc_context().clone();
+        let session_caller = ConversationCaller::new(caller.session_id());
         channel::handle_conversations_channel(
             self.clone(),
             requests,
@@ -59,7 +62,10 @@ where
         caller: A::LocalOwnerCtx,
         _request: GetCallerContextRequest,
     ) -> Result<GetCallerContextResponse, Trailer> {
-        let input = caller.native_caller_input().await;
+        let input = self
+            .context
+            .native_caller_input(caller.terminal_peer())
+            .await;
         if !input.is_native_unix {
             return Err(Trailer::error(
                 StatusCode::PermissionDenied,

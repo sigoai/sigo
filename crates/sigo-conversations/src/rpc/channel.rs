@@ -29,8 +29,8 @@ use crate::rpc::open::{
     InternalEvent, OpenTaskConfig, OpeningHandle, run_open_subscription, send_unavailable,
 };
 use crate::rpc::terminal::{
-    AskedQuestion, answer_open_question, read_terminal_suggestion, send_chat_message,
-    stop_agent_turn, update_open_question,
+    AskedQuestion, answer_open_question, caller_may_control, read_terminal_suggestion,
+    send_chat_message, stop_agent_turn, update_open_question,
 };
 use crate::{
     CLAUDE_CODE_APP, CONVERSATIONS_MAX_SUBSCRIPTIONS, CONVERSATIONS_OLDER_PAGE_COUNT,
@@ -140,7 +140,7 @@ async fn run_channel_coordinator(
                 if handle.refuses_images() {
                     return Err(ImageFailureReason::Unavailable);
                 }
-                if !caller.may_control() {
+                if !caller_may_control(&service, &caller) {
                     return Err(ImageFailureReason::Forbidden);
                 }
                 if terminal_image_extension(&media_type).is_none() {
@@ -148,7 +148,7 @@ async fn run_channel_coordinator(
                 }
                 return handle.attach_image(media_type, &bytes).await;
             }
-            if !caller.may_control() {
+            if !caller_may_control(&service, &caller) {
                 return Err(ImageFailureReason::Forbidden);
             }
             if terminal_image_extension(&media_type).is_none() {
@@ -411,7 +411,7 @@ async fn run_channel_coordinator(
                                 let tx = out_tx.clone();
                                 tasks.spawn(async move {
                                     let outcome = if let Some(handle) = bridge_handle {
-                                        if !cl.may_control() {
+                                        if !caller_may_control(&svc, &cl) {
                                             Err(SendFailureReason::Forbidden)
                                         } else {
                                             handle.send_prompt(send_req.text).await
@@ -454,7 +454,7 @@ async fn run_channel_coordinator(
                                 let tx = out_tx.clone();
                                 tasks.spawn(async move {
                                     let outcome = if let Some(handle) = bridge_handle {
-                                        if !cl.may_control() {
+                                        if !caller_may_control(&svc, &cl) {
                                             Err(StopFailureReason::Forbidden)
                                         } else {
                                             handle.stop_turn().await
@@ -552,7 +552,7 @@ async fn run_channel_coordinator(
                                     });
                                     continue;
                                 };
-                                if !caller.may_control() {
+                                if !caller_may_control(&service, &caller) {
                                     let _ = out_tx.send(ChannelResponse {
                                         id,
                                         payload: Some(channel_response::Payload::ConfigFailed(
@@ -656,7 +656,7 @@ async fn run_channel_coordinator(
                                     });
                                     continue;
                                 };
-                                if !caller.may_control() {
+                                if !caller_may_control(&service, &caller) {
                                     let _ = out_tx.send(ChannelResponse {
                                         id,
                                         payload: Some(channel_response::Payload::AnswerFailed(

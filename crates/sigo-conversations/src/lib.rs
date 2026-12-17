@@ -27,9 +27,8 @@ pub use constants::*;
 pub use hooks::{AgentChatHook, prepare_agent_chat_hook, shell_quote};
 pub use images::{terminal_image_extension, terminal_image_path_argument};
 pub use ports::{
-    AnswerClaim, AnswerKeyFailure, ChatHandlerHolder, ConversationCaller, ConversationCallerOps,
-    ConversationCatalog, Conversations, ConversationsConfig, ConversationsLocalOwnerContext,
-    ConversationsWorkbenchContext, InboxSeenPort, NativeCallerInput, NativeCallerPane, PortFuture,
-    TerminalFacts, TerminalInputPort, schema_plan,
+    AnswerClaim, AnswerKeyFailure, CallerContextPort, ChatHandlerHolder, ConversationAccessPort,
+    ConversationCaller, ConversationCatalog, Conversations, ConversationsConfig, InboxSeenPort,
+    NativeCallerInput, NativeCallerPane, PortFuture, TerminalFacts, TerminalInputPort, schema_plan,
 };
 pub use rpc::resolve_claude_home;

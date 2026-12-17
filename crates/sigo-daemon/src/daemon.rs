@@ -18,7 +18,7 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::access::AccessManager;
+use crate::access_ports::daemon_access;
 use crate::account_link::AccountLinker;
 use crate::agents::inbox_service::InboxService;
 use crate::agents::inbox_store::InboxMarksStore;
@@ -403,7 +403,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
 
     let holder = instance_lock.holder().clone();
     let supervision = SupervisionRegistry::new();
-    let access = AccessManager::new(options.state_dir.clone());
+    let access = daemon_access(options.state_dir.clone());
     let relay_state = RelayState::new();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (restart_tx, restart_rx) = mpsc::unbounded_channel();
@@ -646,7 +646,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     // 6. Supervise non-core SQLite stores, clean up any legacy local-pairing access schema,
     //    and spawn Agent projection, Inbox marks loop, pending Workspace outboxes, and Relay connector OFF the `hello` critical path.
     supervise_non_core_stores(&options.state_dir, &supervision);
-    rpc_state.access.store().migrate_legacy_if_existing();
+    rpc_state.access.migrate_legacy_if_existing();
     agents.spawn(shutdown_rx.clone());
     let _marks_loop = inbox_marks.spawn_loop(agents.clone(), shutdown_rx.clone());
     let _notifications_loop = notifications.spawn_loop(shutdown_rx.clone());

@@ -68,7 +68,6 @@ use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
-use crate::access::grant::verification_code;
 use crate::agents::inbox::{InboxRequest, TerminalReference};
 use crate::agents::projection::MAX_AGENT_WAIT_MS;
 use crate::operation_approvals::{
@@ -80,6 +79,7 @@ use crate::relay_responder::relay_data_channel_to_carrier;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, TrustedRelayCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::workbench::{handle_get_catalog_for_caller, handle_read_screen};
+use sigo_access::verification_code;
 use sigo_host_core::{REMOTE_RUNTIME_UPDATE_FEATURE, get_remote_updater};
 
 const DESKTOP_WORKBENCH_ORIGIN: &str = "sigo-local://workbench";
@@ -2584,7 +2584,7 @@ impl PeerEnvironmentTargetService<DaemonAuthorizer> for PeerEnvironmentTargetRpc
         {
             self.state
                 .notifications
-                .record_replied(&caller.device().device_id, answered);
+                .record_replied(caller.device().device_id.as_str(), answered);
         }
         Ok(ReplyTargetAgentResponse {
             status: replied.status,
@@ -3151,11 +3151,11 @@ mod tests {
     use super::*;
     use sigo_protocol::environment::v1::PeerEnvironmentServiceClient;
 
-    use crate::access::{RelayDeviceContext, SessionCaller};
     use crate::core_probe::CoreConfig;
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
     use crate::rpc_router::DaemonRouter;
+    use sigo_access::{DeviceId, RelayDeviceContext, SessionCaller};
     use sigo_host_core::SupervisionRegistry;
     use sigo_host_core::ensure_private_socket_dir;
 
@@ -3218,7 +3218,7 @@ mod tests {
             agents.clone(),
             layout.clone(),
         );
-        let access = crate::access::AccessManager::new(state_dir_buf.clone());
+        let access = crate::access_ports::daemon_access(state_dir_buf.clone());
         let handoff = crate::notifications::handoff::DesktopHandoffTracker::new(
             "env-test".to_owned(),
             agents.clone(),
@@ -3367,7 +3367,10 @@ mod tests {
      {
         let state_dir = temp_state_dir("sigo-remote-trusted");
         let rpc_state = build_test_rpc_state(&state_dir, false);
-        let device_id = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let device_id: DeviceId =
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                .parse()
+                .unwrap();
 
         // 1. Untrusted Relay device must receive `session_required`.
         {
@@ -3386,7 +3389,7 @@ mod tests {
             .unwrap();
 
             let (relay_ctx, _, _) = RelayDeviceContext::new(
-                device_id.to_owned(),
+                device_id.clone(),
                 [0x04; POINT_SIZE],
                 "env-key".to_owned(),
                 None,
@@ -3440,20 +3443,13 @@ mod tests {
         }
 
         // 2. Trusted Relay device succeeds on `GetRemoteStatus` and `GetRemoteWorkbenchCatalog`.
-        let (ticket, _expires_at) = rpc_state.access.store().issue_ticket().unwrap();
+        let ticket = rpc_state.access.issue_add_device_code().unwrap().code;
         let outcome = rpc_state
             .access
-            .redeem_channel_ticket(device_id, &ticket, None);
-        assert_eq!(
-            outcome,
-            crate::access::store::TicketRedemptionOutcome::Trusted
-        );
-        let watch = rpc_state.access.watch_device(device_id);
-        let enrollment = rpc_state
-            .access
-            .store()
-            .device_enrollment(device_id)
-            .unwrap();
+            .redeem_channel_ticket(&device_id, &ticket, None);
+        assert_eq!(outcome, sigo_access::TicketRedemptionOutcome::Trusted);
+        let watch = rpc_state.access.watch_device(&device_id);
+        let enrollment = rpc_state.access.device_enrollment(&device_id).unwrap();
 
         let (server_sock, client_sock) = UnixStream::pair().unwrap();
         let server_session = MuxSession::open_local_unix(
@@ -3470,7 +3466,7 @@ mod tests {
         .unwrap();
 
         let (relay_ctx, _, _) = RelayDeviceContext::new(
-            device_id.to_owned(),
+            device_id.clone(),
             [0x04; POINT_SIZE],
             "env-key".to_owned(),
             None,
@@ -3899,7 +3895,10 @@ mod tests {
         }
 
         // 3. Trusted Relay device checks: write gate, invalid admission, missing updater, link check, single-flight.
-        let device_id = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+        let device_id: DeviceId =
+            "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210"
+                .parse()
+                .unwrap();
         let target_signer = EnvironmentSigner::generate().unwrap();
         let source_signer = EnvironmentSigner::generate().unwrap();
         let source_pub_bytes: [u8; POINT_SIZE] = source_signer
@@ -3987,21 +3986,21 @@ mod tests {
 
         // Enroll trusted Relay device on target AccessStore.
         let rpc_state_disabled = build_test_rpc_state(&state_dir, false);
-        let (ticket, _) = rpc_state_disabled.access.store().issue_ticket().unwrap();
+        let ticket = rpc_state_disabled
+            .access
+            .issue_add_device_code()
+            .unwrap()
+            .code;
         assert_eq!(
             rpc_state_disabled
                 .access
-                .redeem_channel_ticket(device_id, &ticket, None),
-            crate::access::store::TicketRedemptionOutcome::Trusted
+                .redeem_channel_ticket(&device_id, &ticket, None),
+            sigo_access::TicketRedemptionOutcome::Trusted
         );
 
         let open_trusted_client = |rpc_state: Arc<DaemonRpcState>| {
-            let watch = rpc_state.access.watch_device(device_id);
-            let enrollment = rpc_state
-                .access
-                .store()
-                .device_enrollment(device_id)
-                .unwrap();
+            let watch = rpc_state.access.watch_device(&device_id);
+            let enrollment = rpc_state.access.device_enrollment(&device_id).unwrap();
             let (server_sock, client_sock) = UnixStream::pair().unwrap();
             let server_session = MuxSession::open_local_unix(
                 server_sock,
@@ -4016,7 +4015,7 @@ mod tests {
             )
             .unwrap();
             let (relay_ctx, _, _) = RelayDeviceContext::new(
-                device_id.to_owned(),
+                device_id.clone(),
                 source_pub_bytes,
                 target_signer.public_key_b64u().to_owned(),
                 None,

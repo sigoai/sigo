@@ -318,7 +318,16 @@ async fn deliver(
         )
         .map_err(Into::into);
     };
-    if !state.access.store().is_trusted(&device) {
+    let Ok(device_id) = sigo_types::id::DeviceId::try_from(device.clone()) else {
+        return fail(
+            &state.state_dir,
+            scope,
+            &attempt,
+            FollowUpFailure::UntrustedDevice,
+        )
+        .map_err(Into::into);
+    };
+    if !state.access.is_trusted(&device_id) {
         return fail(
             &state.state_dir,
             scope,
@@ -475,7 +484,16 @@ async fn advance_waiting_original(
         )
         .map_err(Into::into);
     };
-    if !state.access.store().is_trusted(device) {
+    let Ok(device_id) = sigo_types::id::DeviceId::try_from(device.to_owned()) else {
+        return fail(
+            &state.state_dir,
+            scope,
+            attempt,
+            FollowUpFailure::UntrustedDevice,
+        )
+        .map_err(Into::into);
+    };
+    if !state.access.is_trusted(&device_id) {
         return fail(
             &state.state_dir,
             scope,
@@ -566,8 +584,11 @@ async fn deliver_to_original_terminal(
     status_state: AgentStatusState,
     bundle: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let device_id = sigo_types::id::DeviceId::try_from(device.to_owned()).ok();
     if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope)
-        || !state.access.store().is_trusted(device)
+        || !device_id
+            .as_ref()
+            .is_some_and(|id| state.access.is_trusted(id))
     {
         return fail(
             &state.state_dir,
@@ -681,8 +702,17 @@ async fn launch_new_agent(
     if !ledger::save(&ledger::open(&state.state_dir)?, scope, prior, &launching)? {
         return Ok(());
     }
+    let Ok(device_id) = sigo_types::id::DeviceId::try_from(device.to_owned()) else {
+        return fail(
+            &state.state_dir,
+            scope,
+            &launching,
+            FollowUpFailure::UntrustedDevice,
+        )
+        .map_err(Into::into);
+    };
     if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope)
-        || !state.access.store().is_trusted(device)
+        || !state.access.is_trusted(&device_id)
     {
         return fail(
             &state.state_dir,
@@ -692,7 +722,7 @@ async fn launch_new_agent(
         )
         .map_err(Into::into);
     }
-    let mut watcher = state.access.watch_device(device);
+    let mut watcher = state.access.watch_device(&device_id);
     let prompt = follow_up_prompt(bundle, prior.is_code_check, prior.has_comment_quotes);
     let cwd = source
         .repo
@@ -1162,13 +1192,14 @@ mod tests {
         fs::create_dir_all(&state_dir).unwrap();
         let mut state = crate::test_support::make_test_rpc_state(&state_dir);
         Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
-        let device_id = "trusted-device-1";
-        let (ticket, _exp) = state.access.store().issue_ticket().unwrap();
+        let device_id: sigo_types::id::DeviceId =
+            "3333333333333333333333333333333333333333333333333333333333333333"
+                .parse()
+                .unwrap();
+        let ticket = state.access.issue_add_device_code().unwrap().code;
         state
             .access
-            .store()
-            .redeem_ticket(&ticket, device_id, None)
-            .unwrap();
+            .redeem_channel_ticket(&device_id, &ticket, None);
         let link = LinkedEnvironmentSnapshot {
             environment_id: "test-env".into(),
             account_id: "test-account".into(),
@@ -1215,7 +1246,7 @@ mod tests {
             original_conversation_id: Some("conv-1".into()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(now_ms_u64()),
-            device_id: Some(device_id.into()),
+            device_id: Some(device_id.to_string()),
             source: None,
             is_code_check: false,
             has_comment_quotes: false,
@@ -1258,7 +1289,7 @@ mod tests {
             original_conversation_id: Some("conv-1".into()),
             original_agent: Some("claude-code".into()),
             wait_started_ms: Some(now_ms_u64()),
-            device_id: Some(device_id.into()),
+            device_id: Some(device_id.to_string()),
             source: Some(Provenance {
                 repo: base.clone(),
                 commit: "b".repeat(40),

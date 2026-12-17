@@ -14,6 +14,7 @@ use sigo_service_client::account::ServiceSigningKey;
 use sigo_service_client::signing::{DeviceKeyJwk, verify_ed25519_b64u};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::sync::MutexExt;
+use sigo_types::time::UnixMs;
 
 pub const BOOTSTRAP_GRANT_TYPE: &str = "sigo-grant+jwt";
 pub const BOOTSTRAP_GRANT_LIFETIME_SECS: i64 = 60;
@@ -26,7 +27,7 @@ const CODE_ALPHABET: &[u8; 32] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 const DISCOVERY_REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Validated device label attached to a grant or ticket redemption.
+/// Validated device label attached to a grant or code redemption.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidatedDeviceLabel {
     pub name: String,
@@ -35,7 +36,7 @@ pub struct ValidatedDeviceLabel {
 
 /// Expected claim values for verifying a BootstrapGrant JWT.
 #[derive(Debug, Clone)]
-pub struct GrantExpectation<'a> {
+pub(crate) struct GrantExpectation<'a> {
     pub issuer: &'a str,
     pub account_id: &'a str,
     pub environment_id: &'a str,
@@ -44,28 +45,20 @@ pub struct GrantExpectation<'a> {
 
 /// Verified BootstrapGrant claims ready for atomic `used_grants` redemption.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AcceptedGrant {
+pub(crate) struct AcceptedGrant {
     pub jti: String,
-    pub expires_at_ms: i64,
+    pub expires_at: UnixMs,
     pub generation: Option<String>,
 }
 
 /// Converts a 65-byte uncompressed P-256 SEC1 point (`0x04 || X || Y`) into a JWK.
-pub fn device_jwk_from_point(point: &[u8; POINT_SIZE]) -> DeviceKeyJwk {
+pub(crate) fn device_jwk_from_point(point: &[u8; POINT_SIZE]) -> DeviceKeyJwk {
     DeviceKeyJwk {
         kty: "EC".to_owned(),
         crv: "P-256".to_owned(),
         x: URL_SAFE_NO_PAD.encode(&point[1..33]),
         y: URL_SAFE_NO_PAD.encode(&point[33..65]),
     }
-}
-
-/// Validates a canonical 64-char lowercase hex device ID.
-pub fn is_valid_device_id(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 /// Validates a base64url token (`16..=128` chars, matching `@sigo/access/contract` `token`).
@@ -76,13 +69,8 @@ pub fn is_valid_token(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Validates an Access policy value (`"trust"` or `"approve"`).
-pub fn is_valid_policy(value: &str) -> bool {
-    matches!(value, "trust" | "approve")
-}
-
 /// Validates a device kind (`"phone"`, `"tablet"`, `"computer"`, `"browser"`).
-pub fn is_valid_device_kind(value: &str) -> bool {
+pub(crate) fn is_valid_device_kind(value: &str) -> bool {
     matches!(value, "phone" | "tablet" | "computer" | "browser")
 }
 
@@ -118,7 +106,7 @@ pub fn validate_device_label(name: &str, kind: &str) -> Option<ValidatedDeviceLa
 }
 
 /// Checks whether `(device_key, nonce)` opens the SHA-256 base64url commitment sent in Flight 1.
-pub fn opens_commitment(commitment: &str, device_key: &DeviceKeyJwk, nonce: &str) -> bool {
+pub(crate) fn opens_commitment(commitment: &str, device_key: &DeviceKeyJwk, nonce: &str) -> bool {
     let message = format!(
         "Sigo verification commitment v1\n{}\n{}\n{}",
         device_key.x, device_key.y, nonce
@@ -143,7 +131,7 @@ pub fn verification_code(
     format_verification_code(&digest)
 }
 
-pub fn format_verification_code(digest: &[u8]) -> String {
+fn format_verification_code(digest: &[u8]) -> String {
     let mut bits: u64 = 0;
     for &byte in &digest[..5] {
         bits = (bits << 8) | u64::from(byte);
@@ -185,7 +173,7 @@ struct GrantClaims {
 }
 
 /// Extracts `kid` from a BootstrapGrant JWT header, returning `None` if malformed or wrong `alg`/`typ`.
-pub fn parse_grant_kid(grant: &str) -> Option<String> {
+pub(crate) fn parse_grant_kid(grant: &str) -> Option<String> {
     if grant.is_empty() || grant.len() > MAX_GRANT_LEN {
         return None;
     }
@@ -203,7 +191,7 @@ pub fn parse_grant_kid(grant: &str) -> Option<String> {
 }
 
 /// Verifies a BootstrapGrant JWT's Ed25519 signature and all claims (fail closed).
-pub fn verify_bootstrap_grant(
+pub(crate) fn verify_bootstrap_grant(
     grant: &str,
     key: &ServiceSigningKey,
     device: &DeviceKeyJwk,
@@ -248,10 +236,12 @@ pub fn verify_bootstrap_grant(
 
     Some(AcceptedGrant {
         jti: claims.jti,
-        expires_at_ms: claims
-            .exp
-            .saturating_add(CLOCK_SKEW_SECS)
-            .saturating_mul(1000),
+        expires_at: UnixMs(
+            claims
+                .exp
+                .saturating_add(CLOCK_SKEW_SECS)
+                .saturating_mul(1000),
+        ),
         generation: claims.link_generation.filter(|g| !g.is_empty()),
     })
 }
@@ -285,24 +275,20 @@ struct JwksCacheInner {
 
 /// Per-Service discovery and JWKS Ed25519 signing key cache (matching TS `ServiceDiscovery`).
 #[derive(Clone, Default)]
-pub struct ServiceJwksCache {
+pub(crate) struct ServiceJwksCache {
     inner: Arc<Mutex<JwksCacheInner>>,
 }
 
 /// Error returned when Account Service discovery or JWKS retrieval fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct JwksFetchError;
+pub(crate) struct JwksFetchError;
 
 impl ServiceJwksCache {
-    pub fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self::default()
     }
 
-    /// Resolves a Service signing key by `kid`.
-    ///
-    /// Returns `Ok(Some(key))` if found, `Ok(None)` if the Service's fresh JWKS does not include
-    /// `kid`, or `Err(JwksFetchError)` when discovery/JWKS fetch failed (`service_unavailable`).
-    pub async fn signing_key(
+    pub(crate) async fn signing_key(
         &self,
         service_origin: &str,
         kid: &str,
@@ -376,7 +362,6 @@ mod tests {
 
     #[test]
     fn verification_code_maps_five_bit_groups_in_order() {
-        // Groups 0..=7 packed into 40 bits.
         assert_eq!(
             format_verification_code(&[0x00, 0x44, 0x32, 0x14, 0xc7]),
             "2345-6789"
@@ -417,18 +402,11 @@ mod tests {
 
     #[test]
     fn validation_helpers_enforce_strict_contract_shapes() {
-        assert!(is_valid_device_id(&"a".repeat(64)));
-        assert!(!is_valid_device_id(&"A".repeat(64)));
-        assert!(!is_valid_device_id("short"));
         assert!(is_valid_token("0123456789abcdef"));
         assert!(!is_valid_token("short"));
-        assert!(is_valid_policy("trust"));
-        assert!(is_valid_policy("approve"));
-        assert!(!is_valid_policy("open"));
         assert!(validate_device_label("  iPhone 16  ", "phone").is_some());
         assert!(validate_device_label("   ", "phone").is_none());
         assert!(validate_device_label("Phone", "invalid").is_none());
-        // CJK names up to 64 UTF-16 code units (>64 UTF-8 bytes) are valid; control/format chars are rejected.
         let cjk_30 = "\u{624B}".repeat(30);
         assert!(cjk_30.len() > 64);
         assert_eq!(

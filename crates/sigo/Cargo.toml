@@ -20,6 +20,7 @@ rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"]
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
+sigo-access.workspace = true
 sigo-channel.workspace = true
 sigo-conversations.workspace = true
 sigo-daemon.workspace = true
