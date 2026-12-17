@@ -12,11 +12,13 @@ use herdr_client::types::{
     TerminalListParams, TerminalReadParams, TerminalState,
 };
 use sigo_protocol::terminals::v1::{
-    GetCatalogRequest, GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, WorkbenchPane,
-    WorkbenchService, WorkbenchSpace, WorkbenchTab, WorkbenchTarget, WorkbenchTerminal,
+    CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, CatalogTerminal, EnvironmentCatalog,
+    GetCatalogRequest, GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, WorkbenchService,
 };
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::error::codes;
 
+use crate::access::SessionCaller;
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
@@ -35,10 +37,14 @@ impl Workbench {
 impl WorkbenchService<DaemonAuthorizer> for Workbench {
     async fn get_catalog(
         &self,
-        _caller: WorkbenchCtx,
+        caller: WorkbenchCtx,
         _request: GetCatalogRequest,
     ) -> Result<GetCatalogResponse, Trailer> {
-        Ok(handle_get_catalog(&self.state.streams).await)
+        let local_owner = matches!(caller.caller(), SessionCaller::Local(_));
+        let catalog = handle_get_catalog_for_caller(&self.state.streams, local_owner).await;
+        Ok(GetCatalogResponse {
+            catalog: Some(catalog),
+        })
     }
 
     async fn read_screen(
@@ -50,11 +56,8 @@ impl WorkbenchService<DaemonAuthorizer> for Workbench {
     }
 }
 
-pub const DOMAIN_CODE_CORE_UNAVAILABLE: &str = "core_unavailable";
-pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
-
 /// Handles `WorkbenchService/GetCatalog` across local cores and connected/offline Remote machines.
-pub async fn handle_get_catalog(streams: &TerminalStreamManager) -> GetCatalogResponse {
+pub async fn handle_get_catalog(streams: &TerminalStreamManager) -> EnvironmentCatalog {
     handle_get_catalog_for_caller(streams, true).await
 }
 
@@ -63,7 +66,7 @@ pub async fn handle_get_catalog(streams: &TerminalStreamManager) -> GetCatalogRe
 pub async fn handle_get_catalog_for_caller(
     streams: &TerminalStreamManager,
     local_owner: bool,
-) -> GetCatalogResponse {
+) -> EnvironmentCatalog {
     let environment_id = streams.local_environment_id();
     let cores = streams.list_core_sessions().await;
     let mut targets = Vec::new();
@@ -82,7 +85,7 @@ pub async fn handle_get_catalog_for_caller(
             .await;
 
         let Ok(list) = list_res else {
-            targets.push(WorkbenchTarget {
+            targets.push(CatalogTarget {
                 id: core_id,
                 name: String::new(),
                 socket_path: socket_str,
@@ -122,7 +125,7 @@ pub async fn handle_get_catalog_for_caller(
         )
         .await;
 
-        targets.push(WorkbenchTarget {
+        targets.push(CatalogTarget {
             id: core_id,
             name: String::new(),
             socket_path: socket_str,
@@ -141,7 +144,7 @@ pub async fn handle_get_catalog_for_caller(
                 let (m_terminals, m_names, m_cwds, m_titles) = summarize_terminals(&raw_terms);
                 let connected = machine.state == MachineState::Connected;
                 if !connected {
-                    targets.push(WorkbenchTarget {
+                    targets.push(CatalogTarget {
                         id: machine.id,
                         name: machine.name,
                         socket_path: String::new(),
@@ -162,7 +165,7 @@ pub async fn handle_get_catalog_for_caller(
                 )
                 .await;
 
-                targets.push(WorkbenchTarget {
+                targets.push(CatalogTarget {
                     id: machine.id,
                     name: machine.name,
                     socket_path: String::new(),
@@ -174,7 +177,7 @@ pub async fn handle_get_catalog_for_caller(
         }
     }
 
-    GetCatalogResponse {
+    EnvironmentCatalog {
         environment_id,
         name: crate::account_link::resolve_environment_name(),
         targets,
@@ -189,14 +192,14 @@ pub async fn handle_read_screen(
     let Some(reference) = req.reference else {
         return Err(Trailer::error(
             StatusCode::InvalidArgument,
-            "invalid_argument",
+            codes::INVALID_ARGUMENT,
             "Missing Terminal reference.",
         ));
     };
     if reference.environment_id != streams.local_environment_id()
         || reference.core_id.is_empty()
-        || reference.address.is_empty()
-        || reference.address.contains('/')
+        || reference.terminal_id.is_empty()
+        || reference.terminal_id.contains('/')
     {
         return Err(terminal_unavailable_trailer());
     }
@@ -205,7 +208,7 @@ pub async fn handle_read_screen(
 
     // 1. Direct local core match.
     if let Some((_, _, session)) = cores.iter().find(|(id, _, _)| id == &reference.core_id) {
-        return read_screen_from_session(session, reference.address, req.lines).await;
+        return read_screen_from_session(session, reference.terminal_id, req.lines).await;
     }
 
     // 2. Remote machine (`hc machine`) match hosted by a local core.
@@ -221,7 +224,7 @@ pub async fn handle_read_screen(
             if machine.state != MachineState::Connected || machine.name.is_empty() {
                 return Err(core_unavailable_trailer());
             }
-            let routed = format!("{}/{}", machine.name, reference.address);
+            let routed = format!("{}/{}", machine.name, reference.terminal_id);
             return read_screen_from_session(session, routed, req.lines).await;
         }
     }
@@ -251,7 +254,7 @@ async fn read_screen_from_session(
 fn terminal_unavailable_trailer() -> Trailer {
     Trailer::error(
         StatusCode::NotFound,
-        DOMAIN_CODE_TERMINAL_UNAVAILABLE,
+        codes::TERMINAL_UNAVAILABLE,
         "The selected Terminal is unavailable.",
     )
 }
@@ -259,13 +262,13 @@ fn terminal_unavailable_trailer() -> Trailer {
 fn core_unavailable_trailer() -> Trailer {
     Trailer::error(
         StatusCode::Unavailable,
-        DOMAIN_CODE_CORE_UNAVAILABLE,
+        codes::CORE_UNAVAILABLE,
         "The selected core is unavailable.",
     )
 }
 
 type SummarizedTerminals = (
-    Vec<WorkbenchTerminal>,
+    Vec<CatalogTerminal>,
     HashMap<String, String>,
     HashMap<String, String>,
     HashMap<String, String>,
@@ -299,8 +302,8 @@ fn summarize_terminals(terminals: &[Terminal]) -> SummarizedTerminals {
         }
         names.insert(term.address.clone(), display_name.clone());
         titles.insert(term.address.clone(), term.title.clone());
-        rows.push(WorkbenchTerminal {
-            address: term.address.clone(),
+        rows.push(CatalogTerminal {
+            terminal_id: term.address.clone(),
             name: display_name,
             title: display_title,
             state: state.to_owned(),
@@ -317,7 +320,7 @@ async fn read_spaces_for_target(
     cwds: &HashMap<String, String>,
     titles: &HashMap<String, String>,
     resolve_local_git: bool,
-) -> (Vec<WorkbenchSpace>, &'static str) {
+) -> (Vec<CatalogSpace>, &'static str) {
     let mut loaded_doc = None;
     let mut saw_ready_empty = false;
     for doc_name in ["herdr-app", "herdr.layout"] {
@@ -392,13 +395,13 @@ async fn read_spaces_for_target(
                     .or_else(|| {
                         panes
                             .first()
-                            .and_then(|p| titles.get(&p.terminal_address))
+                            .and_then(|p| titles.get(&p.terminal_id))
                             .map(|t| t.trim())
                             .filter(|t| !t.is_empty())
                             .map(ToOwned::to_owned)
                     })
                     .unwrap_or_else(|| "Terminal".to_owned());
-                tabs.push(WorkbenchTab {
+                tabs.push(CatalogTab {
                     id: tab_id.to_owned(),
                     name: tab_name,
                     panes,
@@ -449,7 +452,7 @@ async fn read_spaces_for_target(
             })
             .unwrap_or_else(|| format!("Space {}", idx + 1));
 
-        spaces.push(WorkbenchSpace {
+        spaces.push(CatalogSpace {
             id: id.to_owned(),
             name: space_name,
             checkout_directory: checkout_directory.unwrap_or_default(),
@@ -464,7 +467,7 @@ fn collect_panes(
     node: &serde_json::Value,
     names: &HashMap<String, String>,
     cwds: &HashMap<String, String>,
-    panes: &mut Vec<WorkbenchPane>,
+    panes: &mut Vec<CatalogPane>,
     first_cwd: &mut Option<String>,
 ) {
     if node.get("type").and_then(serde_json::Value::as_str) == Some("block") {
@@ -489,10 +492,10 @@ fn collect_panes(
                 .and_then(serde_json::Value::as_str)
                 .filter(|s| !s.is_empty())
                 .unwrap_or(fallback_name.as_str());
-            panes.push(WorkbenchPane {
+            panes.push(CatalogPane {
                 id: pane_id.to_owned(),
                 name: title.to_owned(),
-                terminal_address: addr.to_owned(),
+                terminal_id: addr.to_owned(),
             });
         }
         return;

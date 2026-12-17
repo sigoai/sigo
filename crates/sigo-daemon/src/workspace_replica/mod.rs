@@ -29,14 +29,11 @@ use sigo_protocol::workspaces::v1::{
     ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
     SelectWorkspaceResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_FAILED, DOMAIN_CODE_SIGN_IN_REQUIRED,
-    DOMAIN_CODE_SYNC_PENDING, DOMAIN_CODE_USAGE,
-};
 use sigo_service_client::pat::parse_personal_access_token;
 use sigo_service_client::workspaces::WorkspaceQueryInput;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::open_query_only_existing;
+use sigo_types::error::codes;
 use tokio::sync::{Notify, watch};
 
 use self::projects::{project_progress_to_proto, project_to_proto};
@@ -86,42 +83,42 @@ pub struct ReplicaError {
 impl ReplicaError {
     pub fn sign_in_required() -> Self {
         Self {
-            domain_code: DOMAIN_CODE_SIGN_IN_REQUIRED,
+            domain_code: codes::SIGN_IN_REQUIRED,
             message: "Sign in to synchronize your Workspaces.".to_owned(),
         }
     }
 
     pub fn account_mismatch() -> Self {
         Self {
-            domain_code: DOMAIN_CODE_ACCOUNT_MISMATCH,
+            domain_code: codes::ACCOUNT_MISMATCH,
             message: "This Computer is linked to a different account or Service.".to_owned(),
         }
     }
 
     pub fn unavailable_workspace() -> Self {
         Self {
-            domain_code: DOMAIN_CODE_USAGE,
+            domain_code: codes::USAGE,
             message: "That Workspace is unavailable in the replica.".to_owned(),
         }
     }
 
     pub fn sync_pending() -> Self {
         Self {
-            domain_code: DOMAIN_CODE_SYNC_PENDING,
+            domain_code: codes::SYNC_PENDING,
             message: "The Workspace replica is waiting for its first synchronization.".to_owned(),
         }
     }
 
     pub fn usage(msg: impl Into<String>) -> Self {
         Self {
-            domain_code: DOMAIN_CODE_USAGE,
+            domain_code: codes::USAGE,
             message: msg.into(),
         }
     }
 
     pub fn failed(msg: impl Into<String>) -> Self {
         Self {
-            domain_code: DOMAIN_CODE_FAILED,
+            domain_code: codes::FAILED,
             message: msg.into(),
         }
     }

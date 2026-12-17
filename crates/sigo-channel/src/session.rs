@@ -54,7 +54,7 @@ pub struct KeepaliveConfig {
     pub interval: Duration,
     /// Dead-peer timeout when no inbound activity arrives (default 30s).
     pub dead_timeout: Duration,
-    /// Optional active probe invoked every `interval` (e.g., `/api/channel/ping` control stream).
+    /// Optional active probe invoked every `interval` (e.g., `EnvironmentService/Ping`).
     pub probe: Option<HeartbeatProbeFn>,
 }
 

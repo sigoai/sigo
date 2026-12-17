@@ -40,12 +40,12 @@ use sigo_protocol::notifications::v1::{
     ReportHandoffFocusRequest, ReportHandoffPresenceRequest, open_inbox_from_push_request,
 };
 use sigo_protocol::terminals::v1::{
-    AgentState as ProtoAgentState, AgentTerminalRef, GetInboxRequest, InboxEntryIdentity,
-    InboxMarkAction, InboxServiceClient, MarkInboxRequest,
+    AgentState as ProtoAgentState, GetInboxRequest, InboxEntryIdentity, InboxMarkAction,
+    InboxServiceClient, MarkInboxRequest, TerminalRef,
 };
-use sigo_protocol::{DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY};
 use sigo_rpc::{RpcClient, StatusCode};
 use sigo_service_client::signing::EnvironmentSigner;
+use sigo_types::error::codes;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
 use tokio::sync::{broadcast, watch};
@@ -645,7 +645,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
             ..
         } => {
             assert_eq!(status, StatusCode::PermissionDenied as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_DEVICE_ONLY);
+            assert_eq!(domain_code, codes::DEVICE_ONLY);
         }
         other => panic!("expected device_only, got {other:?}"),
     }
@@ -743,15 +743,15 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
             &MarkInboxRequest {
                 action: InboxMarkAction::Snooze as i32,
                 entry: Some(InboxEntryIdentity {
-                    reference: Some(AgentTerminalRef {
+                    reference: Some(TerminalRef {
                         environment_id: env_id.clone(),
                         core_id: "core-1".to_owned(),
-                        address: "t1".to_owned(),
+                        terminal_id: "t1".to_owned(),
                     }),
                     has_created_at: true,
                     created_at: created_ms,
                     turn: 1,
-                    state: ProtoAgentState::Blocked as i32,
+                    state: ProtoAgentState::NeedsYou as i32,
                     has_since: true,
                     since: blocked_ms,
                 }),
@@ -813,10 +813,10 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         .open_inbox_from_push(
             &OpenInboxFromPushRequest {
                 target: Some(open_inbox_from_push_request::Target::Terminal(
-                    AgentTerminalRef {
+                    TerminalRef {
                         environment_id: env_id.clone(),
                         core_id: "core-1".to_owned(),
-                        address: "t1".to_owned(),
+                        terminal_id: "t1".to_owned(),
                     },
                 )),
             },
@@ -834,7 +834,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
             &ReportHandoffFocusRequest {
                 terminal: Some(HandoffTerminalTarget {
                     core_id: "core-1".to_owned(),
-                    address: "t1".to_owned(),
+                    terminal_id: "t1".to_owned(),
                 }),
                 since: t_now.saturating_sub(HANDOFF_DWELL_MS + 5_000),
             },
@@ -865,7 +865,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         .unwrap();
     let handoff_proto = inbox_resp.inbox.unwrap().handoff.unwrap();
     assert_eq!(handoff_proto.title, "private-agent");
-    assert_eq!(handoff_proto.reference.unwrap().address, "t1");
+    assert_eq!(handoff_proto.reference.unwrap().terminal_id, "t1");
 
     // Returning to Desktop clears handoff AND suppresses `done` push for done_only_when_away=true.
     let _ = owner_notifications
@@ -1219,7 +1219,7 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
                 ..
             } => {
                 assert_eq!(status, StatusCode::PermissionDenied as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_OWNER_ONLY);
+                assert_eq!(domain_code, codes::OWNER_ONLY);
             }
             other => panic!("expected owner_only, got {other:?}"),
         }

@@ -54,7 +54,7 @@ message PublicationConsent {
   string id = 1;
   string title = 2;
   optional string terminal_core_id = 3;
-  optional string terminal_address = 4;
+  optional string terminal_id = 4;
   bool mac = 5;
 }
 

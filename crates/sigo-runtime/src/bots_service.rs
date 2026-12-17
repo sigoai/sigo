@@ -12,20 +12,15 @@ use sigo_protocol::bots::v1::{
     GetBotDocumentResponse, GetBotInboxRequest, GetBotInboxResponse, GetBotRequest, GetBotResponse,
     GetProofDiffRequest, GetProofDiffResponse, ListBotTasksRequest, ListBotTasksResponse,
     ListBotsRequest, ListBotsResponse, ListDeliveryProofsRequest, ListDeliveryProofsResponse,
-    MarkBotReadRequest, MarkBotReadResponse, OpenLivePreviewRequest, OpenLivePreviewResponse,
-    ReplyDecisionCardRequest, ReplyDecisionCardResponse, SaveBotDocumentRequest,
-    SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse, StopBotTurnRequest,
-    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
-    SubmitDeliveryProofResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
-    UpdateBotResponse, UpdateBotTaskRequest, UpdateBotTaskResponse, WakeLivePreviewRequest,
-    WakeLivePreviewResponse,
-};
-use sigo_protocol::runtime::v1::PrepareLivePreviewRequest;
-use sigo_protocol::{
-    DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
-    DOMAIN_CODE_INVALID_REQUEST,
+    MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
+    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse,
+    StopBotTurnRequest, StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse,
+    SubmitDeliveryProofRequest, SubmitDeliveryProofResponse, UpdateBotPolicyRequest,
+    UpdateBotPolicyResponse, UpdateBotRequest, UpdateBotResponse, UpdateBotTaskRequest,
+    UpdateBotTaskResponse,
 };
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
@@ -329,7 +324,7 @@ impl BotsServiceState {
         if req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH,
+                codes::BOT_CONVERSATION_VERSION_MISMATCH,
                 "Unsupported Bot conversation protocol version.",
             ));
         }
@@ -676,7 +671,7 @@ impl BotsService<RuntimeAuthorizer> for BotsRpc {
         if req.protocol_version != 0 && req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH,
+                codes::BOT_CONVERSATION_VERSION_MISMATCH,
                 "Unsupported Bot conversation protocol version.",
             ));
         }
@@ -892,74 +887,6 @@ impl BotsService<RuntimeAuthorizer> for BotsRpc {
             .await
             .map_err(internal_err)?
     }
-
-    async fn open_live_preview(
-        &self,
-        _caller: WorkbenchCtx,
-        request: OpenLivePreviewRequest,
-    ) -> Result<OpenLivePreviewResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        let prep = tokio::task::spawn_blocking(move || {
-            state
-                .proofs
-                .prepare_live_preview(PrepareLivePreviewRequest {
-                    bot_id: request.bot_id,
-                    proof_id: request.proof_id,
-                    wake: request.wake,
-                })
-        })
-        .await
-        .map_err(internal_err)??;
-        Ok(OpenLivePreviewResponse {
-            ok: false,
-            reason: prep
-                .reason
-                .unwrap_or_else(|| "preview_broker_unavailable".to_owned()),
-            note: prep.note.unwrap_or_default(),
-            proof_id: prep.proof_id.unwrap_or_default(),
-            title: prep.title.unwrap_or_default(),
-            state: String::new(),
-            grant_token: String::new(),
-            redeem_path: String::new(),
-            preview_origin: String::new(),
-            expires_at: 0,
-        })
-    }
-
-    async fn wake_live_preview(
-        &self,
-        _caller: WorkbenchCtx,
-        request: WakeLivePreviewRequest,
-    ) -> Result<WakeLivePreviewResponse, Trailer> {
-        let state = Arc::clone(&self.state);
-        let _lease = state.activity.acquire_lease();
-        let prep = tokio::task::spawn_blocking(move || {
-            state
-                .proofs
-                .prepare_live_preview(PrepareLivePreviewRequest {
-                    bot_id: request.bot_id,
-                    proof_id: request.proof_id,
-                    wake: true,
-                })
-        })
-        .await
-        .map_err(internal_err)??;
-        Ok(WakeLivePreviewResponse {
-            ok: false,
-            reason: prep
-                .reason
-                .unwrap_or_else(|| "preview_broker_unavailable".to_owned()),
-            note: prep.note.unwrap_or_default(),
-            proof_id: prep.proof_id.unwrap_or_default(),
-            title: prep.title.unwrap_or_default(),
-            state: String::new(),
-            grant_token: String::new(),
-            redeem_path: String::new(),
-            preview_origin: String::new(),
-            expires_at: 0,
-        })
-    }
 }
 
 fn build_onboarding_connect_payload(preset: &str) -> serde_json::Value {
@@ -1004,19 +931,11 @@ fn short_hex_12() -> String {
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        message,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
 fn bot_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        DOMAIN_CODE_BOT_NOT_FOUND,
-        "Bot not found.",
-    )
+    Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
 }
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {

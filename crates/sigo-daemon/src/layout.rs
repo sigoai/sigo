@@ -35,11 +35,8 @@ use sigo_protocol::layout::v1::{
     VersionedLayoutDocument, WatchLayoutRequest, WatchLayoutResponse, edit_layout_request,
     edit_layout_response, terminal_launch, terminal_placement,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_CONTROL_DENIED, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
-    DOMAIN_CODE_LAYOUT_UNAVAILABLE, DOMAIN_CODE_OUTCOME_UNKNOWN, DOMAIN_CODE_UNSUPPORTED_INTENT,
-};
 use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
@@ -86,7 +83,7 @@ impl VersionedSnapshot {
             Some(v) => Some(serde_json::to_string(v).map_err(|err| {
                 Trailer::error(
                     StatusCode::Internal,
-                    DOMAIN_CODE_LAYOUT_UNAVAILABLE,
+                    codes::LAYOUT_UNAVAILABLE,
                     format!("Failed to serialize layout document: {err}"),
                 )
             })?),
@@ -519,7 +516,7 @@ impl LayoutManager {
         let Some((session, on)) = self.resolve_layout_target(&req.core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Core `{}` is unavailable.", req.core_id),
             ));
         };
@@ -557,7 +554,7 @@ impl LayoutManager {
         let Some((session, on)) = self.resolve_layout_target(&req.core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Core `{}` is unavailable.", req.core_id),
             ));
         };
@@ -567,7 +564,7 @@ impl LayoutManager {
                 if !may_control {
                     return Err(Trailer::error(
                         StatusCode::PermissionDenied,
-                        DOMAIN_CODE_CONTROL_DENIED,
+                        codes::CONTROL_DENIED,
                         "Control permission is required to create a terminal.",
                     ));
                 }
@@ -585,7 +582,7 @@ impl LayoutManager {
                 if closing == Some(CloseMode::End) && !may_control {
                     return Err(Trailer::error(
                         StatusCode::PermissionDenied,
-                        DOMAIN_CODE_CONTROL_DENIED,
+                        codes::CONTROL_DENIED,
                         "Control permission is required to end terminals.",
                     ));
                 }
@@ -1005,7 +1002,7 @@ impl LayoutManager {
         if req.core_ids.is_empty() || req.core_ids.len() > MAX_WATCH_CORES {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "WatchLayout requires between 1 and 64 core IDs.",
             ));
         }
@@ -1076,7 +1073,7 @@ impl LayoutManager {
         if subs.is_empty() {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "None of the requested cores are available.",
             ));
         }
@@ -1420,13 +1417,13 @@ fn map_layout_core_error(err: CoreError) -> Trailer {
     if err.is_write_outcome_unknown() {
         return Trailer::error(
             StatusCode::DeadlineExceeded,
-            DOMAIN_CODE_OUTCOME_UNKNOWN,
+            codes::OUTCOME_UNKNOWN,
             "Layout write outcome is unknown.",
         );
     }
     Trailer::error(
         StatusCode::Unavailable,
-        DOMAIN_CODE_LAYOUT_UNAVAILABLE,
+        codes::LAYOUT_UNAVAILABLE,
         err.to_string(),
     )
 }
@@ -1625,7 +1622,7 @@ async fn release_closed_terminals(
     for address in terminals {
         if latest.is_none() && mode == CloseMode::End {
             failures.push(LayoutReleaseFailure {
-                address: address.clone(),
+                terminal_id: address.clone(),
                 operation: operation.to_owned(),
                 reason: "unconfirmed".to_owned(),
             });
@@ -1638,7 +1635,7 @@ async fn release_closed_terminals(
         if active_doc.is_some_and(|doc| layout_shows_terminal(doc, address)) {
             if mode == CloseMode::End {
                 failures.push(LayoutReleaseFailure {
-                    address: address.clone(),
+                    terminal_id: address.clone(),
                     operation: operation.to_owned(),
                     reason: "still_in_layout".to_owned(),
                 });
@@ -1664,7 +1661,7 @@ async fn release_closed_terminals(
         };
         if !matches!(res, Ok(Ok(()))) {
             failures.push(LayoutReleaseFailure {
-                address: address.clone(),
+                terminal_id: address.clone(),
                 operation: operation.to_owned(),
                 reason: "unconfirmed".to_owned(),
             });
@@ -1810,11 +1807,7 @@ fn target_login_argv(command: &str) -> Vec<String> {
 }
 
 fn invalid_req(msg: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        msg,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
 }
 
 fn validate_id(value: &str, field: &str) -> Result<(), Trailer> {
@@ -1916,7 +1909,7 @@ fn parse_proto_intent(
     let Some(intent) = intent else {
         return Err(Trailer::error(
             StatusCode::InvalidArgument,
-            DOMAIN_CODE_UNSUPPORTED_INTENT,
+            codes::UNSUPPORTED_INTENT,
             "Missing or unsupported layout intent.",
         ));
     };

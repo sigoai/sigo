@@ -15,13 +15,10 @@ use sigo_protocol::routines::v1::{
     ConditionSource, ConditionTrigger, RoutineSummary, RoutineTrigger, ScheduleTrigger,
     WebhookTrigger, routine_trigger::Trigger as TriggerOneof,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_DECRYPTION_FAILED, DOMAIN_CODE_HASH_MISMATCH,
-    DOMAIN_CODE_INVALID_BUNDLE, DOMAIN_CODE_INVALID_REQUEST,
-};
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
 use sigo_types::error::IntoDomainError;
+use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
@@ -179,11 +176,7 @@ fn is_valid_sha256_hex(raw: &str) -> bool {
 }
 
 fn invalid_request(msg: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        msg,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
 }
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {
@@ -763,7 +756,7 @@ pub async fn export_bot_migration(
     if bots.store.get_bot(&bot_id).map_err(internal_err)?.is_none() {
         return Err(Trailer::error(
             StatusCode::NotFound,
-            DOMAIN_CODE_BOT_NOT_FOUND,
+            codes::BOT_NOT_FOUND,
             "Bot not found.",
         ));
     }
@@ -853,13 +846,7 @@ pub async fn export_bot_migration(
     })
     .await
     .map_err(internal_err)??
-    .ok_or_else(|| {
-        Trailer::error(
-            StatusCode::NotFound,
-            DOMAIN_CODE_BOT_NOT_FOUND,
-            "Bot not found.",
-        )
-    })?;
+    .ok_or_else(|| Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found."))?;
 
     let migration_id = if req.migration_id.is_empty() {
         Uuid::new_v4().to_string()
@@ -929,7 +916,7 @@ pub async fn import_bot_migration(
     if computed_hash != req.content_hash {
         return Err(Trailer::error(
             StatusCode::InvalidArgument,
-            DOMAIN_CODE_HASH_MISMATCH,
+            codes::HASH_MISMATCH,
             "Migration ciphertext hash mismatch.",
         ));
     }
@@ -939,7 +926,7 @@ pub async fn import_bot_migration(
     let decrypted = decrypt_e2e_json(&req.key_base64_url, &aad, &req.ciphertext).map_err(|_| {
         Trailer::error(
             StatusCode::InvalidArgument,
-            DOMAIN_CODE_DECRYPTION_FAILED,
+            codes::DECRYPTION_FAILED,
             "Failed to decrypt migration bundle.",
         )
     })?;
@@ -947,7 +934,7 @@ pub async fn import_bot_migration(
     let bundle: BotMigrationBundle = serde_json::from_value(decrypted).map_err(|_| {
         Trailer::error(
             StatusCode::InvalidArgument,
-            DOMAIN_CODE_INVALID_BUNDLE,
+            codes::INVALID_BUNDLE,
             "Invalid migration bundle payload.",
         )
     })?;
@@ -960,7 +947,7 @@ pub async fn import_bot_migration(
     if bundle.version != 1 || bundle_bot_id != bot_id {
         return Err(Trailer::error(
             StatusCode::InvalidArgument,
-            DOMAIN_CODE_INVALID_BUNDLE,
+            codes::INVALID_BUNDLE,
             "Migration bundle version or botId mismatch.",
         ));
     }

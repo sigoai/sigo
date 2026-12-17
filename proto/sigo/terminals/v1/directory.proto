@@ -2,8 +2,8 @@ syntax = "proto3";
 
 package sigo.terminals.v1;
 
-import "sigo/environment/v1/stream.proto";
 import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/terminal.proto";
 
 // Terminal directory, finished-terminal rerun, finished screen snapshot,
 // read-only live terminal previews, and owner-only Desktop screenshot staging (ADR-0072, SIGO-842).
@@ -26,10 +26,87 @@ service TerminalDirectoryService {
   }
 }
 
-message DirectoryTerminalRef {
+enum LocalCoreConnectionState {
+  LOCAL_CORE_CONNECTION_STATE_UNSPECIFIED = 0;
+  LOCAL_CORE_CONNECTION_STATE_CONNECTING = 1;
+  LOCAL_CORE_CONNECTION_STATE_CONNECTED = 2;
+  LOCAL_CORE_CONNECTION_STATE_RECONNECTING = 3;
+  LOCAL_CORE_CONNECTION_STATE_UNREACHABLE = 4;
+}
+
+enum DirectoryFreshness {
+  DIRECTORY_FRESHNESS_UNSPECIFIED = 0;
+  DIRECTORY_FRESHNESS_FRESH = 1;
+  DIRECTORY_FRESHNESS_STALE = 2;
+  DIRECTORY_FRESHNESS_SYNCING = 3;
+}
+
+message ProjectedTerminalProgram {
+  string key = 1;
+  string name = 2;
+  bool agent = 3;
+}
+
+message ProjectedTerminalScratch {
+  string root = 1;
+  optional bool foreground_busy = 2;
+}
+
+message ProjectedTerminal {
+  string terminal_id = 1;
+  optional string name = 2;
+  string title = 3;
+  string state = 4;
+  optional string cwd = 5;
+  optional int32 exit_code = 6;
+  optional int64 finished_at_ms = 7 [jstype = JS_NUMBER];
+  optional ProjectedTerminalProgram program = 8;
+  bool chat_hook = 9;
+  optional ProjectedTerminalScratch scratch = 10;
+}
+
+message ProjectedMachineTarget {
+  string id = 1;
+  string name = 2;
+  string state = 3;
+  optional string raw_state = 4;
+  optional int64 since_ms = 5 [jstype = JS_NUMBER];
+  optional string why = 6;
+  optional string host = 7;
+  optional string version = 8;
+  optional uint64 generation = 9 [jstype = JS_NUMBER];
+  optional int64 last_synced_at_ms = 10 [jstype = JS_NUMBER];
+  optional string expected_id = 11;
+  optional string actual_id = 12;
+}
+
+message ProjectedCoreDirectory {
+  string core_id = 1;
+  string name = 2;
+  optional ProjectedMachineTarget machine = 3;
+  DirectoryFreshness freshness = 4;
+  repeated ProjectedTerminal terminals = 5;
+}
+
+message LocalCoreStatus {
+  LocalCoreConnectionState state = 1;
+  uint64 generation = 2 [jstype = JS_NUMBER];
+  DirectoryFreshness freshness = 3;
+  optional int64 last_synced_at_ms = 4 [jstype = JS_NUMBER];
+  optional string last_error_stage = 5;
+  optional string last_error_code = 6;
+  optional uint32 attempt = 7;
+  optional int64 next_retry_at_ms = 8 [jstype = JS_NUMBER];
+  optional bool suspended = 9;
+  optional int64 last_recovered_at_ms = 10 [jstype = JS_NUMBER];
+}
+
+message EnvironmentDirectory {
   string environment_id = 1;
-  string core_id = 2;
-  string address = 3;
+  string name = 2;
+  DirectoryFreshness freshness = 3;
+  optional LocalCoreStatus core_status = 4;
+  repeated ProjectedCoreDirectory cores = 5;
 }
 
 message ListDirectoryRequest {
@@ -37,19 +114,19 @@ message ListDirectoryRequest {
 }
 
 message ListDirectoryResponse {
-  sigo.environment.v1.EnvironmentDirectory directory = 1;
+  EnvironmentDirectory directory = 1;
 }
 
 message RerunTerminalRequest {
-  DirectoryTerminalRef reference = 1;
+  TerminalRef reference = 1;
 }
 
 message RerunTerminalResponse {
-  string address = 1;
+  string terminal_id = 1;
 }
 
 message ReadFinishedScreenRequest {
-  DirectoryTerminalRef reference = 1;
+  TerminalRef reference = 1;
 }
 
 message ReadFinishedScreenResponse {
@@ -57,7 +134,7 @@ message ReadFinishedScreenResponse {
 }
 
 message ReadTerminalPreviewsRequest {
-  repeated DirectoryTerminalRef references = 1;
+  repeated TerminalRef references = 1;
   optional uint32 lines = 2;
 }
 
@@ -75,7 +152,7 @@ message TerminalPreviewCaughtUp {
 }
 
 message StreamTerminalPreviewsRequest {
-  repeated DirectoryTerminalRef references = 1;
+  repeated TerminalRef references = 1;
   optional uint32 lines = 2;
   optional PreviewTopicCursor resume_cursor = 3;
 }
@@ -96,7 +173,7 @@ message StreamTerminalPreviewsResponse {
 }
 
 message StageScreenshotRequest {
-  DirectoryTerminalRef target = 1;
+  TerminalRef target = 1;
   string name = 2;
   bytes data = 3;
 }

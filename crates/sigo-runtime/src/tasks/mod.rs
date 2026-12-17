@@ -19,12 +19,9 @@ use sigo_protocol::bots::v1::{
     CreateBotTaskRequest, CreateBotTaskResponse, GetBotInboxResponse, ListBotTasksResponse,
     UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_DELEGATED_ANSWER_NOT_FOUND, DOMAIN_CODE_INVALID_REQUEST,
-    DOMAIN_CODE_TASK_NOT_FOUND,
-};
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
+use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
@@ -1635,25 +1632,17 @@ fn short_hex_12() -> String {
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        message,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
 fn bot_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        DOMAIN_CODE_BOT_NOT_FOUND,
-        "Bot not found.",
-    )
+    Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
 }
 
 fn task_not_found() -> Trailer {
     Trailer::error(
         StatusCode::NotFound,
-        DOMAIN_CODE_TASK_NOT_FOUND,
+        codes::TASK_NOT_FOUND,
         "Bot task not found.",
     )
 }
@@ -1661,7 +1650,7 @@ fn task_not_found() -> Trailer {
 fn delegated_answer_not_found() -> Trailer {
     Trailer::error(
         StatusCode::NotFound,
-        DOMAIN_CODE_DELEGATED_ANSWER_NOT_FOUND,
+        codes::DELEGATED_ANSWER_NOT_FOUND,
         "Delegated answer not found.",
     )
 }

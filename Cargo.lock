@@ -2397,6 +2397,7 @@ dependencies = [
  "serde_json",
  "sigo-channel",
  "sigo-rpc",
+ "sigo-types",
  "tokio",
 ]
 

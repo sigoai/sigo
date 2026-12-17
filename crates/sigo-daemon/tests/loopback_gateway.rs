@@ -17,7 +17,6 @@ use sigo_daemon::loopback::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, LOCAL_CREDENTIAL_FILE,
     LOCAL_OWNER_KEY_FILE, issue_local_owner_token, read_local_owner_info,
 };
-use sigo_protocol::DOMAIN_CODE_CORE_UNAVAILABLE;
 use sigo_protocol::conversations::v1::{ConversationsServiceClient, GetCallerContextRequest};
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
@@ -25,6 +24,7 @@ use sigo_protocol::environment::v1::{
     StreamEnvironmentResponse, environment_stream_service::methods as env_stream_methods,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
+use sigo_types::error::codes;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -242,6 +242,30 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
         redeem_token_http(port1, &daemon1.origin, token.expose_secret()).await;
     assert_eq!(replay_status, 403);
 
+    // 5b. Retired loopback JSON `POST /api/*` routes return 404 even with a valid owner cookie.
+    for retired in [
+        "/api/environment",
+        "/api/local/environment",
+        "/api/local/link-status",
+        "/api/local/link",
+        "/api/local/core/status",
+        "/api/local/core/select",
+        "/api/local/core/log",
+        "/api/local/core/power",
+        "/api/local/daemon/status",
+        "/api/local/directory",
+    ] {
+        let (status, _, _) = raw_http(
+            port1,
+            &format!(
+                "POST {retired} HTTP/1.1\r\nHost: 127.0.0.1:{port1}\r\nOrigin: {}\r\nCookie: {cookie}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}",
+                daemon1.origin
+            ),
+        )
+        .await;
+        assert_eq!(status, 404, "retired route {retired} must return 404");
+    }
+
     // 6. Authenticated WebSocket mux on `/api/channel/local` negotiates `Hello` and streams
     //    `StreamEnvironment` (`core_unavailable` when HC_SOCKET is missing).
     let mut ws_req = format!("ws://127.0.0.1:{port1}{LOCAL_CHANNEL_PATH}")
@@ -342,7 +366,7 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
             ..
         } => {
             assert_eq!(status, StatusCode::Unavailable as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_CORE_UNAVAILABLE);
+            assert_eq!(domain_code, codes::CORE_UNAVAILABLE);
         }
         other => panic!("expected Unavailable/core_unavailable, got {other:?}"),
     }
@@ -544,7 +568,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
         .unwrap();
     let pending = pending.pending.unwrap();
     assert_eq!(pending.title, "Private draft");
-    assert!(pending.terminal_address.is_none());
+    assert!(pending.terminal_id.is_none());
 
     let native = LocalDaemonClient::connect(&state, Duration::from_secs(2))
         .await

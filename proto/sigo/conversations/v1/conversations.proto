@@ -3,6 +3,7 @@ syntax = "proto3";
 package sigo.conversations.v1;
 
 import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/terminal.proto";
 
 // Bidirectional multiplexed Chat channel for observing and interacting with
 // Claude Code and Codex conversations running in local herdr-core terminals
@@ -51,12 +52,6 @@ message NativeExplainerServiceExecuteResponse {
   bytes result_json = 1;
 }
 
-message ConversationTerminalRef {
-  string environment_id = 1;
-  string core_id = 2;
-  string address = 3;
-}
-
 message GetCallerContextRequest {}
 
 message CallerConversation {
@@ -66,7 +61,7 @@ message CallerConversation {
 
 message GetCallerContextResponse {
   string environment_id = 1;
-  optional ConversationTerminalRef terminal = 2;
+  optional sigo.terminals.v1.TerminalRef terminal = 2;
   optional CallerConversation conversation = 3;
   optional string account_id = 4;
   optional string service_origin = 5;
@@ -94,7 +89,7 @@ message ConversationResume {
 }
 
 message OpenConversation {
-  ConversationTerminalRef reference = 1;
+  sigo.terminals.v1.TerminalRef reference = 1;
   optional ConversationResume resume = 2;
 }
 
@@ -412,10 +407,10 @@ enum UnavailableReason {
   UNAVAILABLE_REASON_NOT_AGENT_TERMINAL = 1;
   UNAVAILABLE_REASON_UNSUPPORTED_AGENT = 2;
   UNAVAILABLE_REASON_NO_FOREGROUND_PROCESS = 3;
-  UNAVAILABLE_REASON_NO_SESSION_FOR_PID = 4;
-  UNAVAILABLE_REASON_INVALID_SESSION_FILE = 5;
+  UNAVAILABLE_REASON_NO_CONVERSATION_FOR_PID = 4;
+  UNAVAILABLE_REASON_INVALID_TRANSCRIPT_FILE = 5;
   UNAVAILABLE_REASON_TRANSCRIPT_NOT_FOUND = 6;
-  UNAVAILABLE_REASON_REMOTE_MACHINE = 7;
+  UNAVAILABLE_REASON_MACHINE_TARGET = 7;
   UNAVAILABLE_REASON_UNSUPPORTED_AGENT_VERSION = 8;
   UNAVAILABLE_REASON_UNREADABLE_TRANSCRIPT = 9;
   UNAVAILABLE_REASON_NOT_LAUNCHED_BY_SIGO = 10;
@@ -434,7 +429,7 @@ enum ChannelEndReason {
   CHANNEL_END_REASON_UNSPECIFIED = 0;
   CHANNEL_END_REASON_PROTOCOL_ERROR = 1;
   CHANNEL_END_REASON_ACCESS_REVOKED = 2;
-  CHANNEL_END_REASON_SESSION_ENDED = 3;
+  CHANNEL_END_REASON_CONVERSATION_ENDED = 3;
   CHANNEL_END_REASON_CORE_CHANGED = 4;
   CHANNEL_END_REASON_SHUTDOWN = 5;
 }

@@ -22,7 +22,7 @@ use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::remote_computer::ATTACH_NOTICE_SENTINEL;
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard, read_timeout, terminal_size};
-use sigo_protocol::terminals::v1::GetCatalogResponse;
+use sigo_protocol::terminals::v1::EnvironmentCatalog;
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, InputRejection,
     MAX_TERMINAL_INPUT_CHUNK_BYTES, MountMode, RecordDecoder,
@@ -179,7 +179,7 @@ fn report_cloud_progress(output: &mut OutputWriter<'_>, state: &'static str, mes
 }
 
 fn resolve_remote_pane_ref(
-    resp: &GetCatalogResponse,
+    resp: &EnvironmentCatalog,
     computer_name: &str,
     selector: Option<&str>,
     require_ready: bool,
@@ -204,7 +204,7 @@ fn resolve_remote_pane_ref(
         let ready = resp.targets.iter().any(|t| {
             t.id == target_id
                 && t.status == "ready"
-                && t.terminals.iter().any(|term| term.address == address)
+                && t.terminals.iter().any(|term| term.terminal_id == address)
         });
         if !ready {
             return None;

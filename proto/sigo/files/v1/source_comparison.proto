@@ -86,7 +86,7 @@ enum FollowUpResponderKind {
 message ProbeFollowUpResponderRequest {
   string operation_id = 1;
   string core_id = 2;
-  string terminal_address = 3;
+  string terminal_id = 3;
   string agent = 4;
   string conversation_id = 5;
 }

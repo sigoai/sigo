@@ -444,3 +444,31 @@ pub mod db;
   const { status, stderr } = check({ "crates/sigo-store/src/lib.rs": source });
   assert.equal(status, 0, stderr);
 });
+
+test("domain_codes.json and generated sigo-types codes.rs must stay in sync", () => {
+  const validJson = `${JSON.stringify({ codes: ["alpha_error", "beta_error"] }, null, 2)}\n`;
+  const missingRust = check({
+    "proto/sigo/rpc/v1/domain_codes.json": validJson,
+  });
+  assert.equal(missingRust.status, 1);
+  assert.ok(missingRust.stderr.includes("crates/sigo-types/src/error/codes.rs:1: missing"), missingRust.stderr);
+
+  const driftedRust = check({
+    "proto/sigo/rpc/v1/domain_codes.json": validJson,
+    "crates/sigo-types/src/error/codes.rs": "pub const ALPHA_ERROR: &str = \"alpha_error\";\n",
+  });
+  assert.equal(driftedRust.status, 1);
+  assert.ok(driftedRust.stderr.includes("out of sync"), driftedRust.stderr);
+
+  const unsortedJson = check({
+    "proto/sigo/rpc/v1/domain_codes.json": JSON.stringify({ codes: ["beta_error", "alpha_error"] }),
+  });
+  assert.equal(unsortedJson.status, 1);
+  assert.ok(unsortedJson.stderr.includes("sorted alphabetically"), unsortedJson.stderr);
+
+  const duplicateJson = check({
+    "proto/sigo/rpc/v1/domain_codes.json": JSON.stringify({ codes: ["alpha_error", "alpha_error"] }),
+  });
+  assert.equal(duplicateJson.status, 1);
+  assert.ok(duplicateJson.stderr.includes("duplicate domain code"), duplicateJson.stderr);
+});

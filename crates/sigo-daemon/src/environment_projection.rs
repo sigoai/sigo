@@ -20,13 +20,14 @@ use herdr_client::types::{
     EventsSubscribeParams, MachineState, MachineView, Terminal as CoreTerminal, TerminalListParams,
 };
 use sigo_protocol::environment::v1::{
-    DirectoryFreshness, EnvironmentCaughtUp, EnvironmentDelta, EnvironmentDirectory,
-    EnvironmentSnapshot, EnvironmentSnapshotReason, EnvironmentStatusUpdate,
-    EnvironmentTopicCursor, LocalCoreConnectionState, LocalCoreStatus,
-    MachineTargetConnectionState, MachineTargetStatus, ProjectedCoreDirectory, ProjectedMachine,
-    ProjectedTerminal, StreamEnvironmentResponse, stream_environment_response,
+    EnvironmentCaughtUp, EnvironmentDelta, EnvironmentSnapshot, EnvironmentSnapshotReason,
+    EnvironmentStatusUpdate, EnvironmentTopicCursor, MachineTargetConnectionState,
+    MachineTargetStatus, StreamEnvironmentResponse, stream_environment_response,
 };
-use sigo_protocol::terminals::v1::ListDirectoryResponse;
+use sigo_protocol::terminals::v1::{
+    DirectoryFreshness, EnvironmentDirectory, ListDirectoryResponse, LocalCoreConnectionState,
+    LocalCoreStatus, ProjectedCoreDirectory, ProjectedMachineTarget, ProjectedTerminal,
+};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, broadcast, mpsc, watch};
@@ -98,13 +99,13 @@ struct TrackedMachine {
 }
 
 impl TrackedMachine {
-    fn to_projected_machine(&self) -> ProjectedMachine {
+    fn to_projected_machine(&self) -> ProjectedMachineTarget {
         let state_str = if self.identity_locked {
             "identity_mismatch".to_owned()
         } else {
             self.raw_state.clone()
         };
-        ProjectedMachine {
+        ProjectedMachineTarget {
             id: self.id.clone(),
             name: self.name.clone(),
             state: state_str,
@@ -725,7 +726,8 @@ impl EnvironmentProjectionHub {
                         .machine_terminals
                         .entry(machine_id.clone())
                         .or_default();
-                    if let Some(existing) = list.iter_mut().find(|t| t.address == stripped_addr) {
+                    if let Some(existing) = list.iter_mut().find(|t| t.terminal_id == stripped_addr)
+                    {
                         *existing = proj.clone();
                     } else {
                         list.push(proj.clone());
@@ -736,7 +738,7 @@ impl EnvironmentProjectionHub {
                     if let Some(existing) = host
                         .local_terminals
                         .iter_mut()
-                        .find(|t| t.address == term.address)
+                        .find(|t| t.terminal_id == term.address)
                     {
                         *existing = proj.clone();
                     } else {
@@ -1347,10 +1349,11 @@ impl EnvironmentProjectionHub {
                     host.terminal_event_seqs.insert(terminal.clone(), seq);
                     if is_machine {
                         if let Some(list) = host.machine_terminals.get_mut(&target_core_id) {
-                            list.retain(|t| t.address != stripped_addr);
+                            list.retain(|t| t.terminal_id != stripped_addr);
                         }
                     } else {
-                        host.local_terminals.retain(|t| t.address != stripped_addr);
+                        host.local_terminals
+                            .retain(|t| t.terminal_id != stripped_addr);
                     }
                 }
                 g.revision = g.revision.saturating_add(1);
@@ -1394,7 +1397,7 @@ impl EnvironmentProjectionHub {
                 } else {
                     &mut host.local_terminals
                 };
-                let existing = list.iter_mut().find(|t| t.address == stripped_addr);
+                let existing = list.iter_mut().find(|t| t.terminal_id == stripped_addr);
                 if let Some(term) = existing {
                     term.title = cleaned;
                     let proj = term.clone();
@@ -1468,14 +1471,14 @@ impl EnvironmentProjectionHub {
             };
 
             let (upserts, removes) = if let Some(proj) = fetched {
-                if let Some(existing) = list.iter_mut().find(|t| t.address == stripped_addr) {
+                if let Some(existing) = list.iter_mut().find(|t| t.terminal_id == stripped_addr) {
                     *existing = proj.clone();
                 } else {
                     list.push(proj.clone());
                 }
                 (vec![proj], Vec::new())
             } else {
-                list.retain(|t| t.address != stripped_addr);
+                list.retain(|t| t.terminal_id != stripped_addr);
                 (Vec::new(), vec![stripped_addr])
             };
 
@@ -1690,7 +1693,7 @@ mod tests {
 
     fn mk_proj_term(address: &str, name: &str) -> ProjectedTerminal {
         ProjectedTerminal {
-            address: address.to_owned(),
+            terminal_id: address.to_owned(),
             name: Some(name.to_owned()),
             title: name.to_owned(),
             state: "live".to_owned(),
@@ -1765,7 +1768,7 @@ mod tests {
             DirectoryFreshness::Stale
         );
         assert_eq!(host.machine_terminals["machine-a"].len(), 1);
-        assert_eq!(host.machine_terminals["machine-a"][0].address, "t1");
+        assert_eq!(host.machine_terminals["machine-a"][0].terminal_id, "t1");
         assert_eq!(host.tracked_machines["machine-b"].generation, 1);
 
         // Recover alpha with an additional terminal t2: alpha generation increments to 2, beta stays 1.

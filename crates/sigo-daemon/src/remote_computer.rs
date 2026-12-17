@@ -1,5 +1,5 @@
-//! Cross-Computer initiator (`RemoteComputerService`) and Trusted-device-only target
-//! (`RemoteComputerTargetService`) handlers over Relay v2 + Noise NK (ADR-0063, ADR-0072).
+//! Cross-Computer initiator (`PeerEnvironmentService`) and Trusted-device-only target
+//! (`PeerEnvironmentTargetService`) handlers over Relay v2 + Noise NK (ADR-0063, ADR-0072).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,36 +26,28 @@ use sigo_protocol::access::v1::{
 use sigo_protocol::environment::v1::call_remote_workbench_request::Operation as WorkbenchOp;
 use sigo_protocol::environment::v1::{
     ApplyRemoteUpdateRequest, ApplyRemoteUpdateResponse, CallRemoteWorkbenchRequest,
-    CallRemoteWorkbenchResponse, ConnectRemoteComputerRequest, ConnectRemoteComputerResponse,
+    CallRemoteWorkbenchResponse, ConnectPeerEnvironmentRequest, ConnectPeerEnvironmentResponse,
     ExecRemoteTerminalProgramRequest, ExecRemoteTerminalProgramResponse,
     ExecTargetTerminalProgramRequest, ExecTargetTerminalProgramResponse, GetRemoteStatusRequest,
     GetRemoteStatusResponse, GetRemoteWorkbenchCatalogRequest, GetRemoteWorkbenchCatalogResponse,
     ListRemoteAgentsRequest, ListRemoteAgentsResponse, ListRemoteDevicesRequest,
     ListRemoteDevicesResponse, ListTargetAgentsRequest, ListTargetAgentsResponse,
-    ReadRemoteWorkbenchScreenRequest, ReadRemoteWorkbenchScreenResponse, RemoteAgentEntry,
-    RemoteAgentRequest, RemoteAgentWaitEventKind, RemoteComputerOutcome, RemoteComputerService,
-    RemoteComputerTarget, RemoteComputerTargetService, RemoteComputerTargetServiceClient,
-    RemoteTerminalAttachInit, RemoteTerminalAttachReply, RemoteWorkbenchCatalog,
-    RemoteWorkbenchPane, RemoteWorkbenchScreen, RemoteWorkbenchSpace, RemoteWorkbenchTab,
-    RemoteWorkbenchTarget, RemoteWorkbenchTerminal, RemoteWorkbenchTerminalRef,
-    ReplyRemoteAgentRequest, ReplyRemoteAgentResponse, ReplyTargetAgentRequest,
-    ReplyTargetAgentResponse, SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse,
+    PeerEnvironmentOutcome, PeerEnvironmentService, PeerEnvironmentTarget,
+    PeerEnvironmentTargetService, PeerEnvironmentTargetServiceClient,
+    ReadRemoteWorkbenchScreenRequest, ReadRemoteWorkbenchScreenResponse, RemoteTerminalAttachInit,
+    RemoteTerminalAttachReply, RemoteWorkbenchScreen, ReplyRemoteAgentRequest,
+    ReplyRemoteAgentResponse, ReplyTargetAgentRequest, ReplyTargetAgentResponse,
+    SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse,
     SendTargetTerminalInputRequest, SendTargetTerminalInputResponse, StopRemoteAgentRequest,
     StopRemoteAgentResponse, StopTargetAgentRequest, StopTargetAgentResponse,
-    UpdateRemoteComputerRequest, UpdateRemoteComputerResponse, WaitRemoteAgentRequest,
+    UpdatePeerEnvironmentRequest, UpdatePeerEnvironmentResponse, WaitRemoteAgentRequest,
     WaitRemoteAgentResponse, WaitTargetAgentRequest, WaitTargetAgentResponse,
 };
-use sigo_protocol::terminal::v1::{ExecProgramRequest, SendInputRequest, TerminalRef};
 use sigo_protocol::terminals::v1::{
-    AgentEntry, AgentRequest, AgentTerminalRef, GetCatalogResponse, ReadScreenRequest,
-    ReplyAgentRequest, StopAgentRequest, WaitAgentRequest, WaitAgentResponse, WorkbenchTerminalRef,
+    AgentRequest, ExecProgramRequest, ReadScreenRequest, ReplyAgentRequest, SendInputRequest,
+    StopAgentRequest, TerminalRef, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_LINK_CHANGED,
-    DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SESSION_REQUIRED,
-    DOMAIN_CODE_UPDATE_UNAVAILABLE, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
-    SUPPORTED_PROTOCOL_VERSIONS,
-};
+use sigo_protocol::{METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS, SUPPORTED_PROTOCOL_VERSIONS};
 use sigo_records::records::{
     DownstreamRecord, MAX_TERMINAL_INPUT_CHUNK_BYTES, RecordDecoder, TakeResult, UpstreamRecord,
     encode_upstream,
@@ -71,6 +63,7 @@ use sigo_service_client::signing::{
     channel_key_certificate_message, random_token_b64u,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
@@ -87,10 +80,7 @@ use crate::relay_responder::relay_data_channel_to_carrier;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, TrustedRelayCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::updater::{REMOTE_RUNTIME_UPDATE_FEATURE, get_remote_updater};
-use crate::workbench::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_TERMINAL_UNAVAILABLE, handle_get_catalog_for_caller,
-    handle_read_screen,
-};
+use crate::workbench::{handle_get_catalog_for_caller, handle_read_screen};
 
 const DESKTOP_WORKBENCH_ORIGIN: &str = "sigo-local://workbench";
 const CHANNEL_ENROLLMENT_INTENT: &str = "access.enroll";
@@ -137,7 +127,7 @@ impl CachedRemotePeer {
 
     fn open_target_terminal_records_stream(&self) -> Result<MuxStream, MuxError> {
         let header = OpenHeader {
-            method: METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS.to_owned(),
+            method: METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS.to_owned(),
             deadline_ms: 0,
             trace_id: new_trace_id(),
         };
@@ -387,10 +377,10 @@ fn classify_relay_close_reason(reason: &str) -> &'static str {
     }
 }
 
-fn is_valid_target(target: &RemoteComputerTarget) -> bool {
+fn is_valid_target(target: &PeerEnvironmentTarget) -> bool {
     !target.service_origin.is_empty()
         && target.service_origin.len() <= 512
-        && !target.computer_id.is_empty()
+        && !target.environment_id.is_empty()
         && !target.generation.is_empty()
         && !target.bearer.is_empty()
         && target.bearer.len() <= 2048
@@ -614,9 +604,7 @@ async fn enroll_new_peer(
         .map_err(|err| {
             session.close("redeem failed");
             match err {
-                RpcError::Status { domain_code, .. }
-                    if domain_code == DOMAIN_CODE_DEVICE_REVOKED =>
-                {
+                RpcError::Status { domain_code, .. } if domain_code == codes::DEVICE_REVOKED => {
                     "device_revoked"
                 }
                 _ => "failed",
@@ -641,14 +629,14 @@ async fn enroll_new_peer(
 
 async fn prepare_peer(
     state: &DaemonRpcState,
-    target: &RemoteComputerTarget,
+    target: &PeerEnvironmentTarget,
     timeout: Duration,
 ) -> PrepareOutcome {
     if !is_valid_target(target) {
         return PrepareOutcome::Error("failed");
     }
     let remote_computers = manager_for_state_dir(&state.state_dir);
-    let lock = remote_computers.key_lock(&target.service_origin, &target.computer_id);
+    let lock = remote_computers.key_lock(&target.service_origin, &target.environment_id);
     let _guard = lock.lock().await;
 
     let Some(link) = read_environment_snapshot(&state.state_dir).ok().flatten() else {
@@ -656,7 +644,7 @@ async fn prepare_peer(
     };
     if link.unlinked_at.is_some()
         || link.service_origin != target.service_origin
-        || link.environment_id == target.computer_id
+        || link.environment_id == target.environment_id
     {
         return PrepareOutcome::Error("account_mismatch");
     }
@@ -720,7 +708,7 @@ async fn prepare_peer(
     let Some(target_env) = envs
         .environments
         .iter()
-        .find(|e| e.id == target.computer_id)
+        .find(|e| e.id == target.environment_id)
     else {
         return PrepareOutcome::Error("link_changed");
     };
@@ -843,7 +831,7 @@ async fn prepare_peer(
             deadline_ms: timeout.as_millis() as u64,
             ..Default::default()
         };
-        match RemoteComputerTargetServiceClient::new(peer.rpc.clone())
+        match PeerEnvironmentTargetServiceClient::new(peer.rpc.clone())
             .get_remote_status(&GetRemoteStatusRequest {}, opts)
             .await
         {
@@ -867,8 +855,8 @@ async fn prepare_peer(
                 ..
             }) if status == StatusCode::Unauthenticated as i32
                 || status == StatusCode::PermissionDenied as i32
-                || domain_code == DOMAIN_CODE_SESSION_REQUIRED
-                || domain_code == DOMAIN_CODE_DEVICE_REVOKED =>
+                || domain_code == codes::SESSION_REQUIRED
+                || domain_code == codes::DEVICE_REVOKED =>
             {
                 remote_computers.evict_peer(&scope, &peer).await;
                 return PrepareOutcome::Error("device_revoked");
@@ -886,139 +874,17 @@ async fn prepare_peer(
     PrepareOutcome::Error("failed")
 }
 
-fn catalog_to_remote(resp: GetCatalogResponse) -> RemoteWorkbenchCatalog {
-    RemoteWorkbenchCatalog {
-        environment_id: resp.environment_id,
-        name: resp.name,
-        targets: resp
-            .targets
-            .into_iter()
-            .map(|t| RemoteWorkbenchTarget {
-                id: t.id,
-                name: t.name,
-                socket_path: t.socket_path,
-                status: t.status,
-                spaces: t
-                    .spaces
-                    .into_iter()
-                    .map(|s| RemoteWorkbenchSpace {
-                        id: s.id,
-                        name: s.name,
-                        checkout_directory: s.checkout_directory,
-                        tabs: s
-                            .tabs
-                            .into_iter()
-                            .map(|tab| RemoteWorkbenchTab {
-                                id: tab.id,
-                                name: tab.name,
-                                panes: tab
-                                    .panes
-                                    .into_iter()
-                                    .map(|p| RemoteWorkbenchPane {
-                                        id: p.id,
-                                        name: p.name,
-                                        terminal_address: p.terminal_address,
-                                    })
-                                    .collect(),
-                            })
-                            .collect(),
-                    })
-                    .collect(),
-                terminals: t
-                    .terminals
-                    .into_iter()
-                    .map(|term| RemoteWorkbenchTerminal {
-                        address: term.address,
-                        name: term.name,
-                        title: term.title,
-                        state: term.state,
-                    })
-                    .collect(),
-            })
-            .collect(),
-    }
-}
-
-fn agent_ref_to_remote(r: AgentTerminalRef) -> RemoteWorkbenchTerminalRef {
-    RemoteWorkbenchTerminalRef {
-        environment_id: r.environment_id,
-        core_id: r.core_id,
-        address: r.address,
-    }
-}
-
-fn remote_ref_to_agent(r: RemoteWorkbenchTerminalRef) -> AgentTerminalRef {
-    AgentTerminalRef {
-        environment_id: r.environment_id,
-        core_id: r.core_id,
-        address: r.address,
-    }
-}
-
-fn remote_ref_to_terminal(r: RemoteWorkbenchTerminalRef) -> TerminalRef {
-    TerminalRef {
-        environment_id: r.environment_id,
-        core_id: r.core_id,
-        address: r.address,
-    }
-}
-
-fn agent_request_to_remote(req: AgentRequest) -> RemoteAgentRequest {
-    RemoteAgentRequest {
-        reference: req.reference.map(agent_ref_to_remote),
-        created_at: req.created_at,
-        turn: req.turn,
-        blocked_at: req.blocked_at,
-    }
-}
-
-fn remote_request_to_agent(req: RemoteAgentRequest) -> AgentRequest {
-    AgentRequest {
-        reference: req.reference.map(remote_ref_to_agent),
-        created_at: req.created_at,
-        turn: req.turn,
-        blocked_at: req.blocked_at,
-    }
-}
-
-fn agent_entry_to_remote(entry: AgentEntry) -> RemoteAgentEntry {
-    RemoteAgentEntry {
-        reference: entry.reference.map(agent_ref_to_remote),
-        has_created_at: entry.has_created_at,
-        created_at: entry.created_at,
-        group: entry.group,
-        state: entry.state,
-        title: entry.title,
-        agent: entry.agent,
-        kind: entry.kind,
-        has_message: entry.has_message,
-        message: entry.message,
-        has_progress: entry.has_progress,
-        progress: entry.progress,
-        has_since: entry.has_since,
-        since: entry.since,
-        turn: entry.turn,
-        parent: entry.parent.map(agent_ref_to_remote),
-        detached: entry.detached,
-        cwd: entry.cwd,
-        request: entry.request.map(agent_request_to_remote),
-        pinned: entry.pinned,
-    }
-}
-
 fn wait_agent_resp_to_target(resp: WaitAgentResponse) -> WaitTargetAgentResponse {
     WaitTargetAgentResponse {
         kind: resp.kind,
-        entry: resp.entry.map(agent_entry_to_remote),
+        entry: resp.entry,
         error_code: resp.error_code,
     }
 }
 
 fn map_remote_call_rpc_error(err: &RpcError) -> &'static str {
     match err {
-        RpcError::Status { domain_code, .. }
-            if domain_code == DOMAIN_CODE_REMOTE_WRITE_DISABLED =>
-        {
+        RpcError::Status { domain_code, .. } if domain_code == codes::REMOTE_WRITE_DISABLED => {
             "remote_write_disabled"
         }
         RpcError::Status {
@@ -1027,8 +893,8 @@ fn map_remote_call_rpc_error(err: &RpcError) -> &'static str {
             ..
         } if *status == StatusCode::Unauthenticated as i32
             || *status == StatusCode::PermissionDenied as i32
-            || domain_code == DOMAIN_CODE_SESSION_REQUIRED
-            || domain_code == DOMAIN_CODE_DEVICE_REVOKED =>
+            || domain_code == codes::SESSION_REQUIRED
+            || domain_code == codes::DEVICE_REVOKED =>
         {
             "device_revoked"
         }
@@ -1051,19 +917,17 @@ fn classify_inflight_write_error(err: &RpcError) -> Option<&'static str> {
 
 fn classify_remote_update_rpc_error(err: &RpcError) -> (&'static str, bool) {
     match err {
-        RpcError::Status { domain_code, .. }
-            if domain_code == DOMAIN_CODE_REMOTE_WRITE_DISABLED =>
-        {
+        RpcError::Status { domain_code, .. } if domain_code == codes::REMOTE_WRITE_DISABLED => {
             ("remote_write_disabled", false)
         }
-        RpcError::Status { domain_code, .. } if domain_code == DOMAIN_CODE_LINK_CHANGED => {
+        RpcError::Status { domain_code, .. } if domain_code == codes::LINK_CHANGED => {
             ("link_changed", true)
         }
         RpcError::Status {
             status,
             domain_code,
             ..
-        } if domain_code == DOMAIN_CODE_UPDATE_UNAVAILABLE
+        } if domain_code == codes::UPDATE_UNAVAILABLE
             || *status == StatusCode::Unimplemented as i32
             || *status == StatusCode::NotFound as i32 =>
         {
@@ -1075,8 +939,8 @@ fn classify_remote_update_rpc_error(err: &RpcError) -> (&'static str, bool) {
             ..
         } if *status == StatusCode::Unauthenticated as i32
             || *status == StatusCode::PermissionDenied as i32
-            || domain_code == DOMAIN_CODE_SESSION_REQUIRED
-            || domain_code == DOMAIN_CODE_DEVICE_REVOKED =>
+            || domain_code == codes::SESSION_REQUIRED
+            || domain_code == codes::DEVICE_REVOKED =>
         {
             ("device_revoked", true)
         }
@@ -1089,14 +953,14 @@ fn classify_remote_update_rpc_error(err: &RpcError) -> (&'static str, bool) {
 async fn check_remote_computer_link(
     state: &DaemonRpcState,
     target_generation: &str,
-    source_computer_id: &str,
+    source_environment_id: &str,
     source_generation: &str,
     source_public_key: &[u8; POINT_SIZE],
 ) -> Result<LinkedEnvironmentSnapshot, Trailer> {
     let link_changed_err = || {
         Trailer::error(
             StatusCode::FailedPrecondition,
-            DOMAIN_CODE_LINK_CHANGED,
+            codes::LINK_CHANGED,
             "The Computer's account link changed.",
         )
     };
@@ -1108,7 +972,7 @@ async fn check_remote_computer_link(
     else {
         return Err(link_changed_err());
     };
-    if source_computer_id == link.environment_id {
+    if source_environment_id == link.environment_id {
         return Err(link_changed_err());
     }
     let Some(local_public_key) = state.access.environment_public_key_b64u() else {
@@ -1130,7 +994,7 @@ async fn check_remote_computer_link(
         public_key: Some(local_public_key),
     };
     let src_req = EnvironmentLinkStatusRequest {
-        environment_id: source_computer_id.to_owned(),
+        environment_id: source_environment_id.to_owned(),
         account_id: link.account_id.clone(),
         include_active: Some(true),
         public_key: Some(source_public_key_b64u),
@@ -1160,34 +1024,34 @@ async fn check_remote_computer_link(
     }
 }
 
-/// Generated `sigo.environment.v1.RemoteComputerService` implementation (Local owner only).
-pub struct RemoteComputer {
+/// Generated `sigo.environment.v1.PeerEnvironmentService` implementation (Local owner only).
+pub struct PeerEnvironment {
     state: Arc<DaemonRpcState>,
 }
 
-impl RemoteComputer {
+impl PeerEnvironment {
     pub fn new(state: Arc<DaemonRpcState>) -> Self {
         Self { state }
     }
 }
 
-impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
-    async fn connect_remote_computer(
+impl PeerEnvironmentService<DaemonAuthorizer> for PeerEnvironment {
+    async fn connect_peer_environment(
         &self,
         _caller: LocalOwnerCtx,
-        request: ConnectRemoteComputerRequest,
-    ) -> Result<ConnectRemoteComputerResponse, Trailer> {
+        request: ConnectPeerEnvironmentRequest,
+    ) -> Result<ConnectPeerEnvironmentResponse, Trailer> {
         let Some(target) = request.target else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
         let state = &self.state;
         Ok(match prepare_peer(state, &target, PREPARE_TIMEOUT).await {
-            PrepareOutcome::Ready(ready) => ConnectRemoteComputerResponse {
-                outcome: RemoteComputerOutcome::Connected as i32,
+            PrepareOutcome::Ready(ready) => ConnectPeerEnvironmentResponse {
+                outcome: PeerEnvironmentOutcome::Connected as i32,
                 version: ready.status.app_version,
                 features: ready.status.features,
                 allow_remote_writes: ready.status.allow_remote_writes,
@@ -1199,8 +1063,8 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
             PrepareOutcome::Pending {
                 code,
                 expires_at_ms,
-            } => ConnectRemoteComputerResponse {
-                outcome: RemoteComputerOutcome::Pending as i32,
+            } => ConnectPeerEnvironmentResponse {
+                outcome: PeerEnvironmentOutcome::Pending as i32,
                 version: String::new(),
                 features: Vec::new(),
                 allow_remote_writes: false,
@@ -1209,8 +1073,8 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                 pending_expires_at_ms: expires_at_ms,
                 error_code: String::new(),
             },
-            PrepareOutcome::Error(code) => ConnectRemoteComputerResponse {
-                outcome: RemoteComputerOutcome::Error as i32,
+            PrepareOutcome::Error(code) => ConnectPeerEnvironmentResponse {
+                outcome: PeerEnvironmentOutcome::Error as i32,
                 version: String::new(),
                 features: Vec::new(),
                 allow_remote_writes: false,
@@ -1230,7 +1094,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let Some(target) = request.target else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
@@ -1246,7 +1110,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                     .await
                 {
                     Ok(list) => ListRemoteDevicesResponse {
-                        outcome: RemoteComputerOutcome::Devices as i32,
+                        outcome: PeerEnvironmentOutcome::Devices as i32,
                         current_device_id: list.current_device_id,
                         policy: list.policy,
                         devices: list.devices,
@@ -1261,7 +1125,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                             .evict_peer(&ready.scope, &ready.peer)
                             .await;
                         ListRemoteDevicesResponse {
-                            outcome: RemoteComputerOutcome::Error as i32,
+                            outcome: PeerEnvironmentOutcome::Error as i32,
                             current_device_id: String::new(),
                             policy: String::new(),
                             devices: Vec::new(),
@@ -1277,7 +1141,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                 code,
                 expires_at_ms,
             } => ListRemoteDevicesResponse {
-                outcome: RemoteComputerOutcome::Pending as i32,
+                outcome: PeerEnvironmentOutcome::Pending as i32,
                 current_device_id: String::new(),
                 policy: String::new(),
                 devices: Vec::new(),
@@ -1287,7 +1151,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                 error_code: String::new(),
             },
             PrepareOutcome::Error(code) => ListRemoteDevicesResponse {
-                outcome: RemoteComputerOutcome::Error as i32,
+                outcome: PeerEnvironmentOutcome::Error as i32,
                 current_device_id: String::new(),
                 policy: String::new(),
                 devices: Vec::new(),
@@ -1307,14 +1171,14 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let Some(target) = request.target else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
         let Some(operation) = request.operation else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing remote workbench operation.",
             ));
         };
@@ -1325,14 +1189,14 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                     deadline_ms: RPC_TIMEOUT.as_millis() as u64,
                     ..Default::default()
                 };
-                let target_client = RemoteComputerTargetServiceClient::new(ready.peer.rpc.clone());
+                let target_client = PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone());
                 match operation {
                     WorkbenchOp::Catalog(_) => match target_client
                         .get_remote_workbench_catalog(&GetRemoteWorkbenchCatalogRequest {}, opts)
                         .await
                     {
                         Ok(cat) => CallRemoteWorkbenchResponse {
-                            outcome: RemoteComputerOutcome::Catalog as i32,
+                            outcome: PeerEnvironmentOutcome::Catalog as i32,
                             catalog: cat.catalog,
                             screen: None,
                             unavailable_reason: String::new(),
@@ -1346,7 +1210,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                                 .evict_peer(&ready.scope, &ready.peer)
                                 .await;
                             CallRemoteWorkbenchResponse {
-                                outcome: RemoteComputerOutcome::Error as i32,
+                                outcome: PeerEnvironmentOutcome::Error as i32,
                                 catalog: None,
                                 screen: None,
                                 unavailable_reason: String::new(),
@@ -1366,7 +1230,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                             .await
                         {
                             Ok(screen) => CallRemoteWorkbenchResponse {
-                                outcome: RemoteComputerOutcome::Screen as i32,
+                                outcome: PeerEnvironmentOutcome::Screen as i32,
                                 catalog: None,
                                 screen: Some(RemoteWorkbenchScreen { text: screen.text }),
                                 unavailable_reason: String::new(),
@@ -1378,14 +1242,14 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                                 domain_code,
                                 status,
                                 ..
-                            }) if domain_code == DOMAIN_CODE_CORE_UNAVAILABLE
+                            }) if domain_code == codes::CORE_UNAVAILABLE
                                 || status == StatusCode::Unavailable as i32 =>
                             {
                                 CallRemoteWorkbenchResponse {
-                                    outcome: RemoteComputerOutcome::Unavailable as i32,
+                                    outcome: PeerEnvironmentOutcome::Unavailable as i32,
                                     catalog: None,
                                     screen: None,
-                                    unavailable_reason: DOMAIN_CODE_CORE_UNAVAILABLE.to_owned(),
+                                    unavailable_reason: codes::CORE_UNAVAILABLE.to_owned(),
                                     verification_code: String::new(),
                                     pending_expires_at_ms: 0,
                                     error_code: String::new(),
@@ -1395,14 +1259,14 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                                 domain_code,
                                 status,
                                 ..
-                            }) if domain_code == DOMAIN_CODE_TERMINAL_UNAVAILABLE
+                            }) if domain_code == codes::TERMINAL_UNAVAILABLE
                                 || status == StatusCode::NotFound as i32 =>
                             {
                                 CallRemoteWorkbenchResponse {
-                                    outcome: RemoteComputerOutcome::Unavailable as i32,
+                                    outcome: PeerEnvironmentOutcome::Unavailable as i32,
                                     catalog: None,
                                     screen: None,
-                                    unavailable_reason: DOMAIN_CODE_TERMINAL_UNAVAILABLE.to_owned(),
+                                    unavailable_reason: codes::TERMINAL_UNAVAILABLE.to_owned(),
                                     verification_code: String::new(),
                                     pending_expires_at_ms: 0,
                                     error_code: String::new(),
@@ -1414,7 +1278,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                                     .evict_peer(&ready.scope, &ready.peer)
                                     .await;
                                 CallRemoteWorkbenchResponse {
-                                    outcome: RemoteComputerOutcome::Error as i32,
+                                    outcome: PeerEnvironmentOutcome::Error as i32,
                                     catalog: None,
                                     screen: None,
                                     unavailable_reason: String::new(),
@@ -1431,7 +1295,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                 code,
                 expires_at_ms,
             } => CallRemoteWorkbenchResponse {
-                outcome: RemoteComputerOutcome::Pending as i32,
+                outcome: PeerEnvironmentOutcome::Pending as i32,
                 catalog: None,
                 screen: None,
                 unavailable_reason: String::new(),
@@ -1440,7 +1304,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                 error_code: String::new(),
             },
             PrepareOutcome::Error(code) => CallRemoteWorkbenchResponse {
-                outcome: RemoteComputerOutcome::Error as i32,
+                outcome: PeerEnvironmentOutcome::Error as i32,
                 catalog: None,
                 screen: None,
                 unavailable_reason: String::new(),
@@ -1459,7 +1323,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let Some(target) = request.target else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
@@ -1470,12 +1334,12 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                     deadline_ms: RPC_TIMEOUT.as_millis() as u64,
                     ..Default::default()
                 };
-                match RemoteComputerTargetServiceClient::new(ready.peer.rpc.clone())
+                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
                     .list_target_agents(&ListTargetAgentsRequest {}, opts)
                     .await
                 {
                     Ok(listed) => ListRemoteAgentsResponse {
-                        outcome: RemoteComputerOutcome::Agents as i32,
+                        outcome: PeerEnvironmentOutcome::Agents as i32,
                         entries: listed.entries,
                         agent_error_code: listed.error_code,
                         verification_code: String::new(),
@@ -1488,7 +1352,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                             .evict_peer(&ready.scope, &ready.peer)
                             .await;
                         ListRemoteAgentsResponse {
-                            outcome: RemoteComputerOutcome::Error as i32,
+                            outcome: PeerEnvironmentOutcome::Error as i32,
                             entries: Vec::new(),
                             agent_error_code: String::new(),
                             verification_code: String::new(),
@@ -1502,7 +1366,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                 code,
                 expires_at_ms,
             } => ListRemoteAgentsResponse {
-                outcome: RemoteComputerOutcome::Pending as i32,
+                outcome: PeerEnvironmentOutcome::Pending as i32,
                 entries: Vec::new(),
                 agent_error_code: String::new(),
                 verification_code: code,
@@ -1510,7 +1374,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                 error_code: String::new(),
             },
             PrepareOutcome::Error(code) => ListRemoteAgentsResponse {
-                outcome: RemoteComputerOutcome::Error as i32,
+                outcome: PeerEnvironmentOutcome::Error as i32,
                 entries: Vec::new(),
                 agent_error_code: String::new(),
                 verification_code: String::new(),
@@ -1529,21 +1393,21 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let Some(target) = request.target else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
         let Some(reference) = request.reference else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing agent terminal reference.",
             ));
         };
         if request.timeout_ms == 0 || request.timeout_ms > MAX_AGENT_WAIT_MS {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "timeout_ms must be between 1 and 3600000.",
             ));
         }
@@ -1557,7 +1421,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
             } => {
                 let _ = responses
                     .send(&WaitRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::Pending as i32,
+                        outcome: PeerEnvironmentOutcome::Pending as i32,
                         event_kind: 0,
                         entry: None,
                         agent_error_code: String::new(),
@@ -1571,7 +1435,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
             PrepareOutcome::Error(code) => {
                 let _ = responses
                     .send(&WaitRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::Error as i32,
+                        outcome: PeerEnvironmentOutcome::Error as i32,
                         event_kind: 0,
                         entry: None,
                         agent_error_code: String::new(),
@@ -1595,30 +1459,31 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
             deadline_ms: request.timeout_ms.saturating_add(25_000),
             ..Default::default()
         };
-        let mut remote_stream = match RemoteComputerTargetServiceClient::new(ready.peer.rpc.clone())
-            .wait_target_agent(&target_req, stream_opts)
-            .await
-        {
-            Ok(stream) => stream,
-            Err(err) => {
-                let code = map_remote_call_rpc_error(&err);
-                manager_for_state_dir(&state.state_dir)
-                    .evict_peer(&ready.scope, &ready.peer)
-                    .await;
-                let _ = responses
-                    .send(&WaitRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::Error as i32,
-                        event_kind: 0,
-                        entry: None,
-                        agent_error_code: String::new(),
-                        verification_code: String::new(),
-                        pending_expires_at_ms: 0,
-                        error_code: code.to_owned(),
-                    })
-                    .await;
-                return Ok(());
-            }
-        };
+        let mut remote_stream =
+            match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
+                .wait_target_agent(&target_req, stream_opts)
+                .await
+            {
+                Ok(stream) => stream,
+                Err(err) => {
+                    let code = map_remote_call_rpc_error(&err);
+                    manager_for_state_dir(&state.state_dir)
+                        .evict_peer(&ready.scope, &ready.peer)
+                        .await;
+                    let _ = responses
+                        .send(&WaitRemoteAgentResponse {
+                            outcome: PeerEnvironmentOutcome::Error as i32,
+                            event_kind: 0,
+                            entry: None,
+                            agent_error_code: String::new(),
+                            verification_code: String::new(),
+                            pending_expires_at_ms: 0,
+                            error_code: code.to_owned(),
+                        })
+                        .await;
+                    return Ok(());
+                }
+            };
 
         let ctx = caller.call();
         loop {
@@ -1631,9 +1496,9 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
             };
             match next {
                 Ok(Some(ev)) => {
-                    let is_terminal = ev.kind != RemoteAgentWaitEventKind::Agent as i32;
+                    let is_terminal = ev.kind != WaitAgentEventKind::Agent as i32;
                     let out = WaitRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::AgentEvent as i32,
+                        outcome: PeerEnvironmentOutcome::AgentEvent as i32,
                         event_kind: ev.kind,
                         entry: ev.entry,
                         agent_error_code: ev.error_code,
@@ -1655,7 +1520,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                         .await;
                     let _ = responses
                         .send(&WaitRemoteAgentResponse {
-                            outcome: RemoteComputerOutcome::Error as i32,
+                            outcome: PeerEnvironmentOutcome::Error as i32,
                             event_kind: 0,
                             entry: None,
                             agent_error_code: String::new(),
@@ -1673,7 +1538,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                         .await;
                     let _ = responses
                         .send(&WaitRemoteAgentResponse {
-                            outcome: RemoteComputerOutcome::Error as i32,
+                            outcome: PeerEnvironmentOutcome::Error as i32,
                             event_kind: 0,
                             entry: None,
                             agent_error_code: String::new(),
@@ -1696,34 +1561,34 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let Some(target) = request.target else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
         let Some(agent_req) = request.request else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
-                "Missing RemoteAgentRequest.",
+                codes::INVALID_REQUEST,
+                "Missing AgentRequest.",
             ));
         };
         let state = &self.state;
         if !state.allow_remote_writes {
             return Ok(ReplyRemoteAgentResponse {
-                outcome: RemoteComputerOutcome::Error as i32,
+                outcome: PeerEnvironmentOutcome::Error as i32,
                 status: String::new(),
                 agent: None,
                 agent_error_code: String::new(),
                 verification_code: String::new(),
                 pending_expires_at_ms: 0,
-                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
             });
         }
         let target_label = agent_req
             .reference
             .as_ref()
-            .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
-            .unwrap_or_else(|| target.computer_id.clone());
+            .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id))
+            .unwrap_or_else(|| target.environment_id.clone());
         let facts = OperationApprovalFacts {
             action: "Reply to agent".to_owned(),
             target: target_label,
@@ -1780,33 +1645,33 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let Some(target) = request.target.clone() else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
         let Some(reference) = request.reference.clone() else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing agent terminal reference.",
             ));
         };
         let state = &self.state;
         if !state.allow_remote_writes {
             return Ok(StopRemoteAgentResponse {
-                outcome: RemoteComputerOutcome::Error as i32,
+                outcome: PeerEnvironmentOutcome::Error as i32,
                 stopped: false,
                 agent_error_code: String::new(),
                 verification_code: String::new(),
                 pending_expires_at_ms: 0,
-                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
             });
         }
         let facts = OperationApprovalFacts {
             action: "Stop agent".to_owned(),
             target: format!(
                 "{} / {} / {}",
-                reference.environment_id, reference.core_id, reference.address
+                reference.environment_id, reference.core_id, reference.terminal_id
             ),
         };
         let target_req = StopTargetAgentRequest {
@@ -1854,27 +1719,27 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let Some(target) = request.target else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
         let Some(reference) = request.reference else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing terminal reference.",
             ));
         };
         if request.data.is_empty() || request.data.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Input must be nonempty and within the terminal write limit.",
             ));
         }
-        if reference.environment_id != target.computer_id {
+        if reference.environment_id != target.environment_id {
             return Ok(SendRemoteTerminalInputResponse {
-                outcome: RemoteComputerOutcome::TerminalSent as i32,
+                outcome: PeerEnvironmentOutcome::TerminalSent as i32,
                 accepted: false,
                 terminal_error_code: "terminal_unavailable".to_owned(),
                 verification_code: String::new(),
@@ -1885,19 +1750,19 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let state = &self.state;
         if !state.allow_remote_writes {
             return Ok(SendRemoteTerminalInputResponse {
-                outcome: RemoteComputerOutcome::Error as i32,
+                outcome: PeerEnvironmentOutcome::Error as i32,
                 accepted: false,
                 terminal_error_code: String::new(),
                 verification_code: String::new(),
                 pending_expires_at_ms: 0,
-                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
             });
         }
         let facts = OperationApprovalFacts {
             action: "terminal send".to_owned(),
             target: format!(
                 "{}/{}/{}",
-                reference.environment_id, reference.core_id, reference.address
+                reference.environment_id, reference.core_id, reference.terminal_id
             ),
         };
         let data = request.data;
@@ -1949,27 +1814,27 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let Some(target) = request.target else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
         let Some(reference) = request.reference else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing terminal reference.",
             ));
         };
         if request.argv.is_empty() {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Program argv must be nonempty.",
             ));
         }
-        if reference.environment_id != target.computer_id {
+        if reference.environment_id != target.environment_id {
             return Ok(ExecRemoteTerminalProgramResponse {
-                outcome: RemoteComputerOutcome::TerminalExecuted as i32,
+                outcome: PeerEnvironmentOutcome::TerminalExecuted as i32,
                 stdout: Vec::new(),
                 stderr: Vec::new(),
                 has_exit_code: false,
@@ -1985,7 +1850,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
         let state = &self.state;
         if !state.allow_remote_writes {
             return Ok(ExecRemoteTerminalProgramResponse {
-                outcome: RemoteComputerOutcome::Error as i32,
+                outcome: PeerEnvironmentOutcome::Error as i32,
                 stdout: Vec::new(),
                 stderr: Vec::new(),
                 has_exit_code: false,
@@ -1995,14 +1860,14 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                 terminal_error_code: String::new(),
                 verification_code: String::new(),
                 pending_expires_at_ms: 0,
-                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
             });
         }
         let facts = OperationApprovalFacts {
             action: "terminal exec".to_owned(),
             target: format!(
                 "{}/{}/{}",
-                reference.environment_id, reference.core_id, reference.address
+                reference.environment_id, reference.core_id, reference.terminal_id
             ),
         };
         let argv = request.argv;
@@ -2036,7 +1901,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                         timeout_seconds,
                     )
                     .await;
-                    if res.outcome == RemoteComputerOutcome::TerminalExecuted as i32
+                    if res.outcome == PeerEnvironmentOutcome::TerminalExecuted as i32
                         && res.terminal_error_code.is_empty()
                     {
                         ApprovalExecutionOutcome::Succeeded
@@ -2051,30 +1916,30 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
             .map_err(|err| err.into_trailer())
     }
 
-    async fn update_remote_computer(
+    async fn update_peer_environment(
         &self,
         caller: LocalOwnerCtx,
-        request: UpdateRemoteComputerRequest,
-    ) -> Result<UpdateRemoteComputerResponse, Trailer> {
+        request: UpdatePeerEnvironmentRequest,
+    ) -> Result<UpdatePeerEnvironmentResponse, Trailer> {
         let Some(target) = request.target else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing RemoteComputerTarget.",
             ));
         };
         let state = &self.state;
         if !state.allow_remote_writes {
-            return Ok(UpdateRemoteComputerResponse {
-                outcome: RemoteComputerOutcome::Error as i32,
+            return Ok(UpdatePeerEnvironmentResponse {
+                outcome: PeerEnvironmentOutcome::Error as i32,
                 verification_code: String::new(),
                 pending_expires_at_ms: 0,
-                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
             });
         }
         let facts = OperationApprovalFacts {
             action: "Update Sigo".to_owned(),
-            target: target.computer_id.clone(),
+            target: target.environment_id.clone(),
         };
         let immediate_state = Arc::clone(state);
         let immediate_target = target.clone();
@@ -2089,7 +1954,7 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
                 },
                 move || async move {
                     let res = execute_update_remote_computer(&deferred_state, &target).await;
-                    if res.outcome == RemoteComputerOutcome::UpdateStarted as i32 {
+                    if res.outcome == PeerEnvironmentOutcome::UpdateStarted as i32 {
                         ApprovalExecutionOutcome::Succeeded
                     } else if res.error_code == "unconfirmed" {
                         ApprovalExecutionOutcome::OutcomeUnknown
@@ -2105,16 +1970,16 @@ impl RemoteComputerService<DaemonAuthorizer> for RemoteComputer {
 
 async fn execute_update_remote_computer(
     state: &DaemonRpcState,
-    target: &RemoteComputerTarget,
-) -> UpdateRemoteComputerResponse {
+    target: &PeerEnvironmentTarget,
+) -> UpdatePeerEnvironmentResponse {
     match prepare_peer(state, target, PREPARE_TIMEOUT).await {
         PrepareOutcome::Ready(ready) => {
             if !ready.status.allow_remote_writes {
-                UpdateRemoteComputerResponse {
-                    outcome: RemoteComputerOutcome::Error as i32,
+                UpdatePeerEnvironmentResponse {
+                    outcome: PeerEnvironmentOutcome::Error as i32,
                     verification_code: String::new(),
                     pending_expires_at_ms: 0,
-                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
                 }
             } else if !ready
                 .status
@@ -2122,16 +1987,16 @@ async fn execute_update_remote_computer(
                 .iter()
                 .any(|f| f == REMOTE_RUNTIME_UPDATE_FEATURE)
             {
-                UpdateRemoteComputerResponse {
-                    outcome: RemoteComputerOutcome::Error as i32,
+                UpdatePeerEnvironmentResponse {
+                    outcome: PeerEnvironmentOutcome::Error as i32,
                     verification_code: String::new(),
                     pending_expires_at_ms: 0,
-                    error_code: DOMAIN_CODE_UPDATE_UNAVAILABLE.to_owned(),
+                    error_code: codes::UPDATE_UNAVAILABLE.to_owned(),
                 }
             } else {
                 let target_req = ApplyRemoteUpdateRequest {
                     target_generation: ready.target_generation,
-                    source_computer_id: ready.source_id,
+                    source_environment_id: ready.source_id,
                     source_generation: ready.source_generation,
                     admission: 1,
                 };
@@ -2139,18 +2004,18 @@ async fn execute_update_remote_computer(
                     deadline_ms: RPC_TIMEOUT.as_millis() as u64,
                     ..Default::default()
                 };
-                match RemoteComputerTargetServiceClient::new(ready.peer.rpc.clone())
+                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
                     .apply_remote_update(&target_req, opts)
                     .await
                 {
-                    Ok(reply) if reply.started => UpdateRemoteComputerResponse {
-                        outcome: RemoteComputerOutcome::UpdateStarted as i32,
+                    Ok(reply) if reply.started => UpdatePeerEnvironmentResponse {
+                        outcome: PeerEnvironmentOutcome::UpdateStarted as i32,
                         verification_code: String::new(),
                         pending_expires_at_ms: 0,
                         error_code: String::new(),
                     },
-                    Ok(_) => UpdateRemoteComputerResponse {
-                        outcome: RemoteComputerOutcome::Error as i32,
+                    Ok(_) => UpdatePeerEnvironmentResponse {
+                        outcome: PeerEnvironmentOutcome::Error as i32,
                         verification_code: String::new(),
                         pending_expires_at_ms: 0,
                         error_code: "unconfirmed".to_owned(),
@@ -2162,8 +2027,8 @@ async fn execute_update_remote_computer(
                                 .evict_peer(&ready.scope, &ready.peer)
                                 .await;
                         }
-                        UpdateRemoteComputerResponse {
-                            outcome: RemoteComputerOutcome::Error as i32,
+                        UpdatePeerEnvironmentResponse {
+                            outcome: PeerEnvironmentOutcome::Error as i32,
                             verification_code: String::new(),
                             pending_expires_at_ms: 0,
                             error_code: code.to_owned(),
@@ -2175,14 +2040,14 @@ async fn execute_update_remote_computer(
         PrepareOutcome::Pending {
             code,
             expires_at_ms,
-        } => UpdateRemoteComputerResponse {
-            outcome: RemoteComputerOutcome::Pending as i32,
+        } => UpdatePeerEnvironmentResponse {
+            outcome: PeerEnvironmentOutcome::Pending as i32,
             verification_code: code,
             pending_expires_at_ms: expires_at_ms,
             error_code: String::new(),
         },
-        PrepareOutcome::Error(code) => UpdateRemoteComputerResponse {
-            outcome: RemoteComputerOutcome::Error as i32,
+        PrepareOutcome::Error(code) => UpdatePeerEnvironmentResponse {
+            outcome: PeerEnvironmentOutcome::Error as i32,
             verification_code: String::new(),
             pending_expires_at_ms: 0,
             error_code: code.to_owned(),
@@ -2192,8 +2057,8 @@ async fn execute_update_remote_computer(
 
 async fn execute_reply_remote_agent(
     state: &DaemonRpcState,
-    target: &RemoteComputerTarget,
-    agent_req: RemoteAgentRequest,
+    target: &PeerEnvironmentTarget,
+    agent_req: AgentRequest,
     input_kind: i32,
     input_value: String,
 ) -> ReplyRemoteAgentResponse {
@@ -2201,13 +2066,13 @@ async fn execute_reply_remote_agent(
         PrepareOutcome::Ready(ready) => {
             if !ready.status.allow_remote_writes {
                 ReplyRemoteAgentResponse {
-                    outcome: RemoteComputerOutcome::Error as i32,
+                    outcome: PeerEnvironmentOutcome::Error as i32,
                     status: String::new(),
                     agent: None,
                     agent_error_code: String::new(),
                     verification_code: String::new(),
                     pending_expires_at_ms: 0,
-                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
                 }
             } else {
                 let target_req = ReplyTargetAgentRequest {
@@ -2219,12 +2084,12 @@ async fn execute_reply_remote_agent(
                     deadline_ms: 20_000,
                     ..Default::default()
                 };
-                match RemoteComputerTargetServiceClient::new(ready.peer.rpc.clone())
+                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
                     .reply_target_agent(&target_req, opts)
                     .await
                 {
                     Ok(replied) => ReplyRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::AgentReply as i32,
+                        outcome: PeerEnvironmentOutcome::AgentReply as i32,
                         status: replied.status,
                         agent: replied.agent,
                         agent_error_code: replied.error_code,
@@ -2234,13 +2099,13 @@ async fn execute_reply_remote_agent(
                     },
                     Err(err) => {
                         if let Some(code) = classify_inflight_write_error(&err) {
-                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                            if code != codes::REMOTE_WRITE_DISABLED {
                                 manager_for_state_dir(&state.state_dir)
                                     .evict_peer(&ready.scope, &ready.peer)
                                     .await;
                             }
                             ReplyRemoteAgentResponse {
-                                outcome: RemoteComputerOutcome::Error as i32,
+                                outcome: PeerEnvironmentOutcome::Error as i32,
                                 status: String::new(),
                                 agent: None,
                                 agent_error_code: String::new(),
@@ -2253,7 +2118,7 @@ async fn execute_reply_remote_agent(
                                 .evict_peer(&ready.scope, &ready.peer)
                                 .await;
                             ReplyRemoteAgentResponse {
-                                outcome: RemoteComputerOutcome::AgentReply as i32,
+                                outcome: PeerEnvironmentOutcome::AgentReply as i32,
                                 status: String::new(),
                                 agent: None,
                                 agent_error_code: "outcome_unknown".to_owned(),
@@ -2270,7 +2135,7 @@ async fn execute_reply_remote_agent(
             code,
             expires_at_ms,
         } => ReplyRemoteAgentResponse {
-            outcome: RemoteComputerOutcome::Pending as i32,
+            outcome: PeerEnvironmentOutcome::Pending as i32,
             status: String::new(),
             agent: None,
             agent_error_code: String::new(),
@@ -2279,7 +2144,7 @@ async fn execute_reply_remote_agent(
             error_code: String::new(),
         },
         PrepareOutcome::Error(code) => ReplyRemoteAgentResponse {
-            outcome: RemoteComputerOutcome::Error as i32,
+            outcome: PeerEnvironmentOutcome::Error as i32,
             status: String::new(),
             agent: None,
             agent_error_code: String::new(),
@@ -2292,31 +2157,31 @@ async fn execute_reply_remote_agent(
 
 async fn execute_stop_remote_agent(
     state: &DaemonRpcState,
-    target: &RemoteComputerTarget,
+    target: &PeerEnvironmentTarget,
     target_req: StopTargetAgentRequest,
 ) -> StopRemoteAgentResponse {
     match prepare_peer(state, target, PREPARE_TIMEOUT).await {
         PrepareOutcome::Ready(ready) => {
             if !ready.status.allow_remote_writes {
                 StopRemoteAgentResponse {
-                    outcome: RemoteComputerOutcome::Error as i32,
+                    outcome: PeerEnvironmentOutcome::Error as i32,
                     stopped: false,
                     agent_error_code: String::new(),
                     verification_code: String::new(),
                     pending_expires_at_ms: 0,
-                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
                 }
             } else {
                 let opts = RpcCallOptions {
                     deadline_ms: 20_000,
                     ..Default::default()
                 };
-                match RemoteComputerTargetServiceClient::new(ready.peer.rpc.clone())
+                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
                     .stop_target_agent(&target_req, opts)
                     .await
                 {
                     Ok(stopped) => StopRemoteAgentResponse {
-                        outcome: RemoteComputerOutcome::AgentStopped as i32,
+                        outcome: PeerEnvironmentOutcome::AgentStopped as i32,
                         stopped: stopped.stopped,
                         agent_error_code: stopped.error_code,
                         verification_code: String::new(),
@@ -2325,13 +2190,13 @@ async fn execute_stop_remote_agent(
                     },
                     Err(err) => {
                         if let Some(code) = classify_inflight_write_error(&err) {
-                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                            if code != codes::REMOTE_WRITE_DISABLED {
                                 manager_for_state_dir(&state.state_dir)
                                     .evict_peer(&ready.scope, &ready.peer)
                                     .await;
                             }
                             StopRemoteAgentResponse {
-                                outcome: RemoteComputerOutcome::Error as i32,
+                                outcome: PeerEnvironmentOutcome::Error as i32,
                                 stopped: false,
                                 agent_error_code: String::new(),
                                 verification_code: String::new(),
@@ -2343,7 +2208,7 @@ async fn execute_stop_remote_agent(
                                 .evict_peer(&ready.scope, &ready.peer)
                                 .await;
                             StopRemoteAgentResponse {
-                                outcome: RemoteComputerOutcome::AgentStopped as i32,
+                                outcome: PeerEnvironmentOutcome::AgentStopped as i32,
                                 stopped: false,
                                 agent_error_code: "outcome_unknown".to_owned(),
                                 verification_code: String::new(),
@@ -2359,7 +2224,7 @@ async fn execute_stop_remote_agent(
             code,
             expires_at_ms,
         } => StopRemoteAgentResponse {
-            outcome: RemoteComputerOutcome::Pending as i32,
+            outcome: PeerEnvironmentOutcome::Pending as i32,
             stopped: false,
             agent_error_code: String::new(),
             verification_code: code,
@@ -2367,7 +2232,7 @@ async fn execute_stop_remote_agent(
             error_code: String::new(),
         },
         PrepareOutcome::Error(code) => StopRemoteAgentResponse {
-            outcome: RemoteComputerOutcome::Error as i32,
+            outcome: PeerEnvironmentOutcome::Error as i32,
             stopped: false,
             agent_error_code: String::new(),
             verification_code: String::new(),
@@ -2379,20 +2244,20 @@ async fn execute_stop_remote_agent(
 
 async fn execute_send_remote_terminal_input(
     state: &DaemonRpcState,
-    target: &RemoteComputerTarget,
-    reference: RemoteWorkbenchTerminalRef,
+    target: &PeerEnvironmentTarget,
+    reference: TerminalRef,
     data: Vec<u8>,
 ) -> SendRemoteTerminalInputResponse {
     match prepare_peer(state, target, PREPARE_TIMEOUT).await {
         PrepareOutcome::Ready(ready) => {
             if !ready.status.allow_remote_writes {
                 SendRemoteTerminalInputResponse {
-                    outcome: RemoteComputerOutcome::Error as i32,
+                    outcome: PeerEnvironmentOutcome::Error as i32,
                     accepted: false,
                     terminal_error_code: String::new(),
                     verification_code: String::new(),
                     pending_expires_at_ms: 0,
-                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
                 }
             } else {
                 let target_req = SendTargetTerminalInputRequest {
@@ -2403,12 +2268,12 @@ async fn execute_send_remote_terminal_input(
                     deadline_ms: 15_000,
                     ..Default::default()
                 };
-                match RemoteComputerTargetServiceClient::new(ready.peer.rpc.clone())
+                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
                     .send_target_terminal_input(&target_req, opts)
                     .await
                 {
                     Ok(sent) => SendRemoteTerminalInputResponse {
-                        outcome: RemoteComputerOutcome::TerminalSent as i32,
+                        outcome: PeerEnvironmentOutcome::TerminalSent as i32,
                         accepted: sent.accepted,
                         terminal_error_code: sent.error_code,
                         verification_code: String::new(),
@@ -2417,13 +2282,13 @@ async fn execute_send_remote_terminal_input(
                     },
                     Err(err) => {
                         if let Some(code) = classify_inflight_write_error(&err) {
-                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                            if code != codes::REMOTE_WRITE_DISABLED {
                                 manager_for_state_dir(&state.state_dir)
                                     .evict_peer(&ready.scope, &ready.peer)
                                     .await;
                             }
                             SendRemoteTerminalInputResponse {
-                                outcome: RemoteComputerOutcome::Error as i32,
+                                outcome: PeerEnvironmentOutcome::Error as i32,
                                 accepted: false,
                                 terminal_error_code: String::new(),
                                 verification_code: String::new(),
@@ -2435,7 +2300,7 @@ async fn execute_send_remote_terminal_input(
                                 .evict_peer(&ready.scope, &ready.peer)
                                 .await;
                             SendRemoteTerminalInputResponse {
-                                outcome: RemoteComputerOutcome::TerminalSent as i32,
+                                outcome: PeerEnvironmentOutcome::TerminalSent as i32,
                                 accepted: false,
                                 terminal_error_code: "outcome_unknown".to_owned(),
                                 verification_code: String::new(),
@@ -2451,7 +2316,7 @@ async fn execute_send_remote_terminal_input(
             code,
             expires_at_ms,
         } => SendRemoteTerminalInputResponse {
-            outcome: RemoteComputerOutcome::Pending as i32,
+            outcome: PeerEnvironmentOutcome::Pending as i32,
             accepted: false,
             terminal_error_code: String::new(),
             verification_code: code,
@@ -2459,7 +2324,7 @@ async fn execute_send_remote_terminal_input(
             error_code: String::new(),
         },
         PrepareOutcome::Error(code) => SendRemoteTerminalInputResponse {
-            outcome: RemoteComputerOutcome::Error as i32,
+            outcome: PeerEnvironmentOutcome::Error as i32,
             accepted: false,
             terminal_error_code: String::new(),
             verification_code: String::new(),
@@ -2471,8 +2336,8 @@ async fn execute_send_remote_terminal_input(
 
 async fn execute_exec_remote_terminal_program(
     state: &DaemonRpcState,
-    target: &RemoteComputerTarget,
-    reference: RemoteWorkbenchTerminalRef,
+    target: &PeerEnvironmentTarget,
+    reference: TerminalRef,
     argv: Vec<String>,
     timeout_seconds: u32,
 ) -> ExecRemoteTerminalProgramResponse {
@@ -2480,7 +2345,7 @@ async fn execute_exec_remote_terminal_program(
         PrepareOutcome::Ready(ready) => {
             if !ready.status.allow_remote_writes {
                 ExecRemoteTerminalProgramResponse {
-                    outcome: RemoteComputerOutcome::Error as i32,
+                    outcome: PeerEnvironmentOutcome::Error as i32,
                     stdout: Vec::new(),
                     stderr: Vec::new(),
                     has_exit_code: false,
@@ -2490,7 +2355,7 @@ async fn execute_exec_remote_terminal_program(
                     terminal_error_code: String::new(),
                     verification_code: String::new(),
                     pending_expires_at_ms: 0,
-                    error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
                 }
             } else {
                 let timeout_secs = if timeout_seconds == 0 {
@@ -2509,12 +2374,12 @@ async fn execute_exec_remote_terminal_program(
                         .saturating_mul(1_000),
                     ..Default::default()
                 };
-                match RemoteComputerTargetServiceClient::new(ready.peer.rpc.clone())
+                match PeerEnvironmentTargetServiceClient::new(ready.peer.rpc.clone())
                     .exec_target_terminal_program(&target_req, opts)
                     .await
                 {
                     Ok(executed) => ExecRemoteTerminalProgramResponse {
-                        outcome: RemoteComputerOutcome::TerminalExecuted as i32,
+                        outcome: PeerEnvironmentOutcome::TerminalExecuted as i32,
                         stdout: executed.stdout,
                         stderr: executed.stderr,
                         has_exit_code: executed.has_exit_code,
@@ -2528,13 +2393,13 @@ async fn execute_exec_remote_terminal_program(
                     },
                     Err(err) => {
                         if let Some(code) = classify_inflight_write_error(&err) {
-                            if code != DOMAIN_CODE_REMOTE_WRITE_DISABLED {
+                            if code != codes::REMOTE_WRITE_DISABLED {
                                 manager_for_state_dir(&state.state_dir)
                                     .evict_peer(&ready.scope, &ready.peer)
                                     .await;
                             }
                             ExecRemoteTerminalProgramResponse {
-                                outcome: RemoteComputerOutcome::Error as i32,
+                                outcome: PeerEnvironmentOutcome::Error as i32,
                                 stdout: Vec::new(),
                                 stderr: Vec::new(),
                                 has_exit_code: false,
@@ -2551,7 +2416,7 @@ async fn execute_exec_remote_terminal_program(
                                 .evict_peer(&ready.scope, &ready.peer)
                                 .await;
                             ExecRemoteTerminalProgramResponse {
-                                outcome: RemoteComputerOutcome::TerminalExecuted as i32,
+                                outcome: PeerEnvironmentOutcome::TerminalExecuted as i32,
                                 stdout: Vec::new(),
                                 stderr: Vec::new(),
                                 has_exit_code: false,
@@ -2572,7 +2437,7 @@ async fn execute_exec_remote_terminal_program(
             code,
             expires_at_ms,
         } => ExecRemoteTerminalProgramResponse {
-            outcome: RemoteComputerOutcome::Pending as i32,
+            outcome: PeerEnvironmentOutcome::Pending as i32,
             stdout: Vec::new(),
             stderr: Vec::new(),
             has_exit_code: false,
@@ -2585,7 +2450,7 @@ async fn execute_exec_remote_terminal_program(
             error_code: String::new(),
         },
         PrepareOutcome::Error(code) => ExecRemoteTerminalProgramResponse {
-            outcome: RemoteComputerOutcome::Error as i32,
+            outcome: PeerEnvironmentOutcome::Error as i32,
             stdout: Vec::new(),
             stderr: Vec::new(),
             has_exit_code: false,
@@ -2600,19 +2465,19 @@ async fn execute_exec_remote_terminal_program(
     }
 }
 
-/// Generated `sigo.environment.v1.RemoteComputerTargetService` implementation (Trusted Relay
+/// Generated `sigo.environment.v1.PeerEnvironmentTargetService` implementation (Trusted Relay
 /// device only; write methods enforce `requires_remote_write` declaratively).
-pub struct RemoteComputerTargetRpc {
+pub struct PeerEnvironmentTargetRpc {
     state: Arc<DaemonRpcState>,
 }
 
-impl RemoteComputerTargetRpc {
+impl PeerEnvironmentTargetRpc {
     pub fn new(state: Arc<DaemonRpcState>) -> Self {
         Self { state }
     }
 }
 
-impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
+impl PeerEnvironmentTargetService<DaemonAuthorizer> for PeerEnvironmentTargetRpc {
     async fn get_remote_status(
         &self,
         _caller: TrustedRelayCtx,
@@ -2635,7 +2500,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
     ) -> Result<GetRemoteWorkbenchCatalogResponse, Trailer> {
         let catalog = handle_get_catalog_for_caller(&self.state.streams, false).await;
         Ok(GetRemoteWorkbenchCatalogResponse {
-            catalog: Some(catalog_to_remote(catalog)),
+            catalog: Some(catalog),
         })
     }
 
@@ -2644,18 +2509,10 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
         _caller: TrustedRelayCtx,
         request: ReadRemoteWorkbenchScreenRequest,
     ) -> Result<ReadRemoteWorkbenchScreenResponse, Trailer> {
-        let reference =
-            request
-                .reference
-                .map(|r: RemoteWorkbenchTerminalRef| WorkbenchTerminalRef {
-                    environment_id: r.environment_id,
-                    core_id: r.core_id,
-                    address: r.address,
-                });
         let screen = handle_read_screen(
             &self.state.streams,
             ReadScreenRequest {
-                reference,
+                reference: request.reference,
                 lines: request.lines,
             },
         )
@@ -2670,11 +2527,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
     ) -> Result<ListTargetAgentsResponse, Trailer> {
         let listed = self.state.agents.list_agents().await;
         Ok(ListTargetAgentsResponse {
-            entries: listed
-                .entries
-                .into_iter()
-                .map(agent_entry_to_remote)
-                .collect(),
+            entries: listed.entries,
             error_code: listed.error_code,
         })
     }
@@ -2686,7 +2539,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
         responses: ResponseSink<WaitTargetAgentResponse>,
     ) -> Result<(), Trailer> {
         let local_req = WaitAgentRequest {
-            reference: request.reference.map(remote_ref_to_agent),
+            reference: request.reference,
             has_created_at: request.has_created_at,
             created_at: request.created_at,
             timeout_ms: request.timeout_ms,
@@ -2713,7 +2566,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
                 reference: TerminalReference {
                     environment_id: pref.environment_id.clone(),
                     core_id: pref.core_id.clone(),
-                    address: pref.address.clone(),
+                    address: pref.terminal_id.clone(),
                 },
                 created_at: r.created_at,
                 turn: r.turn,
@@ -2721,7 +2574,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
             })
         });
         let local_req = ReplyAgentRequest {
-            request: request.request.map(remote_request_to_agent),
+            request: request.request,
             input_kind: request.input_kind,
             input_value: request.input_value,
         };
@@ -2736,7 +2589,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
         Ok(ReplyTargetAgentResponse {
             status: replied.status,
             error_code: replied.error_code,
-            agent: replied.agent.map(agent_entry_to_remote),
+            agent: replied.agent,
         })
     }
 
@@ -2746,7 +2599,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
         request: StopTargetAgentRequest,
     ) -> Result<StopTargetAgentResponse, Trailer> {
         let local_req = StopAgentRequest {
-            reference: request.reference.map(remote_ref_to_agent),
+            reference: request.reference,
             has_created_at: request.has_created_at,
             created_at: request.created_at,
             turn: request.turn,
@@ -2769,12 +2622,12 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
         if request.data.is_empty() || request.data.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Input must be nonempty and within the terminal write limit.",
             ));
         }
         let local_req = SendInputRequest {
-            reference: request.reference.map(remote_ref_to_terminal),
+            reference: request.reference,
             data: request.data,
         };
         let sent = self.state.streams.send_input(local_req).await;
@@ -2792,12 +2645,12 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
         if request.argv.is_empty() {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Program argv must be nonempty.",
             ));
         }
         let local_req = ExecProgramRequest {
-            reference: request.reference.map(remote_ref_to_terminal),
+            reference: request.reference,
             argv: request.argv,
             timeout_seconds: request.timeout_seconds,
         };
@@ -2820,12 +2673,12 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
     ) -> Result<ApplyRemoteUpdateResponse, Trailer> {
         if request.admission != 1
             || request.target_generation.is_empty()
-            || request.source_computer_id.is_empty()
+            || request.source_environment_id.is_empty()
             || request.source_generation.is_empty()
         {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Invalid ApplyRemoteUpdateRequest fields.",
             ));
         }
@@ -2833,7 +2686,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
         let Some((updater, in_flight)) = get_remote_updater(&state.state_dir) else {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_UPDATE_UNAVAILABLE,
+                codes::UPDATE_UNAVAILABLE,
                 "Remote signed updates are unavailable on this Computer.",
             ));
         };
@@ -2841,7 +2694,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
         let verified_link = check_remote_computer_link(
             state,
             &request.target_generation,
-            &request.source_computer_id,
+            &request.source_environment_id,
             &request.source_generation,
             &caller.device().public_key,
         )
@@ -2849,7 +2702,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
         if !link_still_current(&state.state_dir, &verified_link) {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_LINK_CHANGED,
+                codes::LINK_CHANGED,
                 "The Computer's account link changed.",
             ));
         }
@@ -2938,7 +2791,7 @@ pub async fn handle_remote_attach_stream(
         let _ = client_stream
             .send(
                 RemoteTerminalAttachReply {
-                    outcome: RemoteComputerOutcome::Error as i32,
+                    outcome: PeerEnvironmentOutcome::Error as i32,
                     writable: false,
                     verification_code: String::new(),
                     pending_expires_at_ms: 0,
@@ -2952,7 +2805,7 @@ pub async fn handle_remote_attach_stream(
     };
     let target_label = format!(
         "{} / {} / {}",
-        init.environment_id, init.core_id, init.address
+        init.environment_id, init.core_id, init.terminal_id
     );
 
     let ready = match prepare_peer(&state, &target, ATTACH_HANDSHAKE_TIMEOUT).await {
@@ -2964,7 +2817,7 @@ pub async fn handle_remote_attach_stream(
             let _ = client_stream
                 .send(
                     RemoteTerminalAttachReply {
-                        outcome: RemoteComputerOutcome::Pending as i32,
+                        outcome: PeerEnvironmentOutcome::Pending as i32,
                         writable: false,
                         verification_code: code,
                         pending_expires_at_ms: expires_at_ms,
@@ -2980,7 +2833,7 @@ pub async fn handle_remote_attach_stream(
             let _ = client_stream
                 .send(
                     RemoteTerminalAttachReply {
-                        outcome: RemoteComputerOutcome::Error as i32,
+                        outcome: PeerEnvironmentOutcome::Error as i32,
                         writable: false,
                         verification_code: String::new(),
                         pending_expires_at_ms: 0,
@@ -3001,7 +2854,7 @@ pub async fn handle_remote_attach_stream(
         let _ = client_stream
             .send(
                 RemoteTerminalAttachReply {
-                    outcome: RemoteComputerOutcome::Error as i32,
+                    outcome: PeerEnvironmentOutcome::Error as i32,
                     writable: false,
                     verification_code: String::new(),
                     pending_expires_at_ms: 0,
@@ -3016,7 +2869,7 @@ pub async fn handle_remote_attach_stream(
 
     let writable = state.allow_remote_writes && ready.status.allow_remote_writes;
     let reply = RemoteTerminalAttachReply {
-        outcome: RemoteComputerOutcome::Ready as i32,
+        outcome: PeerEnvironmentOutcome::Ready as i32,
         writable,
         verification_code: String::new(),
         pending_expires_at_ms: 0,
@@ -3056,7 +2909,7 @@ pub async fn handle_remote_attach_stream(
                             let _ = up_client
                                 .send(encode_attach_notice(&serde_json::json!({
                                     "kind": "error",
-                                    "code": DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                                    "code": codes::REMOTE_WRITE_DISABLED,
                                 })))
                                 .await;
                             should_close = true;
@@ -3290,13 +3143,13 @@ mod tests {
     use std::path::PathBuf;
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-    use sigo_protocol::{DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY};
     use sigo_rpc::{RpcClient, StatusCode};
+    use sigo_types::error::codes;
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
     use super::*;
-    use sigo_protocol::environment::v1::RemoteComputerServiceClient;
+    use sigo_protocol::environment::v1::PeerEnvironmentServiceClient;
 
     use crate::access::{RelayDeviceContext, SessionCaller};
     use crate::core_probe::CoreConfig;
@@ -3444,7 +3297,7 @@ mod tests {
 
         let owner = SessionCaller::Local(PeerCredentials::loopback_owner(501));
         let dispatch = spawn_router_dispatch(server_session, rpc_state, owner);
-        let client = RemoteComputerTargetServiceClient::new(RpcClient::new(client_session));
+        let client = PeerEnvironmentTargetServiceClient::new(RpcClient::new(client_session));
 
         let status_err = client
             .get_remote_status(&GetRemoteStatusRequest {}, Default::default())
@@ -3457,7 +3310,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, StatusCode::PermissionDenied as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_DEVICE_ONLY);
+                assert_eq!(domain_code, codes::DEVICE_ONLY);
             }
             other => panic!("expected device_only, got {other:?}"),
         }
@@ -3473,7 +3326,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, StatusCode::PermissionDenied as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_DEVICE_ONLY);
+                assert_eq!(domain_code, codes::DEVICE_ONLY);
             }
             other => panic!("expected device_only, got {other:?}"),
         }
@@ -3495,7 +3348,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, StatusCode::PermissionDenied as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_DEVICE_ONLY);
+                assert_eq!(domain_code, codes::DEVICE_ONLY);
             }
             other => panic!("expected device_only, got {other:?}"),
         }
@@ -3538,13 +3391,13 @@ mod tests {
             let caller = SessionCaller::Relay(relay_ctx);
             let dispatch = spawn_router_dispatch(server_session, Arc::clone(&rpc_state), caller);
             let rpc_client = RpcClient::new(client_session);
-            let initiator_client = RemoteComputerServiceClient::new(rpc_client.clone());
-            let target_client = RemoteComputerTargetServiceClient::new(rpc_client);
+            let initiator_client = PeerEnvironmentServiceClient::new(rpc_client.clone());
+            let target_client = PeerEnvironmentTargetServiceClient::new(rpc_client);
 
             // Initiator service rejects Relay device with `owner_only`.
             let owner_err = initiator_client
-                .connect_remote_computer(
-                    &ConnectRemoteComputerRequest { target: None },
+                .connect_peer_environment(
+                    &ConnectPeerEnvironmentRequest { target: None },
                     Default::default(),
                 )
                 .await
@@ -3556,7 +3409,7 @@ mod tests {
                     ..
                 } => {
                     assert_eq!(status, StatusCode::PermissionDenied as i32);
-                    assert_eq!(domain_code, DOMAIN_CODE_OWNER_ONLY);
+                    assert_eq!(domain_code, codes::OWNER_ONLY);
                 }
                 other => panic!("expected owner_only, got {other:?}"),
             }
@@ -3573,7 +3426,7 @@ mod tests {
                     ..
                 } => {
                     assert_eq!(status, StatusCode::Unauthenticated as i32);
-                    assert_eq!(domain_code, DOMAIN_CODE_SESSION_REQUIRED);
+                    assert_eq!(domain_code, codes::SESSION_REQUIRED);
                 }
                 other => panic!("expected session_required, got {other:?}"),
             }
@@ -3621,7 +3474,7 @@ mod tests {
         );
         let caller = SessionCaller::Relay(relay_ctx);
         let dispatch = spawn_router_dispatch(server_session, Arc::clone(&rpc_state), caller);
-        let client = RemoteComputerTargetServiceClient::new(RpcClient::new(client_session));
+        let client = PeerEnvironmentTargetServiceClient::new(RpcClient::new(client_session));
 
         let status = client
             .get_remote_status(&GetRemoteStatusRequest {}, Default::default())
@@ -3652,7 +3505,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, StatusCode::PermissionDenied as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+                assert_eq!(domain_code, codes::REMOTE_WRITE_DISABLED);
             }
             other => panic!("expected remote_write_disabled, got {other:?}"),
         };
@@ -3737,7 +3590,7 @@ mod tests {
 
         let owner = SessionCaller::Local(PeerCredentials::loopback_owner(501));
         let dispatch = spawn_router_dispatch(server_session, rpc_state, owner);
-        let client = RemoteComputerTargetServiceClient::new(RpcClient::new(client_session));
+        let client = PeerEnvironmentTargetServiceClient::new(RpcClient::new(client_session));
 
         let assert_device_only = |err: RpcError| match err {
             RpcError::Status {
@@ -3746,7 +3599,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, StatusCode::PermissionDenied as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_DEVICE_ONLY);
+                assert_eq!(domain_code, codes::DEVICE_ONLY);
             }
             other => panic!("expected device_only, got {other:?}"),
         };
@@ -3850,25 +3703,25 @@ mod tests {
 
         let owner = SessionCaller::Local(PeerCredentials::loopback_owner(501));
         let dispatch = spawn_router_dispatch(server_session, rpc_state, owner);
-        let client = RemoteComputerServiceClient::new(RpcClient::new(client_session));
+        let client = PeerEnvironmentServiceClient::new(RpcClient::new(client_session));
 
-        let target = RemoteComputerTarget {
+        let target = PeerEnvironmentTarget {
             service_origin: "http://127.0.0.1:1".to_owned(),
-            computer_id: "env-remote".to_owned(),
+            environment_id: "env-remote".to_owned(),
             generation: "gen-1".to_owned(),
             bearer: "tok".to_owned(),
         };
-        let reference = RemoteWorkbenchTerminalRef {
+        let reference = TerminalRef {
             environment_id: "env-remote".to_owned(),
             core_id: "core-1".to_owned(),
-            address: "t1".to_owned(),
+            terminal_id: "t1".to_owned(),
         };
 
         let reply_resp = client
             .reply_remote_agent(
                 &ReplyRemoteAgentRequest {
                     target: Some(target.clone()),
-                    request: Some(RemoteAgentRequest {
+                    request: Some(AgentRequest {
                         reference: Some(reference.clone()),
                         created_at: 1,
                         turn: 1,
@@ -3881,8 +3734,8 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(reply_resp.outcome, RemoteComputerOutcome::Error as i32);
-        assert_eq!(reply_resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+        assert_eq!(reply_resp.outcome, PeerEnvironmentOutcome::Error as i32);
+        assert_eq!(reply_resp.error_code, codes::REMOTE_WRITE_DISABLED);
 
         let stop_resp = client
             .stop_remote_agent(
@@ -3900,8 +3753,8 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(stop_resp.outcome, RemoteComputerOutcome::Error as i32);
-        assert_eq!(stop_resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+        assert_eq!(stop_resp.outcome, PeerEnvironmentOutcome::Error as i32);
+        assert_eq!(stop_resp.error_code, codes::REMOTE_WRITE_DISABLED);
 
         let send_resp = client
             .send_remote_terminal_input(
@@ -3914,8 +3767,8 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(send_resp.outcome, RemoteComputerOutcome::Error as i32);
-        assert_eq!(send_resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+        assert_eq!(send_resp.outcome, PeerEnvironmentOutcome::Error as i32);
+        assert_eq!(send_resp.error_code, codes::REMOTE_WRITE_DISABLED);
 
         let exec_resp = client
             .exec_remote_terminal_program(
@@ -3929,8 +3782,8 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(exec_resp.outcome, RemoteComputerOutcome::Error as i32);
-        assert_eq!(exec_resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+        assert_eq!(exec_resp.outcome, PeerEnvironmentOutcome::Error as i32);
+        assert_eq!(exec_resp.error_code, codes::REMOTE_WRITE_DISABLED);
 
         dispatch.abort();
         let _ = fs::remove_dir_all(&state_dir);
@@ -3964,7 +3817,7 @@ mod tests {
         let state_dir = temp_state_dir("sigo-remote-apply-update");
         let valid_req = ApplyRemoteUpdateRequest {
             target_generation: "gen-target".to_owned(),
-            source_computer_id: "env-source".to_owned(),
+            source_environment_id: "env-source".to_owned(),
             source_generation: "gen-source".to_owned(),
             admission: 1,
         };
@@ -3987,7 +3840,7 @@ mod tests {
             .unwrap();
             let owner = SessionCaller::Local(PeerCredentials::loopback_owner(501));
             let dispatch = spawn_router_dispatch(server_session, rpc_state, owner);
-            let client = RemoteComputerTargetServiceClient::new(RpcClient::new(client_session));
+            let client = PeerEnvironmentTargetServiceClient::new(RpcClient::new(client_session));
 
             let err = client
                 .apply_remote_update(&valid_req, Default::default())
@@ -3997,7 +3850,7 @@ mod tests {
                 err,
                 RpcError::Status { status, ref domain_code, .. }
                     if status == StatusCode::PermissionDenied as i32
-                        && domain_code == DOMAIN_CODE_DEVICE_ONLY
+                        && domain_code == codes::DEVICE_ONLY
             ));
             dispatch.abort();
         }
@@ -4020,14 +3873,14 @@ mod tests {
             .unwrap();
             let owner = SessionCaller::Local(PeerCredentials::loopback_owner(501));
             let dispatch = spawn_router_dispatch(server_session, rpc_state, owner);
-            let client = RemoteComputerServiceClient::new(RpcClient::new(client_session));
+            let client = PeerEnvironmentServiceClient::new(RpcClient::new(client_session));
 
             let resp = client
-                .update_remote_computer(
-                    &UpdateRemoteComputerRequest {
-                        target: Some(RemoteComputerTarget {
+                .update_peer_environment(
+                    &UpdatePeerEnvironmentRequest {
+                        target: Some(PeerEnvironmentTarget {
                             service_origin: "http://127.0.0.1:1".to_owned(),
-                            computer_id: "env-target".to_owned(),
+                            environment_id: "env-target".to_owned(),
                             generation: "gen-target".to_owned(),
                             bearer: "tok".to_owned(),
                         }),
@@ -4036,8 +3889,8 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            assert_eq!(resp.outcome, RemoteComputerOutcome::Error as i32);
-            assert_eq!(resp.error_code, DOMAIN_CODE_REMOTE_WRITE_DISABLED);
+            assert_eq!(resp.outcome, PeerEnvironmentOutcome::Error as i32);
+            assert_eq!(resp.error_code, codes::REMOTE_WRITE_DISABLED);
             dispatch.abort();
         }
 
@@ -4188,7 +4041,7 @@ mod tests {
             let dispatch =
                 spawn_router_dispatch(server_session, rpc_state, SessionCaller::Relay(relay_ctx));
             (
-                RemoteComputerTargetServiceClient::new(RpcClient::new(client_session)),
+                PeerEnvironmentTargetServiceClient::new(RpcClient::new(client_session)),
                 dispatch,
             )
         };
@@ -4204,7 +4057,7 @@ mod tests {
                 err,
                 RpcError::Status { status, ref domain_code, .. }
                     if status == StatusCode::PermissionDenied as i32
-                        && domain_code == DOMAIN_CODE_REMOTE_WRITE_DISABLED
+                        && domain_code == codes::REMOTE_WRITE_DISABLED
             ));
             dispatch.abort();
         }
@@ -4227,7 +4080,7 @@ mod tests {
             bad_admission,
             RpcError::Status { status, ref domain_code, .. }
                 if status == StatusCode::InvalidArgument as i32
-                    && domain_code == DOMAIN_CODE_INVALID_REQUEST
+                    && domain_code == codes::INVALID_REQUEST
         ));
 
         let no_updater = client
@@ -4237,7 +4090,7 @@ mod tests {
         assert!(matches!(
             no_updater,
             RpcError::Status { ref domain_code, .. }
-                if domain_code == DOMAIN_CODE_UPDATE_UNAVAILABLE
+                if domain_code == codes::UPDATE_UNAVAILABLE
         ));
 
         // 3c. Register updater: stale generation -> `link_changed`; valid request -> starts once!
@@ -4270,7 +4123,7 @@ mod tests {
         assert!(matches!(
             stale_gen,
             RpcError::Status { ref domain_code, .. }
-                if domain_code == DOMAIN_CODE_LINK_CHANGED
+                if domain_code == codes::LINK_CHANGED
         ));
 
         let started_1 = client

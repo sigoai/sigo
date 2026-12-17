@@ -218,13 +218,13 @@ pub(crate) fn revocation_trailer(initially_revoked: bool) -> Trailer {
     if initially_revoked {
         Trailer::error(
             StatusCode::Unauthenticated,
-            "session_required",
+            sigo_types::error::codes::SESSION_REQUIRED,
             "Trusted device session required.",
         )
     } else {
         Trailer::error(
             StatusCode::Unauthenticated,
-            "device_revoked",
+            sigo_types::error::codes::DEVICE_REVOKED,
             "Device access was revoked.",
         )
     }

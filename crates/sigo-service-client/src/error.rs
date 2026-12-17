@@ -1,4 +1,4 @@
-use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use thiserror::Error;
 
 pub type ServiceResult<T> = Result<T, ServiceError>;
@@ -56,20 +56,20 @@ impl IntoDomainError for ServiceError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = match &self {
             Self::InvalidOrigin(_) | Self::InvalidUrl(_) => {
-                (ErrorKind::InvalidArgument, "service_request_invalid")
+                (ErrorKind::InvalidArgument, codes::SERVICE_REQUEST_INVALID)
             }
-            Self::Unauthorized => (ErrorKind::Unauthenticated, "service_unauthorized"),
-            Self::Forbidden { .. } => (ErrorKind::PermissionDenied, "service_forbidden"),
-            Self::NotFound => (ErrorKind::NotFound, "service_not_found"),
-            Self::PreconditionFailed => (ErrorKind::Conflict, "service_conflict"),
-            Self::RateLimited => (ErrorKind::Unavailable, "service_rate_limited"),
+            Self::Unauthorized => (ErrorKind::Unauthenticated, codes::SERVICE_UNAUTHORIZED),
+            Self::Forbidden { .. } => (ErrorKind::PermissionDenied, codes::SERVICE_FORBIDDEN),
+            Self::NotFound => (ErrorKind::NotFound, codes::SERVICE_NOT_FOUND),
+            Self::PreconditionFailed => (ErrorKind::Conflict, codes::SERVICE_CONFLICT),
+            Self::RateLimited => (ErrorKind::Unavailable, codes::SERVICE_RATE_LIMITED),
             Self::Http(_) | Self::WebSocket(_) | Self::Status { .. } => {
-                (ErrorKind::Unavailable, "service_unavailable")
+                (ErrorKind::Unavailable, codes::SERVICE_UNAVAILABLE)
             }
             Self::InvalidResponse(_) | Self::Protocol(_) => {
-                (ErrorKind::Internal, "service_response_invalid")
+                (ErrorKind::Internal, codes::SERVICE_RESPONSE_INVALID)
             }
-            Self::Tls(_) | Self::Crypto(_) => (ErrorKind::Internal, "internal_error"),
+            Self::Tls(_) | Self::Crypto(_) => (ErrorKind::Internal, codes::INTERNAL_ERROR),
         };
         DomainError::new(kind, code, self.to_string())
     }

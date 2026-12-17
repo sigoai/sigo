@@ -16,12 +16,8 @@ use sigo_protocol::connectors::v1::{
     SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
     StartConnectorOAuthResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_AUTH_FAILED, DOMAIN_CODE_CONNECTION_NOT_FOUND, DOMAIN_CODE_INVALID_OAUTH_STATE,
-    DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW,
-    DOMAIN_CODE_UPSTREAM_ERROR,
-};
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 use url::Url;
@@ -217,7 +213,7 @@ impl ConnectorsServiceState {
         let Some(oauth_state) = oauth_state else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_OAUTH_STATE,
+                codes::INVALID_OAUTH_STATE,
                 "OAuth state is missing, expired, or already used.",
             ));
         };
@@ -560,7 +556,7 @@ impl ConnectorsServiceState {
         if computed_hash != req.expected_manifest_hash {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW,
+                codes::MANIFEST_CHANGED_DURING_REVIEW,
                 "Remote MCP tool manifest changed while under review. Please inspect again.",
             ));
         }
@@ -778,7 +774,7 @@ impl ConnectorsServiceState {
             if hash_mcp_manifest_tools(&refs) != *expected {
                 return Err(Trailer::error(
                     StatusCode::FailedPrecondition,
-                    DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW,
+                    codes::MANIFEST_CHANGED_DURING_REVIEW,
                     "Remote MCP tool manifest changed again while under review.",
                 ));
             }
@@ -1319,27 +1315,19 @@ fn is_valid_grant_level(level: &str) -> bool {
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        message,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
 fn connection_not_found(connection_id: &str) -> Trailer {
     Trailer::error(
         StatusCode::NotFound,
-        DOMAIN_CODE_CONNECTION_NOT_FOUND,
+        codes::CONNECTION_NOT_FOUND,
         format!("Connection \"{connection_id}\" not found."),
     )
 }
 
 fn auth_failed(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::Unauthenticated,
-        DOMAIN_CODE_AUTH_FAILED,
-        message,
-    )
+    Trailer::error(StatusCode::Unauthenticated, codes::AUTH_FAILED, message)
 }
 
 fn bearer_token(secret: Option<&StoredConnectionSecret>) -> Option<&str> {
@@ -1356,7 +1344,7 @@ fn map_http_err(err: ConnectorHttpError) -> Trailer {
         }
         ConnectorHttpError::AuthFailed { message, .. } => auth_failed(message),
         ConnectorHttpError::Upstream(msg) => {
-            Trailer::error(StatusCode::Unavailable, DOMAIN_CODE_UPSTREAM_ERROR, msg)
+            Trailer::error(StatusCode::Unavailable, codes::UPSTREAM_ERROR, msg)
         }
     }
 }

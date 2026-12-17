@@ -5,8 +5,8 @@
 //! external RPCs, so `RuntimeAuthorizer` admits `AUTH_POLICY_WORKBENCH` and
 //! `AUTH_POLICY_INTERNAL_RUNTIME` from [`DaemonPeer`] and refuses every other policy.
 
-use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer};
+use sigo_types::error::codes;
 
 /// The sole peer on the inherited private Unix socketpair: the parent `Host daemon`.
 #[derive(Debug, Clone, Copy)]
@@ -88,7 +88,7 @@ pub struct RuntimeAuthorizer;
 fn unsupported_policy() -> Trailer {
     Trailer::error(
         StatusCode::PermissionDenied,
-        DOMAIN_CODE_PERMISSION_DENIED,
+        codes::PERMISSION_DENIED,
         "This RPC policy is not served by the Runtime process.",
     )
 }

@@ -1,6 +1,6 @@
 //! CLI workbench commands: `sigo terminal list/view`, `sigo space list/open`
 //! across the local Computer (via `WorkbenchService`) and linked remote Computers
-//! (via `RemoteComputerService`, ADR-0063, ADR-0072).
+//! (via `PeerEnvironmentService`, ADR-0063, ADR-0072).
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -11,7 +11,7 @@ use serde::Serialize;
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::clock::now_ms_u64;
 use sigo_daemon::loopback::{issue_local_owner_token, read_local_owner_info};
-use sigo_protocol::terminals::v1::{GetCatalogResponse, ReadScreenRequest, WorkbenchTerminalRef};
+use sigo_protocol::terminals::v1::{EnvironmentCatalog, ReadScreenRequest, TerminalRef};
 use sigo_records::reference::{
     ReferenceComputer, ReferenceContext, ReferenceLocation, ReferencePane, ReferenceResolution,
     ReferenceSpace, ReferenceTab, ReferenceTarget, ResourceKind, is_reference_control_char,
@@ -109,7 +109,7 @@ pub(crate) struct LoadedComputer {
     pub(crate) name: String,
     pub(crate) local: bool,
     pub(crate) entry: Option<CatalogEntry>,
-    pub(crate) snapshot: Option<GetCatalogResponse>,
+    pub(crate) snapshot: Option<EnvironmentCatalog>,
 }
 
 pub(crate) struct MultiComputerWorkbench {
@@ -156,10 +156,10 @@ fn report_issues(output: &mut OutputWriter<'_>, issues: &[WorkbenchIssue]) {
     }
 }
 
-/// Projects a single daemon `GetCatalogResponse` into ADR-0063 reference structures, `TerminalRow`s,
+/// Projects a single daemon `EnvironmentCatalog` into ADR-0063 reference structures, `TerminalRow`s,
 /// and `SpaceRow`s matching `apps/cli/src/workbench-projection.ts`.
 pub fn project_workbench_catalog(
-    resp: &GetCatalogResponse,
+    resp: &EnvironmentCatalog,
     kind: Option<ResourceKind>,
     context: ReferenceContext,
 ) -> ProjectedWorkbenchCatalog {
@@ -176,7 +176,7 @@ pub fn project_workbench_catalog(
 
 fn append_projected_computer(
     projected: &mut ProjectedWorkbenchCatalog,
-    resp: &GetCatalogResponse,
+    resp: &EnvironmentCatalog,
     kind: Option<ResourceKind>,
 ) {
     let computer_id = resp.environment_id.clone();
@@ -200,7 +200,7 @@ fn append_projected_computer(
                 let mut ref_panes = Vec::with_capacity(tab.panes.len());
                 for pane in &tab.panes {
                     placement
-                        .entry(pane.terminal_address.clone())
+                        .entry(pane.terminal_id.clone())
                         .or_insert_with(|| {
                             reference_selector(&ReferenceLocation {
                                 computer_id: computer_id.clone(),
@@ -208,13 +208,13 @@ fn append_projected_computer(
                                 space_id: Some(space.id.clone()),
                                 tab_id: Some(tab.id.clone()),
                                 pane_id: Some(pane.id.clone()),
-                                terminal_address: Some(pane.terminal_address.clone()),
+                                terminal_address: Some(pane.terminal_id.clone()),
                             })
                         });
                     ref_panes.push(ReferencePane {
                         id: pane.id.clone(),
                         name: (!pane.name.is_empty()).then(|| pane.name.clone()),
-                        terminal_address: Some(pane.terminal_address.clone()),
+                        terminal_address: Some(pane.terminal_id.clone()),
                     });
                 }
                 ref_tabs.push(ReferenceTab {
@@ -263,21 +263,21 @@ fn append_projected_computer(
 
         let mut unplaced_panes = Vec::new();
         for term in &target.terminals {
-            let selector = match placement.get(&term.address) {
+            let selector = match placement.get(&term.terminal_id) {
                 Some(sel) => sel.clone(),
                 None => {
                     unplaced_panes.push(ReferencePane {
-                        id: term.address.clone(),
+                        id: term.terminal_id.clone(),
                         name: Some(term.name.clone()),
-                        terminal_address: Some(term.address.clone()),
+                        terminal_address: Some(term.terminal_id.clone()),
                     });
                     reference_selector(&ReferenceLocation {
                         computer_id: computer_id.clone(),
                         target_id: Some(target.id.clone()),
                         space_id: Some(unplaced_id.clone()),
                         tab_id: Some("terminals".to_owned()),
-                        pane_id: Some(term.address.clone()),
-                        terminal_address: Some(term.address.clone()),
+                        pane_id: Some(term.terminal_id.clone()),
+                        terminal_address: Some(term.terminal_id.clone()),
                     })
                 }
             };
@@ -289,7 +289,7 @@ fn append_projected_computer(
                 selector,
                 name: term.name.clone(),
                 title: term.title.clone(),
-                address: term.address.clone(),
+                address: term.terminal_id.clone(),
                 state: term.state.clone(),
             });
         }
@@ -345,13 +345,16 @@ fn append_projected_computer(
     });
 }
 
-async fn fetch_local_catalog_raw(state_dir: &Path) -> Result<GetCatalogResponse, CliError> {
+async fn fetch_local_catalog_raw(state_dir: &Path) -> Result<EnvironmentCatalog, CliError> {
     let client = LocalDaemonClient::connect(state_dir, LOCAL_CONNECT_TIMEOUT)
         .await
         .map_err(map_daemon_connect_error)?;
     let resp = client.get_workbench_catalog(CATALOG_TIMEOUT).await;
     client.close();
-    resp.map_err(map_daemon_connect_error)
+    Ok(resp
+        .map_err(map_daemon_connect_error)?
+        .catalog
+        .unwrap_or_default())
 }
 
 fn validate_selector_syntax(
@@ -829,7 +832,7 @@ pub(crate) async fn read_workbench_catalog(
             continue;
         }
 
-        let remote_res: Result<GetCatalogResponse, CliError> = match (&account_data, &comp.entry) {
+        let remote_res: Result<EnvironmentCatalog, CliError> = match (&account_data, &comp.entry) {
             (Some(acct), Some(entry)) => {
                 if !entry.computer.online {
                     Err(CliError::new(
@@ -1073,10 +1076,10 @@ pub fn run_terminal_view(
         }
 
         let req = ReadScreenRequest {
-            reference: Some(WorkbenchTerminalRef {
+            reference: Some(TerminalRef {
                 environment_id: loc.computer_id.clone(),
                 core_id: target_id.to_owned(),
-                address: address.to_owned(),
+                terminal_id: address.to_owned(),
             }),
             lines: 0,
         };
@@ -1332,70 +1335,70 @@ pub fn run_space_open(
 mod tests {
     use super::*;
     use sigo_protocol::terminals::v1::{
-        WorkbenchPane, WorkbenchSpace, WorkbenchTab, WorkbenchTarget, WorkbenchTerminal,
+        CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, CatalogTerminal,
     };
 
     #[test]
     fn projects_local_and_remote_machine_catalog_and_omits_unplaced_for_space_kind() {
-        let resp = GetCatalogResponse {
+        let resp = EnvironmentCatalog {
             environment_id: "env-1".to_owned(),
             name: "This computer".to_owned(),
             targets: vec![
-                WorkbenchTarget {
+                CatalogTarget {
                     id: "core-local".to_owned(),
                     name: String::new(),
                     socket_path: "/tmp/local.sock".to_owned(),
                     status: "ready".to_owned(),
-                    spaces: vec![WorkbenchSpace {
+                    spaces: vec![CatalogSpace {
                         id: "chosen".to_owned(),
                         name: "chosen".to_owned(),
                         checkout_directory: "/tmp/repo/linked".to_owned(),
-                        tabs: vec![WorkbenchTab {
+                        tabs: vec![CatalogTab {
                             id: "tab".to_owned(),
                             name: "Shell".to_owned(),
-                            panes: vec![WorkbenchPane {
+                            panes: vec![CatalogPane {
                                 id: "pane".to_owned(),
                                 name: "local-width".to_owned(),
-                                terminal_address: "t1".to_owned(),
+                                terminal_id: "t1".to_owned(),
                             }],
                         }],
                     }],
                     terminals: vec![
-                        WorkbenchTerminal {
-                            address: "t1".to_owned(),
+                        CatalogTerminal {
+                            terminal_id: "t1".to_owned(),
                             name: "local-width".to_owned(),
                             title: "ABCD".to_owned(),
                             state: "live".to_owned(),
                         },
-                        WorkbenchTerminal {
-                            address: "t2".to_owned(),
+                        CatalogTerminal {
+                            terminal_id: "t2".to_owned(),
                             name: "unplaced-term".to_owned(),
                             title: "Unplaced".to_owned(),
                             state: "finished".to_owned(),
                         },
                     ],
                 },
-                WorkbenchTarget {
+                CatalogTarget {
                     id: "core-box".to_owned(),
                     name: "box".to_owned(),
                     socket_path: String::new(),
                     status: "ready".to_owned(),
-                    spaces: vec![WorkbenchSpace {
+                    spaces: vec![CatalogSpace {
                         id: "remote-space".to_owned(),
                         name: "remote-space".to_owned(),
                         checkout_directory: String::new(),
-                        tabs: vec![WorkbenchTab {
+                        tabs: vec![CatalogTab {
                             id: "tab".to_owned(),
                             name: "Shell".to_owned(),
-                            panes: vec![WorkbenchPane {
+                            panes: vec![CatalogPane {
                                 id: "pane".to_owned(),
                                 name: "machine-width".to_owned(),
-                                terminal_address: "t9".to_owned(),
+                                terminal_id: "t9".to_owned(),
                             }],
                         }],
                     }],
-                    terminals: vec![WorkbenchTerminal {
-                        address: "t9".to_owned(),
+                    terminals: vec![CatalogTerminal {
+                        terminal_id: "t9".to_owned(),
                         name: "machine-width".to_owned(),
                         title: "界界".to_owned(),
                         state: "live".to_owned(),

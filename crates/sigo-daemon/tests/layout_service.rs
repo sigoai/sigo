@@ -12,7 +12,6 @@ use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::paths::ensure_private_socket_dir;
-use sigo_protocol::DOMAIN_CODE_CORE_UNAVAILABLE;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::layout::v1::{
     CloseDisposition, CloseTabIntent, CommandLaunch, CreateTerminalIntent, EditLayoutRequest,
@@ -22,6 +21,7 @@ use sigo_protocol::layout::v1::{
     terminal_launch, terminal_placement,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
+use sigo_types::error::codes;
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -433,7 +433,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
             ..
         } => {
             assert_eq!(status, StatusCode::NotFound as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_CORE_UNAVAILABLE);
+            assert_eq!(domain_code, codes::CORE_UNAVAILABLE);
         }
         other => panic!("expected NotFound, got {other:?}"),
     }

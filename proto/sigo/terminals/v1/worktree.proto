@@ -3,6 +3,7 @@ syntax = "proto3";
 package sigo.terminals.v1;
 
 import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/terminal.proto";
 
 // Worktree catalog & entry, Scratch terminal lifecycle, coding-agent availability,
 // and local Agent limits RPCs served directly by `sigo-daemon` without waking `sigo-runtime`
@@ -176,14 +177,8 @@ message GetAgentLimitsResponse {
   repeated AgentLimitEntry entries = 1;
 }
 
-message ScratchTerminalRef {
-  string environment_id = 1;
-  string core_id = 2;
-  string address = 3;
-}
-
 message ScratchTerminalTarget {
-  ScratchTerminalRef reference = 1;
+  TerminalRef reference = 1;
 }
 
 message ScratchFileTarget {
@@ -207,13 +202,13 @@ message SummonScratchRequest {
 }
 
 message SummonScratchResponse {
-  ScratchTerminalRef reference = 1;
+  TerminalRef reference = 1;
   string root = 2;
   string name = 3;
 }
 
 message RemoveScratchRequest {
-  ScratchTerminalRef reference = 1;
+  TerminalRef reference = 1;
 }
 
 message RemoveScratchResponse {

@@ -4,27 +4,24 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use sigo_protocol::access::v1::{
-    ApprovalState, ApproveDeviceRequest, ApproveDeviceResponse, ApproveOwnerDeviceRequest,
-    ApproveOwnerDeviceResponse, CancelTicketRequest, CancelTicketResponse, ConfirmDeviceRequest,
-    ConfirmDeviceResponse, ConfirmOwnerDeviceRequest, ConfirmOwnerDeviceResponse,
-    DenyDeviceRequest, DenyDeviceResponse, DenyOwnerDeviceRequest, DenyOwnerDeviceResponse,
-    DeviceAccessService, DeviceLabel, GetApprovalStatusRequest, GetApprovalStatusResponse,
-    GetTicketStatusRequest, GetTicketStatusResponse, IssueTicketRequest, IssueTicketResponse,
+    AddDeviceCodeState, ApprovalState, ApproveDeviceRequest, ApproveDeviceResponse,
+    ApproveOwnerDeviceRequest, ApproveOwnerDeviceResponse, CancelAddDeviceCodeRequest,
+    CancelAddDeviceCodeResponse, ConfirmDeviceRequest, ConfirmDeviceResponse,
+    ConfirmOwnerDeviceRequest, ConfirmOwnerDeviceResponse, DenyDeviceRequest, DenyDeviceResponse,
+    DenyOwnerDeviceRequest, DenyOwnerDeviceResponse, DeviceAccessService, DeviceLabel,
+    GetAddDeviceCodeStatusRequest, GetAddDeviceCodeStatusResponse, GetApprovalStatusRequest,
+    GetApprovalStatusResponse, IssueAddDeviceCodeRequest, IssueAddDeviceCodeResponse,
     ListDevicesRequest, ListDevicesResponse, ListOwnerDevicesRequest, ListOwnerDevicesResponse,
-    LogoutRequest, LogoutResponse, OwnerAccessService, PendingApproval, RedeemGrantOutcome,
-    RedeemGrantRequest, RedeemGrantResponse, RedeemTicketRequest, RedeemTicketResponse,
+    LogoutRequest, LogoutResponse, OwnerAccessService, PendingApproval, RedeemAddDeviceCodeRequest,
+    RedeemAddDeviceCodeResponse, RedeemGrantOutcome, RedeemGrantRequest, RedeemGrantResponse,
     RestoreOwnerDeviceRequest, RestoreOwnerDeviceResponse, RevokeDeviceRequest,
     RevokeDeviceResponse, RevokeOwnerDeviceRequest, RevokeOwnerDeviceResponse, RevokedDevice,
     SetOwnerPolicyRequest, SetOwnerPolicyResponse, SetPolicyRequest, SetPolicyResponse,
-    TicketState, TrustedDevice,
-};
-use sigo_protocol::{
-    DOMAIN_CODE_CURRENT_DEVICE, DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_GRANT,
-    DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_INVALID_TICKET, DOMAIN_CODE_SERVICE_UNAVAILABLE,
-    DOMAIN_CODE_SESSION_REQUIRED, DOMAIN_CODE_UNKNOWN_DEVICE, DOMAIN_CODE_UNKNOWN_REQUEST,
+    TrustedDevice,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::DomainError;
+use sigo_types::error::codes;
 
 use crate::access::grant::{
     MAX_GRANT_LEN, ValidatedDeviceLabel, is_valid_device_id, is_valid_policy, is_valid_token,
@@ -61,11 +58,7 @@ fn device_target_label(access: &AccessManager, device_id: &str) -> String {
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        message,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
 fn map_device(device: StoredDevice, online: &HashSet<String>) -> TrustedDevice {
@@ -162,19 +155,11 @@ fn internal(error: AccessStoreError) -> Trailer {
 }
 
 fn device_revoked(message: &str) -> Trailer {
-    Trailer::error(
-        StatusCode::PermissionDenied,
-        DOMAIN_CODE_DEVICE_REVOKED,
-        message,
-    )
+    Trailer::error(StatusCode::PermissionDenied, codes::DEVICE_REVOKED, message)
 }
 
 fn invalid_ticket(message: &str) -> Trailer {
-    Trailer::error(
-        StatusCode::PermissionDenied,
-        DOMAIN_CODE_INVALID_TICKET,
-        message,
-    )
+    Trailer::error(StatusCode::PermissionDenied, codes::INVALID_TICKET, message)
 }
 
 fn not_found(domain_code: &str, message: &str) -> Trailer {
@@ -208,16 +193,16 @@ impl DeviceAccess {
             ApprovalDecisionResult::Decided => Ok(()),
             ApprovalDecisionResult::ServiceUnavailable => Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_SERVICE_UNAVAILABLE,
+                codes::SERVICE_UNAVAILABLE,
                 "Account Service is unavailable.",
             )),
             ApprovalDecisionResult::SessionRequired => Err(Trailer::error(
                 StatusCode::Unauthenticated,
-                DOMAIN_CODE_SESSION_REQUIRED,
+                codes::SESSION_REQUIRED,
                 "Trusted device session required.",
             )),
             ApprovalDecisionResult::UnknownRequest => Err(not_found(
-                DOMAIN_CODE_UNKNOWN_REQUEST,
+                codes::UNKNOWN_REQUEST,
                 "Pending approval request was not found.",
             )),
         }
@@ -242,7 +227,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         let Some((challenge, commitment)) = relay.begin_grant_redemption() else {
             return Err(Trailer::error(
                 StatusCode::PermissionDenied,
-                DOMAIN_CODE_INVALID_GRANT,
+                codes::INVALID_GRANT,
                 "Grant redemption is not available on this channel.",
             ));
         };
@@ -269,7 +254,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
                 None,
                 Err(Trailer::error(
                     StatusCode::PermissionDenied,
-                    DOMAIN_CODE_INVALID_GRANT,
+                    codes::INVALID_GRANT,
                     "Bootstrap grant was rejected.",
                 )),
             ),
@@ -278,7 +263,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
                 None,
                 Err(Trailer::error(
                     StatusCode::Unavailable,
-                    DOMAIN_CODE_SERVICE_UNAVAILABLE,
+                    codes::SERVICE_UNAVAILABLE,
                     "Account Service is unavailable.",
                 )),
             ),
@@ -300,32 +285,31 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         })
     }
 
-    async fn redeem_ticket(
+    async fn redeem_add_device_code(
         &self,
         caller: RelayDeviceCtx,
-        request: RedeemTicketRequest,
-    ) -> Result<RedeemTicketResponse, Trailer> {
+        request: RedeemAddDeviceCodeRequest,
+    ) -> Result<RedeemAddDeviceCodeResponse, Trailer> {
         let relay = caller.device();
         let access = &self.state.access;
-        require_ticket(&request.ticket)?;
+        require_ticket(&request.code)?;
         let label = parse_optional_label(request.device)?;
         if !relay.begin_ticket_redemption() {
             return Err(invalid_ticket(
-                "Ticket redemption is not available on this channel.",
+                "Add-device code redemption is not available on this channel.",
             ));
         }
-        let outcome =
-            access.redeem_channel_ticket(&relay.device_id, &request.ticket, label.as_ref());
+        let outcome = access.redeem_channel_ticket(&relay.device_id, &request.code, label.as_ref());
         relay.finish_ticket_redemption();
         match outcome {
             TicketRedemptionOutcome::Trusted => {
                 if !relay.is_active_trusted(access) && !relay.upgrade_to_trusted(access) {
                     return Err(device_revoked("Device is revoked."));
                 }
-                Ok(RedeemTicketResponse { trusted: true })
+                Ok(RedeemAddDeviceCodeResponse { trusted: true })
             }
             TicketRedemptionOutcome::Invalid => {
-                Err(invalid_ticket("Ticket is invalid or expired."))
+                Err(invalid_ticket("Add-device code is invalid or expired."))
             }
             TicketRedemptionOutcome::Revoked => Err(device_revoked("Device is revoked.")),
         }
@@ -412,10 +396,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
             .confirm_device(&request.device_id)
             .map_err(internal)?;
         if !confirmed {
-            return Err(not_found(
-                DOMAIN_CODE_UNKNOWN_DEVICE,
-                "Device was not found.",
-            ));
+            return Err(not_found(codes::UNKNOWN_DEVICE, "Device was not found."));
         }
         Ok(ConfirmDeviceResponse { confirmed: true })
     }
@@ -429,7 +410,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         if request.device_id == caller.device().device_id {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_CURRENT_DEVICE,
+                codes::CURRENT_DEVICE,
                 "A device cannot revoke itself; use Logout instead.",
             ));
         }
@@ -448,7 +429,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         if !caller.device().logout(&self.state.access) {
             return Err(Trailer::error(
                 StatusCode::Unauthenticated,
-                DOMAIN_CODE_SESSION_REQUIRED,
+                codes::SESSION_REQUIRED,
                 "Active session or pending approval required.",
             ));
         }
@@ -594,7 +575,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 "Approve new device",
                 &device_id,
                 (
-                    DOMAIN_CODE_UNKNOWN_REQUEST,
+                    codes::UNKNOWN_REQUEST,
                     "Pending approval request was not found or expired.",
                 ),
                 Arc::new(move |access| approve_pending(access, &request)),
@@ -615,7 +596,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 "Decline new device",
                 &device_id,
                 (
-                    DOMAIN_CODE_UNKNOWN_REQUEST,
+                    codes::UNKNOWN_REQUEST,
                     "Pending approval request was not found.",
                 ),
                 Arc::new(move |access| access.store().deny(&denied)),
@@ -635,7 +616,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 &caller,
                 "Confirm device",
                 &device_id,
-                (DOMAIN_CODE_UNKNOWN_DEVICE, "Device was not found."),
+                (codes::UNKNOWN_DEVICE, "Device was not found."),
                 Arc::new(move |access| access.store().confirm_device(&confirmed)),
             )
             .await?;
@@ -653,7 +634,7 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 &caller,
                 "Revoke device access",
                 &device_id,
-                (DOMAIN_CODE_UNKNOWN_DEVICE, "Device was not found."),
+                (codes::UNKNOWN_DEVICE, "Device was not found."),
                 Arc::new(move |access| access.revoke_known_device(&revoked)),
             )
             .await?;
@@ -671,74 +652,74 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
                 &caller,
                 "Restore device access",
                 &device_id,
-                (DOMAIN_CODE_UNKNOWN_DEVICE, "Revoked device was not found."),
+                (codes::UNKNOWN_DEVICE, "Revoked device was not found."),
                 Arc::new(move |access| access.store().restore_device(&restored)),
             )
             .await?;
         Ok(RestoreOwnerDeviceResponse { done: true, policy })
     }
 
-    async fn issue_ticket(
+    async fn issue_add_device_code(
         &self,
         _caller: LocalOwnerCtx,
-        _request: IssueTicketRequest,
-    ) -> Result<IssueTicketResponse, Trailer> {
+        _request: IssueAddDeviceCodeRequest,
+    ) -> Result<IssueAddDeviceCodeResponse, Trailer> {
         let access = &self.state.access;
-        let (ticket, expires_at_ms) = access.store().issue_ticket().map_err(internal)?;
+        let (code, expires_at_ms) = access.store().issue_ticket().map_err(internal)?;
         let environment_id = self.state.environment_id();
-        Ok(IssueTicketResponse {
-            ticket,
+        Ok(IssueAddDeviceCodeResponse {
+            code,
             expires_at_ms,
             fingerprint: access.environment_key_fingerprint_b64u(&environment_id),
             environment_id,
-            computer: resolve_environment_name(),
+            environment_name: resolve_environment_name(),
         })
     }
 
-    async fn get_ticket_status(
+    async fn get_add_device_code_status(
         &self,
         _caller: LocalOwnerCtx,
-        request: GetTicketStatusRequest,
-    ) -> Result<GetTicketStatusResponse, Trailer> {
-        require_ticket(&request.ticket)?;
+        request: GetAddDeviceCodeStatusRequest,
+    ) -> Result<GetAddDeviceCodeStatusResponse, Trailer> {
+        require_ticket(&request.code)?;
         Ok(
-            match self.state.access.store().ticket_status(&request.ticket) {
-                TicketPollStatus::Waiting { expires_at_ms } => GetTicketStatusResponse {
-                    state: TicketState::Waiting as i32,
+            match self.state.access.store().ticket_status(&request.code) {
+                TicketPollStatus::Waiting { expires_at_ms } => GetAddDeviceCodeStatusResponse {
+                    state: AddDeviceCodeState::Waiting as i32,
                     expires_at_ms,
                     ..Default::default()
                 },
                 TicketPollStatus::Redeemed {
                     device_name,
                     device_kind,
-                } => GetTicketStatusResponse {
-                    state: TicketState::Redeemed as i32,
+                } => GetAddDeviceCodeStatusResponse {
+                    state: AddDeviceCodeState::Redeemed as i32,
                     expires_at_ms: 0,
                     has_device_name: device_name.is_some(),
                     device_name: device_name.unwrap_or_default(),
                     has_device_kind: device_kind.is_some(),
                     device_kind: device_kind.unwrap_or_default(),
                 },
-                TicketPollStatus::Expired => GetTicketStatusResponse {
-                    state: TicketState::Expired as i32,
+                TicketPollStatus::Expired => GetAddDeviceCodeStatusResponse {
+                    state: AddDeviceCodeState::Expired as i32,
                     ..Default::default()
                 },
             },
         )
     }
 
-    async fn cancel_ticket(
+    async fn cancel_add_device_code(
         &self,
         _caller: LocalOwnerCtx,
-        request: CancelTicketRequest,
-    ) -> Result<CancelTicketResponse, Trailer> {
-        require_ticket(&request.ticket)?;
+        request: CancelAddDeviceCodeRequest,
+    ) -> Result<CancelAddDeviceCodeResponse, Trailer> {
+        require_ticket(&request.code)?;
         self.state
             .access
             .store()
-            .cancel_ticket(&request.ticket)
+            .cancel_ticket(&request.code)
             .map_err(internal)?;
-        Ok(CancelTicketResponse { done: true })
+        Ok(CancelAddDeviceCodeResponse { done: true })
     }
 }
 
@@ -758,18 +739,16 @@ pub(crate) mod tests {
     use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::access::v1::{
-        CancelTicketRequest, CancelTicketResponse, DeviceLabel, GetTicketStatusRequest,
-        GetTicketStatusResponse, IssueTicketRequest, IssueTicketResponse, ListDevicesRequest,
-        ListDevicesResponse, RedeemTicketRequest, RedeemTicketResponse, TicketState,
-        device_access_service, owner_access_service,
-    };
-    use sigo_protocol::{
-        DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_REQUEST,
-        DOMAIN_CODE_INVALID_TICKET, DOMAIN_CODE_OWNER_ONLY,
+        AddDeviceCodeState, CancelAddDeviceCodeRequest, CancelAddDeviceCodeResponse, DeviceLabel,
+        GetAddDeviceCodeStatusRequest, GetAddDeviceCodeStatusResponse, IssueAddDeviceCodeRequest,
+        IssueAddDeviceCodeResponse, ListDevicesRequest, ListDevicesResponse,
+        RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse, device_access_service,
+        owner_access_service,
     };
     use sigo_rpc::{RpcClient, RpcError, StatusCode};
     use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
     use sigo_service_client::signing::EnvironmentSigner;
+    use sigo_types::error::codes;
     use tokio::sync::watch;
     use uuid::Uuid;
 
@@ -928,12 +907,12 @@ pub(crate) mod tests {
         );
         let owner_rpc = RpcClient::new(owner_session.clone());
 
-        // Local owner cannot call DeviceAccessService/RedeemTicket (`device_only`).
+        // Local owner cannot call DeviceAccessService/RedeemAddDeviceCode (`device_only`).
         let device_only_err = owner_rpc
-            .unary::<RedeemTicketRequest, RedeemTicketResponse>(
-                device_access_service::methods::REDEEM_TICKET,
-                &RedeemTicketRequest {
-                    ticket: "A".repeat(43),
+            .unary::<RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse>(
+                device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+                &RedeemAddDeviceCodeRequest {
+                    code: "A".repeat(43),
                     device: None,
                 },
                 Default::default(),
@@ -944,42 +923,42 @@ pub(crate) mod tests {
             device_only_err,
             RpcError::Status { status, domain_code, .. }
                 if status == StatusCode::PermissionDenied as i32
-                    && domain_code == DOMAIN_CODE_DEVICE_ONLY
+                    && domain_code == codes::DEVICE_ONLY
         ));
 
-        // Issue -> Waiting -> Cancel -> Expired, plus invalid ticket -> InvalidArgument.
-        let cancelled_ticket: IssueTicketResponse = owner_rpc
+        // Issue -> Waiting -> Cancel -> Expired, plus invalid code -> InvalidArgument.
+        let cancelled_ticket: IssueAddDeviceCodeResponse = owner_rpc
             .unary(
-                owner_access_service::methods::ISSUE_TICKET,
-                &IssueTicketRequest {},
+                owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
+                &IssueAddDeviceCodeRequest {},
                 Default::default(),
             )
             .await
             .unwrap();
-        assert_eq!(cancelled_ticket.ticket.len(), 43);
+        assert_eq!(cancelled_ticket.code.len(), 43);
         assert_eq!(cancelled_ticket.environment_id, env_id);
         assert_eq!(cancelled_ticket.fingerprint, expected_fp);
-        assert!(!cancelled_ticket.computer.is_empty());
-        assert!(cancelled_ticket.computer.chars().count() <= 64);
+        assert!(!cancelled_ticket.environment_name.is_empty());
+        assert!(cancelled_ticket.environment_name.chars().count() <= 64);
 
-        let waiting: GetTicketStatusResponse = owner_rpc
+        let waiting: GetAddDeviceCodeStatusResponse = owner_rpc
             .unary(
-                owner_access_service::methods::GET_TICKET_STATUS,
-                &GetTicketStatusRequest {
-                    ticket: cancelled_ticket.ticket.clone(),
+                owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+                &GetAddDeviceCodeStatusRequest {
+                    code: cancelled_ticket.code.clone(),
                 },
                 Default::default(),
             )
             .await
             .unwrap();
-        assert_eq!(waiting.state, TicketState::Waiting as i32);
+        assert_eq!(waiting.state, AddDeviceCodeState::Waiting as i32);
         assert_eq!(waiting.expires_at_ms, cancelled_ticket.expires_at_ms);
 
-        let cancelled: CancelTicketResponse = owner_rpc
+        let cancelled: CancelAddDeviceCodeResponse = owner_rpc
             .unary(
-                owner_access_service::methods::CANCEL_TICKET,
-                &CancelTicketRequest {
-                    ticket: cancelled_ticket.ticket.clone(),
+                owner_access_service::methods::CANCEL_ADD_DEVICE_CODE,
+                &CancelAddDeviceCodeRequest {
+                    code: cancelled_ticket.code.clone(),
                 },
                 Default::default(),
             )
@@ -987,23 +966,23 @@ pub(crate) mod tests {
             .unwrap();
         assert!(cancelled.done);
 
-        let expired: GetTicketStatusResponse = owner_rpc
+        let expired: GetAddDeviceCodeStatusResponse = owner_rpc
             .unary(
-                owner_access_service::methods::GET_TICKET_STATUS,
-                &GetTicketStatusRequest {
-                    ticket: cancelled_ticket.ticket.clone(),
+                owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+                &GetAddDeviceCodeStatusRequest {
+                    code: cancelled_ticket.code.clone(),
                 },
                 Default::default(),
             )
             .await
             .unwrap();
-        assert_eq!(expired.state, TicketState::Expired as i32);
+        assert_eq!(expired.state, AddDeviceCodeState::Expired as i32);
 
         let bad_ticket_err = owner_rpc
-            .unary::<GetTicketStatusRequest, GetTicketStatusResponse>(
-                owner_access_service::methods::GET_TICKET_STATUS,
-                &GetTicketStatusRequest {
-                    ticket: "x".to_owned(),
+            .unary::<GetAddDeviceCodeStatusRequest, GetAddDeviceCodeStatusResponse>(
+                owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+                &GetAddDeviceCodeStatusRequest {
+                    code: "x".to_owned(),
                 },
                 Default::default(),
             )
@@ -1013,14 +992,14 @@ pub(crate) mod tests {
             bad_ticket_err,
             RpcError::Status { status, domain_code, .. }
                 if status == StatusCode::InvalidArgument as i32
-                    && domain_code == DOMAIN_CODE_INVALID_REQUEST
+                    && domain_code == codes::INVALID_REQUEST
         ));
 
-        // 2. Issue a fresh ticket; untrusted Relay device redeems it over Noise NK mux.
-        let issued: IssueTicketResponse = owner_rpc
+        // 2. Issue a fresh add-device code; untrusted Relay device redeems it over Noise NK mux.
+        let issued: IssueAddDeviceCodeResponse = owner_rpc
             .unary(
-                owner_access_service::methods::ISSUE_TICKET,
-                &IssueTicketRequest {},
+                owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
+                &IssueAddDeviceCodeRequest {},
                 Default::default(),
             )
             .await
@@ -1052,16 +1031,16 @@ pub(crate) mod tests {
         assert_eq!(phone1_session.reply(), br#"{"status":"untrusted"}"#);
         let phone1_rpc = RpcClient::new(phone1_session.clone());
 
-        // Remote Relay device cannot call OwnerAccessService/{Issue,GetTicketStatus,Cancel}.
+        // Remote Relay device cannot call OwnerAccessService/{Issue,GetStatus,Cancel}AddDeviceCode.
         for method in [
-            owner_access_service::methods::ISSUE_TICKET,
-            owner_access_service::methods::GET_TICKET_STATUS,
-            owner_access_service::methods::CANCEL_TICKET,
+            owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
+            owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+            owner_access_service::methods::CANCEL_ADD_DEVICE_CODE,
         ] {
             let owner_only = phone1_rpc
-                .unary::<IssueTicketRequest, IssueTicketResponse>(
+                .unary::<IssueAddDeviceCodeRequest, IssueAddDeviceCodeResponse>(
                     method,
-                    &IssueTicketRequest {},
+                    &IssueAddDeviceCodeRequest {},
                     Default::default(),
                 )
                 .await
@@ -1070,17 +1049,17 @@ pub(crate) mod tests {
                 owner_only,
                 RpcError::Status { status, domain_code, .. }
                     if status == StatusCode::PermissionDenied as i32
-                        && domain_code == DOMAIN_CODE_OWNER_ONLY
+                        && domain_code == codes::OWNER_ONLY
             ));
         }
 
-        // Redeem ticket on live untrusted channel -> immediately upgrades channel to Trusted!
+        // Redeem add-device code on live untrusted channel -> immediately upgrades channel to Trusted!
         let cjk_phone_name = "\u{5C0F}\u{660E}\u{7684} iPhone";
-        let redeemed: RedeemTicketResponse = phone1_rpc
+        let redeemed: RedeemAddDeviceCodeResponse = phone1_rpc
             .unary(
-                device_access_service::methods::REDEEM_TICKET,
-                &RedeemTicketRequest {
-                    ticket: issued.ticket.clone(),
+                device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+                &RedeemAddDeviceCodeRequest {
+                    code: issued.code.clone(),
                     device: Some(DeviceLabel {
                         name: cjk_phone_name.to_owned(),
                         kind: "phone".to_owned(),
@@ -1108,29 +1087,29 @@ pub(crate) mod tests {
         assert!(devices.devices[0].confirmed);
         assert!(devices.devices[0].online);
 
-        // Owner polls ticket status -> Redeemed with CJK name and kind.
-        let status: GetTicketStatusResponse = owner_rpc
+        // Owner polls add-device code status -> Redeemed with CJK name and kind.
+        let status: GetAddDeviceCodeStatusResponse = owner_rpc
             .unary(
-                owner_access_service::methods::GET_TICKET_STATUS,
-                &GetTicketStatusRequest {
-                    ticket: issued.ticket.clone(),
+                owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+                &GetAddDeviceCodeStatusRequest {
+                    code: issued.code.clone(),
                 },
                 Default::default(),
             )
             .await
             .unwrap();
-        assert_eq!(status.state, TicketState::Redeemed as i32);
+        assert_eq!(status.state, AddDeviceCodeState::Redeemed as i32);
         assert!(status.has_device_name);
         assert_eq!(status.device_name, cjk_phone_name);
         assert!(status.has_device_kind);
         assert_eq!(status.device_kind, "phone");
 
-        // 3. Second device redeeming the same spent ticket -> PERMISSION_DENIED + invalid_ticket;
-        //    and if revoked mid-session before redeeming a fresh ticket -> device_revoked without consuming it!
-        let fresh: IssueTicketResponse = owner_rpc
+        // 3. Second device redeeming the same spent code -> PERMISSION_DENIED + invalid_ticket;
+        //    and if revoked mid-session before redeeming a fresh code -> device_revoked without consuming it!
+        let fresh: IssueAddDeviceCodeResponse = owner_rpc
             .unary(
-                owner_access_service::methods::ISSUE_TICKET,
-                &IssueTicketRequest {},
+                owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
+                &IssueAddDeviceCodeRequest {},
                 Default::default(),
             )
             .await
@@ -1161,10 +1140,10 @@ pub(crate) mod tests {
         let phone2_rpc = RpcClient::new(phone2_session.clone());
 
         let replay_err = phone2_rpc
-            .unary::<RedeemTicketRequest, RedeemTicketResponse>(
-                device_access_service::methods::REDEEM_TICKET,
-                &RedeemTicketRequest {
-                    ticket: issued.ticket.clone(),
+            .unary::<RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse>(
+                device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+                &RedeemAddDeviceCodeRequest {
+                    code: issued.code.clone(),
                     device: None,
                 },
                 Default::default(),
@@ -1175,16 +1154,16 @@ pub(crate) mod tests {
             replay_err,
             RpcError::Status { status, domain_code, .. }
                 if status == StatusCode::PermissionDenied as i32
-                    && domain_code == DOMAIN_CODE_INVALID_TICKET
+                    && domain_code == codes::INVALID_TICKET
         ));
 
-        // Revoke phone2 after handshake and try redeeming fresh ticket -> device_revoked, ticket stays waiting!
+        // Revoke phone2 after handshake and try redeeming fresh code -> device_revoked, code stays waiting!
         router.state().access.revoke_device(&phone2_id).unwrap();
         let revoked_err = phone2_rpc
-            .unary::<RedeemTicketRequest, RedeemTicketResponse>(
-                device_access_service::methods::REDEEM_TICKET,
-                &RedeemTicketRequest {
-                    ticket: fresh.ticket.clone(),
+            .unary::<RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse>(
+                device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+                &RedeemAddDeviceCodeRequest {
+                    code: fresh.code.clone(),
                     device: None,
                 },
                 Default::default(),
@@ -1195,19 +1174,17 @@ pub(crate) mod tests {
             revoked_err,
             RpcError::Status { status, domain_code, .. }
                 if status == StatusCode::PermissionDenied as i32
-                    && domain_code == DOMAIN_CODE_DEVICE_REVOKED
+                    && domain_code == codes::DEVICE_REVOKED
         ));
-        let still_waiting: GetTicketStatusResponse = owner_rpc
+        let still_waiting: GetAddDeviceCodeStatusResponse = owner_rpc
             .unary(
-                owner_access_service::methods::GET_TICKET_STATUS,
-                &GetTicketStatusRequest {
-                    ticket: fresh.ticket,
-                },
+                owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+                &GetAddDeviceCodeStatusRequest { code: fresh.code },
                 Default::default(),
             )
             .await
             .unwrap();
-        assert_eq!(still_waiting.state, TicketState::Waiting as i32);
+        assert_eq!(still_waiting.state, AddDeviceCodeState::Waiting as i32);
 
         // Revoking phone1 immediately tears down its ticket-upgraded live Relay session.
         assert!(

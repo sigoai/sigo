@@ -9,11 +9,11 @@ use sigo_protocol::explainers::v1::{
     SubmitPublicationRequest, SubmitPublicationResponse,
     decide_publication_consent_request::Choice, submit_publication_response::Outcome,
 };
-use sigo_protocol::{DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_PERMISSION_DENIED};
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::explainers::{
     ExplainerConversation, ExplainerOrigin, ExplainerRepository, ExplainerTerminal,
 };
+use sigo_types::error::codes;
 use uuid::Uuid;
 
 use crate::access::SessionCaller;
@@ -67,7 +67,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
             {
                 return Err(Trailer::error(
                     StatusCode::PermissionDenied,
-                    DOMAIN_CODE_PERMISSION_DENIED,
+                    codes::PERMISSION_DENIED,
                     "Publish a follow-up revision to its assigned Explainer.",
                 ));
             }
@@ -86,7 +86,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
             .map_err(|error| {
                 Trailer::error(
                     StatusCode::FailedPrecondition,
-                    "explainer_publication_failed",
+                    codes::EXPLAINER_PUBLICATION_FAILED,
                     error.to_string(),
                 )
             })?;
@@ -125,7 +125,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
             id: entry.id,
             title: entry.title,
             terminal_core_id: entry.terminal_core_id,
-            terminal_address: entry.terminal_address,
+            terminal_id: entry.terminal_address,
             mac: cfg!(target_os = "macos"),
         });
         Ok(GetPublicationConsentResponse { pending })
@@ -153,7 +153,7 @@ impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
         {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                "request_unavailable",
+                codes::REQUEST_UNAVAILABLE,
                 "This consent request is no longer pending.",
             ));
         }
@@ -213,7 +213,7 @@ async fn publication(
         .and_then(|context| context.terminal.as_ref())
         .map(|terminal| ExplainerTerminal {
             core_id: terminal.core_id.clone(),
-            address: terminal.address.clone(),
+            address: terminal.terminal_id.clone(),
         });
     let conversation = context
         .and_then(|context| context.conversation)
@@ -278,7 +278,7 @@ async fn source_repository(
     let mapped = |error: crate::explainer_sources::SourceError| {
         Trailer::error(
             StatusCode::InvalidArgument,
-            "source_manifest_invalid",
+            codes::SOURCE_MANIFEST_INVALID,
             error.to_string(),
         )
     };
@@ -326,7 +326,7 @@ fn outbox(state: &DaemonRpcState) -> Result<ExplainerOutbox, Trailer> {
 fn invalid() -> Trailer {
     Trailer::error(
         StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
+        codes::INVALID_REQUEST,
         "Invalid Explainer publication request.",
     )
 }
@@ -334,7 +334,7 @@ fn invalid() -> Trailer {
 fn denied() -> Trailer {
     Trailer::error(
         StatusCode::PermissionDenied,
-        DOMAIN_CODE_PERMISSION_DENIED,
+        codes::PERMISSION_DENIED,
         "This operation requires an authorized Workbench.",
     )
 }
@@ -342,7 +342,7 @@ fn denied() -> Trailer {
 fn link_required() -> Trailer {
     Trailer::error(
         StatusCode::FailedPrecondition,
-        "computer_link_required",
+        codes::COMPUTER_LINK_REQUIRED,
         "Link this Computer before publishing Explainers.",
     )
 }

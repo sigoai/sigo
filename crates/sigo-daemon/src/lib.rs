@@ -59,11 +59,11 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-    use sigo_protocol::DOMAIN_CODE_OWNER_ONLY;
     use sigo_protocol::environment::v1::{
         DegradedCapabilityCode, HelloRequest, HelloResponse, StatusRequest, environment_service,
     };
     use sigo_rpc::RpcClient;
+    use sigo_types::error::codes;
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
@@ -368,7 +368,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, sigo_rpc::StatusCode::PermissionDenied as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_OWNER_ONLY);
+                assert_eq!(domain_code, codes::OWNER_ONLY);
             }
             other => panic!("expected PermissionDenied, got {other:?}"),
         }

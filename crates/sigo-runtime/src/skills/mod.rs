@@ -8,11 +8,8 @@ pub mod store;
 
 use std::collections::BTreeMap;
 
-use sigo_protocol::{
-    DOMAIN_CODE_CHECKOUT_SKILL_READ_ONLY, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_INVALID_SKILL,
-    DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY, DOMAIN_CODE_SKILL_NOT_FOUND, DOMAIN_CODE_SLUG_CONFLICT,
-};
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::error::codes;
 use thiserror::Error;
 
 pub use catalog::{
@@ -69,29 +66,27 @@ impl SkillError {
     pub fn to_trailer(&self) -> Trailer {
         match self {
             Self::NotFound(msg) => {
-                Trailer::error(StatusCode::NotFound, DOMAIN_CODE_SKILL_NOT_FOUND, msg)
+                Trailer::error(StatusCode::NotFound, codes::SKILL_NOT_FOUND, msg)
             }
             Self::OfficialReadOnly(msg) => Trailer::error(
                 StatusCode::AlreadyExists,
-                DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY,
+                codes::OFFICIAL_SKILL_READ_ONLY,
                 msg,
             ),
             Self::CheckoutReadOnly(msg) => Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_CHECKOUT_SKILL_READ_ONLY,
+                codes::CHECKOUT_SKILL_READ_ONLY,
                 msg,
             ),
             Self::SlugConflict(msg) => {
-                Trailer::error(StatusCode::AlreadyExists, DOMAIN_CODE_SLUG_CONFLICT, msg)
+                Trailer::error(StatusCode::AlreadyExists, codes::SLUG_CONFLICT, msg)
             }
             Self::InvalidSkill(msg) => {
-                Trailer::error(StatusCode::InvalidArgument, DOMAIN_CODE_INVALID_SKILL, msg)
+                Trailer::error(StatusCode::InvalidArgument, codes::INVALID_SKILL, msg)
             }
-            Self::InvalidRequest(msg) => Trailer::error(
-                StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
-                msg,
-            ),
+            Self::InvalidRequest(msg) => {
+                Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
+            }
             Self::Store(err) => Trailer::error(StatusCode::Internal, "", err.to_string()),
             Self::Sqlite(err) => Trailer::error(StatusCode::Internal, "", err.to_string()),
             Self::Io(err) => Trailer::error(StatusCode::Internal, "", err.to_string()),

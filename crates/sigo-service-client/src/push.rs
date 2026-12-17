@@ -10,7 +10,7 @@ pub use reqwest::Method as HttpMethod;
 use reqwest::Method;
 use reqwest::redirect::Policy;
 use serde_json::Value;
-use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use url::Url;
@@ -67,10 +67,10 @@ impl IntoDomainError for PushError {
         let (kind, code) = match self {
             Self::Signing(err) => return err.into_domain_error(),
             Self::InvalidExpoOrigin | Self::InvalidGatewayOrigin | Self::InvalidUrl(_) => {
-                (ErrorKind::InvalidArgument, "push_origin_invalid")
+                (ErrorKind::InvalidArgument, codes::PUSH_ORIGIN_INVALID)
             }
             Self::Http(_) | Self::ExpoStatus(_) => {
-                (ErrorKind::Unavailable, "push_provider_unavailable")
+                (ErrorKind::Unavailable, codes::PUSH_PROVIDER_UNAVAILABLE)
             }
         };
         DomainError::new(kind, code, self.to_string())

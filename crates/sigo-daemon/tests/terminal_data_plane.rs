@@ -308,15 +308,17 @@ fn open_records_on_mux(session: &MuxSession) -> MuxStream {
 async fn find_terminal_ref(client: &LocalDaemonClient, name: &str) -> TerminalReference {
     for _ in 0..40 {
         let catalog = client
-            .list_catalog(Duration::from_secs(2))
+            .get_workbench_catalog(Duration::from_secs(2))
             .await
-            .expect("list catalog");
+            .expect("get workbench catalog")
+            .catalog
+            .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == name) {
                 return TerminalReference {
                     environment_id: catalog.environment_id.clone(),
                     core_id: target.id.clone(),
-                    address: t.address.clone(),
+                    address: t.terminal_id.clone(),
                 };
             }
         }

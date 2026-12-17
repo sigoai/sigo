@@ -15,11 +15,8 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
-use sigo_protocol::{
-    DOMAIN_CODE_APPROVAL_REQUIRED, DOMAIN_CODE_APPROVAL_UNAVAILABLE,
-    DOMAIN_CODE_CALLER_IDENTITY_UNAVAILABLE,
-};
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -120,19 +117,19 @@ impl OperationAdmissionError {
                 details.insert("request_id".to_owned(), request_id);
                 Trailer::error(
                     StatusCode::FailedPrecondition,
-                    DOMAIN_CODE_APPROVAL_REQUIRED,
+                    codes::APPROVAL_REQUIRED,
                     "The operation requires approval in Inbox.",
                 )
                 .with_details(details)
             }
             Self::CallerIdentityUnavailable => Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_CALLER_IDENTITY_UNAVAILABLE,
+                codes::CALLER_IDENTITY_UNAVAILABLE,
                 "The Computer service could not verify the calling process.",
             ),
             Self::ApprovalUnavailable => Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_APPROVAL_UNAVAILABLE,
+                codes::APPROVAL_UNAVAILABLE,
                 "The Computer service could not create an approval Request.",
             ),
         }

@@ -22,9 +22,9 @@ use sigo_daemon::loopback::{
 use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
-    AgentState, AgentTerminalRef, GetInboxRequest, GetInboxResponse, InboxEntryIdentity,
-    InboxGroup, InboxMarkAction, MarkInboxRequest, MarkInboxResponse, StreamInboxRequest,
-    StreamInboxResponse, inbox_service::methods as inbox_methods, stream_inbox_response,
+    AgentState, GetInboxRequest, GetInboxResponse, InboxEntryIdentity, InboxGroup, InboxMarkAction,
+    MarkInboxRequest, MarkInboxResponse, StreamInboxRequest, StreamInboxResponse, TerminalRef,
+    inbox_service::methods as inbox_methods, stream_inbox_response,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient};
 use tokio::net::TcpStream;
@@ -310,7 +310,11 @@ for line in sys.stdin:
             let found = snap
                 .entries
                 .iter()
-                .find(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+                .find(|e| {
+                    e.reference
+                        .as_ref()
+                        .is_some_and(|r| r.terminal_id == address)
+                })
                 .cloned();
             found.unwrap_or_else(|| {
                 let hc_get = run_hc(&hc, &root, &hc_socket, &["get", &address, "--json"]);
@@ -321,8 +325,8 @@ for line in sys.stdin:
         }
         other => panic!("expected Snapshot, got {other:?}"),
     };
-    assert_eq!(first_entry.group, InboxGroup::Attention as i32);
-    assert_eq!(first_entry.state, AgentState::Blocked as i32);
+    assert_eq!(first_entry.group, InboxGroup::NeedsYou as i32);
+    assert_eq!(first_entry.state, AgentState::NeedsYou as i32);
     assert!(!first_entry.mark.as_ref().unwrap().read);
 
     // 2. GetInbox unary returns the same entry, and StreamInbox resume with unchanged cursor emits `resumed`.
@@ -334,15 +338,11 @@ for line in sys.stdin:
         )
         .await
         .expect("GetInbox");
-    assert!(
-        get_resp
-            .inbox
+    assert!(get_resp.inbox.as_ref().unwrap().entries.iter().any(|e| {
+        e.reference
             .as_ref()
-            .unwrap()
-            .entries
-            .iter()
-            .any(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
-    );
+            .is_some_and(|r| r.terminal_id == address)
+    }));
 
     let mut resumed_call = early_client
         .server_stream_bytes(
@@ -414,7 +414,7 @@ for line in sys.stdin:
             && entry
                 .reference
                 .as_ref()
-                .is_some_and(|r| r.address == address)
+                .is_some_and(|r| r.terminal_id == address)
         {
             let mark = entry.mark.unwrap();
             if mark.has_snoozed_until {
@@ -487,9 +487,11 @@ for line in sys.stdin:
         if let Some(found) = snap
             .inbox
             .and_then(|i| {
-                i.entries
-                    .into_iter()
-                    .find(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+                i.entries.into_iter().find(|e| {
+                    e.reference
+                        .as_ref()
+                        .is_some_and(|r| r.terminal_id == address)
+                })
             })
             .filter(|e| e.state == AgentState::Done as i32 && e.group == InboxGroup::Done as i32)
         {
@@ -530,8 +532,8 @@ for line in sys.stdin:
         Some(done_entry.turn.to_string().as_str())
     );
 
-    // Unused import check guard for AgentTerminalRef
-    let _ref_check: Option<AgentTerminalRef> = done_entry.reference;
+    // Unused import check guard for TerminalRef
+    let _ref_check: Option<TerminalRef> = done_entry.reference;
 
     early_session.close("test done");
     daemon.stop().await;
@@ -663,9 +665,11 @@ for line in sys.stdin:
             if let Some(entry) = resp
                 .inbox
                 .and_then(|i| {
-                    i.entries
-                        .into_iter()
-                        .find(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+                    i.entries.into_iter().find(|e| {
+                        e.reference
+                            .as_ref()
+                            .is_some_and(|r| r.terminal_id == address)
+                    })
                 })
                 .filter(|e| pred(e))
             {
@@ -761,7 +765,7 @@ for line in sys.stdin:
     // 6. Blocked (`Needs you`) read stays in Environment SQLite and does NOT overwrite `herdr.seen`.
     run_hc(&hc, &root, &hc_socket, &["keys", &address, "b", "enter"]);
     let blocked_entry = wait_entry(&client, &address, |e| {
-        e.state == AgentState::Blocked as i32 && e.group == InboxGroup::Attention as i32
+        e.state == AgentState::NeedsYou as i32 && e.group == InboxGroup::NeedsYou as i32
     })
     .await;
     let seen_before_blocked_read = serde_json::from_str::<serde_json::Value>(&run_hc(
@@ -794,7 +798,7 @@ for line in sys.stdin:
         .await
         .expect("MarkInbox read blocked");
     let read_blocked = wait_entry(&client, &address, |e| {
-        e.state == AgentState::Blocked as i32 && e.mark.as_ref().is_some_and(|m| m.read)
+        e.state == AgentState::NeedsYou as i32 && e.mark.as_ref().is_some_and(|m| m.read)
     })
     .await;
     assert!(read_blocked.mark.as_ref().unwrap().read);
@@ -832,9 +836,11 @@ for line in sys.stdin:
             .await
             .expect("GetInbox after exit");
         let still_present = resp.inbox.is_some_and(|i| {
-            i.entries
-                .iter()
-                .any(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+            i.entries.iter().any(|e| {
+                e.reference
+                    .as_ref()
+                    .is_some_and(|r| r.terminal_id == address)
+            })
         });
         if !still_present {
             break;
@@ -850,10 +856,13 @@ for line in sys.stdin:
         .await
         .expect("GetInbox after exit final");
     assert!(
-        after_exit.inbox.as_ref().is_none_or(|i| i
-            .entries
-            .iter()
-            .all(|e| e.reference.as_ref().is_none_or(|r| r.address != address))),
+        after_exit
+            .inbox
+            .as_ref()
+            .is_none_or(|i| i.entries.iter().all(|e| e
+                .reference
+                .as_ref()
+                .is_none_or(|r| r.terminal_id != address))),
         "finished terminal must not appear in Inbox even with herdr.pinned=1"
     );
 

@@ -172,7 +172,7 @@ fn read_first_line(path: &Path) -> Option<String> {
 
 pub fn resolve_codex_conversation(report_path: &Path) -> Result<CodexReport, UnavailableReason> {
     let Some(report) = read_codex_report(report_path) else {
-        return Err(UnavailableReason::NoSessionForPid);
+        return Err(UnavailableReason::NoConversationForPid);
     };
     let Some(head) = read_first_line(&report.transcript_path) else {
         return Err(UnavailableReason::TranscriptNotFound);

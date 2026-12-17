@@ -33,23 +33,14 @@ use sigo_protocol::terminals::v1::{
     AgentPresetAvailability, EnterWorktreeRequest, EnterWorktreeResponse,
     GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetAgentLimitsRequest,
     GetAgentLimitsResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
-    RemoveScratchRequest, RemoveScratchResponse, ScratchTerminalRef, SummonScratchRequest,
-    SummonScratchResponse, WorktreeBranchPlanKind, WorktreeCatalogCheckout, WorktreeCatalogKind,
+    RemoveScratchRequest, RemoveScratchResponse, SummonScratchRequest, SummonScratchResponse,
+    TerminalRef, WorktreeBranchPlanKind, WorktreeCatalogCheckout, WorktreeCatalogKind,
     WorktreeIntent, WorktreeIntentKind, WorktreeService, WorktreeSource, WorktreeSpaceRef,
     enter_worktree_request, summon_scratch_request,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_AGENT_AVAILABILITY_UNKNOWN, DOMAIN_CODE_CONTROL_DENIED,
-    DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_BRANCH, DOMAIN_CODE_INVALID_REQUEST,
-    DOMAIN_CODE_INVALID_WORKTREE, DOMAIN_CODE_LAYOUT_UNAVAILABLE, DOMAIN_CODE_OUTCOME_UNKNOWN,
-    DOMAIN_CODE_OUTSIDE_ROOT, DOMAIN_CODE_TERMINAL_UNAVAILABLE,
-    DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE, DOMAIN_CODE_WORKTREE_EXISTS,
-    DOMAIN_CODE_WORKTREE_FAILED, DOMAIN_CODE_WORKTREE_OPEN_FAILED,
-    DOMAIN_CODE_WORKTREE_SOURCE_CHANGED, DOMAIN_CODE_WORKTREE_SPAWN_FAILED,
-    DOMAIN_CODE_WORKTREE_STATE_CHANGED,
-};
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::open_query_only_existing;
+use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock, parse_rfc3339};
 use tokio::process::Command;
 use tokio::sync::{Mutex, watch};
@@ -277,7 +268,7 @@ impl WorktreeManager {
         let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Core `{}` is unavailable.", req.core_id),
             ));
         };
@@ -285,7 +276,7 @@ impl WorktreeManager {
         let snapshot = read_layout_doc(&session).await.map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE,
+                codes::WORKTREE_CATALOG_UNAVAILABLE,
                 "Could not read layout document.",
             )
         })?;
@@ -294,7 +285,7 @@ impl WorktreeManager {
         let Some(source_cwd) = places.get(&req.space_id) else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE,
+                codes::WORKTREE_CATALOG_UNAVAILABLE,
                 "Space checkout unavailable.",
             ));
         };
@@ -302,7 +293,7 @@ impl WorktreeManager {
         let source = git_location(source_cwd).await.map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE,
+                codes::WORKTREE_CATALOG_UNAVAILABLE,
                 "Could not inspect repository checkout.",
             )
         })?;
@@ -314,7 +305,7 @@ impl WorktreeManager {
             if !matches {
                 return Err(Trailer::error(
                     StatusCode::FailedPrecondition,
-                    DOMAIN_CODE_WORKTREE_SOURCE_CHANGED,
+                    codes::WORKTREE_SOURCE_CHANGED,
                     "The source checkout changed.",
                 ));
             }
@@ -333,7 +324,7 @@ impl WorktreeManager {
         let catalog = read_git_catalog(&source).await.map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE,
+                codes::WORKTREE_CATALOG_UNAVAILABLE,
                 "Could not list repository worktrees.",
             )
         })?;
@@ -342,7 +333,7 @@ impl WorktreeManager {
             let computed = compute_branch_intent(&catalog, branch).await.map_err(|_| {
                 Trailer::error(
                     StatusCode::Unavailable,
-                    DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE,
+                    codes::WORKTREE_CATALOG_UNAVAILABLE,
                     "Could not resolve branch intent.",
                 )
             })?;
@@ -439,7 +430,7 @@ impl WorktreeManager {
         let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Core `{}` is unavailable.", req.core_id),
             ));
         };
@@ -450,7 +441,7 @@ impl WorktreeManager {
         let initial_snapshot = read_layout_doc(&session).await.map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+                codes::WORKTREE_OPEN_FAILED,
                 "Could not read layout document.",
             )
         })?;
@@ -459,21 +450,21 @@ impl WorktreeManager {
         let Some(source_cwd) = initial_places.get(&req.space_id) else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+                codes::WORKTREE_OPEN_FAILED,
                 "Space checkout unavailable.",
             ));
         };
         let current = git_location(source_cwd).await.map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+                codes::WORKTREE_OPEN_FAILED,
                 "Could not inspect source checkout.",
             )
         })?;
         if current.as_ref() != Some(&source) {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_WORKTREE_SOURCE_CHANGED,
+                codes::WORKTREE_SOURCE_CHANGED,
                 "The source checkout changed.",
             ));
         }
@@ -481,7 +472,7 @@ impl WorktreeManager {
         let catalog = read_git_catalog(&source).await.map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+                codes::WORKTREE_OPEN_FAILED,
                 "Could not read repository worktree catalog.",
             )
         })?;
@@ -493,7 +484,7 @@ impl WorktreeManager {
                 } else {
                     return Err(Trailer::error(
                         StatusCode::FailedPrecondition,
-                        DOMAIN_CODE_INVALID_WORKTREE,
+                        codes::INVALID_WORKTREE,
                         "This checkout is no longer available.",
                     ));
                 }
@@ -507,7 +498,7 @@ impl WorktreeManager {
                 if expected_kind != WorktreeBranchPlanKind::Open && !may_control {
                     return Err(Trailer::error(
                         StatusCode::PermissionDenied,
-                        DOMAIN_CODE_CONTROL_DENIED,
+                        codes::CONTROL_DENIED,
                         "Control permission is required to create a worktree.",
                     ));
                 }
@@ -530,7 +521,7 @@ impl WorktreeManager {
             let snapshot = read_layout_doc(&session).await.map_err(|_| {
                 Trailer::error(
                     StatusCode::Unavailable,
-                    DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+                    codes::WORKTREE_OPEN_FAILED,
                     "Could not read layout document.",
                 )
             })?;
@@ -551,14 +542,14 @@ impl WorktreeManager {
                 .map_err(|_| {
                     Trailer::error(
                         StatusCode::Unavailable,
-                        DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+                        codes::WORKTREE_OPEN_FAILED,
                         "Could not verify checkout.",
                     )
                 })?;
             let Some(verified_path) = verified else {
                 return Err(Trailer::error(
                     StatusCode::FailedPrecondition,
-                    DOMAIN_CODE_INVALID_WORKTREE,
+                    codes::INVALID_WORKTREE,
                     "This checkout is no longer available.",
                 ));
             };
@@ -579,7 +570,7 @@ impl WorktreeManager {
             if !may_control {
                 return Err(Trailer::error(
                     StatusCode::PermissionDenied,
-                    DOMAIN_CODE_CONTROL_DENIED,
+                    codes::CONTROL_DENIED,
                     "Control permission is required to open a worktree Space.",
                 ));
             }
@@ -599,7 +590,7 @@ impl WorktreeManager {
                 if self.uncertain_launches.lock().await.contains(&launch_key) {
                     return Err(Trailer::error(
                         StatusCode::DeadlineExceeded,
-                        DOMAIN_CODE_OUTCOME_UNKNOWN,
+                        codes::OUTCOME_UNKNOWN,
                         "Worktree terminal launch outcome is uncertain.",
                     ));
                 }
@@ -625,21 +616,21 @@ impl WorktreeManager {
                             .insert(launch_key.clone());
                         return Err(Trailer::error(
                             StatusCode::DeadlineExceeded,
-                            DOMAIN_CODE_OUTCOME_UNKNOWN,
+                            codes::OUTCOME_UNKNOWN,
                             "Worktree terminal launch outcome is unknown.",
                         ));
                     }
                     Err(CoreError::Rpc(ref rpc_err)) if rpc_err.kind.as_str() == "spawn_failed" => {
                         return Err(Trailer::error(
                             StatusCode::Unavailable,
-                            DOMAIN_CODE_WORKTREE_SPAWN_FAILED,
+                            codes::WORKTREE_SPAWN_FAILED,
                             "Could not start worktree shell.",
                         ));
                     }
                     Err(_) => {
                         return Err(Trailer::error(
                             StatusCode::Unavailable,
-                            DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+                            codes::WORKTREE_OPEN_FAILED,
                             "Could not open worktree.",
                         ));
                     }
@@ -674,7 +665,7 @@ impl WorktreeManager {
                 }
                 return Err(Trailer::error(
                     StatusCode::FailedPrecondition,
-                    DOMAIN_CODE_INVALID_WORKTREE,
+                    codes::INVALID_WORKTREE,
                     "Could not place worktree Space.",
                 ));
             };
@@ -701,7 +692,7 @@ impl WorktreeManager {
                 Err(err) if err.is_write_outcome_unknown() => {
                     return Err(Trailer::error(
                         StatusCode::DeadlineExceeded,
-                        DOMAIN_CODE_OUTCOME_UNKNOWN,
+                        codes::OUTCOME_UNKNOWN,
                         "Worktree layout commit outcome is unknown.",
                     ));
                 }
@@ -711,7 +702,7 @@ impl WorktreeManager {
                     }
                     return Err(Trailer::error(
                         StatusCode::Unavailable,
-                        DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+                        codes::WORKTREE_OPEN_FAILED,
                         "Could not commit worktree Space.",
                     ));
                 }
@@ -720,7 +711,7 @@ impl WorktreeManager {
 
         Err(Trailer::error(
             StatusCode::Unavailable,
-            DOMAIN_CODE_LAYOUT_UNAVAILABLE,
+            codes::LAYOUT_UNAVAILABLE,
             "Layout kept changing while opening worktree.",
         ))
     }
@@ -734,7 +725,7 @@ impl WorktreeManager {
         if !may_control {
             return Err(Trailer::error(
                 StatusCode::PermissionDenied,
-                DOMAIN_CODE_CONTROL_DENIED,
+                codes::CONTROL_DENIED,
                 "Control permission is required to check agent availability.",
             ));
         }
@@ -766,7 +757,7 @@ impl WorktreeManager {
         let Some((session, remote_machine)) = target else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Core `{}` is unavailable.", req.core_id),
             ));
         };
@@ -790,7 +781,7 @@ impl WorktreeManager {
             }
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_AGENT_AVAILABILITY_UNKNOWN,
+                codes::AGENT_AVAILABILITY_UNKNOWN,
                 "Could not determine coding agent availability.",
             ));
         }
@@ -848,7 +839,7 @@ impl WorktreeManager {
 
         Err(Trailer::error(
             StatusCode::Unavailable,
-            DOMAIN_CODE_AGENT_AVAILABILITY_UNKNOWN,
+            codes::AGENT_AVAILABILITY_UNKNOWN,
             "Could not determine coding agent availability.",
         ))
     }
@@ -884,7 +875,7 @@ impl WorktreeManager {
         let Some((_, session)) = self.streams.find_core_session(&req.core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Core `{}` is unavailable.", req.core_id),
             ));
         };
@@ -996,7 +987,7 @@ impl WorktreeManager {
         if !may_control {
             return Err(Trailer::error(
                 StatusCode::PermissionDenied,
-                DOMAIN_CODE_CONTROL_DENIED,
+                codes::CONTROL_DENIED,
                 "Control permission is required to summon Scratch.",
             ));
         }
@@ -1017,7 +1008,7 @@ impl WorktreeManager {
                 else {
                     return Err(terminal_unavailable());
                 };
-                let cwd = resolve_terminal_cwd(&session, &reference.address)
+                let cwd = resolve_terminal_cwd(&session, &reference.terminal_id)
                     .await
                     .ok_or_else(terminal_unavailable)?;
                 self.summon_for_cwd(environment_id, &reference.core_id, &session, &cwd)
@@ -1039,7 +1030,7 @@ impl WorktreeManager {
                 if !authorize_file_pane_target(&session, &file_target.path).await {
                     return Err(Trailer::error(
                         StatusCode::PermissionDenied,
-                        DOMAIN_CODE_OUTSIDE_ROOT,
+                        codes::OUTSIDE_ROOT,
                         "File path is outside authorized roots.",
                     ));
                 }
@@ -1093,7 +1084,7 @@ impl WorktreeManager {
             }
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Scratch summon cancelled.",
             ));
         }
@@ -1107,7 +1098,7 @@ impl WorktreeManager {
                 return race_rx.borrow().clone().unwrap_or_else(|| {
                     Err(Trailer::error(
                         StatusCode::Unavailable,
-                        DOMAIN_CODE_CORE_UNAVAILABLE,
+                        codes::CORE_UNAVAILABLE,
                         "Scratch summon cancelled.",
                     ))
                 });
@@ -1132,7 +1123,7 @@ impl WorktreeManager {
         if !may_control {
             return Err(Trailer::error(
                 StatusCode::PermissionDenied,
-                DOMAIN_CODE_CONTROL_DENIED,
+                codes::CONTROL_DENIED,
                 "Control permission is required to remove Scratch.",
             ));
         }
@@ -1147,7 +1138,7 @@ impl WorktreeManager {
             return Err(terminal_unavailable());
         };
 
-        let term = match session.terminal_get(&reference.address).await {
+        let term = match session.terminal_get(&reference.terminal_id).await {
             Ok(t) => t,
             Err(CoreError::Rpc(ref rpc_err)) if rpc_err.is_not_found() => {
                 return Err(terminal_unavailable());
@@ -1155,14 +1146,14 @@ impl WorktreeManager {
             Err(err) if err.is_write_outcome_unknown() => {
                 return Err(Trailer::error(
                     StatusCode::DeadlineExceeded,
-                    DOMAIN_CODE_OUTCOME_UNKNOWN,
+                    codes::OUTCOME_UNKNOWN,
                     "Scratch terminal lookup outcome is unknown.",
                 ));
             }
             Err(_) => {
                 return Err(Trailer::error(
                     StatusCode::Unavailable,
-                    DOMAIN_CODE_CORE_UNAVAILABLE,
+                    codes::CORE_UNAVAILABLE,
                     "Core unavailable.",
                 ));
             }
@@ -1176,16 +1167,16 @@ impl WorktreeManager {
             return Err(terminal_unavailable());
         }
 
-        match kill_and_rm_terminal(&session, &reference.address).await {
+        match kill_and_rm_terminal(&session, &reference.terminal_id).await {
             Ok(()) => Ok(RemoveScratchResponse { removed: true }),
             Err(err) if err.is_write_outcome_unknown() => Err(Trailer::error(
                 StatusCode::DeadlineExceeded,
-                DOMAIN_CODE_OUTCOME_UNKNOWN,
+                codes::OUTCOME_UNKNOWN,
                 "Scratch terminal removal outcome is unknown.",
             )),
             Err(_) => Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Could not remove Scratch terminal.",
             )),
         }
@@ -2106,7 +2097,7 @@ async fn resolve_or_create_branch_checkout(
     let intent = compute_branch_intent(catalog, branch).await.map_err(|_| {
         Trailer::error(
             StatusCode::Unavailable,
-            DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+            codes::WORKTREE_OPEN_FAILED,
             "Could not evaluate branch intent.",
         )
     })?;
@@ -2115,14 +2106,14 @@ async fn resolve_or_create_branch_checkout(
         BranchIntent::Invalid => {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_INVALID_BRANCH,
+                codes::INVALID_BRANCH,
                 "Invalid Git branch name.",
             ));
         }
         BranchIntent::Conflict(_) => {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_WORKTREE_EXISTS,
+                codes::WORKTREE_EXISTS,
                 "The target directory already exists.",
             ));
         }
@@ -2132,7 +2123,7 @@ async fn resolve_or_create_branch_checkout(
             } else {
                 Err(Trailer::error(
                     StatusCode::FailedPrecondition,
-                    DOMAIN_CODE_WORKTREE_STATE_CHANGED,
+                    codes::WORKTREE_STATE_CHANGED,
                     "This branch changed.",
                 ))
             };
@@ -2141,7 +2132,7 @@ async fn resolve_or_create_branch_checkout(
             if expected_kind != WorktreeBranchPlanKind::ExistingBranch || path != expected_path {
                 return Err(Trailer::error(
                     StatusCode::FailedPrecondition,
-                    DOMAIN_CODE_WORKTREE_STATE_CHANGED,
+                    codes::WORKTREE_STATE_CHANGED,
                     "This branch changed.",
                 ));
             }
@@ -2151,7 +2142,7 @@ async fn resolve_or_create_branch_checkout(
             if expected_kind != WorktreeBranchPlanKind::NewBranch || path != expected_path {
                 return Err(Trailer::error(
                     StatusCode::FailedPrecondition,
-                    DOMAIN_CODE_WORKTREE_STATE_CHANGED,
+                    codes::WORKTREE_STATE_CHANGED,
                     "This branch changed.",
                 ));
             }
@@ -2162,7 +2153,7 @@ async fn resolve_or_create_branch_checkout(
     if !may_control {
         return Err(Trailer::error(
             StatusCode::PermissionDenied,
-            DOMAIN_CODE_CONTROL_DENIED,
+            codes::CONTROL_DENIED,
             "Control permission is required to create a worktree.",
         ));
     }
@@ -2179,14 +2170,14 @@ async fn resolve_or_create_branch_checkout(
     let after = read_git_catalog(&catalog.source).await.map_err(|_| {
         Trailer::error(
             StatusCode::Unavailable,
-            DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+            codes::WORKTREE_OPEN_FAILED,
             "Could not re-read worktree catalog.",
         )
     })?;
     let next = compute_branch_intent(&after, branch).await.map_err(|_| {
         Trailer::error(
             StatusCode::Unavailable,
-            DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+            codes::WORKTREE_OPEN_FAILED,
             "Could not verify created worktree.",
         )
     })?;
@@ -2194,17 +2185,17 @@ async fn resolve_or_create_branch_checkout(
         BranchIntent::Open(path) if path == target_path => Ok(path),
         BranchIntent::Open(_) => Err(Trailer::error(
             StatusCode::FailedPrecondition,
-            DOMAIN_CODE_WORKTREE_STATE_CHANGED,
+            codes::WORKTREE_STATE_CHANGED,
             "This branch changed.",
         )),
         BranchIntent::Conflict(_) => Err(Trailer::error(
             StatusCode::FailedPrecondition,
-            DOMAIN_CODE_WORKTREE_EXISTS,
+            codes::WORKTREE_EXISTS,
             "The target directory already exists.",
         )),
         _ => Err(Trailer::error(
             StatusCode::FailedPrecondition,
-            DOMAIN_CODE_WORKTREE_FAILED,
+            codes::WORKTREE_FAILED,
             "Git could not create the checkout.",
         )),
     }
@@ -2268,7 +2259,7 @@ async fn recover_worktree_terminal(
         .map_err(|_| {
             Trailer::error(
                 StatusCode::DeadlineExceeded,
-                DOMAIN_CODE_OUTCOME_UNKNOWN,
+                codes::OUTCOME_UNKNOWN,
                 "Could not verify worktree terminal directory.",
             )
         })?;
@@ -2286,7 +2277,7 @@ async fn recover_worktree_terminal(
     if matches.len() != 1 {
         return Err(Trailer::error(
             StatusCode::DeadlineExceeded,
-            DOMAIN_CODE_OUTCOME_UNKNOWN,
+            codes::OUTCOME_UNKNOWN,
             "Ambiguous worktree terminal recovery state.",
         ));
     }
@@ -2295,7 +2286,7 @@ async fn recover_worktree_terminal(
     if matched.state != TerminalState::Live || matched.cwd != cwd || shown {
         return Err(Trailer::error(
             StatusCode::DeadlineExceeded,
-            DOMAIN_CODE_OUTCOME_UNKNOWN,
+            codes::OUTCOME_UNKNOWN,
             "Uncertain worktree terminal recovery state.",
         ));
     }
@@ -2329,7 +2320,7 @@ fn build_enter_response(
         Some(v) => Some(serde_json::to_string(v).map_err(|_| {
             Trailer::error(
                 StatusCode::Internal,
-                DOMAIN_CODE_WORKTREE_OPEN_FAILED,
+                codes::WORKTREE_OPEN_FAILED,
                 "Failed to serialize layout snapshot.",
             )
         })?),
@@ -2940,14 +2931,14 @@ async fn summon_resolved_scratch(
     .map_err(|_| {
         Trailer::error(
             StatusCode::Unavailable,
-            DOMAIN_CODE_CORE_UNAVAILABLE,
+            codes::CORE_UNAVAILABLE,
             "Timed out reading terminal directory.",
         )
     })?
     .map_err(|_| {
         Trailer::error(
             StatusCode::Unavailable,
-            DOMAIN_CODE_CORE_UNAVAILABLE,
+            codes::CORE_UNAVAILABLE,
             "Could not read terminal directory.",
         )
     })?;
@@ -2960,10 +2951,10 @@ async fn summon_resolved_scratch(
 
     if let Some(live) = matches.iter().find(|t| t.state == TerminalState::Live) {
         return Ok(SummonScratchResponse {
-            reference: Some(ScratchTerminalRef {
+            reference: Some(TerminalRef {
                 environment_id: environment_id.to_owned(),
                 core_id: core_id.to_owned(),
-                address: live.address.clone(),
+                terminal_id: live.address.clone(),
             }),
             root: root_path.to_owned(),
             name: name.to_owned(),
@@ -2997,7 +2988,7 @@ async fn summon_resolved_scratch(
         .map_err(|_| {
             Trailer::error(
                 StatusCode::DeadlineExceeded,
-                DOMAIN_CODE_OUTCOME_UNKNOWN,
+                codes::OUTCOME_UNKNOWN,
                 "Scratch terminal launch timed out.",
             )
         })?
@@ -3005,23 +2996,23 @@ async fn summon_resolved_scratch(
             if err.is_write_outcome_unknown() {
                 Trailer::error(
                     StatusCode::DeadlineExceeded,
-                    DOMAIN_CODE_OUTCOME_UNKNOWN,
+                    codes::OUTCOME_UNKNOWN,
                     "Scratch terminal launch outcome is unknown.",
                 )
             } else {
                 Trailer::error(
                     StatusCode::Unavailable,
-                    DOMAIN_CODE_CORE_UNAVAILABLE,
+                    codes::CORE_UNAVAILABLE,
                     format!("Could not start Scratch terminal: {err}"),
                 )
             }
         })?;
 
     Ok(SummonScratchResponse {
-        reference: Some(ScratchTerminalRef {
+        reference: Some(TerminalRef {
             environment_id: environment_id.to_owned(),
             core_id: core_id.to_owned(),
-            address: run_res.address,
+            terminal_id: run_res.address,
         }),
         root: root_path.to_owned(),
         name: name.to_owned(),
@@ -3350,17 +3341,13 @@ fn login_shell() -> String {
 }
 
 fn invalid_req(msg: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        msg,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
 }
 
 fn terminal_unavailable() -> Trailer {
     Trailer::error(
         StatusCode::NotFound,
-        DOMAIN_CODE_TERMINAL_UNAVAILABLE,
+        codes::TERMINAL_UNAVAILABLE,
         "Terminal unavailable.",
     )
 }
@@ -3379,10 +3366,10 @@ fn validate_path(value: &str, field: &str) -> Result<(), Trailer> {
     Ok(())
 }
 
-fn validate_scratch_ref(reference: &ScratchTerminalRef) -> Result<(), Trailer> {
+fn validate_scratch_ref(reference: &TerminalRef) -> Result<(), Trailer> {
     validate_id(&reference.environment_id, "reference.environment_id")?;
     validate_id(&reference.core_id, "reference.core_id")?;
-    validate_id(&reference.address, "reference.address")?;
+    validate_id(&reference.terminal_id, "reference.terminal_id")?;
     Ok(())
 }
 

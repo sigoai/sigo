@@ -50,6 +50,12 @@ service BotsService {
   }
   rpc ListDeliveryProofs(ListDeliveryProofsRequest) returns (ListDeliveryProofsResponse);
   rpc GetProofDiff(GetProofDiffRequest) returns (GetProofDiffResponse);
+}
+
+// Host daemon-owned Live Preview grant broker service (ADR-0081).
+service LivePreviewService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc OpenLivePreview(OpenLivePreviewRequest) returns (OpenLivePreviewResponse);
   rpc WakeLivePreview(WakeLivePreviewRequest) returns (WakeLivePreviewResponse);
 }

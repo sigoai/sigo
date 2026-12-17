@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD};
+use prost::Message as _;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -25,8 +26,8 @@ use sigo_channel::handshake::{
     StaticEnvironmentKey,
 };
 use sigo_channel::limits::POINT_SIZE;
-use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
-use sigo_protocol::terminals::v1::{InboxCursor, inbox_service};
+use sigo_channel::session::{KeepaliveConfig, MuxSession, SessionOptions, SessionRole};
+use sigo_protocol::terminals::v1::{InboxCursor, StreamInboxRequest, inbox_service};
 use sigo_rpc::decode_open_header;
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
@@ -52,12 +53,10 @@ use crate::rpc_router::DaemonRouter;
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
 pub const CHANNEL_KEY_ROTATE_BEFORE_MS: i64 = 86_400_000;
-pub const CHANNEL_PING_PATH: &str = "/api/channel/ping";
 pub const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
 pub const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
 pub const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-const PING_READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// ASN.1 DER SubjectPublicKeyInfo header for an uncompressed 65-byte P-256 public point.
 const P256_SPKI_HEADER: [u8; 26] = [
@@ -429,69 +428,18 @@ pub fn relay_data_channel_to_carrier(channel: RelayDataChannel) -> Result<Carrie
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ChannelRouteMetadata {
-    path: String,
-    #[serde(default)]
-    method: Option<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct EnrollmentIntentPayload {
     commitment: String,
 }
 
 const CHANNEL_ENROLLMENT_INTENT: &str = "access.enroll";
-const EARLY_INBOX_TOPIC_PATH: &str = "/api/channel/topics/inbox";
-const EARLY_INBOX_STREAM_PATH: &str = "/api/inbox/stream";
 
-#[derive(Deserialize)]
-struct EarlyInboxPayload {
-    #[serde(default)]
-    cursor: Option<EarlyTopicCursorPayload>,
-    #[serde(default)]
-    resume: Option<EarlyResumePayload>,
-}
-
-#[derive(Deserialize)]
-struct EarlyTopicCursorPayload {
-    #[serde(default)]
-    generation: Option<String>,
-    #[serde(default)]
-    id: Option<String>,
-    #[serde(default)]
-    seq: u64,
-}
-
-#[derive(Deserialize)]
-struct EarlyResumePayload {
-    #[serde(default)]
-    cursor: Option<EarlyTopicCursorPayload>,
-}
-
-fn is_early_inbox_operation(operation: &str) -> bool {
-    matches!(
-        operation,
-        EARLY_INBOX_TOPIC_PATH | EARLY_INBOX_STREAM_PATH | inbox_service::methods::STREAM_INBOX
-    )
-}
-
-fn parse_early_inbox_cursor(payload: &[u8]) -> Option<InboxCursor> {
-    if payload.is_empty() {
-        return None;
-    }
-    let parsed: EarlyInboxPayload = serde_json::from_slice(payload).ok()?;
-    let cursor = parsed
-        .cursor
-        .or_else(|| parsed.resume.and_then(|r| r.cursor))?;
-    let id = cursor.generation.or(cursor.id)?;
-    if id.is_empty() || cursor.seq == 0 {
-        return None;
-    }
-    Some(InboxCursor {
-        id,
-        seq: cursor.seq,
-    })
+fn decode_early_inbox_request(payload: &[u8]) -> Option<Option<InboxCursor>> {
+    let req = StreamInboxRequest::decode(payload).ok()?;
+    let cursor = req
+        .resume_cursor
+        .filter(|cursor| !cursor.id.is_empty() && cursor.seq > 0);
+    Some(cursor)
 }
 
 /// Terminates one Noise NK + mux Secure channel responder session over a Relay carrier.
@@ -500,11 +448,11 @@ fn parse_early_inbox_cursor(payload: &[u8]) -> Option<InboxCursor> {
 /// - `0x02` certified channel-key selection & refresh certificate replies;
 /// - Device trust classification against `access.sqlite` (`trusted`, `untrusted`, `revoked`);
 /// - Flight 1 `access.enroll` commitment/challenge negotiation for BootstrapGrant enrollment;
+/// - Flight 1 `InboxService/StreamInbox` early subscribe with Protobuf `StreamInboxRequest` payload;
 /// - Immediate session and stream teardown via `AccessRevocationWatch` when a device is revoked;
-/// - `/api/channel/ping` JSON channel route (`204`);
-/// - Protobuf RPC streams (`DeviceAccessService/*`, `OwnerAccessService/*` [rejected `owner_only`],
-///   `EnvironmentService/Hello`, `EnvironmentStreamService/StreamEnvironment`, `TerminalService/ListCatalog`,
-///   and Runtime services for trusted devices).
+/// - Protobuf RPC streams (`EnvironmentService/{Hello,Ping}`, `DeviceAccessService/*`,
+///   `OwnerAccessService/*` [rejected `owner_only`], `EnvironmentStreamService/StreamEnvironment`,
+///   `WorkbenchService/GetCatalog`, and Runtime services for trusted devices).
 pub async fn accept_relay_channel(
     carrier: CarrierParts,
     router: Arc<DaemonRouter>,
@@ -572,10 +520,10 @@ pub async fn accept_relay_channel(
         }
         if admission == PeerAdmission::Trusted {
             if let Some(early) = intent
-                && is_early_inbox_operation(&early.operation)
+                && early.operation == inbox_service::methods::STREAM_INBOX
+                && let Some(cursor) = decode_early_inbox_request(&early.payload)
             {
-                *reply_early_inbox.lock_unpoisoned() =
-                    Some(parse_early_inbox_cursor(&early.payload));
+                *reply_early_inbox.lock_unpoisoned() = Some(cursor);
             }
             return Some(br#"{"status":"trusted"}"#.to_vec());
         }
@@ -737,10 +685,6 @@ async fn serve_relay_mux_session(
     let dispatch_session = session.clone();
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
-            if is_channel_ping_route(&mux_stream.options().metadata) {
-                tokio::spawn(handle_channel_ping_stream(mux_stream));
-                continue;
-            }
             if decode_open_header(&mux_stream.options().metadata).is_ok() {
                 let (router, caller) = (Arc::clone(&router), Arc::clone(&dispatch_caller));
                 tokio::spawn(async move {
@@ -828,10 +772,6 @@ pub async fn serve_mux_session(
     let dispatch_caller = Arc::new(SessionCaller::Local(peer));
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
-            if is_channel_ping_route(&mux_stream.options().metadata) {
-                tokio::spawn(handle_channel_ping_stream(mux_stream));
-                continue;
-            }
             if decode_open_header(&mux_stream.options().metadata).is_ok() {
                 let (router, caller) = (Arc::clone(&router), Arc::clone(&dispatch_caller));
                 tokio::spawn(async move {
@@ -852,44 +792,9 @@ pub async fn serve_mux_session(
     dispatch.abort();
 }
 
-fn is_channel_ping_route(metadata: &[u8]) -> bool {
-    let Ok(route) = serde_json::from_slice::<ChannelRouteMetadata>(metadata) else {
-        return false;
-    };
-    route.path == CHANNEL_PING_PATH && route.method.as_deref().unwrap_or("POST") == "POST"
-}
-
-async fn handle_channel_ping_stream(stream: MuxStream) {
-    // Dedicated reader task so `stream.recv()` is never dropped mid-flight.
-    let read_res = tokio::time::timeout(PING_READ_TIMEOUT, async {
-        let first = stream.recv().await?;
-        let Some(_body) = first else {
-            return Ok::<bool, MuxError>(false);
-        };
-        let eof = stream.recv().await?;
-        Ok(eof.is_none())
-    })
-    .await;
-
-    let valid = matches!(read_res, Ok(Ok(true)));
-    if !valid {
-        stream.reset();
-        return;
-    }
-    if stream
-        .send(br#"{"status":204,"headers":{}}"#.to_vec())
-        .await
-        .is_err()
-    {
-        stream.reset();
-        return;
-    }
-    stream.close();
-}
-
 /// Upgrades a loopback HTTP WebSocket request on `/api/channel/local` (subprotocol
-/// `sigo-local-channel-v2`) into a plaintext `MuxSession::open_local` supporting `/api/channel/ping`
-/// and Local owner Protobuf RPCs (`Hello`, `Status`, `Diagnostics`, `TerminalService`, `ComputerService`).
+/// `sigo-local-channel-v2`) into a plaintext `MuxSession::open_local` supporting
+/// Local owner Protobuf RPCs (`EnvironmentService/*`, `TerminalService/*`, etc.).
 pub async fn handle_local_channel_upgrade(
     mut stream: TcpStream,
     raw_request: &str,
@@ -1330,12 +1235,13 @@ mod tests {
     use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner};
     use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
     use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
-    use sigo_protocol::DOMAIN_CODE_OWNER_ONLY;
     use sigo_protocol::access::v1::{device_access_service, owner_access_service};
     use sigo_protocol::environment::v1::{
-        HelloRequest, HelloResponse, StatusRequest, StatusResponse, environment_service,
+        HelloRequest, HelloResponse, PingRequest, PingResponse, StatusRequest, StatusResponse,
+        environment_service,
     };
     use sigo_rpc::RpcClient;
+    use sigo_types::error::codes;
     use uuid::Uuid;
 
     use crate::core_probe::CoreConfig;
@@ -1489,21 +1395,29 @@ mod tests {
         // Reply indicates untrusted because access.sqlite does not list this device yet.
         assert_eq!(client_session.reply(), br#"{"status":"untrusted"}"#);
 
-        // 1. `/api/channel/ping` works on the Noise NK mux session.
-        let ping_stream = client_session
+        // 1. `EnvironmentService/Ping` works on the Noise NK mux session (even before trust).
+        let rpc = RpcClient::new(client_session.clone());
+        let _pong: PingResponse = rpc
+            .unary(
+                environment_service::methods::PING,
+                &PingRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
+
+        // 1b. Legacy JSON `/api/channel/ping` metadata is rejected (reset).
+        let legacy_ping = client_session
             .open_stream(
                 StreamOptions::new(StreamPriority::Control)
                     .with_metadata(br#"{"path":"/api/channel/ping"}"#.to_vec()),
             )
             .unwrap();
-        ping_stream.send(b"{}".to_vec()).await.unwrap();
-        ping_stream.close();
-        let ping_reply = ping_stream.recv().await.unwrap().unwrap();
-        assert_eq!(ping_reply, br#"{"status":204,"headers":{}}"#);
-        assert!(ping_stream.recv().await.unwrap().is_none());
+        legacy_ping.send(b"{}".to_vec()).await.unwrap();
+        legacy_ping.close();
+        assert!(legacy_ping.recv().await.is_err());
 
         // 2. `EnvironmentService/Hello` works over Noise NK mux.
-        let rpc = RpcClient::new(client_session.clone());
         let hello: HelloResponse = rpc
             .unary(
                 environment_service::methods::HELLO,
@@ -1534,7 +1448,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, sigo_rpc::StatusCode::PermissionDenied as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_OWNER_ONLY);
+                assert_eq!(domain_code, codes::OWNER_ONLY);
             }
             other => panic!("expected PermissionDenied, got {other:?}"),
         }
@@ -1693,7 +1607,7 @@ mod tests {
         assert!(matches!(
             owner_err,
             sigo_rpc::RpcError::Status { domain_code, .. }
-            if domain_code == DOMAIN_CODE_OWNER_ONLY
+            if domain_code == codes::OWNER_ONLY
         ));
 
         // Revoking the device immediately tears down the live mux session!
@@ -1855,7 +1769,7 @@ mod tests {
                 domain_code,
                 ..
             } if status == sigo_rpc::StatusCode::PermissionDenied as i32
-                && domain_code == sigo_protocol::DOMAIN_CODE_DEVICE_ONLY
+                && domain_code == sigo_types::error::codes::DEVICE_ONLY
         ));
 
         let _ = disc_tx.send(true);
@@ -1864,25 +1778,46 @@ mod tests {
     }
 
     #[test]
-    fn parses_early_inbox_cursor_from_topic_or_resume_payloads() {
-        assert!(parse_early_inbox_cursor(b"{}").is_none());
+    fn decodes_early_inbox_request_from_protobuf_and_rejects_json() {
+        assert_eq!(decode_early_inbox_request(&[]), Some(None));
+        let with_cursor = StreamInboxRequest {
+            resume_cursor: Some(InboxCursor {
+                id: "gen-1".to_owned(),
+                seq: 7,
+            }),
+            enable_resume: true,
+        }
+        .encode_to_vec();
         assert_eq!(
-            parse_early_inbox_cursor(br#"{"cursor":{"generation":"gen-1","seq":7}}"#),
-            Some(InboxCursor {
+            decode_early_inbox_request(&with_cursor),
+            Some(Some(InboxCursor {
                 id: "gen-1".to_owned(),
                 seq: 7
-            })
+            }))
         );
+        let empty_id = StreamInboxRequest {
+            resume_cursor: Some(InboxCursor {
+                id: String::new(),
+                seq: 1,
+            }),
+            enable_resume: true,
+        }
+        .encode_to_vec();
+        assert_eq!(decode_early_inbox_request(&empty_id), Some(None));
+        let zero_seq = StreamInboxRequest {
+            resume_cursor: Some(InboxCursor {
+                id: "gen-1".to_owned(),
+                seq: 0,
+            }),
+            enable_resume: true,
+        }
+        .encode_to_vec();
+        assert_eq!(decode_early_inbox_request(&zero_seq), Some(None));
+        // Legacy JSON payload is rejected.
+        assert_eq!(decode_early_inbox_request(br#"{}"#), None);
         assert_eq!(
-            parse_early_inbox_cursor(br#"{"resume":{"cursor":{"id":"gen-2","seq":3}}}"#),
-            Some(InboxCursor {
-                id: "gen-2".to_owned(),
-                seq: 3
-            })
-        );
-        assert!(parse_early_inbox_cursor(br#"{"cursor":{"generation":"","seq":1}}"#).is_none());
-        assert!(
-            parse_early_inbox_cursor(br#"{"cursor":{"generation":"gen-1","seq":0}}"#).is_none()
+            decode_early_inbox_request(br#"{"cursor":{"generation":"gen-1","seq":7}}"#),
+            None
         );
     }
 
@@ -2002,8 +1937,8 @@ mod tests {
         );
         init_cfg.request_certificate_refresh = true;
         init_cfg.early_data = Some(sigo_channel::handshake::EarlyIntent {
-            operation: EARLY_INBOX_TOPIC_PATH.to_owned(),
-            payload: br#"{}"#.to_vec(),
+            operation: inbox_service::methods::STREAM_INBOX.to_owned(),
+            payload: StreamInboxRequest::default().encode_to_vec(),
         });
         let client_session =
             MuxSession::open_initiator(client_carrier, init_cfg, SessionOptions::default())
@@ -2046,8 +1981,8 @@ mod tests {
         );
         u_cfg.request_certificate_refresh = true;
         u_cfg.early_data = Some(sigo_channel::handshake::EarlyIntent {
-            operation: EARLY_INBOX_TOPIC_PATH.to_owned(),
-            payload: br#"{}"#.to_vec(),
+            operation: inbox_service::methods::STREAM_INBOX.to_owned(),
+            payload: StreamInboxRequest::default().encode_to_vec(),
         });
         let u_session =
             MuxSession::open_initiator(u_client_carrier, u_cfg, SessionOptions::default())

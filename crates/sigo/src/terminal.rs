@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
-use sigo_protocol::terminal::v1::{
-    ExecProgramRequest, ListCatalogResponse, SendInputRequest, TerminalRef,
+use sigo_protocol::terminals::v1::{
+    EnvironmentCatalog, ExecProgramRequest, SendInputRequest, TerminalRef,
 };
 use sigo_records::records::MAX_TERMINAL_INPUT_CHUNK_BYTES;
 use sigo_records::reference::{
@@ -145,10 +145,10 @@ pub fn read_reference_context() -> ReferenceContext {
     }
 }
 
-/// Projects a daemon `ListCatalogResponse` into ADR-0063 `ReferenceComputer`s and `TerminalRow`s,
+/// Projects a daemon `EnvironmentCatalog` into ADR-0063 `ReferenceComputer`s and `TerminalRow`s,
 /// matching `apps/cli/src/workbench-projection.ts`.
 pub fn project_local_catalog(
-    resp: &ListCatalogResponse,
+    resp: &EnvironmentCatalog,
     context: ReferenceContext,
 ) -> ProjectedCatalog {
     let computer_id = resp.environment_id.clone();
@@ -174,7 +174,7 @@ pub fn project_local_catalog(
                 let mut ref_panes = Vec::with_capacity(tab.panes.len());
                 for pane in &tab.panes {
                     placement
-                        .entry(pane.terminal_address.clone())
+                        .entry(pane.terminal_id.clone())
                         .or_insert_with(|| {
                             reference_selector(&ReferenceLocation {
                                 computer_id: computer_id.clone(),
@@ -182,13 +182,13 @@ pub fn project_local_catalog(
                                 space_id: Some(space.id.clone()),
                                 tab_id: Some(tab.id.clone()),
                                 pane_id: Some(pane.id.clone()),
-                                terminal_address: Some(pane.terminal_address.clone()),
+                                terminal_address: Some(pane.terminal_id.clone()),
                             })
                         });
                     ref_panes.push(ReferencePane {
                         id: pane.id.clone(),
                         name: (!pane.name.is_empty()).then(|| pane.name.clone()),
-                        terminal_address: Some(pane.terminal_address.clone()),
+                        terminal_address: Some(pane.terminal_id.clone()),
                     });
                 }
                 ref_tabs.push(ReferenceTab {
@@ -214,21 +214,21 @@ pub fn project_local_catalog(
 
         let mut unplaced_panes = Vec::new();
         for term in &target.terminals {
-            let selector = match placement.get(&term.address) {
+            let selector = match placement.get(&term.terminal_id) {
                 Some(sel) => sel.clone(),
                 None => {
                     unplaced_panes.push(ReferencePane {
-                        id: term.address.clone(),
+                        id: term.terminal_id.clone(),
                         name: Some(term.name.clone()),
-                        terminal_address: Some(term.address.clone()),
+                        terminal_address: Some(term.terminal_id.clone()),
                     });
                     reference_selector(&ReferenceLocation {
                         computer_id: computer_id.clone(),
                         target_id: Some(target.id.clone()),
                         space_id: Some(unplaced_id.clone()),
                         tab_id: Some("terminals".to_owned()),
-                        pane_id: Some(term.address.clone()),
-                        terminal_address: Some(term.address.clone()),
+                        pane_id: Some(term.terminal_id.clone()),
+                        terminal_address: Some(term.terminal_id.clone()),
                     })
                 }
             };
@@ -240,7 +240,7 @@ pub fn project_local_catalog(
                 selector,
                 name: term.name.clone(),
                 title: term.title.clone(),
-                address: term.address.clone(),
+                address: term.terminal_id.clone(),
                 state: term.state.clone(),
             });
         }
@@ -308,9 +308,11 @@ pub async fn fetch_local_catalog(state_dir: &Path) -> Result<ProjectedCatalog, C
         .await
         .map_err(map_daemon_connect_error)?;
     let resp = client
-        .list_catalog(CATALOG_TIMEOUT)
+        .get_workbench_catalog(CATALOG_TIMEOUT)
         .await
-        .map_err(map_daemon_connect_error)?;
+        .map_err(map_daemon_connect_error)?
+        .catalog
+        .unwrap_or_default();
     client.close();
     Ok(project_local_catalog(&resp, read_reference_context()))
 }
@@ -522,7 +524,7 @@ pub fn run_send(reference: String, text: String, output: &mut OutputWriter<'_>) 
             reference: Some(TerminalRef {
                 environment_id: row.computer_id.clone(),
                 core_id: row.target_id.clone(),
-                address: row.address.clone(),
+                terminal_id: row.address.clone(),
             }),
             data: text.into_bytes(),
         };
@@ -624,7 +626,7 @@ pub fn run_exec(args: Vec<String>, output: &mut OutputWriter<'_>) -> ExitCode {
             reference: Some(TerminalRef {
                 environment_id: row.computer_id.clone(),
                 core_id: row.target_id.clone(),
-                address: row.address.clone(),
+                terminal_id: row.address.clone(),
             }),
             argv: argv.to_vec(),
             timeout_seconds: DEFAULT_EXEC_TIMEOUT_SECS,

@@ -33,12 +33,12 @@ use sigo_daemon::workspace_replica::WorkspaceReplicaManager;
 use sigo_daemon::worktree::WorktreeManager;
 use sigo_protocol::conversations::v1::{
     ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConfigFailureReason,
-    ConversationTerminalRef, ConversationsServiceClient, GetCallerContextRequest, ImageCancel,
-    ImageSlice, ListCommands, LoadOlder, MessageKind, NoticeTone, OpenConversation, ReadSuggestion,
-    SendMessage, SetConfig, StopTurn, UnavailableReason, channel_request, channel_response,
-    conversation_entry,
+    ConversationsServiceClient, GetCallerContextRequest, ImageCancel, ImageSlice, ListCommands,
+    LoadOlder, MessageKind, NoticeTone, OpenConversation, ReadSuggestion, SendMessage, SetConfig,
+    StopTurn, UnavailableReason, channel_request, channel_response, conversation_entry,
 };
 use sigo_protocol::environment::v1::CoreSourceKind;
+use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{BidiStream, RpcCallOptions, RpcClient};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -550,7 +550,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     let terminal = context
         .terminal
         .expect("native caller matches the reported pane");
-    assert_eq!(terminal.address, "t-publisher");
+    assert_eq!(terminal.terminal_id, "t-publisher");
     let conversation = context
         .conversation
         .expect("Codex report confirms the conversation");
@@ -563,10 +563,10 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Open(OpenConversation {
-            reference: Some(ConversationTerminalRef {
+            reference: Some(TerminalRef {
                 environment_id: env_id.clone(),
                 core_id: "core-mock-1".to_owned(),
-                address: "t-claude".to_owned(),
+                terminal_id: "t-claude".to_owned(),
             }),
             resume: None,
         })),
@@ -732,10 +732,10 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     call.send(&ChannelRequest {
         id: 2,
         payload: Some(channel_request::Payload::Open(OpenConversation {
-            reference: Some(ConversationTerminalRef {
+            reference: Some(TerminalRef {
                 environment_id: env_id.clone(),
                 core_id: "core-mock-1".to_owned(),
-                address: "t-codex".to_owned(),
+                terminal_id: "t-codex".to_owned(),
             }),
             resume: None,
         })),
@@ -790,10 +790,10 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     call.send(&ChannelRequest {
         id: 3,
         payload: Some(channel_request::Payload::Open(OpenConversation {
-            reference: Some(ConversationTerminalRef {
+            reference: Some(TerminalRef {
                 environment_id: env_id.clone(),
                 core_id: "core-mock-1".to_owned(),
-                address: "t-plain".to_owned(),
+                terminal_id: "t-plain".to_owned(),
             }),
             resume: None,
         })),
@@ -870,10 +870,10 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         .send(&ChannelRequest {
             id: 1,
             payload: Some(channel_request::Payload::Open(OpenConversation {
-                reference: Some(ConversationTerminalRef {
+                reference: Some(TerminalRef {
                     environment_id: env_id,
                     core_id: "core-mock-1".to_owned(),
-                    address: "t-claude".to_owned(),
+                    terminal_id: "t-claude".to_owned(),
                 }),
                 resume: None,
             })),
@@ -1017,10 +1017,10 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
     call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Open(OpenConversation {
-            reference: Some(ConversationTerminalRef {
+            reference: Some(TerminalRef {
                 environment_id: env_id.clone(),
                 core_id: "core-bridge-1".to_owned(),
-                address: "t-agy".to_owned(),
+                terminal_id: "t-agy".to_owned(),
             }),
             resume: None,
         })),

@@ -6,6 +6,8 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import { checkDomainCodesSync } from "./domain-codes.mjs";
+
 const FORBID_UNSAFE = "#![forbid(unsafe_code)]";
 /** Crate roots that may contain `unsafe`, with the attributes each must carry instead (ADR-0079). */
 const UNSAFE_ROOTS = {
@@ -668,6 +670,7 @@ const RULES = [
   checkManifestGovernance,
   checkStringResults,
   checkCrateLintAllows,
+  checkDomainCodesSync,
 ];
 
 const root = resolve(process.argv[2] ?? fileURLToPath(new URL("../..", import.meta.url)));

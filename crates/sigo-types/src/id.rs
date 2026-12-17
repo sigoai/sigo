@@ -7,7 +7,7 @@ use std::borrow::Borrow;
 use std::fmt;
 use std::str::FromStr;
 
-use crate::error::{DomainError, ErrorKind, IntoDomainError};
+use crate::error::{DomainError, ErrorKind, IntoDomainError, codes};
 
 /// Why a string is not a valid identifier. Never contains the rejected value.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -27,7 +27,7 @@ impl IntoDomainError for IdError {
     fn into_domain_error(self) -> DomainError {
         DomainError::new(
             ErrorKind::InvalidArgument,
-            "invalid_request",
+            codes::INVALID_REQUEST,
             self.to_string(),
         )
     }

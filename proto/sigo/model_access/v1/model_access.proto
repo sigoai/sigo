@@ -3,6 +3,7 @@ syntax = "proto3";
 package sigo.model_access.v1;
 
 import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/terminal.proto";
 
 service ModelAccessService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
@@ -154,11 +155,6 @@ message CoalescedQuotaEvent {
   uint32 event_count = 10;
   int64 first_seen_at = 11 [jstype = JS_NUMBER];
   int64 last_seen_at = 12 [jstype = JS_NUMBER];
-}
-
-message SignInTerminalRef {
-  string core_id = 1;
-  string address = 2;
 }
 
 message GetOverviewRequest {
@@ -313,6 +309,6 @@ message StartCodingPlanSignInRequest {
 }
 
 message StartCodingPlanSignInResponse {
-  SignInTerminalRef terminal = 1;
+  sigo.terminals.v1.TerminalRef terminal = 1;
   string command = 2;
 }

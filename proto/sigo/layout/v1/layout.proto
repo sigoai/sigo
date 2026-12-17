@@ -232,7 +232,7 @@ message EditLayoutRequest {
 }
 
 message LayoutReleaseFailure {
-  string address = 1;
+  string terminal_id = 1;
   string operation = 2;
   string reason = 3;
 }

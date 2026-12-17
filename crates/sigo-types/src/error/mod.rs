@@ -3,6 +3,8 @@
 //! Domain crates keep narrow `thiserror` enums and project them with [`IntoDomainError`]. Each
 //! boundary then maps [`DomainError`] exactly once.
 
+pub mod codes;
+
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::fmt;

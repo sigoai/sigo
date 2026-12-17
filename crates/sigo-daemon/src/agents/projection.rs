@@ -1016,7 +1016,7 @@ impl AgentProjectionManager {
             return if ctx.is_revoked() {
                 Err(Trailer::error(
                     StatusCode::Unauthenticated,
-                    sigo_protocol::DOMAIN_CODE_DEVICE_REVOKED,
+                    sigo_types::error::codes::DEVICE_REVOKED,
                     "Device access was revoked.",
                 ))
             } else {
@@ -1042,7 +1042,7 @@ impl AgentProjectionManager {
         let target = TerminalReference {
             environment_id: pref.environment_id,
             core_id: pref.core_id,
-            address: pref.address,
+            address: pref.terminal_id,
         };
         let expected_created_at = req.has_created_at.then_some(req.created_at);
         let local_env_id = self.inner.streams.local_environment_id();
@@ -1072,7 +1072,7 @@ impl AgentProjectionManager {
                 return if ctx.is_revoked() {
                     Err(Trailer::error(
                         StatusCode::Unauthenticated,
-                        sigo_protocol::DOMAIN_CODE_DEVICE_REVOKED,
+                        sigo_types::error::codes::DEVICE_REVOKED,
                         "Device access was revoked.",
                     ))
                 } else {
@@ -1177,7 +1177,7 @@ impl AgentProjectionManager {
                     return if ctx.is_revoked() {
                         Err(Trailer::error(
                             StatusCode::Unauthenticated,
-                            sigo_protocol::DOMAIN_CODE_DEVICE_REVOKED,
+                            sigo_types::error::codes::DEVICE_REVOKED,
                             "Device access was revoked.",
                         ))
                     } else {
@@ -1250,7 +1250,7 @@ impl AgentProjectionManager {
         let reference = TerminalReference {
             environment_id: pref.environment_id,
             core_id: pref.core_id,
-            address: pref.address,
+            address: pref.terminal_id,
         };
         if reference.environment_id != self.inner.streams.local_environment_id() {
             return ReplyAgentResponse {
@@ -1468,7 +1468,7 @@ impl AgentProjectionManager {
         let reference = TerminalReference {
             environment_id: pref.environment_id,
             core_id: pref.core_id,
-            address: pref.address,
+            address: pref.terminal_id,
         };
         if reference.environment_id != self.inner.streams.local_environment_id() {
             return StopAgentResponse {

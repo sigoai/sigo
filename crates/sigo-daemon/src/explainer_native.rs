@@ -2,14 +2,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
 use sigo_protocol::conversations::v1::{
-    ConversationTerminalRef, NativeExplainerAction, NativeExplainerService,
-    NativeExplainerServiceExecuteRequest, NativeExplainerServiceExecuteResponse,
+    NativeExplainerAction, NativeExplainerService, NativeExplainerServiceExecuteRequest,
+    NativeExplainerServiceExecuteResponse,
 };
+use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::error::codes;
 use uuid::Uuid;
 
 use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
@@ -45,7 +46,7 @@ impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
         if peer.origin != PeerOrigin::UnixSocket {
             return Err(Trailer::error(
                 StatusCode::PermissionDenied,
-                DOMAIN_CODE_PERMISSION_DENIED,
+                codes::PERMISSION_DENIED,
                 "Explainer commands require a native Unix socket.",
             ));
         }
@@ -123,7 +124,7 @@ async fn execute(
         if context != AgentContext::Ordinary {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                "explainer_reference_required",
+                codes::EXPLAINER_REFERENCE_REQUIRED,
                 "Give the agent an explicit Explainer link or ID.",
             ));
         }
@@ -150,10 +151,10 @@ async fn execute(
         if let Some(pane) = pane {
             let mut identity = actor(pane);
             identity["kind"] = json!("native");
-            let terminal = ConversationTerminalRef {
+            let terminal = TerminalRef {
                 environment_id: pane.terminal.environment_id.clone(),
                 core_id: pane.terminal.core_id.clone(),
-                address: pane.terminal.address.clone(),
+                terminal_id: pane.terminal.address.clone(),
             };
             if let Some(conversation) = caller_conversation(state, pane, &terminal).await {
                 identity["conversationId"] = json!(conversation.id);
@@ -282,7 +283,7 @@ fn invalid(message: &str) -> Trailer {
 fn link_unavailable() -> Trailer {
     Trailer::error(
         StatusCode::FailedPrecondition,
-        "explainer_account_link_required",
+        codes::EXPLAINER_ACCOUNT_LINK_REQUIRED,
         "Sign in to the Account linked to this Computer and try again.",
     )
 }
@@ -294,7 +295,7 @@ fn check_caller_context(context: &AgentContext) -> Result<(), Trailer> {
         }
         AgentContext::Bot => Err(Trailer::error(
             StatusCode::PermissionDenied,
-            DOMAIN_CODE_PERMISSION_DENIED,
+            codes::PERMISSION_DENIED,
             "Unbound Bots cannot access Explainers.",
         )),
         AgentContext::Ordinary | AgentContext::Agent(_) => Ok(()),
@@ -305,24 +306,24 @@ fn service_error(error: ServiceError) -> Trailer {
     match error {
         ServiceError::Status { status: 404, .. } => Trailer::error(
             StatusCode::NotFound,
-            "explainer_not_found",
+            codes::EXPLAINER_NOT_FOUND,
             "Explainer unavailable.",
         ),
         ServiceError::Status { status: 409, .. } => Trailer::error(
             StatusCode::FailedPrecondition,
-            "explainer_version_conflict",
+            codes::EXPLAINER_VERSION_CONFLICT,
             "The Explainer or Workspace share changed.",
         ),
         ServiceError::Status {
             status: 401 | 403, ..
         } => Trailer::error(
             StatusCode::PermissionDenied,
-            "explainer_forbidden",
+            codes::EXPLAINER_FORBIDDEN,
             "The Explainer operation is unavailable.",
         ),
         _ => Trailer::error(
             StatusCode::Unavailable,
-            "explainer_service_unavailable",
+            codes::EXPLAINER_SERVICE_UNAVAILABLE,
             "The Explainer service is unavailable.",
         ),
     }
@@ -330,8 +331,8 @@ fn service_error(error: ServiceError) -> Trailer {
 
 #[cfg(test)]
 mod tests {
-    use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
     use sigo_rpc::StatusCode;
+    use sigo_types::error::codes;
 
     use super::check_caller_context;
     use crate::agent_context::{AgentContext, CallerPane};
@@ -341,7 +342,7 @@ mod tests {
     fn check_caller_context_denies_bot_and_unknown_callers_fail_closed() {
         let bot = check_caller_context(&AgentContext::Bot).expect_err("bot must be denied");
         assert_eq!(bot.status, StatusCode::PermissionDenied as i32);
-        assert_eq!(bot.domain_code, DOMAIN_CODE_PERMISSION_DENIED);
+        assert_eq!(bot.domain_code, codes::PERMISSION_DENIED);
 
         let unknown =
             check_caller_context(&AgentContext::Unknown).expect_err("unknown must fail closed");

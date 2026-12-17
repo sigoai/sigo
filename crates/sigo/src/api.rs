@@ -17,11 +17,10 @@ use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, PendingApproval, RevokedDevice, TrustedDevice,
 };
 use sigo_protocol::descriptor::{DescriptorRegistry, ResolveMethodError};
-use sigo_protocol::environment::v1::{RemoteAgentWaitEventKind, RemoteComputerOutcome};
-use sigo_protocol::terminal::v1::{ExecProgramRequest, SendInputRequest, TerminalRef};
+use sigo_protocol::environment::v1::PeerEnvironmentOutcome;
 use sigo_protocol::terminals::v1::{
-    AgentRequest as ProtoAgentRequest, AgentTerminalRef, ReplyAgentRequest, ReplyInputKind,
-    StopAgentRequest, WaitAgentEventKind, WaitAgentRequest,
+    AgentRequest as ProtoAgentRequest, ExecProgramRequest, ReplyAgentRequest, ReplyInputKind,
+    SendInputRequest, StopAgentRequest, TerminalRef, WaitAgentEventKind, WaitAgentRequest,
 };
 use sigo_records::records::MAX_TERMINAL_INPUT_CHUNK_BYTES;
 use sigo_rpc::RpcError;
@@ -34,8 +33,8 @@ use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{
     exec_remote_terminal_program, list_remote_agents, open_remote_agent_wait,
-    pending_remote_approval_error, remote_agent_entry_to_proto, reply_remote_agent,
-    report_remote_failure, send_remote_terminal_input, stop_remote_agent,
+    pending_remote_approval_error, reply_remote_agent, report_remote_failure,
+    send_remote_terminal_input, stop_remote_agent,
 };
 use crate::terminal::{build_current_thread_runtime, terminal_write_error};
 
@@ -413,7 +412,7 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
                     reference: Some(TerminalRef {
                         environment_id: reference.environment_id,
                         core_id: reference.core_id,
-                        address: reference.address,
+                        terminal_id: reference.address,
                     }),
                     data: text.into_bytes(),
                 };
@@ -449,7 +448,7 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
                     reference: Some(TerminalRef {
                         environment_id: reference.environment_id,
                         core_id: reference.core_id,
-                        address: reference.address,
+                        terminal_id: reference.address,
                     }),
                     argv,
                     timeout_seconds: 10,
@@ -686,10 +685,10 @@ fn run_scoped_agent_command(
             }
             ApiAgentOperation::Wait { agent, timeout_ms } => {
                 let req = WaitAgentRequest {
-                    reference: Some(AgentTerminalRef {
+                    reference: Some(TerminalRef {
                         environment_id: agent.reference.environment_id,
                         core_id: agent.reference.core_id,
-                        address: agent.reference.address,
+                        terminal_id: agent.reference.address,
                     }),
                     has_created_at: agent.created_at.is_some(),
                     created_at: agent.created_at.unwrap_or(0),
@@ -756,17 +755,13 @@ fn run_scoped_agent_command(
                                 .map_err(|err| err.into_cli_error())?;
                         let mut finished = false;
                         while let Ok(Some(resp)) = remote_wait.stream.recv().await {
-                            match RemoteComputerOutcome::try_from(resp.outcome) {
-                                Ok(RemoteComputerOutcome::AgentEvent) => {
-                                    match RemoteAgentWaitEventKind::try_from(resp.event_kind)
-                                        .unwrap_or(RemoteAgentWaitEventKind::Unspecified)
+                            match PeerEnvironmentOutcome::try_from(resp.outcome) {
+                                Ok(PeerEnvironmentOutcome::AgentEvent) => {
+                                    match WaitAgentEventKind::try_from(resp.event_kind)
+                                        .unwrap_or(WaitAgentEventKind::Unspecified)
                                     {
-                                        RemoteAgentWaitEventKind::Agent => {
-                                            if let Some(e) = resp
-                                                .entry
-                                                .map(remote_agent_entry_to_proto)
-                                                .and_then(entry_from_proto)
-                                            {
+                                        WaitAgentEventKind::Agent => {
+                                            if let Some(e) = resp.entry.and_then(entry_from_proto) {
                                                 if e.reference.environment_id != computer_id {
                                                     remote_wait.client.close();
                                                     return Err(CliError::new(
@@ -781,12 +776,8 @@ fn run_scoped_agent_command(
                                                 );
                                             }
                                         }
-                                        RemoteAgentWaitEventKind::Done => {
-                                            if let Some(e) = resp
-                                                .entry
-                                                .map(remote_agent_entry_to_proto)
-                                                .and_then(entry_from_proto)
-                                            {
+                                        WaitAgentEventKind::Done => {
+                                            if let Some(e) = resp.entry.and_then(entry_from_proto) {
                                                 if e.reference.environment_id != computer_id {
                                                     remote_wait.client.close();
                                                     return Err(CliError::new(
@@ -803,14 +794,14 @@ fn run_scoped_agent_command(
                                             finished = true;
                                             break;
                                         }
-                                        RemoteAgentWaitEventKind::Error => {
+                                        WaitAgentEventKind::Error => {
                                             remote_wait.client.close();
                                             return Err(agent_failure(&resp.agent_error_code));
                                         }
-                                        RemoteAgentWaitEventKind::Unspecified => {}
+                                        WaitAgentEventKind::Unspecified => {}
                                     }
                                 }
-                                Ok(RemoteComputerOutcome::Pending) => {
+                                Ok(PeerEnvironmentOutcome::Pending) => {
                                     remote_wait.client.close();
                                     return Err(pending_remote_approval_error(
                                         &resp.verification_code,
@@ -846,10 +837,10 @@ fn run_scoped_agent_command(
                 };
                 let req = ReplyAgentRequest {
                     request: Some(ProtoAgentRequest {
-                        reference: Some(AgentTerminalRef {
+                        reference: Some(TerminalRef {
                             environment_id: request.reference.environment_id,
                             core_id: request.reference.core_id,
-                            address: request.reference.address,
+                            terminal_id: request.reference.address,
                         }),
                         created_at: request.created_at,
                         turn: request.turn,
@@ -898,10 +889,10 @@ fn run_scoped_agent_command(
             }
             ApiAgentOperation::Stop { agent } => {
                 let req = StopAgentRequest {
-                    reference: Some(AgentTerminalRef {
+                    reference: Some(TerminalRef {
                         environment_id: agent.reference.environment_id,
                         core_id: agent.reference.core_id,
-                        address: agent.reference.address,
+                        terminal_id: agent.reference.address,
                     }),
                     has_created_at: agent.created_at.is_some(),
                     created_at: agent.created_at.unwrap_or(0),

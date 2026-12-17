@@ -4,6 +4,7 @@ package sigo.terminals.v1;
 
 import "sigo/rpc/v1/rpc.proto";
 import "sigo/terminals/v1/agent.proto";
+import "sigo/terminals/v1/terminal.proto";
 
 // Local and Trusted-device Inbox snapshot, live stream (with early subscribe), display topic,
 // quick reply (`PreviewInbox`, `ReplyInbox`), and Environment-side marks (ADR-0007, ADR-0014, ADR-0066, ADR-0072).
@@ -38,7 +39,7 @@ message InboxMark {
 }
 
 message InboxEntry {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
   bool has_created_at = 2;
   uint64 created_at = 3 [jstype = JS_NUMBER];
   InboxGroup group = 4;
@@ -53,7 +54,7 @@ message InboxEntry {
   bool has_since = 13;
   uint64 since = 14 [jstype = JS_NUMBER];
   uint64 turn = 15 [jstype = JS_NUMBER];
-  AgentTerminalRef parent = 16;
+  TerminalRef parent = 16;
   bool detached = 17;
   string cwd = 18;
   AgentRequest request = 19;
@@ -61,12 +62,12 @@ message InboxEntry {
 }
 
 message InboxFallbackTerminal {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
   string title = 2;
 }
 
 message InboxHandoff {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
   string title = 2;
   uint64 left_at = 3 [jstype = JS_NUMBER];
   uint64 expires_at = 4 [jstype = JS_NUMBER];
@@ -97,7 +98,7 @@ message StreamInboxRequest {
 }
 
 message InboxRemoved {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
 }
 
 message InboxResumed {}
@@ -124,7 +125,7 @@ enum InboxMarkAction {
 }
 
 message InboxEntryIdentity {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
   bool has_created_at = 2;
   uint64 created_at = 3 [jstype = JS_NUMBER];
   uint64 turn = 4 [jstype = JS_NUMBER];
@@ -144,7 +145,7 @@ message MarkInboxResponse {
 
 enum InboxControlHolderKind {
   INBOX_CONTROL_HOLDER_KIND_UNSPECIFIED = 0;
-  INBOX_CONTROL_HOLDER_KIND_COMPUTER = 1;
+  INBOX_CONTROL_HOLDER_KIND_ENVIRONMENT = 1;
   INBOX_CONTROL_HOLDER_KIND_DEVICE = 2;
 }
 
@@ -213,7 +214,7 @@ message ReplyInboxResponse {
 }
 
 message InboxDisplayEntry {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
   bool has_created_at = 2;
   uint64 created_at = 3 [jstype = JS_NUMBER];
   InboxGroup group = 4;
@@ -227,7 +228,7 @@ message InboxDisplayEntry {
   bool has_since = 12;
   uint64 since = 13 [jstype = JS_NUMBER];
   uint64 turn = 14 [jstype = JS_NUMBER];
-  AgentTerminalRef parent = 15;
+  TerminalRef parent = 15;
   bool detached = 16;
   InboxMark mark = 17;
 }
@@ -270,7 +271,7 @@ message OperationApproval {
   string id = 1;
   string origin = 2;
   string agent = 3;
-  AgentTerminalRef terminal = 4;
+  TerminalRef terminal = 4;
   string action = 5;
   string target = 6;
   uint64 created_at = 7 [jstype = JS_NUMBER];

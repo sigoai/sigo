@@ -12,9 +12,9 @@ use sigo_protocol::skills::v1::{
     ImportSkillRequest, ListSkillVersionsRequest, ListSkillsRequest, PreviewRevocationRequest,
     SaveSkillRequest, SkillReferenceFile, SkillsServiceClient, ToggleSkillRequest,
 };
-use sigo_protocol::{DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY, DOMAIN_CODE_SKILL_NOT_FOUND};
 use sigo_rpc::{RpcClient, RpcError, StatusCode};
 use sigo_runtime::{RuntimeHostConfig, serve_runtime_unix_stream};
+use sigo_types::error::codes;
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -119,7 +119,7 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
         .unwrap_err();
     match ro_err {
         RpcError::Status { domain_code, .. } => {
-            assert_eq!(domain_code, DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY);
+            assert_eq!(domain_code, codes::OFFICIAL_SKILL_READ_ONLY);
         }
         other => panic!("expected official_skill_read_only, got {other:?}"),
     }
@@ -319,7 +319,7 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
             ..
         } => {
             assert_eq!(status, StatusCode::NotFound as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_SKILL_NOT_FOUND);
+            assert_eq!(domain_code, codes::SKILL_NOT_FOUND);
         }
         other => panic!("expected skill_not_found, got {other:?}"),
     }

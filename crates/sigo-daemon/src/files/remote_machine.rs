@@ -532,7 +532,7 @@ async fn canonicalize_remote_posix_root(
             }
         }
         Err(err)
-            if err.code == sigo_protocol::DOMAIN_CODE_FILES_CANCELLED
+            if err.code == sigo_types::error::codes::CANCELLED
                 || err.message.contains("disconnected") =>
         {
             return Err(err);
@@ -565,7 +565,7 @@ async fn canonicalize_remote_posix_root(
             }
         }
         Err(err)
-            if err.code == sigo_protocol::DOMAIN_CODE_FILES_CANCELLED
+            if err.code == sigo_types::error::codes::CANCELLED
                 || err.message.contains("disconnected") =>
         {
             return Err(err);
@@ -615,7 +615,7 @@ pub async fn verify_posix_path_inside_root(
             }
         }
         Err(err)
-            if err.code == sigo_protocol::DOMAIN_CODE_FILES_CANCELLED
+            if err.code == sigo_types::error::codes::CANCELLED
                 || err.message.contains("disconnected") =>
         {
             return Err(err);
@@ -653,7 +653,7 @@ pub async fn verify_posix_path_inside_root(
             }
         }
         Err(err)
-            if err.code == sigo_protocol::DOMAIN_CODE_FILES_CANCELLED
+            if err.code == sigo_types::error::codes::CANCELLED
                 || err.message.contains("disconnected") =>
         {
             return Err(err);
@@ -1497,7 +1497,7 @@ async fn prepare_remote_text_reply(
         match read_core_file_on_machine(machine, abs_path, None, None, timeout, cancel).await {
             Ok(full) => Some(full.text.into_bytes()),
             Err(CoreFileReadFailure::Error(err))
-                if err.code == sigo_protocol::DOMAIN_CODE_FILES_CANCELLED
+                if err.code == sigo_types::error::codes::CANCELLED
                     || err.message.contains("disconnected") =>
             {
                 return Err(err);
@@ -1857,7 +1857,7 @@ pub async fn compute_remote_file_diff(
                     byte_size = text.len() as u64;
                 }
                 Err(CoreFileReadFailure::Error(err))
-                    if err.code == sigo_protocol::DOMAIN_CODE_FILES_CANCELLED
+                    if err.code == sigo_types::error::codes::CANCELLED
                         || err.message.contains("disconnected") =>
                 {
                     return Err(err);
@@ -1978,7 +1978,7 @@ pub async fn compute_remote_file_diff(
                 }
             }
             Err(err)
-                if err.code == sigo_protocol::DOMAIN_CODE_FILES_CANCELLED
+                if err.code == sigo_types::error::codes::CANCELLED
                     || err.message.contains("disconnected") =>
             {
                 return Err(err);
@@ -2138,7 +2138,7 @@ pub async fn compute_remote_working_tree_changes(
     .await
     {
         Ok(r) if r.code == Some(0) => r,
-        Err(err) if err.code == sigo_protocol::DOMAIN_CODE_FILES_TIMEOUT => {
+        Err(err) if err.code == sigo_types::error::codes::TIMEOUT => {
             return Err(FilesChangesUnavailableReason::Timeout);
         }
         _ => return Err(FilesChangesUnavailableReason::Failed),
@@ -2177,7 +2177,7 @@ pub async fn compute_remote_working_tree_changes(
 
     let numstat_stdout = match numstat_res {
         Ok(r) if r.code == Some(0) => r.stdout,
-        Err(err) if err.code == sigo_protocol::DOMAIN_CODE_FILES_TIMEOUT => {
+        Err(err) if err.code == sigo_types::error::codes::TIMEOUT => {
             return Err(FilesChangesUnavailableReason::Timeout);
         }
         _ => return Err(FilesChangesUnavailableReason::Failed),

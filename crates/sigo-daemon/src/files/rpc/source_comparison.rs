@@ -15,9 +15,9 @@ use sigo_protocol::files::v1::{
     ReadSourceDiffResponse, SourceChange as ProtoSourceChange,
     SourceChangeKind as ProtoSourceChangeKind, SourceComparisonOrigin, SourceComparisonService,
 };
-use sigo_protocol::{DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_PERMISSION_DENIED};
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::explainer_delivery::FollowUpResponder;
+use sigo_types::error::codes;
 use tokio::sync::{Semaphore, watch};
 
 use crate::access::SessionCaller;
@@ -84,7 +84,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                     if !linked.is_some_and(|link| link.account_id == request.account_id) {
                         return Err(FilesError {
                             status: StatusCode::PermissionDenied,
-                            code: DOMAIN_CODE_PERMISSION_DENIED,
+                            code: codes::PERMISSION_DENIED,
                             message: "This Computer is not linked to that Account.".into(),
                         });
                     }
@@ -103,7 +103,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                 if !relay.is_active_trusted(&machine.access) {
                                     return Err(FilesError {
                                         status: StatusCode::Unauthenticated,
-                                        code: DOMAIN_CODE_DEVICE_REVOKED,
+                                        code: codes::DEVICE_REVOKED,
                                         message: "Device was revoked.".into(),
                                     });
                                 }
@@ -125,7 +125,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                 })?
                                 .ok_or_else(|| FilesError {
                                     status: StatusCode::PermissionDenied,
-                                    code: DOMAIN_CODE_PERMISSION_DENIED,
+                                    code: codes::PERMISSION_DENIED,
                                     message: "This Computer is not linked to that Account.".into(),
                                 })?;
                                 return Ok(AuthorizeFollowUpResponse { capability });
@@ -151,9 +151,9 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
     ) -> Result<ProbeFollowUpResponderResponse, Trailer> {
         if request.core_id.is_empty()
             || request.core_id.len() > 256
-            || request.terminal_address.is_empty()
-            || request.terminal_address.len() > 256
-            || request.terminal_address.contains('/')
+            || request.terminal_id.is_empty()
+            || request.terminal_id.len() > 256
+            || request.terminal_id.contains('/')
             || !matches!(request.agent.as_str(), "claude-code" | "codex")
             || request.conversation_id.is_empty()
             || request.conversation_id.len() > 256
@@ -179,7 +179,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                     let (responder, busy) = probe_responder(
                         &machine,
                         &request.core_id,
-                        &request.terminal_address,
+                        &request.terminal_id,
                         &request.agent,
                         &request.conversation_id,
                     )
@@ -540,9 +540,9 @@ mod tests {
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::files::v1::source_comparison_service;
-    use sigo_protocol::{DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SESSION_REQUIRED};
     use sigo_rpc::RpcClient;
     use sigo_rpc::RpcError;
+    use sigo_types::error::codes;
     use tokio::net::UnixStream;
 
     use crate::access::RelayDeviceContext;
@@ -659,7 +659,7 @@ mod tests {
             err,
             RpcError::Status { status, ref domain_code, .. }
                 if status == StatusCode::Unauthenticated as i32
-                    && domain_code == DOMAIN_CODE_SESSION_REQUIRED
+                    && domain_code == codes::SESSION_REQUIRED
         ));
         drop(client);
         dispatch.abort();
@@ -718,7 +718,7 @@ mod tests {
             err,
             RpcError::Status { status, ref domain_code, .. }
                 if status == StatusCode::PermissionDenied as i32
-                    && domain_code == DOMAIN_CODE_REMOTE_WRITE_DISABLED
+                    && domain_code == codes::REMOTE_WRITE_DISABLED
         ));
 
         assert!(trusted_ctx.logout(&state.access));
@@ -735,7 +735,7 @@ mod tests {
             err,
             RpcError::Status { status, ref domain_code, .. }
                 if status == StatusCode::Unauthenticated as i32
-                    && domain_code == DOMAIN_CODE_SESSION_REQUIRED
+                    && domain_code == codes::SESSION_REQUIRED
         ));
 
         drop(client);

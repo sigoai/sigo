@@ -1,0 +1,6 @@
+{
+  "adr": "0081",
+  "ticket": "SIGO-1005",
+  "removeIn": "SIGO-1008",
+  "reason": "One-shot Phase B breaking proto/sigo/* consolidation and GLOSSARY.md alignment (ADR-0081 section 3, ADR-0084 section 3). Remove immediately after the cutover PR lands on main."
+}

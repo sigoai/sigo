@@ -29,12 +29,10 @@ use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_P
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_protocol::bots::v1::{
-    OpenLivePreviewRequest, OpenLivePreviewResponse, WakeLivePreviewRequest,
-    WakeLivePreviewResponse, bots_service,
+    LivePreviewService, OpenLivePreviewRequest, OpenLivePreviewResponse, WakeLivePreviewRequest,
+    WakeLivePreviewResponse,
 };
-use sigo_rpc::{
-    RpcAuthorizer, RpcCall, RpcCapability, RpcHandlerFuture, ServiceDispatcher, Trailer, generated,
-};
+use sigo_rpc::Trailer;
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -591,90 +589,59 @@ impl LivePreviewBroker {
     }
 }
 
-/// Serves `BotsService/OpenLivePreview` and `BotsService/WakeLivePreview` directly on
-/// `sigo-daemon`'s global `DaemonRouter` under `AUTH_POLICY_WORKBENCH`, collaborating with
-/// `sigo-runtime` via `RuntimeInternalService/PrepareLivePreview` and issuing grants via
-/// `LivePreviewBroker` (until SIGO-1005 splits these into `LivePreviewService`).
-pub struct LivePreviewDispatcher {
+/// Generated `sigo.bots.v1.LivePreviewService` implementation mounted directly on
+/// `sigo-daemon`'s global `DaemonRouter` under `AUTH_POLICY_WORKBENCH` (ADR-0081).
+pub struct LivePreview {
     state: Arc<DaemonRpcState>,
 }
 
-impl LivePreviewDispatcher {
+impl LivePreview {
     pub fn new(state: Arc<DaemonRpcState>) -> Self {
         Self { state }
     }
 }
 
-impl ServiceDispatcher<DaemonAuthorizer> for LivePreviewDispatcher {
-    fn service_name(&self) -> &'static str {
-        bots_service::SERVICE_NAME
+impl LivePreviewService<DaemonAuthorizer> for LivePreview {
+    async fn open_live_preview(
+        &self,
+        caller: WorkbenchCtx,
+        request: OpenLivePreviewRequest,
+    ) -> Result<OpenLivePreviewResponse, Trailer> {
+        execute_open_or_wake_preview(
+            &self.state,
+            &caller,
+            request.bot_id,
+            request.proof_id,
+            request.wake,
+        )
+        .await
     }
 
-    fn dispatch(
+    async fn wake_live_preview(
         &self,
-        method: &str,
-        authorizer: &DaemonAuthorizer,
-        caller: &SessionCaller,
-        call: RpcCall,
-    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
-        let RpcCall {
-            requests,
-            responses,
-            context,
-        } = call;
-        match method {
-            "OpenLivePreview" => {
-                let capability = authorizer.authorize_workbench(caller, context)?;
-                let state = Arc::clone(&self.state);
-                Ok(Some(Box::pin(async move {
-                    let body = generated::read_request(&requests).await?;
-                    capability.revalidate()?;
-                    let req: OpenLivePreviewRequest = generated::decode_request(&body)?;
-                    let resp = execute_open_or_wake_preview(
-                        &state,
-                        &capability,
-                        req.bot_id,
-                        req.proof_id,
-                        req.wake,
-                    )
-                    .await?;
-                    generated::send_response(&responses, &generated::Message::encode_to_vec(&resp))
-                        .await
-                })))
-            }
-            "WakeLivePreview" => {
-                let capability = authorizer.authorize_workbench(caller, context)?;
-                let state = Arc::clone(&self.state);
-                Ok(Some(Box::pin(async move {
-                    let body = generated::read_request(&requests).await?;
-                    capability.revalidate()?;
-                    let req: WakeLivePreviewRequest = generated::decode_request(&body)?;
-                    let open = execute_open_or_wake_preview(
-                        &state,
-                        &capability,
-                        req.bot_id,
-                        req.proof_id,
-                        true,
-                    )
-                    .await?;
-                    let resp = WakeLivePreviewResponse {
-                        ok: open.ok,
-                        reason: open.reason,
-                        note: open.note,
-                        proof_id: open.proof_id,
-                        title: open.title,
-                        state: open.state,
-                        grant_token: open.grant_token,
-                        redeem_path: open.redeem_path,
-                        preview_origin: open.preview_origin,
-                        expires_at: open.expires_at,
-                    };
-                    generated::send_response(&responses, &generated::Message::encode_to_vec(&resp))
-                        .await
-                })))
-            }
-            _ => Ok(None),
-        }
+        caller: WorkbenchCtx,
+        request: WakeLivePreviewRequest,
+    ) -> Result<WakeLivePreviewResponse, Trailer> {
+        let open = execute_open_or_wake_preview(
+            &self.state,
+            &caller,
+            request.bot_id,
+            request.proof_id,
+            true,
+        )
+        .await?;
+        Ok(WakeLivePreviewResponse {
+            ok: open.ok,
+            reason: open.reason,
+            note: open.note,
+            proof_id: open.proof_id,
+            title: open.title,
+            state: open.state,
+            grant_token: open.grant_token,
+            redeem_path: open.redeem_path,
+            preview_origin: open.preview_origin,
+            expires_at: open.expires_at,
+        })
     }
 }
 

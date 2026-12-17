@@ -1,23 +1,29 @@
-//! `sigo.environment.v1.EnvironmentService`: negotiation, status, and diagnostics.
+//! `sigo.environment.v1.EnvironmentService`: negotiation, keepalive, status, diagnostics,
+//! restart handoff, Environment mutation, and link refresh.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_protocol::environment::v1::{
-    DiagnosticsRequest, DiagnosticsResponse, EnvironmentHeartbeat, EnvironmentService,
-    EnvironmentSnapshotReason, EnvironmentStreamService, HelloRequest, HelloResponse,
-    StatusRequest, StatusResponse, StreamEnvironmentRequest, StreamEnvironmentResponse,
-    stream_environment_response,
+    DiagnosticsRequest, DiagnosticsResponse, EnvironmentHeartbeat, EnvironmentMutationAction,
+    EnvironmentMutationOutcome, EnvironmentService, EnvironmentSnapshotReason,
+    EnvironmentStreamService, HelloRequest, HelloResponse, MutateEnvironmentRequest,
+    MutateEnvironmentResponse, PingRequest, PingResponse, PrepareRestartRequest,
+    PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, StatusRequest, StatusResponse,
+    StreamEnvironmentRequest, StreamEnvironmentResponse, stream_environment_response,
 };
-use sigo_protocol::{DOMAIN_CODE_CORE_UNAVAILABLE, SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
+use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
+use sigo_types::error::{DomainError, codes};
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, oneshot};
 
+use crate::computer::{handle_mutate_environment, handle_refresh_link};
+use crate::operation_approvals::{ApprovalExecutionOutcome, OperationApprovalFacts};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
-use crate::rpc_server::DaemonRpcState;
+use crate::rpc_server::{DaemonRpcState, RestartRequest};
 
 const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -52,7 +58,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                 degraded: state.supervision.snapshot(),
             }),
             Err(domain_code) => {
-                let message = if domain_code == sigo_protocol::DOMAIN_CODE_UPDATE_CLIENT {
+                let message = if domain_code == codes::UPDATE_CLIENT {
                     "Update the CLI to negotiate with the Host daemon."
                 } else {
                     "Update the Host daemon to negotiate with the CLI."
@@ -65,6 +71,14 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                 )
             }
         }
+    }
+
+    async fn ping(
+        &self,
+        _caller: PublicCtx,
+        _request: PingRequest,
+    ) -> Result<PingResponse, Trailer> {
+        Ok(PingResponse {})
     }
 
     async fn status(
@@ -103,6 +117,144 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             relay: state.relay_state.get() as i32,
             degraded: state.supervision.snapshot(),
         })
+    }
+
+    async fn prepare_restart(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: PrepareRestartRequest,
+    ) -> Result<PrepareRestartResponse, Trailer> {
+        let Some(tx) = &self.state.restart_tx else {
+            return Err(Trailer::error(
+                StatusCode::Unimplemented,
+                "",
+                "Planned restart handoff is not enabled for this daemon instance.",
+            ));
+        };
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let next_executable =
+            (!request.next_executable.is_empty()).then_some(request.next_executable);
+        tx.send(RestartRequest {
+            next_executable,
+            reply: reply_tx,
+        })
+        .map_err(|_| {
+            Trailer::error(
+                StatusCode::Unavailable,
+                "",
+                "Daemon is already shutting down.",
+            )
+        })?;
+        match reply_rx.await {
+            Ok(Ok(resp)) => Ok(resp),
+            Ok(Err(err)) => Err(Trailer::from(DomainError::from(err))),
+            Err(_) => Err(Trailer::error(
+                StatusCode::Unavailable,
+                "",
+                "Daemon restart aborted.",
+            )),
+        }
+    }
+
+    async fn mutate_environment(
+        &self,
+        caller: LocalOwnerCtx,
+        request: MutateEnvironmentRequest,
+    ) -> Result<MutateEnvironmentResponse, Trailer> {
+        let state = &self.state;
+        let action = EnvironmentMutationAction::try_from(request.action)
+            .unwrap_or(EnvironmentMutationAction::Unspecified);
+        let is_local = request.environment_id == state.environment_id();
+        if is_local && action == EnvironmentMutationAction::Rename {
+            return Ok(handle_mutate_environment(
+                &state.state_dir,
+                state.allow_remote_writes,
+                &state.relay_state,
+                request,
+            )
+            .await);
+        }
+        if !is_local && !state.allow_remote_writes {
+            return Ok(MutateEnvironmentResponse {
+                outcome: EnvironmentMutationOutcome::Error as i32,
+                error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
+            });
+        }
+        if matches!(
+            action,
+            EnvironmentMutationAction::Rename | EnvironmentMutationAction::Unlink
+        ) {
+            let action_label = if action == EnvironmentMutationAction::Rename {
+                format!("Rename Computer to {}", request.name)
+            } else {
+                "Unlink Computer".to_owned()
+            };
+            let facts = OperationApprovalFacts {
+                action: action_label,
+                target: request.environment_id.clone(),
+            };
+            let immediate_state = Arc::clone(state);
+            let immediate_req = request.clone();
+            let deferred_state = Arc::clone(state);
+            let deferred_req = request;
+            return state
+                .operation_approvals
+                .admit(
+                    caller.peer(),
+                    facts,
+                    move || async move {
+                        handle_mutate_environment(
+                            &immediate_state.state_dir,
+                            immediate_state.allow_remote_writes,
+                            &immediate_state.relay_state,
+                            immediate_req,
+                        )
+                        .await
+                    },
+                    move || async move {
+                        let res = handle_mutate_environment(
+                            &deferred_state.state_dir,
+                            deferred_state.allow_remote_writes,
+                            &deferred_state.relay_state,
+                            deferred_req,
+                        )
+                        .await;
+                        let outcome = EnvironmentMutationOutcome::try_from(res.outcome)
+                            .unwrap_or(EnvironmentMutationOutcome::Unspecified);
+                        if matches!(
+                            outcome,
+                            EnvironmentMutationOutcome::Renamed
+                                | EnvironmentMutationOutcome::Unlinked
+                        ) {
+                            ApprovalExecutionOutcome::Succeeded
+                        } else if res.error_code == codes::UNCONFIRMED {
+                            ApprovalExecutionOutcome::OutcomeUnknown
+                        } else {
+                            ApprovalExecutionOutcome::Unavailable
+                        }
+                    },
+                )
+                .await
+                .map_err(|err| err.into_trailer());
+        }
+        Ok(handle_mutate_environment(
+            &state.state_dir,
+            state.allow_remote_writes,
+            &state.relay_state,
+            request,
+        )
+        .await)
+    }
+
+    async fn refresh_link(
+        &self,
+        _caller: LocalOwnerCtx,
+        _request: RefreshLinkRequest,
+    ) -> Result<RefreshLinkResponse, Trailer> {
+        Ok(handle_refresh_link(
+            &self.state.state_dir,
+            &self.state.relay_state,
+        ))
     }
 }
 
@@ -148,7 +300,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };

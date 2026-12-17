@@ -363,9 +363,7 @@ async fn fingerprint_remote_file(
             text_res.lines,
             sha256_hex(text_res.text.as_bytes())
         )),
-        Err(CoreFileReadFailure::Error(err))
-            if err.code == sigo_protocol::DOMAIN_CODE_FILES_NOT_FOUND =>
-        {
+        Err(CoreFileReadFailure::Error(err)) if err.code == sigo_types::error::codes::NOT_FOUND => {
             Some("missing".to_owned())
         }
         Err(CoreFileReadFailure::NotText) => {

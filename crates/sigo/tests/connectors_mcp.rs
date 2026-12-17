@@ -12,7 +12,6 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sigo_daemon::client::LocalDaemonClient;
-use sigo_protocol::DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW;
 use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse, bots_service};
 use sigo_protocol::connectors::v1::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
@@ -28,6 +27,7 @@ use sigo_protocol::connectors::v1::{
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_store::ensure_private_dir;
+use sigo_types::error::codes;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -520,7 +520,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
             ..
         } => {
             assert_eq!(status, StatusCode::FailedPrecondition as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW);
+            assert_eq!(domain_code, codes::MANIFEST_CHANGED_DURING_REVIEW);
         }
         other => panic!("expected FailedPrecondition, got {other:?}"),
     }

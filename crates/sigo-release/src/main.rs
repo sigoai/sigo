@@ -15,7 +15,7 @@ use sigo_release::{
     VerifyOptions, format_rfc3339_utc, now_unix_secs, pack_release_archive, sign_manifest,
     verify_and_extract_archive, verify_manifest,
 };
-use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 
 #[derive(Debug, thiserror::Error)]
 enum CliError {
@@ -45,16 +45,16 @@ impl IntoDomainError for CliError {
     fn into_domain_error(self) -> DomainError {
         match self {
             Self::Usage(message) => {
-                DomainError::new(ErrorKind::InvalidArgument, "invalid_request", message)
+                DomainError::new(ErrorKind::InvalidArgument, codes::INVALID_REQUEST, message)
             }
             Self::Release(err) => err.into_domain_error(),
             Self::Json(err) => DomainError::new(
                 ErrorKind::InvalidArgument,
-                "invalid_request",
+                codes::INVALID_REQUEST,
                 err.to_string(),
             ),
             Self::Io(err) => {
-                DomainError::new(ErrorKind::Internal, "internal_error", err.to_string())
+                DomainError::new(ErrorKind::Internal, codes::INTERNAL_ERROR, err.to_string())
             }
         }
     }

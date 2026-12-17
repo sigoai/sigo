@@ -66,9 +66,9 @@ impl AgentState {
         use sigo_protocol::terminals::v1::AgentState as ProtoState;
         match self {
             Self::Idle => ProtoState::Idle as i32,
-            Self::Working => ProtoState::Working as i32,
+            Self::Working => ProtoState::InProgress as i32,
             Self::Done => ProtoState::Done as i32,
-            Self::Blocked => ProtoState::Blocked as i32,
+            Self::Blocked => ProtoState::NeedsYou as i32,
             Self::Error => ProtoState::Error as i32,
         }
     }
@@ -78,9 +78,9 @@ impl AgentState {
         match ProtoState::try_from(value).ok()? {
             ProtoState::Unspecified => None,
             ProtoState::Idle => Some(Self::Idle),
-            ProtoState::Working => Some(Self::Working),
+            ProtoState::InProgress => Some(Self::Working),
             ProtoState::Done => Some(Self::Done),
-            ProtoState::Blocked => Some(Self::Blocked),
+            ProtoState::NeedsYou => Some(Self::Blocked),
             ProtoState::Error => Some(Self::Error),
         }
     }
@@ -141,9 +141,9 @@ impl InboxGroup {
     pub const fn to_proto(self) -> i32 {
         use sigo_protocol::terminals::v1::InboxGroup as ProtoGroup;
         match self {
-            Self::Attention => ProtoGroup::Attention as i32,
+            Self::Attention => ProtoGroup::NeedsYou as i32,
             Self::Done => ProtoGroup::Done as i32,
-            Self::Active => ProtoGroup::Active as i32,
+            Self::Active => ProtoGroup::InProgress as i32,
             Self::Idle => ProtoGroup::Idle as i32,
         }
     }
@@ -152,9 +152,9 @@ impl InboxGroup {
         use sigo_protocol::terminals::v1::InboxGroup as ProtoGroup;
         match ProtoGroup::try_from(value).ok()? {
             ProtoGroup::Unspecified => None,
-            ProtoGroup::Attention => Some(Self::Attention),
+            ProtoGroup::NeedsYou => Some(Self::Attention),
             ProtoGroup::Done => Some(Self::Done),
-            ProtoGroup::Active => Some(Self::Active),
+            ProtoGroup::InProgress => Some(Self::Active),
             ProtoGroup::Idle => Some(Self::Idle),
         }
     }
@@ -856,13 +856,13 @@ pub fn project_inbox(environment_id: &str, targets: &[CoreTerminals]) -> Project
 
 /// Converts an `InboxEntry` to its Protobuf representation (`sigo.terminals.v1.AgentEntry`).
 pub fn entry_to_proto(entry: &InboxEntry) -> sigo_protocol::terminals::v1::AgentEntry {
-    use sigo_protocol::terminals::v1::{AgentEntry, AgentRequest, AgentTerminalRef};
+    use sigo_protocol::terminals::v1::{AgentEntry, AgentRequest, TerminalRef};
 
     AgentEntry {
-        reference: Some(AgentTerminalRef {
+        reference: Some(TerminalRef {
             environment_id: entry.reference.environment_id.clone(),
             core_id: entry.reference.core_id.clone(),
-            address: entry.reference.address.clone(),
+            terminal_id: entry.reference.address.clone(),
         }),
         has_created_at: entry.created_at.is_some(),
         created_at: entry.created_at.unwrap_or(0),
@@ -878,18 +878,18 @@ pub fn entry_to_proto(entry: &InboxEntry) -> sigo_protocol::terminals::v1::Agent
         has_since: entry.since.is_some(),
         since: entry.since.unwrap_or(0),
         turn: entry.turn,
-        parent: entry.parent.as_ref().map(|p| AgentTerminalRef {
+        parent: entry.parent.as_ref().map(|p| TerminalRef {
             environment_id: p.environment_id.clone(),
             core_id: p.core_id.clone(),
-            address: p.address.clone(),
+            terminal_id: p.address.clone(),
         }),
         detached: entry.detached,
         cwd: entry.cwd.clone().unwrap_or_default(),
         request: entry.request.as_ref().map(|r| AgentRequest {
-            reference: Some(AgentTerminalRef {
+            reference: Some(TerminalRef {
                 environment_id: r.reference.environment_id.clone(),
                 core_id: r.reference.core_id.clone(),
-                address: r.reference.address.clone(),
+                terminal_id: r.reference.address.clone(),
             }),
             created_at: r.created_at,
             turn: r.turn,
@@ -905,14 +905,14 @@ pub fn entry_from_proto(proto: sigo_protocol::terminals::v1::AgentEntry) -> Opti
     let reference = TerminalReference {
         environment_id: pref.environment_id,
         core_id: pref.core_id,
-        address: pref.address,
+        address: pref.terminal_id,
     };
     let state = AgentState::from_proto(proto.state);
     let group = InboxGroup::from_proto(proto.group).unwrap_or(InboxGroup::Idle);
     let parent = proto.parent.map(|p| TerminalReference {
         environment_id: p.environment_id,
         core_id: p.core_id,
-        address: p.address,
+        address: p.terminal_id,
     });
     let request = proto.request.and_then(|r| {
         let rref = r.reference?;
@@ -920,7 +920,7 @@ pub fn entry_from_proto(proto: sigo_protocol::terminals::v1::AgentEntry) -> Opti
             reference: TerminalReference {
                 environment_id: rref.environment_id,
                 core_id: rref.core_id,
-                address: rref.address,
+                address: rref.terminal_id,
             },
             created_at: r.created_at,
             turn: r.turn,

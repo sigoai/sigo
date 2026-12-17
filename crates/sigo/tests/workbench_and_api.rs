@@ -616,7 +616,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
                 "reference": {
                     "environmentId": local_row["computerId"].as_str().unwrap(),
                     "coreId": "missing-core",
-                    "address": "t1"
+                    "terminalId": "t1"
                 }
             })
             .to_string(),
@@ -636,7 +636,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
                 "reference": {
                     "environmentId": local_row["computerId"].as_str().unwrap(),
                     "coreId": local_row["targetId"].as_str().unwrap(),
-                    "address": local_row["address"].as_str().unwrap()
+                    "terminalId": local_row["address"].as_str().unwrap()
                 },
                 "timeoutMs": 1000
             })

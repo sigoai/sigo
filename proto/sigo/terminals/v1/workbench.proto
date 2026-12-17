@@ -3,8 +3,9 @@ syntax = "proto3";
 package sigo.terminals.v1;
 
 import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/terminal.proto";
 
-// Owner-scope local workbench catalog and terminal screen reader (ADR-0063, ADR-0072).
+// Owner-scope local workbench catalog and terminal screen reader (ADR-0063, ADR-0072, ADR-0081).
 service WorkbenchService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
 
@@ -18,55 +19,53 @@ service WorkbenchService {
 
 message GetCatalogRequest {}
 
-message WorkbenchTerminal {
-  string address = 1;
+message CatalogTerminal {
+  string terminal_id = 1;
   string name = 2;
   string title = 3;
   string state = 4;
 }
 
-message WorkbenchPane {
+message CatalogPane {
   string id = 1;
   string name = 2;
-  string terminal_address = 3;
+  string terminal_id = 3;
 }
 
-message WorkbenchTab {
+message CatalogTab {
   string id = 1;
   string name = 2;
-  repeated WorkbenchPane panes = 3;
+  repeated CatalogPane panes = 3;
 }
 
-message WorkbenchSpace {
+message CatalogSpace {
   string id = 1;
   string name = 2;
   string checkout_directory = 3;
-  repeated WorkbenchTab tabs = 4;
+  repeated CatalogTab tabs = 4;
 }
 
-message WorkbenchTarget {
+message CatalogTarget {
   string id = 1;
   string name = 2;
   string socket_path = 3;
   string status = 4;
-  repeated WorkbenchSpace spaces = 5;
-  repeated WorkbenchTerminal terminals = 6;
+  repeated CatalogSpace spaces = 5;
+  repeated CatalogTerminal terminals = 6;
+}
+
+message EnvironmentCatalog {
+  string environment_id = 1;
+  string name = 2;
+  repeated CatalogTarget targets = 3;
 }
 
 message GetCatalogResponse {
-  string environment_id = 1;
-  string name = 2;
-  repeated WorkbenchTarget targets = 3;
-}
-
-message WorkbenchTerminalRef {
-  string environment_id = 1;
-  string core_id = 2;
-  string address = 3;
+  EnvironmentCatalog catalog = 1;
 }
 
 message ReadScreenRequest {
-  WorkbenchTerminalRef reference = 1;
+  TerminalRef reference = 1;
   uint32 lines = 2;
 }
 

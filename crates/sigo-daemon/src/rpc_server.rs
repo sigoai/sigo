@@ -4,29 +4,22 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
-use serde::Deserialize;
-use sigo_channel::error::MuxError;
-use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
+use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 #[cfg(unix)]
 use sigo_platform::fd::adopt_inherited_fd;
-use sigo_protocol::environment::v1::DaemonDescriptor;
-use sigo_protocol::terminal::v1::{
-    ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
-    PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
-    TerminalService,
-};
+use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
+use sigo_protocol::environment::v1::{DaemonDescriptor, PrepareRestartResponse};
 use sigo_protocol::terminals::v1::{
-    AgentService, ListAgentsRequest, ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse,
-    StopAgentRequest, StopAgentResponse, WaitAgentRequest, WaitAgentResponse,
+    AgentService, ExecProgramRequest, ExecProgramResponse, ListAgentsRequest, ListAgentsResponse,
+    ReplyAgentRequest, ReplyAgentResponse, SendInputRequest, SendInputResponse, StopAgentRequest,
+    StopAgentResponse, TerminalService, WaitAgentRequest, WaitAgentResponse,
 };
-use sigo_protocol::{DOMAIN_CODE_REMOTE_WRITE_DISABLED, SUPPORTED_PROTOCOL_VERSIONS};
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
-use sigo_types::error::DomainError;
+use sigo_types::error::codes;
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -46,7 +39,7 @@ use crate::operation_approvals::{
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
@@ -325,10 +318,6 @@ pub async fn serve_authenticated_mux_session_with_options(
     let dispatch_caller = Arc::new(SessionCaller::Local(peer));
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
-            if is_channel_ping_route(&mux_stream.options().metadata) {
-                tokio::spawn(handle_channel_ping_stream(mux_stream));
-                continue;
-            }
             let (router, caller) = (Arc::clone(&router), Arc::clone(&dispatch_caller));
             tokio::spawn(async move {
                 router.dispatch_stream(mux_stream, &caller).await;
@@ -348,50 +337,7 @@ pub async fn serve_authenticated_mux_session_with_options(
     dispatch.abort();
 }
 
-const CHANNEL_PING_PATH: &str = "/api/channel/ping";
-const CHANNEL_PING_TIMEOUT: Duration = Duration::from_secs(5);
-
-#[derive(Deserialize)]
-struct ChannelPingRouteMetadata {
-    path: String,
-    #[serde(default)]
-    method: Option<String>,
-}
-
-fn is_channel_ping_route(metadata: &[u8]) -> bool {
-    let Ok(route) = serde_json::from_slice::<ChannelPingRouteMetadata>(metadata) else {
-        return false;
-    };
-    route.path == CHANNEL_PING_PATH && route.method.as_deref().unwrap_or("POST") == "POST"
-}
-
-async fn handle_channel_ping_stream(stream: MuxStream) {
-    let read_res = tokio::time::timeout(CHANNEL_PING_TIMEOUT, async {
-        let first = stream.recv().await?;
-        let Some(_body) = first else {
-            return Ok::<bool, MuxError>(false);
-        };
-        let eof = stream.recv().await?;
-        Ok(eof.is_none())
-    })
-    .await;
-
-    if !matches!(read_res, Ok(Ok(true))) {
-        stream.reset();
-        return;
-    }
-    if stream
-        .send(br#"{"status":204,"headers":{}}"#.to_vec())
-        .await
-        .is_err()
-    {
-        stream.reset();
-        return;
-    }
-    stream.close();
-}
-
-/// Generated `sigo.terminal.v1.TerminalService` implementation (ADR-0081).
+/// Generated `sigo.terminals.v1.TerminalService` implementation (ADR-0081).
 pub struct TerminalRpcService {
     state: Arc<DaemonRpcState>,
 }
@@ -403,14 +349,6 @@ impl TerminalRpcService {
 }
 
 impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
-    async fn list_catalog(
-        &self,
-        _caller: WorkbenchCtx,
-        _request: ListCatalogRequest,
-    ) -> Result<ListCatalogResponse, Trailer> {
-        Ok(self.state.streams.list_catalog().await)
-    }
-
     async fn send_input(
         &self,
         caller: LocalOwnerCtx,
@@ -421,7 +359,7 @@ impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
             Some(r) => {
                 state
                     .streams
-                    .is_machine_target(&r.core_id, &r.address)
+                    .is_machine_target(&r.core_id, &r.terminal_id)
                     .await
             }
             None => false,
@@ -430,14 +368,14 @@ impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
             if !state.allow_remote_writes {
                 return Err(Trailer::error(
                     StatusCode::PermissionDenied,
-                    DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                    codes::REMOTE_WRITE_DISABLED,
                     "Cross-Computer writes are disabled by the Computer service.",
                 ));
             }
             let target_label = request
                 .reference
                 .as_ref()
-                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.address))
+                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
                 .unwrap_or_else(|| "Terminal".to_owned());
             let facts = OperationApprovalFacts {
                 action: "terminal send".to_owned(),
@@ -458,7 +396,7 @@ impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
                             deferred_state.streams.send_input(deferred_req).await;
                         if res.accepted {
                             ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == "outcome_unknown" {
+                        } else if res.error_code == codes::OUTCOME_UNKNOWN {
                             ApprovalExecutionOutcome::OutcomeUnknown
                         } else {
                             ApprovalExecutionOutcome::Unavailable
@@ -482,7 +420,7 @@ impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
             Some(r) => {
                 state
                     .streams
-                    .is_machine_target(&r.core_id, &r.address)
+                    .is_machine_target(&r.core_id, &r.terminal_id)
                     .await
             }
             None => false,
@@ -491,14 +429,14 @@ impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
             if !state.allow_remote_writes {
                 return Err(Trailer::error(
                     StatusCode::PermissionDenied,
-                    DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                    codes::REMOTE_WRITE_DISABLED,
                     "Cross-Computer writes are disabled by the Computer service.",
                 ));
             }
             let target_label = request
                 .reference
                 .as_ref()
-                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.address))
+                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
                 .unwrap_or_else(|| "Terminal".to_owned());
             let facts = OperationApprovalFacts {
                 action: "terminal exec".to_owned(),
@@ -521,7 +459,7 @@ impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
                             deferred_state.streams.exec_program(deferred_req).await;
                         if res.error_code.is_empty() {
                             ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == "outcome_unknown" {
+                        } else if res.error_code == codes::OUTCOME_UNKNOWN {
                             ApprovalExecutionOutcome::OutcomeUnknown
                         } else {
                             ApprovalExecutionOutcome::Unavailable
@@ -532,43 +470,6 @@ impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
                 .map_err(|err| err.into_trailer())
         } else {
             Ok(state.streams.exec_program(request).await)
-        }
-    }
-
-    async fn prepare_restart(
-        &self,
-        _caller: LocalOwnerCtx,
-        request: PrepareRestartRequest,
-    ) -> Result<PrepareRestartResponse, Trailer> {
-        let Some(tx) = &self.state.restart_tx else {
-            return Err(Trailer::error(
-                StatusCode::Unimplemented,
-                "",
-                "Planned restart handoff is not enabled for this daemon instance.",
-            ));
-        };
-        let (reply_tx, reply_rx) = oneshot::channel();
-        let next_executable =
-            (!request.next_executable.is_empty()).then_some(request.next_executable);
-        tx.send(RestartRequest {
-            next_executable,
-            reply: reply_tx,
-        })
-        .map_err(|_| {
-            Trailer::error(
-                StatusCode::Unavailable,
-                "",
-                "Daemon is already shutting down.",
-            )
-        })?;
-        match reply_rx.await {
-            Ok(Ok(resp)) => Ok(resp),
-            Ok(Err(err)) => Err(Trailer::from(DomainError::from(err))),
-            Err(_) => Err(Trailer::error(
-                StatusCode::Unavailable,
-                "",
-                "Daemon restart aborted.",
-            )),
         }
     }
 }
@@ -615,7 +516,7 @@ impl AgentService<DaemonAuthorizer> for AgentRpcService {
             Some(r) => {
                 state
                     .streams
-                    .is_machine_target(&r.core_id, &r.address)
+                    .is_machine_target(&r.core_id, &r.terminal_id)
                     .await
             }
             None => false,
@@ -624,7 +525,7 @@ impl AgentService<DaemonAuthorizer> for AgentRpcService {
             if !state.allow_remote_writes {
                 return Err(Trailer::error(
                     StatusCode::PermissionDenied,
-                    DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                    codes::REMOTE_WRITE_DISABLED,
                     "Cross-Computer writes are disabled by the Computer service.",
                 ));
             }
@@ -632,7 +533,7 @@ impl AgentService<DaemonAuthorizer> for AgentRpcService {
                 .request
                 .as_ref()
                 .and_then(|r| r.reference.as_ref())
-                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
+                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id))
                 .unwrap_or_else(|| "Agent".to_owned());
             let facts = OperationApprovalFacts {
                 action: "Reply to agent".to_owned(),
@@ -653,7 +554,7 @@ impl AgentService<DaemonAuthorizer> for AgentRpcService {
                             deferred_state.agents.reply_agent(deferred_req).await;
                         if res.status == "sent" {
                             ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == "outcome_unknown" {
+                        } else if res.error_code == codes::OUTCOME_UNKNOWN {
                             ApprovalExecutionOutcome::OutcomeUnknown
                         } else {
                             ApprovalExecutionOutcome::Unavailable
@@ -677,7 +578,7 @@ impl AgentService<DaemonAuthorizer> for AgentRpcService {
             Some(r) => {
                 state
                     .streams
-                    .is_machine_target(&r.core_id, &r.address)
+                    .is_machine_target(&r.core_id, &r.terminal_id)
                     .await
             }
             None => false,
@@ -686,14 +587,14 @@ impl AgentService<DaemonAuthorizer> for AgentRpcService {
             if !state.allow_remote_writes {
                 return Err(Trailer::error(
                     StatusCode::PermissionDenied,
-                    DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                    codes::REMOTE_WRITE_DISABLED,
                     "Cross-Computer writes are disabled by the Computer service.",
                 ));
             }
             let target_label = request
                 .reference
                 .as_ref()
-                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
+                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.terminal_id))
                 .unwrap_or_else(|| "Agent".to_owned());
             let facts = OperationApprovalFacts {
                 action: "Stop agent".to_owned(),
@@ -714,7 +615,7 @@ impl AgentService<DaemonAuthorizer> for AgentRpcService {
                             deferred_state.agents.stop_agent(deferred_req).await;
                         if res.stopped {
                             ApprovalExecutionOutcome::Succeeded
-                        } else if res.error_code == "outcome_unknown" {
+                        } else if res.error_code == codes::OUTCOME_UNKNOWN {
                             ApprovalExecutionOutcome::OutcomeUnknown
                         } else {
                             ApprovalExecutionOutcome::Unavailable

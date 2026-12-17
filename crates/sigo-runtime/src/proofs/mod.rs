@@ -13,11 +13,8 @@ use sigo_protocol::bots::v1::{
     ListDeliveryProofsResponse, SubmitDeliveryProofRequest, SubmitDeliveryProofResponse,
 };
 use sigo_protocol::runtime::v1::{PrepareLivePreviewRequest, PrepareLivePreviewResponse};
-use sigo_protocol::{
-    DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_PROOF_NOT_FOUND,
-    DOMAIN_CODE_TASK_NOT_FOUND,
-};
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
 
 use self::store::{CommitDeliveryProofError, CommitDeliveryProofInput, ProofStore};
@@ -647,25 +644,17 @@ fn build_validated_input(
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        message,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
 fn bot_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        DOMAIN_CODE_BOT_NOT_FOUND,
-        "Bot not found.",
-    )
+    Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
 }
 
 fn task_not_found() -> Trailer {
     Trailer::error(
         StatusCode::NotFound,
-        DOMAIN_CODE_TASK_NOT_FOUND,
+        codes::TASK_NOT_FOUND,
         "Task not found.",
     )
 }
@@ -673,7 +662,7 @@ fn task_not_found() -> Trailer {
 fn proof_not_found() -> Trailer {
     Trailer::error(
         StatusCode::NotFound,
-        DOMAIN_CODE_PROOF_NOT_FOUND,
+        codes::PROOF_NOT_FOUND,
         "Delivery proof not found.",
     )
 }

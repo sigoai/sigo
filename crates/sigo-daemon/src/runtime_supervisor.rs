@@ -31,7 +31,6 @@ use sigo_channel::mux_frames::StreamOptions;
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
-use sigo_protocol::DOMAIN_CODE_RUNTIME_UNAVAILABLE;
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_protocol::runtime::v1::{
     BotEventsRequest, DrainRequest, FlushSnapshotsRequest, IdleCheckRequest,
@@ -44,6 +43,7 @@ use sigo_rpc::{
     encode_trailer_frame, in_rpc_span, new_trace_id,
 };
 use sigo_store::open_query_only_existing;
+use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::net::UnixStream;
 use tokio::process::Command as TokioCommand;
@@ -540,7 +540,7 @@ impl RuntimeUnavailable {
     pub fn into_trailer(self) -> Trailer {
         let mut trailer = Trailer::error(
             StatusCode::Unavailable,
-            DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+            codes::RUNTIME_UNAVAILABLE,
             self.message,
         );
         if let Some(retry_ms) = self.retry_after_ms {
@@ -925,7 +925,7 @@ impl RuntimeSupervisor {
                 },
                 other => Trailer::error(
                     StatusCode::Unavailable,
-                    DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+                    codes::RUNTIME_UNAVAILABLE,
                     format!("Runtime prepare_live_preview failed: {other}"),
                 ),
             })
@@ -983,7 +983,7 @@ impl RuntimeSupervisor {
             Err(err) => {
                 let trailer = Trailer::error(
                     StatusCode::Unavailable,
-                    DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+                    codes::RUNTIME_UNAVAILABLE,
                     format!(
                         "Could not open upstream Runtime stream for {}: {err}",
                         header.method
@@ -1049,7 +1049,7 @@ impl RuntimeSupervisor {
                                 &r2c_in,
                                 &Trailer::error(
                                     StatusCode::Unavailable,
-                                    DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+                                    codes::RUNTIME_UNAVAILABLE,
                                     "Runtime process exited before completing the request.",
                                 ),
                             )
@@ -1065,7 +1065,7 @@ impl RuntimeSupervisor {
                                 &r2c_in,
                                 &Trailer::error(
                                     StatusCode::Unavailable,
-                                    DOMAIN_CODE_RUNTIME_UNAVAILABLE,
+                                    codes::RUNTIME_UNAVAILABLE,
                                     "Runtime process disconnected mid-request.",
                                 ),
                             )

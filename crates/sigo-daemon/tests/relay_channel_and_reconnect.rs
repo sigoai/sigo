@@ -19,7 +19,6 @@ use sigo_channel::carrier::{
 use sigo_channel::crypto::AwsLcDeviceSigner;
 use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
-use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::core_probe::CoreConfig;
@@ -31,10 +30,10 @@ use sigo_daemon::relay_responder::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL,
     load_or_rotate_channel_keys, relay_data_channel_to_carrier,
 };
-use sigo_protocol::DOMAIN_CODE_OWNER_ONLY;
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
-    CoreSourceKind, HelloRequest, HelloResponse, RelayHealthState, StatusRequest, StatusResponse,
+    CoreSourceKind, HelloRequest, HelloResponse, PingRequest, PingResponse, RelayHealthState,
+    StatusRequest, StatusResponse,
 };
 use sigo_rpc::RpcClient;
 use sigo_rpc::RpcError;
@@ -42,6 +41,7 @@ use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkR
 use sigo_service_client::relay::RelayDataChannel;
 use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
@@ -289,7 +289,7 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
         assert!(String::from_utf8_lossy(&resp[..n]).starts_with("HTTP/1.1 403"));
     }
 
-    // 3. Valid Local owner WebSocket upgrade succeeds and serves `/api/channel/ping`, `Hello`, and `Status`.
+    // 3. Valid Local owner WebSocket upgrade succeeds and serves `Ping`, `Hello`, and `Status`.
     let mut s = TcpStream::connect(&host_port).await.unwrap();
     let req = format!(
         "GET {LOCAL_CHANNEL_PATH} HTTP/1.1\r\n\
@@ -317,20 +317,16 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
     let session =
         MuxSession::open_local(carrier, SessionRole::Initiator, SessionOptions::default());
 
-    let ping = session
-        .open_stream(
-            StreamOptions::new(StreamPriority::Control)
-                .with_metadata(br#"{"path":"/api/channel/ping"}"#.to_vec()),
-        )
-        .unwrap();
-    ping.send(b"{}".to_vec()).await.unwrap();
-    ping.close();
-    assert_eq!(
-        ping.recv().await.unwrap().unwrap(),
-        br#"{"status":204,"headers":{}}"#
-    );
-
     let rpc = RpcClient::new(session.clone());
+    let _ping: PingResponse = rpc
+        .unary(
+            environment_service::methods::PING,
+            &PingRequest {},
+            Default::default(),
+        )
+        .await
+        .unwrap();
+
     let hello: HelloResponse = rpc
         .unary(
             environment_service::methods::HELLO,
@@ -624,7 +620,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         }
     }
 
-    // 3b. Valid Noise NK handshake over Relay -> `/api/channel/ping`, `Hello`, and untrusted `Status` rejection.
+    // 3b. Valid Noise NK handshake over Relay -> `Ping`, `Hello`, and untrusted `Status` rejection.
     {
         let mut data_ch = RelayDataChannel::connect_client(
             &relay_origin,
@@ -653,22 +649,16 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
             .unwrap();
         assert_eq!(session.reply(), br#"{"status":"untrusted"}"#);
 
-        // Ping over Noise NK + Relay
-        let ping = session
-            .open_stream(
-                StreamOptions::new(StreamPriority::Control)
-                    .with_metadata(br#"{"path":"/api/channel/ping"}"#.to_vec()),
-            )
-            .unwrap();
-        ping.send(b"{}".to_vec()).await.unwrap();
-        ping.close();
-        assert_eq!(
-            ping.recv().await.unwrap().unwrap(),
-            br#"{"status":204,"headers":{}}"#
-        );
-
-        // Protobuf Hello over Noise NK + Relay
+        // Protobuf Ping & Hello over Noise NK + Relay
         let rpc = RpcClient::new(session.clone());
+        let _ping: PingResponse = rpc
+            .unary(
+                environment_service::methods::PING,
+                &PingRequest {},
+                Default::default(),
+            )
+            .await
+            .unwrap();
         let hello: HelloResponse = rpc
             .unary(
                 environment_service::methods::HELLO,
@@ -694,7 +684,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
             .unwrap_err();
         assert!(matches!(
             status_err,
-            RpcError::Status { ref domain_code, .. } if domain_code == DOMAIN_CODE_OWNER_ONLY
+            RpcError::Status { ref domain_code, .. } if domain_code == codes::OWNER_ONLY
         ));
         session.close("done");
     }

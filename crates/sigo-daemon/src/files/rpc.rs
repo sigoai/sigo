@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use prost::Message;
-use sigo_protocol::DOMAIN_CODE_DEVICE_REVOKED;
 use sigo_protocol::files::v1::{
     CancelOperationRequest, CancelOperationResponse, FilesDiffHunk, FilesFileReadPurpose,
     FilesHelloRequest, FilesHelloResponse, FilesService, FilesTerminalResolveMode, ListDirRequest,
@@ -21,6 +20,7 @@ use sigo_protocol::files::v1::{
     read_diff_response, read_file_response, watch_changes_response, watch_response,
 };
 use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 
@@ -95,7 +95,7 @@ impl Drop for SessionSlotGuard {
 fn revoked_trailer() -> Trailer {
     Trailer::error(
         StatusCode::Unauthenticated,
-        DOMAIN_CODE_DEVICE_REVOKED,
+        codes::DEVICE_REVOKED,
         "Device was revoked.",
     )
 }
@@ -1100,11 +1100,8 @@ pub(crate) mod tests {
         FilesFileKind, FilesRootKind, FilesServiceClient, ListDirRequest, ReadFileRequest,
         read_file_response,
     };
-    use sigo_protocol::{
-        DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_FILES_INVALID_PATH, DOMAIN_CODE_FILES_OUTSIDE_ROOT,
-        DOMAIN_CODE_SESSION_REQUIRED,
-    };
     use sigo_rpc::{RpcClient, RpcError, StatusCode};
+    use sigo_types::error::codes;
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
@@ -1325,7 +1322,7 @@ pub(crate) mod tests {
                     ..
                 }) => {
                     assert_eq!(status, StatusCode::Unauthenticated as i32);
-                    assert_eq!(domain_code, DOMAIN_CODE_DEVICE_REVOKED);
+                    assert_eq!(domain_code, codes::DEVICE_REVOKED);
                     saw_teardown = true;
                     break;
                 }
@@ -1360,7 +1357,7 @@ pub(crate) mod tests {
                 ..
             } => {
                 assert_eq!(status, StatusCode::Unauthenticated as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_SESSION_REQUIRED);
+                assert_eq!(domain_code, codes::SESSION_REQUIRED);
             }
             other => panic!("expected session_required after revoke, got {other:?}"),
         }
@@ -1429,7 +1426,7 @@ pub(crate) mod tests {
             .unwrap_err();
         assert!(matches!(
             err,
-            RpcError::Status { ref domain_code, .. } if domain_code == DOMAIN_CODE_FILES_INVALID_PATH
+            RpcError::Status { ref domain_code, .. } if domain_code == codes::INVALID_PATH
         ));
 
         // Outside symlink rejected with outside_root.
@@ -1448,7 +1445,7 @@ pub(crate) mod tests {
                 .unwrap_err();
             assert!(matches!(
                 err,
-                RpcError::Status { ref domain_code, .. } if domain_code == DOMAIN_CODE_FILES_OUTSIDE_ROOT
+                RpcError::Status { ref domain_code, .. } if domain_code == codes::OUTSIDE_ROOT
             ));
         }
 
@@ -1642,7 +1639,7 @@ pub(crate) mod tests {
             .unwrap_err();
         assert!(matches!(
             err,
-            RpcError::Status { ref domain_code, .. } if domain_code == DOMAIN_CODE_DEVICE_REVOKED
+            RpcError::Status { ref domain_code, .. } if domain_code == codes::DEVICE_REVOKED
         ));
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert_eq!(state.files.watcher().active_root_count(), 0);

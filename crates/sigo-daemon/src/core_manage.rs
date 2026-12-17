@@ -14,7 +14,6 @@ use std::os::unix::fs::FileTypeExt;
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalListParams;
 use rusqlite::params;
-use sigo_protocol::DOMAIN_CODE_INVALID_REQUEST;
 use sigo_protocol::environment::v1::{
     CoreCandidate, CoreDiagnostics, CoreHealthState, CoreLogEntry, CoreManagementService,
     CorePowerEventKind, CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
@@ -26,6 +25,7 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::open_query_only_existing;
+use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
@@ -495,7 +495,7 @@ pub enum SelectCoreError {
 impl IntoDomainError for SelectCoreError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = match self {
-            Self::InvalidRequest(_) => (ErrorKind::InvalidArgument, DOMAIN_CODE_INVALID_REQUEST),
+            Self::InvalidRequest(_) => (ErrorKind::InvalidArgument, codes::INVALID_REQUEST),
             // Clients have always received this failure without a domain code.
             Self::Store(_) => (ErrorKind::Internal, ""),
         };
@@ -946,11 +946,9 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
             .link(&request.service, request.bearer.as_deref())
             .await
             .map_err(|err| match err {
-                AccountLinkError::InvalidRequest(msg) => Trailer::error(
-                    StatusCode::InvalidArgument,
-                    DOMAIN_CODE_INVALID_REQUEST,
-                    msg,
-                ),
+                AccountLinkError::InvalidRequest(msg) => {
+                    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
+                }
             })
     }
 
@@ -994,7 +992,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
             _ => {
                 return Err(Trailer::error(
                     StatusCode::InvalidArgument,
-                    DOMAIN_CODE_INVALID_REQUEST,
+                    codes::INVALID_REQUEST,
                     "Invalid power event kind.",
                 ));
             }
@@ -1002,7 +1000,7 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         if request.at_ms < 0 {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Invalid power event timestamp.",
             ));
         }
@@ -1026,139 +1024,6 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
             app_version: self.state.app_version.clone(),
         })
     }
-}
-
-/// Converts a `GetCoreStateResponse` into the canonical `/api/core` JSON payload.
-pub fn core_state_to_json(resp: &GetCoreStateResponse) -> serde_json::Value {
-    let current = match resp.current.as_ref() {
-        Some(report) => {
-            let src = report.source.as_ref();
-            let source_json = serde_json::json!({
-                "kind": src.map_or("scanned", |s| s.kind.as_str()),
-                "sockets": src.map_or(&[][..], |s| s.sockets.as_slice()),
-            });
-            if report.state == "reachable" {
-                serde_json::json!({
-                    "source": source_json,
-                    "state": "reachable",
-                    "coreIds": report.core_ids,
-                })
-            } else {
-                serde_json::json!({
-                    "source": source_json,
-                    "state": "unreachable",
-                })
-            }
-        }
-        None => serde_json::json!({
-            "source": { "kind": "scanned", "sockets": [] },
-            "state": "unreachable",
-        }),
-    };
-    let candidates: Vec<serde_json::Value> = resp
-        .candidates
-        .iter()
-        .map(|c| {
-            if c.state == "reachable" {
-                serde_json::json!({
-                    "socket": c.socket,
-                    "state": "reachable",
-                    "coreId": c.core_id.as_deref().unwrap_or(""),
-                    "terminals": c.terminals.unwrap_or(0),
-                })
-            } else {
-                serde_json::json!({
-                    "socket": c.socket,
-                    "state": "unreachable",
-                })
-            }
-        })
-        .collect();
-    serde_json::json!({
-        "current": current,
-        "candidates": candidates,
-    })
-}
-
-/// Converts a `GetCoreLogResponse` into the canonical `/api/core/log` JSON payload.
-pub fn core_log_to_json(resp: &GetCoreLogResponse) -> serde_json::Value {
-    let entries: Vec<serde_json::Value> = resp
-        .entries
-        .iter()
-        .map(|entry| {
-            let mut obj = serde_json::Map::new();
-            obj.insert("at".to_owned(), serde_json::json!(entry.at_ms));
-            obj.insert("kind".to_owned(), serde_json::json!(entry.kind));
-            obj.insert("detail".to_owned(), serde_json::json!(entry.detail));
-            if let Some(ref scope) = entry.scope {
-                obj.insert("scope".to_owned(), serde_json::json!(scope));
-            }
-            if let Some(ref stage) = entry.stage {
-                obj.insert("stage".to_owned(), serde_json::json!(stage));
-            }
-            if let Some(ref code) = entry.code {
-                obj.insert("code".to_owned(), serde_json::json!(code));
-            }
-            if let Some(duration_ms) = entry.duration_ms {
-                obj.insert("durationMs".to_owned(), serde_json::json!(duration_ms));
-            }
-            if let Some(attempt) = entry.attempt {
-                obj.insert("attempt".to_owned(), serde_json::json!(attempt));
-            }
-            if let Some(generation) = entry.generation {
-                obj.insert("generation".to_owned(), serde_json::json!(generation));
-            }
-            if let Some(ref outcome) = entry.outcome {
-                obj.insert("outcome".to_owned(), serde_json::json!(outcome));
-            }
-            serde_json::Value::Object(obj)
-        })
-        .collect();
-    serde_json::json!({ "entries": entries })
-}
-
-/// Converts account link status fields into the canonical `/api/account/link{,/status}` JSON payload.
-pub fn account_link_status_to_json(
-    linked: Option<&sigo_protocol::environment::v1::LinkedAccountInfo>,
-    login: Option<&sigo_protocol::environment::v1::AccountLinkLogin>,
-) -> serde_json::Value {
-    let linked_json = match linked {
-        Some(info) => {
-            let mut obj = serde_json::Map::new();
-            obj.insert("service".to_owned(), serde_json::json!(info.service));
-            obj.insert("accountId".to_owned(), serde_json::json!(info.account_id));
-            if let Some(ref name) = info.account_name {
-                obj.insert("accountName".to_owned(), serde_json::json!(name));
-            }
-            serde_json::Value::Object(obj)
-        }
-        None => serde_json::Value::Null,
-    };
-    let login_json = match login {
-        Some(l) => {
-            let mut obj = serde_json::Map::new();
-            obj.insert("state".to_owned(), serde_json::json!(l.state));
-            obj.insert("service".to_owned(), serde_json::json!(l.service));
-            obj.insert("userCode".to_owned(), serde_json::json!(l.user_code));
-            obj.insert(
-                "verificationUri".to_owned(),
-                serde_json::json!(l.verification_uri),
-            );
-            obj.insert("expiresAt".to_owned(), serde_json::json!(l.expires_at_ms));
-            if let Some(quota) = l.quota {
-                obj.insert("quota".to_owned(), serde_json::json!(quota));
-            }
-            if let Some(ref reason) = l.reason {
-                obj.insert("reason".to_owned(), serde_json::json!(reason));
-            }
-            serde_json::Value::Object(obj)
-        }
-        None => serde_json::Value::Null,
-    };
-    serde_json::json!({
-        "linked": linked_json,
-        "login": login_json,
-    })
 }
 
 #[cfg(test)]
@@ -1360,11 +1225,11 @@ mod tests {
     async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
         use prost::Message;
         use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-        use sigo_protocol::DOMAIN_CODE_OWNER_ONLY;
         use sigo_protocol::environment::v1::{
             CoreManagementServiceClient, core_management_service::methods as core_methods,
         };
         use sigo_rpc::RpcClient;
+        use sigo_types::error::codes;
         use tokio::net::UnixStream;
 
         let dir = temp_dir("sigo-core-rpc-acl");
@@ -1557,7 +1422,7 @@ mod tests {
                             StatusCode::PermissionDenied as i32,
                             "method {method}"
                         );
-                        assert_eq!(domain_code, DOMAIN_CODE_OWNER_ONLY, "method {method}");
+                        assert_eq!(domain_code, codes::OWNER_ONLY, "method {method}");
                     }
                     other => panic!("expected PermissionDenied for {method}, got {other:?}"),
                 }

@@ -18,10 +18,8 @@ use sigo_protocol::model_access::v1::{
     StartCodingPlanSignInRequest, StartCodingPlanSignInResponse, UpdateSlotsRequest,
     UpdateSlotsResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
-};
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
@@ -232,7 +230,7 @@ impl ModelAccessServiceState {
         if !exists {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_BOT_NOT_FOUND,
+                codes::BOT_NOT_FOUND,
                 "Bot not found.",
             ));
         }
@@ -1072,6 +1070,7 @@ impl ModelAccessServiceState {
 
         let refresh_state = self.clone();
         start_coding_plan_sign_in(
+            self.store.environment_id().to_owned(),
             coding_plan,
             executable_path.as_deref(),
             self.activity.clone(),
@@ -1084,7 +1083,7 @@ impl ModelAccessServiceState {
             SignInError::InvalidCodingPlan(msg) => invalid_request(msg),
             SignInError::CoreUnavailable => Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core on this computer.",
             ),
             SignInError::LaunchFailed(msg) => Trailer::error(StatusCode::Internal, "", msg),
@@ -1335,11 +1334,7 @@ fn credential_not_found_trailer() -> Trailer {
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        message,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
 fn store_err(err: ModelStoreError) -> Trailer {

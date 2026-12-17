@@ -13,13 +13,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_channel::limits::POINT_SIZE;
-use sigo_protocol::{
-    DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY, DOMAIN_CODE_SESSION_REQUIRED,
-};
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch as tokio_watch;
 
@@ -491,7 +489,7 @@ impl RelayDeviceContext {
         }
         Err(Trailer::error(
             StatusCode::Unauthenticated,
-            DOMAIN_CODE_SESSION_REQUIRED,
+            codes::SESSION_REQUIRED,
             "Trusted device session required.",
         ))
     }
@@ -712,7 +710,7 @@ impl SessionCaller {
             Self::Local(peer) if peer.is_local_owner => Ok(peer),
             Self::Local(_) | Self::Relay(_) => Err(Trailer::error(
                 StatusCode::PermissionDenied,
-                DOMAIN_CODE_OWNER_ONLY,
+                codes::OWNER_ONLY,
                 "Only the local owner may call this procedure.",
             )),
         }
@@ -724,7 +722,7 @@ impl SessionCaller {
             Self::Relay(ctx) => Ok(ctx),
             Self::Local(_) => Err(Trailer::error(
                 StatusCode::PermissionDenied,
-                DOMAIN_CODE_DEVICE_ONLY,
+                codes::DEVICE_ONLY,
                 "Only a remote device over a Secure channel may call this procedure.",
             )),
         }

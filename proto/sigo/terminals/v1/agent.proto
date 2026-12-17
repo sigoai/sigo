@@ -3,6 +3,7 @@ syntax = "proto3";
 package sigo.terminals.v1;
 
 import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/terminal.proto";
 
 service AgentService {
   option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
@@ -18,38 +19,32 @@ service AgentService {
   }
 }
 
-message AgentTerminalRef {
-  string environment_id = 1;
-  string core_id = 2;
-  string address = 3;
-}
-
 enum AgentState {
   AGENT_STATE_UNSPECIFIED = 0;
-  AGENT_STATE_IDLE = 1;
-  AGENT_STATE_WORKING = 2;
+  AGENT_STATE_NEEDS_YOU = 1;
+  AGENT_STATE_IN_PROGRESS = 2;
   AGENT_STATE_DONE = 3;
-  AGENT_STATE_BLOCKED = 4;
+  AGENT_STATE_IDLE = 4;
   AGENT_STATE_ERROR = 5;
 }
 
 enum InboxGroup {
   INBOX_GROUP_UNSPECIFIED = 0;
-  INBOX_GROUP_ATTENTION = 1;
+  INBOX_GROUP_NEEDS_YOU = 1;
   INBOX_GROUP_DONE = 2;
-  INBOX_GROUP_ACTIVE = 3;
+  INBOX_GROUP_IN_PROGRESS = 3;
   INBOX_GROUP_IDLE = 4;
 }
 
 message AgentRequest {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
   uint64 created_at = 2 [jstype = JS_NUMBER];
   uint64 turn = 3 [jstype = JS_NUMBER];
   uint64 blocked_at = 4 [jstype = JS_NUMBER];
 }
 
 message AgentEntry {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
   bool has_created_at = 2;
   uint64 created_at = 3 [jstype = JS_NUMBER];
   InboxGroup group = 4;
@@ -64,7 +59,7 @@ message AgentEntry {
   bool has_since = 13;
   uint64 since = 14 [jstype = JS_NUMBER];
   uint64 turn = 15 [jstype = JS_NUMBER];
-  AgentTerminalRef parent = 16;
+  TerminalRef parent = 16;
   bool detached = 17;
   string cwd = 18;
   AgentRequest request = 19;
@@ -79,7 +74,7 @@ message ListAgentsResponse {
 }
 
 message WaitAgentRequest {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
   bool has_created_at = 2;
   uint64 created_at = 3 [jstype = JS_NUMBER];
   uint64 timeout_ms = 4 [jstype = JS_NUMBER];
@@ -117,7 +112,7 @@ message ReplyAgentResponse {
 }
 
 message StopAgentRequest {
-  AgentTerminalRef reference = 1;
+  TerminalRef reference = 1;
   bool has_created_at = 2;
   uint64 created_at = 3 [jstype = JS_NUMBER];
   uint64 turn = 4 [jstype = JS_NUMBER];

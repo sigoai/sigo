@@ -211,21 +211,21 @@ pub async fn connect_bridge_feed(
 ) -> Result<OpenFeed, UnavailableReason> {
     let stream = UnixStream::connect(socket_path)
         .await
-        .map_err(|_| UnavailableReason::NoSessionForPid)?;
+        .map_err(|_| UnavailableReason::NoConversationForPid)?;
     let (read_half, mut write_half) = stream.into_split();
     let mut reader = BufReader::new(read_half);
 
     let mut first_line = String::new();
     let read_res = tokio::time::timeout(HELLO_TIMEOUT, reader.read_line(&mut first_line)).await;
     let Ok(Ok(n)) = read_res else {
-        return Err(UnavailableReason::NoSessionForPid);
+        return Err(UnavailableReason::NoConversationForPid);
     };
     if n == 0 {
-        return Err(UnavailableReason::NoSessionForPid);
+        return Err(UnavailableReason::NoConversationForPid);
     }
 
     let first_msg = parse_bridge_message(first_line.trim_end_matches(['\r', '\n']))
-        .ok_or(UnavailableReason::NoSessionForPid)?;
+        .ok_or(UnavailableReason::NoConversationForPid)?;
     let (conversation_id, initial_history, images) = match first_msg {
         BridgeMessage::Hello {
             conversation_id,
@@ -233,7 +233,7 @@ pub async fn connect_bridge_feed(
             images,
         } => (conversation_id, entries, images),
         BridgeMessage::Unavailable { reason } => return Err(reason.to_proto_reason()),
-        _ => return Err(UnavailableReason::NoSessionForPid),
+        _ => return Err(UnavailableReason::NoConversationForPid),
     };
 
     let (writer_tx, mut writer_rx) = mpsc::unbounded_channel::<String>();

@@ -8,7 +8,6 @@ use std::sync::Arc;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 #[cfg(unix)]
 use sigo_platform::fd::adopt_inherited_fd;
-use sigo_protocol::DOMAIN_CODE_INVALID_REQUEST;
 use sigo_protocol::bots::v1::{BotSnapshotsServiceServer, BotsServiceServer};
 use sigo_protocol::connectors::v1::ConnectorsServiceServer;
 use sigo_protocol::model_access::v1::ModelAccessServiceServer;
@@ -22,6 +21,7 @@ use sigo_protocol::runtime::v1::{
 };
 use sigo_protocol::skills::v1::SkillsServiceServer;
 use sigo_rpc::{ResponseSink, RpcRouter, StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -85,7 +85,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
             .ok_or_else(|| {
                 Trailer::error(
                     StatusCode::InvalidArgument,
-                    DOMAIN_CODE_INVALID_REQUEST,
+                    codes::INVALID_REQUEST,
                     "Invalid WakeSource.",
                 )
             })?;

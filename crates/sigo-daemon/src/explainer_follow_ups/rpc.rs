@@ -3,10 +3,10 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
 use sigo_protocol::explainers::v1::{AnswerRequest, AnswerResponse, ExplainerService};
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder};
+use sigo_types::error::codes;
 
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};
 use crate::agent_context::{AgentContext, classify_native_caller};
@@ -270,7 +270,7 @@ impl ExplainerService<DaemonAuthorizer> for ExplainerFollowUps {
 fn permission_denied() -> Trailer {
     Trailer::error(
         StatusCode::PermissionDenied,
-        DOMAIN_CODE_PERMISSION_DENIED,
+        codes::PERMISSION_DENIED,
         "Answer from the agent terminal assigned to this Explainer follow-up.",
     )
 }

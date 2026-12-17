@@ -20,15 +20,13 @@ use sigo_protocol::terminals::v1::{
     GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetAgentLimitsRequest,
     GetAgentLimitsResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
     RemoveScratchRequest, RemoveScratchResponse, ScratchFileTarget, ScratchSpaceTarget,
-    ScratchTerminalRef, ScratchTerminalTarget, SummonScratchRequest, SummonScratchResponse,
+    ScratchTerminalTarget, SummonScratchRequest, SummonScratchResponse, TerminalRef,
     WorktreeBranchChoice, WorktreeBranchPlan, WorktreeBranchPlanKind, WorktreeCatalogKind,
     WorktreeIntentKind, WorktreeOpenChoice, WorktreeSource, enter_worktree_request,
     summon_scratch_request, worktree_service::methods as worktree_methods,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_OUTSIDE_ROOT, DOMAIN_CODE_TERMINAL_UNAVAILABLE, DOMAIN_CODE_WORKTREE_SOURCE_CHANGED,
-};
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
+use sigo_types::error::codes;
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -382,7 +380,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     assert!(matches!(
         mismatch,
         RpcError::Status { status, ref domain_code, .. }
-        if status == StatusCode::FailedPrecondition as i32 && domain_code == DOMAIN_CODE_WORKTREE_SOURCE_CHANGED
+        if status == StatusCode::FailedPrecondition as i32 && domain_code == codes::WORKTREE_SOURCE_CHANGED
     ));
 
     // 4. GetWorktreeCatalog branch intent preview for new branch.
@@ -493,10 +491,10 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
             &SummonScratchRequest {
                 target: Some(summon_scratch_request::Target::Terminal(
                     ScratchTerminalTarget {
-                        reference: Some(ScratchTerminalRef {
+                        reference: Some(TerminalRef {
                             environment_id: env_id.clone(),
                             core_id: core_id.clone(),
-                            address: main_term.address.clone(),
+                            terminal_id: main_term.address.clone(),
                         }),
                     },
                 )),
@@ -525,8 +523,8 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         .await
         .unwrap();
     assert_eq!(
-        scratch2.reference.as_ref().unwrap().address,
-        scratch_ref.address
+        scratch2.reference.as_ref().unwrap().terminal_id,
+        scratch_ref.terminal_id
     );
 
     // SummonScratch via authorized File target inside the repo reuses the same Scratch terminal!
@@ -545,8 +543,8 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         .await
         .unwrap();
     assert_eq!(
-        scratch3.reference.as_ref().unwrap().address,
-        scratch_ref.address
+        scratch3.reference.as_ref().unwrap().terminal_id,
+        scratch_ref.terminal_id
     );
 
     // SummonScratch via unauthorized File path outside all roots is rejected with `outside_root`.
@@ -567,7 +565,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     assert!(matches!(
         outside_err,
         RpcError::Status { status, ref domain_code, .. }
-        if status == StatusCode::PermissionDenied as i32 && domain_code == DOMAIN_CODE_OUTSIDE_ROOT
+        if status == StatusCode::PermissionDenied as i32 && domain_code == codes::OUTSIDE_ROOT
     ));
 
     // 10. RemoveScratch refuses non-scratch terminals (`terminal_unavailable`) and removes labeled Scratch terminal.
@@ -575,10 +573,10 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         .unary::<RemoveScratchRequest, RemoveScratchResponse>(
             worktree_methods::REMOVE_SCRATCH,
             &RemoveScratchRequest {
-                reference: Some(ScratchTerminalRef {
+                reference: Some(TerminalRef {
                     environment_id: env_id.clone(),
                     core_id: core_id.clone(),
-                    address: main_term.address.clone(),
+                    terminal_id: main_term.address.clone(),
                 }),
             },
             call_opts.clone(),
@@ -588,7 +586,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     assert!(matches!(
         non_scratch_err,
         RpcError::Status { status, ref domain_code, .. }
-        if status == StatusCode::NotFound as i32 && domain_code == DOMAIN_CODE_TERMINAL_UNAVAILABLE
+        if status == StatusCode::NotFound as i32 && domain_code == codes::TERMINAL_UNAVAILABLE
     ));
 
     let removed: RemoveScratchResponse = rpc

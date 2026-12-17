@@ -12,9 +12,10 @@ use herdr_client::types::TerminalState;
 use serde::Deserialize;
 use serde_json::json;
 use sigo_protocol::conversations::v1::{
-    ChannelResponse, ConversationTerminalRef, ImageFailedEvent, ImageFailureReason,
-    ImageSavedEvent, ImageSlice, channel_response,
+    ChannelResponse, ImageFailedEvent, ImageFailureReason, ImageSavedEvent, ImageSlice,
+    channel_response,
 };
+use sigo_protocol::terminals::v1::TerminalRef;
 use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
@@ -469,7 +470,7 @@ async fn abort_core_transfer(session: &CoreSession, transfer: &str) {
 }
 
 struct PendingUpload {
-    reference: ConversationTerminalRef,
+    reference: TerminalRef,
     media_type: String,
     total: usize,
     bytes: Vec<u8>,
@@ -483,7 +484,7 @@ struct InFlightSave {
 /// Callback invoked once all slices of an upload arrive.
 pub type SaveImageFn = std::sync::Arc<
     dyn Fn(
-            ConversationTerminalRef,
+            TerminalRef,
             String,
             Vec<u8>,
             watch::Receiver<bool>,
@@ -514,12 +515,7 @@ impl ChatImageUploads {
         }
     }
 
-    pub fn receive(
-        &mut self,
-        id: u64,
-        slice: ImageSlice,
-        reference: Option<ConversationTerminalRef>,
-    ) {
+    pub fn receive(&mut self, id: u64, slice: ImageSlice, reference: Option<TerminalRef>) {
         let seq = slice.seq;
         let key = (id, seq);
 
@@ -731,10 +727,10 @@ mod tests {
             Box::pin(async { Ok("'/tmp/sigo-chat.png'".to_owned()) })
         });
         let mut uploads = ChatImageUploads::new(tx, Some(save));
-        let reference = ConversationTerminalRef {
+        let reference = TerminalRef {
             environment_id: "env-1".to_owned(),
             core_id: "core-1".to_owned(),
-            address: "t1".to_owned(),
+            terminal_id: "t1".to_owned(),
         };
 
         // First chunk of seq=1 (not last), then cancel.

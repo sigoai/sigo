@@ -21,7 +21,6 @@ use serde_json::{Value, json};
 use sigo_channel::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol as proto;
 use sigo_protocol::environment::v1 as env_v1;
-use sigo_protocol::terminal::v1 as term_v1;
 use sigo_protocol::terminals::v1 as terms_v1;
 use sigo_rpc::{
     RpcAuthorizer, RpcCall, RpcCapability, RpcContext, RpcHandlerFuture, RpcRouter,
@@ -45,8 +44,8 @@ const FAKED_METHODS: &[&str] = &[
     env_v1::environment_service::methods::DIAGNOSTICS,
     proto::terminals::v1::workbench_service::methods::GET_CATALOG,
     proto::terminals::v1::workbench_service::methods::READ_SCREEN,
-    proto::terminal::v1::terminal_service::methods::SEND_INPUT,
-    proto::terminal::v1::terminal_service::methods::EXEC_PROGRAM,
+    proto::terminals::v1::terminal_service::methods::SEND_INPUT,
+    proto::terminals::v1::terminal_service::methods::EXEC_PROGRAM,
     proto::terminals::v1::agent_service::methods::LIST_AGENTS,
     proto::terminals::v1::agent_service::methods::WAIT_AGENT,
     proto::terminals::v1::agent_service::methods::REPLY_AGENT,
@@ -54,10 +53,10 @@ const FAKED_METHODS: &[&str] = &[
     proto::access::v1::owner_access_service::methods::LIST_OWNER_DEVICES,
     proto::access::v1::owner_access_service::methods::SET_OWNER_POLICY,
     proto::access::v1::owner_access_service::methods::REVOKE_OWNER_DEVICE,
-    env_v1::computer_service::methods::MUTATE_COMPUTER,
-    env_v1::remote_computer_service::methods::CONNECT_REMOTE_COMPUTER,
-    env_v1::remote_computer_service::methods::LIST_REMOTE_DEVICES,
-    env_v1::remote_computer_service::methods::CALL_REMOTE_WORKBENCH,
+    env_v1::environment_service::methods::MUTATE_ENVIRONMENT,
+    env_v1::peer_environment_service::methods::CONNECT_PEER_ENVIRONMENT,
+    env_v1::peer_environment_service::methods::LIST_REMOTE_DEVICES,
+    env_v1::peer_environment_service::methods::CALL_REMOTE_WORKBENCH,
     proto::workspaces::v1::workspace_replica_service::methods::CATALOG,
     proto::workspaces::v1::workspace_replica_service::methods::MUTATE,
     proto::conversations::v1::native_explainer_service::methods::EXECUTE,
@@ -495,51 +494,53 @@ fn assert_contract(file: &str, actual: &str) {
 
 fn local_catalog() -> terms_v1::GetCatalogResponse {
     terms_v1::GetCatalogResponse {
-        environment_id: "env-local".to_owned(),
-        name: "Local".to_owned(),
-        targets: vec![terms_v1::WorkbenchTarget {
-            id: "core-1".to_owned(),
-            // The default core has no name.
-            name: String::new(),
-            socket_path: "/tmp/core.sock".to_owned(),
-            status: "ready".to_owned(),
-            spaces: vec![terms_v1::WorkbenchSpace {
-                id: "space-1".to_owned(),
-                name: "Work".to_owned(),
-                checkout_directory: "/work".to_owned(),
-                tabs: vec![terms_v1::WorkbenchTab {
-                    id: "tab-1".to_owned(),
-                    name: "Main".to_owned(),
-                    panes: vec![terms_v1::WorkbenchPane {
-                        id: "pane-1".to_owned(),
-                        name: "Codex".to_owned(),
-                        terminal_address: "t1".to_owned(),
+        catalog: Some(terms_v1::EnvironmentCatalog {
+            environment_id: "env-local".to_owned(),
+            name: "Local".to_owned(),
+            targets: vec![terms_v1::CatalogTarget {
+                id: "core-1".to_owned(),
+                // The default core has no name.
+                name: String::new(),
+                socket_path: "/tmp/core.sock".to_owned(),
+                status: "ready".to_owned(),
+                spaces: vec![terms_v1::CatalogSpace {
+                    id: "space-1".to_owned(),
+                    name: "Work".to_owned(),
+                    checkout_directory: "/work".to_owned(),
+                    tabs: vec![terms_v1::CatalogTab {
+                        id: "tab-1".to_owned(),
+                        name: "Main".to_owned(),
+                        panes: vec![terms_v1::CatalogPane {
+                            id: "pane-1".to_owned(),
+                            name: "Codex".to_owned(),
+                            terminal_id: "t1".to_owned(),
+                        }],
                     }],
                 }],
+                terminals: vec![terms_v1::CatalogTerminal {
+                    terminal_id: "t1".to_owned(),
+                    name: "Codex".to_owned(),
+                    title: "Codex".to_owned(),
+                    state: "live".to_owned(),
+                }],
             }],
-            terminals: vec![terms_v1::WorkbenchTerminal {
-                address: "t1".to_owned(),
-                name: "Codex".to_owned(),
-                title: "Codex".to_owned(),
-                state: "live".to_owned(),
-            }],
-        }],
+        }),
     }
 }
 
 fn blocked_agents() -> terms_v1::ListAgentsResponse {
-    let reference = Some(terms_v1::AgentTerminalRef {
+    let reference = Some(terms_v1::TerminalRef {
         environment_id: "env-local".to_owned(),
         core_id: "core-1".to_owned(),
-        address: "t1".to_owned(),
+        terminal_id: "t1".to_owned(),
     });
     terms_v1::ListAgentsResponse {
         entries: vec![terms_v1::AgentEntry {
             reference: reference.clone(),
             has_created_at: true,
             created_at: 1,
-            group: terms_v1::InboxGroup::Attention as i32,
-            state: terms_v1::AgentState::Blocked as i32,
+            group: terms_v1::InboxGroup::NeedsYou as i32,
+            state: terms_v1::AgentState::NeedsYou as i32,
             title: "Codex".to_owned(),
             agent: "codex".to_owned(),
             kind: "codex".to_owned(),
@@ -770,15 +771,15 @@ async fn local_daemon_failures_after_a_successful_catalog_read() {
                     &blocked_agents(),
                 )
                 .ok(
-                    proto::terminal::v1::terminal_service::methods::SEND_INPUT,
-                    &term_v1::SendInputResponse {
+                    proto::terminals::v1::terminal_service::methods::SEND_INPUT,
+                    &terms_v1::SendInputResponse {
                         accepted: false,
                         error_code: code.to_owned(),
                     },
                 )
                 .ok(
-                    proto::terminal::v1::terminal_service::methods::EXEC_PROGRAM,
-                    &term_v1::ExecProgramResponse {
+                    proto::terminals::v1::terminal_service::methods::EXEC_PROGRAM,
+                    &terms_v1::ExecProgramResponse {
                         error_code: code.to_owned(),
                         ..Default::default()
                     },
@@ -910,9 +911,9 @@ async fn remote_computer_failures() {
         "pending",
     ] {
         let outcome = if code == "pending" {
-            env_v1::RemoteComputerOutcome::Pending
+            env_v1::PeerEnvironmentOutcome::Pending
         } else {
-            env_v1::RemoteComputerOutcome::Error
+            env_v1::PeerEnvironmentOutcome::Error
         } as i32;
         let fixture = Fixture::new()
             .held()
@@ -926,8 +927,8 @@ async fn remote_computer_failures() {
                         &env_v1::HelloResponse::default(),
                     )
                     .ok(
-                        env_v1::remote_computer_service::methods::CONNECT_REMOTE_COMPUTER,
-                        &env_v1::ConnectRemoteComputerResponse {
+                        env_v1::peer_environment_service::methods::CONNECT_PEER_ENVIRONMENT,
+                        &env_v1::ConnectPeerEnvironmentResponse {
                             outcome,
                             error_code: code.to_owned(),
                             verification_code: "123456".to_owned(),
@@ -935,7 +936,7 @@ async fn remote_computer_failures() {
                         },
                     )
                     .ok(
-                        env_v1::remote_computer_service::methods::LIST_REMOTE_DEVICES,
+                        env_v1::peer_environment_service::methods::LIST_REMOTE_DEVICES,
                         &env_v1::ListRemoteDevicesResponse {
                             outcome,
                             error_code: code.to_owned(),
@@ -944,9 +945,9 @@ async fn remote_computer_failures() {
                         },
                     )
                     .ok(
-                        env_v1::computer_service::methods::MUTATE_COMPUTER,
-                        &env_v1::MutateComputerResponse {
-                            outcome: env_v1::ComputerMutationOutcome::Error as i32,
+                        env_v1::environment_service::methods::MUTATE_ENVIRONMENT,
+                        &env_v1::MutateEnvironmentResponse {
+                            outcome: env_v1::EnvironmentMutationOutcome::Error as i32,
                             error_code: code.to_owned(),
                         },
                     ),

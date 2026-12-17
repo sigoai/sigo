@@ -5,7 +5,6 @@ use std::fs;
 use std::time::Duration;
 
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_protocol::DOMAIN_CODE_PROOF_NOT_FOUND;
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, CreateBotRequest,
     CreateBotTaskRequest, GetBotRequest, GetProofDiffRequest, ListDeliveryProofsRequest,
@@ -17,6 +16,7 @@ use sigo_protocol::runtime::v1::{
 use sigo_rpc::{RpcClient, RpcError, StatusCode};
 use sigo_runtime::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use sigo_runtime::{RuntimeHostConfig, serve_runtime_unix_stream};
+use sigo_types::error::codes;
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -229,7 +229,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
             ..
         } => {
             assert_eq!(status, StatusCode::NotFound as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_PROOF_NOT_FOUND);
+            assert_eq!(domain_code, codes::PROOF_NOT_FOUND);
         }
         other => panic!("expected proof_not_found, got {other:?}"),
     }

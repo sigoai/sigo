@@ -11,10 +11,10 @@ use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner as _};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
-use sigo_protocol::bots::v1::{bot_snapshots_service, bots_service};
+use sigo_protocol::bots::v1::{bot_snapshots_service, bots_service, live_preview_service};
 use sigo_protocol::connectors::v1::connectors_service;
 use sigo_protocol::environment::v1::{
-    RemoteComputerOutcome, RemoteTerminalAttachInit, RemoteTerminalAttachReply,
+    PeerEnvironmentOutcome, RemoteTerminalAttachInit, RemoteTerminalAttachReply,
 };
 use sigo_protocol::model_access::v1::model_access_service;
 use sigo_protocol::routines::v1::routines_service;
@@ -27,7 +27,7 @@ use sigo_protocol::runtime::v1::{
 };
 use sigo_protocol::skills::v1::skills_service;
 use sigo_protocol::{
-    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+    METHOD_PEER_ENVIRONMENT_ATTACH, METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
     METHOD_TERMINAL_RECORDS,
 };
 use sigo_records::records::{
@@ -450,15 +450,15 @@ async fn a_revoked_device_loses_the_capabilities_of_its_open_calls() {
 }
 
 #[tokio::test]
-async fn computer_and_workspace_replica_reject_non_owners_before_reading_request() {
-    use sigo_protocol::environment::v1::computer_service;
+async fn environment_and_workspace_replica_reject_non_owners_before_reading_request() {
+    use sigo_protocol::environment::v1::environment_service;
     use sigo_protocol::workspaces::v1::workspace_replica_service;
 
     let daemon = Daemon::start(true);
     let paths = [
-        computer_service::methods::MUTATE_COMPUTER,
-        computer_service::methods::REFRESH_LINK,
-        computer_service::methods::LIST_LOCAL_DEVICES,
+        environment_service::methods::PREPARE_RESTART,
+        environment_service::methods::MUTATE_ENVIRONMENT,
+        environment_service::methods::REFRESH_LINK,
         workspace_replica_service::methods::CATALOG,
         workspace_replica_service::methods::SELECT_WORKSPACE,
         workspace_replica_service::methods::LIST_TASKS,
@@ -494,9 +494,9 @@ async fn migrated_core_stream_workbench_terminal_and_agent_services_reject_befor
     use sigo_protocol::environment::v1::{
         core_management_service::methods as core_m, environment_stream_service::methods as stream_m,
     };
-    use sigo_protocol::terminal::v1::terminal_service::methods as term_m;
     use sigo_protocol::terminals::v1::{
-        agent_service::methods as agent_m, workbench_service::methods as wb_m,
+        agent_service::methods as agent_m, terminal_service::methods as term_m,
+        workbench_service::methods as wb_m,
     };
 
     let daemon = Daemon::start(true);
@@ -512,10 +512,8 @@ async fn migrated_core_stream_workbench_terminal_and_agent_services_reject_befor
         (stream_m::STREAM_ENVIRONMENT, "Workbench"),
         (wb_m::GET_CATALOG, "Workbench"),
         (wb_m::READ_SCREEN, "Workbench"),
-        (term_m::LIST_CATALOG, "Workbench"),
         (term_m::SEND_INPUT, "LocalOwner"),
         (term_m::EXEC_PROGRAM, "LocalOwner"),
-        (term_m::PREPARE_RESTART, "LocalOwner"),
         (agent_m::LIST_AGENTS, "LocalOwner"),
         (agent_m::WAIT_AGENT, "LocalOwner"),
         (agent_m::REPLY_AGENT, "LocalOwner"),
@@ -766,33 +764,35 @@ async fn files_service_rejects_unauthorized_callers_before_reading_request() {
 
 #[tokio::test]
 async fn remote_computer_services_enforce_auth_and_remote_write_before_reading_request() {
-    use sigo_protocol::environment::v1::{remote_computer_service, remote_computer_target_service};
+    use sigo_protocol::environment::v1::{
+        peer_environment_service, peer_environment_target_service,
+    };
 
     let initiator_paths = [
-        remote_computer_service::methods::CONNECT_REMOTE_COMPUTER,
-        remote_computer_service::methods::LIST_REMOTE_DEVICES,
-        remote_computer_service::methods::CALL_REMOTE_WORKBENCH,
-        remote_computer_service::methods::LIST_REMOTE_AGENTS,
-        remote_computer_service::methods::WAIT_REMOTE_AGENT,
-        remote_computer_service::methods::REPLY_REMOTE_AGENT,
-        remote_computer_service::methods::STOP_REMOTE_AGENT,
-        remote_computer_service::methods::SEND_REMOTE_TERMINAL_INPUT,
-        remote_computer_service::methods::EXEC_REMOTE_TERMINAL_PROGRAM,
-        remote_computer_service::methods::UPDATE_REMOTE_COMPUTER,
+        peer_environment_service::methods::CONNECT_PEER_ENVIRONMENT,
+        peer_environment_service::methods::LIST_REMOTE_DEVICES,
+        peer_environment_service::methods::CALL_REMOTE_WORKBENCH,
+        peer_environment_service::methods::LIST_REMOTE_AGENTS,
+        peer_environment_service::methods::WAIT_REMOTE_AGENT,
+        peer_environment_service::methods::REPLY_REMOTE_AGENT,
+        peer_environment_service::methods::STOP_REMOTE_AGENT,
+        peer_environment_service::methods::SEND_REMOTE_TERMINAL_INPUT,
+        peer_environment_service::methods::EXEC_REMOTE_TERMINAL_PROGRAM,
+        peer_environment_service::methods::UPDATE_PEER_ENVIRONMENT,
     ];
     let target_read_paths = [
-        remote_computer_target_service::methods::GET_REMOTE_STATUS,
-        remote_computer_target_service::methods::GET_REMOTE_WORKBENCH_CATALOG,
-        remote_computer_target_service::methods::READ_REMOTE_WORKBENCH_SCREEN,
-        remote_computer_target_service::methods::LIST_TARGET_AGENTS,
-        remote_computer_target_service::methods::WAIT_TARGET_AGENT,
+        peer_environment_target_service::methods::GET_REMOTE_STATUS,
+        peer_environment_target_service::methods::GET_REMOTE_WORKBENCH_CATALOG,
+        peer_environment_target_service::methods::READ_REMOTE_WORKBENCH_SCREEN,
+        peer_environment_target_service::methods::LIST_TARGET_AGENTS,
+        peer_environment_target_service::methods::WAIT_TARGET_AGENT,
     ];
     let target_write_paths = [
-        remote_computer_target_service::methods::REPLY_TARGET_AGENT,
-        remote_computer_target_service::methods::STOP_TARGET_AGENT,
-        remote_computer_target_service::methods::SEND_TARGET_TERMINAL_INPUT,
-        remote_computer_target_service::methods::EXEC_TARGET_TERMINAL_PROGRAM,
-        remote_computer_target_service::methods::APPLY_REMOTE_UPDATE,
+        peer_environment_target_service::methods::REPLY_TARGET_AGENT,
+        peer_environment_target_service::methods::STOP_TARGET_AGENT,
+        peer_environment_target_service::methods::SEND_TARGET_TERMINAL_INPUT,
+        peer_environment_target_service::methods::EXEC_TARGET_TERMINAL_PROGRAM,
+        peer_environment_target_service::methods::APPLY_REMOTE_UPDATE,
     ];
 
     let daemon = Daemon::start(false);
@@ -970,9 +970,9 @@ async fn read_records_hello(stream: &MuxStream) -> RecordDecoder<DownstreamRecor
 async fn raw_binary_streams_enforce_the_same_declarative_policies_and_error_codes() {
     const RAW_STREAMS: [(&str, &str); 3] = [
         (METHOD_TERMINAL_RECORDS, "Workbench"),
-        (METHOD_REMOTE_COMPUTER_ATTACH, "LocalOwner"),
+        (METHOD_PEER_ENVIRONMENT_ATTACH, "LocalOwner"),
         (
-            METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+            METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
             "TrustedRelay",
         ),
     ];
@@ -992,13 +992,13 @@ async fn raw_binary_streams_enforce_the_same_declarative_policies_and_error_code
                 stream.close();
                 continue;
             }
-            if path == METHOD_REMOTE_COMPUTER_ATTACH {
+            if path == METHOD_PEER_ENVIRONMENT_ATTACH {
                 // Authorized Local owner enters handle_remote_attach_stream handshake.
                 let init = RemoteTerminalAttachInit {
                     target: None,
                     environment_id: String::new(),
                     core_id: String::new(),
-                    address: String::new(),
+                    terminal_id: String::new(),
                 };
                 stream.send(init.encode_to_vec()).await.unwrap();
                 let reply_bytes = tokio::time::timeout(Duration::from_secs(5), stream.recv())
@@ -1007,7 +1007,7 @@ async fn raw_binary_streams_enforce_the_same_declarative_policies_and_error_code
                     .unwrap()
                     .expect("attach reply");
                 let reply = RemoteTerminalAttachReply::decode(reply_bytes.as_slice()).unwrap();
-                assert_eq!(reply.outcome, RemoteComputerOutcome::Error as i32);
+                assert_eq!(reply.outcome, PeerEnvironmentOutcome::Error as i32);
                 assert_eq!(reply.error_code, "failed");
                 stream.close();
             } else {
@@ -1076,7 +1076,7 @@ async fn revoking_a_device_cancels_all_its_active_streams_without_affecting_othe
         let _ = read_records_hello(&raw_records).await;
 
         let raw_target_records = if include_target {
-            let s = open_raw_stream(session, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS);
+            let s = open_raw_stream(session, METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS);
             let _ = read_records_hello(&s).await;
             Some(s)
         } else {
@@ -1254,8 +1254,8 @@ async fn runtime_services_and_live_preview_reject_unauthorized_callers_without_b
     let daemon = Daemon::start(false);
     let runtime_methods = [
         bots_service::methods::LIST_BOTS,
-        bots_service::methods::OPEN_LIVE_PREVIEW,
-        bots_service::methods::WAKE_LIVE_PREVIEW,
+        live_preview_service::methods::OPEN_LIVE_PREVIEW,
+        live_preview_service::methods::WAKE_LIVE_PREVIEW,
         bot_snapshots_service::methods::GET_SNAPSHOT_KEY,
         model_access_service::methods::GET_OVERVIEW,
         connectors_service::methods::LIST_CONNECTORS,

@@ -919,13 +919,18 @@ while True:
         .expect("connect to v1.0.0 daemon");
     let mut target_ref = None;
     for _ in 0..40 {
-        let catalog = client.list_catalog(Duration::from_secs(2)).await.unwrap();
+        let catalog = client
+            .get_workbench_catalog(Duration::from_secs(2))
+            .await
+            .unwrap()
+            .catalog
+            .unwrap();
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "upgrade-stream") {
                 target_ref = Some(TerminalReference {
                     environment_id: catalog.environment_id.clone(),
                     core_id: target.id.clone(),
-                    address: t.address.clone(),
+                    address: t.terminal_id.clone(),
                 });
                 break;
             }

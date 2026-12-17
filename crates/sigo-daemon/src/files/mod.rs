@@ -28,17 +28,11 @@ use herdr_client::types::{
 use serde_json::Value;
 use sigo_protocol::files::v1::{
     FilesChangesSnapshot, FilesFileReadPurpose, FilesRootInfo, FilesRootKind,
-    FilesTerminalPathTarget, FilesTerminalRef, FilesTerminalResolveMode, SearchResponse,
+    FilesTerminalPathTarget, FilesTerminalResolveMode, SearchResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_FILES_CANCELLED, DOMAIN_CODE_FILES_INTERNAL_ERROR, DOMAIN_CODE_FILES_INVALID_PATH,
-    DOMAIN_CODE_FILES_LIMIT_EXCEEDED, DOMAIN_CODE_FILES_NOT_DIRECTORY, DOMAIN_CODE_FILES_NOT_FILE,
-    DOMAIN_CODE_FILES_NOT_FOUND, DOMAIN_CODE_FILES_OUTSIDE_ROOT,
-    DOMAIN_CODE_FILES_REMOTE_MACHINE_UNSUPPORTED, DOMAIN_CODE_FILES_ROOT_NOT_FOUND,
-    DOMAIN_CODE_FILES_SENSITIVE_PREFETCH_DENIED, DOMAIN_CODE_FILES_TERMINAL_NOT_FOUND,
-    DOMAIN_CODE_FILES_TIMEOUT, DOMAIN_CODE_FILES_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
-};
+use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch as sync_watch;
 use uuid::Uuid;
@@ -87,7 +81,7 @@ impl FilesError {
     pub fn invalid_request(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::InvalidArgument,
-            code: DOMAIN_CODE_INVALID_REQUEST,
+            code: codes::INVALID_REQUEST,
             message: msg.into(),
         }
     }
@@ -95,7 +89,7 @@ impl FilesError {
     pub fn invalid_path(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::InvalidArgument,
-            code: DOMAIN_CODE_FILES_INVALID_PATH,
+            code: codes::INVALID_PATH,
             message: msg.into(),
         }
     }
@@ -103,7 +97,7 @@ impl FilesError {
     pub fn outside_root(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::PermissionDenied,
-            code: DOMAIN_CODE_FILES_OUTSIDE_ROOT,
+            code: codes::OUTSIDE_ROOT,
             message: msg.into(),
         }
     }
@@ -111,7 +105,7 @@ impl FilesError {
     pub fn root_not_found(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::NotFound,
-            code: DOMAIN_CODE_FILES_ROOT_NOT_FOUND,
+            code: codes::ROOT_NOT_FOUND,
             message: msg.into(),
         }
     }
@@ -119,7 +113,7 @@ impl FilesError {
     pub fn terminal_not_found(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::NotFound,
-            code: DOMAIN_CODE_FILES_TERMINAL_NOT_FOUND,
+            code: codes::TERMINAL_NOT_FOUND,
             message: msg.into(),
         }
     }
@@ -127,7 +121,7 @@ impl FilesError {
     pub fn not_found(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::NotFound,
-            code: DOMAIN_CODE_FILES_NOT_FOUND,
+            code: codes::NOT_FOUND,
             message: msg.into(),
         }
     }
@@ -135,7 +129,7 @@ impl FilesError {
     pub fn not_directory(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::FailedPrecondition,
-            code: DOMAIN_CODE_FILES_NOT_DIRECTORY,
+            code: codes::NOT_DIRECTORY,
             message: msg.into(),
         }
     }
@@ -143,7 +137,7 @@ impl FilesError {
     pub fn not_file(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::FailedPrecondition,
-            code: DOMAIN_CODE_FILES_NOT_FILE,
+            code: codes::NOT_FILE,
             message: msg.into(),
         }
     }
@@ -151,7 +145,7 @@ impl FilesError {
     pub fn sensitive_prefetch_denied() -> Self {
         Self {
             status: StatusCode::PermissionDenied,
-            code: DOMAIN_CODE_FILES_SENSITIVE_PREFETCH_DENIED,
+            code: codes::SENSITIVE_PREFETCH_DENIED,
             message: "Sensitive files cannot be prefetched.".to_owned(),
         }
     }
@@ -159,7 +153,7 @@ impl FilesError {
     pub fn cancelled() -> Self {
         Self {
             status: StatusCode::Cancelled,
-            code: DOMAIN_CODE_FILES_CANCELLED,
+            code: codes::CANCELLED,
             message: "Operation cancelled.".to_owned(),
         }
     }
@@ -167,7 +161,7 @@ impl FilesError {
     pub fn timeout(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::DeadlineExceeded,
-            code: DOMAIN_CODE_FILES_TIMEOUT,
+            code: codes::TIMEOUT,
             message: msg.into(),
         }
     }
@@ -175,7 +169,7 @@ impl FilesError {
     pub fn remote_machine_unsupported() -> Self {
         Self {
             status: StatusCode::Unimplemented,
-            code: DOMAIN_CODE_FILES_REMOTE_MACHINE_UNSUPPORTED,
+            code: codes::REMOTE_MACHINE_UNSUPPORTED,
             message: "Not available on remote machines".to_owned(),
         }
     }
@@ -183,7 +177,7 @@ impl FilesError {
     pub fn unavailable(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::Unavailable,
-            code: DOMAIN_CODE_FILES_UNAVAILABLE,
+            code: codes::UNAVAILABLE,
             message: msg.into(),
         }
     }
@@ -191,7 +185,7 @@ impl FilesError {
     pub fn limit_exceeded(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::FailedPrecondition,
-            code: DOMAIN_CODE_FILES_LIMIT_EXCEEDED,
+            code: codes::LIMIT_EXCEEDED,
             message: msg.into(),
         }
     }
@@ -199,7 +193,7 @@ impl FilesError {
     pub fn internal_error(msg: impl Into<String>) -> Self {
         Self {
             status: StatusCode::Internal,
-            code: DOMAIN_CODE_FILES_INTERNAL_ERROR,
+            code: codes::INTERNAL_ERROR,
             message: msg.into(),
         }
     }
@@ -256,7 +250,7 @@ impl RootRegistry {
             existing.info.kind = resolved.kind as i32;
             existing.info.has_branch = resolved.branch.is_some();
             existing.info.branch = resolved.branch.clone().unwrap_or_default();
-            existing.info.is_remote_machine = is_remote_machine;
+            existing.info.is_machine_target = is_remote_machine;
             existing.info.has_root_path = !root_path_str.is_empty();
             existing.info.root_path = root_path_str;
             existing.resolved = resolved;
@@ -271,7 +265,7 @@ impl RootRegistry {
             kind: resolved.kind as i32,
             branch: resolved.branch.clone().unwrap_or_default(),
             has_branch: resolved.branch.is_some(),
-            is_remote_machine,
+            is_machine_target: is_remote_machine,
             revision: 1,
             has_root_path: !root_path_str.is_empty(),
             root_path: root_path_str,
@@ -318,7 +312,7 @@ impl RootRegistry {
             kind: resolved.kind as i32,
             branch: resolved.branch.clone().unwrap_or_default(),
             has_branch: resolved.branch.is_some(),
-            is_remote_machine,
+            is_machine_target: is_remote_machine,
             revision: 1,
             has_root_path: !root_path_str.is_empty(),
             root_path: root_path_str,
@@ -823,26 +817,31 @@ impl FilesManager {
     async fn resolve_terminal_location(
         streams: &TerminalStreamManager,
         environment_id: &str,
-        reference: &FilesTerminalRef,
+        reference: &TerminalRef,
     ) -> Option<TerminalLocation> {
         if reference.environment_id != environment_id
             || reference.core_id.is_empty()
-            || reference.address.is_empty()
+            || reference.terminal_id.is_empty()
         {
             return None;
         }
         let lookup = Self::find_core(streams, &reference.core_id).await?;
         let (session, is_remote, machine_id, machine_name, connected, routed_addr) = match lookup {
-            CoreLookup::Local(session) => {
-                (session, false, None, None, true, reference.address.clone())
-            }
+            CoreLookup::Local(session) => (
+                session,
+                false,
+                None,
+                None,
+                true,
+                reference.terminal_id.clone(),
+            ),
             CoreLookup::Remote {
                 session,
                 machine_id,
                 machine_name,
                 connected,
             } => {
-                let routed = format!("{}/{}", machine_name, reference.address);
+                let routed = format!("{}/{}", machine_name, reference.terminal_id);
                 (
                     session,
                     true,
@@ -894,7 +893,7 @@ impl FilesManager {
         &self,
         streams: &TerminalStreamManager,
         environment_id: &str,
-        reference: &FilesTerminalRef,
+        reference: &TerminalRef,
         cancel: &mut sync_watch::Receiver<bool>,
     ) -> Result<FilesRootInfo, FilesError> {
         let location = Self::resolve_terminal_location(streams, environment_id, reference)
@@ -1248,7 +1247,7 @@ impl FilesManager {
         &self,
         streams: &TerminalStreamManager,
         environment_id: &str,
-        reference: &FilesTerminalRef,
+        reference: &TerminalRef,
         target: &FilesTerminalPathTarget,
         mode: FilesTerminalResolveMode,
         cancel: &mut sync_watch::Receiver<bool>,
@@ -1351,10 +1350,7 @@ impl FilesManager {
                             });
                         }
                     }
-                    Err(err)
-                        if err.code == DOMAIN_CODE_FILES_CANCELLED
-                            || err.code == DOMAIN_CODE_FILES_TIMEOUT =>
-                    {
+                    Err(err) if err.code == codes::CANCELLED || err.code == codes::TIMEOUT => {
                         return Err(err);
                     }
                     Err(_) => {}
@@ -1376,10 +1372,7 @@ impl FilesManager {
                         });
                     }
                 }
-                Err(err)
-                    if err.code == DOMAIN_CODE_FILES_CANCELLED
-                        || err.code == DOMAIN_CODE_FILES_TIMEOUT =>
-                {
+                Err(err) if err.code == codes::CANCELLED || err.code == codes::TIMEOUT => {
                     return Err(err);
                 }
                 Err(_) => {}

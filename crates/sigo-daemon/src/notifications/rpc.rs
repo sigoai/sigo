@@ -9,12 +9,10 @@ use sigo_protocol::notifications::v1::{
     RegisterPushResponse, ReportHandoffFocusRequest, ReportHandoffFocusResponse,
     ReportHandoffPresenceRequest, ReportHandoffPresenceResponse, open_inbox_from_push_request,
 };
-use sigo_protocol::terminals::v1::AgentTerminalRef;
-use sigo_protocol::{
-    DOMAIN_CODE_DELIVERY_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_SESSION_REQUIRED,
-};
+use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::push::validate_gateway_origin;
+use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 
 use crate::agents::inbox::{InboxRequest, InboxResolution, TerminalReference};
@@ -30,22 +28,22 @@ use crate::notifications::store::{
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, TrustedRelayCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 
-fn ref_to_proto(reference: &TerminalReference) -> AgentTerminalRef {
-    AgentTerminalRef {
+fn ref_to_proto(reference: &TerminalReference) -> TerminalRef {
+    TerminalRef {
         environment_id: reference.environment_id.clone(),
         core_id: reference.core_id.clone(),
-        address: reference.address.clone(),
+        terminal_id: reference.address.clone(),
     }
 }
 
-fn ref_from_proto(proto: AgentTerminalRef) -> Option<TerminalReference> {
-    if proto.environment_id.is_empty() || proto.core_id.is_empty() || proto.address.is_empty() {
+fn ref_from_proto(proto: TerminalRef) -> Option<TerminalReference> {
+    if proto.environment_id.is_empty() || proto.core_id.is_empty() || proto.terminal_id.is_empty() {
         return None;
     }
     Some(TerminalReference {
         environment_id: proto.environment_id,
         core_id: proto.core_id,
-        address: proto.address,
+        address: proto.terminal_id,
     })
 }
 
@@ -71,7 +69,7 @@ fn validate_register_push(req: RegisterPushRequest) -> Result<PushRegistrationIn
     let invalid = || {
         Trailer::error(
             StatusCode::InvalidArgument,
-            DOMAIN_CODE_INVALID_REQUEST,
+            codes::INVALID_REQUEST,
             "Invalid push registration.",
         )
     };
@@ -152,7 +150,7 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
             .map_err(|err| {
                 Trailer::error(
                     StatusCode::Internal,
-                    DOMAIN_CODE_INVALID_REQUEST,
+                    codes::INVALID_REQUEST,
                     err.to_string(),
                 )
             })?;
@@ -174,7 +172,7 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
                 if !is_valid_uuid(&id) {
                     return Err(Trailer::error(
                         StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
+                        codes::INVALID_REQUEST,
                         "Invalid delivery ID.",
                     ));
                 }
@@ -184,7 +182,7 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
                 let Some(reference) = agent_req.reference.and_then(ref_from_proto) else {
                     return Err(Trailer::error(
                         StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
+                        codes::INVALID_REQUEST,
                         "Invalid Inbox request target.",
                     ));
                 };
@@ -202,7 +200,7 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
                 let Some(reference) = ref_from_proto(term_ref) else {
                     return Err(Trailer::error(
                         StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
+                        codes::INVALID_REQUEST,
                         "Invalid terminal reference.",
                     ));
                 };
@@ -211,7 +209,7 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
             None => {
                 return Err(Trailer::error(
                     StatusCode::InvalidArgument,
-                    DOMAIN_CODE_INVALID_REQUEST,
+                    codes::INVALID_REQUEST,
                     "Missing target.",
                 ));
             }
@@ -225,17 +223,17 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
             .map_err(|code| match code {
                 "delivery_unavailable" => Trailer::error(
                     StatusCode::NotFound,
-                    DOMAIN_CODE_DELIVERY_UNAVAILABLE,
+                    codes::DELIVERY_UNAVAILABLE,
                     "Delivery is unavailable.",
                 ),
                 "session_required" => Trailer::error(
                     StatusCode::Unauthenticated,
-                    DOMAIN_CODE_SESSION_REQUIRED,
+                    codes::SESSION_REQUIRED,
                     "Session is no longer active.",
                 ),
                 _ => Trailer::error(
                     StatusCode::InvalidArgument,
-                    DOMAIN_CODE_INVALID_REQUEST,
+                    codes::INVALID_REQUEST,
                     "Invalid open target.",
                 ),
             })?;
@@ -263,16 +261,16 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
     ) -> Result<ReportHandoffFocusResponse, Trailer> {
         let target = match request.terminal {
             Some(t) => {
-                if t.core_id.is_empty() || t.address.is_empty() {
+                if t.core_id.is_empty() || t.terminal_id.is_empty() {
                     return Err(Trailer::error(
                         StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
+                        codes::INVALID_REQUEST,
                         "Invalid handoff terminal target.",
                     ));
                 }
                 Some(HandoffTarget {
                     core_id: t.core_id,
-                    address: t.address,
+                    address: t.terminal_id,
                 })
             }
             None => None,

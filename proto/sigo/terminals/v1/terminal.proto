@@ -1,0 +1,49 @@
+syntax = "proto3";
+
+package sigo.terminals.v1;
+
+import "sigo/rpc/v1/rpc.proto";
+
+service TerminalService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  rpc SendInput(SendInputRequest) returns (SendInputResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ExecProgram(ExecProgramRequest) returns (ExecProgramResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+}
+
+message TerminalRef {
+  string environment_id = 1;
+  string core_id = 2;
+  string terminal_id = 3;
+}
+
+message SendInputRequest {
+  TerminalRef reference = 1;
+  bytes data = 2;
+}
+
+message SendInputResponse {
+  bool accepted = 1;
+  string error_code = 2;
+}
+
+message ExecProgramRequest {
+  TerminalRef reference = 1;
+  repeated string argv = 2;
+  uint32 timeout_seconds = 3;
+}
+
+message ExecProgramResponse {
+  bytes stdout = 1;
+  bytes stderr = 2;
+  bool has_exit_code = 3;
+  int32 exit_code = 4;
+  bool timed_out = 5;
+  bool truncated = 6;
+  string error_code = 7;
+}

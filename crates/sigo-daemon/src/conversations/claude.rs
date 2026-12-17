@@ -106,19 +106,19 @@ pub fn read_claude_session_file(
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
             ) =>
         {
-            return Err(UnavailableReason::NoSessionForPid);
+            return Err(UnavailableReason::NoConversationForPid);
         }
-        Err(_) => return Err(UnavailableReason::InvalidSessionFile),
+        Err(_) => return Err(UnavailableReason::InvalidTranscriptFile),
     };
     let Ok(Value::Object(obj)) = serde_json::from_str::<Value>(&raw) else {
-        return Err(UnavailableReason::InvalidSessionFile);
+        return Err(UnavailableReason::InvalidTranscriptFile);
     };
     let Some(session_id) = obj
         .get("sessionId")
         .and_then(Value::as_str)
         .filter(|s| is_valid_claude_session_id(s))
     else {
-        return Err(UnavailableReason::InvalidSessionFile);
+        return Err(UnavailableReason::InvalidTranscriptFile);
     };
     let cwd = obj
         .get("cwd")

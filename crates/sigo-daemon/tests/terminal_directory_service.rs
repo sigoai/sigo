@@ -19,14 +19,14 @@ use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
-    DirectoryTerminalRef, ListDirectoryRequest, ListDirectoryResponse, ReadFinishedScreenRequest,
+    ListDirectoryRequest, ListDirectoryResponse, ReadFinishedScreenRequest,
     ReadFinishedScreenResponse, ReadTerminalPreviewsRequest, ReadTerminalPreviewsResponse,
     RerunTerminalRequest, RerunTerminalResponse, StageScreenshotRequest, StageScreenshotResponse,
-    StreamTerminalPreviewsRequest, StreamTerminalPreviewsResponse,
+    StreamTerminalPreviewsRequest, StreamTerminalPreviewsResponse, TerminalRef,
     stream_terminal_previews_response, terminal_directory_service::methods as dir_methods,
 };
-use sigo_protocol::{DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_TERMINAL_UNAVAILABLE};
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
+use sigo_types::error::codes;
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -259,12 +259,12 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         .find(|t| t.name.as_deref() == Some("dir-probe"))
         .expect("live probe listed");
     assert_eq!(live_probe.state, "live");
-    let live_addr = live_probe.address.clone();
+    let live_addr = live_probe.terminal_id.clone();
 
     let cold_term = listed_core
         .terminals
         .iter()
-        .find(|t| t.address == finished_addr)
+        .find(|t| t.terminal_id == finished_addr)
         .expect("finished terminal listed");
     assert_eq!(cold_term.state, "finished");
     assert_eq!(cold_term.exit_code, Some(7));
@@ -274,10 +274,10 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         .unary(
             dir_methods::READ_FINISHED_SCREEN,
             &ReadFinishedScreenRequest {
-                reference: Some(DirectoryTerminalRef {
+                reference: Some(TerminalRef {
                     environment_id: env_id.clone(),
                     core_id: core_id.clone(),
-                    address: finished_addr.clone(),
+                    terminal_id: finished_addr.clone(),
                 }),
             },
             opts.clone(),
@@ -291,10 +291,10 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         .unary::<ReadFinishedScreenRequest, ReadFinishedScreenResponse>(
             dir_methods::READ_FINISHED_SCREEN,
             &ReadFinishedScreenRequest {
-                reference: Some(DirectoryTerminalRef {
+                reference: Some(TerminalRef {
                     environment_id: env_id.clone(),
                     core_id: core_id.clone(),
-                    address: live_addr.clone(),
+                    terminal_id: live_addr.clone(),
                 }),
             },
             opts.clone(),
@@ -304,15 +304,15 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     assert!(matches!(
         live_err,
         RpcError::Status { status, ref domain_code, .. }
-            if status == StatusCode::NotFound as i32 && domain_code == DOMAIN_CODE_TERMINAL_UNAVAILABLE
+            if status == StatusCode::NotFound as i32 && domain_code == codes::TERMINAL_UNAVAILABLE
     ));
 
     // --- Test 3: RerunTerminal (with coalescing) ---
     let rerun_req = RerunTerminalRequest {
-        reference: Some(DirectoryTerminalRef {
+        reference: Some(TerminalRef {
             environment_id: env_id.clone(),
             core_id: core_id.clone(),
-            address: rerun_old.clone(),
+            terminal_id: rerun_old.clone(),
         }),
     };
     let (r1, r2) = tokio::join!(
@@ -327,8 +327,8 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
             opts.clone(),
         ),
     );
-    let new_addr_1 = r1.expect("rerun 1").address;
-    let new_addr_2 = r2.expect("rerun 2").address;
+    let new_addr_1 = r1.expect("rerun 1").terminal_id;
+    let new_addr_2 = r2.expect("rerun 2").terminal_id;
     assert_eq!(new_addr_1, new_addr_2, "concurrent reruns must coalesce");
     assert_ne!(new_addr_1, rerun_old);
 
@@ -363,10 +363,10 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
             .unary(
                 dir_methods::READ_TERMINAL_PREVIEWS,
                 &ReadTerminalPreviewsRequest {
-                    references: vec![DirectoryTerminalRef {
+                    references: vec![TerminalRef {
                         environment_id: env_id.clone(),
                         core_id: core_id.clone(),
-                        address: cat_addr.clone(),
+                        terminal_id: cat_addr.clone(),
                     }],
                     lines: Some(10),
                 },
@@ -391,10 +391,10 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         .expect("StreamTerminalPreviews open_call");
     preview_stream
         .send_request(&StreamTerminalPreviewsRequest {
-            references: vec![DirectoryTerminalRef {
+            references: vec![TerminalRef {
                 environment_id: env_id.clone(),
                 core_id: core_id.clone(),
-                address: cat_addr.clone(),
+                terminal_id: cat_addr.clone(),
             }],
             lines: Some(10),
             resume_cursor: None,
@@ -468,10 +468,10 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         .unary(
             dir_methods::STAGE_SCREENSHOT,
             &StageScreenshotRequest {
-                target: Some(DirectoryTerminalRef {
+                target: Some(TerminalRef {
                     environment_id: env_id.clone(),
                     core_id: core_id.clone(),
-                    address: live_addr.clone(),
+                    terminal_id: live_addr.clone(),
                 }),
                 name: "Screenshot.png".to_owned(),
                 data: png_bytes.clone(),
@@ -491,10 +491,10 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         .unary::<StageScreenshotRequest, StageScreenshotResponse>(
             dir_methods::STAGE_SCREENSHOT,
             &StageScreenshotRequest {
-                target: Some(DirectoryTerminalRef {
+                target: Some(TerminalRef {
                     environment_id: env_id.clone(),
                     core_id: core_id.clone(),
-                    address: live_addr.clone(),
+                    terminal_id: live_addr.clone(),
                 }),
                 name: "Invalid.png".to_owned(),
                 data: b"This is not a PNG.".to_vec(),
@@ -506,7 +506,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     assert!(matches!(
         bad_img_err,
         RpcError::Status { status, ref domain_code, .. }
-            if status == StatusCode::InvalidArgument as i32 && domain_code == DOMAIN_CODE_INVALID_REQUEST
+            if status == StatusCode::InvalidArgument as i32 && domain_code == codes::INVALID_REQUEST
     ));
 
     session.close("test complete");

@@ -233,9 +233,11 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         .expect("hello over swapped symlink");
     assert_eq!(hello.protocol_version, 1);
     let catalog = client
-        .list_catalog(Duration::from_secs(2))
+        .get_workbench_catalog(Duration::from_secs(2))
         .await
-        .expect("list_catalog after skipped core adoption");
+        .expect("get_workbench_catalog after skipped core adoption")
+        .catalog
+        .expect("catalog payload");
     assert!(catalog.targets.is_empty());
 
     client.close();
@@ -290,15 +292,17 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
     let mut target_ref = None;
     for _ in 0..40 {
         let catalog = client
-            .list_catalog(Duration::from_secs(2))
+            .get_workbench_catalog(Duration::from_secs(2))
             .await
-            .expect("list catalog");
+            .expect("get workbench catalog")
+            .catalog
+            .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "cat-lat") {
                 target_ref = Some(TerminalReference {
                     environment_id: catalog.environment_id.clone(),
                     core_id: target.id.clone(),
-                    address: t.address.clone(),
+                    address: t.terminal_id.clone(),
                 });
                 break;
             }
@@ -511,15 +515,17 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
     let mut target_ref = None;
     for _ in 0..40 {
         let catalog = client
-            .list_catalog(Duration::from_secs(2))
+            .get_workbench_catalog(Duration::from_secs(2))
             .await
-            .expect("list catalog");
+            .expect("get workbench catalog")
+            .catalog
+            .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "seq-ring") {
                 target_ref = Some(TerminalReference {
                     environment_id: catalog.environment_id.clone(),
                     core_id: target.id.clone(),
-                    address: t.address.clone(),
+                    address: t.terminal_id.clone(),
                 });
                 break;
             }

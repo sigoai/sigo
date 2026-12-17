@@ -8,8 +8,9 @@ use std::time::Duration;
 
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
-use sigo_protocol::environment::v1::{CoreDiagnostics, DegradedCapabilityCode};
-use sigo_protocol::terminal::v1::PrepareRestartResponse;
+use sigo_protocol::environment::v1::{
+    CoreDiagnostics, DegradedCapabilityCode, PrepareRestartResponse,
+};
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::time::{Clock, SystemClock};

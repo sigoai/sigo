@@ -23,7 +23,6 @@ use sigo_channel::carrier::{
 };
 use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
 use sigo_types::secret::{SecretBytes, SecretString};
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -36,16 +35,11 @@ use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::account_link::AccountLinkError;
 use crate::clock::now_ms_u64;
-use crate::core_manage::{
-    SelectCoreError, account_link_status_to_json, core_log_to_json, core_state_to_json,
-};
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session_with_options};
-use crate::terminal_directory::directory_response_to_json;
 
 /// Persisted owner-only local signing key (`0600`), reused across ordinary daemon restarts so
 /// open Local workbenches stay signed in (ADR-0068, ADR-0072).
@@ -66,16 +60,6 @@ pub const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
 pub const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 
 const LOCAL_SESSION_PATH: &str = "/api/local/session";
-const PROTOCOL_HELLO_PATH: &str = "/api/protocol/hello";
-const HOST_DAEMON_STATUS_PATH: &str = "/api/companion";
-const TERMINALS_PATH: &str = "/api/terminals";
-const LOCAL_ENVIRONMENT_PATH: &str = "/api/environment";
-const ACCOUNT_LINK_PATH: &str = "/api/account/link";
-const ACCOUNT_LINK_STATUS_PATH: &str = "/api/account/link/status";
-const CORE_STATE_PATH: &str = "/api/core";
-const CORE_SELECT_PATH: &str = "/api/core/select";
-const CORE_LOG_PATH: &str = "/api/core/log";
-const CORE_POWER_PATH: &str = "/api/core/power";
 
 const MAX_HTTP_HEADER_BYTES: usize = 16 * 1024;
 const MAX_API_BODY_BYTES: usize = 4096;
@@ -1097,46 +1081,7 @@ async fn handle_connection(
         .await;
     }
 
-    if req.method != "POST" {
-        return write_api_error(
-            &mut stream,
-            "405 Method Not Allowed",
-            "method_not_allowed",
-            Some(("Allow", "POST")),
-        )
-        .await;
-    }
-
-    let body = match read_body_limited(&mut stream, &req, MAX_API_BODY_BYTES).await {
-        Ok(b) => b,
-        Err(BodyReadError::TooLarge) => {
-            return write_api_error(
-                &mut stream,
-                "413 Payload Too Large",
-                "payload_too_large",
-                None,
-            )
-            .await;
-        }
-        Err(BodyReadError::Invalid) => {
-            return write_api_error(&mut stream, "400 Bad Request", "invalid_request", None).await;
-        }
-        Err(BodyReadError::Io) => return Ok(()),
-    };
-
-    match path_only {
-        PROTOCOL_HELLO_PATH => handle_protocol_hello_http(&mut stream, &body, &ctx).await,
-        HOST_DAEMON_STATUS_PATH => handle_companion_status_http(&mut stream, &ctx).await,
-        TERMINALS_PATH => handle_terminals_directory_http(&mut stream, &ctx).await,
-        LOCAL_ENVIRONMENT_PATH => handle_local_environment_http(&mut stream, &ctx).await,
-        ACCOUNT_LINK_STATUS_PATH => handle_account_link_status_http(&mut stream, &ctx).await,
-        ACCOUNT_LINK_PATH => handle_account_link_http(&mut stream, &body, &ctx).await,
-        CORE_STATE_PATH => handle_core_state_http(&mut stream, &ctx).await,
-        CORE_SELECT_PATH => handle_core_select_http(&mut stream, &body, &ctx).await,
-        CORE_LOG_PATH => handle_core_log_http(&mut stream, &ctx).await,
-        CORE_POWER_PATH => handle_core_power_http(&mut stream, &body, &ctx).await,
-        _ => write_api_error(&mut stream, "404 Not Found", "not_found", None).await,
-    }
+    write_api_error(&mut stream, "404 Not Found", "not_found", None).await
 }
 
 async fn handle_local_session_http(
@@ -1187,259 +1132,6 @@ async fn handle_local_session_http(
         Some("application/json"),
         &headers,
         br#"{"owner":true}"#,
-    )
-    .await
-}
-
-async fn handle_protocol_hello_http(
-    stream: &mut TcpStream,
-    body: &[u8],
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct ClientHello {
-        protocol_version: Vec<u32>,
-        app_version: String,
-        features: Vec<String>,
-    }
-    let parsed = match serde_json::from_slice::<ClientHello>(body) {
-        Ok(v) if !v.protocol_version.is_empty() && v.protocol_version.len() <= 16 => v,
-        _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
-    };
-    if !is_valid_app_version(&parsed.app_version)
-        || parsed.features.len() > 32
-        || parsed.features.iter().any(|f| !is_valid_feature_name(f))
-    {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    }
-
-    let daemon_features = &ctx.rpc_state.features;
-    let result = match negotiate_hello(
-        &parsed.protocol_version,
-        &parsed.features,
-        SUPPORTED_PROTOCOL_VERSIONS,
-        daemon_features,
-    ) {
-        Ok((protocol_version, features)) => serde_json::json!({
-            "kind": "compatible",
-            "protocolVersion": protocol_version,
-            "features": features,
-        }),
-        Err(action) => serde_json::json!({
-            "kind": "incompatible",
-            "action": action,
-        }),
-    };
-    let reply = serde_json::json!({
-        "daemon": {
-            "protocolVersion": SUPPORTED_PROTOCOL_VERSIONS,
-            "appVersion": ctx.rpc_state.app_version,
-            "features": daemon_features,
-        },
-        "result": result,
-    });
-    let encoded = serde_json::to_vec(&reply).unwrap_or_default();
-    write_http_response(
-        stream,
-        "200 OK",
-        Some("application/json"),
-        API_SECURITY_HEADERS,
-        &encoded,
-    )
-    .await
-}
-
-async fn write_json_ok(stream: &mut TcpStream, value: &serde_json::Value) -> std::io::Result<()> {
-    let encoded = serde_json::to_vec(value).unwrap_or_default();
-    write_http_response(
-        stream,
-        "200 OK",
-        Some("application/json"),
-        API_SECURITY_HEADERS,
-        &encoded,
-    )
-    .await
-}
-
-async fn handle_local_environment_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let env = ctx.rpc_state.streams.account_linker().local_environment();
-    write_json_ok(
-        stream,
-        &serde_json::json!({ "id": env.id, "name": env.name }),
-    )
-    .await
-}
-
-async fn handle_account_link_status_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let status = ctx.rpc_state.streams.account_linker().status();
-    let payload = account_link_status_to_json(status.linked.as_ref(), status.login.as_ref());
-    write_json_ok(stream, &payload).await
-}
-
-async fn handle_account_link_http(
-    stream: &mut TcpStream,
-    body: &[u8],
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    #[derive(Deserialize)]
-    struct LinkBody {
-        service: String,
-        #[serde(default)]
-        bearer: Option<SecretString>,
-    }
-    let Ok(parsed) = serde_json::from_slice::<LinkBody>(body) else {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    };
-    match ctx
-        .rpc_state
-        .streams
-        .account_linker()
-        .link(
-            &parsed.service,
-            parsed.bearer.as_ref().map(SecretString::expose_secret),
-        )
-        .await
-    {
-        Ok(resp) => {
-            let payload = account_link_status_to_json(resp.linked.as_ref(), resp.login.as_ref());
-            write_json_ok(stream, &payload).await
-        }
-        Err(AccountLinkError::InvalidRequest(_)) => {
-            write_api_error(stream, "400 Bad Request", "invalid_request", None).await
-        }
-    }
-}
-
-async fn handle_core_state_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let state = ctx.rpc_state.streams.core_manager().get_core_state().await;
-    write_json_ok(stream, &core_state_to_json(&state)).await
-}
-
-async fn handle_core_select_http(
-    stream: &mut TcpStream,
-    body: &[u8],
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    #[derive(Deserialize)]
-    struct SelectBody {
-        socket: String,
-    }
-    let Ok(parsed) = serde_json::from_slice::<SelectBody>(body) else {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    };
-    match ctx
-        .rpc_state
-        .streams
-        .core_manager()
-        .select_core(&parsed.socket)
-        .await
-    {
-        Ok(resp) => {
-            let outcome =
-                match sigo_protocol::environment::v1::CoreSelectOutcome::try_from(resp.outcome) {
-                    Ok(sigo_protocol::environment::v1::CoreSelectOutcome::Selected) => "selected",
-                    Ok(sigo_protocol::environment::v1::CoreSelectOutcome::Explicit) => "explicit",
-                    _ => "not_found",
-                };
-            write_json_ok(stream, &serde_json::json!({ "outcome": outcome })).await
-        }
-        Err(SelectCoreError::InvalidRequest(_)) => {
-            write_api_error(stream, "400 Bad Request", "invalid_request", None).await
-        }
-        Err(SelectCoreError::Store(_)) => {
-            write_api_error(stream, "500 Internal Server Error", "internal_error", None).await
-        }
-    }
-}
-
-async fn handle_core_log_http(stream: &mut TcpStream, ctx: &GatewayContext) -> std::io::Result<()> {
-    let log = ctx.rpc_state.streams.core_manager().get_core_log();
-    write_json_ok(stream, &core_log_to_json(&log)).await
-}
-
-async fn handle_core_power_http(
-    stream: &mut TcpStream,
-    body: &[u8],
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    #[derive(Deserialize)]
-    struct PowerBody {
-        event: String,
-        at: i64,
-    }
-    let Ok(parsed) = serde_json::from_slice::<PowerBody>(body) else {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    };
-    let event = match parsed.event.as_str() {
-        "suspend" => sigo_protocol::environment::v1::CorePowerEventKind::Suspend,
-        "resume" => sigo_protocol::environment::v1::CorePowerEventKind::Resume,
-        _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
-    };
-    if parsed.at < 0 {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    }
-    let resp = ctx
-        .rpc_state
-        .streams
-        .core_manager()
-        .report_power(event, parsed.at)
-        .await;
-    let state = match sigo_protocol::environment::v1::CorePowerState::try_from(resp.state) {
-        Ok(sigo_protocol::environment::v1::CorePowerState::Suspended) => "suspended",
-        Ok(sigo_protocol::environment::v1::CorePowerState::Probing) => "probing",
-        _ => "idle",
-    };
-    write_json_ok(stream, &serde_json::json!({ "ok": true, "state": state })).await
-}
-
-async fn handle_companion_status_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let payload = serde_json::json!({
-        "host": ctx.rpc_state.host,
-        "pid": ctx.rpc_state.pid,
-        "version": ctx.rpc_state.app_version,
-        "startedAt": ctx.rpc_state.started_at_ms,
-    });
-    let encoded = serde_json::to_vec(&payload).unwrap_or_default();
-    write_http_response(
-        stream,
-        "200 OK",
-        Some("application/json"),
-        API_SECURITY_HEADERS,
-        &encoded,
-    )
-    .await
-}
-
-async fn handle_terminals_directory_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let Ok(resp) = ctx.rpc_state.terminal_directory.list_directory(false).await else {
-        return write_api_error(stream, "503 Service Unavailable", "core_unavailable", None).await;
-    };
-    let Some(payload) = directory_response_to_json(&resp) else {
-        return write_api_error(stream, "503 Service Unavailable", "core_unavailable", None).await;
-    };
-    let encoded = serde_json::to_vec(&payload).unwrap_or_default();
-    write_http_response(
-        stream,
-        "200 OK",
-        Some("application/json"),
-        API_SECURITY_HEADERS,
-        &encoded,
     )
     .await
 }
@@ -1866,22 +1558,6 @@ fn is_base64url(s: &str) -> bool {
 
 fn is_valid_secret(s: &str) -> bool {
     s.len() == 43 && is_base64url(s)
-}
-
-fn is_valid_app_version(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 80
-        && s.as_bytes()[0].is_ascii_alphanumeric()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'))
-}
-
-fn is_valid_feature_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && s.as_bytes()[0].is_ascii_lowercase()
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// Pure-Rust RFC 2104 HMAC-SHA256 using `sha2::Sha256` (zero `aws-lc-rs` on daemon startup).

@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use thiserror::Error;
 
 /// Errors surfaced by `sigo-store` operations.
@@ -60,24 +60,26 @@ impl StoreError {
 impl IntoDomainError for StoreError {
     fn into_domain_error(self) -> DomainError {
         let (kind, code) = if self.is_corrupt() {
-            (ErrorKind::Internal, "store_corrupt")
+            (ErrorKind::Internal, codes::STORE_CORRUPT)
         } else if self.is_sqlite_busy() {
-            (ErrorKind::Unavailable, "store_busy")
+            (ErrorKind::Unavailable, codes::STORE_BUSY)
         } else {
             match &self {
                 Self::Io(_) | Self::Sqlite(_) | Self::Corrupt { .. } => {
-                    (ErrorKind::Internal, "internal_error")
+                    (ErrorKind::Internal, codes::INTERNAL_ERROR)
                 }
-                Self::InvalidPermissions { .. } => {
-                    (ErrorKind::FailedPrecondition, "store_permissions_invalid")
-                }
+                Self::InvalidPermissions { .. } => (
+                    ErrorKind::FailedPrecondition,
+                    codes::STORE_PERMISSIONS_INVALID,
+                ),
                 Self::MigrationRehearsalFailed { .. } => {
-                    (ErrorKind::Internal, "store_migration_failed")
+                    (ErrorKind::Internal, codes::STORE_MIGRATION_FAILED)
                 }
-                Self::WriterClosed => (ErrorKind::Unavailable, "store_closed"),
-                Self::LockUnidentified => {
-                    (ErrorKind::FailedPrecondition, "instance_lock_unidentified")
-                }
+                Self::WriterClosed => (ErrorKind::Unavailable, codes::STORE_CLOSED),
+                Self::LockUnidentified => (
+                    ErrorKind::FailedPrecondition,
+                    codes::INSTANCE_LOCK_UNIDENTIFIED,
+                ),
             }
         };
         DomainError::new(kind, code, self.to_string())

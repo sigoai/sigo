@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
+use sigo_protocol::access::v1::ListOwnerDevicesResponse;
 use sigo_protocol::environment::v1::{
-    ComputerMutationAction, ComputerMutationOutcome, ListLocalDevicesResponse,
-    MutateComputerRequest,
+    EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
 };
 use sigo_service_client::account::{AccountUser, DeviceCode, DeviceTokenPoll, format_user_code};
 use sigo_service_client::environments::{
@@ -876,7 +876,7 @@ async fn mutate_computer(
     state_dir: &Path,
     catalog: &ComputerCatalog,
     selected: &CatalogEntry,
-    action: ComputerMutationAction,
+    action: EnvironmentMutationAction,
     new_name: Option<&str>,
 ) -> Result<(), CliError> {
     let computer = &selected.computer;
@@ -894,7 +894,7 @@ async fn mutate_computer(
 
     match lock_outcome {
         AcquireOutcome::Acquired(mut lock) => {
-            if !computer.local || action == ComputerMutationAction::Unlink {
+            if !computer.local || action == EnvironmentMutationAction::Unlink {
                 lock.release();
                 return Err(CliError::new(
                     ErrorCode::ComputerOffline,
@@ -952,11 +952,11 @@ async fn mutate_computer(
                 .await
                 .map_err(map_local_rpc_err)?;
             let reply = client
-                .mutate_computer(
-                    &MutateComputerRequest {
+                .mutate_environment(
+                    &MutateEnvironmentRequest {
                         action: action as i32,
                         service_origin: catalog.service.as_str().to_owned(),
-                        computer_id: computer.id.clone(),
+                        environment_id: computer.id.clone(),
                         generation: generation.to_owned(),
                         bearer: catalog.bearer.expose_secret().to_owned(),
                         name: new_name.unwrap_or_default().to_owned(),
@@ -967,8 +967,10 @@ async fn mutate_computer(
                 .map_err(map_local_rpc_err)?;
             client.close();
 
-            match ComputerMutationOutcome::try_from(reply.outcome) {
-                Ok(ComputerMutationOutcome::Renamed | ComputerMutationOutcome::Unlinked) => Ok(()),
+            match EnvironmentMutationOutcome::try_from(reply.outcome) {
+                Ok(EnvironmentMutationOutcome::Renamed | EnvironmentMutationOutcome::Unlinked) => {
+                    Ok(())
+                }
                 _ => Err(report_remote_mutation_error(
                     &reply.error_code,
                     &computer.id,
@@ -999,7 +1001,7 @@ async fn rename_async(
             &state_dir,
             &catalog,
             selected,
-            ComputerMutationAction::Rename,
+            EnvironmentMutationAction::Rename,
             Some(&validated_name),
         )
         .await?;
@@ -1049,7 +1051,7 @@ async fn computer_unlink_async(
             &state_dir,
             &catalog,
             selected,
-            ComputerMutationAction::Unlink,
+            EnvironmentMutationAction::Unlink,
             None,
         )
         .await?;
@@ -1813,18 +1815,18 @@ async fn device_list_async(
     Ok(())
 }
 
-async fn query_local_devices(state_dir: &Path) -> Result<ListLocalDevicesResponse, CliError> {
+async fn query_local_devices(state_dir: &Path) -> Result<ListOwnerDevicesResponse, CliError> {
     if let Ok(client) = LocalDaemonClient::connect(state_dir, LOCAL_RPC_TIMEOUT).await {
         let _ = client
             .hello(APP_VERSION, vec!["computer".to_owned()], LOCAL_RPC_TIMEOUT)
             .await;
-        if let Ok(resp) = client.list_local_devices(LOCAL_RPC_TIMEOUT).await {
+        if let Ok(resp) = client.list_owner_devices(LOCAL_RPC_TIMEOUT).await {
             client.close();
             return Ok(resp);
         }
         client.close();
     }
-    Ok(sigo_daemon::computer::read_local_devices_snapshot(
+    Ok(sigo_daemon::computer::read_owner_devices_snapshot(
         state_dir,
     ))
 }

@@ -9,11 +9,8 @@ use sigo_protocol::workspaces::v1::{
     ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
     SelectWorkspaceResponse, WorkspaceReplicaService,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING,
-    DOMAIN_CODE_USAGE,
-};
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::error::codes;
 
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_server::DaemonRpcState;
@@ -21,9 +18,9 @@ use crate::workspace_replica::ReplicaError;
 
 fn replica_error_to_trailer(err: ReplicaError) -> Trailer {
     let status = match err.domain_code {
-        DOMAIN_CODE_SIGN_IN_REQUIRED => StatusCode::Unauthenticated,
-        DOMAIN_CODE_ACCOUNT_MISMATCH | DOMAIN_CODE_SYNC_PENDING => StatusCode::FailedPrecondition,
-        DOMAIN_CODE_USAGE => StatusCode::InvalidArgument,
+        codes::SIGN_IN_REQUIRED => StatusCode::Unauthenticated,
+        codes::ACCOUNT_MISMATCH | codes::SYNC_PENDING => StatusCode::FailedPrecondition,
+        codes::USAGE => StatusCode::InvalidArgument,
         _ => StatusCode::Internal,
     };
     Trailer::error(status, err.domain_code, err.message)

@@ -1230,8 +1230,10 @@ mod tests {
         RelayHealthState, StatusResponse,
     };
     use crate::rpc::v1::{StatusCode, Trailer};
-    use crate::terminal::v1::{ExecProgramRequest, ExecProgramResponse, TerminalRef};
-    use crate::terminals::v1::{GetCatalogResponse, ReadScreenRequest, WorkbenchTerminalRef};
+    use crate::terminals::v1::{
+        EnvironmentCatalog, ExecProgramRequest, ExecProgramResponse, GetCatalogResponse,
+        ReadScreenRequest, TerminalRef,
+    };
 
     #[test]
     fn registry_discovers_all_services_and_classifies_mutating_methods() {
@@ -1270,7 +1272,7 @@ mod tests {
         assert!(wait.server_streaming);
 
         let mutate = reg
-            .resolve_method("ComputerService/MutateComputer")
+            .resolve_method("EnvironmentService/MutateEnvironment")
             .unwrap();
         assert!(mutate.is_mutating);
 
@@ -1344,7 +1346,7 @@ mod tests {
             "reference": {
                 "environmentId": "env-42",
                 "coreId": "core-1",
-                "address": "t1"
+                "terminalId": "t1"
             },
             "lines": 0
         });
@@ -1355,10 +1357,10 @@ mod tests {
         assert_eq!(
             decoded_req,
             ReadScreenRequest {
-                reference: Some(WorkbenchTerminalRef {
+                reference: Some(TerminalRef {
                     environment_id: "env-42".to_owned(),
                     core_id: "core-1".to_owned(),
-                    address: "t1".to_owned(),
+                    terminal_id: "t1".to_owned(),
                 }),
                 lines: 0,
             }
@@ -1367,10 +1369,13 @@ mod tests {
         let empty_catalog = reg
             .decode_proto_to_json(
                 "sigo.terminals.v1.GetCatalogResponse",
-                &GetCatalogResponse::default().encode_to_vec(),
+                &GetCatalogResponse {
+                    catalog: Some(EnvironmentCatalog::default()),
+                }
+                .encode_to_vec(),
             )
             .unwrap();
-        assert_eq!(empty_catalog["targets"], json!([]));
+        assert_eq!(empty_catalog["catalog"]["targets"], json!([]));
     }
 
     #[test]
@@ -1380,13 +1385,13 @@ mod tests {
             "reference": {
                 "environmentId": "env-1",
                 "coreId": "core-1",
-                "address": "t1"
+                "terminalId": "t1"
             },
             "argv": ["/bin/sh", "-c", "printf ok"],
             "timeoutSeconds": 10
         });
         let req_bytes = reg
-            .encode_json_to_proto("sigo.terminal.v1.ExecProgramRequest", &exec_req_json)
+            .encode_json_to_proto("sigo.terminals.v1.ExecProgramRequest", &exec_req_json)
             .unwrap();
         assert_eq!(
             ExecProgramRequest::decode(req_bytes.as_slice()).unwrap(),
@@ -1394,7 +1399,7 @@ mod tests {
                 reference: Some(TerminalRef {
                     environment_id: "env-1".to_owned(),
                     core_id: "core-1".to_owned(),
-                    address: "t1".to_owned(),
+                    terminal_id: "t1".to_owned(),
                 }),
                 argv: vec!["/bin/sh".into(), "-c".into(), "printf ok".into()],
                 timeout_seconds: 10,
@@ -1412,7 +1417,7 @@ mod tests {
         };
         let resp_json = reg
             .decode_proto_to_json(
-                "sigo.terminal.v1.ExecProgramResponse",
+                "sigo.terminals.v1.ExecProgramResponse",
                 &exec_resp.encode_to_vec(),
             )
             .unwrap();

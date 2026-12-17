@@ -14,10 +14,10 @@ use sigo_daemon::agents::projection::{
 };
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_daemon::clock::now_ms_u64;
-use sigo_protocol::environment::v1::{RemoteAgentWaitEventKind, RemoteComputerOutcome};
+use sigo_protocol::environment::v1::PeerEnvironmentOutcome;
 use sigo_protocol::terminals::v1::{
-    AgentRequest as ProtoAgentRequest, AgentTerminalRef, ReplyAgentRequest, ReplyInputKind,
-    StopAgentRequest, WaitAgentEventKind, WaitAgentRequest,
+    AgentRequest as ProtoAgentRequest, ReplyAgentRequest, ReplyInputKind, StopAgentRequest,
+    TerminalRef, WaitAgentEventKind, WaitAgentRequest,
 };
 use sigo_records::reference::{
     ReferenceComputer, ReferenceLocation, ReferencePane, ReferenceResolution, ReferenceSpace,
@@ -31,8 +31,8 @@ use crate::failure::{FailureContext, local_client_failure, reported_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{
-    list_remote_agents, open_remote_agent_wait, pending_remote_approval_error,
-    remote_agent_entry_to_proto, reply_remote_agent, report_remote_failure, stop_remote_agent,
+    list_remote_agents, open_remote_agent_wait, pending_remote_approval_error, reply_remote_agent,
+    report_remote_failure, stop_remote_agent,
 };
 use crate::table::format_table;
 use crate::terminal::{
@@ -756,10 +756,10 @@ pub fn run_reply(
         };
         let reply_req = ReplyAgentRequest {
             request: Some(ProtoAgentRequest {
-                reference: Some(AgentTerminalRef {
+                reference: Some(TerminalRef {
                     environment_id: request.reference.environment_id,
                     core_id: request.reference.core_id,
-                    address: request.reference.address,
+                    terminal_id: request.reference.address,
                 }),
                 created_at: request.created_at,
                 turn: request.turn,
@@ -896,10 +896,10 @@ pub fn run_stop(
             command,
         )?;
         let stop_req = StopAgentRequest {
-            reference: Some(AgentTerminalRef {
+            reference: Some(TerminalRef {
                 environment_id: selected.entry.reference.environment_id.clone(),
                 core_id: selected.entry.reference.core_id.clone(),
-                address: selected.entry.reference.address.clone(),
+                terminal_id: selected.entry.reference.address.clone(),
             }),
             has_created_at: selected.entry.created_at.is_some(),
             created_at: selected.entry.created_at.unwrap_or(0),
@@ -1017,10 +1017,10 @@ pub fn run_wait(
         };
         let row = selected.row.clone();
         let wait_req = WaitAgentRequest {
-            reference: Some(AgentTerminalRef {
+            reference: Some(TerminalRef {
                 environment_id: selected.entry.reference.environment_id.clone(),
                 core_id: selected.entry.reference.core_id.clone(),
-                address: selected.entry.reference.address.clone(),
+                terminal_id: selected.entry.reference.address.clone(),
             }),
             has_created_at: selected.entry.created_at.is_some(),
             created_at: selected.entry.created_at.unwrap_or(0),
@@ -1171,17 +1171,13 @@ pub fn run_wait(
             };
 
             match next {
-                Ok(Some(resp)) => match RemoteComputerOutcome::try_from(resp.outcome) {
-                    Ok(RemoteComputerOutcome::AgentEvent) => {
-                        let kind = RemoteAgentWaitEventKind::try_from(resp.event_kind)
-                            .unwrap_or(RemoteAgentWaitEventKind::Unspecified);
+                Ok(Some(resp)) => match PeerEnvironmentOutcome::try_from(resp.outcome) {
+                    Ok(PeerEnvironmentOutcome::AgentEvent) => {
+                        let kind = WaitAgentEventKind::try_from(resp.event_kind)
+                            .unwrap_or(WaitAgentEventKind::Unspecified);
                         match kind {
-                            RemoteAgentWaitEventKind::Agent => {
-                                if let Some(entry) = resp
-                                    .entry
-                                    .map(remote_agent_entry_to_proto)
-                                    .and_then(entry_from_proto)
-                                {
+                            WaitAgentEventKind::Agent => {
+                                if let Some(entry) = resp.entry.and_then(entry_from_proto) {
                                     if entry.reference.environment_id != row.computer_id {
                                         final_exit = Some(output.failure(&CliError::new(
                                             ErrorCode::Failed,
@@ -1206,11 +1202,8 @@ pub fn run_wait(
                                     }
                                 }
                             }
-                            RemoteAgentWaitEventKind::Done => {
-                                let parsed = resp
-                                    .entry
-                                    .map(remote_agent_entry_to_proto)
-                                    .and_then(entry_from_proto);
+                            WaitAgentEventKind::Done => {
+                                let parsed = resp.entry.and_then(entry_from_proto);
                                 if let Some(ref e) = parsed
                                     && e.reference.environment_id != row.computer_id
                                 {
@@ -1235,15 +1228,15 @@ pub fn run_wait(
                                 final_exit = Some(ExitCode::Success);
                                 break;
                             }
-                            RemoteAgentWaitEventKind::Error => {
+                            WaitAgentEventKind::Error => {
                                 final_exit =
                                     Some(output.failure(&agent_failure(&resp.agent_error_code)));
                                 break;
                             }
-                            RemoteAgentWaitEventKind::Unspecified => {}
+                            WaitAgentEventKind::Unspecified => {}
                         }
                     }
-                    Ok(RemoteComputerOutcome::Pending) => {
+                    Ok(PeerEnvironmentOutcome::Pending) => {
                         final_exit = Some(output.failure(&pending_remote_approval_error(
                             &resp.verification_code,
                             &row.computer_id,

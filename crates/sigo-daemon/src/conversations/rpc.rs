@@ -21,18 +21,19 @@ use herdr_client::types::{
     TerminalInterruptParams, TerminalKeysParams, TerminalReadParams, TerminalSendParams,
     TerminalState,
 };
-use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
 use sigo_protocol::conversations::v1::{
     AnswerFailedEvent, AnswerFailureReason, AnsweredEvent, CallerConversation, ChannelEndReason,
     ChannelErrorCode, ChannelRequest, ChannelResponse, CommandsEvent, ConfigEvent,
     ConfigFailedEvent, ConfigFailureReason, ConfigSetEvent, ConversationEntry,
-    ConversationTerminalRef, ConversationsService, EndEvent, EntriesEvent, ErrorEvent,
-    GetCallerContextRequest, GetCallerContextResponse, ImageFailureReason, MessageKind,
-    NotStartedEvent, OlderEvent, OpenedEvent, SendFailedEvent, SendFailureReason, SentEvent,
-    StopFailedEvent, StopFailureReason, StoppedEvent, SuggestionEvent, UnavailableEvent,
-    UnavailableReason, channel_request, channel_response, conversation_entry,
+    ConversationsService, EndEvent, EntriesEvent, ErrorEvent, GetCallerContextRequest,
+    GetCallerContextResponse, ImageFailureReason, MessageKind, NotStartedEvent, OlderEvent,
+    OpenedEvent, SendFailedEvent, SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason,
+    StoppedEvent, SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request,
+    channel_response, conversation_entry,
 };
+use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{RequestStream, ResponseSink, RpcContext, StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
 
@@ -124,7 +125,7 @@ impl ConversationsService<DaemonAuthorizer> for Conversations {
         if peer.origin != PeerOrigin::UnixSocket {
             return Err(Trailer::error(
                 StatusCode::PermissionDenied,
-                DOMAIN_CODE_PERMISSION_DENIED,
+                codes::PERMISSION_DENIED,
                 "Caller context requires a native Unix socket.",
             ));
         }
@@ -164,10 +165,10 @@ pub(crate) async fn resolve_caller_context_with_pane_created(
     if let AgentContext::Agent(pane) =
         classify_native_caller(peer, &state.streams, &environment_id).await
     {
-        let terminal = ConversationTerminalRef {
+        let terminal = TerminalRef {
             environment_id,
             core_id: pane.terminal.core_id.clone(),
-            address: pane.terminal.address.clone(),
+            terminal_id: pane.terminal.address.clone(),
         };
         response.conversation = caller_conversation(state, &pane, &terminal).await;
         response.terminal = Some(terminal);
@@ -179,7 +180,7 @@ pub(crate) async fn resolve_caller_context_with_pane_created(
 pub(crate) async fn caller_conversation(
     state: &DaemonRpcState,
     pane: &CallerPane,
-    terminal: &ConversationTerminalRef,
+    terminal: &TerminalRef,
 ) -> Option<CallerConversation> {
     let facts = resolve_terminal_facts(state, terminal).await?;
     let agent = facts.app?;
@@ -269,15 +270,15 @@ fn update_open_question(
 
 async fn resolve_terminal_facts(
     state: &DaemonRpcState,
-    reference: &ConversationTerminalRef,
+    reference: &TerminalRef,
 ) -> Option<TerminalFacts> {
     if reference.environment_id != state.environment_id()
         || reference.core_id.is_empty()
-        || reference.address.is_empty()
+        || reference.terminal_id.is_empty()
     {
         return None;
     }
-    if reference.address.contains('/') {
+    if reference.terminal_id.contains('/') {
         return Some(TerminalFacts {
             app: None,
             state: None,
@@ -288,7 +289,7 @@ async fn resolve_terminal_facts(
         });
     }
     if let Some((_, session)) = state.streams.find_core_session(&reference.core_id).await {
-        let term = session.terminal_get(&reference.address).await.ok()?;
+        let term = session.terminal_get(&reference.terminal_id).await.ok()?;
         let app = term
             .status
             .as_ref()
@@ -332,7 +333,7 @@ async fn resolve_terminal_facts(
             .into_iter()
             .find(|m| m.id == reference.core_id && !m.name.is_empty())
         {
-            let routed = format!("{}/{}", machine.name, reference.address);
+            let routed = format!("{}/{}", machine.name, reference.terminal_id);
             let term = session.terminal_get(&routed).await.ok()?;
             let app = term
                 .status
@@ -356,17 +357,17 @@ async fn resolve_terminal_facts(
 
 async fn find_live_local_core_for_terminal(
     state: &DaemonRpcState,
-    reference: &ConversationTerminalRef,
+    reference: &TerminalRef,
 ) -> Option<CoreSession> {
     if reference.environment_id != state.environment_id()
         || reference.core_id.is_empty()
-        || reference.address.is_empty()
-        || reference.address.contains('/')
+        || reference.terminal_id.is_empty()
+        || reference.terminal_id.contains('/')
     {
         return None;
     }
     let (_, session) = state.streams.find_core_session(&reference.core_id).await?;
-    let term = session.terminal_get(&reference.address).await.ok()?;
+    let term = session.terminal_get(&reference.terminal_id).await.ok()?;
     if term.state != TerminalState::Live {
         return None;
     }
@@ -376,7 +377,7 @@ async fn find_live_local_core_for_terminal(
 async fn send_chat_message_to_terminal(
     state: &DaemonRpcState,
     caller: &SessionCaller,
-    reference: &ConversationTerminalRef,
+    reference: &TerminalRef,
     text: String,
 ) -> Result<(), SendFailureReason> {
     if !caller_may_control(state, caller) {
@@ -397,7 +398,7 @@ async fn send_chat_message_to_terminal(
             &TerminalKeysParams {
                 caller: None,
                 keys: clear_keys,
-                terminal: reference.address.clone(),
+                terminal: reference.terminal_id.clone(),
             },
             opts.clone(),
         )
@@ -413,7 +414,7 @@ async fn send_chat_message_to_terminal(
                 caller: None,
                 condition: None,
                 force: Some(false),
-                terminal: reference.address.clone(),
+                terminal: reference.terminal_id.clone(),
                 text,
                 timeout: None,
                 wait: Some(false),
@@ -426,7 +427,7 @@ async fn send_chat_message_to_terminal(
             let holder = resolve_caller_holder(caller, &state.access);
             state
                 .inbox
-                .credit_chat_handler(&reference.core_id, &reference.address, holder);
+                .credit_chat_handler(&reference.core_id, &reference.terminal_id, holder);
             Ok(())
         }
         Err(err) => Err(map_send_core_error(&err)),
@@ -448,7 +449,7 @@ fn map_send_core_error(err: &CoreError) -> SendFailureReason {
 async fn stop_agent_turn_in_terminal(
     state: &DaemonRpcState,
     caller: &SessionCaller,
-    reference: &ConversationTerminalRef,
+    reference: &TerminalRef,
 ) -> Result<(), StopFailureReason> {
     if !caller_may_control(state, caller) {
         return Err(StopFailureReason::Forbidden);
@@ -464,7 +465,7 @@ async fn stop_agent_turn_in_terminal(
         .call_typed::<_, InterruptResult>(
             METHOD_TERMINAL_INTERRUPT,
             &TerminalInterruptParams {
-                terminal: reference.address.clone(),
+                terminal: reference.terminal_id.clone(),
                 timeout: Some(INTERRUPT_WATCH_SECONDS),
             },
             opts,
@@ -485,7 +486,7 @@ async fn stop_agent_turn_in_terminal(
 
 async fn read_terminal_suggestion(
     state: &DaemonRpcState,
-    reference: &ConversationTerminalRef,
+    reference: &TerminalRef,
 ) -> Option<String> {
     let facts = resolve_terminal_facts(state, reference).await?;
     if facts.remote_machine || facts.app.as_deref() != Some(CLAUDE_CODE_APP) {
@@ -496,7 +497,7 @@ async fn read_terminal_suggestion(
         .terminal_read(TerminalReadParams {
             caller: None,
             lines: Some(0),
-            terminal: reference.address.clone(),
+            terminal: reference.terminal_id.clone(),
         })
         .await
         .ok()?;
@@ -512,13 +513,13 @@ enum InternalEvent {
 fn is_not_started_reason(reason: UnavailableReason) -> bool {
     matches!(
         reason,
-        UnavailableReason::NoSessionForPid | UnavailableReason::TranscriptNotFound
+        UnavailableReason::NoConversationForPid | UnavailableReason::TranscriptNotFound
     )
 }
 
 struct OpenTaskConfig {
     id: u64,
-    reference: ConversationTerminalRef,
+    reference: TerminalRef,
     state: Arc<DaemonRpcState>,
     claude_home: PathBuf,
     codex_reports: PathBuf,
@@ -550,7 +551,7 @@ async fn run_open_subscription(mut cfg: OpenTaskConfig) {
             return;
         }
         if facts.remote_machine {
-            send_unavailable(&cfg.out_tx, cfg.id, UnavailableReason::RemoteMachine);
+            send_unavailable(&cfg.out_tx, cfg.id, UnavailableReason::MachineTarget);
             let _ = cfg
                 .internal_tx
                 .send(InternalEvent::OpenFinished { id: cfg.id });
@@ -571,7 +572,7 @@ async fn run_open_subscription(mut cfg: OpenTaskConfig) {
                 let res =
                     tokio::task::spawn_blocking(move || resolve_claude_conversation(&ch, pid))
                         .await
-                        .unwrap_or(Err(UnavailableReason::InvalidSessionFile));
+                        .unwrap_or(Err(UnavailableReason::InvalidTranscriptFile));
                 match res {
                     Ok(conv) => {
                         let (ftx, mut frx) = mpsc::unbounded_channel();
@@ -823,12 +824,11 @@ async fn run_channel_coordinator(
     let (internal_tx, mut internal_rx) = mpsc::unbounded_channel::<InternalEvent>();
     let mut openings: HashMap<u64, OpeningHandle> = HashMap::new();
     let mut feeds: HashMap<u64, OpenFeed> = HashMap::new();
-    let mut references: HashMap<u64, ConversationTerminalRef> = HashMap::new();
+    let mut references: HashMap<u64, TerminalRef> = HashMap::new();
     let asked_by_sub: Arc<StdMutex<HashMap<u64, AskedQuestion>>> =
         Arc::new(StdMutex::new(HashMap::new()));
-    let bridge_image_targets: Arc<
-        StdMutex<HashMap<u64, (ConversationTerminalRef, BridgeFeedHandle)>>,
-    > = Arc::new(StdMutex::new(HashMap::new()));
+    let bridge_image_targets: Arc<StdMutex<HashMap<u64, (TerminalRef, BridgeFeedHandle)>>> =
+        Arc::new(StdMutex::new(HashMap::new()));
 
     let save_state = Arc::clone(&state);
     let save_caller = caller.clone();
@@ -844,7 +844,7 @@ async fn run_channel_coordinator(
                 .find(|(r, _)| {
                     r.environment_id == reference.environment_id
                         && r.core_id == reference.core_id
-                        && r.address == reference.address
+                        && r.terminal_id == reference.terminal_id
                 })
                 .map(|(_, h)| h.clone());
             if let Some(handle) = matched_bridge {
@@ -872,9 +872,14 @@ async fn run_channel_coordinator(
                 return Err(ImageFailureReason::Forbidden);
             }
             let name = format!("sigo-chat.{ext}");
-            let (path, foreground) =
-                put_terminal_file(&session, &reference.address, &name, &bytes, &mut cancel_rx)
-                    .await?;
+            let (path, foreground) = put_terminal_file(
+                &session,
+                &reference.terminal_id,
+                &name,
+                &bytes,
+                &mut cancel_rx,
+            )
+            .await?;
             terminal_image_path_argument(&path, foreground.as_deref())
                 .ok_or(ImageFailureReason::Failed)
         })
@@ -1465,7 +1470,7 @@ async fn answer_open_question(
     state: &DaemonRpcState,
     caller: &SessionCaller,
     sub_id: u64,
-    reference: &ConversationTerminalRef,
+    reference: &TerminalRef,
     entry: &str,
     keys: &[String],
     since_ms: Option<u64>,
@@ -1480,7 +1485,7 @@ async fn answer_open_question(
     let holder = resolve_caller_holder(caller, &state.access);
     let Ok(previous) = state.inbox.try_claim_answer_handler(
         &reference.core_id,
-        &reference.address,
+        &reference.terminal_id,
         holder.clone(),
         since_ms,
     ) else {
@@ -1518,7 +1523,7 @@ async fn answer_open_question(
                     &TerminalKeysParams {
                         caller: None,
                         keys: vec![key.clone()],
-                        terminal: reference.address.clone(),
+                        terminal: reference.terminal_id.clone(),
                     },
                     opts.clone(),
                 )
@@ -1538,11 +1543,11 @@ async fn answer_open_question(
     if pressed > 0 {
         state
             .inbox
-            .credit_chat_handler(&reference.core_id, &reference.address, holder);
+            .credit_chat_handler(&reference.core_id, &reference.terminal_id, holder);
     } else {
         state
             .inbox
-            .restore_handler(&reference.core_id, &reference.address, previous);
+            .restore_handler(&reference.core_id, &reference.terminal_id, previous);
     }
     result
 }

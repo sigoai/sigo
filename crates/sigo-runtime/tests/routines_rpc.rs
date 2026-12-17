@@ -23,10 +23,10 @@ use sigo_protocol::routines::v1::{
 use sigo_protocol::runtime::v1::{
     DrainRequest, IdleCheckRequest, RuntimeInternalServiceClient, WakeRequest, WakeSource,
 };
-use sigo_protocol::{DOMAIN_CODE_ROUTINE_NOT_FOUND, DOMAIN_CODE_VERSION_CONFLICT};
 use sigo_rpc::{RpcClient, RpcError, StatusCode};
 use sigo_runtime::routines::crypto::{WebhookPlaintextEnvelope, seal_webhook_payload};
 use sigo_runtime::{BotStore, RuntimeHostConfig, serve_runtime_unix_stream};
+use sigo_types::error::codes;
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -404,7 +404,7 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
             ..
         } => {
             assert_eq!(status, StatusCode::FailedPrecondition as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_VERSION_CONFLICT);
+            assert_eq!(domain_code, codes::VERSION_CONFLICT);
         }
         other => panic!("expected version_conflict, got {other:?}"),
     }
@@ -613,7 +613,7 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
             ..
         } => {
             assert_eq!(status, StatusCode::NotFound as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_ROUTINE_NOT_FOUND);
+            assert_eq!(domain_code, codes::ROUTINE_NOT_FOUND);
         }
         other => panic!("expected routine_not_found, got {other:?}"),
     }

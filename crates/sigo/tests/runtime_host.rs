@@ -17,15 +17,12 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_protocol::runtime::v1::{RuntimeInternalServiceClient, WakeRequest, WakeSource};
-use sigo_protocol::{
-    DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
-    DOMAIN_CODE_RUNTIME_UNAVAILABLE,
-};
 use sigo_records::{
     DownstreamRecord, MountMode, RecordDecoder, TerminalReference, UpstreamRecord, encode_upstream,
 };
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_store::ensure_private_dir;
+use sigo_types::error::codes;
 use uuid::Uuid;
 
 fn sigo_bin() -> PathBuf {
@@ -269,7 +266,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             ..
         } => {
             assert_eq!(status, StatusCode::FailedPrecondition as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH);
+            assert_eq!(domain_code, codes::BOT_CONVERSATION_VERSION_MISMATCH);
         }
         other => panic!("expected FailedPrecondition, got {other:?}"),
     }
@@ -418,7 +415,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             ..
         } => {
             assert_eq!(status, StatusCode::NotFound as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_BOT_NOT_FOUND);
+            assert_eq!(domain_code, codes::BOT_NOT_FOUND);
         }
         other => panic!("expected NotFound, got {other:?}"),
     }
@@ -463,7 +460,7 @@ async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_
             ..
         } => {
             assert_eq!(status, StatusCode::Unavailable as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_RUNTIME_UNAVAILABLE);
+            assert_eq!(domain_code, codes::RUNTIME_UNAVAILABLE);
         }
         other => panic!("expected Unavailable/runtime_unavailable, got {other:?}"),
     }
@@ -584,9 +581,11 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         .expect("connect to daemon");
 
     let catalog = client
-        .list_catalog(Duration::from_secs(3))
+        .get_workbench_catalog(Duration::from_secs(3))
         .await
-        .expect("list_catalog");
+        .expect("get_workbench_catalog")
+        .catalog
+        .expect("catalog payload");
     let (core_id, term_addr) = catalog
         .targets
         .iter()
@@ -595,7 +594,7 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
                 .terminals
                 .iter()
                 .find(|t| t.name == "crash-iso")
-                .map(|t| (target.id.clone(), t.address.clone()))
+                .map(|t| (target.id.clone(), t.terminal_id.clone()))
         })
         .expect("crash-iso terminal in catalog");
     let reference = TerminalReference {

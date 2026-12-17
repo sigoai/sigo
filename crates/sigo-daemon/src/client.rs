@@ -18,30 +18,26 @@ use sigo_protocol::conversations::v1::{
     native_explainer_service,
 };
 use sigo_protocol::environment::v1::{
-    CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ComputerServiceClient,
-    ConnectRemoteComputerRequest, ConnectRemoteComputerResponse, DiagnosticsRequest,
-    DiagnosticsResponse, ExecRemoteTerminalProgramRequest, ExecRemoteTerminalProgramResponse,
-    HelloRequest, HelloResponse, ListLocalDevicesRequest, ListLocalDevicesResponse,
-    ListRemoteAgentsRequest, ListRemoteAgentsResponse, ListRemoteDevicesRequest,
-    ListRemoteDevicesResponse, MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest,
-    RefreshLinkResponse, RemoteComputerServiceClient, RemoteTerminalAttachInit,
-    RemoteTerminalAttachReply, ReplyRemoteAgentRequest, ReplyRemoteAgentResponse,
-    SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse, StatusRequest, StatusResponse,
-    StopRemoteAgentRequest, StopRemoteAgentResponse, UpdateRemoteComputerRequest,
-    UpdateRemoteComputerResponse, WaitRemoteAgentRequest, WaitRemoteAgentResponse,
-    environment_service,
+    CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ConnectPeerEnvironmentRequest,
+    ConnectPeerEnvironmentResponse, DiagnosticsRequest, DiagnosticsResponse,
+    EnvironmentServiceClient, ExecRemoteTerminalProgramRequest, ExecRemoteTerminalProgramResponse,
+    HelloRequest, HelloResponse, ListRemoteAgentsRequest, ListRemoteAgentsResponse,
+    ListRemoteDevicesRequest, ListRemoteDevicesResponse, MutateEnvironmentRequest,
+    MutateEnvironmentResponse, PeerEnvironmentServiceClient, PingRequest, PingResponse,
+    PrepareRestartRequest, PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse,
+    RemoteTerminalAttachInit, RemoteTerminalAttachReply, ReplyRemoteAgentRequest,
+    ReplyRemoteAgentResponse, SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse,
+    StatusRequest, StatusResponse, StopRemoteAgentRequest, StopRemoteAgentResponse,
+    UpdatePeerEnvironmentRequest, UpdatePeerEnvironmentResponse, WaitRemoteAgentRequest,
+    WaitRemoteAgentResponse, environment_service,
 };
 use sigo_protocol::explainers::v1::{AnswerRequest, AnswerResponse, explainer_service};
-use sigo_protocol::terminal::v1::{
-    ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
-    PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
-    TerminalServiceClient,
-};
 use sigo_protocol::terminals::v1::{
-    AgentServiceClient, GetCatalogRequest, GetCatalogResponse, ListAgentsRequest,
-    ListAgentsResponse, ReadScreenRequest, ReadScreenResponse, ReplyAgentRequest,
-    ReplyAgentResponse, StopAgentRequest, StopAgentResponse, WaitAgentRequest, WaitAgentResponse,
-    WorkbenchServiceClient,
+    AgentServiceClient, ExecProgramRequest, ExecProgramResponse, GetCatalogRequest,
+    GetCatalogResponse, ListAgentsRequest, ListAgentsResponse, ReadScreenRequest,
+    ReadScreenResponse, ReplyAgentRequest, ReplyAgentResponse, SendInputRequest, SendInputResponse,
+    StopAgentRequest, StopAgentResponse, TerminalServiceClient, WaitAgentRequest,
+    WaitAgentResponse, WorkbenchServiceClient,
 };
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
@@ -51,13 +47,13 @@ use sigo_protocol::workspaces::v1::{
     SelectWorkspaceResponse, WorkspaceReplicaServiceClient,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_REMOTE_COMPUTER_ATTACH,
-    METHOD_TERMINAL_RECORDS, SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_PEER_ENVIRONMENT_ATTACH, METHOD_TERMINAL_RECORDS, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use sigo_rpc::{
     OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, ServerResponseStream,
     encode_open_header, new_trace_id,
 };
+use sigo_types::error::codes;
 use thiserror::Error;
 use tokio::net::UnixStream;
 
@@ -246,17 +242,14 @@ impl LocalDaemonClient {
             .map_err(map_rpc_error)
     }
 
-    /// Queries `TerminalService/ListCatalog` for local targets, spaces, and terminals.
-    pub async fn list_catalog(
-        &self,
-        timeout: Duration,
-    ) -> Result<ListCatalogResponse, LocalClientError> {
+    /// Executes `EnvironmentService/Ping` (typed liveness check).
+    pub async fn ping(&self, timeout: Duration) -> Result<PingResponse, LocalClientError> {
         let opts = RpcCallOptions {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        TerminalServiceClient::new(self.rpc.clone())
-            .list_catalog(&ListCatalogRequest {}, opts)
+        EnvironmentServiceClient::new(self.rpc.clone())
+            .ping(&PingRequest {}, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -356,7 +349,7 @@ impl LocalDaemonClient {
             .map_err(map_rpc_error)
     }
 
-    /// Triggers a planned seamless restart handoff (`TerminalService/PrepareRestart`).
+    /// Triggers a planned seamless restart handoff (`EnvironmentService/PrepareRestart`).
     pub async fn prepare_restart(
         &self,
         next_executable: Option<String>,
@@ -369,29 +362,29 @@ impl LocalDaemonClient {
         let req = PrepareRestartRequest {
             next_executable: next_executable.unwrap_or_default(),
         };
-        TerminalServiceClient::new(self.rpc.clone())
+        EnvironmentServiceClient::new(self.rpc.clone())
             .prepare_restart(&req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `ComputerService/MutateComputer` (rename or unlink through the local daemon).
-    pub async fn mutate_computer(
+    /// Calls `EnvironmentService/MutateEnvironment` (rename or unlink through the local daemon).
+    pub async fn mutate_environment(
         &self,
-        req: &MutateComputerRequest,
+        req: &MutateEnvironmentRequest,
         timeout: Duration,
-    ) -> Result<MutateComputerResponse, LocalClientError> {
+    ) -> Result<MutateEnvironmentResponse, LocalClientError> {
         let opts = RpcCallOptions {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        ComputerServiceClient::new(self.rpc.clone())
-            .mutate_computer(req, opts)
+        EnvironmentServiceClient::new(self.rpc.clone())
+            .mutate_environment(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `ComputerService/RefreshLink` to wake the Relay supervisor immediately.
+    /// Calls `EnvironmentService/RefreshLink` to wake the Relay supervisor immediately.
     pub async fn refresh_link(
         &self,
         timeout: Duration,
@@ -400,23 +393,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        ComputerServiceClient::new(self.rpc.clone())
+        EnvironmentServiceClient::new(self.rpc.clone())
             .refresh_link(&RefreshLinkRequest {}, opts)
-            .await
-            .map_err(map_rpc_error)
-    }
-
-    /// Calls `ComputerService/ListLocalDevices` to inspect local trusted devices.
-    pub async fn list_local_devices(
-        &self,
-        timeout: Duration,
-    ) -> Result<ListLocalDevicesResponse, LocalClientError> {
-        let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
-            ..Default::default()
-        };
-        ComputerServiceClient::new(self.rpc.clone())
-            .list_local_devices(&ListLocalDevicesRequest {}, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -791,23 +769,23 @@ impl LocalDaemonClient {
             .map_err(map_rpc_error)
     }
 
-    /// Calls `RemoteComputerService/ConnectRemoteComputer` on the local Host daemon.
-    pub async fn connect_remote_computer(
+    /// Calls `PeerEnvironmentService/ConnectPeerEnvironment` on the local Host daemon.
+    pub async fn connect_peer_environment(
         &self,
-        req: &ConnectRemoteComputerRequest,
+        req: &ConnectPeerEnvironmentRequest,
         timeout: Duration,
-    ) -> Result<ConnectRemoteComputerResponse, LocalClientError> {
+    ) -> Result<ConnectPeerEnvironmentResponse, LocalClientError> {
         let opts = RpcCallOptions {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
-            .connect_remote_computer(req, opts)
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
+            .connect_peer_environment(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `RemoteComputerService/ListRemoteDevices` on the local Host daemon.
+    /// Calls `PeerEnvironmentService/ListRemoteDevices` on the local Host daemon.
     pub async fn list_remote_devices(
         &self,
         req: &ListRemoteDevicesRequest,
@@ -817,13 +795,13 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
             .list_remote_devices(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `RemoteComputerService/CallRemoteWorkbench` on the local Host daemon.
+    /// Calls `PeerEnvironmentService/CallRemoteWorkbench` on the local Host daemon.
     pub async fn call_remote_workbench(
         &self,
         req: &CallRemoteWorkbenchRequest,
@@ -833,13 +811,13 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
             .call_remote_workbench(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `RemoteComputerService/ListRemoteAgents` on the local Host daemon.
+    /// Calls `PeerEnvironmentService/ListRemoteAgents` on the local Host daemon.
     pub async fn list_remote_agents(
         &self,
         req: &ListRemoteAgentsRequest,
@@ -849,13 +827,13 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
             .list_remote_agents(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Opens a `RemoteComputerService/WaitRemoteAgent` server-streaming RPC call on the local Host daemon.
+    /// Opens a `PeerEnvironmentService/WaitRemoteAgent` server-streaming RPC call on the local Host daemon.
     pub async fn wait_remote_agent(
         &self,
         req: &WaitRemoteAgentRequest,
@@ -865,13 +843,13 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
             .wait_remote_agent(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `RemoteComputerService/ReplyRemoteAgent` on the local Host daemon.
+    /// Calls `PeerEnvironmentService/ReplyRemoteAgent` on the local Host daemon.
     pub async fn reply_remote_agent(
         &self,
         req: &ReplyRemoteAgentRequest,
@@ -881,13 +859,13 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
             .reply_remote_agent(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `RemoteComputerService/StopRemoteAgent` on the local Host daemon.
+    /// Calls `PeerEnvironmentService/StopRemoteAgent` on the local Host daemon.
     pub async fn stop_remote_agent(
         &self,
         req: &StopRemoteAgentRequest,
@@ -897,13 +875,13 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
             .stop_remote_agent(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `RemoteComputerService/SendRemoteTerminalInput` on the local Host daemon.
+    /// Calls `PeerEnvironmentService/SendRemoteTerminalInput` on the local Host daemon.
     pub async fn send_remote_terminal_input(
         &self,
         req: &SendRemoteTerminalInputRequest,
@@ -913,13 +891,13 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
             .send_remote_terminal_input(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `RemoteComputerService/ExecRemoteTerminalProgram` on the local Host daemon.
+    /// Calls `PeerEnvironmentService/ExecRemoteTerminalProgram` on the local Host daemon.
     pub async fn exec_remote_terminal_program(
         &self,
         req: &ExecRemoteTerminalProgramRequest,
@@ -929,24 +907,24 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
             .exec_remote_terminal_program(req, opts)
             .await
             .map_err(map_rpc_error)
     }
 
-    /// Calls `RemoteComputerService/UpdateRemoteComputer` on the local Host daemon.
-    pub async fn update_remote_computer(
+    /// Calls `PeerEnvironmentService/UpdatePeerEnvironment` on the local Host daemon.
+    pub async fn update_peer_environment(
         &self,
-        req: &UpdateRemoteComputerRequest,
+        req: &UpdatePeerEnvironmentRequest,
         timeout: Duration,
-    ) -> Result<UpdateRemoteComputerResponse, LocalClientError> {
+    ) -> Result<UpdatePeerEnvironmentResponse, LocalClientError> {
         let opts = RpcCallOptions {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        RemoteComputerServiceClient::new(self.rpc.clone())
-            .update_remote_computer(req, opts)
+        PeerEnvironmentServiceClient::new(self.rpc.clone())
+            .update_peer_environment(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -960,7 +938,7 @@ impl LocalDaemonClient {
         timeout: Duration,
     ) -> Result<(MuxStream, RemoteTerminalAttachReply), LocalClientError> {
         let header = OpenHeader {
-            method: METHOD_REMOTE_COMPUTER_ATTACH.to_owned(),
+            method: METHOD_PEER_ENVIRONMENT_ATTACH.to_owned(),
             deadline_ms: 0,
             trace_id: new_trace_id(),
         };
@@ -1039,10 +1017,10 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
                 .get("daemon_version")
                 .filter(|v| !v.is_empty())
                 .cloned();
-            if domain_code == DOMAIN_CODE_UPDATE_CLIENT {
+            if domain_code == codes::UPDATE_CLIENT {
                 return LocalClientError::UpdateClient { daemon_version };
             }
-            if domain_code == DOMAIN_CODE_UPDATE_DAEMON
+            if domain_code == codes::UPDATE_DAEMON
                 || status == sigo_rpc::StatusCode::Unimplemented as i32
             {
                 return LocalClientError::UpdateDaemon { daemon_version };

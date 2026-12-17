@@ -47,7 +47,11 @@ impl IntoDomainError for LocalStateError {
         if let Self::Signing(err) = self {
             return err.into();
         }
-        DomainError::new(ErrorKind::Internal, "local_state_failed", self.to_string())
+        DomainError::new(
+            ErrorKind::Internal,
+            sigo_types::error::codes::LOCAL_STATE_FAILED,
+            self.to_string(),
+        )
     }
 }
 

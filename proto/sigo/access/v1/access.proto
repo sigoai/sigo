@@ -13,7 +13,7 @@ service DeviceAccessService {
     option (sigo.rpc.v1.auth) = AUTH_POLICY_RELAY_DEVICE;
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
-  rpc RedeemTicket(RedeemTicketRequest) returns (RedeemTicketResponse) {
+  rpc RedeemAddDeviceCode(RedeemAddDeviceCodeRequest) returns (RedeemAddDeviceCodeResponse) {
     option (sigo.rpc.v1.auth) = AUTH_POLICY_RELAY_DEVICE;
   }
   rpc GetApprovalStatus(GetApprovalStatusRequest) returns (GetApprovalStatusResponse) {
@@ -54,9 +54,9 @@ service OwnerAccessService {
   rpc RestoreOwnerDevice(RestoreOwnerDeviceRequest) returns (RestoreOwnerDeviceResponse) {
     option (sigo.rpc.v1.approval_guarded) = true;
   }
-  rpc IssueTicket(IssueTicketRequest) returns (IssueTicketResponse);
-  rpc GetTicketStatus(GetTicketStatusRequest) returns (GetTicketStatusResponse);
-  rpc CancelTicket(CancelTicketRequest) returns (CancelTicketResponse);
+  rpc IssueAddDeviceCode(IssueAddDeviceCodeRequest) returns (IssueAddDeviceCodeResponse);
+  rpc GetAddDeviceCodeStatus(GetAddDeviceCodeStatusRequest) returns (GetAddDeviceCodeStatusResponse);
+  rpc CancelAddDeviceCode(CancelAddDeviceCodeRequest) returns (CancelAddDeviceCodeResponse);
 }
 
 message DeviceLabel {
@@ -111,12 +111,12 @@ message RedeemGrantResponse {
   int64 pending_expires_at_ms = 2 [jstype = JS_NUMBER];
 }
 
-message RedeemTicketRequest {
-  string ticket = 1;
+message RedeemAddDeviceCodeRequest {
+  string code = 1;
   DeviceLabel device = 2;
 }
 
-message RedeemTicketResponse {
+message RedeemAddDeviceCodeResponse {
   bool trusted = 1;
 }
 
@@ -255,29 +255,29 @@ message RestoreOwnerDeviceResponse {
   string policy = 2;
 }
 
-message IssueTicketRequest {}
+message IssueAddDeviceCodeRequest {}
 
-message IssueTicketResponse {
-  string ticket = 1;
+message IssueAddDeviceCodeResponse {
+  string code = 1;
   int64 expires_at_ms = 2 [jstype = JS_NUMBER];
   string environment_id = 3;
   string fingerprint = 4;
-  string computer = 5;
+  string environment_name = 5;
 }
 
-message GetTicketStatusRequest {
-  string ticket = 1;
+message GetAddDeviceCodeStatusRequest {
+  string code = 1;
 }
 
-enum TicketState {
-  TICKET_STATE_UNSPECIFIED = 0;
-  TICKET_STATE_WAITING = 1;
-  TICKET_STATE_REDEEMED = 2;
-  TICKET_STATE_EXPIRED = 3;
+enum AddDeviceCodeState {
+  ADD_DEVICE_CODE_STATE_UNSPECIFIED = 0;
+  ADD_DEVICE_CODE_STATE_WAITING = 1;
+  ADD_DEVICE_CODE_STATE_REDEEMED = 2;
+  ADD_DEVICE_CODE_STATE_EXPIRED = 3;
 }
 
-message GetTicketStatusResponse {
-  TicketState state = 1;
+message GetAddDeviceCodeStatusResponse {
+  AddDeviceCodeState state = 1;
   int64 expires_at_ms = 2 [jstype = JS_NUMBER];
   string device_name = 3;
   bool has_device_name = 4;
@@ -285,10 +285,10 @@ message GetTicketStatusResponse {
   bool has_device_kind = 6;
 }
 
-message CancelTicketRequest {
-  string ticket = 1;
+message CancelAddDeviceCodeRequest {
+  string code = 1;
 }
 
-message CancelTicketResponse {
+message CancelAddDeviceCodeResponse {
   bool done = 1;
 }

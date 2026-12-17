@@ -5,24 +5,23 @@ use std::sync::Arc;
 
 use sigo_channel::session::MuxStream;
 use sigo_protocol::access::v1::{DeviceAccessServiceServer, OwnerAccessServiceServer};
-use sigo_protocol::bots::v1::bots_service;
+use sigo_protocol::bots::v1::LivePreviewServiceServer;
 use sigo_protocol::conversations::v1::{ConversationsServiceServer, NativeExplainerServiceServer};
 use sigo_protocol::environment::v1::{
-    ComputerServiceServer, CoreManagementServiceServer, EnvironmentServiceServer,
-    EnvironmentStreamServiceServer, RemoteComputerServiceServer, RemoteComputerTargetServiceServer,
+    CoreManagementServiceServer, EnvironmentServiceServer, EnvironmentStreamServiceServer,
+    PeerEnvironmentServiceServer, PeerEnvironmentTargetServiceServer,
 };
 use sigo_protocol::explainers::v1::{ExplainerPublicationServiceServer, ExplainerServiceServer};
 use sigo_protocol::files::v1::{FilesServiceServer, SourceComparisonServiceServer};
 use sigo_protocol::layout::v1::LayoutServiceServer;
 use sigo_protocol::notifications::v1::NotificationsServiceServer;
-use sigo_protocol::terminal::v1::TerminalServiceServer;
 use sigo_protocol::terminals::v1::{
-    AgentServiceServer, InboxServiceServer, TerminalDirectoryServiceServer, WorkbenchServiceServer,
-    WorktreeServiceServer,
+    AgentServiceServer, InboxServiceServer, TerminalDirectoryServiceServer, TerminalServiceServer,
+    WorkbenchServiceServer, WorktreeServiceServer,
 };
 use sigo_protocol::workspaces::v1::WorkspaceReplicaServiceServer;
 use sigo_protocol::{
-    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+    METHOD_PEER_ENVIRONMENT_ATTACH, METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
     METHOD_TERMINAL_RECORDS, is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
@@ -31,7 +30,6 @@ use sigo_rpc::{AuthPolicy, RpcRouter, decode_open_header, encode_trailer_frame};
 use crate::access::SessionCaller;
 use crate::access::rpc::{DeviceAccess, OwnerAccess};
 use crate::agents::inbox_service::InboxRpcService;
-use crate::computer::Computer;
 use crate::conversations::Conversations;
 use crate::core_manage::CoreManagement;
 use crate::environment_service::{Environment, EnvironmentStream};
@@ -40,11 +38,11 @@ use crate::explainer_native::NativeExplainer;
 use crate::explainer_outbox::ExplainerPublicationRpc;
 use crate::files::rpc::{Files, SourceComparison};
 use crate::layout::LayoutRpcService;
-use crate::live_preview::LivePreviewDispatcher;
+use crate::live_preview::LivePreview;
 use crate::notifications::rpc::NotificationsRpcService;
 use crate::peer::PeerCredentials;
 use crate::remote_computer::{
-    RemoteComputer, RemoteComputerTargetRpc, handle_remote_attach_stream,
+    PeerEnvironment, PeerEnvironmentTargetRpc, handle_remote_attach_stream,
 };
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::{AgentRpcService, DaemonRpcState, TerminalRpcService};
@@ -57,12 +55,6 @@ use crate::worktree::WorktreeRpcService;
 pub struct DaemonRouter {
     state: Arc<DaemonRpcState>,
     services: RpcRouter<DaemonAuthorizer>,
-}
-
-fn is_forwarded_runtime_method(method: &str) -> bool {
-    is_runtime_method(method)
-        && method != bots_service::methods::OPEN_LIVE_PREVIEW
-        && method != bots_service::methods::WAKE_LIVE_PREVIEW
 }
 
 impl DaemonRouter {
@@ -99,7 +91,6 @@ impl DaemonRouter {
             .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(Arc::clone(
                 state,
             ))))
-            .with_service(ComputerServiceServer::new(Computer::new(Arc::clone(state))))
             .with_service(ConversationsServiceServer::new(Conversations::new(
                 Arc::clone(state),
             )))
@@ -116,11 +107,11 @@ impl DaemonRouter {
             .with_service(ExplainerServiceServer::new(ExplainerFollowUps::new(
                 Arc::clone(state),
             )))
-            .with_service(RemoteComputerServiceServer::new(RemoteComputer::new(
+            .with_service(PeerEnvironmentServiceServer::new(PeerEnvironment::new(
                 Arc::clone(state),
             )))
-            .with_service(RemoteComputerTargetServiceServer::new(
-                RemoteComputerTargetRpc::new(Arc::clone(state)),
+            .with_service(PeerEnvironmentTargetServiceServer::new(
+                PeerEnvironmentTargetRpc::new(Arc::clone(state)),
             ))
             .with_service(WorkspaceReplicaServiceServer::new(WorkspaceReplica::new(
                 Arc::clone(state),
@@ -149,7 +140,9 @@ impl DaemonRouter {
             .with_service(WorktreeServiceServer::new(WorktreeRpcService::new(
                 Arc::clone(state),
             )))
-            .with_service(LivePreviewDispatcher::new(Arc::clone(state)));
+            .with_service(LivePreviewServiceServer::new(LivePreview::new(Arc::clone(
+                state,
+            ))));
         Self::register_raw_streams(&mut router, state);
         router
     }
@@ -198,7 +191,7 @@ impl DaemonRouter {
 
         let attach_state = Arc::clone(state);
         router.register_raw_stream(
-            METHOD_REMOTE_COMPUTER_ATTACH,
+            METHOD_PEER_ENVIRONMENT_ATTACH,
             AuthPolicy::LocalOwner,
             move |stream, caller, ctx| {
                 let state = Arc::clone(&attach_state);
@@ -214,7 +207,7 @@ impl DaemonRouter {
 
         let target_state = Arc::clone(state);
         router.register_raw_stream(
-            METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+            METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
             AuthPolicy::TrustedRelayDevice,
             move |stream, caller, ctx| {
                 let state = Arc::clone(&target_state);
@@ -255,7 +248,7 @@ impl DaemonRouter {
     /// Serves one incoming client-opened RPC or raw stream on the global router.
     pub async fn dispatch_stream(&self, stream: MuxStream, caller: &SessionCaller) {
         if let Ok(hdr) = decode_open_header(&stream.options().metadata)
-            && is_forwarded_runtime_method(&hdr.method)
+            && is_runtime_method(&hdr.method)
         {
             if let Err(rejection) = self.services.authorizer().check_workbench(caller) {
                 if !stream.is_cancelled() {

@@ -46,7 +46,7 @@ pub const INTERNAL_CUTOVER_ARGUMENT: &str = "--internal-runtime-cutover";
 /// can restart the prior daemon even when `<runtime_store>/current` was not previously populated.
 pub const ENV_CUTOVER_FALLBACK_EXE: &str = "SIGO_CUTOVER_FALLBACK_EXE";
 
-/// Feature flag advertised in `EnvironmentService/Hello` and `RemoteComputerTargetService/GetRemoteStatus`
+/// Feature flag advertised in `EnvironmentService/Hello` and `PeerEnvironmentTargetService/GetRemoteStatus`
 /// when this daemon can execute signed remote updates (ADR-0063, ADR-0072).
 pub const REMOTE_RUNTIME_UPDATE_FEATURE: &str = "remote-runtime-update";
 

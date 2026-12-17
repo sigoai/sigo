@@ -13,7 +13,8 @@ use herdr_client::events::{CoreEventNotification, CoreEventType};
 use herdr_client::labels::HERDR_SEEN_LABEL;
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::{EventsSubscribeParams, TerminalRunParams, TerminalState};
-use sigo_protocol::model_access::v1::{SignInTerminalRef, StartCodingPlanSignInResponse};
+use sigo_protocol::model_access::v1::StartCodingPlanSignInResponse;
+use sigo_protocol::terminals::v1::TerminalRef;
 
 use super::catalog::get_coding_plan_setup;
 use super::discovery::target_login_argv;
@@ -132,6 +133,7 @@ async fn connect_first_local_core() -> Result<CoreSession, SignInError> {
 /// that holds a `RuntimeActivityTracker` active lease until the terminal exits, then invokes
 /// `on_exit` to refresh CLI discovery and update readiness.
 pub async fn start_coding_plan_sign_in<F, Fut>(
+    environment_id: String,
     coding_plan: &str,
     executable_path: Option<&str>,
     activity: RuntimeActivityTracker,
@@ -219,7 +221,11 @@ where
     });
 
     Ok(StartCodingPlanSignInResponse {
-        terminal: Some(SignInTerminalRef { core_id, address }),
+        terminal: Some(TerminalRef {
+            environment_id,
+            core_id,
+            terminal_id: address,
+        }),
         command: setup.sign_in_command.to_owned(),
     })
 }

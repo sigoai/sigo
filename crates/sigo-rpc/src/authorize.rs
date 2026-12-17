@@ -1,6 +1,7 @@
 //! Capability contexts: the proof of authorization that a generated handler receives (ADR-0081
 //! section 4).
 
+use sigo_types::error::codes;
 use tokio::sync::watch;
 
 use crate::server::RpcContext;
@@ -93,7 +94,7 @@ pub(crate) fn authorize_policy<A: RpcAuthorizer>(
     match policy {
         AuthPolicy::Unspecified => Err(Trailer::error(
             StatusCode::PermissionDenied,
-            "permission_denied",
+            codes::PERMISSION_DENIED,
             "Unspecified authorization policy.",
         )),
         AuthPolicy::PublicNegotiation => authorizer.authorize_public(caller, context).map(|_| ()),

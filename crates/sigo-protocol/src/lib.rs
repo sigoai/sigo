@@ -1,4 +1,4 @@
-//! Generated Protobuf control-plane types and service method paths for Sigo (ADR-0072).
+//! Generated Protobuf control-plane types and service method paths for Sigo (ADR-0072, ADR-0081).
 
 #![forbid(unsafe_code)]
 
@@ -86,12 +86,6 @@ pub mod skills {
     }
 }
 
-pub mod terminal {
-    pub mod v1 {
-        include!(concat!(env!("OUT_DIR"), "/sigo.terminal.v1.rs"));
-    }
-}
-
 pub mod terminals {
     #[allow(clippy::large_enum_variant)]
     pub mod v1 {
@@ -106,7 +100,8 @@ pub mod workspaces {
 }
 
 /// Service names owned by the on-demand `sigo-runtime` process and transparently forwarded by
-/// `sigo-daemon` over the private daemon <-> runtime mux. Never includes `RuntimeInternalService`.
+/// `sigo-daemon` over the private daemon <-> runtime mux. Never includes `RuntimeInternalService`
+/// or `LivePreviewService`.
 pub const RUNTIME_SERVICE_NAMES: &[&str] = &[
     bots::v1::bots_service::SERVICE_NAME,
     bots::v1::bot_snapshots_service::SERVICE_NAME,
@@ -124,106 +119,15 @@ pub fn is_runtime_method(method: &str) -> bool {
 }
 
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
-pub const METHOD_REMOTE_COMPUTER_ATTACH: &str =
-    "/sigo.environment.v1.RemoteComputerService/AttachTerminal";
+pub const METHOD_PEER_ENVIRONMENT_ATTACH: &str =
+    "/sigo.environment.v1.PeerEnvironmentService/AttachTerminal";
 
 /// Dedicated raw Relay mux stream for CLI-originated remote terminal attach (`device_only`, write-gated).
-pub const METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/TerminalRecords";
+pub const METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS: &str =
+    "/sigo.environment.v1.PeerEnvironmentTargetService/TerminalRecords";
 
 /// Dedicated raw mux stream path for revision 7 binary terminal records (`InteractiveTerminal`, uncompressed).
-pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminal.v1.TerminalService/Records";
-
-/// Stable domain error codes carried in `sigo.rpc.v1.Trailer.domain_code`.
-pub const DOMAIN_CODE_UPDATE_CLIENT: &str = "update_client";
-pub const DOMAIN_CODE_UPDATE_DAEMON: &str = "update_daemon";
-pub const DOMAIN_CODE_PERMISSION_DENIED: &str = "permission_denied";
-pub const DOMAIN_CODE_OWNER_ONLY: &str = "owner_only";
-pub const DOMAIN_CODE_CORE_UNAVAILABLE: &str = "core_unavailable";
-pub const DOMAIN_CODE_SIGN_IN_REQUIRED: &str = "sign_in_required";
-pub const DOMAIN_CODE_ACCOUNT_MISMATCH: &str = "account_mismatch";
-pub const DOMAIN_CODE_SYNC_PENDING: &str = "sync_pending";
-pub const DOMAIN_CODE_USAGE: &str = "usage";
-pub const DOMAIN_CODE_FAILED: &str = "failed";
-pub const DOMAIN_CODE_RUNTIME_UNAVAILABLE: &str = "runtime_unavailable";
-pub const DOMAIN_CODE_BOT_NOT_FOUND: &str = "bot_not_found";
-pub const DOMAIN_CODE_BOT_PAUSED: &str = "bot_paused";
-pub const DOMAIN_CODE_BOT_STOP_PENDING: &str = "bot_stop_pending";
-pub const DOMAIN_CODE_MODEL_NOT_READY: &str = "model_not_ready";
-pub const DOMAIN_CODE_DECISION_NOT_FOUND: &str = "decision_not_found";
-pub const DOMAIN_CODE_TASK_NOT_FOUND: &str = "task_not_found";
-pub const DOMAIN_CODE_DELEGATED_ANSWER_NOT_FOUND: &str = "delegated_answer_not_found";
-pub const DOMAIN_CODE_PROOF_NOT_FOUND: &str = "proof_not_found";
-pub const DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH: &str = "bot_conversation_version_mismatch";
-pub const DOMAIN_CODE_INVALID_REQUEST: &str = "invalid_request";
-pub const DOMAIN_CODE_ROUTINE_NOT_FOUND: &str = "routine_not_found";
-pub const DOMAIN_CODE_PROPOSAL_NOT_FOUND: &str = "proposal_not_found";
-pub const DOMAIN_CODE_VERSION_CONFLICT: &str = "version_conflict";
-pub const DOMAIN_CODE_INVALID_SCHEDULE: &str = "invalid_schedule";
-pub const DOMAIN_CODE_DEVICE_ONLY: &str = "device_only";
-pub const DOMAIN_CODE_REMOTE_WRITE_DISABLED: &str = "remote_write_disabled";
-pub const DOMAIN_CODE_LINK_CHANGED: &str = "link_changed";
-pub const DOMAIN_CODE_UPDATE_UNAVAILABLE: &str = "update_unavailable";
-pub const DOMAIN_CODE_SESSION_REQUIRED: &str = "session_required";
-pub const DOMAIN_CODE_INVALID_GRANT: &str = "invalid_grant";
-pub const DOMAIN_CODE_INVALID_TICKET: &str = "invalid_ticket";
-pub const DOMAIN_CODE_DEVICE_REVOKED: &str = "device_revoked";
-pub const DOMAIN_CODE_SERVICE_UNAVAILABLE: &str = "service_unavailable";
-pub const DOMAIN_CODE_UNKNOWN_DEVICE: &str = "unknown_device";
-pub const DOMAIN_CODE_UNKNOWN_REQUEST: &str = "unknown_request";
-pub const DOMAIN_CODE_CURRENT_DEVICE: &str = "current_device";
-pub const DOMAIN_CODE_FILES_INVALID_PATH: &str = "invalid_path";
-pub const DOMAIN_CODE_FILES_OUTSIDE_ROOT: &str = "outside_root";
-pub const DOMAIN_CODE_FILES_ROOT_NOT_FOUND: &str = "root_not_found";
-pub const DOMAIN_CODE_FILES_TERMINAL_NOT_FOUND: &str = "terminal_not_found";
-pub const DOMAIN_CODE_FILES_NOT_FOUND: &str = "not_found";
-pub const DOMAIN_CODE_FILES_NOT_DIRECTORY: &str = "not_directory";
-pub const DOMAIN_CODE_FILES_NOT_FILE: &str = "not_file";
-pub const DOMAIN_CODE_FILES_SENSITIVE_PREFETCH_DENIED: &str = "sensitive_prefetch_denied";
-pub const DOMAIN_CODE_FILES_CANCELLED: &str = "cancelled";
-pub const DOMAIN_CODE_FILES_TIMEOUT: &str = "timeout";
-pub const DOMAIN_CODE_FILES_REMOTE_MACHINE_UNSUPPORTED: &str = "remote_machine_unsupported";
-pub const DOMAIN_CODE_FILES_UNAVAILABLE: &str = "unavailable";
-pub const DOMAIN_CODE_FILES_LIMIT_EXCEEDED: &str = "limit_exceeded";
-pub const DOMAIN_CODE_FILES_INTERNAL_ERROR: &str = "internal_error";
-pub const DOMAIN_CODE_LAYOUT_UNAVAILABLE: &str = "layout_unavailable";
-pub const DOMAIN_CODE_CONTROL_DENIED: &str = "control_denied";
-pub const DOMAIN_CODE_OUTCOME_UNKNOWN: &str = "outcome_unknown";
-pub const DOMAIN_CODE_UNSUPPORTED_INTENT: &str = "unsupported_intent";
-pub const DOMAIN_CODE_CONNECTION_NOT_FOUND: &str = "connection_not_found";
-pub const DOMAIN_CODE_AUTH_FAILED: &str = "auth_failed";
-pub const DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW: &str = "manifest_changed_during_review";
-pub const DOMAIN_CODE_INVALID_OAUTH_STATE: &str = "invalid_oauth_state";
-pub const DOMAIN_CODE_UPSTREAM_ERROR: &str = "upstream_error";
-pub const DOMAIN_CODE_WORKTREE_SOURCE_CHANGED: &str = "worktree_source_changed";
-pub const DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE: &str = "worktree_catalog_unavailable";
-pub const DOMAIN_CODE_WORKTREE_EXISTS: &str = "worktree_exists";
-pub const DOMAIN_CODE_WORKTREE_STATE_CHANGED: &str = "worktree_state_changed";
-pub const DOMAIN_CODE_WORKTREE_FAILED: &str = "worktree_failed";
-pub const DOMAIN_CODE_WORKTREE_SPAWN_FAILED: &str = "worktree_spawn_failed";
-pub const DOMAIN_CODE_WORKTREE_OPEN_FAILED: &str = "worktree_open_failed";
-pub const DOMAIN_CODE_INVALID_WORKTREE: &str = "invalid_worktree";
-pub const DOMAIN_CODE_INVALID_BRANCH: &str = "invalid_branch";
-pub const DOMAIN_CODE_AGENT_AVAILABILITY_UNKNOWN: &str = "agent_availability_unknown";
-pub const DOMAIN_CODE_AGENT_LIMITS_UNKNOWN: &str = "agent_limits_unknown";
-pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";
-pub const DOMAIN_CODE_PREVIEW_UNAVAILABLE: &str = "preview_unavailable";
-pub const DOMAIN_CODE_OUTSIDE_ROOT: &str = "outside_root";
-pub const DOMAIN_CODE_SESSION_ENDED: &str = "session_ended";
-pub const DOMAIN_CODE_DELIVERY_UNAVAILABLE: &str = "delivery_unavailable";
-pub const DOMAIN_CODE_NOT_FOUND: &str = "not_found";
-pub const DOMAIN_CODE_HASH_MISMATCH: &str = "hash_mismatch";
-pub const DOMAIN_CODE_DECRYPTION_FAILED: &str = "decryption_failed";
-pub const DOMAIN_CODE_INVALID_BUNDLE: &str = "invalid_bundle";
-pub const DOMAIN_CODE_APPROVAL_REQUIRED: &str = "approval_required";
-pub const DOMAIN_CODE_CALLER_IDENTITY_UNAVAILABLE: &str = "caller_identity_unavailable";
-pub const DOMAIN_CODE_APPROVAL_UNAVAILABLE: &str = "approval_unavailable";
-pub const DOMAIN_CODE_REQUEST_UNAVAILABLE: &str = "request_unavailable";
-pub const DOMAIN_CODE_SKILL_NOT_FOUND: &str = "skill_not_found";
-pub const DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY: &str = "official_skill_read_only";
-pub const DOMAIN_CODE_CHECKOUT_SKILL_READ_ONLY: &str = "checkout_skill_read_only";
-pub const DOMAIN_CODE_SLUG_CONFLICT: &str = "slug_conflict";
-pub const DOMAIN_CODE_INVALID_SKILL: &str = "invalid_skill";
+pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Records";
 
 /// Supported Environment protocol versions for this build.
 pub const SUPPORTED_PROTOCOL_VERSIONS: &[u32] = &[1];
@@ -254,9 +158,9 @@ pub fn negotiate_hello(
         let max_client = client_versions.iter().copied().max().unwrap_or(0);
         let max_daemon = daemon_versions.iter().copied().max().unwrap_or(0);
         if max_client < max_daemon {
-            Err(DOMAIN_CODE_UPDATE_CLIENT)
+            Err(sigo_types::error::codes::UPDATE_CLIENT)
         } else {
-            Err(DOMAIN_CODE_UPDATE_DAEMON)
+            Err(sigo_types::error::codes::UPDATE_DAEMON)
         }
     }
 }
@@ -264,6 +168,7 @@ pub fn negotiate_hello(
 #[cfg(test)]
 mod tests {
     use prost::Message;
+    use sigo_types::error::codes;
 
     use super::environment::v1::{
         CoreDiagnostics, CoreHealthState, CoreSourceKind, DaemonDescriptor, DegradedCapability,
@@ -361,16 +266,16 @@ mod tests {
 
         assert_eq!(
             negotiate_hello(&[1], &[], &[2], &[]),
-            Err(DOMAIN_CODE_UPDATE_CLIENT)
+            Err(codes::UPDATE_CLIENT)
         );
         assert_eq!(
             negotiate_hello(&[3], &[], &[1, 2], &[]),
-            Err(DOMAIN_CODE_UPDATE_DAEMON)
+            Err(codes::UPDATE_DAEMON)
         );
     }
 
     #[test]
-    fn runtime_method_routing_excludes_internal_service_and_dead_prefix() {
+    fn runtime_method_routing_excludes_internal_and_live_preview_services() {
         assert!(is_runtime_method(
             bots::v1::bots_service::methods::LIST_BOTS
         ));
@@ -390,9 +295,14 @@ mod tests {
             skills::v1::skills_service::methods::LIST_SKILLS
         ));
         assert!(!is_runtime_method(
+            bots::v1::live_preview_service::methods::OPEN_LIVE_PREVIEW
+        ));
+        assert!(!is_runtime_method(
+            bots::v1::live_preview_service::methods::WAKE_LIVE_PREVIEW
+        ));
+        assert!(!is_runtime_method(
             runtime::v1::runtime_internal_service::methods::WAKE
         ));
-        assert!(!is_runtime_method("/sigo.models.v1.ModelsService/List"));
         assert!(
             descriptor::DescriptorRegistry::load()
                 .resolve_method(runtime::v1::runtime_internal_service::methods::WAKE)
@@ -402,14 +312,14 @@ mod tests {
 
     #[test]
     fn raw_binary_stream_paths_stay_aligned_with_generated_service_names() {
-        assert!(METHOD_TERMINAL_RECORDS.starts_with(terminal::v1::terminal_service::SERVICE_NAME));
+        assert!(METHOD_TERMINAL_RECORDS.starts_with(terminals::v1::terminal_service::SERVICE_NAME));
         assert!(
-            METHOD_REMOTE_COMPUTER_ATTACH
-                .starts_with(environment::v1::remote_computer_service::SERVICE_NAME)
+            METHOD_PEER_ENVIRONMENT_ATTACH
+                .starts_with(environment::v1::peer_environment_service::SERVICE_NAME)
         );
         assert!(
-            METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS
-                .starts_with(environment::v1::remote_computer_target_service::SERVICE_NAME)
+            METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS
+                .starts_with(environment::v1::peer_environment_target_service::SERVICE_NAME)
         );
     }
 }

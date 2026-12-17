@@ -20,10 +20,9 @@ use herdr_client::types::{
 use prost::Message;
 use sigo_channel::mux_frames::StreamPriority;
 use sigo_protocol::terminals::v1::{
-    AgentRequest, AgentTerminalRef, DecideOperationApprovalRequest,
-    DecideOperationApprovalResponse, GetInboxRequest, GetInboxResponse, InboxAgentSummary,
-    InboxControlHolder, InboxControlHolderKind, InboxCursor, InboxDisplayEntry,
-    InboxDisplaySnapshot, InboxEntry as ProtoInboxEntry,
+    AgentRequest, DecideOperationApprovalRequest, DecideOperationApprovalResponse, GetInboxRequest,
+    GetInboxResponse, InboxAgentSummary, InboxControlHolder, InboxControlHolderKind, InboxCursor,
+    InboxDisplayEntry, InboxDisplaySnapshot, InboxEntry as ProtoInboxEntry,
     InboxEntryIdentity as ProtoInboxEntryIdentity, InboxFallbackTerminal, InboxHandlerInfo,
     InboxHandoff as ProtoInboxHandoff, InboxMark as ProtoInboxMark,
     InboxMarkAction as ProtoInboxMarkAction, InboxQuickReplyInput, InboxQuickReplyInputKind,
@@ -32,15 +31,12 @@ use sigo_protocol::terminals::v1::{
     OperationApproval as ProtoOperationApproval,
     OperationApprovalDecision as ProtoOperationApprovalDecision, PreviewInboxRequest,
     PreviewInboxResponse, ReplyInboxRequest, ReplyInboxResponse, StreamInboxDisplayRequest,
-    StreamInboxDisplayResponse, StreamInboxRequest, StreamInboxResponse, inbox_service,
-    stream_inbox_display_response, stream_inbox_response,
-};
-use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_OUTCOME_UNKNOWN,
-    DOMAIN_CODE_REQUEST_UNAVAILABLE, DOMAIN_CODE_SESSION_ENDED, DOMAIN_CODE_SESSION_REQUIRED,
+    StreamInboxDisplayResponse, StreamInboxRequest, StreamInboxResponse, TerminalRef,
+    inbox_service, stream_inbox_display_response, stream_inbox_response,
 };
 use sigo_records::records::ControlHolder;
 use sigo_rpc::{ResponseSink, RpcContext, ServerPushStream, StatusCode, Trailer};
+use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
@@ -288,24 +284,24 @@ pub fn inbox_to_proto(inbox: &TerminalInbox) -> InboxSnapshot {
     }
 }
 
-fn ref_to_proto(reference: &TerminalReference) -> AgentTerminalRef {
-    AgentTerminalRef {
+fn ref_to_proto(reference: &TerminalReference) -> TerminalRef {
+    TerminalRef {
         environment_id: reference.environment_id.clone(),
         core_id: reference.core_id.clone(),
-        address: reference.address.clone(),
+        terminal_id: reference.address.clone(),
     }
 }
 
 fn identity_from_proto(proto: ProtoInboxEntryIdentity) -> Option<InboxEntryIdentity> {
     let pref = proto.reference?;
-    if pref.environment_id.is_empty() || pref.core_id.is_empty() || pref.address.is_empty() {
+    if pref.environment_id.is_empty() || pref.core_id.is_empty() || pref.terminal_id.is_empty() {
         return None;
     }
     Some(InboxEntryIdentity {
         reference: TerminalReference {
             environment_id: pref.environment_id,
             core_id: pref.core_id,
-            address: pref.address,
+            address: pref.terminal_id,
         },
         created_at: proto.has_created_at.then_some(proto.created_at),
         turn: proto.turn,
@@ -497,11 +493,11 @@ fn display_entry_json(entry: &InboxDisplayEntry) -> serde_json::Value {
         Some(AgentState::Error) => serde_json::Value::String("error".to_owned()),
         None => serde_json::Value::Null,
     };
-    let ref_json = |r: &AgentTerminalRef| {
+    let ref_json = |r: &TerminalRef| {
         serde_json::json!({
             "environmentId": r.environment_id,
             "coreId": r.core_id,
-            "address": r.address,
+            "terminalId": r.terminal_id,
         })
     };
     let mark = entry.mark.as_ref();
@@ -618,14 +614,14 @@ pub fn build_display_snapshot(inbox: &TerminalInbox) -> InboxDisplaySnapshot {
 
 fn request_from_proto(proto: AgentRequest) -> Option<InboxRequest> {
     let pref = proto.reference?;
-    if pref.environment_id.is_empty() || pref.core_id.is_empty() || pref.address.is_empty() {
+    if pref.environment_id.is_empty() || pref.core_id.is_empty() || pref.terminal_id.is_empty() {
         return None;
     }
     Some(InboxRequest {
         reference: TerminalReference {
             environment_id: pref.environment_id,
             core_id: pref.core_id,
-            address: pref.address,
+            address: pref.terminal_id,
         },
         created_at: proto.created_at,
         turn: proto.turn,
@@ -653,7 +649,7 @@ fn agent_summary_of(
 fn holder_to_proto(holder: &ControlHolder) -> InboxControlHolder {
     match holder {
         ControlHolder::Computer => InboxControlHolder {
-            kind: InboxControlHolderKind::Computer as i32,
+            kind: InboxControlHolderKind::Environment as i32,
             has_name: false,
             name: String::new(),
         },
@@ -840,7 +836,7 @@ impl InboxService {
         let Some(inbox) = self.ensure_decorated().await else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };
@@ -856,14 +852,14 @@ impl InboxService {
         let Some(entry_proto) = req.entry else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing Inbox entry identity.",
             ));
         };
         let Some(identity) = identity_from_proto(entry_proto) else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Invalid Inbox entry identity.",
             ));
         };
@@ -871,7 +867,7 @@ impl InboxService {
         if identity.reference.environment_id != local_env_id {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Entry does not belong to this Environment.",
             ));
         }
@@ -880,7 +876,7 @@ impl InboxService {
             ProtoInboxMarkAction::Unspecified => {
                 return Err(Trailer::error(
                     StatusCode::InvalidArgument,
-                    DOMAIN_CODE_INVALID_REQUEST,
+                    codes::INVALID_REQUEST,
                     "Unknown Inbox mark action.",
                 ));
             }
@@ -979,7 +975,7 @@ impl InboxService {
             .ok_or_else(|| {
                 Trailer::error(
                     StatusCode::Unavailable,
-                    DOMAIN_CODE_CORE_UNAVAILABLE,
+                    codes::CORE_UNAVAILABLE,
                     "Target herdr-core instance is unavailable.",
                 )
             })
@@ -1000,7 +996,7 @@ impl InboxService {
         .map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Timed out reading terminal from herdr-core.",
             )
         })?
@@ -1010,7 +1006,7 @@ impl InboxService {
             }
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Failed to read terminal from herdr-core: {err}"),
             )
         });
@@ -1045,14 +1041,14 @@ impl InboxService {
         .map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Timed out writing herdr.seen label.",
             )
         })?
         .map_err(|err| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Failed to write herdr.seen label: {err}"),
             )
         })?;
@@ -1074,7 +1070,7 @@ impl InboxService {
         .map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Timed out reading terminal from herdr-core.",
             )
         })?
@@ -1084,7 +1080,7 @@ impl InboxService {
             }
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Failed to read terminal from herdr-core: {err}"),
             )
         });
@@ -1118,14 +1114,14 @@ impl InboxService {
         .map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Timed out writing herdr.seen label.",
             )
         })?
         .map_err(|err| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Failed to write herdr.seen label: {err}"),
             )
         })?;
@@ -1148,7 +1144,7 @@ impl InboxService {
         .map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Timed out reading terminal from herdr-core.",
             )
         })?
@@ -1158,7 +1154,7 @@ impl InboxService {
             }
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Failed to read terminal from herdr-core: {err}"),
             )
         });
@@ -1184,14 +1180,14 @@ impl InboxService {
         .map_err(|_| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Timed out writing herdr.pinned label.",
             )
         })?
         .map_err(|err| {
             Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 format!("Failed to write herdr.pinned label: {err}"),
             )
         })?;
@@ -1278,7 +1274,7 @@ impl InboxService {
         let Some(mut previous) = self.ensure_decorated().await else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };
@@ -1477,14 +1473,14 @@ impl InboxService {
         let Some(proto_request) = req.request else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing Inbox request.",
             ));
         };
         let Some(request) = request_from_proto(proto_request) else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Invalid Inbox request.",
             ));
         };
@@ -1503,14 +1499,14 @@ impl InboxService {
                 .map_err(|_| {
                     Trailer::error(
                         StatusCode::Unavailable,
-                        DOMAIN_CODE_CORE_UNAVAILABLE,
+                        codes::CORE_UNAVAILABLE,
                         "Timed out reading Inbox from herdr-core.",
                     )
                 })?
         else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };
@@ -1519,7 +1515,7 @@ impl InboxService {
         if resolution == InboxResolution::CoreUnavailable {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Target herdr-core instance is unavailable.",
             ));
         }
@@ -1584,21 +1580,21 @@ impl InboxService {
         let Some(proto_request) = req.request else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing Inbox request.",
             ));
         };
         let Some(request) = request_from_proto(proto_request) else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Invalid Inbox request.",
             ));
         };
         let Some(input) = req.input else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Missing quick reply input.",
             ));
         };
@@ -1609,7 +1605,7 @@ impl InboxService {
                 if !is_valid_quick_reply_key(&input.value) {
                     return Err(Trailer::error(
                         StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
+                        codes::INVALID_REQUEST,
                         "Key is not in quick reply allowlist.",
                     ));
                 }
@@ -1619,7 +1615,7 @@ impl InboxService {
                 if !is_valid_quick_reply_text(&input.value) {
                     return Err(Trailer::error(
                         StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
+                        codes::INVALID_REQUEST,
                         "Text failed quick reply validation.",
                     ));
                 }
@@ -1629,7 +1625,7 @@ impl InboxService {
                 if !is_valid_quick_reply_keys(&input.keys) {
                     return Err(Trailer::error(
                         StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
+                        codes::INVALID_REQUEST,
                         "Key sequence failed quick reply validation.",
                     ));
                 }
@@ -1638,7 +1634,7 @@ impl InboxService {
             InboxQuickReplyInputKind::Unspecified => {
                 return Err(Trailer::error(
                     StatusCode::InvalidArgument,
-                    DOMAIN_CODE_INVALID_REQUEST,
+                    codes::INVALID_REQUEST,
                     "Unknown quick reply input kind.",
                 ));
             }
@@ -1667,14 +1663,14 @@ impl InboxService {
                 .map_err(|_| {
                     Trailer::error(
                         StatusCode::Unavailable,
-                        DOMAIN_CODE_CORE_UNAVAILABLE,
+                        codes::CORE_UNAVAILABLE,
                         "Timed out reading Inbox from herdr-core.",
                     )
                 })?
         else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };
@@ -1683,7 +1679,7 @@ impl InboxService {
         if resolution == InboxResolution::CoreUnavailable {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Target herdr-core instance is unavailable.",
             ));
         }
@@ -1702,7 +1698,7 @@ impl InboxService {
         if !caller.is_authorized_workbench_caller(access) {
             return Err(Trailer::error(
                 StatusCode::Unauthenticated,
-                DOMAIN_CODE_SESSION_REQUIRED,
+                codes::SESSION_REQUIRED,
                 "Trusted device session required.",
             ));
         }
@@ -1719,7 +1715,7 @@ impl InboxService {
         let Some(session) = sessions.get(&request.reference.core_id) else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "Target herdr-core instance is unavailable.",
             ));
         };
@@ -1807,7 +1803,7 @@ impl InboxService {
             Err(_) => {
                 return Err(Trailer::error(
                     StatusCode::DeadlineExceeded,
-                    DOMAIN_CODE_OUTCOME_UNKNOWN,
+                    codes::OUTCOME_UNKNOWN,
                     "Quick reply send timed out; outcome unknown.",
                 ));
             }
@@ -1816,7 +1812,7 @@ impl InboxService {
             {
                 return Err(Trailer::error(
                     StatusCode::DeadlineExceeded,
-                    DOMAIN_CODE_OUTCOME_UNKNOWN,
+                    codes::OUTCOME_UNKNOWN,
                     "Quick reply write outcome is unknown.",
                 ));
             }
@@ -1843,7 +1839,7 @@ impl InboxService {
                 }
                 return Err(Trailer::error(
                     StatusCode::Unavailable,
-                    DOMAIN_CODE_CORE_UNAVAILABLE,
+                    codes::CORE_UNAVAILABLE,
                     "Failed to send quick reply to herdr-core.",
                 ));
             }
@@ -1853,7 +1849,7 @@ impl InboxService {
         if !caller.is_authorized_workbench_caller(access) {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_SESSION_ENDED,
+                codes::SESSION_ENDED,
                 "Session ended after quick reply was sent.",
             ));
         }
@@ -1889,7 +1885,7 @@ impl InboxService {
         let Some(initial_inbox) = self.ensure_decorated().await else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
-                DOMAIN_CODE_CORE_UNAVAILABLE,
+                codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };
@@ -2026,7 +2022,7 @@ impl InboxService {
                     let _ = push
                         .finish_error(Trailer::error(
                             StatusCode::Unavailable,
-                            DOMAIN_CODE_CORE_UNAVAILABLE,
+                            codes::CORE_UNAVAILABLE,
                             "No reachable herdr-core instance.",
                         ))
                         .await;
@@ -2207,7 +2203,7 @@ impl ProtoInboxService<DaemonAuthorizer> for InboxRpcService {
         if Uuid::parse_str(&request.request_id).is_err() {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,
-                DOMAIN_CODE_INVALID_REQUEST,
+                codes::INVALID_REQUEST,
                 "Invalid approval request ID.",
             ));
         }
@@ -2217,7 +2213,7 @@ impl ProtoInboxService<DaemonAuthorizer> for InboxRpcService {
             _ => {
                 return Err(Trailer::error(
                     StatusCode::InvalidArgument,
-                    DOMAIN_CODE_INVALID_REQUEST,
+                    codes::INVALID_REQUEST,
                     "Decision must be approve or decline.",
                 ));
             }
@@ -2247,7 +2243,7 @@ impl ProtoInboxService<DaemonAuthorizer> for InboxRpcService {
         else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_REQUEST_UNAVAILABLE,
+                codes::REQUEST_UNAVAILABLE,
                 "Operation approval request is unavailable.",
             ));
         };
@@ -2434,9 +2430,12 @@ mod tests {
         });
         assert_eq!(bounded.entries.len(), MAX_DISPLAY_ENTRIES);
         // Oldest 5 idle entries (`t0`..`t4`) evicted; `t5`..`t54` remain in original order.
-        assert_eq!(bounded.entries[0].reference.as_ref().unwrap().address, "t5");
         assert_eq!(
-            bounded.entries[49].reference.as_ref().unwrap().address,
+            bounded.entries[0].reference.as_ref().unwrap().terminal_id,
+            "t5"
+        );
+        assert_eq!(
+            bounded.entries[49].reference.as_ref().unwrap().terminal_id,
             "t54"
         );
     }

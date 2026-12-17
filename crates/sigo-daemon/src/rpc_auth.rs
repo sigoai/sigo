@@ -5,8 +5,8 @@
 
 use std::sync::Arc;
 
-use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_REMOTE_WRITE_DISABLED};
 use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer};
+use sigo_types::error::codes;
 use tokio::sync::watch;
 
 use crate::access::{AccessManager, RelayDeviceContext, SessionCaller};
@@ -234,7 +234,7 @@ impl RpcAuthorizer for DaemonAuthorizer {
     ) -> Result<RuntimeInternalCtx, Trailer> {
         Err(Trailer::error(
             StatusCode::PermissionDenied,
-            DOMAIN_CODE_PERMISSION_DENIED,
+            codes::PERMISSION_DENIED,
             "Only the Host daemon may call this procedure.",
         ))
     }
@@ -243,7 +243,7 @@ impl RpcAuthorizer for DaemonAuthorizer {
         if matches!(caller, SessionCaller::Relay(_)) && !self.allow_remote_writes {
             return Err(Trailer::error(
                 StatusCode::PermissionDenied,
-                DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                codes::REMOTE_WRITE_DISABLED,
                 "Remote writes are turned off on this Computer.",
             ));
         }

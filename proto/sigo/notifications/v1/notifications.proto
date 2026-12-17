@@ -4,6 +4,7 @@ package sigo.notifications.v1;
 
 import "sigo/rpc/v1/rpc.proto";
 import "sigo/terminals/v1/agent.proto";
+import "sigo/terminals/v1/terminal.proto";
 
 // Push notification registration, alert-open verification, and Desktop handoff reporting
 // (ADR-0007, ADR-0014, ADR-0072).
@@ -91,19 +92,19 @@ message OpenInboxFromPushRequest {
   oneof target {
     string delivery_id = 1;
     sigo.terminals.v1.AgentRequest request = 2;
-    sigo.terminals.v1.AgentTerminalRef terminal = 3;
+    sigo.terminals.v1.TerminalRef terminal = 3;
   }
 }
 
 message OpenInboxFromPushResponse {
   InboxOpenStatus status = 1;
-  sigo.terminals.v1.AgentTerminalRef reference = 2;
+  sigo.terminals.v1.TerminalRef reference = 2;
   PushDeliveryStatus delivery = 3;
 }
 
 message HandoffTerminalTarget {
   string core_id = 1;
-  string address = 2;
+  string terminal_id = 2;
 }
 
 message ReportHandoffFocusRequest {

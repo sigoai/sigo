@@ -3,10 +3,10 @@
 
 use std::collections::BTreeSet;
 
-use sigo_protocol::DOMAIN_CODE_INVALID_SCHEDULE;
 use sigo_protocol::routines::v1::{
     RoutineTrigger, ScheduleTrigger, routine_trigger::Trigger as TriggerOneof,
 };
+use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use thiserror::Error;
 
@@ -171,7 +171,7 @@ impl IntoDomainError for ScheduleError {
     fn into_domain_error(self) -> DomainError {
         DomainError::new(
             ErrorKind::InvalidArgument,
-            DOMAIN_CODE_INVALID_SCHEDULE,
+            codes::INVALID_SCHEDULE,
             self.to_string(),
         )
     }

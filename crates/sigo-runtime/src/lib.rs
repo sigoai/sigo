@@ -60,8 +60,8 @@ mod tests {
     use sigo_protocol::runtime::v1::{
         DrainRequest, IdleCheckRequest, RuntimeInternalServiceClient, WakeRequest, WakeSource,
     };
-    use sigo_protocol::{DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND};
     use sigo_rpc::{RpcClient, RpcError, StatusCode};
+    use sigo_types::error::codes;
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
@@ -166,7 +166,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, StatusCode::FailedPrecondition as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH);
+                assert_eq!(domain_code, codes::BOT_CONVERSATION_VERSION_MISMATCH);
             }
             other => panic!("expected FailedPrecondition, got {other:?}"),
         }
@@ -296,7 +296,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, StatusCode::NotFound as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_BOT_NOT_FOUND);
+                assert_eq!(domain_code, codes::BOT_NOT_FOUND);
             }
             other => panic!("expected NotFound, got {other:?}"),
         }

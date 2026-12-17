@@ -20,12 +20,10 @@ use sigo_protocol::routines::v1::{
     routine_trigger::Trigger as TriggerOneof, routine_trigger_input::Trigger as TriggerInputOneof,
 };
 use sigo_protocol::runtime::v1::{RelaySyncResponse, WebhookDeliverResponse};
-use sigo_protocol::{
-    DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_ROUTINE_NOT_FOUND, DOMAIN_CODE_VERSION_CONFLICT,
-};
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::webhooks::SealedWebhookDeliveryJson;
 use sigo_types::error::IntoDomainError;
+use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock, UnixMs, format_rfc3339_millis};
@@ -1336,8 +1334,8 @@ impl RoutinesServiceState {
                         Ok(())
                     }
                     Err(trailer)
-                        if trailer.domain_code == DOMAIN_CODE_VERSION_CONFLICT
-                            || trailer.domain_code == DOMAIN_CODE_ROUTINE_NOT_FOUND =>
+                        if trailer.domain_code == codes::VERSION_CONFLICT
+                            || trailer.domain_code == codes::ROUTINE_NOT_FOUND =>
                     {
                         let reason = "Stale request · already changed in Bot settings";
                         let _ =
@@ -1372,8 +1370,8 @@ impl RoutinesServiceState {
                         Ok(())
                     }
                     Err(trailer)
-                        if trailer.domain_code == DOMAIN_CODE_VERSION_CONFLICT
-                            || trailer.domain_code == DOMAIN_CODE_ROUTINE_NOT_FOUND =>
+                        if trailer.domain_code == codes::VERSION_CONFLICT
+                            || trailer.domain_code == codes::ROUTINE_NOT_FOUND =>
                     {
                         let reason = "Stale request · already changed in Bot settings";
                         let _ =
@@ -2291,17 +2289,13 @@ fn short_hex_12() -> String {
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        message,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
 fn routine_not_found() -> Trailer {
     Trailer::error(
         StatusCode::NotFound,
-        DOMAIN_CODE_ROUTINE_NOT_FOUND,
+        codes::ROUTINE_NOT_FOUND,
         "Routine not found.",
     )
 }
@@ -2309,7 +2303,7 @@ fn routine_not_found() -> Trailer {
 fn version_conflict() -> Trailer {
     Trailer::error(
         StatusCode::FailedPrecondition,
-        DOMAIN_CODE_VERSION_CONFLICT,
+        codes::VERSION_CONFLICT,
         "Routine changed concurrently.",
     )
 }

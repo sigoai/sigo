@@ -1,4 +1,4 @@
-//! Cross-Computer initiator CLI client over the local Host daemon's `RemoteComputerService`
+//! Cross-Computer initiator CLI client over the local Host daemon's `PeerEnvironmentService`
 //! and raw `AttachTerminal` Unix socket tunnel (ADR-0063, ADR-0072).
 
 use std::path::Path;
@@ -8,22 +8,17 @@ use sigo_channel::session::MuxStream;
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::environment::v1::call_remote_workbench_request::Operation as WorkbenchOp;
 use sigo_protocol::environment::v1::{
-    CallRemoteWorkbenchRequest, ConnectRemoteComputerRequest, ExecRemoteTerminalProgramRequest,
+    CallRemoteWorkbenchRequest, ConnectPeerEnvironmentRequest, ExecRemoteTerminalProgramRequest,
     GetRemoteWorkbenchCatalogRequest, ListRemoteAgentsRequest, ListRemoteDevicesRequest,
-    ListRemoteDevicesResponse, RemoteAgentEntry, RemoteAgentRequest, RemoteComputerOutcome,
-    RemoteComputerTarget, RemoteTerminalAttachInit, RemoteWorkbenchCatalog,
-    RemoteWorkbenchScreenQuery, RemoteWorkbenchTerminalRef, ReplyRemoteAgentRequest,
-    SendRemoteTerminalInputRequest, StopRemoteAgentRequest, UpdateRemoteComputerRequest,
+    ListRemoteDevicesResponse, PeerEnvironmentOutcome, PeerEnvironmentTarget,
+    RemoteTerminalAttachInit, RemoteWorkbenchScreenQuery, ReplyRemoteAgentRequest,
+    SendRemoteTerminalInputRequest, StopRemoteAgentRequest, UpdatePeerEnvironmentRequest,
     WaitRemoteAgentRequest,
 };
-use sigo_protocol::terminal::v1::{
-    ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
-};
 use sigo_protocol::terminals::v1::{
-    AgentEntry, AgentRequest, AgentTerminalRef, GetCatalogResponse, ListAgentsResponse,
-    ReadScreenRequest, ReadScreenResponse, ReplyAgentRequest, ReplyAgentResponse, StopAgentRequest,
-    StopAgentResponse, WaitAgentRequest, WorkbenchPane, WorkbenchSpace, WorkbenchTab,
-    WorkbenchTarget, WorkbenchTerminal,
+    EnvironmentCatalog, ExecProgramRequest, ExecProgramResponse, ListAgentsResponse,
+    ReadScreenRequest, ReadScreenResponse, ReplyAgentRequest, ReplyAgentResponse, SendInputRequest,
+    SendInputResponse, StopAgentRequest, StopAgentResponse, WaitAgentRequest,
 };
 use sigo_records::records::TerminalReference;
 use sigo_rpc::ServerResponseStream;
@@ -66,7 +61,7 @@ impl RemoteConnectError {
     }
 }
 
-/// Metadata returned when `RemoteComputerService/ConnectRemoteComputer` succeeds.
+/// Metadata returned when `PeerEnvironmentService/ConnectPeerEnvironment` succeeds.
 pub struct RemoteConnectInfo {
     pub version: String,
     pub allow_remote_writes: bool,
@@ -129,7 +124,7 @@ fn map_local_client_error(err: LocalClientError) -> RemoteConnectError {
 pub(crate) fn build_remote_target(
     catalog: &ComputerCatalog,
     entry: &CatalogEntry,
-) -> Result<RemoteComputerTarget, RemoteConnectError> {
+) -> Result<PeerEnvironmentTarget, RemoteConnectError> {
     let Some(ref link) = catalog.link else {
         return Err(RemoteConnectError::Other(CliError::new(
             ErrorCode::AccountMismatch,
@@ -146,9 +141,9 @@ pub(crate) fn build_remote_target(
     }
     let generation =
         require_generation(entry.generation.as_deref()).map_err(RemoteConnectError::Other)?;
-    Ok(RemoteComputerTarget {
+    Ok(PeerEnvironmentTarget {
         service_origin: catalog.service.as_str().to_owned(),
-        computer_id: entry.computer.id.clone(),
+        environment_id: entry.computer.id.clone(),
         generation: generation.to_owned(),
         bearer: catalog.bearer.expose_secret().to_owned(),
     })
@@ -168,7 +163,7 @@ pub async fn ensure_local_daemon_running(state_dir: &Path) -> Result<(), RemoteC
     }
 }
 
-/// Connects to a remote Computer via the local Host daemon (`RemoteComputerService/ConnectRemoteComputer`).
+/// Connects to a remote Computer via the local Host daemon (`PeerEnvironmentService/ConnectPeerEnvironment`).
 pub(crate) async fn connect_remote_computer(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -180,8 +175,8 @@ pub(crate) async fn connect_remote_computer(
         .await
         .map_err(map_local_client_error)?;
     let resp = client
-        .connect_remote_computer(
-            &ConnectRemoteComputerRequest {
+        .connect_peer_environment(
+            &ConnectPeerEnvironmentRequest {
                 target: Some(target),
             },
             timeout,
@@ -190,13 +185,13 @@ pub(crate) async fn connect_remote_computer(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::Connected) => Ok(RemoteConnectInfo {
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::Connected) => Ok(RemoteConnectInfo {
             version: resp.version,
             allow_remote_writes: resp.allow_remote_writes,
             local_allow_remote_writes: resp.local_allow_remote_writes,
         }),
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),
@@ -204,7 +199,7 @@ pub(crate) async fn connect_remote_computer(
     }
 }
 
-/// Lists Trusted devices on a remote Computer via `RemoteComputerService/ListRemoteDevices`.
+/// Lists Trusted devices on a remote Computer via `PeerEnvironmentService/ListRemoteDevices`.
 pub(crate) async fn list_remote_devices(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -226,9 +221,9 @@ pub(crate) async fn list_remote_devices(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::Devices) => Ok(resp),
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::Devices) => Ok(resp),
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),
@@ -236,66 +231,13 @@ pub(crate) async fn list_remote_devices(
     }
 }
 
-fn remote_catalog_to_workbench(cat: RemoteWorkbenchCatalog) -> GetCatalogResponse {
-    GetCatalogResponse {
-        environment_id: cat.environment_id,
-        name: cat.name,
-        targets: cat
-            .targets
-            .into_iter()
-            .map(|t| WorkbenchTarget {
-                id: t.id,
-                name: t.name,
-                socket_path: t.socket_path,
-                status: t.status,
-                spaces: t
-                    .spaces
-                    .into_iter()
-                    .map(|s| WorkbenchSpace {
-                        id: s.id,
-                        name: s.name,
-                        checkout_directory: s.checkout_directory,
-                        tabs: s
-                            .tabs
-                            .into_iter()
-                            .map(|tab| WorkbenchTab {
-                                id: tab.id,
-                                name: tab.name,
-                                panes: tab
-                                    .panes
-                                    .into_iter()
-                                    .map(|p| WorkbenchPane {
-                                        id: p.id,
-                                        name: p.name,
-                                        terminal_address: p.terminal_address,
-                                    })
-                                    .collect(),
-                            })
-                            .collect(),
-                    })
-                    .collect(),
-                terminals: t
-                    .terminals
-                    .into_iter()
-                    .map(|term| WorkbenchTerminal {
-                        address: term.address,
-                        name: term.name,
-                        title: term.title,
-                        state: term.state,
-                    })
-                    .collect(),
-            })
-            .collect(),
-    }
-}
-
-/// Fetches a remote Computer's workbench catalog via `RemoteComputerService/CallRemoteWorkbench`.
+/// Fetches a remote Computer's workbench catalog via `PeerEnvironmentService/CallRemoteWorkbench`.
 pub(crate) async fn get_remote_workbench_catalog(
     state_dir: &Path,
     catalog: &ComputerCatalog,
     entry: &CatalogEntry,
     timeout: Duration,
-) -> Result<GetCatalogResponse, RemoteConnectError> {
+) -> Result<EnvironmentCatalog, RemoteConnectError> {
     let target = build_remote_target(catalog, entry)?;
     let client = LocalDaemonClient::connect(state_dir, LOCAL_DAEMON_CHECK_TIMEOUT)
         .await
@@ -312,8 +254,8 @@ pub(crate) async fn get_remote_workbench_catalog(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::Catalog) => {
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::Catalog) => {
             let Some(cat) = resp.catalog else {
                 return Err(RemoteConnectError::Unconfirmed(CliError::new(
                     ErrorCode::Failed,
@@ -321,9 +263,9 @@ pub(crate) async fn get_remote_workbench_catalog(
                     "sigo terminal list",
                 )));
             };
-            Ok(remote_catalog_to_workbench(cat))
+            Ok(cat)
         }
-        Ok(RemoteComputerOutcome::Unavailable) => {
+        Ok(PeerEnvironmentOutcome::Unavailable) => {
             if resp.unavailable_reason == "core_unavailable" {
                 Err(RemoteConnectError::ComputerOffline(CliError::new(
                     ErrorCode::ComputerOffline,
@@ -338,7 +280,7 @@ pub(crate) async fn get_remote_workbench_catalog(
                 )))
             }
         }
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),
@@ -346,7 +288,7 @@ pub(crate) async fn get_remote_workbench_catalog(
     }
 }
 
-/// Reads a remote Terminal screen via `RemoteComputerService/CallRemoteWorkbench`.
+/// Reads a remote Terminal screen via `PeerEnvironmentService/CallRemoteWorkbench`.
 pub(crate) async fn read_remote_workbench_screen(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -359,11 +301,7 @@ pub(crate) async fn read_remote_workbench_screen(
         .await
         .map_err(map_local_client_error)?;
     let query = RemoteWorkbenchScreenQuery {
-        reference: req.reference.as_ref().map(|r| RemoteWorkbenchTerminalRef {
-            environment_id: r.environment_id.clone(),
-            core_id: r.core_id.clone(),
-            address: r.address.clone(),
-        }),
+        reference: req.reference.clone(),
         lines: req.lines,
     };
     let resp = client
@@ -378,11 +316,11 @@ pub(crate) async fn read_remote_workbench_screen(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::Screen) => Ok(ReadScreenResponse {
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::Screen) => Ok(ReadScreenResponse {
             text: resp.screen.map(|s| s.text).unwrap_or_default(),
         }),
-        Ok(RemoteComputerOutcome::Unavailable) => {
+        Ok(PeerEnvironmentOutcome::Unavailable) => {
             if resp.unavailable_reason == "core_unavailable" {
                 Err(RemoteConnectError::ComputerOffline(CliError::new(
                     ErrorCode::ComputerOffline,
@@ -397,7 +335,7 @@ pub(crate) async fn read_remote_workbench_screen(
                 )))
             }
         }
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),
@@ -406,7 +344,7 @@ pub(crate) async fn read_remote_workbench_screen(
 }
 
 /// Opens a remote terminal attach stream bridged through the local Host daemon Unix socket
-/// (`RemoteComputerService/AttachTerminal`), returning the raw rev-7 records stream and
+/// (`PeerEnvironmentService/AttachTerminal`), returning the raw rev-7 records stream and
 /// combined source + target write-gate authorization.
 pub(crate) async fn open_remote_terminal_attach(
     state_dir: &Path,
@@ -423,7 +361,7 @@ pub(crate) async fn open_remote_terminal_attach(
         target: Some(target),
         environment_id: reference.environment_id.clone(),
         core_id: reference.core_id.clone(),
-        address: reference.address.clone(),
+        terminal_id: reference.address.clone(),
     };
     let (stream, reply) = match client.open_remote_terminal_attach(&init, timeout).await {
         Ok(pair) => pair,
@@ -433,13 +371,13 @@ pub(crate) async fn open_remote_terminal_attach(
         }
     };
 
-    match RemoteComputerOutcome::try_from(reply.outcome) {
-        Ok(RemoteComputerOutcome::Ready) => Ok(RemoteAttachStream {
+    match PeerEnvironmentOutcome::try_from(reply.outcome) {
+        Ok(PeerEnvironmentOutcome::Ready) => Ok(RemoteAttachStream {
             client,
             stream,
             writable: reply.writable,
         }),
-        Ok(RemoteComputerOutcome::Pending) => {
+        Ok(PeerEnvironmentOutcome::Pending) => {
             stream.close();
             client.close();
             Err(pending_approval_error(
@@ -461,49 +399,7 @@ pub struct RemoteAgentWaitStream {
     pub stream: ServerResponseStream<sigo_protocol::environment::v1::WaitRemoteAgentResponse>,
 }
 
-pub(crate) fn remote_agent_entry_to_proto(entry: RemoteAgentEntry) -> AgentEntry {
-    AgentEntry {
-        reference: entry.reference.map(|r| AgentTerminalRef {
-            environment_id: r.environment_id,
-            core_id: r.core_id,
-            address: r.address,
-        }),
-        has_created_at: entry.has_created_at,
-        created_at: entry.created_at,
-        group: entry.group,
-        state: entry.state,
-        title: entry.title,
-        agent: entry.agent,
-        kind: entry.kind,
-        has_message: entry.has_message,
-        message: entry.message,
-        has_progress: entry.has_progress,
-        progress: entry.progress,
-        has_since: entry.has_since,
-        since: entry.since,
-        turn: entry.turn,
-        parent: entry.parent.map(|r| AgentTerminalRef {
-            environment_id: r.environment_id,
-            core_id: r.core_id,
-            address: r.address,
-        }),
-        detached: entry.detached,
-        cwd: entry.cwd,
-        request: entry.request.map(|req| AgentRequest {
-            reference: req.reference.map(|r| AgentTerminalRef {
-                environment_id: r.environment_id,
-                core_id: r.core_id,
-                address: r.address,
-            }),
-            created_at: req.created_at,
-            turn: req.turn,
-            blocked_at: req.blocked_at,
-        }),
-        pinned: entry.pinned,
-    }
-}
-
-/// Lists agents on a remote Computer via `RemoteComputerService/ListRemoteAgents`.
+/// Lists agents on a remote Computer via `PeerEnvironmentService/ListRemoteAgents`.
 pub(crate) async fn list_remote_agents(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -525,16 +421,12 @@ pub(crate) async fn list_remote_agents(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::Agents) => Ok(ListAgentsResponse {
-            entries: resp
-                .entries
-                .into_iter()
-                .map(remote_agent_entry_to_proto)
-                .collect(),
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::Agents) => Ok(ListAgentsResponse {
+            entries: resp.entries,
             error_code: resp.agent_error_code,
         }),
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),
@@ -542,7 +434,7 @@ pub(crate) async fn list_remote_agents(
     }
 }
 
-/// Opens a server-streaming `RemoteComputerService/WaitRemoteAgent` call via the local Host daemon.
+/// Opens a server-streaming `PeerEnvironmentService/WaitRemoteAgent` call via the local Host daemon.
 pub(crate) async fn open_remote_agent_wait(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -556,11 +448,7 @@ pub(crate) async fn open_remote_agent_wait(
         .map_err(map_local_client_error)?;
     let wait_req = WaitRemoteAgentRequest {
         target: Some(target),
-        reference: req.reference.as_ref().map(|r| RemoteWorkbenchTerminalRef {
-            environment_id: r.environment_id.clone(),
-            core_id: r.core_id.clone(),
-            address: r.address.clone(),
-        }),
+        reference: req.reference.clone(),
         has_created_at: req.has_created_at,
         created_at: req.created_at,
         timeout_ms: req.timeout_ms,
@@ -575,7 +463,7 @@ pub(crate) async fn open_remote_agent_wait(
     Ok(RemoteAgentWaitStream { client, stream })
 }
 
-/// Replies to a remote agent's current Request via `RemoteComputerService/ReplyRemoteAgent`.
+/// Replies to a remote agent's current Request via `PeerEnvironmentService/ReplyRemoteAgent`.
 pub(crate) async fn reply_remote_agent(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -589,16 +477,7 @@ pub(crate) async fn reply_remote_agent(
         .map_err(map_local_client_error)?;
     let remote_req = ReplyRemoteAgentRequest {
         target: Some(target),
-        request: req.request.as_ref().map(|r| RemoteAgentRequest {
-            reference: r.reference.as_ref().map(|rf| RemoteWorkbenchTerminalRef {
-                environment_id: rf.environment_id.clone(),
-                core_id: rf.core_id.clone(),
-                address: rf.address.clone(),
-            }),
-            created_at: r.created_at,
-            turn: r.turn,
-            blocked_at: r.blocked_at,
-        }),
+        request: req.request.clone(),
         input_kind: req.input_kind,
         input_value: req.input_value.clone(),
     };
@@ -606,13 +485,13 @@ pub(crate) async fn reply_remote_agent(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::AgentReply) => Ok(ReplyAgentResponse {
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::AgentReply) => Ok(ReplyAgentResponse {
             status: resp.status,
             error_code: resp.agent_error_code,
-            agent: resp.agent.map(remote_agent_entry_to_proto),
+            agent: resp.agent,
         }),
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),
@@ -620,7 +499,7 @@ pub(crate) async fn reply_remote_agent(
     }
 }
 
-/// Stops a remote agent's current turn via `RemoteComputerService/StopRemoteAgent`.
+/// Stops a remote agent's current turn via `PeerEnvironmentService/StopRemoteAgent`.
 pub(crate) async fn stop_remote_agent(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -634,11 +513,7 @@ pub(crate) async fn stop_remote_agent(
         .map_err(map_local_client_error)?;
     let remote_req = StopRemoteAgentRequest {
         target: Some(target),
-        reference: req.reference.as_ref().map(|r| RemoteWorkbenchTerminalRef {
-            environment_id: r.environment_id.clone(),
-            core_id: r.core_id.clone(),
-            address: r.address.clone(),
-        }),
+        reference: req.reference.clone(),
         has_created_at: req.has_created_at,
         created_at: req.created_at,
         turn: req.turn,
@@ -650,12 +525,12 @@ pub(crate) async fn stop_remote_agent(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::AgentStopped) => Ok(StopAgentResponse {
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::AgentStopped) => Ok(StopAgentResponse {
             stopped: resp.stopped,
             error_code: resp.agent_error_code,
         }),
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),
@@ -663,7 +538,7 @@ pub(crate) async fn stop_remote_agent(
     }
 }
 
-/// Sends exact bytes to a remote Terminal via `RemoteComputerService/SendRemoteTerminalInput`.
+/// Sends exact bytes to a remote Terminal via `PeerEnvironmentService/SendRemoteTerminalInput`.
 pub(crate) async fn send_remote_terminal_input(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -677,11 +552,7 @@ pub(crate) async fn send_remote_terminal_input(
         .map_err(map_local_client_error)?;
     let remote_req = SendRemoteTerminalInputRequest {
         target: Some(target),
-        reference: req.reference.as_ref().map(|r| RemoteWorkbenchTerminalRef {
-            environment_id: r.environment_id.clone(),
-            core_id: r.core_id.clone(),
-            address: r.address.clone(),
-        }),
+        reference: req.reference.clone(),
         data: req.data.clone(),
     };
     let resp = client
@@ -690,12 +561,12 @@ pub(crate) async fn send_remote_terminal_input(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::TerminalSent) => Ok(SendInputResponse {
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::TerminalSent) => Ok(SendInputResponse {
             accepted: resp.accepted,
             error_code: resp.terminal_error_code,
         }),
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),
@@ -704,7 +575,7 @@ pub(crate) async fn send_remote_terminal_input(
 }
 
 /// Executes a program in a remote Terminal's working directory via
-/// `RemoteComputerService/ExecRemoteTerminalProgram`.
+/// `PeerEnvironmentService/ExecRemoteTerminalProgram`.
 pub(crate) async fn exec_remote_terminal_program(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -718,11 +589,7 @@ pub(crate) async fn exec_remote_terminal_program(
         .map_err(map_local_client_error)?;
     let remote_req = ExecRemoteTerminalProgramRequest {
         target: Some(target),
-        reference: req.reference.as_ref().map(|r| RemoteWorkbenchTerminalRef {
-            environment_id: r.environment_id.clone(),
-            core_id: r.core_id.clone(),
-            address: r.address.clone(),
-        }),
+        reference: req.reference.clone(),
         argv: req.argv.clone(),
         timeout_seconds: req.timeout_seconds,
     };
@@ -732,8 +599,8 @@ pub(crate) async fn exec_remote_terminal_program(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::TerminalExecuted) => Ok(ExecProgramResponse {
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::TerminalExecuted) => Ok(ExecProgramResponse {
             stdout: resp.stdout,
             stderr: resp.stderr,
             has_exit_code: resp.has_exit_code,
@@ -742,7 +609,7 @@ pub(crate) async fn exec_remote_terminal_program(
             truncated: resp.truncated,
             error_code: resp.terminal_error_code,
         }),
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),
@@ -751,7 +618,7 @@ pub(crate) async fn exec_remote_terminal_program(
 }
 
 /// Requests a signed runtime update on a remote Computer via
-/// `RemoteComputerService/UpdateRemoteComputer`.
+/// `PeerEnvironmentService/UpdatePeerEnvironment`.
 pub(crate) async fn update_remote_computer(
     state_dir: &Path,
     catalog: &ComputerCatalog,
@@ -763,8 +630,8 @@ pub(crate) async fn update_remote_computer(
         .await
         .map_err(map_local_client_error)?;
     let resp = client
-        .update_remote_computer(
-            &UpdateRemoteComputerRequest {
+        .update_peer_environment(
+            &UpdatePeerEnvironmentRequest {
                 target: Some(target),
             },
             timeout,
@@ -773,9 +640,9 @@ pub(crate) async fn update_remote_computer(
     client.close();
     let resp = resp.map_err(map_local_client_error)?;
 
-    match RemoteComputerOutcome::try_from(resp.outcome) {
-        Ok(RemoteComputerOutcome::UpdateStarted) => Ok(()),
-        Ok(RemoteComputerOutcome::Pending) => Err(pending_approval_error(
+    match PeerEnvironmentOutcome::try_from(resp.outcome) {
+        Ok(PeerEnvironmentOutcome::UpdateStarted) => Ok(()),
+        Ok(PeerEnvironmentOutcome::Pending) => Err(pending_approval_error(
             &resp.verification_code,
             &entry.computer.id,
         )),

@@ -30,12 +30,9 @@ use sigo_protocol::bots::v1::{
 };
 use sigo_protocol::connectors::v1::ExecuteConnectorToolRequest;
 use sigo_protocol::model_access::v1::{ModelReadiness, ModelSlotTarget};
-use sigo_protocol::{
-    DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_BOT_PAUSED, DOMAIN_CODE_DECISION_NOT_FOUND,
-    DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_MODEL_NOT_READY,
-};
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
+use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
@@ -753,7 +750,7 @@ impl TurnEngine {
         details.insert("http_status".to_owned(), "412".to_owned());
         Err(Trailer::error(
             StatusCode::FailedPrecondition,
-            DOMAIN_CODE_MODEL_NOT_READY,
+            codes::MODEL_NOT_READY,
             format!("{} cannot answer until its model is ready.", bot.name),
         )
         .with_details(details))
@@ -875,7 +872,7 @@ impl TurnEngine {
         if bot.status == "paused" || bot.status == "quota_exhausted" {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                DOMAIN_CODE_BOT_PAUSED,
+                codes::BOT_PAUSED,
                 format!("Bot \"{}\" is paused.", bot.name),
             ));
         }
@@ -1397,14 +1394,14 @@ impl TurnEngine {
         else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_DECISION_NOT_FOUND,
+                codes::DECISION_NOT_FOUND,
                 "Decision card not found.",
             ));
         };
         if card.bot_id != bot_id {
             return Err(Trailer::error(
                 StatusCode::NotFound,
-                DOMAIN_CODE_DECISION_NOT_FOUND,
+                codes::DECISION_NOT_FOUND,
                 "Decision card not found.",
             ));
         }
@@ -4055,19 +4052,11 @@ fn clip_str(text: &str, max_chars: usize) -> String {
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        message,
-    )
+    Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, message)
 }
 
 fn bot_not_found() -> Trailer {
-    Trailer::error(
-        StatusCode::NotFound,
-        DOMAIN_CODE_BOT_NOT_FOUND,
-        "Bot not found.",
-    )
+    Trailer::error(StatusCode::NotFound, codes::BOT_NOT_FOUND, "Bot not found.")
 }
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {

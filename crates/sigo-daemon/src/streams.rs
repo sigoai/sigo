@@ -19,15 +19,14 @@ use herdr_client::session::{
 };
 use herdr_client::types::{
     Display as CoreDisplay, MachineState, Terminal as CoreTerminal, TerminalAttachParams,
-    TerminalListParams, TerminalState,
+    TerminalState,
 };
 use serde::{Deserialize, Serialize};
 use sigo_channel::session::MuxStream;
 #[cfg(unix)]
 use sigo_platform::fd::{InheritableFd, adopt_inherited_fd};
-use sigo_protocol::terminal::v1::{
-    CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, ExecProgramRequest, ExecProgramResponse,
-    ListCatalogResponse, SendInputRequest, SendInputResponse, TerminalSummary,
+use sigo_protocol::terminals::v1::{
+    ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
 };
 use sigo_records::records::{
     ChannelEndReason, ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus,
@@ -1299,84 +1298,6 @@ impl TerminalStreamManager {
         false
     }
 
-    /// Handles `TerminalService/ListCatalog` RPC.
-    pub async fn list_catalog(&self) -> ListCatalogResponse {
-        let environment_id = self.local_environment_id();
-        let cores = self.refresh_cores().await;
-        let mut targets = Vec::with_capacity(cores.len());
-
-        for (core_id, socket_path, session) in cores {
-            let list_res = session
-                .terminal_list(TerminalListParams {
-                    all: Some(true),
-                    labels: None,
-                })
-                .await;
-            let Ok(list) = list_res else {
-                targets.push(CatalogTarget {
-                    id: core_id,
-                    name: String::new(),
-                    socket_path: socket_path.to_string_lossy().into_owned(),
-                    status: "offline".to_owned(),
-                    terminals: Vec::new(),
-                    spaces: Vec::new(),
-                });
-                continue;
-            };
-
-            let mut local_terminals = Vec::new();
-            let mut cwd_map: HashMap<String, String> = HashMap::new();
-            let mut name_map: HashMap<String, String> = HashMap::new();
-            for term in &list.terminals {
-                if term.address.contains('/') {
-                    continue;
-                }
-                let display_name = term
-                    .name
-                    .as_deref()
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| (!term.title.is_empty()).then_some(term.title.as_str()))
-                    .unwrap_or(term.address.as_str())
-                    .to_owned();
-                let display_title = if !term.title.is_empty() {
-                    term.title.clone()
-                } else {
-                    display_name.clone()
-                };
-                let state = match term.state {
-                    TerminalState::Live => "live",
-                    _ => "finished",
-                };
-                if !term.cwd.is_empty() {
-                    cwd_map.insert(term.address.clone(), term.cwd.clone());
-                }
-                name_map.insert(term.address.clone(), display_name.clone());
-                local_terminals.push(TerminalSummary {
-                    address: term.address.clone(),
-                    name: display_name,
-                    title: display_title,
-                    state: state.to_owned(),
-                });
-            }
-
-            let spaces = read_layout_spaces(&session, &name_map, &cwd_map).await;
-            targets.push(CatalogTarget {
-                id: core_id,
-                name: String::new(),
-                socket_path: socket_path.to_string_lossy().into_owned(),
-                status: "ready".to_owned(),
-                terminals: local_terminals,
-                spaces,
-            });
-        }
-
-        ListCatalogResponse {
-            environment_id,
-            name: crate::account_link::resolve_environment_name(),
-            targets,
-        }
-    }
-
     /// Handles `TerminalService/SendInput` RPC (delivers exact UTF-8 bytes without pressing Enter).
     pub async fn send_input(&self, req: SendInputRequest) -> SendInputResponse {
         tracing::debug!(
@@ -1390,7 +1311,7 @@ impl TerminalStreamManager {
             };
         };
         if reference.environment_id != self.local_environment_id()
-            || reference.address.contains('/')
+            || reference.terminal_id.contains('/')
         {
             return SendInputResponse {
                 accepted: false,
@@ -1403,7 +1324,7 @@ impl TerminalStreamManager {
                 error_code: "core_unavailable".to_owned(),
             };
         };
-        let term = match session.terminal_get(&reference.address).await {
+        let term = match session.terminal_get(&reference.terminal_id).await {
             Ok(t) => t,
             Err(err) => {
                 let code = if is_not_found_or_finished(&err) {
@@ -1439,7 +1360,7 @@ impl TerminalStreamManager {
             resize_notifications: Some(false),
             resumed: None,
             rows: term.rows,
-            terminal: reference.address.clone(),
+            terminal: reference.terminal_id.clone(),
             size_control: None,
         };
         let mut channel = match session
@@ -1468,7 +1389,7 @@ impl TerminalStreamManager {
         }
         // Issue a fast round-trip `terminal.get` on the same framed socket so all queued outbound
         // `DATA` frames are guaranteed written and processed by `herdr-core` before closing.
-        let _ = session.terminal_get(&reference.address).await;
+        let _ = session.terminal_get(&reference.terminal_id).await;
         channel.close();
         SendInputResponse {
             accepted: true,
@@ -1493,7 +1414,7 @@ impl TerminalStreamManager {
             return err_resp("terminal_unavailable");
         };
         if reference.environment_id != self.local_environment_id()
-            || reference.address.contains('/')
+            || reference.terminal_id.contains('/')
             || req.argv.is_empty()
         {
             return err_resp("terminal_unavailable");
@@ -1501,7 +1422,7 @@ impl TerminalStreamManager {
         let Some((_, session)) = self.find_core(&reference.core_id).await else {
             return err_resp("core_unavailable");
         };
-        let term = match session.terminal_get(&reference.address).await {
+        let term = match session.terminal_get(&reference.terminal_id).await {
             Ok(t) => t,
             Err(err) => {
                 return err_resp(if is_not_found_or_finished(&err) {
@@ -3545,140 +3466,6 @@ fn is_not_found_or_finished(err: &herdr_client::error::CoreError) -> bool {
                     | herdr_client::types::CoreErrorKind::Finished
             )
     )
-}
-
-async fn read_layout_spaces(
-    session: &CoreSession,
-    names: &HashMap<String, String>,
-    cwds: &HashMap<String, String>,
-) -> Vec<CatalogSpace> {
-    let Ok(doc) = session
-        .doc_get(herdr_client::layout::HERDR_APP_DOC_NAME)
-        .await
-    else {
-        return Vec::new();
-    };
-    let Some(spaces_val) = doc
-        .value
-        .get("spaces")
-        .and_then(serde_json::Value::as_array)
-    else {
-        return Vec::new();
-    };
-    let mut spaces = Vec::with_capacity(spaces_val.len());
-    for (idx, sp) in spaces_val.iter().enumerate() {
-        let Some(id) = sp.get("id").and_then(serde_json::Value::as_str) else {
-            continue;
-        };
-        let mut first_cwd: Option<String> = None;
-        let mut tabs = Vec::new();
-        if let Some(tabs_val) = sp.get("tabs").and_then(serde_json::Value::as_array) {
-            for tab in tabs_val {
-                let Some(tab_id) = tab.get("id").and_then(serde_json::Value::as_str) else {
-                    continue;
-                };
-                let mut panes = Vec::new();
-                if let Some(root) = tab.get("root") {
-                    collect_layout_panes(root, names, cwds, &mut panes, &mut first_cwd);
-                }
-                let tab_name = tab
-                    .get("name")
-                    .and_then(serde_json::Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(tab_id)
-                    .to_owned();
-                tabs.push(CatalogTab {
-                    id: tab_id.to_owned(),
-                    name: tab_name,
-                    panes,
-                });
-            }
-        }
-        let checkout_directory = match first_cwd.as_deref() {
-            Some(dir) if Path::new(dir).is_absolute() => git_checkout_root(dir).await,
-            _ => None,
-        };
-        let space_name = sp
-            .get("name")
-            .and_then(serde_json::Value::as_str)
-            .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .or_else(|| {
-                checkout_directory
-                    .as_deref()
-                    .and_then(|p| Path::new(p).file_name())
-                    .and_then(|n| n.to_str())
-                    .map(ToOwned::to_owned)
-            })
-            .unwrap_or_else(|| format!("Space {}", idx + 1));
-
-        spaces.push(CatalogSpace {
-            id: id.to_owned(),
-            name: space_name,
-            checkout_directory: checkout_directory.unwrap_or_default(),
-            tabs,
-        });
-    }
-    spaces
-}
-
-fn collect_layout_panes(
-    node: &serde_json::Value,
-    names: &HashMap<String, String>,
-    cwds: &HashMap<String, String>,
-    panes: &mut Vec<CatalogPane>,
-    first_cwd: &mut Option<String>,
-) {
-    if node.get("type").and_then(serde_json::Value::as_str) == Some("block") {
-        let addr = node
-            .get("content")
-            .and_then(|c| c.get("terminal"))
-            .and_then(serde_json::Value::as_str);
-        if let Some(addr) = addr
-            && let Some(fallback_name) = names.get(addr)
-        {
-            if first_cwd.is_none()
-                && let Some(dir) = cwds.get(addr)
-            {
-                *first_cwd = Some(dir.clone());
-            }
-            let pane_id = node
-                .get("id")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or(addr);
-            let title = node
-                .get("title")
-                .and_then(serde_json::Value::as_str)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(fallback_name.as_str());
-            panes.push(CatalogPane {
-                id: pane_id.to_owned(),
-                name: title.to_owned(),
-                terminal_address: addr.to_owned(),
-            });
-        }
-        return;
-    }
-    if let Some(children) = node.get("children").and_then(serde_json::Value::as_array) {
-        for child in children {
-            collect_layout_panes(child, names, cwds, panes, first_cwd);
-        }
-    }
-}
-
-async fn git_checkout_root(cwd: &str) -> Option<String> {
-    let out = tokio::process::Command::new("git")
-        .args(["rev-parse", "--show-toplevel"])
-        .current_dir(cwd)
-        .output()
-        .await
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8(out.stdout).ok()?;
-    let trimmed = text.trim_end_matches(&['\n', '\r'][..]);
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
 }
 
 struct ChannelBacklog {
