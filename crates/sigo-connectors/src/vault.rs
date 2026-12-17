@@ -248,6 +248,9 @@ mod tests {
     fn vault_roundtrip_and_tamper_detection() {
         let dir = std::env::temp_dir().join(format!("sigo-conn-vault-{}", Uuid::new_v4()));
         let vault = ConnectorVault::load_or_create(&dir).unwrap();
+        let rendered = format!("{vault:?}");
+        assert!(rendered.contains("[REDACTED]"), "{rendered}");
+        assert!(!rendered.contains("167"), "{rendered}");
         let aad = build_aad("env-1", "conn_abc", "github");
         let secret = r#"{"accessToken":"gho_secret_token_123","tokenType":"Bearer"}"#;
 

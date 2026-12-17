@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use sigo_protocol::connectors::v1::{ConnectionGrant, ConnectionView};
 
-use crate::connectors::mcp_manifest::{canonical_json, sha256_hex};
+use crate::mcp_manifest::{canonical_json, sha256_hex};
 
 pub struct PolicyInput<'a> {
     pub bot_id: &'a str,

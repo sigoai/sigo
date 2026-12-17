@@ -12,7 +12,7 @@ use sigo_protocol::connectors::v1::{
     McpFrozenManifest, McpFrozenTool, McpManifestDiff, McpToolDriftItem,
 };
 
-use crate::connectors::vault::VaultError;
+use crate::vault::VaultError;
 
 /// Raw tool definition returned by a remote MCP server's `tools/list` JSON-RPC call.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

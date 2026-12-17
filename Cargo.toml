@@ -15,11 +15,13 @@ publish = false
 herdr-client = { version = "0.1.0", path = "crates/herdr-client" }
 sigo-access = { version = "0.1.0", path = "crates/sigo-access" }
 sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
+sigo-connectors = { version = "0.1.0", path = "crates/sigo-connectors" }
 sigo-conversations = { version = "0.1.0", path = "crates/sigo-conversations" }
 sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }
 sigo-explainer-capture = { version = "0.1.0", path = "crates/sigo-explainer-capture" }
 sigo-files = { version = "0.1.0", path = "crates/sigo-files" }
 sigo-host-core = { version = "0.1.0", path = "crates/sigo-host-core" }
+sigo-model-access = { version = "0.1.0", path = "crates/sigo-model-access" }
 sigo-platform = { version = "0.1.0", path = "crates/sigo-platform" }
 sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "crates/sigo-records" }

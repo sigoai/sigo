@@ -23,7 +23,6 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-pub const KEY_BYTES: usize = 32;
 pub const IV_BYTES: usize = 12;
 pub const TAG_BYTES: usize = 16;
 pub const MASTER_KEY_FILENAME: &str = "model-master.key";

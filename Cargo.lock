@@ -2289,6 +2289,7 @@ dependencies = [
  "sha2",
  "sigo-access",
  "sigo-channel",
+ "sigo-connectors",
  "sigo-conversations",
  "sigo-daemon",
  "sigo-host-core",
@@ -2345,6 +2346,31 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "sigo-connectors"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "webpki-roots",
  "zeroize",
 ]
 
@@ -2472,6 +2498,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-model-access"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "herdr-client",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
 name = "sigo-platform"
 version = "0.1.0"
 dependencies = [
@@ -2560,7 +2612,9 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
+ "sigo-connectors",
  "sigo-host-core",
+ "sigo-model-access",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",
@@ -2573,7 +2627,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "webpki-roots",
  "zeroize",
 ]
 

@@ -39,16 +39,6 @@ pub const LISTED_MODEL_PROVIDER_IDS: &[&str] = &[
     "kimi",
 ];
 
-pub const BYOK_PROVIDER_IDS: &[&str] = &[
-    "anthropic",
-    "openai",
-    "google",
-    "openrouter",
-    "deepseek",
-    "kimi",
-    "custom",
-];
-
 pub const MODEL_PROVIDER_PROTOCOLS: &[&str] = &["anthropic-messages", "openai-completions"];
 
 pub const MODEL_ACCESS_MODES: &[&str] = &["subscription_cli", "byok_api", "custom_https"];
@@ -65,7 +55,6 @@ pub const PROVIDER_PROBE_ERROR_CODES: &[&str] = &[
 #[derive(Debug, Clone, Copy)]
 pub struct ModelProviderEndpoint {
     pub base_url: &'static str,
-    pub host: &'static str,
     pub region: Option<&'static str>,
 }
 
@@ -90,7 +79,6 @@ pub struct CodingPlanSetup {
     pub binaries: &'static [&'static str],
     pub login_status_args: &'static str,
     pub brain_adapter_kind: &'static str,
-    pub default_model_id: &'static str,
 }
 
 pub const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
@@ -103,7 +91,6 @@ pub const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
         binaries: &["claude"],
         login_status_args: "auth status",
         brain_adapter_kind: "claude-agent-sdk",
-        default_model_id: CODING_PLAN_DEFAULT_MODEL_ID,
     },
     CodingPlanSetup {
         id: "codex",
@@ -114,7 +101,6 @@ pub const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
         binaries: &["codex"],
         login_status_args: "login status",
         brain_adapter_kind: "codex-app-server",
-        default_model_id: CODING_PLAN_DEFAULT_MODEL_ID,
     },
     CodingPlanSetup {
         id: "antigravity",
@@ -125,7 +111,6 @@ pub const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
         binaries: &["agy", "antigravity"],
         login_status_args: "login --status",
         brain_adapter_kind: "antigravity-acp",
-        default_model_id: CODING_PLAN_DEFAULT_MODEL_ID,
     },
 ];
 
@@ -136,7 +121,6 @@ pub const MODEL_PROVIDERS: &[ModelProviderDef] = &[
         protocol: "anthropic-messages",
         endpoints: &[ModelProviderEndpoint {
             base_url: "https://api.anthropic.com",
-            host: "api.anthropic.com",
             region: None,
         }],
         usage_url: Some("https://console.anthropic.com/settings/billing"),
@@ -149,7 +133,6 @@ pub const MODEL_PROVIDERS: &[ModelProviderDef] = &[
         protocol: "openai-completions",
         endpoints: &[ModelProviderEndpoint {
             base_url: "https://api.openai.com/v1",
-            host: "api.openai.com",
             region: None,
         }],
         usage_url: Some("https://platform.openai.com/settings/organization/billing/overview"),
@@ -162,7 +145,6 @@ pub const MODEL_PROVIDERS: &[ModelProviderDef] = &[
         protocol: "openai-completions",
         endpoints: &[ModelProviderEndpoint {
             base_url: "https://generativelanguage.googleapis.com/v1beta/openai",
-            host: "generativelanguage.googleapis.com",
             region: None,
         }],
         usage_url: Some("https://aistudio.google.com/usage"),
@@ -175,7 +157,6 @@ pub const MODEL_PROVIDERS: &[ModelProviderDef] = &[
         protocol: "openai-completions",
         endpoints: &[ModelProviderEndpoint {
             base_url: "https://openrouter.ai/api/v1",
-            host: "openrouter.ai",
             region: None,
         }],
         usage_url: Some("https://openrouter.ai/settings/credits"),
@@ -188,7 +169,6 @@ pub const MODEL_PROVIDERS: &[ModelProviderDef] = &[
         protocol: "openai-completions",
         endpoints: &[ModelProviderEndpoint {
             base_url: "https://api.deepseek.com/v1",
-            host: "api.deepseek.com",
             region: None,
         }],
         usage_url: Some("https://platform.deepseek.com/top_up"),
@@ -202,12 +182,10 @@ pub const MODEL_PROVIDERS: &[ModelProviderDef] = &[
         endpoints: &[
             ModelProviderEndpoint {
                 base_url: "https://api.moonshot.ai/v1",
-                host: "api.moonshot.ai",
                 region: Some("intl"),
             },
             ModelProviderEndpoint {
                 base_url: "https://api.moonshot.cn/v1",
-                host: "api.moonshot.cn",
                 region: Some("cn"),
             },
         ],
