@@ -2,6 +2,9 @@ import { expect } from "@playwright/test";
 
 import {
   AgentService,
+  BotSnapshotsService,
+  BotsService,
+  ConnectorsService,
   CoreManagementService,
   decodeResponseFrame,
   DeviceAccessService,
@@ -11,8 +14,11 @@ import {
   EnvironmentStreamService,
   InboxService,
   LayoutService,
+  ModelAccessService,
   NotificationsService,
   OwnerAccessService,
+  RoutinesService,
+  SkillsService,
   StatusCode,
   TerminalDirectoryService,
   TerminalService,
@@ -50,6 +56,14 @@ const TRUSTED_RELAY_DEVICE: Policy = {
   "untrusted-device": SESSION_REQUIRED,
 };
 const WORKBENCH: Policy = { "untrusted-device": SESSION_REQUIRED };
+const RUNTIME_SERVICES = [
+  BotsService,
+  BotSnapshotsService,
+  ModelAccessService,
+  ConnectorsService,
+  RoutinesService,
+  SkillsService,
+] as const;
 
 const MIGRATED_SERVICES = [
   EnvironmentService,
@@ -65,6 +79,13 @@ const MIGRATED_SERVICES = [
   InboxService,
   NotificationsService,
   AgentService,
+  ...RUNTIME_SERVICES,
+] as const;
+
+const RUNTIME_INTERNAL_METHODS = [
+  "/sigo.runtime.v1.RuntimeInternalService/Wake",
+  "/sigo.runtime.v1.RuntimeInternalService/IdleCheck",
+  "/sigo.runtime.v1.RuntimeInternalService/Drain",
 ] as const;
 
 function allMethods(
@@ -80,7 +101,7 @@ const terminal = TerminalService.method;
 const directory = TerminalDirectoryService.method;
 const notifications = NotificationsService.method;
 
-/** Policy of every migrated RPC method. */
+/** Policy of every method in the migrated services. */
 const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [environment.hello, PUBLIC],
   [environment.status, LOCAL_OWNER],
@@ -116,6 +137,7 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [notifications.reportHandoffFocus, LOCAL_OWNER],
   [notifications.reportHandoffPresence, LOCAL_OWNER],
   ...allMethods(AgentService, LOCAL_OWNER),
+  ...RUNTIME_SERVICES.flatMap((service) => allMethods(service, WORKBENCH)),
   // Last: it ends the session of a trusted device.
   [device.logout, RELAY_DEVICE],
 ]);
@@ -145,12 +167,33 @@ async function trailerOf(session: Session, method: ProtoMethodSpec, mode: Reques
     }
     for await (const raw of stream.messages) {
       const frame = decodeResponseFrame(method.output, raw);
+      if (frame.kind === "message" && method.methodKind === "server_streaming") {
+        return { status: StatusCode.OK, domainCode: "" };
+      }
       if (frame.kind === "trailer")
         return { status: frame.trailer.status, domainCode: frame.trailer.domainCode };
       if (mode !== "none" && method.methodKind === "server_streaming")
         return { status: StatusCode.OK, domainCode: "" };
     }
     throw new Error(`${method.path} ended without a trailer.`);
+  } finally {
+    stream.reset();
+  }
+}
+
+/** Opens an unmounted path without sending a request and returns its rejection trailer. */
+async function rawTrailerOf(session: Session, path: string) {
+  const stream = session.openStream({
+    priority: "control",
+    metadata: encodeOpenHeader({ method: path, deadlineMs: 10_000, traceId: "contract" }),
+  });
+  try {
+    for await (const raw of stream.messages) {
+      const frame = decodeResponseFrame(environment.hello.output, raw);
+      if (frame.kind === "trailer")
+        return { status: frame.trailer.status, domainCode: frame.trailer.domainCode };
+    }
+    throw new Error(`${path} ended without a trailer.`);
   } finally {
     stream.reset();
   }
@@ -167,6 +210,12 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
 
     for (const { kind, session } of await env.rpcCallers()) {
       try {
+        for (const path of RUNTIME_INTERNAL_METHODS) {
+          expect(await rawTrailerOf(session, path), `${kind} ${path}`).toEqual({
+            status: StatusCode.UNIMPLEMENTED,
+            domainCode: "",
+          });
+        }
         for (const [method, policy] of POLICIES) {
           const rejection = policy[kind];
           const label = `${kind} ${method.path}`;
@@ -181,7 +230,12 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
             expect({ status, domainCode }, label).toEqual(SESSION_REQUIRED);
           else
             expect(
-              [StatusCode.OK, StatusCode.INVALID_ARGUMENT, StatusCode.FAILED_PRECONDITION],
+              [
+                StatusCode.OK,
+                StatusCode.INVALID_ARGUMENT,
+                StatusCode.NOT_FOUND,
+                StatusCode.FAILED_PRECONDITION,
+              ],
               label,
             ).toContain(status);
         }

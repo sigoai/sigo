@@ -22,7 +22,7 @@ export function fakeEnvironmentConnection(
     rpc,
     guardedRpc: () => rpc,
     topic: ({ name }) => unexpected(`the ${name} topic`),
-    openRecords: async (_signal, channel = "terminal") => unexpected(`${channel} records`),
+    openRecords: async () => unexpected("terminal records"),
     join: async () => undefined,
     ...overrides,
   };

@@ -4,27 +4,19 @@
 use std::fs;
 use std::time::Duration;
 
-use prost::Message;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_protocol::DOMAIN_CODE_PROOF_NOT_FOUND;
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CreateBotRequest,
-    CreateBotResponse, CreateBotTaskRequest, CreateBotTaskResponse, GetBotRequest, GetBotResponse,
-    GetProofDiffRequest, GetProofDiffResponse, ListDeliveryProofsRequest,
-    ListDeliveryProofsResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
-    SubmitDeliveryProofResponse,
+    AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, CreateBotRequest,
+    CreateBotTaskRequest, GetBotRequest, GetProofDiffRequest, ListDeliveryProofsRequest,
+    StreamBotsRequest, SubmitDeliveryProofRequest,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_PROOF_NOT_FOUND, METHOD_BOTS_ANSWER_DECISION, METHOD_BOTS_CREATE,
-    METHOD_BOTS_CREATE_TASK, METHOD_BOTS_GET, METHOD_BOTS_GET_PROOF_DIFF,
-    METHOD_BOTS_LIST_DELIVERY_PROOFS, METHOD_BOTS_STREAM, METHOD_BOTS_SUBMIT_DELIVERY_PROOF,
-    METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
+use sigo_protocol::runtime::v1::{
+    DrainRequest, PrepareLivePreviewRequest, RuntimeInternalServiceClient,
 };
 use sigo_rpc::{RpcClient, RpcError, StatusCode};
 use sigo_runtime::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
-use sigo_runtime::{
-    RuntimeHostConfig, RuntimePreparePreviewRequest, RuntimePreparePreviewResponse,
-    serve_runtime_unix_stream,
-};
+use sigo_runtime::{RuntimeHostConfig, serve_runtime_unix_stream};
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -50,11 +42,12 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     )
     .unwrap();
     let rpc = RpcClient::new(client_session.clone());
+    let bots = BotsServiceClient::new(rpc.clone());
+    let internal = RuntimeInternalServiceClient::new(rpc);
 
     // 1. Create Bot & Task.
-    let created: CreateBotResponse = rpc
-        .unary(
-            METHOD_BOTS_CREATE,
+    let created = bots
+        .create_bot(
             &CreateBotRequest {
                 name: "Iris".to_owned(),
                 preset: "issue-to-pr".to_owned(),
@@ -70,9 +63,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         .unwrap();
     let bot_id = created.bot.unwrap().id;
 
-    let task_resp: CreateBotTaskResponse = rpc
-        .unary(
-            METHOD_BOTS_CREATE_TASK,
+    let task_resp = bots
+        .create_bot_task(
             &CreateBotTaskRequest {
                 bot_id: bot_id.clone(),
                 title: "Safari pay button unresponsive".to_owned(),
@@ -91,24 +83,21 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     let task_id = task_val["id"].as_str().unwrap().to_owned();
 
     // Subscribe to StreamBots BEFORE submitting proof to confirm live events arrive.
-    let mut stream = rpc
-        .server_stream_bytes(
-            METHOD_BOTS_STREAM,
-            StreamBotsRequest {
+    let mut stream = bots
+        .stream_bots(
+            &StreamBotsRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
-            }
-            .encode_to_vec(),
+            },
             Default::default(),
         )
         .await
         .unwrap();
-    let first_raw = tokio::time::timeout(Duration::from_secs(5), stream.recv_response_bytes())
+    let first_snap = tokio::time::timeout(Duration::from_secs(5), stream.recv())
         .await
         .unwrap()
         .unwrap()
         .unwrap();
-    let first_snap = StreamBotsResponse::decode(first_raw.as_slice()).unwrap();
     assert_eq!(first_snap.kind, "snapshot");
 
     // 2. Submit Delivery Proof with asleep Live Preview & 2 files.
@@ -132,9 +121,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         ],
         "prLabel": "PR #10812"
     });
-    let submitted: SubmitDeliveryProofResponse = rpc
-        .unary(
-            METHOD_BOTS_SUBMIT_DELIVERY_PROOF,
+    let submitted = bots
+        .submit_delivery_proof(
             &SubmitDeliveryProofRequest {
                 bot_id: bot_id.clone(),
                 task_id: task_id.clone(),
@@ -159,12 +147,11 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     // Verify stream emitted proof_updated + decision_card_updated.
     let mut saw_proof_updated = false;
     for _ in 0..8 {
-        let raw = tokio::time::timeout(Duration::from_secs(5), stream.recv_response_bytes())
+        let ev = tokio::time::timeout(Duration::from_secs(5), stream.recv())
             .await
             .unwrap()
             .unwrap()
             .unwrap();
-        let ev = StreamBotsResponse::decode(raw.as_slice()).unwrap();
         if ev.kind == "proof_updated" {
             saw_proof_updated = true;
             break;
@@ -173,9 +160,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     assert!(saw_proof_updated, "expected proof_updated stream event");
 
     // 3. GetBot & ListDeliveryProofs both return the persisted proof.
-    let fetched: GetBotResponse = rpc
-        .unary(
-            METHOD_BOTS_GET,
+    let fetched = bots
+        .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
@@ -186,9 +172,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         .unwrap();
     assert_eq!(fetched.proofs_json.len(), 1);
 
-    let listed: ListDeliveryProofsResponse = rpc
-        .unary(
-            METHOD_BOTS_LIST_DELIVERY_PROOFS,
+    let listed = bots
+        .list_delivery_proofs(
             &ListDeliveryProofsRequest {
                 bot_id: bot_id.clone(),
                 task_id: task_id.clone(),
@@ -200,9 +185,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     assert_eq!(listed.proofs_json.len(), 1);
 
     // 4. GetProofDiff supports full list, single-file filter, and returns proof_not_found on missing ID.
-    let diff_all: GetProofDiffResponse = rpc
-        .unary(
-            METHOD_BOTS_GET_PROOF_DIFF,
+    let diff_all = bots
+        .get_proof_diff(
             &GetProofDiffRequest {
                 bot_id: bot_id.clone(),
                 proof_id: proof_1_id.clone(),
@@ -214,9 +198,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         .unwrap();
     assert_eq!(diff_all.files_json.len(), 2);
 
-    let diff_one: GetProofDiffResponse = rpc
-        .unary(
-            METHOD_BOTS_GET_PROOF_DIFF,
+    let diff_one = bots
+        .get_proof_diff(
             &GetProofDiffRequest {
                 bot_id: bot_id.clone(),
                 proof_id: proof_1_id.clone(),
@@ -228,9 +211,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         .unwrap();
     assert_eq!(diff_one.files_json.len(), 1);
 
-    let missing_diff = rpc
-        .unary::<GetProofDiffRequest, GetProofDiffResponse>(
-            METHOD_BOTS_GET_PROOF_DIFF,
+    let missing_diff = bots
+        .get_proof_diff(
             &GetProofDiffRequest {
                 bot_id: bot_id.clone(),
                 proof_id: "proof_missing".to_owned(),
@@ -253,37 +235,31 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     }
 
     // 5. Internal PrepareLivePreview: asleep without wake -> refused; with wake -> transitions to ready!
-    let asleep_raw = rpc
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
-            serde_json::to_vec(&RuntimePreparePreviewRequest {
+    let asleep = internal
+        .prepare_live_preview(
+            &PrepareLivePreviewRequest {
                 bot_id: bot_id.clone(),
                 proof_id: proof_1_id.clone(),
                 wake: false,
-            })
-            .unwrap(),
+            },
             Default::default(),
         )
         .await
         .unwrap();
-    let asleep: RuntimePreparePreviewResponse = serde_json::from_slice(&asleep_raw).unwrap();
     assert!(!asleep.ok);
     assert_eq!(asleep.reason.as_deref(), Some("asleep"));
 
-    let woken_raw = rpc
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
-            serde_json::to_vec(&RuntimePreparePreviewRequest {
+    let woken = internal
+        .prepare_live_preview(
+            &PrepareLivePreviewRequest {
                 bot_id: bot_id.clone(),
                 proof_id: proof_1_id.clone(),
                 wake: true,
-            })
-            .unwrap(),
+            },
             Default::default(),
         )
         .await
         .unwrap();
-    let woken: RuntimePreparePreviewResponse = serde_json::from_slice(&woken_raw).unwrap();
     assert!(woken.ok);
     assert_eq!(
         woken.target_url.as_deref(),
@@ -299,9 +275,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
             "targetUrl": "http://169.254.169.254/latest/meta-data"
         }
     });
-    let submitted_2: SubmitDeliveryProofResponse = rpc
-        .unary(
-            METHOD_BOTS_SUBMIT_DELIVERY_PROOF,
+    let submitted_2 = bots
+        .submit_delivery_proof(
             &SubmitDeliveryProofRequest {
                 bot_id: bot_id.clone(),
                 task_id: task_id.clone(),
@@ -316,27 +291,23 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     let proof_2_id = proof_2["id"].as_str().unwrap().to_owned();
     let card_2_id = card_2["id"].as_str().unwrap().to_owned();
 
-    let ssrf_raw = rpc
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
-            serde_json::to_vec(&RuntimePreparePreviewRequest {
+    let ssrf = internal
+        .prepare_live_preview(
+            &PrepareLivePreviewRequest {
                 bot_id: bot_id.clone(),
                 proof_id: proof_2_id,
                 wake: false,
-            })
-            .unwrap(),
+            },
             Default::default(),
         )
         .await
         .unwrap();
-    let ssrf: RuntimePreparePreviewResponse = serde_json::from_slice(&ssrf_raw).unwrap();
     assert!(!ssrf.ok);
     assert_eq!(ssrf.reason.as_deref(), Some("invalid_target"));
 
     // Confirm card 1 was expired and approving card 2 marks the task `done`.
-    let fetched_2: GetBotResponse = rpc
-        .unary(
-            METHOD_BOTS_GET,
+    let fetched_2 = bots
+        .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
@@ -356,9 +327,8 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
         .unwrap();
     assert_eq!(card_1_after["status"], "expired");
 
-    let approved: AnswerDecisionCardResponse = rpc
-        .unary(
-            METHOD_BOTS_ANSWER_DECISION,
+    let approved = bots
+        .answer_decision_card(
             &AnswerDecisionCardRequest {
                 bot_id: bot_id.clone(),
                 card_id: card_2_id,
@@ -375,13 +345,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     assert_eq!(done_task["status"], "done");
 
     drop(stream);
-    let _ = rpc
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_DRAIN,
-            Vec::new(),
-            Default::default(),
-        )
-        .await;
+    let _ = internal.drain(&DrainRequest {}, Default::default()).await;
     server_task.await.unwrap().unwrap();
     client_session.close("test done");
     let _ = fs::remove_dir_all(&state_dir);

@@ -7,28 +7,23 @@ use std::sync::{Arc, Mutex};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
-use prost::Message;
-use serde::{Deserialize, Serialize};
 use sigo_protocol::routines::v1::{
     CheckConditionsRequest, CheckConditionsResponse, ClaimProposalWebhookUrlRequest,
     ClaimProposalWebhookUrlResponse, ConditionCheckOutcome, ConditionSource, ConditionTrigger,
     CreateRoutineRequest, CreateRoutineResponse, DeleteRoutineRequest, DeleteRoutineResponse,
     GetRoutineRequest, GetRoutineResponse, IngestSealedWebhookRequest, IngestSealedWebhookResponse,
     ListRoutinesRequest, ListRoutinesResponse, RoutineOutputRecord, RoutineSummary, RoutineTrigger,
-    RoutineTriggerInput, RunRoutineNowRequest, RunRoutineNowResponse, ScheduleTrigger,
-    SealedWebhookBox, SealedWebhookDelivery, SetBotRoutineMuteRequest, SetBotRoutineMuteResponse,
-    ToggleRoutineRequest, ToggleRoutineResponse, UpdateRoutineRequest, UpdateRoutineResponse,
-    WebhookTrigger, WebhookTriggerInput, routine_trigger::Trigger as TriggerOneof,
-    routine_trigger_input::Trigger as TriggerInputOneof,
+    RoutineTriggerInput, RoutinesService, RunRoutineNowRequest, RunRoutineNowResponse,
+    ScheduleTrigger, SealedWebhookBox, SealedWebhookDelivery, SetBotRoutineMuteRequest,
+    SetBotRoutineMuteResponse, ToggleRoutineRequest, ToggleRoutineResponse, UpdateRoutineRequest,
+    UpdateRoutineResponse, WebhookTrigger, WebhookTriggerInput,
+    routine_trigger::Trigger as TriggerOneof, routine_trigger_input::Trigger as TriggerInputOneof,
 };
+use sigo_protocol::runtime::v1::{RelaySyncResponse, WebhookDeliverResponse};
 use sigo_protocol::{
     DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_ROUTINE_NOT_FOUND, DOMAIN_CODE_VERSION_CONFLICT,
-    METHOD_ROUTINES_CHECK_CONDITIONS, METHOD_ROUTINES_CLAIM_PROPOSAL_URL, METHOD_ROUTINES_CREATE,
-    METHOD_ROUTINES_DELETE, METHOD_ROUTINES_GET, METHOD_ROUTINES_INGEST_WEBHOOK,
-    METHOD_ROUTINES_LIST, METHOD_ROUTINES_RUN_NOW, METHOD_ROUTINES_SET_MUTE,
-    METHOD_ROUTINES_TOGGLE, METHOD_ROUTINES_UPDATE,
 };
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::webhooks::SealedWebhookDeliveryJson;
 use sigo_types::error::IntoDomainError;
 use sigo_types::secret::SecretString;
@@ -59,29 +54,13 @@ use crate::routines::store::{
     CasFailure, InsertRoutineParams, InsertRoutineProposal, RoutineStore, UpdateRoutineParams,
     UpsertWebhookEndpoint,
 };
+use crate::rpc_auth::{RuntimeAuthorizer, WorkbenchCtx};
 use crate::store::BotStore;
 use crate::wake::RuntimeActivityTracker;
 
 const MAX_ROUTINE_NAME_CHARS: usize = 120;
 const MAX_ROUTINE_INSTRUCTIONS_CHARS: usize = 4_000;
 const MAX_TRIGGER_SUMMARY_CHARS: usize = 400;
-
-/// Internal response returned to `sigo-daemon` after handling a Relay `webhook:deliver` frame.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InternalWebhookDeliverResponse {
-    pub ack: bool,
-    pub outcome: String,
-    pub delivery_id: String,
-    pub next_wake_at_ms: Option<i64>,
-}
-
-/// Internal response returned to `sigo-daemon` after Relay-ready route sync + mailbox drain.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct InternalRelaySyncResponse {
-    pub routes_synced: usize,
-    pub deliveries_processed: usize,
-    pub next_wake_at_ms: Option<i64>,
-}
 
 /// Callback notified whenever Routine outputs or Bot mute preferences change.
 pub type RoutineChangeHook = Arc<dyn Fn() + Send + Sync>;
@@ -1481,7 +1460,7 @@ impl RoutinesServiceState {
     pub async fn deliver_relay_webhook_json(
         &self,
         raw_json: &str,
-    ) -> Result<InternalWebhookDeliverResponse, Trailer> {
+    ) -> Result<WebhookDeliverResponse, Trailer> {
         let _lease = self.activity.acquire_lease();
         let delivery_json: SealedWebhookDeliveryJson =
             serde_json::from_str(raw_json).map_err(|err| {
@@ -1494,7 +1473,7 @@ impl RoutinesServiceState {
             })
             .await?;
         let next_wake = self.refresh_next_wake();
-        Ok(InternalWebhookDeliverResponse {
+        Ok(WebhookDeliverResponse {
             ack: res.ack,
             outcome: res.outcome,
             delivery_id,
@@ -1504,7 +1483,7 @@ impl RoutinesServiceState {
 
     /// Synchronizes unregistered webhook routes to the linked Service and drains the HTTP
     /// fallback mailbox (`GET /v1/environments/:id/webhooks` + `ack`).
-    pub async fn sync_relay_webhooks(&self) -> Result<InternalRelaySyncResponse, Trailer> {
+    pub async fn sync_relay_webhooks(&self) -> Result<RelaySyncResponse, Trailer> {
         let _lease = self.activity.acquire_lease();
         let now_ms = SystemClock.now().0;
 
@@ -1558,9 +1537,9 @@ impl RoutinesServiceState {
         }
 
         let next_wake = self.refresh_next_wake();
-        Ok(InternalRelaySyncResponse {
-            routes_synced,
-            deliveries_processed,
+        Ok(RelaySyncResponse {
+            routes_synced: routes_synced as u64,
+            deliveries_processed: deliveries_processed as u64,
             next_wake_at_ms: next_wake,
         })
     }
@@ -2053,168 +2032,130 @@ impl RoutinesServiceState {
     }
 }
 
-/// Registers all 11 `sigo.routines.v1.RoutinesService` Protobuf RPC handlers onto `server`.
-pub fn register_routines_handlers(server: &RpcServer, state: Arc<RoutinesServiceState>) {
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_LIST, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ListRoutinesRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.list_routines(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+/// Generated RPC service adapter for `sigo.routines.v1.RoutinesService`.
+pub struct RoutinesRpc {
+    state: Arc<RoutinesServiceState>,
+}
+
+impl RoutinesRpc {
+    pub fn new(state: Arc<RoutinesServiceState>) -> Self {
+        Self { state }
+    }
+}
+
+impl RoutinesService<RuntimeAuthorizer> for RoutinesRpc {
+    async fn list_routines(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ListRoutinesRequest,
+    ) -> Result<ListRoutinesResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.list_routines(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_GET, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = GetRoutineRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.get_routine(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn get_routine(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetRoutineRequest,
+    ) -> Result<GetRoutineResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.get_routine(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_ROUTINES_CREATE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = CreateRoutineRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.create_routine(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn create_routine(
+        &self,
+        _caller: WorkbenchCtx,
+        request: CreateRoutineRequest,
+    ) -> Result<CreateRoutineResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.create_routine(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_ROUTINES_UPDATE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = UpdateRoutineRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.update_routine(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn update_routine(
+        &self,
+        _caller: WorkbenchCtx,
+        request: UpdateRoutineRequest,
+    ) -> Result<UpdateRoutineResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.update_routine(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_TOGGLE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ToggleRoutineRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.toggle_routine(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn toggle_routine(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ToggleRoutineRequest,
+    ) -> Result<ToggleRoutineResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.toggle_routine(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_ROUTINES_DELETE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = DeleteRoutineRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.delete_routine(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn delete_routine(
+        &self,
+        _caller: WorkbenchCtx,
+        request: DeleteRoutineRequest,
+    ) -> Result<DeleteRoutineResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.delete_routine(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_ROUTINES_RUN_NOW, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let req = RunRoutineNowRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.run_routine_now(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn run_routine_now(
+        &self,
+        _caller: WorkbenchCtx,
+        request: RunRoutineNowRequest,
+    ) -> Result<RunRoutineNowResponse, Trailer> {
+        self.state.run_routine_now(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_ROUTINES_CHECK_CONDITIONS,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let req =
-                        CheckConditionsRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = state.check_conditions(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn check_conditions(
+        &self,
+        _caller: WorkbenchCtx,
+        request: CheckConditionsRequest,
+    ) -> Result<CheckConditionsResponse, Trailer> {
+        self.state.check_conditions(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_ROUTINES_INGEST_WEBHOOK,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let req =
-                        IngestSealedWebhookRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = state.ingest_sealed_webhook(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn ingest_sealed_webhook(
+        &self,
+        _caller: WorkbenchCtx,
+        request: IngestSealedWebhookRequest,
+    ) -> Result<IngestSealedWebhookResponse, Trailer> {
+        self.state.ingest_sealed_webhook(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_SET_MUTE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = SetBotRoutineMuteRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.set_bot_routine_mute(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn set_bot_routine_mute(
+        &self,
+        _caller: WorkbenchCtx,
+        request: SetBotRoutineMuteRequest,
+    ) -> Result<SetBotRoutineMuteResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.set_bot_routine_mute(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_CLAIM_PROPOSAL_URL, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req =
-                    ClaimProposalWebhookUrlRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp =
-                    tokio::task::spawn_blocking(move || state.claim_proposal_webhook_url(req))
-                        .await
-                        .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn claim_proposal_webhook_url(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ClaimProposalWebhookUrlRequest,
+    ) -> Result<ClaimProposalWebhookUrlResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.claim_proposal_webhook_url(request))
+            .await
+            .map_err(internal_err)?
     }
 }
 
@@ -2371,10 +2312,6 @@ fn version_conflict() -> Trailer {
         DOMAIN_CODE_VERSION_CONFLICT,
         "Routine changed concurrently.",
     )
-}
-
-fn decode_err(err: prost::DecodeError) -> Trailer {
-    invalid_request(format!("Invalid protobuf request: {err}"))
 }
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {

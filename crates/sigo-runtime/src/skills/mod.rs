@@ -25,8 +25,7 @@ pub use official::{
     get_official_skill, is_official_skill_slug, official_skill_for_preset,
 };
 pub use service::{
-    ExecutedSkillTool, PreprocessedSkillMessage, SkillsServiceState, TurnTaintLineage,
-    register_skills_handlers,
+    ExecutedSkillTool, PreprocessedSkillMessage, SkillsRpc, SkillsServiceState, TurnTaintLineage,
 };
 pub use store::{
     BotSkillBindingRow, CommitSkillVersionInput, CommitSkillVersionResult, SKILLS_SCHEMA_PLAN,

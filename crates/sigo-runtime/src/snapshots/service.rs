@@ -2,20 +2,16 @@
 
 use std::sync::Arc;
 
-use prost::Message;
 use sigo_protocol::bots::v1::{
-    ExportMigrationRequest, GetSnapshotKeyRequest, GetSnapshotKeyResponse, ImportMigrationRequest,
-    PublishSnapshotsRequest,
+    BotSnapshotsService, ExportMigrationRequest, ExportMigrationResponse, GetSnapshotKeyRequest,
+    GetSnapshotKeyResponse, ImportMigrationRequest, ImportMigrationResponse,
+    PublishSnapshotsRequest, PublishSnapshotsResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_INVALID_REQUEST, METHOD_BOT_SNAPSHOTS_EXPORT_MIGRATION,
-    METHOD_BOT_SNAPSHOTS_GET_KEY, METHOD_BOT_SNAPSHOTS_IMPORT_MIGRATION,
-    METHOD_BOT_SNAPSHOTS_PUBLISH,
-};
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::Trailer;
 
 use crate::bots_service::BotsServiceState;
 use crate::routines::RoutinesServiceState;
+use crate::rpc_auth::{RuntimeAuthorizer, WorkbenchCtx};
 use crate::snapshots::migration::{export_bot_migration, import_bot_migration};
 use crate::snapshots::publisher::BotSnapshotPublisher;
 
@@ -50,87 +46,53 @@ impl BotSnapshotsServiceState {
     }
 }
 
-/// Registers all 4 `sigo.bots.v1.BotSnapshotsService` Protobuf handlers on `server`.
-pub fn register_bot_snapshots_handlers(server: &RpcServer, state: Arc<BotSnapshotsServiceState>) {
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOT_SNAPSHOTS_GET_KEY, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.bots.activity.acquire_lease();
-                let _ = GetSnapshotKeyRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid GetSnapshotKeyRequest: {err}"),
-                    )
-                })?;
-                Ok(state.get_snapshot_key().encode_to_vec())
-            }
-        });
+/// Generated RPC service adapter for `sigo.bots.v1.BotSnapshotsService`.
+pub struct BotSnapshotsRpc {
+    state: Arc<BotSnapshotsServiceState>,
+}
+
+impl BotSnapshotsRpc {
+    pub fn new(state: Arc<BotSnapshotsServiceState>) -> Self {
+        Self { state }
+    }
+}
+
+impl BotSnapshotsService<RuntimeAuthorizer> for BotSnapshotsRpc {
+    async fn get_snapshot_key(
+        &self,
+        _caller: WorkbenchCtx,
+        _request: GetSnapshotKeyRequest,
+    ) -> Result<GetSnapshotKeyResponse, Trailer> {
+        let _lease = self.state.bots.activity.acquire_lease();
+        Ok(self.state.get_snapshot_key())
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_BOT_SNAPSHOTS_PUBLISH, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.bots.activity.acquire_lease();
-                let _ = PublishSnapshotsRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid PublishSnapshotsRequest: {err}"),
-                    )
-                })?;
-                let resp = state.publisher.publish_all_now().await;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn publish_snapshots(
+        &self,
+        _caller: WorkbenchCtx,
+        _request: PublishSnapshotsRequest,
+    ) -> Result<PublishSnapshotsResponse, Trailer> {
+        let _lease = self.state.bots.activity.acquire_lease();
+        Ok(self.state.publisher.publish_all_now().await)
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_BOT_SNAPSHOTS_EXPORT_MIGRATION,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.bots.activity.acquire_lease();
-                    let req = ExportMigrationRequest::decode(body.as_slice()).map_err(|err| {
-                        Trailer::error(
-                            StatusCode::InvalidArgument,
-                            DOMAIN_CODE_INVALID_REQUEST,
-                            format!("Invalid ExportMigrationRequest: {err}"),
-                        )
-                    })?;
-                    let resp = export_bot_migration(&state.bots, &state.routines, req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn export_migration(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ExportMigrationRequest,
+    ) -> Result<ExportMigrationResponse, Trailer> {
+        let _lease = self.state.bots.activity.acquire_lease();
+        export_bot_migration(&self.state.bots, &self.state.routines, request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_BOT_SNAPSHOTS_IMPORT_MIGRATION,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.bots.activity.acquire_lease();
-                    let req = ImportMigrationRequest::decode(body.as_slice()).map_err(|err| {
-                        Trailer::error(
-                            StatusCode::InvalidArgument,
-                            DOMAIN_CODE_INVALID_REQUEST,
-                            format!("Invalid ImportMigrationRequest: {err}"),
-                        )
-                    })?;
-                    let resp = import_bot_migration(&state.bots, &state.routines, req).await?;
-                    state.publisher.schedule_publish();
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn import_migration(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ImportMigrationRequest,
+    ) -> Result<ImportMigrationResponse, Trailer> {
+        let _lease = self.state.bots.activity.acquire_lease();
+        let resp = import_bot_migration(&self.state.bots, &self.state.routines, request).await?;
+        self.state.publisher.schedule_publish();
+        Ok(resp)
     }
 }

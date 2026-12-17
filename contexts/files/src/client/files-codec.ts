@@ -49,7 +49,7 @@ import {
   type FilesWatchEventKind as ContractWatchEventKind,
   type FilesWatchFileChange,
 } from "../contract.ts";
-import { FilesClientError, type FilesClientErrorCode } from "./files-channel-client-types.ts";
+import { FilesClientError, type FilesClientErrorCode } from "./files-client-types.ts";
 
 // Pure Protobuf <-> Files contract mappers for `createFilesClient` (SIGO-844).
 

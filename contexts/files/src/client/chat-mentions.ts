@@ -1,7 +1,7 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 
 import { FILES_IMAGE_MAX_BYTES, type FilesSearchEntry } from "../contract.ts";
-import type { FilesChannelClient } from "./files-channel-client.ts";
+import type { FilesChannelClient } from "./files-client-types.ts";
 
 // Files for the Chat composer's `@` picker (decision 0090), searched on the terminal's computer through the Files
 // channel, like the Files rail. Shared by Chat on web and on the phone.

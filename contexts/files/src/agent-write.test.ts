@@ -1,17 +1,13 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
-  createFilesChannelClient,
-  type FilesClientTransport,
-  type FilesClientTransportEvents,
-} from "./client.ts";
-import {
   decodeFilesFrame,
   encodeFilesFrame,
   FILES_AGENT_WRITE_TTL_MS,
   filesAgentWriteSchema,
   formatAgentWritingStatus,
   type FilesAgentWrite,
+  type FilesResponseHeader,
   type FilesWatchEvent,
 } from "./contract.ts";
 import {
@@ -375,50 +371,40 @@ describe("FilesAgentWriteTracker", () => {
       now: () => Date.now(),
     });
 
-    function connectClient() {
-      const client = createFilesChannelClient({
-        connect(events: FilesClientTransportEvents): FilesClientTransport {
-          const session = createFilesChannelSession({
-            reader,
-            watcher,
-            agentWriteTracker: tracker,
-            transport: {
-              send(bytes) {
-                events.message(bytes);
-                return 0;
-              },
-              drained: async () => {},
-              close() {
-                events.close();
-              },
-            },
-          });
-          queueMicrotask(() => {
-            events.open();
-            session.start();
-          });
-          return {
-            send(bytes) {
-              session.receive(bytes);
-            },
-            close() {
-              session.close();
-            },
-          };
+    function connectSession() {
+      const received: FilesResponseHeader[] = [];
+      const session = createFilesChannelSession({
+        reader,
+        watcher,
+        agentWriteTracker: tracker,
+        transport: {
+          send(bytes) {
+            received.push(decodeFilesFrame(bytes, "down").header);
+            return 0;
+          },
+          drained: async () => {},
+          close() {},
         },
       });
-      return client;
+      session.start();
+      return { session, received };
     }
 
-    const clientA = connectClient();
-    const clientB = connectClient();
+    const sessionA = connectSession();
+    const sessionB = connectSession();
     const ref = { environmentId: "env-1", coreId: "core-1", address: "t1" };
-    const rootInfo = await clientA.openRoot(ref);
-    await clientB.openRoot(ref);
+    sessionA.session.receive(encodeFilesFrame({ id: 1, op: "root.open", reference: ref }));
+    sessionB.session.receive(encodeFilesFrame({ id: 1, op: "root.open", reference: ref }));
+    await vi.advanceTimersByTimeAsync(0);
+    const openedA = sessionA.received.find((msg) => msg.id === 1 && msg.op === "root.open.ok");
+    if (!openedA || openedA.op !== "root.open.ok") throw new Error("Expected root.open.ok");
+    const rootInfo = openedA.root;
 
-    const eventsA: FilesWatchEvent[] = [];
-    const eventsB: FilesWatchEvent[] = [];
-    const stopA = await clientA.watchRoot(rootInfo.handle, (ev) => eventsA.push(ev));
+    const watchEvents = (received: readonly FilesResponseHeader[]): FilesWatchEvent[] =>
+      received.flatMap((msg) => (msg.op === "watch.event" ? [msg] : []));
+
+    sessionA.session.receive(encodeFilesFrame({ id: 2, op: "watch", root: rootInfo.handle }));
+    await vi.advanceTimersByTimeAsync(0);
 
     // Trigger write while only client A is watching.
     emitLocal({
@@ -431,20 +417,22 @@ describe("FilesAgentWriteTracker", () => {
       changesChanged: true,
     });
     await vi.advanceTimersByTimeAsync(0);
-    expect(eventsA.at(-1)?.agentWrites).toEqual([
+    expect(watchEvents(sessionA.received).at(-1)?.agentWrites).toEqual([
       { path: "README.md", agentName: "claude", updatedAt: 50_000, expiresAt: 54_000 },
     ]);
 
     // Client B subscribes 1 s later and immediately sees the same active mark.
     await vi.advanceTimersByTimeAsync(1_000);
-    const stopB = await clientB.watchRoot(rootInfo.handle, (ev) => eventsB.push(ev));
+    sessionB.session.receive(encodeFilesFrame({ id: 2, op: "watch", root: rootInfo.handle }));
     await vi.advanceTimersByTimeAsync(0);
-    expect(eventsB.at(-1)?.agentWrites).toEqual([
+    expect(watchEvents(sessionB.received).at(-1)?.agentWrites).toEqual([
       { path: "README.md", agentName: "claude", updatedAt: 50_000, expiresAt: 54_000 },
     ]);
 
     // After the remaining 3 s, BOTH clients receive the clear event with monotonic seq.
     await vi.advanceTimersByTimeAsync(3_000);
+    const eventsA = watchEvents(sessionA.received);
+    const eventsB = watchEvents(sessionB.received);
     expect(eventsA.at(-1)?.agentWrites).toEqual([]);
     expect(eventsB.at(-1)?.agentWrites).toEqual([]);
     for (const events of [eventsA, eventsB]) {
@@ -455,10 +443,8 @@ describe("FilesAgentWriteTracker", () => {
       }
     }
 
-    stopA();
-    stopB();
-    clientA.dispose();
-    clientB.dispose();
+    sessionA.session.close();
+    sessionB.session.close();
     tracker.dispose();
   });
 });

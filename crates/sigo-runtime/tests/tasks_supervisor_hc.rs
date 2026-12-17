@@ -6,30 +6,19 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, params};
 use serde_json::Value;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar,
-    CorrectDelegatedAnswerRequest, CorrectDelegatedAnswerResponse, CreateBotRequest,
-    CreateBotResponse, CreateBotTaskRequest, CreateBotTaskResponse, GetBotInboxRequest,
-    GetBotInboxResponse, GetBotRequest, GetBotResponse, ListBotTasksRequest, ListBotTasksResponse,
-    ReplyDecisionCardRequest, ReplyDecisionCardResponse, UpdateBotPolicyRequest,
-    UpdateBotPolicyResponse, UpdateBotTaskRequest, UpdateBotTaskResponse,
+    AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, CorrectDelegatedAnswerRequest,
+    CreateBotRequest, CreateBotTaskRequest, GetBotInboxRequest, GetBotRequest, ListBotTasksRequest,
+    ReplyDecisionCardRequest, UpdateBotPolicyRequest, UpdateBotTaskRequest,
 };
-use sigo_protocol::{
-    METHOD_BOTS_ANSWER_DECISION, METHOD_BOTS_CORRECT_DELEGATED, METHOD_BOTS_CREATE,
-    METHOD_BOTS_CREATE_TASK, METHOD_BOTS_GET, METHOD_BOTS_GET_INBOX, METHOD_BOTS_LIST_TASKS,
-    METHOD_BOTS_REPLY_DECISION, METHOD_BOTS_UPDATE_POLICY, METHOD_BOTS_UPDATE_TASK,
-    METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
-};
+use sigo_protocol::runtime::v1::{DrainRequest, IdleCheckRequest, RuntimeInternalServiceClient};
 use sigo_rpc::RpcClient;
-use sigo_runtime::{
-    RuntimeDrainResponse, RuntimeHostConfig, RuntimeIdleCheckResponse, serve_runtime_unix_stream,
-};
+use sigo_runtime::{RuntimeHostConfig, serve_runtime_unix_stream};
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -195,12 +184,13 @@ async fn bot_tasks_delegation_guardrails_worktree_lease_and_restart_recovery_wit
         SessionOptions::default(),
     )
     .unwrap();
-    let rpc = Arc::new(RpcClient::new(client_session.clone()));
+    let rpc = RpcClient::new(client_session.clone());
+    let bots = BotsServiceClient::new(rpc.clone());
+    let internal = RuntimeInternalServiceClient::new(rpc);
 
     // 1. Create Bot "Iris".
-    let created_bot: CreateBotResponse = rpc
-        .unary(
-            METHOD_BOTS_CREATE,
+    let created_bot = bots
+        .create_bot(
             &CreateBotRequest {
                 name: "Iris".to_owned(),
                 preset: "issue-to-pr".to_owned(),
@@ -254,9 +244,8 @@ sys.exit(0)
     .unwrap();
 
     // 3. Create BotTask #1 inside the git repo -> verifies isolated worktree + real hc terminal.
-    let task1_resp: CreateBotTaskResponse = rpc
-        .unary(
-            METHOD_BOTS_CREATE_TASK,
+    let task1_resp = bots
+        .create_bot_task(
             &CreateBotTaskRequest {
                 bot_id: bot_id.clone(),
                 title: "Safari pay button unresponsive".to_owned(),
@@ -276,29 +265,20 @@ sys.exit(0)
     assert!(task1["activeTerminal"]["address"].is_string());
 
     // Verify active lease blocks idle exit while run is live!
-    let idle_busy_raw = rpc
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
-            Vec::new(),
-            Default::default(),
-        )
+    let idle_busy = internal
+        .idle_check(&IdleCheckRequest {}, Default::default())
         .await
         .unwrap();
-    let idle_busy: RuntimeIdleCheckResponse = serde_json::from_slice(&idle_busy_raw).unwrap();
     assert!(!idle_busy.idle);
     assert!(idle_busy.active_leases >= 1);
 
     // 4. Wait for DelegatedAnswer + Question DecisionCard.
     let (del_id, question_card_id) = poll_until(Duration::from_secs(15), || {
-        let rpc = rpc.clone();
+        let bots = bots.clone();
         let bid = bot_id.clone();
         async move {
-            let list: ListBotTasksResponse = rpc
-                .unary(
-                    METHOD_BOTS_LIST_TASKS,
-                    &ListBotTasksRequest { bot_id: bid },
-                    Default::default(),
-                )
+            let list = bots
+                .list_bot_tasks(&ListBotTasksRequest { bot_id: bid }, Default::default())
                 .await
                 .ok()?;
             let del_id = list.delegated_answers_json.first().and_then(|raw| {
@@ -320,9 +300,8 @@ sys.exit(0)
     .await;
 
     // 5. Verify GetBot populates tasks_json & delegated_answers_json, and Inbox projects attention row.
-    let fetched: GetBotResponse = rpc
-        .unary(
-            METHOD_BOTS_GET,
+    let fetched = bots
+        .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: 2,
@@ -334,12 +313,8 @@ sys.exit(0)
     assert_eq!(fetched.tasks_json.len(), 1);
     assert_eq!(fetched.delegated_answers_json.len(), 1);
 
-    let inbox: GetBotInboxResponse = rpc
-        .unary(
-            METHOD_BOTS_GET_INBOX,
-            &GetBotInboxRequest {},
-            Default::default(),
-        )
+    let inbox = bots
+        .get_bot_inbox(&GetBotInboxRequest {}, Default::default())
         .await
         .unwrap();
     assert_eq!(inbox.entries_json.len(), 1);
@@ -347,9 +322,8 @@ sys.exit(0)
     assert_eq!(inbox_entry["inboxGroup"], "attention");
 
     // 6. Correct delegated answer (STEP2), send quoted reply to Question card (STEP3, settles card).
-    let corr: CorrectDelegatedAnswerResponse = rpc
-        .unary(
-            METHOD_BOTS_CORRECT_DELEGATED,
+    let corr = bots
+        .correct_delegated_answer(
             &CorrectDelegatedAnswerRequest {
                 bot_id: bot_id.clone(),
                 delegated_answer_id: del_id,
@@ -361,9 +335,8 @@ sys.exit(0)
         .unwrap();
     assert!(corr.routed_to_terminal);
 
-    let reply: ReplyDecisionCardResponse = rpc
-        .unary(
-            METHOD_BOTS_REPLY_DECISION,
+    let reply = bots
+        .reply_decision_card(
             &ReplyDecisionCardRequest {
                 bot_id: bot_id.clone(),
                 card_id: question_card_id.clone(),
@@ -378,9 +351,8 @@ sys.exit(0)
     assert!(reply.routed_to_terminal);
 
     // Decision 0141: quoting a reply to an open question card settles it immediately.
-    let ans_q: AnswerDecisionCardResponse = rpc
-        .unary(
-            METHOD_BOTS_ANSWER_DECISION,
+    let ans_q = bots
+        .answer_decision_card(
             &AnswerDecisionCardRequest {
                 bot_id: bot_id.clone(),
                 card_id: question_card_id,
@@ -401,15 +373,11 @@ sys.exit(0)
 
     // 7. Wait for merge_main Guardrail DecisionCard.
     let guardrail_card_id = poll_until(Duration::from_secs(15), || {
-        let rpc = rpc.clone();
+        let bots = bots.clone();
         let bid = bot_id.clone();
         async move {
-            let list: ListBotTasksResponse = rpc
-                .unary(
-                    METHOD_BOTS_LIST_TASKS,
-                    &ListBotTasksRequest { bot_id: bid },
-                    Default::default(),
-                )
+            let list = bots
+                .list_bot_tasks(&ListBotTasksRequest { bot_id: bid }, Default::default())
                 .await
                 .ok()?;
             list.decision_cards_json.iter().find_map(|raw| {
@@ -423,15 +391,10 @@ sys.exit(0)
     .await;
 
     // 8. Simulate a Runtime restart while the supervised run is blocked at the guardrail!
-    let drain_raw = rpc
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_DRAIN,
-            Vec::new(),
-            Default::default(),
-        )
+    let drain = internal
+        .drain(&DrainRequest {}, Default::default())
         .await
         .unwrap();
-    let drain: RuntimeDrainResponse = serde_json::from_slice(&drain_raw).unwrap();
     assert!(drain.drained);
     server_task.await.unwrap().unwrap();
     client_session.close("restarting runtime");
@@ -452,12 +415,13 @@ sys.exit(0)
         SessionOptions::default(),
     )
     .unwrap();
-    let rpc2 = Arc::new(RpcClient::new(client_session2.clone()));
+    let rpc2 = RpcClient::new(client_session2.clone());
+    let bots2 = BotsServiceClient::new(rpc2.clone());
+    let internal2 = RuntimeInternalServiceClient::new(rpc2);
 
     // Approve Guardrail after restart -> verifies recovered supervisor routes `"y"` and finishes task!
-    let ans_g: AnswerDecisionCardResponse = rpc2
-        .unary(
-            METHOD_BOTS_ANSWER_DECISION,
+    let ans_g = bots2
+        .answer_decision_card(
             &AnswerDecisionCardRequest {
                 bot_id: bot_id.clone(),
                 card_id: guardrail_card_id,
@@ -473,15 +437,11 @@ sys.exit(0)
 
     // Wait for Task #1 to finish (`done`) and transcript to contain all 5 steps!
     poll_until(Duration::from_secs(15), || {
-        let rpc2 = rpc2.clone();
+        let bots2 = bots2.clone();
         let bid = bot_id.clone();
         async move {
-            let list: ListBotTasksResponse = rpc2
-                .unary(
-                    METHOD_BOTS_LIST_TASKS,
-                    &ListBotTasksRequest { bot_id: bid },
-                    Default::default(),
-                )
+            let list = bots2
+                .list_bot_tasks(&ListBotTasksRequest { bot_id: bid }, Default::default())
                 .await
                 .ok()?;
             let t: Value = serde_json::from_str(list.tasks_json.first()?).ok()?;
@@ -504,9 +464,8 @@ sys.exit(0)
 
     // Mark Task #1 read & update Bot policy.
     let task1_id = task1["id"].as_str().unwrap().to_owned();
-    let marked: UpdateBotTaskResponse = rpc2
-        .unary(
-            METHOD_BOTS_UPDATE_TASK,
+    let marked = bots2
+        .update_bot_task(
             &UpdateBotTaskRequest {
                 bot_id: bot_id.clone(),
                 task_id: task1_id,
@@ -522,9 +481,8 @@ sys.exit(0)
     let marked_task: Value = serde_json::from_str(&marked.task_json).unwrap();
     assert_eq!(marked_task["read"], true);
 
-    let policy_resp: UpdateBotPolicyResponse = rpc2
-        .unary(
-            METHOD_BOTS_UPDATE_POLICY,
+    let policy_resp = bots2
+        .update_bot_policy(
             &UpdateBotPolicyRequest {
                 bot_id: bot_id.clone(),
                 autonomy_level: "ask_everything".to_owned(),
@@ -538,25 +496,14 @@ sys.exit(0)
     assert_eq!(policy_resp.bot.unwrap().autonomy_level, "ask_everything");
 
     // Once all runs finished, Runtime returns to idle (`idle: true, active_leases: 0`)!
-    let idle_done_raw = rpc2
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
-            Vec::new(),
-            Default::default(),
-        )
+    let idle_done = internal2
+        .idle_check(&IdleCheckRequest {}, Default::default())
         .await
         .unwrap();
-    let idle_done: RuntimeIdleCheckResponse = serde_json::from_slice(&idle_done_raw).unwrap();
     assert!(idle_done.idle, "expected idle=true, got {idle_done:?}");
     assert_eq!(idle_done.active_leases, 0);
 
-    let _ = rpc2
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_DRAIN,
-            Vec::new(),
-            Default::default(),
-        )
-        .await;
+    let _ = internal2.drain(&DrainRequest {}, Default::default()).await;
     server_task2.await.unwrap().unwrap();
     client_session2.close("done");
     drop(core);

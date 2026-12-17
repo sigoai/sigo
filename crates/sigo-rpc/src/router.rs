@@ -69,6 +69,11 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
         self
     }
 
+    /// Returns the authorizer configured on this router.
+    pub fn authorizer(&self) -> &A {
+        &self.authorizer
+    }
+
     /// Registers a raw binary stream (such as rev-7 terminal records) under its full method `path`
     /// with a declarative [`AuthPolicy`]. The stream shares the router's authorization, revocation
     /// cancellation, and tracing span pipeline, while owning raw mux framing after authorization.

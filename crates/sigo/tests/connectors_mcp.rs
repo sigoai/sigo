@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sigo_daemon::client::LocalDaemonClient;
-use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse};
+use sigo_protocol::DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW;
+use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse, bots_service};
 use sigo_protocol::connectors::v1::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
     CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
@@ -22,15 +23,9 @@ use sigo_protocol::connectors::v1::{
     RefreshMcpServerResponse, RemoveMcpServerRequest, RemoveMcpServerResponse,
     SaveMcpServerRequest, SaveMcpServerResponse, SetConnectionGrantRequest,
     SetConnectionGrantResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
+    connectors_service,
 };
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
-use sigo_protocol::{
-    DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW, METHOD_BOTS_CREATE, METHOD_CONNECTORS_DISCONNECT,
-    METHOD_CONNECTORS_EXECUTE, METHOD_CONNECTORS_LIST, METHOD_CONNECTORS_MCP_APPROVE_DRIFT,
-    METHOD_CONNECTORS_MCP_INSPECT, METHOD_CONNECTORS_MCP_REFRESH, METHOD_CONNECTORS_MCP_REMOVE,
-    METHOD_CONNECTORS_MCP_SAVE, METHOD_CONNECTORS_OAUTH_COMPLETE, METHOD_CONNECTORS_OAUTH_START,
-    METHOD_CONNECTORS_SET_GRANT, METHOD_CONNECTORS_TOKEN_CONNECT,
-};
 use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_store::ensure_private_dir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -337,7 +332,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let bot_resp: CreateBotResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_CREATE,
+            bots_service::methods::CREATE_BOT,
             &CreateBotRequest {
                 name: "ConnectorBot".to_owned(),
                 preset: "blank".to_owned(),
@@ -357,7 +352,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let gh_conn_resp: ConnectConnectorTokenResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_TOKEN_CONNECT,
+            connectors_service::methods::CONNECT_CONNECTOR_TOKEN,
             &ConnectConnectorTokenRequest {
                 connector_id: "github".to_owned(),
                 token: "gho_blackbox_secret_999".to_owned(),
@@ -389,7 +384,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let exec_gh: ExecuteConnectorToolResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_EXECUTE,
+            connectors_service::methods::EXECUTE_CONNECTOR_TOOL,
             &ExecuteConnectorToolRequest {
                 bot_id: bot_id.clone(),
                 connection_id: gh_conn.id.clone(),
@@ -411,7 +406,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let oauth_start: StartConnectorOAuthResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_OAUTH_START,
+            connectors_service::methods::START_CONNECTOR_O_AUTH,
             &StartConnectorOAuthRequest {
                 connector_id: "github".to_owned(),
                 bot_id: Some(bot_id.clone()),
@@ -437,7 +432,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let oauth_done: CompleteConnectorOAuthResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_OAUTH_COMPLETE,
+            connectors_service::methods::COMPLETE_CONNECTOR_O_AUTH,
             &CompleteConnectorOAuthRequest {
                 state: oauth_start.state,
                 code: "code-123".to_owned(),
@@ -453,7 +448,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let disconnected: DisconnectConnectorResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_DISCONNECT,
+            connectors_service::methods::DISCONNECT_CONNECTOR,
             &DisconnectConnectorRequest {
                 connection_id: gh_conn.id.clone(),
             },
@@ -466,7 +461,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let denied_after_disconnect: ExecuteConnectorToolResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_EXECUTE,
+            connectors_service::methods::EXECUTE_CONNECTOR_TOOL,
             &ExecuteConnectorToolRequest {
                 bot_id: bot_id.clone(),
                 connection_id: gh_conn.id.clone(),
@@ -487,7 +482,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let inspected: InspectMcpServerResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_MCP_INSPECT,
+            connectors_service::methods::INSPECT_MCP_SERVER,
             &InspectMcpServerRequest {
                 server_url: mcp_url.clone(),
                 bearer_token: None,
@@ -503,7 +498,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let mismatch_err = client
         .rpc()
         .unary::<SaveMcpServerRequest, SaveMcpServerResponse>(
-            METHOD_CONNECTORS_MCP_SAVE,
+            connectors_service::methods::SAVE_MCP_SERVER,
             &SaveMcpServerRequest {
                 server_url: mcp_url.clone(),
                 server_name: "Docs MCP".to_owned(),
@@ -533,7 +528,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let saved_mcp: SaveMcpServerResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_MCP_SAVE,
+            connectors_service::methods::SAVE_MCP_SERVER,
             &SaveMcpServerRequest {
                 server_url: mcp_url.clone(),
                 server_name: "Docs MCP".to_owned(),
@@ -555,7 +550,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let grant_resp: SetConnectionGrantResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_SET_GRANT,
+            connectors_service::methods::SET_CONNECTION_GRANT,
             &SetConnectionGrantRequest {
                 bot_id: bot_id.clone(),
                 connection_id: mcp_conn_id.clone(),
@@ -572,7 +567,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let exec_mcp_ok: ExecuteConnectorToolResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_EXECUTE,
+            connectors_service::methods::EXECUTE_CONNECTOR_TOOL,
             &ExecuteConnectorToolRequest {
                 bot_id: bot_id.clone(),
                 connection_id: mcp_conn_id.clone(),
@@ -593,7 +588,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let exec_mcp_drift: ExecuteConnectorToolResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_EXECUTE,
+            connectors_service::methods::EXECUTE_CONNECTOR_TOOL,
             &ExecuteConnectorToolRequest {
                 bot_id: bot_id.clone(),
                 connection_id: mcp_conn_id.clone(),
@@ -615,7 +610,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let refreshed: RefreshMcpServerResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_MCP_REFRESH,
+            connectors_service::methods::REFRESH_MCP_SERVER,
             &RefreshMcpServerRequest {
                 connection_id: mcp_conn_id.clone(),
             },
@@ -629,7 +624,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let approved: ApproveMcpDriftResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_MCP_APPROVE_DRIFT,
+            connectors_service::methods::APPROVE_MCP_DRIFT,
             &ApproveMcpDriftRequest {
                 connection_id: mcp_conn_id.clone(),
                 expected_manifest_hash: None,
@@ -645,7 +640,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let removed: RemoveMcpServerResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_MCP_REMOVE,
+            connectors_service::methods::REMOVE_MCP_SERVER,
             &RemoveMcpServerRequest {
                 connection_id: mcp_conn_id.clone(),
             },
@@ -658,7 +653,7 @@ async fn connectors_token_oauth_mcp_drift_and_remove_cascade_work_end_to_end() {
     let listed: ListConnectorsResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_LIST,
+            connectors_service::methods::LIST_CONNECTORS,
             &ListConnectorsRequest {
                 bot_id: Some(bot_id.clone()),
             },
@@ -730,7 +725,7 @@ async fn corrupted_single_connector_credential_degrades_only_that_connector_in_h
     let bot_id = client
         .rpc()
         .unary::<CreateBotRequest, CreateBotResponse>(
-            METHOD_BOTS_CREATE,
+            bots_service::methods::CREATE_BOT,
             &CreateBotRequest {
                 name: "HealthyBot".to_owned(),
                 preset: "blank".to_owned(),
@@ -751,7 +746,7 @@ async fn corrupted_single_connector_credential_degrades_only_that_connector_in_h
     let gh_id = client
         .rpc()
         .unary::<ConnectConnectorTokenRequest, ConnectConnectorTokenResponse>(
-            METHOD_CONNECTORS_TOKEN_CONNECT,
+            connectors_service::methods::CONNECT_CONNECTOR_TOKEN,
             &ConnectConnectorTokenRequest {
                 connector_id: "github".to_owned(),
                 token: "gho_healthy_a".to_owned(),
@@ -772,7 +767,7 @@ async fn corrupted_single_connector_credential_degrades_only_that_connector_in_h
     let lin_id = client
         .rpc()
         .unary::<ConnectConnectorTokenRequest, ConnectConnectorTokenResponse>(
-            METHOD_CONNECTORS_TOKEN_CONNECT,
+            connectors_service::methods::CONNECT_CONNECTOR_TOKEN,
             &ConnectConnectorTokenRequest {
                 connector_id: "linear".to_owned(),
                 token: "lin_healthy_b".to_owned(),
@@ -912,7 +907,7 @@ async fn corrupted_single_connector_credential_degrades_only_that_connector_in_h
     let gh_exec: ExecuteConnectorToolResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_EXECUTE,
+            connectors_service::methods::EXECUTE_CONNECTOR_TOOL,
             &ExecuteConnectorToolRequest {
                 bot_id: bot_id.clone(),
                 connection_id: gh_id.clone(),
@@ -931,7 +926,7 @@ async fn corrupted_single_connector_credential_degrades_only_that_connector_in_h
     let lin_exec: ExecuteConnectorToolResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_EXECUTE,
+            connectors_service::methods::EXECUTE_CONNECTOR_TOOL,
             &ExecuteConnectorToolRequest {
                 bot_id: bot_id.clone(),
                 connection_id: lin_id.clone(),
@@ -951,7 +946,7 @@ async fn corrupted_single_connector_credential_degrades_only_that_connector_in_h
     let _reconnected: ConnectConnectorTokenResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_TOKEN_CONNECT,
+            connectors_service::methods::CONNECT_CONNECTOR_TOKEN,
             &ConnectConnectorTokenRequest {
                 connector_id: "github".to_owned(),
                 token: "gho_repaired_token".to_owned(),
@@ -1044,7 +1039,7 @@ async fn mcp_inspect_holds_active_lease_across_idle_timeout() {
     let inspected: InspectMcpServerResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_MCP_INSPECT,
+            connectors_service::methods::INSPECT_MCP_SERVER,
             &InspectMcpServerRequest {
                 server_url: mcp_url,
                 bearer_token: None,

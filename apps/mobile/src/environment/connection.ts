@@ -17,9 +17,7 @@ export { EnvironmentError, type DeviceSigner } from "@sigo/access/client";
 /** An Inbox write lost its initiating connection before dispatch. */
 export class InboxConnectionChanged extends EnvironmentRequestUnsent {}
 
-export type StreamChannel = "terminal" | "files";
-
-/** A multiplexed stream carrying terminal records or file messages. */
+/** A multiplexed stream carrying terminal records. */
 export interface RecordsTunnel {
   head: { status: number };
   body: AsyncIterable<Uint8Array>;
@@ -40,7 +38,7 @@ export interface EnvironmentConnection {
     signal: AbortSignal,
     seed?: { cursor: TopicCursor; value: unknown },
   ): AsyncIterable<TopicState<unknown>>;
-  openRecords(signal: AbortSignal, channel?: StreamChannel): Promise<RecordsTunnel>;
+  openRecords(signal: AbortSignal): Promise<RecordsTunnel>;
   join(signal: AbortSignal): Promise<void>;
   /** Explicitly allow a grant for the next admission attempt. */
   enableEnrollment?(): void;

@@ -11,32 +11,22 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse};
+use sigo_protocol::bots::v1::{BotAvatar, BotsServiceClient, CreateBotRequest};
 use sigo_protocol::routines::v1::{
-    CheckConditionsRequest, CheckConditionsResponse, ClaimProposalWebhookUrlRequest,
-    ClaimProposalWebhookUrlResponse, ConditionSource, ConditionTrigger, CreateRoutineRequest,
-    CreateRoutineResponse, DeleteRoutineRequest, DeleteRoutineResponse, GetRoutineRequest,
-    GetRoutineResponse, IngestSealedWebhookRequest, IngestSealedWebhookResponse,
-    ListRoutinesRequest, ListRoutinesResponse, RoutineTriggerInput, RunRoutineNowRequest,
-    RunRoutineNowResponse, ScheduleTrigger, SealedWebhookBox, SealedWebhookDelivery,
-    SetBotRoutineMuteRequest, SetBotRoutineMuteResponse, ToggleRoutineRequest,
-    ToggleRoutineResponse, UpdateRoutineRequest, UpdateRoutineResponse, WebhookTriggerInput,
+    CheckConditionsRequest, ClaimProposalWebhookUrlRequest, ConditionSource, ConditionTrigger,
+    CreateRoutineRequest, DeleteRoutineRequest, GetRoutineRequest, IngestSealedWebhookRequest,
+    ListRoutinesRequest, RoutineTriggerInput, RoutinesServiceClient, RunRoutineNowRequest,
+    ScheduleTrigger, SealedWebhookBox, SealedWebhookDelivery, SetBotRoutineMuteRequest,
+    ToggleRoutineRequest, UpdateRoutineRequest, WebhookTriggerInput,
     routine_trigger::Trigger as TriggerOneof, routine_trigger_input::Trigger as TriggerInputOneof,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_ROUTINE_NOT_FOUND, DOMAIN_CODE_VERSION_CONFLICT, METHOD_BOTS_CREATE,
-    METHOD_ROUTINES_CHECK_CONDITIONS, METHOD_ROUTINES_CLAIM_PROPOSAL_URL, METHOD_ROUTINES_CREATE,
-    METHOD_ROUTINES_DELETE, METHOD_ROUTINES_GET, METHOD_ROUTINES_INGEST_WEBHOOK,
-    METHOD_ROUTINES_LIST, METHOD_ROUTINES_RUN_NOW, METHOD_ROUTINES_SET_MUTE,
-    METHOD_ROUTINES_TOGGLE, METHOD_ROUTINES_UPDATE, METHOD_RUNTIME_INTERNAL_DRAIN,
-    METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_WAKE,
+use sigo_protocol::runtime::v1::{
+    DrainRequest, IdleCheckRequest, RuntimeInternalServiceClient, WakeRequest, WakeSource,
 };
+use sigo_protocol::{DOMAIN_CODE_ROUTINE_NOT_FOUND, DOMAIN_CODE_VERSION_CONFLICT};
 use sigo_rpc::{RpcClient, RpcError, StatusCode};
 use sigo_runtime::routines::crypto::{WebhookPlaintextEnvelope, seal_webhook_payload};
-use sigo_runtime::{
-    BotStore, RuntimeDrainResponse, RuntimeHostConfig, RuntimeIdleCheckResponse,
-    RuntimeWakeRequest, RuntimeWakeResponse, RuntimeWakeSource, serve_runtime_unix_stream,
-};
+use sigo_runtime::{BotStore, RuntimeHostConfig, serve_runtime_unix_stream};
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -109,19 +99,14 @@ async fn start_runtime(
 }
 
 async fn drain_runtime(
-    rpc: &RpcClient,
+    internal: &RuntimeInternalServiceClient,
     session: MuxSession,
     task: tokio::task::JoinHandle<Result<(), sigo_runtime::RuntimeHostError>>,
 ) {
-    let raw = rpc
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_DRAIN,
-            Vec::new(),
-            Default::default(),
-        )
+    let drained = internal
+        .drain(&DrainRequest {}, Default::default())
         .await
         .unwrap();
-    let drained: RuntimeDrainResponse = serde_json::from_slice(&raw).unwrap();
     assert!(drained.drained);
     task.await.unwrap().unwrap();
     session.close("drained");
@@ -136,11 +121,13 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     create_temp_git_repo(&repo_dir);
 
     let (rpc, session, task) = start_runtime(&state_dir).await;
+    let bots = BotsServiceClient::new(rpc.clone());
+    let routines = RoutinesServiceClient::new(rpc.clone());
+    let internal = RuntimeInternalServiceClient::new(rpc);
 
     // 1. Create a Bot.
-    let created_bot: CreateBotResponse = rpc
-        .unary(
-            METHOD_BOTS_CREATE,
+    let created_bot = bots
+        .create_bot(
             &CreateBotRequest {
                 name: "Automator".to_owned(),
                 preset: "blank".to_owned(),
@@ -157,9 +144,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     let bot_id = created_bot.bot.unwrap().id;
 
     // 2. Create a Webhook routine with HMAC secret and verify one-time URL is returned once.
-    let created_wh: CreateRoutineResponse = rpc
-        .unary(
-            METHOD_ROUTINES_CREATE,
+    let created_wh = routines
+        .create_routine(
             &CreateRoutineRequest {
                 bot_id: bot_id.clone(),
                 name: "Deploy Hook".to_owned(),
@@ -206,9 +192,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     };
 
     // 3. Matrix Section 8 gap: run-now records exact 1 output; local webhook/ingest records exact 1 output.
-    let run_now: RunRoutineNowResponse = rpc
-        .unary(
-            METHOD_ROUTINES_RUN_NOW,
+    let run_now = routines
+        .run_routine_now(
             &RunRoutineNowRequest {
                 routine_id: wh_id.clone(),
                 trigger_summary: "Manual smoke".to_owned(),
@@ -220,9 +205,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     assert!(run_now.executed);
     assert!(run_now.output.is_some());
 
-    let detail1: GetRoutineResponse = rpc
-        .unary(
-            METHOD_ROUTINES_GET,
+    let detail1 = routines
+        .get_routine(
             &GetRoutineRequest {
                 routine_id: wh_id.clone(),
             },
@@ -272,9 +256,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
         },
     )
     .unwrap();
-    let rejected: IngestSealedWebhookResponse = rpc
-        .unary(
-            METHOD_ROUTINES_INGEST_WEBHOOK,
+    let rejected = routines
+        .ingest_sealed_webhook(
             &IngestSealedWebhookRequest {
                 delivery: Some(SealedWebhookDelivery {
                     delivery_id: Uuid::new_v4().to_string(),
@@ -314,9 +297,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
         },
     )
     .unwrap();
-    let ingested: IngestSealedWebhookResponse = rpc
-        .unary(
-            METHOD_ROUTINES_INGEST_WEBHOOK,
+    let ingested = routines
+        .ingest_sealed_webhook(
             &IngestSealedWebhookRequest {
                 delivery: Some(SealedWebhookDelivery {
                     delivery_id: Uuid::new_v4().to_string(),
@@ -337,9 +319,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     assert_eq!(ingested.outcome, "processed");
     assert!(ingested.ack);
 
-    let detail2: GetRoutineResponse = rpc
-        .unary(
-            METHOD_ROUTINES_GET,
+    let detail2 = routines
+        .get_routine(
             &GetRoutineRequest {
                 routine_id: wh_id.clone(),
             },
@@ -350,9 +331,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     assert_eq!(detail2.outputs.len(), 2);
 
     // 4. Create Condition routine, arm baseline, and test Update CAS + Mute + ClaimProposalUrl.
-    let created_cond: CreateRoutineResponse = rpc
-        .unary(
-            METHOD_ROUTINES_CREATE,
+    let created_cond = routines
+        .create_routine(
             &CreateRoutineRequest {
                 bot_id: bot_id.clone(),
                 name: "Dirty Watch".to_owned(),
@@ -387,9 +367,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
         .unwrap();
     let cond_id = created_cond.routine.unwrap().id;
 
-    let arm: CheckConditionsResponse = rpc
-        .unary(
-            METHOD_ROUTINES_CHECK_CONDITIONS,
+    let arm = routines
+        .check_conditions(
             &CheckConditionsRequest {
                 bot_id: String::new(),
                 routine_id: cond_id.clone(),
@@ -404,9 +383,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     assert!(!arm.checked[0].fired);
 
     // CAS version conflict returns FailedPrecondition + version_conflict.
-    let conflict = rpc
-        .unary::<UpdateRoutineRequest, UpdateRoutineResponse>(
-            METHOD_ROUTINES_UPDATE,
+    let conflict = routines
+        .update_routine(
             &UpdateRoutineRequest {
                 routine_id: cond_id.clone(),
                 has_expected_version: true,
@@ -432,9 +410,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     }
 
     // Mute + List + ClaimProposalUrl.
-    let muted: SetBotRoutineMuteResponse = rpc
-        .unary(
-            METHOD_ROUTINES_SET_MUTE,
+    let muted = routines
+        .set_bot_routine_mute(
             &SetBotRoutineMuteRequest {
                 bot_id: bot_id.clone(),
                 muted: true,
@@ -445,9 +422,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
         .unwrap();
     assert!(muted.notifications_muted);
 
-    let listed: ListRoutinesResponse = rpc
-        .unary(
-            METHOD_ROUTINES_LIST,
+    let listed = routines
+        .list_routines(
             &ListRoutinesRequest {
                 bot_id: bot_id.clone(),
             },
@@ -459,9 +435,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     assert!(listed.notifications_muted);
     assert!(listed.has_next_scheduled_wake_at);
 
-    let claimed: ClaimProposalWebhookUrlResponse = rpc
-        .unary(
-            METHOD_ROUTINES_CLAIM_PROPOSAL_URL,
+    let claimed = routines
+        .claim_proposal_webhook_url(
             &ClaimProposalWebhookUrlRequest {
                 card_id: "card-nonexistent".to_owned(),
             },
@@ -474,44 +449,37 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     // 5. Drain Runtime completely, mutate git repo, restart fresh Runtime, verify:
     //    (a) armed baseline survived exit -> fires once on wake!
     //    (b) replaying same webhook dedup key after restart returns `duplicate` (still 2 outputs)!
-    let idle_raw = rpc
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
-            Vec::new(),
-            Default::default(),
-        )
+    let idle = internal
+        .idle_check(&IdleCheckRequest {}, Default::default())
         .await
         .unwrap();
-    let idle: RuntimeIdleCheckResponse = serde_json::from_slice(&idle_raw).unwrap();
     assert!(idle.idle);
     assert!(idle.next_wake_at_ms.is_some());
 
-    drain_runtime(&rpc, session, task).await;
+    drain_runtime(&internal, session, task).await;
 
     fs::write(repo_dir.join("dirty.txt"), "dirty while stopped\n").unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
 
     let (rpc2, session2, task2) = start_runtime(&state_dir).await;
+    let routines2 = RoutinesServiceClient::new(rpc2.clone());
+    let internal2 = RuntimeInternalServiceClient::new(rpc2);
 
     // Wake with Schedule source executes due condition check!
-    let wake_raw = rpc2
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_WAKE,
-            serde_json::to_vec(&RuntimeWakeRequest {
-                source: RuntimeWakeSource::Schedule,
+    let wake_resp = internal2
+        .wake(
+            &WakeRequest {
+                source: WakeSource::Schedule as i32,
                 detail: None,
-            })
-            .unwrap(),
+            },
             Default::default(),
         )
         .await
         .unwrap();
-    let wake_resp: RuntimeWakeResponse = serde_json::from_slice(&wake_raw).unwrap();
     assert!(wake_resp.accepted);
 
-    let cond_after: GetRoutineResponse = rpc2
-        .unary(
-            METHOD_ROUTINES_GET,
+    let cond_after = routines2
+        .get_routine(
             &GetRoutineRequest {
                 routine_id: cond_id.clone(),
             },
@@ -539,9 +507,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
         },
     )
     .unwrap();
-    let replayed: IngestSealedWebhookResponse = rpc2
-        .unary(
-            METHOD_ROUTINES_INGEST_WEBHOOK,
+    let replayed = routines2
+        .ingest_sealed_webhook(
             &IngestSealedWebhookRequest {
                 delivery: Some(SealedWebhookDelivery {
                     delivery_id: Uuid::new_v4().to_string(),
@@ -562,9 +529,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     assert_eq!(replayed.outcome, "duplicate");
     assert!(replayed.ack);
 
-    let wh_after: GetRoutineResponse = rpc2
-        .unary(
-            METHOD_ROUTINES_GET,
+    let wh_after = routines2
+        .get_routine(
             &GetRoutineRequest {
                 routine_id: wh_id.clone(),
             },
@@ -575,9 +541,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     assert_eq!(wh_after.outputs.len(), 2);
 
     // 6. Toggle + Schedule + Delete.
-    let created_sched: CreateRoutineResponse = rpc2
-        .unary(
-            METHOD_ROUTINES_CREATE,
+    let created_sched = routines2
+        .create_routine(
             &CreateRoutineRequest {
                 bot_id: bot_id.clone(),
                 name: "Cron Check".to_owned(),
@@ -604,9 +569,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     let sched_id = created_sched.routine.as_ref().unwrap().id.clone();
     assert!(created_sched.routine.as_ref().unwrap().has_next_run_at);
 
-    let toggled: ToggleRoutineResponse = rpc2
-        .unary(
-            METHOD_ROUTINES_TOGGLE,
+    let toggled = routines2
+        .toggle_routine(
             &ToggleRoutineRequest {
                 routine_id: sched_id.clone(),
                 enabled: false,
@@ -620,9 +584,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
     assert!(!toggled.routine.as_ref().unwrap().enabled);
     assert!(!toggled.routine.as_ref().unwrap().has_next_run_at);
 
-    let deleted: DeleteRoutineResponse = rpc2
-        .unary(
-            METHOD_ROUTINES_DELETE,
+    let deleted = routines2
+        .delete_routine(
             &DeleteRoutineRequest {
                 routine_id: sched_id.clone(),
                 has_expected_version: true,
@@ -634,9 +597,8 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
         .unwrap();
     assert!(deleted.deleted);
 
-    let missing = rpc2
-        .unary::<GetRoutineRequest, GetRoutineResponse>(
-            METHOD_ROUTINES_GET,
+    let missing = routines2
+        .get_routine(
             &GetRoutineRequest {
                 routine_id: sched_id,
             },
@@ -656,6 +618,6 @@ async fn routines_crud_run_now_conditions_webhook_and_cross_restart_dedup() {
         other => panic!("expected routine_not_found, got {other:?}"),
     }
 
-    drain_runtime(&rpc2, session2, task2).await;
+    drain_runtime(&internal2, session2, task2).await;
     let _ = fs::remove_dir_all(&root);
 }

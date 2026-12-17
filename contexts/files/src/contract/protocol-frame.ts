@@ -6,7 +6,6 @@ import { validateRelativePath } from "./paths.ts";
 // Frame layout: [uint32 big-endian headerLength][UTF-8 JSON header][optional raw binary payload].
 // No base64 encoding; JSON headers are validated with Zod at every trust boundary.
 
-export const FILES_CHANNEL_PATH: string = "/api/files/channel";
 export const FILES_CHANNEL_PROTOCOL: string = "sigo.files.v1";
 export const FILES_CHANNEL_CONTENT_TYPE: string = "application/vnd.sigo.files";
 export const FILES_CHANNEL_VERSION: number = 1;

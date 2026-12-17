@@ -27,11 +27,7 @@ use sigo_channel::handshake::{
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::terminals::v1::{InboxCursor, inbox_service};
-use sigo_protocol::{
-    DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_BOTS_OPEN_LIVE_PREVIEW,
-    METHOD_BOTS_WAKE_LIVE_PREVIEW, is_runtime_method,
-};
-use sigo_rpc::{RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame};
+use sigo_rpc::{RpcServer, decode_open_header};
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
@@ -52,7 +48,6 @@ use crate::access::{RelayDeviceContext, SessionCaller};
 use crate::conversations::register_conversations_handlers_for_caller;
 use crate::environment_store::EnvironmentStoreError;
 use crate::files::rpc::register_files_handlers;
-use crate::live_preview::register_live_preview_rpc_handlers;
 use crate::peer::PeerCredentials;
 use crate::remote_computer::{
     register_remote_computer_handlers, register_remote_computer_target_handlers,
@@ -61,9 +56,6 @@ use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{
     register_computer_handlers, register_workspace_replica_handlers_for_caller,
 };
-
-/// Caller kind recorded in RPC tracing spans.
-const RELAY_CALLER: &str = SessionCaller::RELAY_KIND;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
@@ -756,8 +748,7 @@ async fn serve_relay_mux_session(
     );
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_remote_computer_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    register_remote_computer_target_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    register_live_preview_rpc_handlers(&server, Arc::clone(&rpc_state), caller);
+    register_remote_computer_target_handlers(&server, Arc::clone(&rpc_state), caller);
     // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
     register_computer_handlers(
         &server,
@@ -767,41 +758,13 @@ async fn serve_relay_mux_session(
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
-    let dispatch_state = Arc::clone(&rpc_state);
-    let dispatch_relay = Arc::clone(&relay_ctx);
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
             if is_channel_ping_route(&mux_stream.options().metadata) {
                 tokio::spawn(handle_channel_ping_stream(mux_stream));
                 continue;
             }
-            if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
-                if is_runtime_method(&hdr.method)
-                    && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
-                    && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW
-                {
-                    if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
-                        tokio::spawn(async move {
-                            let trailer = Trailer::error(
-                                StatusCode::Unauthenticated,
-                                DOMAIN_CODE_SESSION_REQUIRED,
-                                "Trusted device session required to call Runtime procedures.",
-                            );
-                            if !mux_stream.is_cancelled() {
-                                let _ = mux_stream.send(encode_trailer_frame(&trailer)).await;
-                                mux_stream.close();
-                            }
-                        });
-                        continue;
-                    }
-                    let runtime = dispatch_state.runtime.clone();
-                    tokio::spawn(async move {
-                        runtime
-                            .forward_rpc_stream(mux_stream, hdr, RELAY_CALLER)
-                            .await;
-                    });
-                    continue;
-                }
+            if decode_open_header(&mux_stream.options().metadata).is_ok() {
                 let (router, caller, server) = (
                     Arc::clone(&router),
                     Arc::clone(&dispatch_caller),
@@ -889,7 +852,6 @@ pub async fn serve_mux_session(
     mut disconnect_rx: watch::Receiver<bool>,
 ) {
     let rpc_state = Arc::clone(router.state());
-    let caller_kind = peer.origin.caller_kind();
     let server = Arc::new(RpcServer::new(session.clone()));
     register_conversations_handlers_for_caller(
         &server,
@@ -912,50 +874,17 @@ pub async fn serve_mux_session(
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer.clone()),
     );
-    register_live_preview_rpc_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(peer.clone()),
-    );
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
-    let dispatch_state = Arc::clone(&rpc_state);
-    let dispatch_caller = Arc::new(SessionCaller::Local(peer.clone()));
-    let dispatch_peer = peer;
+    let dispatch_caller = Arc::new(SessionCaller::Local(peer));
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
             if is_channel_ping_route(&mux_stream.options().metadata) {
                 tokio::spawn(handle_channel_ping_stream(mux_stream));
                 continue;
             }
-            if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
-                if is_runtime_method(&hdr.method)
-                    && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
-                    && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW
-                {
-                    if !dispatch_peer.is_local_owner {
-                        tokio::spawn(async move {
-                            let trailer = Trailer::error(
-                                StatusCode::PermissionDenied,
-                                DOMAIN_CODE_PERMISSION_DENIED,
-                                "Only the local owner or a trusted device may call Runtime procedures.",
-                            );
-                            if !mux_stream.is_cancelled() {
-                                let _ = mux_stream.send(encode_trailer_frame(&trailer)).await;
-                                mux_stream.close();
-                            }
-                        });
-                        continue;
-                    }
-                    let runtime = dispatch_state.runtime.clone();
-                    tokio::spawn(async move {
-                        runtime
-                            .forward_rpc_stream(mux_stream, hdr, caller_kind)
-                            .await;
-                    });
-                    continue;
-                }
+            if decode_open_header(&mux_stream.options().metadata).is_ok() {
                 let (router, caller, server) = (
                     Arc::clone(&router),
                     Arc::clone(&dispatch_caller),

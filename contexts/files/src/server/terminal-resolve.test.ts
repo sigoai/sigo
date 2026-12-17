@@ -16,7 +16,7 @@ import { pathToFileURL } from "node:url";
 import type { CoreMachineTarget } from "@sigo/environment/server";
 import { afterEach, describe, expect, test } from "vitest";
 
-import { createFilesChannelClient, type FilesClientTransport } from "../client.ts";
+import { decodeFilesFrame, encodeFilesFrame, type FilesResponseHeader } from "../contract.ts";
 import { createFilesChannelSession } from "./files-channel-session.ts";
 import { createFilesReader } from "./files-reader.ts";
 import { createLocalWorktreeSource } from "./local-worktree-source.ts";
@@ -452,82 +452,83 @@ describe("FilesReader.resolveTerminalPath & FilesChannelClient.resolveTerminalPa
     expect(remoteHomeRes.root.isRemoteMachine).toBe(true);
   });
 
-  test("round-trips terminal.resolve over FilesChannelSession and FilesChannelClient", async () => {
+  test("round-trips terminal.resolve over FilesChannelSession", async () => {
     const { rawDir, realDir } = createTempRepo("sigo-tr-wire-");
     const reader = createFilesReader({
       source: createLocalWorktreeSource(),
       resolveTerminal: async () => ({ cwd: join(rawDir, "src"), isRemoteMachine: false }),
     });
 
-    let clientEvents: { open(): void; message(bytes: Uint8Array): void; close(): void } | undefined;
+    const received: FilesResponseHeader[] = [];
     const session = createFilesChannelSession({
       reader,
       transport: {
         send(bytes) {
-          queueMicrotask(() => clientEvents?.message(bytes));
+          received.push(decodeFilesFrame(bytes, "down").header);
           return 0;
         },
         drained: async () => undefined,
-        close() {
-          queueMicrotask(() => clientEvents?.close());
-        },
+        close() {},
       },
     });
-    const client = createFilesChannelClient({
-      connect(events): FilesClientTransport {
-        clientEvents = events;
-        queueMicrotask(() => {
-          events.open();
-          session.start();
-        });
-        return {
-          send(bytes) {
-            queueMicrotask(() => session.receive(bytes));
-          },
-          close() {
-            session.close();
-          },
-        };
-      },
-    });
+    session.start();
 
     try {
       const ref = { environmentId: "env-1", coreId: "core-1", address: "t1" };
-      const checked = await client.resolveTerminalPath?.(
-        ref,
-        {
-          kind: "relative",
-          value: "app.ts",
-          directoryUri: pathToFileURL(join(rawDir, "src")).href,
-        },
-        { mode: "check", priority: "prefetch" },
+      session.receive(
+        encodeFilesFrame({
+          id: 1,
+          op: "terminal.resolve",
+          reference: ref,
+          target: {
+            kind: "relative",
+            value: "app.ts",
+            directoryUri: pathToFileURL(join(rawDir, "src")).href,
+          },
+          mode: "check",
+        }),
       );
-      expect(checked).toEqual({ found: true });
+      await expect
+        .poll(() => received.find((msg) => msg.id === 1))
+        .toEqual({ id: 1, op: "terminal.resolve.ok", found: true });
 
-      const opened = await client.resolveTerminalPath?.(
-        ref,
-        {
-          kind: "relative",
-          value: "app.ts",
-          directoryUri: pathToFileURL(join(rawDir, "src")).href,
-        },
-        { mode: "open", priority: "peek" },
+      session.receive(
+        encodeFilesFrame({
+          id: 2,
+          op: "terminal.resolve",
+          reference: ref,
+          target: {
+            kind: "relative",
+            value: "app.ts",
+            directoryUri: pathToFileURL(join(rawDir, "src")).href,
+          },
+          mode: "open",
+        }),
       );
-      expect(opened?.found).toBe(true);
-      if (!opened?.found || !opened.root || !opened.relativePath) {
+      await expect
+        .poll(() => received.find((msg) => msg.id === 2))
+        .toMatchObject({ id: 2, op: "terminal.resolve.ok", found: true });
+      const opened = received.find((msg) => msg.id === 2);
+      if (!opened || opened.op !== "terminal.resolve.ok" || !opened.found) {
         throw new Error("Expected opened terminal path reply.");
       }
-      expect(opened.root.rootPath).toBe(realDir);
+      expect(opened.root?.rootPath).toBe(realDir);
       expect(opened.relativePath).toBe("src/app.ts");
 
-      const missing = await client.resolveTerminalPath?.(
-        ref,
-        { kind: "path", value: join(rawDir, "nope.ts") },
-        { mode: "open", priority: "peek" },
+      session.receive(
+        encodeFilesFrame({
+          id: 3,
+          op: "terminal.resolve",
+          reference: ref,
+          target: { kind: "path", value: join(rawDir, "nope.ts") },
+          mode: "open",
+        }),
       );
-      expect(missing).toEqual({ found: false });
+      await expect
+        .poll(() => received.find((msg) => msg.id === 3))
+        .toEqual({ id: 3, op: "terminal.resolve.ok", found: false });
     } finally {
-      client.dispose();
+      session.close();
     }
   });
 

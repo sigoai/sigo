@@ -4,15 +4,14 @@
 
 use std::sync::Arc;
 
-use prost::Message;
 use serde_json::{Value, json};
 use sigo_protocol::connectors::v1::{
     ApproveMcpDriftRequest, ApproveMcpDriftResponse, CompleteConnectorOAuthRequest,
     CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
-    DisconnectConnectorRequest, DisconnectConnectorResponse, ExecuteConnectorToolRequest,
-    ExecuteConnectorToolResponse, InspectMcpServerRequest, InspectMcpServerResponse,
-    InspectedMcpTool, ListConnectorsRequest, ListConnectorsResponse, McpFrozenManifest,
-    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
+    ConnectorsService, DisconnectConnectorRequest, DisconnectConnectorResponse,
+    ExecuteConnectorToolRequest, ExecuteConnectorToolResponse, InspectMcpServerRequest,
+    InspectMcpServerResponse, InspectedMcpTool, ListConnectorsRequest, ListConnectorsResponse,
+    McpFrozenManifest, RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
     RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
     SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
     StartConnectorOAuthResponse,
@@ -20,13 +19,9 @@ use sigo_protocol::connectors::v1::{
 use sigo_protocol::{
     DOMAIN_CODE_AUTH_FAILED, DOMAIN_CODE_CONNECTION_NOT_FOUND, DOMAIN_CODE_INVALID_OAUTH_STATE,
     DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_MANIFEST_CHANGED_DURING_REVIEW,
-    DOMAIN_CODE_UPSTREAM_ERROR, METHOD_CONNECTORS_DISCONNECT, METHOD_CONNECTORS_EXECUTE,
-    METHOD_CONNECTORS_LIST, METHOD_CONNECTORS_MCP_APPROVE_DRIFT, METHOD_CONNECTORS_MCP_INSPECT,
-    METHOD_CONNECTORS_MCP_REFRESH, METHOD_CONNECTORS_MCP_REMOVE, METHOD_CONNECTORS_MCP_SAVE,
-    METHOD_CONNECTORS_OAUTH_COMPLETE, METHOD_CONNECTORS_OAUTH_START, METHOD_CONNECTORS_SET_GRANT,
-    METHOD_CONNECTORS_TOKEN_CONNECT,
+    DOMAIN_CODE_UPSTREAM_ERROR,
 };
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 use url::Url;
@@ -49,6 +44,7 @@ use crate::connectors::store::{
     UNREADABLE_CREDENTIAL, UpsertConnectionInput,
 };
 use crate::connectors::vault::VaultError;
+use crate::rpc_auth::{RuntimeAuthorizer, WorkbenchCtx};
 use crate::wake::RuntimeActivityTracker;
 
 const OAUTH_STATE_TTL_MS: i64 = 15 * 60 * 1000;
@@ -1174,180 +1170,139 @@ impl ConnectorsServiceState {
     }
 }
 
-/// Registers all 12 `sigo.connectors.v1.ConnectorsService` handlers on `server`.
-pub fn register_connectors_handlers(server: &RpcServer, state: Arc<ConnectorsServiceState>) {
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_LIST, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ListConnectorsRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.list_connectors(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+/// Generated RPC service adapter for `sigo.connectors.v1.ConnectorsService`.
+pub struct ConnectorsRpc {
+    state: Arc<ConnectorsServiceState>,
+}
+
+impl ConnectorsRpc {
+    pub fn new(state: Arc<ConnectorsServiceState>) -> Self {
+        Self { state }
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_OAUTH_START, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req =
-                    StartConnectorOAuthRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.start_oauth(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+}
+
+impl ConnectorsService<RuntimeAuthorizer> for ConnectorsRpc {
+    async fn list_connectors(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ListConnectorsRequest,
+    ) -> Result<ListConnectorsResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.list_connectors(request))
+            .await
+            .map_err(internal_err)?
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_CONNECTORS_OAUTH_COMPLETE,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req = CompleteConnectorOAuthRequest::decode(body.as_slice())
-                        .map_err(decode_err)?;
-                    let resp = state.complete_oauth(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+
+    async fn start_connector_o_auth(
+        &self,
+        _caller: WorkbenchCtx,
+        request: StartConnectorOAuthRequest,
+    ) -> Result<StartConnectorOAuthResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.start_oauth(request))
+            .await
+            .map_err(internal_err)?
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_CONNECTORS_TOKEN_CONNECT,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req = ConnectConnectorTokenRequest::decode(body.as_slice())
-                        .map_err(decode_err)?;
-                    let resp = state.connect_with_token(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+
+    async fn complete_connector_o_auth(
+        &self,
+        _caller: WorkbenchCtx,
+        request: CompleteConnectorOAuthRequest,
+    ) -> Result<CompleteConnectorOAuthResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.complete_oauth(request).await
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_DISCONNECT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req =
-                    DisconnectConnectorRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.disconnect(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+
+    async fn connect_connector_token(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ConnectConnectorTokenRequest,
+    ) -> Result<ConnectConnectorTokenResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.connect_with_token(request).await
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_SET_GRANT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = SetConnectionGrantRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.set_grant(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+
+    async fn disconnect_connector(
+        &self,
+        _caller: WorkbenchCtx,
+        request: DisconnectConnectorRequest,
+    ) -> Result<DisconnectConnectorResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.disconnect(request))
+            .await
+            .map_err(internal_err)?
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_CONNECTORS_EXECUTE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req =
-                    ExecuteConnectorToolRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.execute_tool(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+
+    async fn set_connection_grant(
+        &self,
+        _caller: WorkbenchCtx,
+        request: SetConnectionGrantRequest,
+    ) -> Result<SetConnectionGrantResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.set_grant(request))
+            .await
+            .map_err(internal_err)?
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_MCP_INSPECT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = InspectMcpServerRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.inspect_mcp_server(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+
+    async fn execute_connector_tool(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ExecuteConnectorToolRequest,
+    ) -> Result<ExecuteConnectorToolResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.execute_tool(request).await
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_CONNECTORS_MCP_SAVE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = SaveMcpServerRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.save_mcp_server(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+
+    async fn inspect_mcp_server(
+        &self,
+        _caller: WorkbenchCtx,
+        request: InspectMcpServerRequest,
+    ) -> Result<InspectMcpServerResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.inspect_mcp_server(request).await
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_CONNECTORS_MCP_REFRESH,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req =
-                        RefreshMcpServerRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = state.refresh_mcp_server(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+
+    async fn save_mcp_server(
+        &self,
+        _caller: WorkbenchCtx,
+        request: SaveMcpServerRequest,
+    ) -> Result<SaveMcpServerResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.save_mcp_server(request).await
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_CONNECTORS_MCP_APPROVE_DRIFT,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req =
-                        ApproveMcpDriftRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = state.approve_mcp_drift(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+
+    async fn refresh_mcp_server(
+        &self,
+        _caller: WorkbenchCtx,
+        request: RefreshMcpServerRequest,
+    ) -> Result<RefreshMcpServerResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.refresh_mcp_server(request).await
     }
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_MCP_REMOVE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = RemoveMcpServerRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.remove_mcp_server(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+
+    async fn approve_mcp_drift(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ApproveMcpDriftRequest,
+    ) -> Result<ApproveMcpDriftResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.approve_mcp_drift(request).await
+    }
+
+    async fn remove_mcp_server(
+        &self,
+        _caller: WorkbenchCtx,
+        request: RemoveMcpServerRequest,
+    ) -> Result<RemoveMcpServerResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.remove_mcp_server(request))
+            .await
+            .map_err(internal_err)?
     }
 }
 
@@ -1424,10 +1379,6 @@ fn exec_fail(
         intent_hash: None,
         diff: None,
     }
-}
-
-fn decode_err(err: prost::DecodeError) -> Trailer {
-    invalid_request(format!("Invalid protobuf request: {err}"))
 }
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {
