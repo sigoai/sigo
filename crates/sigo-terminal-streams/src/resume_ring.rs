@@ -123,6 +123,11 @@ impl ResumeRing {
         self.capacity
     }
 
+    /// Allocated capacity of the backing byte deque (never exceeds [`Self::capacity`] once warmed).
+    pub fn buffer_capacity(&self) -> usize {
+        self.bytes.capacity()
+    }
+
     pub fn len(&self) -> usize {
         self.bytes.len()
     }
@@ -318,119 +323,5 @@ impl ResumeRing {
             out.extend_from_slice(&s2[s2_start..s2_start + take]);
         }
         Some(out)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use sigo_records::records::{DownstreamRecord, decode_downstream};
-
-    use super::*;
-
-    #[test]
-    fn ring_never_exceeds_fixed_capacity_and_tracks_monotonic_offsets() {
-        let mut ring = ResumeRing::new(256 * 1024);
-        assert!(ring.bytes.capacity() <= INITIAL_RING_CAPACITY + 16);
-
-        let chunk = vec![b'A'; 4096];
-        for i in 0..200u64 {
-            ring.append_data(&chunk);
-            assert_eq!(ring.end_offset(), (i + 1) * 4096);
-            assert!(ring.len() <= 256 * 1024);
-            // `VecDeque` must never double to 512 KiB.
-            assert!(
-                ring.bytes.capacity() <= 256 * 1024 + 64,
-                "ring capacity unexpectedly doubled to {}",
-                ring.bytes.capacity()
-            );
-        }
-
-        assert_eq!(ring.end_offset(), 200 * 4096);
-        assert_eq!(ring.start_offset(), 200 * 4096 - 256 * 1024);
-        assert!(!ring.can_resume(0));
-        assert!(!ring.can_resume(ring.start_offset() - 1));
-        assert!(ring.can_resume(ring.start_offset()));
-        assert!(ring.can_resume(ring.end_offset()));
-        assert!(!ring.can_resume(ring.end_offset() + 1));
-    }
-
-    #[test]
-    fn ring_encodes_chunks_across_wrap_and_stops_at_size_boundaries() {
-        let mut ring = ResumeRing::new(16);
-        ring.record_size(TerminalGrid { cols: 80, rows: 24 });
-        ring.append_data(b"0123456789");
-        ring.record_size(TerminalGrid {
-            cols: 100,
-            rows: 30,
-        });
-        ring.append_data(b"abcdefghij"); // total 20 -> start_offset = 4, keeps "456789abcdefghij"
-
-        assert_eq!(ring.start_offset(), 4);
-        assert_eq!(ring.end_offset(), 20);
-        assert_eq!(ring.grid_at(4), Some(TerminalGrid { cols: 80, rows: 24 }));
-        assert_eq!(
-            ring.grid_at(10),
-            Some(TerminalGrid {
-                cols: 100,
-                rows: 30
-            })
-        );
-
-        let mut buf = Vec::new();
-        let n1 = ring
-            .encode_chunk_into(7, 4, 64, &mut buf)
-            .unwrap()
-            .expect("first chunk");
-        assert_eq!(n1, 6); // stops cleanly before size event at offset 10
-        assert_eq!(
-            decode_downstream(&buf).unwrap(),
-            DownstreamRecord::Output {
-                mount_id: 7,
-                data: b"456789".to_vec(),
-            }
-        );
-
-        buf.clear();
-        let n2 = ring
-            .encode_chunk_into(7, 10, 64, &mut buf)
-            .unwrap()
-            .expect("second chunk");
-        assert_eq!(n2, 10);
-        assert_eq!(
-            decode_downstream(&buf).unwrap(),
-            DownstreamRecord::Output {
-                mount_id: 7,
-                data: b"abcdefghij".to_vec(),
-            }
-        );
-    }
-
-    #[test]
-    fn snapshot_roundtrip_preserves_ring_and_sizes() {
-        let mut ring = ResumeRing::new(64);
-        ring.record_size(TerminalGrid { cols: 80, rows: 24 });
-        ring.append_data(b"hello ");
-        ring.record_size(TerminalGrid {
-            cols: 120,
-            rows: 40,
-        });
-        ring.append_data(b"world!");
-
-        let snap = ring.snapshot();
-        let restored = ResumeRing::from_snapshot(64, snap);
-        assert_eq!(restored.start_offset(), 0);
-        assert_eq!(restored.end_offset(), 12);
-        assert_eq!(restored.read_bytes(0, 64).unwrap(), b"hello world!");
-        assert_eq!(
-            restored.grid_at(0),
-            Some(TerminalGrid { cols: 80, rows: 24 })
-        );
-        assert_eq!(
-            restored.grid_at(6),
-            Some(TerminalGrid {
-                cols: 120,
-                rows: 40
-            })
-        );
     }
 }
