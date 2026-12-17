@@ -111,7 +111,7 @@ impl TerminalStreams {
                 };
                 if hs.had_control_holder {
                     let ctrl = self.control_group_for(&reference).await;
-                    ctrl.state.lock_unpoisoned().had_control_before_restart = true;
+                    ctrl.mark_had_control_before_restart().await;
                 }
                 let routed_address = hs.address.clone();
                 let shared = self.spawn_shared_stream(
@@ -164,15 +164,12 @@ impl TerminalStreams {
         for stream in streams {
             stream.cancel_detach_timer();
             let had_holder = {
-                let controls = self.inner.controls.lock().await;
-                if let Some(ctrl) = controls.get(&stream.reference) {
-                    let mut cg = ctrl.state.lock_unpoisoned();
-                    let had = cg.lease.as_ref().is_some_and(|l| !l.suspended);
-                    if let Some(lease) = cg.lease.take() {
-                        lease.close();
-                    }
-                    cg.had_control_before_restart = had;
-                    had
+                let ctrl = {
+                    let controls = self.inner.controls.lock().await;
+                    controls.get(&stream.reference).cloned()
+                };
+                if let Some(ctrl) = ctrl {
+                    ctrl.take_lease_for_handoff().await
                 } else {
                     false
                 }
@@ -284,10 +281,7 @@ impl TerminalStreams {
             map.drain().map(|(_, v)| v).collect()
         };
         for ctrl in controls {
-            let lease = ctrl.state.lock_unpoisoned().lease.take();
-            if let Some(lease) = lease {
-                lease.close();
-            }
+            ctrl.shutdown().await;
         }
         self.inner.cores.close_all().await;
         self.inner.tasks.close();

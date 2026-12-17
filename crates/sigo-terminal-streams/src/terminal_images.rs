@@ -8,7 +8,9 @@
 //! - Per-mount paste lifecycle: max 4 concurrent transfers, cancel, drop, cancel_files, supersede, dispose.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -336,8 +338,8 @@ pub struct LandingChunk {
 
 /// Callbacks injected by the terminal records mount for settling pastes and writing paths.
 pub trait MountLandingCallbacks: Send + Sync + 'static {
-    fn holds(&self, epoch: u32) -> bool;
-    fn write(&self, epoch: u32, bytes: &[u8]) -> bool;
+    fn holds(&self, epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
+    fn write(&self, epoch: u32, bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
     fn reply_paste(&self, paste_id: u32, result: PasteResult);
     fn reply_file(&self, paste_id: u32, status: FileUploadStatus);
 }
@@ -786,7 +788,7 @@ async fn run_transfer_worker(
                 };
 
                 if is_file_upload {
-                    if !callbacks.holds(epoch) {
+                    if !callbacks.holds(epoch).await {
                         callbacks.reply_file(paste_id, FileUploadStatus::Rejected);
                     } else if landed.path.len() > MAX_TERMINAL_UPLOAD_PATH_BYTES {
                         callbacks.reply_file(paste_id, FileUploadStatus::Failed);
@@ -808,7 +810,7 @@ async fn run_transfer_worker(
                 } else {
                     argument
                 };
-                let result = if callbacks.write(epoch, text.as_bytes()) {
+                let result = if callbacks.write(epoch, text.as_bytes()).await {
                     PasteResult::Done
                 } else {
                     PasteResult::Rejected

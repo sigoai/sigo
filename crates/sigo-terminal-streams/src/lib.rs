@@ -10,6 +10,7 @@ mod commands;
 mod config;
 mod connection_pool;
 mod control;
+mod control_state;
 mod cursor;
 mod error;
 mod events;
@@ -30,6 +31,9 @@ pub use commands::TERMINAL_EXEC_OUTPUT_BYTES;
 pub use config::{
     Config, CoreHostPort, PowerSignal, TerminalApprovalPort, TerminalOwnerCall,
     resolve_local_environment_id,
+};
+pub use control_state::{
+    ControlLease, ControlOp, ControlOutcome, ControlState, ControlViewer, TakeRequest,
 };
 pub use error::TerminalStreamError;
 pub use events::CoreStreamEvent;
