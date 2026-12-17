@@ -34,8 +34,11 @@ pub use schedule::{
     civil_from_days, compute_next_schedule_at, compute_stagger_offset_ms, days_from_civil,
     format_trigger_summary, initial_next_run_at, parse_cron_expression, validate_schedule_trigger,
 };
-pub use service::{RoutineChangeHook, RoutinesRpc, RoutinesServiceState, routine_trigger_kind};
-pub use store::WebhookEndpointRecord;
+pub use service::{
+    RoutineChangeHook, RoutineRuntimeSnapshot, RoutinesRpc, RoutinesServiceState,
+    routine_trigger_kind,
+};
+pub use store::{PushableRoutineOutput, WebhookEndpointRecord};
 
 /// Copy-rehearsed schema migration plan for the `routines` namespace inside `bots.sqlite`.
 pub const fn schema_plan() -> sigo_store::SchemaPlan {

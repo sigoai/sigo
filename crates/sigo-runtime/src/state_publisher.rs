@@ -1,0 +1,464 @@
+//! Atomic `runtime-state.pb` snapshot publisher and incremental push broadcaster (ADR-0082).
+//!
+//! `sigo-runtime` owns the only connection to `bots.sqlite`; the Host daemon consumes the
+//! compact snapshot file plus deltas pushed over `RuntimeInternalService/WatchRuntimeState`.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::Value;
+use sigo_bots::{BotsServiceState, DecisionCardView, StreamEventEnvelope};
+use sigo_protocol::runtime::v1::{
+    RuntimeBot, RuntimeBotPushAlert, RuntimeBotPushOption, RuntimeConnectorDegradation,
+    RuntimeDemand, RuntimeLiveActivity, RuntimeRoutine, RuntimeStateSnapshot,
+};
+use sigo_protocol::runtime_state::{diff_runtime_state, write_runtime_state};
+use sigo_routines::{RoutineRuntimeSnapshot, RoutinesServiceState};
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
+use tokio::sync::{Notify, broadcast, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+const PUSH_TTL_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Shared handle to the Runtime snapshot publisher.
+#[derive(Clone)]
+pub struct RuntimeStatePublisher {
+    inner: Arc<PublisherInner>,
+}
+
+struct PublisherInner {
+    state_dir: PathBuf,
+    environment_id: String,
+    bots: Arc<BotsServiceState>,
+    routines: Arc<RoutinesServiceState>,
+    current: Mutex<Option<RuntimeStateSnapshot>>,
+    updates: watch::Sender<Option<RuntimeStateSnapshot>>,
+    notify: Arc<Notify>,
+}
+
+impl RuntimeStatePublisher {
+    pub fn new(
+        state_dir: PathBuf,
+        environment_id: String,
+        bots: Arc<BotsServiceState>,
+        routines: Arc<RoutinesServiceState>,
+    ) -> Self {
+        let (updates, _) = watch::channel(None);
+        Self {
+            inner: Arc::new(PublisherInner {
+                state_dir,
+                environment_id,
+                bots,
+                routines,
+                current: Mutex::new(None),
+                updates,
+                notify: Arc::new(Notify::new()),
+            }),
+        }
+    }
+
+    pub fn notify(&self) {
+        self.inner.notify.notify_one();
+    }
+
+    pub fn subscribe(&self) -> watch::Receiver<Option<RuntimeStateSnapshot>> {
+        self.inner.updates.subscribe()
+    }
+
+    /// Spawns the event-driven publisher loop onto the Runtime `TaskTracker`.
+    pub fn spawn_loop(
+        &self,
+        tracker: &TaskTracker,
+        token: CancellationToken,
+        mut bot_events: broadcast::Receiver<StreamEventEnvelope>,
+    ) {
+        let publisher = self.clone();
+        tracker.spawn(async move {
+            publisher.publish_now();
+            loop {
+                tokio::select! {
+                    biased;
+                    () = token.cancelled() => break,
+                    _ = publisher.inner.notify.notified() => {}
+                    evt = bot_events.recv() => {
+                        if matches!(evt, Err(broadcast::error::RecvError::Closed)) {
+                            bot_events = publisher.inner.bots.subscribe_events();
+                        }
+                    }
+                }
+                // Coalesce a burst of events before recomputing.
+                tokio::select! {
+                    biased;
+                    () = token.cancelled() => break,
+                    _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                }
+                publisher.publish_now();
+            }
+        });
+    }
+
+    /// Recomputes the snapshot, persists it atomically, and pushes a delta to subscribers.
+    pub fn publish_now(&self) {
+        let now_ms = SystemClock.now().0;
+        let previous = self.inner.current.lock_unpoisoned().clone();
+        let mut next = self.compute_snapshot(now_ms);
+        let mut comparable = next.clone();
+        comparable.revision = previous.as_ref().map_or(0, |snapshot| snapshot.revision);
+        if previous
+            .as_ref()
+            .is_some_and(|previous| *previous == comparable)
+        {
+            return;
+        }
+        let revision = previous
+            .as_ref()
+            .map_or(1, |snapshot| snapshot.revision.saturating_add(1));
+        next.revision = revision;
+        if let Err(err) = write_runtime_state(&self.inner.state_dir, &next) {
+            tracing::warn!(%err, "Failed to persist runtime-state.pb");
+        }
+        *self.inner.current.lock_unpoisoned() = Some(next.clone());
+        self.inner.updates.send_replace(Some(next));
+    }
+
+    /// Returns the latest delta turning `previous` into the current snapshot.
+    pub fn delta_from(
+        &self,
+        previous: Option<&RuntimeStateSnapshot>,
+        next: &RuntimeStateSnapshot,
+    ) -> sigo_protocol::runtime::v1::WatchRuntimeStateResponse {
+        diff_runtime_state(previous, next)
+    }
+
+    fn compute_snapshot(&self, now_ms: i64) -> RuntimeStateSnapshot {
+        let bots_response = self.inner.bots.list_bots().ok();
+        let bots = bots_response.map(|resp| resp.bots).unwrap_or_default();
+        let routines_snapshot = self.inner.routines.runtime_snapshot(now_ms);
+        let muted: HashSet<String> = routines_snapshot.muted_bot_ids.iter().cloned().collect();
+        let tasks = self
+            .inner
+            .bots
+            .task_store()
+            .list_all_tasks()
+            .unwrap_or_default();
+        let cards = self
+            .inner
+            .bots
+            .list_push_decision_cards()
+            .unwrap_or_default();
+
+        let bot_entries: Vec<RuntimeBot> = bots
+            .iter()
+            .map(|bot| RuntimeBot {
+                id: bot.id.clone(),
+                name: bot.name.clone(),
+                status: bot.status.clone(),
+                notifications_muted: muted.contains(&bot.id),
+            })
+            .collect();
+        let routine_entries: Vec<RuntimeRoutine> = routines_snapshot
+            .routines
+            .iter()
+            .map(|routine| RuntimeRoutine {
+                id: routine.id.clone(),
+                bot_id: routine.bot_id.clone(),
+                name: routine.name.clone(),
+                enabled: routine.enabled,
+                trigger_kind: sigo_routines::routine_trigger_kind(routine).to_owned(),
+                next_run_at_ms: routine.has_next_run_at.then_some(routine.next_run_at),
+            })
+            .collect();
+
+        let bots_map: HashMap<String, (String, String)> = bots
+            .iter()
+            .map(|bot| (bot.id.clone(), (bot.name.clone(), bot.status.clone())))
+            .collect();
+        let mut push_alerts =
+            build_card_alerts(&self.inner.environment_id, &bots_map, &muted, &cards);
+        push_alerts.extend(build_routine_alerts(
+            &self.inner.environment_id,
+            &bots_map,
+            &muted,
+            &routines_snapshot,
+        ));
+        let live_activity = build_live_activity(&bots_map, &muted, &tasks, &cards);
+
+        let degraded_connectors: Vec<RuntimeConnectorDegradation> =
+            sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(
+                &self.inner.state_dir,
+            )
+            .into_iter()
+            .map(|item| RuntimeConnectorDegradation {
+                connection_id: item.connection_id,
+                connector_id: item.connector_id,
+                display_name: item.display_name,
+                message: item.message,
+                recovery_action: item.recovery_action,
+            })
+            .collect();
+
+        let bots_pending = self.inner.bots.has_pending_durable_work().unwrap_or(false);
+        let routines_pending = self.inner.routines.has_pending_durable_work();
+        let wake_now = bots_pending || routines_pending || routines_snapshot.due_now;
+        let has_configured_work = !bot_entries.is_empty() || !routine_entries.is_empty();
+        RuntimeStateSnapshot {
+            revision: 0,
+            has_configured_work,
+            has_webhook_endpoints: routines_snapshot.has_webhook_endpoints,
+            demand: Some(RuntimeDemand {
+                wake_now,
+                next_wake_at_ms: routines_snapshot.next_wake_at_ms,
+            }),
+            bots: bot_entries,
+            routines: routine_entries,
+            push_alerts,
+            live_activity: Some(live_activity),
+            degraded_connectors,
+        }
+    }
+}
+
+fn parse_push_category(kind: &str) -> Option<&'static str> {
+    match kind {
+        "guardrail" => Some("guardrail"),
+        "delivery" => Some("delivery"),
+        "error" => Some("error"),
+        "question" => Some("question"),
+        _ => None,
+    }
+}
+
+fn format_card_subtitle(category: &str, payload: &Value, task_number: Option<u64>) -> String {
+    let title = payload
+        .get("title")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Bot decision");
+    let prefix = match task_number {
+        Some(num) => format!("#{num} "),
+        None => String::new(),
+    };
+    let suffix = match category {
+        "guardrail" => "Guardrail",
+        "delivery" => "delivery",
+        "error" => "failed",
+        "question" => "question",
+        _ => "alert",
+    };
+    format!("{prefix}{title} · {suffix}")
+}
+
+fn format_card_tail(category: &str, payload: &Value) -> Vec<String> {
+    match category {
+        "guardrail" => {
+            let lead = payload
+                .get("detail")
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty())
+                .or_else(|| payload.get("ruleLabel").and_then(Value::as_str))
+                .unwrap_or("Approval required.")
+                .to_owned();
+            vec![lead, "Open Sigo to review, then approve.".to_owned()]
+        }
+        "delivery" => {
+            let first = payload
+                .get("summary")
+                .and_then(Value::as_array)
+                .and_then(|arr| arr.first())
+                .and_then(Value::as_str)
+                .filter(|value| !value.is_empty());
+            match first {
+                Some(line) => vec![format!("{line} Ready for your review.")],
+                None => vec!["Ready for your review.".to_owned()],
+            }
+        }
+        "error" => {
+            let summary = payload
+                .get("summary")
+                .and_then(Value::as_str)
+                .unwrap_or("Bot turn failed.")
+                .to_owned();
+            vec![summary]
+        }
+        "question" => {
+            let prompt = payload
+                .get("prompt")
+                .and_then(Value::as_str)
+                .unwrap_or("Bot asked a question.")
+                .to_owned();
+            vec![prompt]
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn extract_question_options(category: &str, payload: &Value) -> Vec<RuntimeBotPushOption> {
+    if category != "question" {
+        return Vec::new();
+    }
+    let Some(arr) = payload.get("options").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    arr.iter()
+        .filter(|item| item.get("typed").and_then(Value::as_bool) != Some(true))
+        .take(3)
+        .filter_map(|item| {
+            let key = item.get("key")?.as_str()?.to_owned();
+            let label = item.get("label")?.as_str()?.to_owned();
+            Some(RuntimeBotPushOption { key, label })
+        })
+        .collect()
+}
+
+fn build_card_alerts(
+    environment_id: &str,
+    bots: &HashMap<String, (String, String)>,
+    muted: &HashSet<String>,
+    cards: &[DecisionCardView],
+) -> Vec<RuntimeBotPushAlert> {
+    let mut alerts = Vec::new();
+    for card in cards {
+        let Some(category) = parse_push_category(&card.kind) else {
+            continue;
+        };
+        let Some((bot_name, _)) = bots.get(&card.bot_id) else {
+            continue;
+        };
+        let payload = &card.payload;
+        let task_number = card.task_number.map(u64::from);
+        alerts.push(RuntimeBotPushAlert {
+            key: format!("bot:{environment_id}:{}:{}", card.bot_id, card.id),
+            category: category.to_owned(),
+            environment_id: environment_id.to_owned(),
+            bot_id: card.bot_id.clone(),
+            bot_name: bot_name.clone(),
+            card_id: card.id.clone(),
+            card_version: card.version.max(1) as u64,
+            task_id: card.task_id.clone(),
+            task_number,
+            title: bot_name.clone(),
+            message: format_card_subtitle(category, payload, task_number),
+            tail: format_card_tail(category, payload),
+            options: extract_question_options(category, payload),
+            created_at: card.created_at.max(0) as u64,
+            resolved: muted.contains(&card.bot_id) || card.status != "pending",
+            expires_at_ms: None,
+        });
+    }
+    alerts
+}
+
+fn build_routine_alerts(
+    environment_id: &str,
+    bots: &HashMap<String, (String, String)>,
+    muted: &HashSet<String>,
+    routines: &RoutineRuntimeSnapshot,
+) -> Vec<RuntimeBotPushAlert> {
+    let mut alerts = Vec::new();
+    for output in &routines.pushable_outputs {
+        let Some((bot_name, bot_status)) = bots.get(&output.bot_id) else {
+            continue;
+        };
+        let token = output
+            .turn_id
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .unwrap_or(&output.output_id);
+        let card_id = format!("routine:{}:{token}", output.routine_id);
+        let trimmed = output.output_text.trim();
+        let tail_line = if trimmed.is_empty() {
+            "Routine completed.".to_owned()
+        } else {
+            trimmed.to_owned()
+        };
+        let created_at = output.created_at.max(0) as u64;
+        alerts.push(RuntimeBotPushAlert {
+            key: format!("bot:{environment_id}:{}:{card_id}", output.bot_id),
+            category: "delivery".to_owned(),
+            environment_id: environment_id.to_owned(),
+            bot_id: output.bot_id.clone(),
+            bot_name: bot_name.clone(),
+            card_id,
+            card_version: 1,
+            task_id: None,
+            task_number: None,
+            title: bot_name.clone(),
+            message: format!("{} · {}", output.routine_name, output.trigger_summary),
+            tail: vec![tail_line],
+            options: Vec::new(),
+            created_at,
+            resolved: muted.contains(&output.bot_id) || bot_status == "paused",
+            expires_at_ms: Some(created_at.saturating_add(PUSH_TTL_MS as u64)),
+        });
+    }
+    alerts
+}
+
+fn build_live_activity(
+    bots: &HashMap<String, (String, String)>,
+    muted: &HashSet<String>,
+    tasks: &[sigo_bots::BotTask],
+    cards: &[DecisionCardView],
+) -> RuntimeLiveActivity {
+    let mut running = 0u32;
+    let mut waiting = 0u32;
+    let mut latest_since: Option<u64> = None;
+    let mut front_title: Option<String> = None;
+    let mut front_message: Option<String> = None;
+    let mut needs_you_task_ids: HashSet<String> = HashSet::new();
+
+    for task in tasks {
+        let Some((bot_name, _)) = bots.get(&task.bot_id) else {
+            continue;
+        };
+        if task.status == "in_progress" || task.status == "waiting" {
+            running = running.saturating_add(1);
+        } else if task.status == "needs_you" {
+            waiting = waiting.saturating_add(1);
+            needs_you_task_ids.insert(task.id.clone());
+            let ts = task.updated_at.max(0) as u64;
+            if latest_since.is_none_or(|prev| ts > prev) {
+                latest_since = Some(ts);
+                front_title = Some(bot_name.clone());
+                front_message = Some(format!("#{} {}", task.number, task.title));
+            }
+        }
+    }
+
+    for card in cards {
+        if card.status != "pending" || muted.contains(&card.bot_id) {
+            continue;
+        }
+        let Some(category) = parse_push_category(&card.kind) else {
+            continue;
+        };
+        let Some((bot_name, _)) = bots.get(&card.bot_id) else {
+            continue;
+        };
+        if let Some(task_id) = card.task_id.as_deref()
+            && needs_you_task_ids.contains(task_id)
+        {
+            continue;
+        }
+        waiting = waiting.saturating_add(1);
+        let ts = card.created_at.max(0) as u64;
+        if latest_since.is_none_or(|prev| ts > prev) {
+            let task_number = card.task_number.map(u64::from);
+            latest_since = Some(ts);
+            front_title = Some(bot_name.clone());
+            front_message = Some(format_card_subtitle(category, &card.payload, task_number));
+        }
+    }
+
+    RuntimeLiveActivity {
+        running,
+        waiting,
+        front_title,
+        front_message,
+        front_since: latest_since,
+    }
+}

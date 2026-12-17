@@ -29,7 +29,7 @@ use crate::handoff::{
 };
 use crate::loopback::{RunningLoopback, bind_loopback_listener};
 use crate::notifications::NotificationsManager;
-use crate::notifications::bot_push::SqliteBotPushSource;
+use crate::notifications::bot_push::RuntimeStateBotPushSource;
 use crate::relay_link::{RelayState, RelayTimingConfig, spawn_relay_supervisor_tracked};
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{
@@ -488,10 +488,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         ),
         supervision.clone(),
     );
-    notifications.set_bot_push_source(Arc::new(SqliteBotPushSource::new(
-        options.state_dir.clone(),
-        streams.local_environment_id(),
-    )));
+    notifications.set_bot_push_source(Arc::new(RuntimeStateBotPushSource::new(runtime.clone())));
     {
         let notifications_for_bots = notifications.clone();
         runtime.set_on_bots_changed(Arc::new(move || {

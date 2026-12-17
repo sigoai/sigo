@@ -27,6 +27,19 @@ mod rows;
 mod webhooks;
 use rows::*;
 
+/// Non-suppressed Routine output retained for Bot push alerts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushableRoutineOutput {
+    pub output_id: String,
+    pub routine_id: String,
+    pub bot_id: String,
+    pub turn_id: Option<String>,
+    pub routine_name: String,
+    pub trigger_summary: String,
+    pub output_text: String,
+    pub created_at: i64,
+}
+
 const ROUTINES_MIG_V1_SQL: &str = "
 CREATE TABLE IF NOT EXISTS routine_routines (
     id TEXT PRIMARY KEY,

@@ -4,7 +4,7 @@
 //! - Completely dormant (zero tasks, zero timers, zero wakeups, zero `aws-lc-rs` / TLS init)
 //!   unless `SIGO_CLOUD_ENVIRONMENT=1` (or explicitly enabled in `CloudHostConfig`).
 //! - Computes `nextScheduledWakeAt` strictly via [`RuntimeSupervisor::next_wake_at()`]
-//!   (cached / `query_only` `bots.sqlite` read) and NEVER spawns `sigo-runtime`.
+//!   (cached `runtime-state.pb` snapshot demand) and NEVER spawns `sigo-runtime`.
 //! - Periodically sends `Sigo-Environment`-signed `/v1/cloud/environments/:id/heartbeat` with
 //!   elapsed runtime seconds, idempotent `settlementId`, and `nextWakeAt`.
 //! - On `quotaExhausted: true`: flushes active Runtime state (without waking a dormant Runtime),
@@ -413,7 +413,10 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::AtomicUsize;
 
-    use rusqlite::{Connection, params};
+    use sigo_protocol::runtime::v1::{
+        RuntimeBot, RuntimeDemand, RuntimeRoutine, RuntimeStateSnapshot,
+    };
+    use sigo_protocol::runtime_state::write_runtime_state;
     use sigo_types::time::{FakeClock, UnixMs};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
@@ -446,29 +449,31 @@ mod tests {
     }
 
     fn seed_future_routine(state_dir: &Path, next_run_at_ms: i64) {
-        let conn = Connection::open(state_dir.join("bots.sqlite")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE bot_bots (id TEXT PRIMARY KEY, status TEXT NOT NULL);
-             CREATE TABLE routine_routines (
-                 id TEXT PRIMARY KEY,
-                 bot_id TEXT NOT NULL,
-                 enabled INTEGER NOT NULL,
-                 trigger_kind TEXT NOT NULL,
-                 next_run_at INTEGER
-             );",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO bot_bots (id, status) VALUES ('bot-1', 'active')",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO routine_routines (id, bot_id, enabled, trigger_kind, next_run_at)
-             VALUES ('rt-1', 'bot-1', 1, 'schedule', ?1)",
-            params![next_run_at_ms],
-        )
-        .unwrap();
+        let snapshot = RuntimeStateSnapshot {
+            revision: 1,
+            has_configured_work: true,
+            has_webhook_endpoints: false,
+            demand: Some(RuntimeDemand {
+                wake_now: false,
+                next_wake_at_ms: Some(next_run_at_ms),
+            }),
+            bots: vec![RuntimeBot {
+                id: "bot-1".to_owned(),
+                name: "Bot".to_owned(),
+                status: "active".to_owned(),
+                notifications_muted: false,
+            }],
+            routines: vec![RuntimeRoutine {
+                id: "rt-1".to_owned(),
+                bot_id: "bot-1".to_owned(),
+                name: "Routine".to_owned(),
+                enabled: true,
+                trigger_kind: "schedule".to_owned(),
+                next_run_at_ms: Some(next_run_at_ms),
+            }],
+            ..Default::default()
+        };
+        write_runtime_state(state_dir, &snapshot).unwrap();
     }
 
     #[derive(Debug, Clone)]
