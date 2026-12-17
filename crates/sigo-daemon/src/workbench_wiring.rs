@@ -74,11 +74,15 @@ impl AgentProjectionPort for DaemonAgentProjectionPort {
         let (tx, rx) = broadcast::channel(64);
         self.tasks.spawn(async move {
             loop {
-                let Ok(event) = source.recv().await else {
+                let event = tokio::select! {
+                    biased;
+                    () = tx.closed() => break,
+                    event = source.recv() => event,
+                };
+                let Ok(event) = event else {
                     break;
                 };
-                let mapped = map_doc_event(event);
-                if tx.send(mapped).is_err() {
+                if tx.send(map_doc_event(event)).is_err() {
                     break;
                 }
             }
