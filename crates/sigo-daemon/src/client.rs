@@ -65,6 +65,7 @@ use sigo_protocol::{
 };
 use sigo_rpc::{
     OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, encode_open_header,
+    new_trace_id,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -971,7 +972,7 @@ impl LocalDaemonClient {
         let header = OpenHeader {
             method: METHOD_REMOTE_COMPUTER_ATTACH.to_owned(),
             deadline_ms: 0,
-            trace_id: String::new(),
+            trace_id: new_trace_id(),
         };
         let stream = self
             .session
@@ -1020,7 +1021,7 @@ impl LocalDaemonClient {
         let header = OpenHeader {
             method: METHOD_TERMINAL_RECORDS.to_owned(),
             deadline_ms: 0,
-            trace_id: String::new(),
+            trace_id: new_trace_id(),
         };
         self.session
             .open_stream(

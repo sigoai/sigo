@@ -25,7 +25,7 @@ use crate::relay_link::read_environment_snapshot;
 use crate::rpc_server::DaemonRpcState;
 
 pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: SessionCaller) {
-    server.handle_unary_bytes(METHOD_NATIVE_EXPLAINER_EXECUTE, move |body, _ctx| {
+    server.handle_unary_bytes_to_completion(METHOD_NATIVE_EXPLAINER_EXECUTE, move |body, _ctx| {
         let state = Arc::clone(&state);
         let caller = caller.clone();
         async move {

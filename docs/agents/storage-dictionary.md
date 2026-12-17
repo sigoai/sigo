@@ -276,6 +276,8 @@ Ensures at most one Host daemon runs per `SIGO_STATE_DIR` ([ADR-0006](../adr/000
 | `${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/sh.sigo.daemon.<service-hash>.<state-hash>.service` | Linux user unit with the same identity. Installation enables the unit in the user manager's default target.  |
 | `$SIGO_STATE_DIR/logs/sh.sigo.daemon.<service-hash>.<state-hash>.log`                               | Owner-only foreground output from the registered daemon. Service uninstallation preserves the log.           |
 
+The Host daemon process writes `$SIGO_STATE_DIR/logs/daemon.log`, and the on-demand Runtime process writes `$SIGO_STATE_DIR/logs/runtime.log`. Both files are owner-only (`0600`) and redacted. Each rotates at 5 MiB and keeps four older files (`.1` to `.4`). `SIGO_LOG` sets the level for both; in `runtime.log`, crates outside Sigo never log below `WARN`.
+
 The user service executes `~/.sigo/runtime/daemon/sigo`, a launcher installed during registration. The launcher resolves the immutable executable selected by `current` at each process start. It is shared by user service definitions and retained with the runtime store after unregistering an individual service.
 
 The updater serializes transactions using SQLite at `~/.sigo/runtime/update.lock`. A live update owns a temporary `.update-<random>/` directory with partial download artifacts and staging links. During live activation, the updater points `pending` at that directory and holds its `owner.lock` SQLite write transaction. The temporary `candidate` link picks the immutable executable for worker health checks. The updater removes the temporary directory and `pending` when it exits normally. The next updater discards an abandoned pending transaction before staging a new one.

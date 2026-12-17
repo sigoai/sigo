@@ -1195,29 +1195,35 @@ pub fn register_connectors_handlers(server: &RpcServer, state: Arc<ConnectorsSer
     }
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_OAUTH_COMPLETE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req =
-                    CompleteConnectorOAuthRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.complete_oauth(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_CONNECTORS_OAUTH_COMPLETE,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.activity.acquire_lease();
+                    let req = CompleteConnectorOAuthRequest::decode(body.as_slice())
+                        .map_err(decode_err)?;
+                    let resp = state.complete_oauth(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_TOKEN_CONNECT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req =
-                    ConnectConnectorTokenRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.connect_with_token(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_CONNECTORS_TOKEN_CONNECT,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.activity.acquire_lease();
+                    let req = ConnectConnectorTokenRequest::decode(body.as_slice())
+                        .map_err(decode_err)?;
+                    let resp = state.connect_with_token(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
     {
         let state = Arc::clone(&state);
@@ -1250,7 +1256,7 @@ pub fn register_connectors_handlers(server: &RpcServer, state: Arc<ConnectorsSer
     }
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_EXECUTE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_CONNECTORS_EXECUTE, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -1275,7 +1281,7 @@ pub fn register_connectors_handlers(server: &RpcServer, state: Arc<ConnectorsSer
     }
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_MCP_SAVE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_CONNECTORS_MCP_SAVE, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -1287,27 +1293,35 @@ pub fn register_connectors_handlers(server: &RpcServer, state: Arc<ConnectorsSer
     }
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_MCP_REFRESH, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = RefreshMcpServerRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.refresh_mcp_server(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_CONNECTORS_MCP_REFRESH,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.activity.acquire_lease();
+                    let req =
+                        RefreshMcpServerRequest::decode(body.as_slice()).map_err(decode_err)?;
+                    let resp = state.refresh_mcp_server(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CONNECTORS_MCP_APPROVE_DRIFT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ApproveMcpDriftRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.approve_mcp_drift(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_CONNECTORS_MCP_APPROVE_DRIFT,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.activity.acquire_lease();
+                    let req =
+                        ApproveMcpDriftRequest::decode(body.as_slice()).map_err(decode_err)?;
+                    let resp = state.approve_mcp_drift(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
     {
         let state = Arc::clone(&state);

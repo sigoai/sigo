@@ -1151,15 +1151,19 @@ pub fn register_model_access_handlers(server: &RpcServer, state: Arc<ModelAccess
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ConnectCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.connect_credential(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.activity.acquire_lease();
+                    let req =
+                        ConnectCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
+                    let resp = state.connect_credential(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 
     {
@@ -1181,7 +1185,7 @@ pub fn register_model_access_handlers(server: &RpcServer, state: Arc<ModelAccess
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(
+        server.handle_unary_bytes_to_completion(
             METHOD_MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT,
             move |body, _ctx| {
                 let state = Arc::clone(&state);
@@ -1198,28 +1202,36 @@ pub fn register_model_access_handlers(server: &RpcServer, state: Arc<ModelAccess
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ReplaceCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.replace_credential(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.activity.acquire_lease();
+                    let req =
+                        ReplaceCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
+                    let resp = state.replace_credential(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = RecheckCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.recheck_credential(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.activity.acquire_lease();
+                    let req =
+                        RecheckCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
+                    let resp = state.recheck_credential(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 
     {
@@ -1306,7 +1318,7 @@ pub fn register_model_access_handlers(server: &RpcServer, state: Arc<ModelAccess
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(
+        server.handle_unary_bytes_to_completion(
             METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN,
             move |body, _ctx| {
                 let state = Arc::clone(&state);

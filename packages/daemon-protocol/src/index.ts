@@ -14,6 +14,7 @@ export {
 } from "./framing.ts";
 export {
   createDaemonRpcClient,
+  createTraceId,
   type DaemonRpcClient,
   type DaemonRpcClientOptions,
   type RpcCallOptions,

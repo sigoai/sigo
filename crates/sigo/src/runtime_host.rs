@@ -62,6 +62,9 @@ pub fn run(args: &[String]) -> i32 {
 
     #[cfg(unix)]
     {
+        // A Runtime that cannot write its log still serves Bots.
+        let _ = sigo_daemon::logging::init_runtime_logging(&state_dir);
+
         let rt = match tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .max_blocking_threads(2)

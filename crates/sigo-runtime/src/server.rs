@@ -154,7 +154,7 @@ pub async fn serve_runtime_unix_stream(
 
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
-    let server = RpcServer::new(session.clone());
+    let server = RpcServer::new(session.clone()).with_caller_kind("daemon");
     register_bots_handlers(&server, Arc::clone(&bots_state));
     register_bot_snapshots_handlers(&server, Arc::clone(&snapshots_state));
     register_routines_handlers(&server, Arc::clone(&routines_state));
@@ -249,7 +249,13 @@ pub async fn serve_runtime_inherited_fd(
     let std_stream = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) };
     std_stream.set_nonblocking(true)?;
     let tokio_stream = UnixStream::from_std(std_stream)?;
-    serve_runtime_unix_stream(tokio_stream, config).await
+    tracing::info!(pid = std::process::id(), "Runtime process started");
+    let outcome = serve_runtime_unix_stream(tokio_stream, config).await;
+    match &outcome {
+        Ok(()) => tracing::info!("Runtime process stopped"),
+        Err(err) => tracing::error!(%err, "Runtime process failed"),
+    }
+    outcome
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -266,7 +272,7 @@ fn register_internal_control_handlers(
     {
         let activity = activity.clone();
         let routines = Arc::clone(&routines);
-        server.handle_unary_bytes(METHOD_RUNTIME_INTERNAL_WAKE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_RUNTIME_INTERNAL_WAKE, move |body, _ctx| {
             let activity = activity.clone();
             let routines = Arc::clone(&routines);
             async move {
@@ -300,7 +306,7 @@ fn register_internal_control_handlers(
 
     {
         let routines = Arc::clone(&routines);
-        server.handle_unary_bytes(
+        server.handle_unary_bytes_to_completion(
             METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
             move |body, _ctx| {
                 let routines = Arc::clone(&routines);
@@ -322,14 +328,17 @@ fn register_internal_control_handlers(
 
     {
         let routines = Arc::clone(&routines);
-        server.handle_unary_bytes(METHOD_RUNTIME_INTERNAL_RELAY_SYNC, move |_body, _ctx| {
-            let routines = Arc::clone(&routines);
-            async move {
-                let resp = routines.sync_relay_webhooks().await?;
-                serde_json::to_vec(&resp)
-                    .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_RUNTIME_INTERNAL_RELAY_SYNC,
+            move |_body, _ctx| {
+                let routines = Arc::clone(&routines);
+                async move {
+                    let resp = routines.sync_relay_webhooks().await?;
+                    serde_json::to_vec(&resp)
+                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+                }
+            },
+        );
     }
 
     {
@@ -388,7 +397,7 @@ fn register_internal_control_handlers(
     }
 
     {
-        server.handle_unary_bytes(
+        server.handle_unary_bytes_to_completion(
             METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS,
             move |_body, _ctx| {
                 let snapshots = snapshots.clone();
@@ -410,7 +419,7 @@ fn register_internal_control_handlers(
         let notify = Arc::clone(&bot_events_notify);
         server.handle(
             METHOD_RUNTIME_INTERNAL_BOT_EVENTS,
-            Arc::new(move |req_stream, writer, _ctx| {
+            Arc::new(move |req_stream, writer, ctx| {
                 let bots = Arc::clone(&bots);
                 let notify = Arc::clone(&notify);
                 Box::pin(async move {
@@ -418,6 +427,7 @@ fn register_internal_control_handlers(
                     let mut rx = bots.turns.subscribe();
                     loop {
                         let should_ping = tokio::select! {
+                            () = ctx.cancelled() => break,
                             _ = notify.notified() => true,
                             evt = rx.recv() => match evt {
                                 Ok(env) => matches!(

@@ -58,6 +58,7 @@ mimalloc.workspace = true
 
 [dev-dependencies]
 flate2.workspace = true
+prost.workspace = true
 tar.workspace = true
 
 # Not on the workspace lints yet: production panics remain. SIGO-989 restores `workspace = true`.
