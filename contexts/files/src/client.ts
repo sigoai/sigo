@@ -50,6 +50,8 @@ export {
   type FilesTransportFactory,
   type FilesWatchOptions,
 } from "./client/files-channel-client.ts";
+export { mapProtoDiffHunk, mapProtoFileDiffMeta } from "./client/files-codec.ts";
+export { createFilesClient, type FilesClientOptions } from "./client/files-rpc.ts";
 export {
   buildFilteredTree,
   formatFilesFilterCount,

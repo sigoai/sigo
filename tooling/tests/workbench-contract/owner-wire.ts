@@ -1,14 +1,10 @@
-import {
-  callProtoAccessRoute,
-  isProtoAccessPath,
-} from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
+import { callAccessRoute } from "../proto-backend/access-routes.ts";
 import {
   callProtoInboxUnaryAsResponse,
   callProtoLayoutHttpRoute,
-  callProtoNotificationsAsResponse,
+  callProtoNotificationsRoute,
   callProtoTerminalDirectoryHttpRoute,
-  isProtoNotificationsPath,
   isProtoTerminalDirectoryPath,
   streamProtoEnvironmentAsNdjsonResponse,
   streamProtoInboxAsNdjsonResponse,
@@ -48,15 +44,12 @@ async function callUnary(
     return callProtoInboxUnaryAsResponse(session, path, body, signal);
   if (path === "/api/layout" || path === "/api/layout/edit")
     return callProtoLayoutHttpRoute(rpc, path, body, signal);
-  if (isProtoNotificationsPath(path))
-    return callProtoNotificationsAsResponse(session, path, body, signal);
+  const notifications = await callProtoNotificationsRoute(rpc, path, body, signal);
+  if (notifications) return notifications;
   if (isProtoTerminalDirectoryPath(path))
     return callProtoTerminalDirectoryHttpRoute(rpc, path, body, signal);
-  if (isProtoAccessPath(path)) {
-    const reply = await callProtoAccessRoute(session, path, body, signal);
-    if (reply) return Response.json(reply.body ?? {}, { status: reply.status });
-  }
-  return undefined;
+  const access = await callAccessRoute(session, path, body, signal);
+  return access && Response.json(access.body ?? {}, { status: access.status });
 }
 
 /**

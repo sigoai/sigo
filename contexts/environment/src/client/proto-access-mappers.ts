@@ -6,21 +6,15 @@ import type {
 } from "@sigo/access/contract";
 import {
   ApprovalState,
-  isDaemonRpcError,
-  StatusCode,
   TicketState,
   type AccountLinkLogin,
+  type GetTicketStatusResponse,
   type LinkedAccountInfo,
   type PendingApproval as ProtoPendingApproval,
   type TrustedDevice as ProtoTrustedDevice,
 } from "@sigo/daemon-protocol";
 
 import { accountLinkStatusSchema, type AccountLinkStatus } from "../contract.ts";
-
-export interface ProtoHttpReply {
-  readonly status: number;
-  readonly body: unknown;
-}
 
 const VALID_DEVICE_KINDS = new Set<string>(["phone", "tablet", "computer", "browser"]);
 
@@ -68,14 +62,8 @@ export function mapApprovalState(state: ApprovalState, expiresAtMs: number): App
   }
 }
 
-export function mapTicketState(
-  state: TicketState,
-  expiresAtMs: number,
-  deviceName: string,
-  hasDeviceName: boolean,
-  deviceKind: string,
-  hasDeviceKind: boolean,
-): TicketStatus {
+export function mapTicketState(status: GetTicketStatusResponse): TicketStatus {
+  const { state, expiresAtMs, deviceName, hasDeviceName, deviceKind, hasDeviceKind } = status;
   switch (state) {
     case TicketState.WAITING:
       return { state: "waiting", expiresAt: expiresAtMs };
@@ -116,30 +104,4 @@ export function decodeProtoAccountLinkStatus(
         }
       : null,
   });
-}
-
-/** Map a Protobuf `DaemonRpcError` from Access/Workbench RPCs to its HTTP status and error body. */
-export function mapProtoAccessError(error: unknown): ProtoHttpReply {
-  if (!isDaemonRpcError(error)) {
-    throw error;
-  }
-  const code = error.domainCode;
-  switch (error.status) {
-    case StatusCode.INVALID_ARGUMENT:
-      return { status: 400, body: { error: code || "invalid_request" } };
-    case StatusCode.UNAUTHENTICATED:
-      return { status: 401, body: { error: code || "session_required" } };
-    case StatusCode.PERMISSION_DENIED:
-      return { status: 403, body: { error: code || "permission_denied" } };
-    case StatusCode.NOT_FOUND:
-      return { status: 404, body: { error: code || "not_found" } };
-    case StatusCode.FAILED_PRECONDITION:
-      return { status: 409, body: { error: code || "conflict" } };
-    case StatusCode.UNAVAILABLE:
-      return { status: 503, body: { error: code || "service_unavailable" } };
-    case StatusCode.DEADLINE_EXCEEDED:
-      return { status: 504, body: { error: code || "timeout" } };
-    default:
-      return { status: 500, body: { error: code || "rpc_error" } };
-  }
 }

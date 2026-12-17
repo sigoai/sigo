@@ -1,4 +1,4 @@
-import { trustedDevicesSchema } from "@sigo/access/contract";
+import { listTrustedDevices } from "@sigo/environment/client";
 
 import { WebApprovalPending } from "../environment/channel-worker-bridge.ts";
 import { loadDeviceKey } from "../environment/device-key.ts";
@@ -11,6 +11,9 @@ import {
   saveFollowUpTrust,
   type FollowUpTrustScope,
 } from "./explainer-device-trust-storage.ts";
+
+/** A follow-up must not wait longer than this for the computer to confirm the device. */
+const TRUST_CHECK_TIMEOUT_MS = 6_000;
 
 export interface FollowUpRelayDirectory {
   service: Parameters<typeof environmentClient>[0] extends { via: "relay"; service: infer S }
@@ -85,10 +88,10 @@ export async function followUpDevice(
   if (!online) return readFollowUpTrust(scope, deviceId, now) ? keys : undefined;
   const release = client.retainRoute?.();
   try {
-    const response = await client.api
-      .post("/api/devices", { json: {}, signal, timeout: 6_000, retry: 0 })
-      .json();
-    const result = trustedDevicesSchema.parse(response);
+    const result = await listTrustedDevices(
+      client.rpc,
+      AbortSignal.any([signal, AbortSignal.timeout(TRUST_CHECK_TIMEOUT_MS)]),
+    );
     signal.throwIfAborted();
     if (client.access?.signal.aborted) return undefined;
     if (result.currentDeviceId !== deviceId || !result.devices.some(({ id }) => id === deviceId)) {

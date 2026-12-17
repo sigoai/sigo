@@ -20,10 +20,10 @@ import {
   listSkillsResponseSchema,
   listSkillVersionsResponseSchema,
   saveSkillResponseSchema,
-  SKILL_API_PATHS,
   toggleSkillResponseSchema,
 } from "../../contexts/skills/src/contract.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { SKILL_API_PATHS } from "./proto-backend/test-paths.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-868 black-box Runtime Skills routes test (ADR-0072 parity matrix section 8 gap):

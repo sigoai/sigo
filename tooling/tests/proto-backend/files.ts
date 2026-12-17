@@ -1,4 +1,4 @@
-import { createProtoFilesChannelClient } from "../../../contexts/files/src/client/proto-files.ts";
+import { createFilesClient } from "../../../contexts/files/src/client/files-rpc.ts";
 import type { FilesChannelEndReason } from "../../../contexts/files/src/contract.ts";
 import {
   LOCAL_CHANNEL_PATH,
@@ -136,7 +136,7 @@ async function openNodeLoopbackWsCarrier(
   return { status: 200, carrier };
 }
 
-function wrapProtoFilesSession(session: Session, closeSessionOnDispose: boolean): TestFilesChannel {
+function wrapProtoFilesSession(session: Session, closeSession: boolean): TestFilesChannel {
   let endReason: FilesChannelEndReason | undefined;
   let resolved = false;
   let resolveEnded!: (reason: FilesChannelEndReason | "closed") => void;
@@ -152,9 +152,9 @@ function wrapProtoFilesSession(session: Session, closeSessionOnDispose: boolean)
 
   void session.closed.then(finish, finish);
 
-  const client = createProtoFilesChannelClient({
-    connect: () => Promise.resolve(session),
-    closeSessionOnDispose,
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  const client = createFilesClient({
+    rpc,
     onEnd(reason) {
       endReason = reason;
     },
@@ -165,6 +165,8 @@ function wrapProtoFilesSession(session: Session, closeSessionOnDispose: boolean)
     ended,
     close() {
       client.dispose();
+      rpc.dispose();
+      if (closeSession) session.close();
       finish();
     },
   };

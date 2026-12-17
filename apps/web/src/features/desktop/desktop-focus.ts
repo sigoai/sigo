@@ -1,3 +1,4 @@
+import { reportHandoffFocus } from "@sigo/notifications/client";
 import type { HandoffFocus, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect } from "react";
 
@@ -8,8 +9,8 @@ import type { DesktopWorkbench } from "./desktop-workbench.ts";
 import { useDesktopBridge } from "./use-desktop-bridge.ts";
 
 // Handoff (Desktop): as a regular client of the local Host daemon, the workbench reports the last focused
-// terminal via `POST /api/handoff/focus` (ADR-0014) along with its focus start timestamp. Terminal Peek
-// reports on mount; layout panes report on focus or pointer down.
+// terminal via `NotificationsService/ReportHandoffFocus` (ADR-0014) along with its focus start timestamp.
+// Terminal Peek reports on mount; layout panes report on focus or pointer down.
 // When a terminal view unmounts while it is still the last focused one, it reports no focus. Window blur
 // does not clear the last focused terminal. After Host daemon restarts, focus is re-reported with the
 // original start timestamp. Only Desktop reports focus (only Desktop tracks idle state), and nothing is
@@ -23,9 +24,7 @@ function keyOf({ coreId, address }: TerminalReference) {
 
 function send(client: EnvironmentClient, focus: HandoffFocus) {
   // Reporting failures (e.g., while Host daemon is restarting) do not affect terminal viewing; focus is re-reported once restart completes or on the next focus event.
-  client.api
-    .post("/api/handoff/focus", { json: focus })
-    .catch((error: unknown) => console.error(error));
+  reportHandoffFocus(client.rpc, focus).catch((error: unknown) => console.error(error));
 }
 
 function focus(client: EnvironmentClient, reference: TerminalReference) {

@@ -1,3 +1,4 @@
+import { EnvironmentRequestUnsent } from "@sigo/daemon-protocol";
 import type {
   InboxRequest,
   QuickReplyKey,
@@ -6,11 +7,7 @@ import type {
 } from "@sigo/terminals/contract";
 
 import type { previewInboxRequest, replyInboxRequest } from "../environment-api.ts";
-import {
-  EnvironmentError,
-  InboxConnectionChanged,
-  type EnvironmentConnection,
-} from "../environment/connection.ts";
+import { isAccessDenied, type EnvironmentConnection } from "../environment/connection.ts";
 import { AccessRefused } from "../environment/join.ts";
 
 /**
@@ -27,10 +24,7 @@ export type CardReplyOutcome =
 
 /** 401 / revocation means "definitely not sent": inform the user that access is revoked rather than warning about a possible duplicate. */
 function isRefused(error: unknown): boolean {
-  return (
-    error instanceof AccessRefused ||
-    (error instanceof EnvironmentError && (error.status === 401 || error.status === 403))
-  );
+  return error instanceof AccessRefused || isAccessDenied(error);
 }
 
 /**
@@ -84,7 +78,7 @@ export async function sendCardReply({
     const result = await send(environment, request, input, signal, canSend);
     return result.status === "sent" ? { kind: "sent" } : { kind: "stale", stale: result };
   } catch (error) {
-    if (error instanceof InboxConnectionChanged) return { kind: "failed" };
+    if (error instanceof EnvironmentRequestUnsent) return { kind: "failed" };
     // Access refusal guarantees nothing was sent; only timeouts/disconnects leave delivery unknown without auto-resending.
     return isRefused(error) ? { kind: "refused" } : { kind: "unconfirmed" };
   }

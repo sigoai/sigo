@@ -267,7 +267,7 @@ test("Cancelling an in-flight image upload via image_cancel leaves no image and 
       type: "image/png",
       total: png.byteLength,
       offset: 0,
-      data: png.subarray(0, split).toString("base64"),
+      data: new Uint8Array(png.subarray(0, split)),
     });
     channel.send({ id: 1, op: "image_cancel", seq: 1 });
     // Trailing slice after cancellation is ignored silently without closing or erroring the channel.
@@ -278,7 +278,7 @@ test("Cancelling an in-flight image upload via image_cancel leaves no image and 
       type: "image/png",
       total: png.byteLength,
       offset: split,
-      data: png.subarray(split).toString("base64"),
+      data: new Uint8Array(png.subarray(split)),
       last: true,
     });
     await new Promise((resolve) => setTimeout(resolve, 600));

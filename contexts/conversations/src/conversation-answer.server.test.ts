@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { createConversationsClient, type ConversationsTransportEvents } from "./client.ts";
 import {
   conversationEntrySchema,
   decodeConversationsRequest,
   decodeConversationsResponse,
   type ConversationEntry,
 } from "./contract.ts";
+import {
+  createJsonConversationsClient as createConversationsClient,
+  type JsonChannelEvents,
+} from "./conversations-json-client.ts";
 import {
   answerQuestion,
   openQuestion,
@@ -154,7 +157,7 @@ describe("conversations client answer", () => {
   it("sends allowlisted keys to an open conversation and settles with Host daemon's reply", async () => {
     const sent: unknown[] = [];
     const replies = ["answered", "answer_failed"];
-    let events: ConversationsTransportEvents | undefined;
+    let events: JsonChannelEvents | undefined;
     const client = createConversationsClient({
       connect: (next) => {
         events = next;

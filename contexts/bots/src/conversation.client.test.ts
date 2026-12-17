@@ -1,3 +1,4 @@
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { expect, test, vi } from "vitest";
 
 import { createBotConversationStore, runBotStream } from "./client.ts";
@@ -35,17 +36,17 @@ test("merges repeated conversation sequence numbers and projects the active turn
 test("resubscribes at exponential delays after disconnect and stops on abort", async () => {
   vi.useFakeTimers();
   const controller = new AbortController();
-  const openStream = vi.fn(async () => new Response(null, { status: 503 }));
+  const openStream = vi.fn((): Iterable<unknown> => {
+    throw new Error("Runtime unavailable");
+  });
+  const rpc = createFakeRpcClient(() => ({}), openStream);
   const disconnected = vi.fn();
   try {
-    const complete = runBotStream(
-      { postJson: async () => null, openStream },
-      {
-        signal: controller.signal,
-        onEvent: () => undefined,
-        onDisconnect: disconnected,
-      },
-    );
+    const complete = runBotStream(rpc, {
+      signal: controller.signal,
+      onEvent: () => undefined,
+      onDisconnect: disconnected,
+    });
     await vi.advanceTimersByTimeAsync(999);
     expect(openStream).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);

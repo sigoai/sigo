@@ -136,7 +136,6 @@ export async function openObserveTunnel(
   signal: AbortSignal,
   channel: StreamChannel = "terminal",
 ) {
-  if (!environment.openRecords) throw new EnvironmentError(501);
   const records = await environment.openRecords(signal, channel);
   if (records.head.status === 200) return records;
   records.close();

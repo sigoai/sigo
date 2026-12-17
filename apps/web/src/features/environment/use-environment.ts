@@ -1,7 +1,10 @@
-import { trustedDevicesSchema } from "@sigo/access/contract";
 import { accessQueryKey, trustedAccessQueryOptions } from "@sigo/access/headless";
 import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
-import { readEnvironmentDirectory } from "@sigo/environment/client";
+import {
+  listTrustedDevices,
+  logOutDevice,
+  readEnvironmentDirectory,
+} from "@sigo/environment/client";
 import type { ClientTransportScope } from "@sigo/environment/contract";
 import { queryKeys } from "@sigo/state/react";
 import {
@@ -46,10 +49,8 @@ export async function readRemoteEnvironment(
   signal: AbortSignal,
 ) {
   try {
-    if (view === "devices") {
-      const reply = await client.api.post("/api/devices", { json: {}, signal }).json();
-      return { kind: "devices", devices: trustedDevicesSchema.parse(reply) } as const;
-    }
+    if (view === "devices")
+      return { kind: "devices", devices: await listTrustedDevices(client.rpc, signal) } as const;
     const directory = await readEnvironmentDirectory(client.rpc, {}, signal);
     return { kind: "directory", directory } as const;
   } catch (error) {
@@ -258,7 +259,7 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
       try {
         if (computer.target.via === "relay")
           await (await computer.channel()).cancelApproval(AbortSignal.timeout(5_000));
-        else await computer.api.post("/api/logout");
+        else await logOutDevice(computer.rpc);
       } finally {
         markEnvironmentSignedOut(computer);
         if (computer.access) await disconnectWebEnvironment(computer.access);

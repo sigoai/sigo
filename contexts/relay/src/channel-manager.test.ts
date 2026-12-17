@@ -15,14 +15,15 @@ import {
   createChannelManager,
   readTopicFrames,
   topicKey,
-  valueTopic,
   type ChannelTopic,
   type TopicState,
   TopicReader,
+  TopicUnavailable,
 } from "./channel-client.ts";
-import { readChannelEvents, readChannelStream } from "./channel-stream.ts";
+import { openChannelStream, readChannelEvents, readChannelStream } from "./channel-stream.ts";
 import { RelayCloseError } from "./client.ts";
 import {
+  applyTopicPatch,
   CHANNEL_PING_PATH,
   RELAY_V2_CLOSE,
   topicCursorSchema,
@@ -35,6 +36,37 @@ const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value
 const decode = (bytes: Uint8Array | undefined): unknown =>
   bytes && JSON.parse(new TextDecoder().decode(bytes));
 const metadata = z.object({ path: z.string() });
+/** Minimal topic over plain JSON frames, so these tests drive the manager without a context. */
+function valueTopic(path: string): ChannelTopic<unknown> {
+  return {
+    key: topicKey({ path }),
+    name: path.slice(path.lastIndexOf("/") + 1),
+    async *open(session, cursor, signal) {
+      const stream = await openChannelStream(
+        session,
+        path,
+        { priority: "metadata", compressible: true },
+        { method: "POST", body: { subscription: true, cursor } },
+        signal,
+      );
+      try {
+        const { head, body } = await readChannelStream(stream);
+        if (head.status === 503) throw new TopicUnavailable();
+        if (head.status !== 200) throw new Error("Topic subscription refused.");
+        for await (const frame of readTopicFrames(body)) {
+          if (frame.kind === "caught-up") yield frame;
+          else if (frame.kind === "snapshot") {
+            if (frame.value === undefined) throw new Error("Missing topic snapshot value.");
+            yield { ...frame, apply: () => frame.value };
+          } else yield { ...frame, apply: (before) => applyTopicPatch(before, frame.changes) };
+        }
+      } finally {
+        stream.reset();
+      }
+    },
+  };
+}
+
 const topic: ChannelTopic<unknown> = {
   ...valueTopic(topicPath),
   early: {

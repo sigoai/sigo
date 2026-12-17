@@ -47,6 +47,14 @@ export class LayoutEditRefused extends Error {
   }
 }
 
+/** Other clients changed the layout on every attempt, so the edit was never applied. */
+export class LayoutEditConflicted extends Error {
+  constructor() {
+    super("Layout kept changing.");
+    this.name = "LayoutEditConflicted";
+  }
+}
+
 export function decodeVersionedLayout(
   doc: Pick<VersionedLayoutDocument, "version" | "valueJson"> | undefined,
 ): VersionedLayout {
@@ -189,7 +197,8 @@ async function sendLayoutEdit(
  * Apply one edit, sending it again on the newest version while other clients change the layout.
  * `onConflict` sees each newer version first and may throw to give up. Rejects with
  * `LayoutEditRefused` when the computer did not apply the edit, `EnvironmentRequestUnsent` when the
- * edit never left this client, and `LayoutEditUnconfirmed` when the outcome is unknown.
+ * edit never left this client, `LayoutEditConflicted` when every attempt met a newer version, and
+ * `LayoutEditUnconfirmed` when the outcome is unknown.
  */
 export async function applyLayoutEdit(
   rpc: DaemonRpcClient,
@@ -204,5 +213,5 @@ export async function applyLayoutEdit(
     await onConflict?.(answer.conflict);
     expected = answer.conflict.version;
   }
-  throw new Error("Layout kept changing.");
+  throw new LayoutEditConflicted();
 }

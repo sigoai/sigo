@@ -9,11 +9,6 @@
       "types": "./src/client.ts",
       "import": "./dist/client.js"
     },
-    "./proto": {
-      "@sigo/source": "./src/client/proto-files.ts",
-      "types": "./src/client/proto-files.ts",
-      "import": "./dist/client/proto-files.js"
-    },
     "./contract": {
       "@sigo/source": "./src/contract.ts",
       "types": "./src/contract.ts",
@@ -39,7 +34,6 @@
     "@parcel/watcher": "2.6.0",
     "@sigo/daemon-protocol": "workspace:*",
     "@sigo/environment": "workspace:*",
-    "@sigo/secure-channel": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "file-type": "22.3.0",

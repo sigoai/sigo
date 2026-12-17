@@ -9,7 +9,7 @@ import {
   terminalDirectorySchema,
 } from "#test-fixtures/terminals-contract";
 
-import { beginChannelGrant } from "../../contexts/access/src/channel-client.ts";
+import { beginGrantEnrollment } from "../../contexts/environment/src/client/device-enrollment.ts";
 import {
   createCertifiedChannelConnector,
   openChannelStream,
@@ -66,7 +66,7 @@ export function relayClient(
       },
       ...(requireGrant && {
         enrollment: (active: AbortSignal) =>
-          beginChannelGrant(
+          beginGrantEnrollment(
             {
               key: device.key,
               pin: target.pin,

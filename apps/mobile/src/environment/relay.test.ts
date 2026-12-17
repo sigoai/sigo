@@ -1,13 +1,15 @@
-import type { ChannelGrantOptions } from "@sigo/access/channel-client";
 import type { ApprovalStatus } from "@sigo/access/contract";
 import {
   decodeOpenHeader,
   encodeMessageFrame,
   encodeTrailerFrame,
+  ConversationsService,
   EnvironmentService,
   StatusCode,
   TerminalService,
 } from "@sigo/daemon-protocol";
+import { environmentTopic } from "@sigo/environment/client";
+import type { GrantEnrollmentOptions } from "@sigo/environment/device-enrollment";
 import {
   ChannelPendingTrust,
   ChannelRevoked,
@@ -17,6 +19,8 @@ import {
 } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import { afterEach, expect, test, vi } from "vitest";
+
+import type { EnvironmentConnection } from "./connection.ts";
 
 const fixture = vi.hoisted(() => ({
   endpoints: [] as object[],
@@ -30,12 +34,13 @@ const fixture = vi.hoisted(() => ({
   fenced: false,
   needsGrant: false,
   grantCount: 0,
-  grant: undefined as ChannelGrantOptions | undefined,
+  grant: undefined as GrantEnrollmentOptions | undefined,
   enrollment: undefined as ReturnType<typeof Promise.withResolvers<void>> | undefined,
   cancel: vi.fn(),
+  stall: false,
 }));
 
-async function mockBeginGrant(grant: ChannelGrantOptions) {
+async function mockBeginGrant(grant: GrantEnrollmentOptions) {
   fixture.grantCount++;
   fixture.grant = grant;
   return {
@@ -53,13 +58,9 @@ async function mockBeginGrant(grant: ChannelGrantOptions) {
   };
 }
 
-vi.mock("@sigo/access/channel-client", () => ({
-  beginChannelGrant: mockBeginGrant,
-}));
-
-vi.mock("@sigo/environment/proto-relay", async (original) => ({
-  ...(await original<typeof import("@sigo/environment/proto-relay")>()),
-  beginProtoChannelGrant: mockBeginGrant,
+vi.mock("@sigo/environment/device-enrollment", async (original) => ({
+  ...(await original<typeof import("@sigo/environment/device-enrollment")>()),
+  beginGrantEnrollment: mockBeginGrant,
 }));
 
 vi.mock("@sigo/relay/channel-client", async (original) => ({
@@ -141,6 +142,7 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
                 yield encodeTrailerFrame({ status: StatusCode.OK, message: "", domainCode: "" });
                 return;
               }
+              if (!isHello && fixture.stall) await new Promise(() => undefined);
               if (isCatalog) {
                 yield encodeMessageFrame(TerminalService.method.listCatalog.output, {
                   environmentId: "env-1",
@@ -216,9 +218,18 @@ vi.mock("./device-label.ts", () => ({
 }));
 
 const { reconnectMobileEnvironment, relayConnectionFor } = await import("./relay.ts");
-const { readJson } = await import("./connection.ts");
 const { AccessRefused, ApprovalPending } = await import("./join.ts");
 const service = new URL("https://api.example.test");
+
+function listCatalog(connection: EnvironmentConnection, signal: AbortSignal) {
+  return connection.rpc.unary(TerminalService.method.listCatalog, {}, { signal });
+}
+
+/** Open a terminal stream and wait for its first record, as the terminal screen does. */
+async function readTerminal(connection: EnvironmentConnection, signal: AbortSignal) {
+  const { body } = await connection.openRecords(signal);
+  return body[Symbol.asyncIterator]().next();
+}
 
 afterEach(() => {
   fixture.scope.abort();
@@ -236,21 +247,24 @@ afterEach(() => {
   fixture.grant = undefined;
   fixture.enrollment = undefined;
   fixture.cancel.mockReset();
+  fixture.stall = false;
 });
 
 test("requests and terminal, Chat, and Files share one channel on the Relay discovery origin", async () => {
   const first = relayConnectionFor(service, "env-1");
   expect(relayConnectionFor(service, "env-1")).toBe(first);
   const signal = new AbortController().signal;
-  const [reply, terminal, chat, files] = await Promise.all([
-    first.post("/api/terminals", {}, signal),
-    first.openRecords?.(signal),
-    first.openRecords?.(signal, "conversations"),
-    first.openRecords?.(signal, "files"),
+  const [catalog, terminal, , files] = await Promise.all([
+    listCatalog(first, signal),
+    first.openRecords(signal),
+    // The fixture answers no Chat request, so the call ends once its stream is open.
+    Array.fromAsync(first.rpc.bidiStream(ConversationsService.method.channel, [])).catch(
+      () => undefined,
+    ),
+    first.openRecords(signal, "files"),
   ]);
-  expect(await readJson(reply)).toEqual({ environmentId: "env-1", name: "Fixture", cores: [] });
+  expect(catalog).toMatchObject({ name: "Fixture" });
   terminal?.close();
-  chat?.close();
   files?.close();
   expect(fixture.carrierTargets).toEqual(["https://relay.example.test"]);
   expect(fixture.opens).toBe(1);
@@ -258,7 +272,7 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
     expect.arrayContaining([
       { method: "/sigo.terminal.v1.TerminalService/ListCatalog" },
       { method: "/sigo.terminal.v1.TerminalService/Records" },
-      { path: "/api/conversations/channel", method: "UPGRADE" },
+      { method: "/sigo.conversations.v1.ConversationsService/Channel" },
       { path: "/api/files/channel", method: "UPGRADE" },
     ]),
   );
@@ -267,16 +281,17 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
 
 test.each([
   { code: 4406, error: { name: "EnvironmentUpdateRequired", action: "update_daemon" } },
-  { code: 4404, error: { name: "RelayCloseError", code: 4404 } },
+  {
+    code: 4404,
+    error: { name: "EnvironmentRequestUnsent", cause: { name: "RelayCloseError", code: 4404 } },
+  },
 ])(
   "pre-handshake close $code stays distinct before any procedure opens",
   async ({ code, error }) => {
     fixture.withCertificate = false;
     fixture.closeCode = code;
     const conn = relayConnectionFor(service, "env-1");
-    await expect(conn.post("/api/terminals", {}, AbortSignal.timeout(1_000))).rejects.toMatchObject(
-      error,
-    );
+    await expect(listCatalog(conn, AbortSignal.timeout(1_000))).rejects.toMatchObject(error);
     expect(fixture.opens).toBe(0);
     expect(fixture.endpoints).toEqual([]);
   },
@@ -285,10 +300,11 @@ test.each([
 test("retiring the Account scope prevents dispatch from existing connection objects", async () => {
   const conn = relayConnectionFor(service, "env-1");
   const signal = new AbortController().signal;
-  await (await conn.post("/api/terminals", {}, signal)).discard();
+  await listCatalog(conn, signal);
   fixture.scope.abort();
-  await expect(conn.post("/api/terminals", {}, signal)).rejects.toMatchObject({
-    name: "AbortError",
+  await expect(listCatalog(conn, signal)).rejects.toMatchObject({
+    name: "EnvironmentRequestUnsent",
+    cause: { name: "AbortError" },
   });
   expect(fixture.endpoints).toHaveLength(1);
 });
@@ -297,10 +313,7 @@ test("parallel operations display one pending verification code and only explici
   const conn = relayConnectionFor(service, "env-1");
   const signal = new AbortController().signal;
   conn.enableEnrollment?.();
-  const results = await Promise.allSettled([
-    conn.post("/api/terminals", {}, signal),
-    conn.openRecords?.(signal),
-  ]);
+  const results = await Promise.allSettled([listCatalog(conn, signal), readTerminal(conn, signal)]);
   for (const result of results) {
     expect(result).toMatchObject({
       status: "rejected",
@@ -336,10 +349,13 @@ test("an aborted operation never dispatches and does not interrupt another opera
   const conn = relayConnectionFor(service, "env-1");
   conn.enableEnrollment?.();
   const canceled = new AbortController();
-  const abandoned = conn.post("/api/terminals", {}, canceled.signal);
-  const waiting = conn.openRecords?.(new AbortController().signal);
+  const abandoned = listCatalog(conn, canceled.signal);
+  const waiting = readTerminal(conn, new AbortController().signal);
   canceled.abort();
-  await expect(abandoned).rejects.toMatchObject({ name: "AbortError" });
+  await expect(abandoned).rejects.toMatchObject({
+    name: "EnvironmentRequestUnsent",
+    cause: { name: "AbortError" },
+  });
   await expect(waiting).rejects.toMatchObject({ name: "ApprovalPending" });
   expect(fixture.opens).toBe(1);
   expect(fixture.endpoints).toEqual([]);
@@ -367,10 +383,10 @@ test("authenticated revocation fences existing connection objects and dispatches
   fixture.revoked = true;
   const conn = relayConnectionFor(service, "env-1");
   const signal = new AbortController().signal;
-  await expect(conn.post("/api/terminals", {}, signal)).rejects.toMatchObject({
+  await expect(listCatalog(conn, signal)).rejects.toMatchObject({
     reason: "device_revoked",
   });
-  await expect(conn.openRecords?.(signal)).rejects.toMatchObject({ reason: "device_revoked" });
+  await expect(conn.openRecords(signal)).rejects.toMatchObject({ reason: "device_revoked" });
   await expect(
     conn.rpc.unary(TerminalService.method.listCatalog, {}, { signal }),
   ).rejects.toMatchObject({ reason: "device_revoked" });
@@ -409,7 +425,7 @@ test("explicit restored-device reconnect enrolls only after a verified untrusted
   fixture.needsGrant = true;
 
   const previous = relayConnectionFor(service, "env-1");
-  await expect(previous.post("/api/terminals", {}, signal)).rejects.toMatchObject({
+  await expect(listCatalog(previous, signal)).rejects.toMatchObject({
     reason: "device_revoked",
   });
   expect(fixture.grantCount).toBe(0);
@@ -423,11 +439,7 @@ test("explicit restored-device reconnect enrolls only after a verified untrusted
   expect(fixture.opens).toBe(2);
   expect(fixture.grantCount).toBe(1);
   expect(restored.access?.signal.aborted).toBe(false);
-  expect(await readJson(await restored.post("/api/terminals", {}, signal))).toEqual({
-    environmentId: "env-1",
-    name: "Fixture",
-    cores: [],
-  });
+  expect(await listCatalog(restored, signal)).toMatchObject({ name: "Fixture" });
   expect(fixture.grantCount).toBe(1);
 });
 
@@ -441,4 +453,39 @@ test("explicit reconnect never obtains a grant if the Host still reports revocat
   expect(fixture.grantCount).toBe(0);
   expect(fixture.endpoints).toEqual([]);
   expect(fixture.fenced).toBe(true);
+});
+
+test("revoking this device ends the calls and terminal streams that are already open", async () => {
+  fixture.stall = true;
+  const conn = relayConnectionFor(service, "env-1");
+  const signal = AbortSignal.timeout(1_000);
+  const call = listCatalog(conn, signal);
+  const read = readTerminal(conn, signal);
+  await vi.waitFor(() => expect(fixture.endpoints).toHaveLength(2));
+  fixture.scope.abort(new AccessRefused("device_revoked"));
+  await expect(call).rejects.toMatchObject({ reason: "device_revoked" });
+  await expect(read).rejects.toMatchObject({ reason: "device_revoked" });
+});
+
+test("a terminal stream reports a pending approval", async () => {
+  const conn = relayConnectionFor(service, "env-1");
+  conn.enableEnrollment?.();
+  const signal = AbortSignal.timeout(1_000);
+  await expect(readTerminal(conn, signal)).rejects.toBeInstanceOf(ApprovalPending);
+  // Once the approval is known, later calls fail before they touch the channel.
+  await expect(conn.openRecords(signal)).rejects.toBeInstanceOf(ApprovalPending);
+  fixture.enrollment?.reject(new Error("closed"));
+});
+
+test("a live topic reports a pending approval like a call does", async () => {
+  const conn = relayConnectionFor(service, "env-1");
+  conn.enableEnrollment?.();
+  const states = conn.topic(environmentTopic, AbortSignal.timeout(1_000));
+  await expect(
+    (async () => {
+      for await (const state of states) expect(state.live).toBe(false);
+    })(),
+  ).rejects.toBeInstanceOf(ApprovalPending);
+  expect(fixture.endpoints).toEqual([]);
+  fixture.enrollment?.reject(new Error("closed"));
 });

@@ -210,7 +210,7 @@ function OnlineComputerSection({
 }) {
   const connection = relayConnectionFor(service, computer.id);
   const [cancelling, setCancelling] = useState(false);
-  const { state, projection, banner, readAt, recoveries, reconnecting, offlineSnapshotAt, retry } =
+  const { state, projection, banner, readAt, reconnecting, offlineSnapshotAt, retry } =
     useComputerAccess(connection, active, networkEpoch, !computer.online);
   const requests = useApprovalRequests(
     connection,
@@ -226,7 +226,7 @@ function OnlineComputerSection({
   );
   const showReconnect = reconnecting && (!interrupted || Boolean(connectionBanner));
   const layoutsActive = active && state.kind === "ready" && !interrupted;
-  const layouts = useComputerLayouts(connection, cores, layoutsActive, recoveries + networkEpoch);
+  const layouts = useComputerLayouts(connection, cores, layoutsActive);
 
   const spaces = directory ? computerSpaces(directory.cores, layouts.views) : [];
   const spacesSignature = spaces

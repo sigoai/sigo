@@ -152,6 +152,35 @@ describe("createDaemonRpcSession", () => {
     await expect(sent).rejects.toBe(reason);
   });
 
+  it("checks a guarded write once its stream is open and cancels it as unsent", async () => {
+    const { raw, server } = await connect();
+    const removed = vi.fn(() => ({}));
+    server.handleUnary(ConnectorsService.method.removeMcpServer, removed);
+    let current = true;
+    const opened: ReturnType<Session["openStream"]>[] = [];
+    const session = createDaemonRpcSession({
+      open: async (options) => {
+        const stream = raw.openStream(options);
+        opened.push(stream);
+        await Promise.resolve();
+        current = false;
+        return stream;
+      },
+      isGateError,
+    });
+    class Moved extends EnvironmentRequestUnsent {}
+    const guarded = session.guardedRpc(() => {
+      if (!current) throw new Moved();
+    });
+    const input = { connectionId: "conn-1" };
+    await expect(
+      guarded.unary(ConnectorsService.method.removeMcpServer, input),
+    ).rejects.toBeInstanceOf(Moved);
+    expect(opened[0]?.signal.aborted).toBe(true);
+    await session.rpc.unary(ConnectorsService.method.removeMcpServer, input);
+    expect(removed).toHaveBeenCalledTimes(1);
+  });
+
   it("resets a raw stream that opens after its call was aborted", async () => {
     const { raw } = await connect();
     const opening = Promise.withResolvers<ReturnType<Session["openStream"]>>();

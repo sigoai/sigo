@@ -33,17 +33,8 @@ export const handoffSchema: z.ZodType<Handoff> = z.object({
   expiresAt: timestamp,
 });
 
-/** Handoff reporting endpoints (ADR-0007, ADR-0014): open only to the Local owner. */
-export const HANDOFF_PATHS: {
-  readonly focus: "/api/handoff/focus";
-  readonly presence: "/api/handoff/presence";
-} = {
-  focus: "/api/handoff/focus",
-  presence: "/api/handoff/presence",
-};
-
 /**
- * Local owner reports the last focused terminal (`POST /api/handoff/focus`, ADR-0014): null when no terminal is focused,
+ * Local owner reports the last focused terminal (ADR-0014): null when no terminal is focused,
  * `since` is the focus start timestamp (ms). After Host daemon restarts, the client re-reports with the original `since` so the handoff outcome stays the same.
  */
 export interface HandoffFocus {
@@ -56,7 +47,7 @@ export const handoffFocusSchema: z.ZodType<HandoffFocus> = z.object({
   since: timestamp,
 });
 
-/** Local owner reports computer lock/idle (away) or user return, along with the event timestamp (`POST /api/handoff/presence`). */
+/** Local owner reports computer lock/idle (away) or user return, along with the event timestamp. */
 export interface HandoffPresence {
   away: boolean;
   at: number;

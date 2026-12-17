@@ -1,7 +1,14 @@
-import { trustedDevicesSchema, type AccessPolicy } from "@sigo/access/contract";
+import type { AccessPolicy } from "@sigo/access/contract";
 import { trustedAccessQueryOptions, useAccessMutation } from "@sigo/access/headless";
+import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import {
+  confirmTrustedDevice,
+  decideDeviceApproval,
+  listTrustedDevices,
+  revokeTrustedDevice,
+  setAccessPolicy,
+} from "@sigo/environment/client";
 import { useQuery } from "@tanstack/react-query";
-import { HTTPError } from "ky";
 
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
@@ -12,16 +19,14 @@ const NOTICE_REFRESH_MS = 5_000;
 async function readNewDevices(client: EnvironmentClient, signal: AbortSignal) {
   const none = { devices: [], approvals: [] };
   try {
-    const { currentDeviceId, devices, approvals } = trustedDevicesSchema.parse(
-      await client.api.post("/api/devices", { json: {}, signal }).json(),
-    );
+    const { currentDeviceId, devices, approvals } = await listTrustedDevices(client.rpc, signal);
     return {
       devices: devices.filter(({ id, confirmed }) => !confirmed && id !== currentDeviceId),
       approvals,
     };
   } catch (error) {
     // When the access session expires, the workbench handles reconnecting or prompting; simply hide notices here.
-    if (error instanceof HTTPError && error.response.status === 401) return none;
+    if (isDaemonRpcError(error) && error.status === StatusCode.UNAUTHENTICATED) return none;
     throw error;
   }
 }
@@ -43,31 +48,16 @@ export function useNewDevices(enabled: boolean) {
   );
 }
 
-async function act(
-  client: EnvironmentClient,
-  purpose: "confirm" | "revoke" | "approve" | "deny",
-  deviceId: string,
-) {
-  const path = purpose === "approve" || purpose === "deny" ? "approvals" : "devices";
-  await client.api.post(`/api/${path}/${purpose}`, {
-    json: { deviceId },
-  });
-}
-
-async function changePolicy(client: EnvironmentClient, policy: AccessPolicy) {
-  await client.api.post("/api/policy", {
-    json: { policy },
-  });
-}
-
 /** "That's me", revoke, approve, deny, and the "New-device approval" toggle in device lists and notices. */
 export function useDeviceActions() {
-  const computer = useWorkbench().client;
-  const scope = { kind: "environment", key: environmentKey(computer.target) } as const;
-  const confirm = useAccessMutation(scope, (id: string) => act(computer, "confirm", id));
-  const revoke = useAccessMutation(scope, (id: string) => act(computer, "revoke", id));
-  const approve = useAccessMutation(scope, (id: string) => act(computer, "approve", id));
-  const deny = useAccessMutation(scope, (id: string) => act(computer, "deny", id));
-  const policy = useAccessMutation(scope, (policy: AccessPolicy) => changePolicy(computer, policy));
+  const { rpc, target } = useWorkbench().client;
+  const scope = { kind: "environment", key: environmentKey(target) } as const;
+  const confirm = useAccessMutation(scope, (id: string) => confirmTrustedDevice(rpc, id));
+  const revoke = useAccessMutation(scope, (id: string) => revokeTrustedDevice(rpc, id));
+  const approve = useAccessMutation(scope, (id: string) =>
+    decideDeviceApproval(rpc, id, "approve"),
+  );
+  const deny = useAccessMutation(scope, (id: string) => decideDeviceApproval(rpc, id, "deny"));
+  const policy = useAccessMutation(scope, (next: AccessPolicy) => setAccessPolicy(rpc, next));
   return { confirm, revoke, approve, deny, policy };
 }

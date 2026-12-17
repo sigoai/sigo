@@ -1,9 +1,10 @@
+import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { openInboxFromPush } from "@sigo/notifications/client";
 import type { InboxTarget } from "@sigo/notifications/contract";
 import type { InboxRequest, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { refusalMessages } from "../account/computer-screen.tsx";
-import { EnvironmentError, openInboxItem } from "../environment-api.ts";
 import { AccessRefused } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 
@@ -31,7 +32,7 @@ export interface InboxVerification {
 
 export function verificationFailure(error: unknown) {
   if (error instanceof AccessRefused) return refusalMessages[error.reason];
-  if (error instanceof EnvironmentError && error.status === 404)
+  if (isDaemonRpcError(error) && error.status === StatusCode.NOT_FOUND)
     return "This notification is no longer valid.";
   return "Could not verify this request right now. Please try again.";
 }
@@ -51,7 +52,8 @@ export function useVerification(
     const controller = new AbortController();
     active.current = controller;
     const { signal } = controller;
-    openInboxItem(relayConnectionFor(service, verifying.environmentId), verifying.target, signal)
+    const { rpc } = relayConnectionFor(service, verifying.environmentId);
+    openInboxFromPush(rpc, verifying.target, signal)
       .then(
         (result) => {
           if (signal.aborted) return;

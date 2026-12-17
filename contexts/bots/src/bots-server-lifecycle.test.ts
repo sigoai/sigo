@@ -1,5 +1,6 @@
 import { join } from "node:path";
 
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 import { describe, expect, test } from "vitest";
 
@@ -100,43 +101,47 @@ describe("@sigo/bots server turn lifecycle", () => {
       let corruptNextDelta = false;
       const connect = (dropDelta = false) => {
         const client = createBotConversationStore(bot.id);
-        let unsubscribe: (() => void) | undefined;
-        const encoder = new TextEncoder();
         readers.push(
           runBotStream(
-            {
-              postJson: async () => null,
-              async openStream() {
-                return new Response(
-                  new ReadableStream<Uint8Array>({
-                    start(controller) {
-                      const push = (event: BotStreamEvent & { protocolVersion?: number }) =>
-                        controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-                      push({
-                        kind: "snapshot",
-                        protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
-                        environmentId: service.environmentId,
-                        revision: service.getRevision(),
-                        bots: service.listBots(),
-                        conversation: service.getBot(bot.id),
-                      });
-                      unsubscribe = service.subscribe((event) => {
-                        if (!dropDelta) events.push(event);
-                        if (dropDelta && corruptNextDelta && event.kind === "part_delta") {
-                          corruptNextDelta = false;
-                          push({ ...event, offset: event.offset + 1 });
-                        } else {
-                          push(event);
-                        }
-                      });
-                    },
-                    cancel() {
-                      unsubscribe?.();
-                    },
-                  }),
-                );
+            createFakeRpcClient(
+              () => ({}),
+              () => {
+                let stop = (): void => undefined;
+                return new ReadableStream<{ eventJson: string }>({
+                  start(controller) {
+                    const push = (event: BotStreamEvent & { protocolVersion?: number }) =>
+                      controller.enqueue({ eventJson: JSON.stringify(event) });
+                    push({
+                      kind: "snapshot",
+                      protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+                      environmentId: service.environmentId,
+                      revision: service.getRevision(),
+                      bots: service.listBots(),
+                      conversation: service.getBot(bot.id),
+                    });
+                    const unsubscribe = service.subscribe((event) => {
+                      if (!dropDelta) events.push(event);
+                      if (dropDelta && corruptNextDelta && event.kind === "part_delta") {
+                        corruptNextDelta = false;
+                        push({ ...event, offset: event.offset + 1 });
+                      } else {
+                        push(event);
+                      }
+                    });
+                    const end = () => {
+                      stop();
+                      controller.close();
+                    };
+                    stop = () => {
+                      unsubscribe();
+                      abort.signal.removeEventListener("abort", end);
+                    };
+                    abort.signal.addEventListener("abort", end);
+                  },
+                  cancel: () => stop(),
+                });
               },
-            },
+            ),
             {
               signal: abort.signal,
               botId: bot.id,

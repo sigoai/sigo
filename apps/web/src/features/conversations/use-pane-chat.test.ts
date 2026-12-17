@@ -1,4 +1,6 @@
 import { createConversationsClient } from "@sigo/conversations/client";
+import { ConversationsService } from "@sigo/daemon-protocol";
+import { serveTestRpc } from "@sigo/daemon-protocol/testing";
 import { act, renderHook } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
@@ -51,11 +53,14 @@ test("without a saved choice, a Chat bridge opens in Chat and other agents in Te
   expect(shownView(PANE_VIEW_STORED.chat, "claude-code", false)).toBe("terminal");
 });
 
-test("connecting only while a client opens the conversation, not while Chat cannot follow the terminal", () => {
-  // A channel that never opens keeps the conversation loading.
-  vi.mocked(getConversationsClient).mockReturnValue(
-    createConversationsClient({ connect: () => new Promise(() => undefined) }),
-  );
+test("connecting only while a client opens the conversation, not while Chat cannot follow the terminal", async () => {
+  // A channel that never answers keeps the conversation loading.
+  const rpc = await serveTestRpc((server) => {
+    server.handleBidiStream(ConversationsService.method.channel, async function* (requests) {
+      for await (const _ of requests) yield* [];
+    });
+  });
+  vi.mocked(getConversationsClient).mockReturnValue(createConversationsClient({ rpc }));
   const client = environmentClient({ via: "local", environmentId: "env" });
   const reference = { environmentId: "env", coreId: "core", address: "c1" };
   const pane = renderHook(

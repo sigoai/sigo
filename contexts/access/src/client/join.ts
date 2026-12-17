@@ -23,7 +23,7 @@ export interface EnvironmentReply {
   discard(): Promise<void>;
 }
 
-/** Environment `POST /api/*`: does not throw on status code; caller inspects the reply. */
+/** Request that Mobile and the Relay bench still name by path: does not throw on status code; caller inspects the reply. */
 export type EnvironmentPost = (
   path: string,
   body: object,

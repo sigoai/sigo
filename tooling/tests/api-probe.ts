@@ -1,10 +1,10 @@
 import type { Page } from "@playwright/test";
 
 import {
-  encodeRpcRefusal,
+  encodeRpcReply,
   readRpcRequest,
   readRpcStatus,
-  unaryMethodPaths,
+  probedMethodPaths,
 } from "./rpc-probe-codec.ts";
 
 // Request observation and fault injection at the Workbench operation port and Local owner fetch.
@@ -40,6 +40,7 @@ interface ApiProbe {
   holdReply(path: string, match?: string): void;
   holdRequestAndReply(path: string, match: string): void;
   reject(path: string, status: number, value: object, match?: string): void;
+  stopRejecting(): void;
   held(): number;
   release(): void;
   holdRelayResponse(gate: RelayResponseGate): void;
@@ -52,7 +53,7 @@ declare global {
     apiProbe?: ApiProbe;
     apiProbeReadRequest(path: string, bytes: number[]): Promise<unknown>;
     apiProbeReadStatus(path: string, bytes: number[]): Promise<number>;
-    apiProbeRefusal(status: number, code: string): Promise<number[]>;
+    apiProbeReply(path: string, status: number, value: object): Promise<number[][]>;
   }
 }
 
@@ -63,7 +64,10 @@ interface ApiProbeOptions {
   observeTopicStates?: boolean;
   relayResponses?: boolean;
   relayEmptyResponse?: RequestMatch & { status: number };
-  /** Each entry answers one request, or every matching request when `repeat` is set. */
+  /**
+   * Each entry answers one request, or every matching request when `repeat` is set. Status 200
+   * answers a typed RPC with `value` as its response message.
+   */
   rejectResponses?: (RequestMatch & {
     status: number;
     value: object;
@@ -180,14 +184,12 @@ function probe({ config, rpcMethods }: { config: ApiProbeOptions; rpcMethods: re
       const body = JSON.stringify(record.body) ?? "";
       const rejected = rejection(path, body);
       if (rejected) {
-        const value = new Map<string, unknown>(Object.entries(rejected.value));
-        const code = String(value.get("error") ?? value.get("code") ?? "");
-        const frame = await window.apiProbeRefusal(rejected.status, code);
+        const frames = await window.apiProbeReply(path, rejected.status, rejected.value);
         const respond = () => {
           record.status = rejected.status;
           toPage.push(
             { type: "sent" },
-            { type: "data", bytes: Uint8Array.from(frame) },
+            ...frames.map((frame) => ({ type: "data" as const, bytes: Uint8Array.from(frame) })),
             { type: "finished" },
           );
           reply();
@@ -477,6 +479,9 @@ function probe({ config, rpcMethods }: { config: ApiProbeOptions; rpcMethods: re
       rules.push({ path, match, action: "hold-request-and-reply" }),
     reject: (path, status, value, match) =>
       rejections.push({ path, status, value, ...(match ? { match } : {}) }),
+    stopRejecting() {
+      rejections.length = 0;
+    },
     held: () => held.length,
     release() {
       for (const send of held.splice(0)) send();
@@ -490,10 +495,10 @@ function probe({ config, rpcMethods }: { config: ApiProbeOptions; rpcMethods: re
 }
 
 export async function installApiProbe(page: Page, options: ApiProbeOptions = {}) {
-  const input = { config: options, rpcMethods: unaryMethodPaths };
+  const input = { config: options, rpcMethods: probedMethodPaths };
   await page.exposeFunction("apiProbeReadRequest", readRpcRequest);
   await page.exposeFunction("apiProbeReadStatus", readRpcStatus);
-  await page.exposeFunction("apiProbeRefusal", encodeRpcRefusal);
+  await page.exposeFunction("apiProbeReply", encodeRpcReply);
   await page.addInitScript(probe, input);
   await page.evaluate(probe, input);
   return {
@@ -540,6 +545,8 @@ export async function installApiProbe(page: Page, options: ApiProbeOptions = {})
           window.apiProbe?.reject(target, code, body, pattern ?? undefined),
         [path, status, value, match ?? null] as const,
       ),
+    /** Drop every pending and repeated rejection. */
+    stopRejecting: () => page.evaluate(() => window.apiProbe?.stopRejecting()),
     held: () => page.evaluate(() => window.apiProbe?.held() ?? 0),
     release: () => page.evaluate(() => window.apiProbe?.release()),
     /** Hold one matching Relay response frame. Matches data frames when `data` is provided, otherwise header frames. */

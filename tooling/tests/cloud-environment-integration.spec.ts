@@ -21,7 +21,6 @@ import {
   updateBotTask,
 } from "../../contexts/bots/src/client.ts";
 import {
-  BOT_API_PATHS,
   botPresenceSnapshotPlaintextSchema,
   botReadArchivePagePlaintextSchema,
   botReadSnapshotPlaintextSchema,
@@ -62,6 +61,7 @@ import {
   waitForBotIdle,
   type BlackBoxDaemonHarness,
 } from "./cloud-environment-fixture.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIGO-379, SIGO-867)", () => {
   test.setTimeout(120_000);
@@ -119,7 +119,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       const secretMsg2 = "TOP_SECRET_MSG_BETA_2222";
       const secretMsg3 = "TOP_SECRET_MSG_GAMMA_3333";
 
-      const created = await createBot(cloudComp.botTransport, {
+      const created = await createBot(cloudComp.rpc, {
         name: "Iris",
         preset: "blank",
         runtime: "cloud",
@@ -127,38 +127,33 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       });
       const cloudBotId = created.bot.id;
 
-      await saveBotDocument(cloudComp.botTransport, cloudBotId, "soul", `# SOUL\n${secretSoul}\n`);
-      await saveBotDocument(
-        cloudComp.botTransport,
-        cloudBotId,
-        "memory",
-        `# MEMORY\n- ${secretMemory}\n`,
-      );
-      await sendBotMessage(cloudComp.botTransport, {
+      await saveBotDocument(cloudComp.rpc, cloudBotId, "soul", `# SOUL\n${secretSoul}\n`);
+      await saveBotDocument(cloudComp.rpc, cloudBotId, "memory", `# MEMORY\n- ${secretMemory}\n`);
+      await sendBotMessage(cloudComp.rpc, {
         botId: cloudBotId,
         text: secretMsg1,
         operationId: "op-1",
       });
-      await waitForBotIdle(cloudComp.botTransport, cloudBotId);
-      await sendBotMessage(cloudComp.botTransport, {
+      await waitForBotIdle(cloudComp.rpc, cloudBotId);
+      await sendBotMessage(cloudComp.rpc, {
         botId: cloudBotId,
         text: secretMsg2,
         operationId: "op-2",
       });
-      await waitForBotIdle(cloudComp.botTransport, cloudBotId);
-      await sendBotMessage(cloudComp.botTransport, {
+      await waitForBotIdle(cloudComp.rpc, cloudBotId);
+      await sendBotMessage(cloudComp.rpc, {
         botId: cloudBotId,
         text: secretMsg3,
         operationId: "op-3",
       });
-      await waitForBotIdle(cloudComp.botTransport, cloudBotId);
+      await waitForBotIdle(cloudComp.rpc, cloudBotId);
 
       // Publish E2E-encrypted snapshots from Host daemon -> real Miniflare Relay/R2/D1.
-      const pubRes = await publishBotSnapshots(cloudComp.botTransport);
+      const pubRes = await publishBotSnapshots(cloudComp.rpc);
       expect(pubRes.published).toBe(true);
       expect(pubRes.botsPublished).toBe(1);
 
-      const snapKey = await getBotSnapshotKey(cloudComp.botTransport);
+      const snapKey = await getBotSnapshotKey(cloudComp.rpc);
 
       // Exhaust 100% daily cloud quota while cloud-1 remains Hibernated.
       await updateCloudPlan(
@@ -295,7 +290,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
         { plan: "pro", dailyLimitSeconds: 3600 },
       );
 
-      const localBotCreated = await createBot(localComp.botTransport, {
+      const localBotCreated = await createBot(localComp.rpc, {
         name: "SentryBot",
         preset: "blank",
         runtime: "local",
@@ -304,13 +299,8 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       const localBotId = localBotCreated.bot.id;
       const migSoulSecret = "MIGRATION_SOUL_SECRET_5512";
       const migMemorySecret = "MIGRATION_MEMORY_SECRET_6623";
-      await saveBotDocument(localComp.botTransport, localBotId, "soul", `# SOUL\n${migSoulSecret}`);
-      await saveBotDocument(
-        localComp.botTransport,
-        localBotId,
-        "memory",
-        `# MEMORY\n- ${migMemorySecret}`,
-      );
+      await saveBotDocument(localComp.rpc, localBotId, "soul", `# SOUL\n${migSoulSecret}`);
+      await saveBotDocument(localComp.rpc, localBotId, "memory", `# MEMORY\n- ${migMemorySecret}`);
 
       const webhookHmacSecret = "whsec_migration_hmac_secret_9900";
       const createdRoutine = await createRoutine(localComp.rpc, {
@@ -351,23 +341,23 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       expect(regRes.status).toBe(200);
 
       // Seed 1 active running task (`in_progress`) and 1 pending-acceptance task (`needs_you`).
-      const runningTask = await createBotTask(localComp.botTransport, {
+      const runningTask = await createBotTask(localComp.rpc, {
         botId: localBotId,
         title: "Active triage job",
       });
-      const pendingAcceptanceTask = await createBotTask(localComp.botTransport, {
+      const pendingAcceptanceTask = await createBotTask(localComp.rpc, {
         botId: localBotId,
         title: "Approve PR #88",
         startSession: false,
       });
-      await updateBotTask(localComp.botTransport, {
+      await updateBotTask(localComp.rpc, {
         botId: localBotId,
         taskId: pendingAcceptanceTask.task.id,
         action: "set_status",
         status: "needs_you",
       });
 
-      const waitExport = await exportBotMigration(localComp.botTransport, {
+      const waitExport = await exportBotMigration(localComp.rpc, {
         botId: localBotId,
         targetEnvironmentId: cloudComp.environmentId,
         targetRuntime: "cloud",
@@ -378,7 +368,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       expect(waitExport.activeTasks.map((t) => t.id)).toContain(runningTask.task.id);
       expect(waitExport.pendingAcceptanceCount).toBe(1);
 
-      const readyExport = await exportBotMigration(localComp.botTransport, {
+      const readyExport = await exportBotMigration(localComp.rpc, {
         botId: localBotId,
         targetEnvironmentId: cloudComp.environmentId,
         targetRuntime: "cloud",
@@ -409,7 +399,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       );
       expect(fetchedStage).not.toBeNull();
 
-      const imported = await importBotMigration(cloudComp.botTransport, {
+      const imported = await importBotMigration(cloudComp.rpc, {
         migrationId: readyExport.migrationId,
         botId: readyExport.botId,
         sourceEnvironmentId: readyExport.sourceEnvironmentId,
@@ -424,7 +414,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
       expect(imported.importedTasksCount).toBe(2);
       expect(imported.webhookRoutesToRepoint).toHaveLength(1);
 
-      const migratedDetail = await getBot(cloudComp.botTransport, localBotId);
+      const migratedDetail = await getBot(cloudComp.rpc, localBotId);
       expect(migratedDetail.documents.find((d) => d.kind === "soul")?.content).toContain(
         migSoulSecret,
       );
@@ -540,15 +530,15 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
         patToken,
       });
 
-      const created = await createBot(compA.botTransport, {
+      const created = await createBot(compA.rpc, {
         name: "RouteMigrator",
         preset: "blank",
         runtime: "local",
         avatar: { seed: 4, tone: 3 },
       });
       const botId = created.bot.id;
-      await saveBotDocument(compA.botTransport, botId, "soul", "# SOUL\nRoute migration proof");
-      await saveBotDocument(compA.botTransport, botId, "memory", "# MEMORY\n- Preserve notes");
+      await saveBotDocument(compA.rpc, botId, "soul", "# SOUL\nRoute migration proof");
+      await saveBotDocument(compA.rpc, botId, "memory", "# MEMORY\n- Preserve notes");
 
       // Direct route call to `/api/bots/migration/export` (not UI).
       const exportedRaw = await compA.postOwner(BOT_API_PATHS.exportMigration, {
@@ -607,7 +597,7 @@ test.describe("Host daemon + Miniflare Relay CloudEnvironmentDO integration (SIG
         keyBase64Url: exported.keyBase64Url,
       });
       expect(importedRaw.status).toBe(200);
-      const destBot = await getBot(compB.botTransport, botId);
+      const destBot = await getBot(compB.rpc, botId);
       expect(destBot.bot.name).toBe("RouteMigrator");
       expect(destBot.documents.find((d) => d.kind === "soul")?.content).toContain(
         "Route migration proof",

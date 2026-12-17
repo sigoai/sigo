@@ -18,7 +18,7 @@ import {
 import { Platform } from "react-native";
 import { z } from "zod";
 
-import { createMobileBotTransport, markInboxEntry, replyInboxRequest } from "./environment-api.ts";
+import { markInboxEntry, replyInboxRequest } from "./environment-api.ts";
 import { mobileDeviceLabel } from "./environment/device-label.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
 import { botPushActionIntent, isBotQuestionAction, pushActionIntent } from "./push-actions.ts";
@@ -206,11 +206,9 @@ async function replyBotQuestion(envelope: unknown, identifier: string, userText?
   const bot = content.bot;
   if (intent.kind !== "bot_answer" || !bot) return;
   try {
-    const transport = createMobileBotTransport(
-      relayConnectionFor(computer.service, computer.environmentId),
-    );
+    const { rpc } = relayConnectionFor(computer.service, computer.environmentId);
     const result = await answerDecisionCard(
-      transport,
+      rpc,
       {
         botId: bot.botId,
         cardId: bot.cardId,

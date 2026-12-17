@@ -1,0 +1,234 @@
+import { BotsService, type DaemonRpcClient } from "@sigo/daemon-protocol";
+
+import {
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  type AnswerDecisionCardRequest,
+  type AnswerDecisionCardResponse,
+  type BotDocumentKind,
+  type CreateBotRequest,
+  type CreateBotResponse,
+  type DeleteBotResponse,
+  type GetBotDocumentResponse,
+  type GetBotResponse,
+  type ListBotsResponse,
+  type MarkBotReadResponse,
+  type ReplyDecisionCardRequest,
+  type ReplyDecisionCardResponse,
+  type SaveBotDocumentResponse,
+  type SendBotMessageRequest,
+  type SendBotMessageResponse,
+  type StopBotTurnRequest,
+  type StopBotTurnResponse,
+  type UpdateBotRequest,
+  type UpdateBotResponse,
+} from "../contract.ts";
+import {
+  decodeAnswerDecisionCardResponse,
+  decodeCreateBotResponse,
+  decodeDeleteBotResponse,
+  decodeGetBotDocumentResponse,
+  decodeGetBotResponse,
+  decodeListBotsResponse,
+  decodeMarkBotReadResponse,
+  decodeReplyDecisionCardResponse,
+  decodeSaveBotDocumentResponse,
+  decodeSendBotMessageResponse,
+  decodeStopBotTurnResponse,
+  decodeUpdateBotResponse,
+} from "./bots-codec.ts";
+import { botConversationReadError } from "./bots-errors.ts";
+
+// Client for `BotsService` in the Runtime. Failures keep their `DaemonRpcError` status and domain
+// code, except conversation reads, which report a missing Bot or an unreadable conversation.
+
+export async function listBots(
+  rpc: DaemonRpcClient,
+  signal?: AbortSignal,
+): Promise<ListBotsResponse> {
+  const reply = await rpc.unary(BotsService.method.listBots, {}, signal && { signal });
+  return decodeListBotsResponse(reply);
+}
+
+export async function createBot(
+  rpc: DaemonRpcClient,
+  request: CreateBotRequest,
+  signal?: AbortSignal,
+): Promise<CreateBotResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.createBot,
+    {
+      name: request.name,
+      preset: request.preset,
+      avatar: { seed: request.avatar.seed, tone: request.avatar.tone },
+      responsibility: request.responsibility ?? "",
+      runtime: request.runtime ?? "local",
+      agentDriver: request.agentDriver ?? "claude-code",
+      ...(request.imports && {
+        imports: {
+          soul: request.imports.soul ?? "",
+          memory: request.imports.memory ?? "",
+          agents: request.imports.agents ?? "",
+        },
+      }),
+    },
+    signal && { signal },
+  );
+  return decodeCreateBotResponse(reply);
+}
+
+export async function getBot(
+  rpc: DaemonRpcClient,
+  botId: string,
+  signal?: AbortSignal,
+): Promise<GetBotResponse> {
+  try {
+    const reply = await rpc.unary(
+      BotsService.method.getBot,
+      {
+        botId,
+        protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+      },
+      signal && { signal },
+    );
+    return decodeGetBotResponse(reply);
+  } catch (error) {
+    throw botConversationReadError(error);
+  }
+}
+
+export async function updateBot(
+  rpc: DaemonRpcClient,
+  request: UpdateBotRequest,
+  signal?: AbortSignal,
+): Promise<UpdateBotResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.updateBot,
+    {
+      botId: request.botId,
+      action: request.action,
+      name: request.name ?? "",
+    },
+    signal && { signal },
+  );
+  return decodeUpdateBotResponse(reply);
+}
+
+export async function deleteBot(
+  rpc: DaemonRpcClient,
+  botId: string,
+  signal?: AbortSignal,
+): Promise<DeleteBotResponse> {
+  const reply = await rpc.unary(BotsService.method.deleteBot, { botId }, signal && { signal });
+  return decodeDeleteBotResponse(reply);
+}
+
+export async function getBotDocument(
+  rpc: DaemonRpcClient,
+  botId: string,
+  kind: BotDocumentKind,
+  signal?: AbortSignal,
+): Promise<GetBotDocumentResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.getBotDocument,
+    { botId, kind },
+    signal && { signal },
+  );
+  return decodeGetBotDocumentResponse(reply);
+}
+
+export async function saveBotDocument(
+  rpc: DaemonRpcClient,
+  botId: string,
+  kind: BotDocumentKind,
+  content: string,
+  signal?: AbortSignal,
+): Promise<SaveBotDocumentResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.saveBotDocument,
+    { botId, kind, content },
+    signal && { signal },
+  );
+  return decodeSaveBotDocumentResponse(reply);
+}
+
+export async function sendBotMessage(
+  rpc: DaemonRpcClient,
+  request: SendBotMessageRequest,
+  signal?: AbortSignal,
+): Promise<SendBotMessageResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.sendBotMessage,
+    {
+      botId: request.botId,
+      text: request.text,
+      operationId: request.operationId,
+      untrustedSource: request.untrustedSource ?? "",
+    },
+    signal && { signal },
+  );
+  return decodeSendBotMessageResponse(reply);
+}
+
+export async function stopBotTurn(
+  rpc: DaemonRpcClient,
+  request: StopBotTurnRequest,
+  signal?: AbortSignal,
+): Promise<StopBotTurnResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.stopBotTurn,
+    { botId: request.botId, turnId: request.turnId },
+    signal && { signal },
+  );
+  return decodeStopBotTurnResponse(reply);
+}
+
+export async function markBotRead(
+  rpc: DaemonRpcClient,
+  botId: string,
+  readSeq: number,
+  signal?: AbortSignal,
+): Promise<MarkBotReadResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.markBotRead,
+    { botId, readSeq },
+    signal && { signal },
+  );
+  return decodeMarkBotReadResponse(reply);
+}
+
+export async function answerDecisionCard(
+  rpc: DaemonRpcClient,
+  request: AnswerDecisionCardRequest,
+  signal?: AbortSignal,
+): Promise<AnswerDecisionCardResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.answerDecisionCard,
+    {
+      botId: request.botId,
+      cardId: request.cardId,
+      expectedVersion: request.expectedVersion,
+      answerJson: JSON.stringify(request.answer),
+      deviceLabel: request.deviceLabel ?? "",
+    },
+    signal && { signal },
+  );
+  return decodeAnswerDecisionCardResponse(reply);
+}
+
+export async function replyDecisionCard(
+  rpc: DaemonRpcClient,
+  request: ReplyDecisionCardRequest,
+  signal?: AbortSignal,
+): Promise<ReplyDecisionCardResponse> {
+  const reply = await rpc.unary(
+    BotsService.method.replyDecisionCard,
+    {
+      botId: request.botId,
+      cardId: request.cardId,
+      text: request.text,
+      operationId: request.operationId,
+    },
+    signal && { signal },
+  );
+  return decodeReplyDecisionCardResponse(reply);
+}

@@ -1,9 +1,4 @@
-import { botConversationRejection, type BotApiTransport } from "@sigo/bots/client";
-import {
-  BOT_MODEL_NOT_READY_STATUS,
-  type BotDecisionAnswer,
-  type CreateBotRequest,
-} from "@sigo/bots/contract";
+import type { BotDecisionAnswer, CreateBotRequest } from "@sigo/bots/contract";
 import {
   botActions,
   botMutationPolicy,
@@ -17,7 +12,6 @@ import type { CloudEnvironmentState } from "@sigo/cloud-environments/contract";
 import { createPersistedStore } from "@sigo/state";
 import { useStore } from "@sigo/state/react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { HTTPError } from "ky";
 import { z } from "zod";
 
 import {
@@ -29,61 +23,10 @@ import {
 } from "../cloud/cloud-api.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import {
-  computerClient,
-  environmentKey,
-  type EnvironmentClient,
-} from "../environment/environment-api.ts";
+import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts";
-
-/** Build a `BotApiTransport` over an `EnvironmentClient` (proof-free for local owner, `bots` proof via Relay). */
-export function createWebBotTransport(client: EnvironmentClient): BotApiTransport {
-  const orpcTransport: BotApiTransport = {
-    async postJson(path, body, signal) {
-      try {
-        return await client.api
-          .post(path, {
-            json: { ...body },
-            ...(signal && { signal }),
-          })
-          .json();
-      } catch (error) {
-        if (error instanceof HTTPError) {
-          const response = error.response;
-          if (response.status === 404 || response.status === 409) {
-            const problem: unknown = await response
-              .clone()
-              .json()
-              .catch(() => undefined);
-            const code =
-              typeof problem === "object" && problem !== null && "error" in problem
-                ? problem.error
-                : undefined;
-            throw botConversationRejection(path, response.status, code) ?? error;
-          }
-        }
-        throw error;
-      }
-    },
-    async openStream(path, body, signal) {
-      return client.api.post(path, {
-        json: { ...body },
-        ...(signal && { signal }),
-        timeout: false,
-        throwHttpErrors: false,
-      });
-    },
-  };
-
-  return orpcTransport;
-}
-
-/** Whether a send failed because Host daemon refused it: the Bot model is not `Ready` (ADR-0057). */
-export function isModelNotReadyRefusal(error: unknown): boolean {
-  return error instanceof HTTPError && error.response.status === BOT_MODEL_NOT_READY_STATUS;
-}
 
 const sidebarHidden = createPersistedStore({
   key: { name: "sigo:bots-sidebar-hidden", medium: "localStorage", retention: "device" },
@@ -118,7 +61,7 @@ function webBotTarget(
   return {
     environmentId,
     environmentKey: environmentKey(client.target),
-    transport: createWebBotTransport(client),
+    rpc: client.rpc,
     snapshots: {
       readPresence: () => fetchDecryptedBotPresence(workbench, environmentId, bridge),
       readConversation: (botId) =>

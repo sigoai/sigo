@@ -16,7 +16,7 @@ import {
   followUpResponderProbeRequestSchema,
   type ExplainerSourceChange,
 } from "@sigo/explainers/contract";
-import { mapProtoDiffHunk, mapProtoFileDiffMeta } from "@sigo/files/proto";
+import { mapProtoDiffHunk, mapProtoFileDiffMeta } from "@sigo/files/client";
 import type { ChannelRead } from "@sigo/relay/channel-client";
 import type { Session } from "@sigo/secure-channel";
 import { z } from "zod";

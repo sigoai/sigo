@@ -66,7 +66,7 @@ export function ComputerScreen({
 }) {
   const connection = relayConnectionFor(service, environmentId);
   const [cancelling, setCancelling] = useState(false);
-  const { state, projection, banner, readAt, recoveries, reconnecting, offlineSnapshotAt, retry } =
+  const { state, projection, banner, readAt, reconnecting, offlineSnapshotAt, retry } =
     useComputerAccess(connection, active, networkEpoch);
   const requests = useApprovalRequests(
     connection,
@@ -143,7 +143,6 @@ export function ComputerScreen({
       directory={state.directory}
       projection={projection}
       banner={banner}
-      recoveries={recoveries}
       approvals={
         offlineSnapshotAt === undefined ? (
           approvals
@@ -187,7 +186,6 @@ function ComputerSpaces({
   directory,
   projection,
   banner,
-  recoveries,
   approvals,
   active,
   terminalShowsConnection,
@@ -198,7 +196,6 @@ function ComputerSpaces({
   directory: TerminalDirectory;
   projection: EnvironmentProjectionState | undefined;
   banner: ComputerConnectionBanner | undefined;
-  recoveries: number;
   approvals: ReactNode;
   active: boolean;
   terminalShowsConnection: boolean;
@@ -207,7 +204,7 @@ function ComputerSpaces({
 }) {
   const [opened, setOpened] = useState<{ coreId: string; spaceId: string }>();
   const [closedNotice, setClosedNotice] = useState(false);
-  // Pause layout polling and keep the cached layout when Environment transport drops or the local core disconnects; recoveries triggers an immediate refetch.
+  // Pause layout polling and keep the cached layout when Environment transport drops or the local core disconnects; the subscription cursor catches up on resume.
   const { interrupted, connectionBanner, retryNotice } = useComputerConnectionNotice(
     banner,
     projection,
@@ -215,7 +212,7 @@ function ComputerSpaces({
     terminalShowsConnection,
   );
   const layoutsActive = active && !interrupted;
-  const layouts = useComputerLayouts(connection, directory.cores, layoutsActive, recoveries);
+  const layouts = useComputerLayouts(connection, directory.cores, layoutsActive);
   const rows = computerSpaces(directory.cores, layouts.views);
   const openedSpace = findOpenedSpace(rows, opened);
   const openedIndex = openedSpace

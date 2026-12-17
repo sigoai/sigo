@@ -4,8 +4,7 @@ import { createStore, type ManagedStore } from "@sigo/state";
 import {
   addDeviceCodeSchema,
   addDeviceLink,
-  issuedTicketSchema,
-  ticketStatusSchema,
+  type IssuedTicket,
   type TicketStatus,
 } from "../contract.ts";
 
@@ -18,9 +17,9 @@ export interface AddPhoneLogin {
 }
 
 export interface AddPhonePort {
-  issueTicket(): Promise<unknown>;
-  cancelTicket(ticket: string): Promise<unknown>;
-  ticketStatus(ticket: string): Promise<unknown>;
+  issueTicket(): Promise<IssuedTicket>;
+  cancelTicket(ticket: string): Promise<void>;
+  ticketStatus(ticket: string): Promise<TicketStatus>;
   issueLogin(): Promise<AddPhoneLogin | undefined>;
   cancelLogin(token: string): Promise<void>;
   computers(): Promise<readonly { readonly id: string; readonly name: string }[] | undefined>;
@@ -72,7 +71,7 @@ export function createAddPhoneAttemptStore(): ManagedStore<AddPhoneAttemptState>
         if (previous) await cancel(previous.port, previous.ticket, previous.login);
         if (request !== generation) return;
         const [issued, login, computers] = await Promise.allSettled([
-          Promise.resolve().then(async () => issuedTicketSchema.parse(await port.issueTicket())),
+          Promise.resolve().then(() => port.issueTicket()),
           Promise.resolve().then(() => port.issueLogin()),
           Promise.resolve().then(() => port.computers()),
         ]);
@@ -130,7 +129,7 @@ export function createAddPhoneAttemptStore(): ManagedStore<AddPhoneAttemptState>
     async check() {
       const issued = current;
       if (!issued) return undefined;
-      const status = ticketStatusSchema.parse(await issued.port.ticketStatus(issued.ticket));
+      const status = await issued.port.ticketStatus(issued.ticket);
       const { attempt } = get();
       if (current !== issued || attempt.kind !== "active") return undefined;
       set({ attempt: { ...attempt, status } });

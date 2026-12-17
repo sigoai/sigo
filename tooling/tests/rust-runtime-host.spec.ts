@@ -7,7 +7,6 @@ import { z } from "zod";
 
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
-  BOT_CONVERSATION_VERSION_MISMATCH,
   createBotResponseSchema,
   deleteBotResponseSchema,
   getBotDocumentResponseSchema,
@@ -112,7 +111,7 @@ test("unconfigured Computer never spawns Runtime, then wakes on demand for Bots 
 
     const badVerRes = await owner("/api/bots/get", { botId, protocolVersion: 99 });
     expect(badVerRes.status).toBe(409);
-    expect(await badVerRes.json()).toEqual({ error: BOT_CONVERSATION_VERSION_MISMATCH });
+    expect(await badVerRes.json()).toEqual({ error: "bot_conversation_version_mismatch" });
 
     const fetchedRes = await owner("/api/bots/get", {
       botId,

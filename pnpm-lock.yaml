@@ -970,12 +970,6 @@ importers:
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
-      '@sigo/relay':
-        specifier: workspace:*
-        version: link:../relay
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
@@ -1084,9 +1078,6 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -1235,9 +1226,6 @@ importers:
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -1340,9 +1328,6 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/terminals':
         specifier: workspace:*
         version: link:../terminals
@@ -1424,9 +1409,6 @@ importers:
       '@sigo/daemon-protocol':
         specifier: workspace:*
         version: link:../../packages/daemon-protocol
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store

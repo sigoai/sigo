@@ -9,11 +9,6 @@
       "types": "./src/client.ts",
       "import": "./dist/client.js"
     },
-    "./proto": {
-      "@sigo/source": "./src/client/proto-conversations.ts",
-      "types": "./src/client/proto-conversations.ts",
-      "import": "./dist/client/proto-conversations.js"
-    },
     "./contract": {
       "@sigo/source": "./src/contract.ts",
       "types": "./src/contract.ts",
@@ -38,7 +33,6 @@
   "dependencies": {
     "@sigo/daemon-protocol": "workspace:*",
     "@sigo/relay": "workspace:*",
-    "@sigo/secure-channel": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "zod": "^4.6.7"

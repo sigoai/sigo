@@ -1,3 +1,4 @@
+import { registerPush } from "@sigo/notifications/client";
 import {
   accountPushDevicePath,
   findWorkspacePushPayload,
@@ -44,7 +45,6 @@ import { AppState, Platform } from "react-native";
 import { z } from "zod";
 
 import { readBearer } from "./account/account-client.ts";
-import { registerPush } from "./environment-api.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
 import type { ComputerInbox } from "./inbox/account-inbox-feed.ts";
 import { liveActivityKey } from "./live-activity-key.ts";
@@ -152,7 +152,7 @@ export async function enablePush(service: URL, environmentId: string, signal: Ab
   );
   const { doneOnlyWhenAway } = loadPreferences();
   await registerPush(
-    relayConnectionFor(service, environmentId),
+    relayConnectionFor(service, environmentId).rpc,
     {
       registration,
       encryptionKey: key,

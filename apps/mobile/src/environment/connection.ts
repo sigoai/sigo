@@ -1,24 +1,25 @@
-import type { EnvironmentReply, WaitingApproval } from "@sigo/access/client";
+import { EnvironmentError, type WaitingApproval } from "@sigo/access/client";
 import type { ApprovalStatus } from "@sigo/access/contract";
-import type { DaemonRpcClient } from "@sigo/daemon-protocol";
-import type { TopicCursor, TopicState } from "@sigo/relay/contract";
+import {
+  EnvironmentRequestUnsent,
+  isDaemonRpcError,
+  StatusCode,
+  type DaemonRpcClient,
+} from "@sigo/daemon-protocol";
+import type { ChannelTopic, TopicState } from "@sigo/relay/channel-client";
+import type { TopicCursor } from "@sigo/relay/contract";
+import { ProtoInboxUnauthorizedError } from "@sigo/terminals/client";
 
 import type { MobileAccessLease } from "../security/access-scopes.ts";
 
-export {
-  EnvironmentError,
-  expectOk,
-  readJson,
-  type DeviceSigner,
-  type EnvironmentReply,
-} from "@sigo/access/client";
+export { EnvironmentError, type DeviceSigner } from "@sigo/access/client";
 
 /** An Inbox write lost its initiating connection before dispatch. */
-export class InboxConnectionChanged extends Error {}
+export class InboxConnectionChanged extends EnvironmentRequestUnsent {}
 
-export type StreamChannel = "terminal" | "conversations" | "files";
+export type StreamChannel = "terminal" | "files";
 
-/** A multiplexed stream carrying terminal records, conversation messages, or file messages. */
+/** A multiplexed stream carrying terminal records or file messages. */
 export interface RecordsTunnel {
   head: { status: number };
   body: AsyncIterable<Uint8Array>;
@@ -29,19 +30,17 @@ export interface RecordsTunnel {
 export interface EnvironmentConnection {
   readonly id: string;
   readonly access?: MobileAccessLease | undefined;
-  post(
-    path: string,
-    body: object,
-    signal: AbortSignal,
-    beforeSend?: () => void,
-  ): Promise<EnvironmentReply>;
-  topic?(
-    path: string,
-    parameters: Readonly<Record<string, unknown>>,
+  /** Gated client for the context clients; see `DaemonRpcSession`. */
+  readonly rpc: DaemonRpcClient;
+  /** Client for a write that `beforeSend` may still cancel right before its request leaves. */
+  readonly guardedRpc: (beforeSend: () => void) => DaemonRpcClient;
+  /** Follow a live subscription that every consumer of this connection shares. */
+  topic(
+    topic: ChannelTopic<unknown>,
     signal: AbortSignal,
     seed?: { cursor: TopicCursor; value: unknown },
   ): AsyncIterable<TopicState<unknown>>;
-  openRecords?(signal: AbortSignal, channel?: StreamChannel): Promise<RecordsTunnel>;
+  openRecords(signal: AbortSignal, channel?: StreamChannel): Promise<RecordsTunnel>;
   join(signal: AbortSignal): Promise<void>;
   /** Explicitly allow a grant for the next admission attempt. */
   enableEnrollment?(): void;
@@ -49,9 +48,15 @@ export interface EnvironmentConnection {
   cancelApproval?(signal: AbortSignal, verificationCode?: string): Promise<void>;
 }
 
-/** A connection whose context clients call typed RPCs over the Secure channel. */
-export interface RpcEnvironmentConnection extends EnvironmentConnection {
-  readonly rpc: DaemonRpcClient;
+/** Whether the computer answered that this device may not make the call, so nothing was applied. */
+export function isAccessDenied(error: unknown): boolean {
+  return (
+    error instanceof ProtoInboxUnauthorizedError ||
+    (error instanceof EnvironmentError && (error.status === 401 || error.status === 403)) ||
+    (isDaemonRpcError(error) &&
+      (error.status === StatusCode.UNAUTHENTICATED ||
+        error.status === StatusCode.PERMISSION_DENIED))
+  );
 }
 
 export { type WaitingApproval };

@@ -1,19 +1,14 @@
 import { type ApprovalStatus, type ChannelTicket } from "@sigo/access/contract";
-import {
-  CONVERSATIONS_CHANNEL_PATH,
-  MAX_CONVERSATIONS_MESSAGE_BYTES,
-} from "@sigo/conversations/contract";
 import { createDaemonRpcSession } from "@sigo/daemon-protocol";
-import { environmentTopic, EnvironmentUpdateRequired } from "@sigo/environment/client";
-import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
-import { INBOX_PATHS } from "@sigo/notifications/contract";
 import {
   ChannelCertificateRejected,
   RelayCloseError,
+  type ChannelState,
   type ChannelTopic,
+  type ProtoStreamOpen,
   topicUpdates,
-  valueTopic,
 } from "@sigo/relay/channel-client";
 import type { ChannelManager } from "@sigo/relay/channel-client";
 import {
@@ -22,33 +17,25 @@ import {
   type ChannelKeyCertificate,
 } from "@sigo/relay/contract";
 import { remoteEnvironmentKey } from "@sigo/state";
-import {
-  MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-  TERMINAL_RECORDS_PATH,
-} from "@sigo/terminals/contract";
+import { openProtoTerminalRecordsStream } from "@sigo/terminals/client";
+import { MAX_TERMINAL_RECORDS_MESSAGE_BYTES } from "@sigo/terminals/contract";
 
 import { mobileAccess } from "../security/access-scopes.ts";
 import {
   EnvironmentError,
   type EnvironmentConnection,
-  type RpcEnvironmentConnection,
+  type RecordsTunnel,
   type StreamChannel,
 } from "./connection.ts";
 import { AccessRefused, ApprovalPending, type WaitingApproval } from "./join.ts";
 
-const routes = {
-  terminal: {
-    path: TERMINAL_RECORDS_PATH,
-    maxBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-    priority: "interactive-terminal",
-  },
-  conversations: {
-    path: CONVERSATIONS_CHANNEL_PATH,
-    maxBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
-    priority: "metadata",
-  },
+/** JSON upgrade that Files still uses (removed by SIGO-1002). */
+const upgrades = {
   files: { path: FILES_CHANNEL_PATH, maxBytes: MAX_FILES_FRAME_BYTES, priority: "bulk" },
-} as const satisfies Record<StreamChannel, { path: string; maxBytes: number; priority: string }>;
+} as const satisfies Record<
+  Exclude<StreamChannel, "terminal">,
+  { path: string; maxBytes: number; priority: string }
+>;
 
 export interface PendingApproval {
   waiting: WaitingApproval;
@@ -59,7 +46,7 @@ export interface PendingApproval {
 export interface Target {
   readonly service: URL;
   readonly environmentId: string;
-  readonly connection: RpcEnvironmentConnection;
+  readonly connection: EnvironmentConnection;
   readonly lifetime: AbortSignal;
   pin?: string;
   certificate?: ChannelKeyCertificate;
@@ -75,6 +62,34 @@ export interface Target {
 
 export function channelKey(service: URL, environmentId: string) {
   return remoteEnvironmentKey({ origin: service.origin, environmentId });
+}
+
+/** Bound both directions of a message-framed stream, and end it when its reader stops. */
+function recordsTunnel({ stream, opened }: ProtoStreamOpen, maxBytes: number): RecordsTunnel {
+  function checkSize(bytes: Uint8Array) {
+    if (bytes.byteLength > maxBytes)
+      throw new Error("Secure channel record exceeds the route limit.");
+  }
+  return {
+    head: opened.head,
+    body: {
+      async *[Symbol.asyncIterator]() {
+        try {
+          for await (const bytes of opened.body) {
+            checkSize(bytes);
+            yield bytes;
+          }
+        } finally {
+          stream.reset();
+        }
+      },
+    },
+    send: (bytes) => {
+      checkSize(bytes);
+      return stream.send(Uint8Array.from(bytes));
+    },
+    close: () => stream.reset(),
+  };
 }
 
 function updateRequired(error: unknown) {
@@ -126,12 +141,32 @@ export function makeTarget(
     }
   }
 
+  /** Why calls are blocked until the user or the computer acts; a new attempt cannot clear these. */
+  function blockedBy({ status, failure }: ChannelState): Error | undefined {
+    if (status === "pending-approval" && target.pending?.status.state === "pending")
+      return new ApprovalPending(target.pending.waiting);
+    if (failure === "revoked") return new AccessRefused("device_revoked");
+    if (failure === "certificate") return new ChannelCertificateRejected();
+  }
+
+  /** An outdated side also stops a subscription, though a new call retries the handshake. */
+  function topicRefusal(state: ChannelState): Error | undefined {
+    if (target.updateRequired) return target.updateRequired;
+    const blocked = blockedBy(state);
+    if (blocked) return blocked;
+    if (state.status === "update-required") return new EnvironmentUpdateRequired("update_daemon");
+  }
+
   const topicDefinitions = new Map<
     string,
     { definition: ChannelTopic<unknown>; references: number }
   >();
   const session = createDaemonRpcSession({
     open: (options, signal) => run(signal, (active) => manager.openRawStream(id, options, active)),
+    gate: {
+      current: () => blockedBy(manager.state(id)),
+      observe: (listener) => manager.observe(id, listener),
+    },
     isGateError: (error) =>
       error instanceof AccessRefused ||
       error instanceof ApprovalPending ||
@@ -139,54 +174,22 @@ export function makeTarget(
       error instanceof ChannelCertificateRejected,
     signal: access.signal,
   });
-  const connection: RpcEnvironmentConnection = {
+  const connection: EnvironmentConnection = {
     id,
     access,
     rpc: session.rpc,
-    async post(path, body, signal, beforeSend) {
-      const lifetime = new AbortController();
-      const scope = AbortSignal.any([signal, lifetime.signal]);
-      const metadata =
-        path === ENVIRONMENT_STREAM_PATH ||
-        path === INBOX_PATHS.stream ||
-        path === "/api/layout/watch" ||
-        (path === "/api/terminal/previews" && !!body && "subscription" in body);
-      const response = await run(scope, (active) =>
-        manager.openRequest(id, path, body, {
-          signal: active,
-          priority: metadata ? "metadata" : "control",
-          compressible: true,
-          ...(beforeSend && { beforeSend }),
-        }),
-      );
-      return {
-        status: response.head.status,
-        async *chunks() {
-          yield* response.body;
-        },
-        async discard() {
-          lifetime.abort();
-        },
-      };
-    },
-    topic(path, parameters, signal, seed) {
-      const definition: ChannelTopic<unknown> =
-        path === ENVIRONMENT_STREAM_PATH ? environmentTopic : valueTopic(path, parameters);
+    guardedRpc: session.guardedRpc,
+    topic(definition, signal, seed) {
       const { key } = definition;
-      const lifetime = access?.signal ? AbortSignal.any([signal, access.signal]) : signal;
+      const lifetime = AbortSignal.any([signal, access.signal]);
       return topicUpdates((push, fail) => {
         const entry = topicDefinitions.get(key) ?? { definition, references: 0 };
         topicDefinitions.set(key, entry);
         entry.references++;
         const offValue = manager.subscribe(id, entry.definition, push, seed);
-        const offState = manager.observe(id, ({ status, failure }) => {
-          if (target.updateRequired) fail(target.updateRequired);
-          else if (status === "pending-approval" && target.pending?.status.state === "pending")
-            fail(new ApprovalPending(target.pending.waiting));
-          else if (failure === "revoked") fail(new AccessRefused("device_revoked"));
-          else if (status === "update-required")
-            fail(new EnvironmentUpdateRequired("update_daemon"));
-          else if (failure === "certificate") fail(new ChannelCertificateRejected());
+        const offState = manager.observe(id, (state) => {
+          const refusal = topicRefusal(state);
+          if (refusal) fail(refusal);
         });
         return () => {
           offState();
@@ -196,40 +199,16 @@ export function makeTarget(
       }, lifetime);
     },
     async openRecords(signal, channel = "terminal") {
-      const { path, priority, maxBytes } = routes[channel];
-      return run(signal, async (active) => {
-        const { stream, opened: response } = await manager.openUpgrade(
-          id,
-          path,
-          {
-            priority,
-            compressible: channel !== "terminal",
-          },
-          active,
+      if (channel === "terminal")
+        return recordsTunnel(
+          openProtoTerminalRecordsStream(session, { priority: "interactive-terminal" }, signal),
+          MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
         );
-        return {
-          head: response.head,
-          body: {
-            async *[Symbol.asyncIterator]() {
-              try {
-                for await (const bytes of response.body) {
-                  if (bytes.byteLength > maxBytes)
-                    throw new Error("Secure channel record exceeds the route limit.");
-                  yield bytes;
-                }
-              } finally {
-                stream.reset();
-              }
-            },
-          },
-          send: (bytes: Uint8Array) => {
-            if (bytes.byteLength > maxBytes)
-              throw new Error("Secure channel record exceeds the route limit.");
-            return stream.send(Uint8Array.from(bytes));
-          },
-          close: () => stream.reset(),
-        };
-      });
+      const { path, priority, maxBytes } = upgrades[channel];
+      const opened = await run(signal, (active) =>
+        manager.openUpgrade(id, path, { priority, compressible: true }, active),
+      );
+      return recordsTunnel(opened, maxBytes);
     },
     async join(signal) {
       await run(signal, (active) => manager.request(id, CHANNEL_PING_PATH, {}, { signal: active }));

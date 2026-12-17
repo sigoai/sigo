@@ -9,6 +9,7 @@ import {
   type BotTask,
 } from "@sigo/bots/contract";
 import { botDetailQueryOptions, useBotConversationSubscription } from "@sigo/bots/headless";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
@@ -308,10 +309,10 @@ test("renders a warm conversation on its first render while both live transports
   const client = {
     environmentKey: "local:env_local",
     environmentId: sampleBot.environmentId,
-    transport: {
-      postJson: vi.fn(() => new Promise<unknown>(() => undefined)),
-      openStream: vi.fn(() => new Promise<Response>(() => undefined)),
-    },
+    rpc: createFakeRpcClient(
+      () => new Promise<unknown>(() => undefined),
+      () => new ReadableStream<unknown>(),
+    ),
     snapshots: {
       readPresence: async () => null,
       readConversation: async () => null,
@@ -354,15 +355,15 @@ test("renders a warm conversation on its first render while both live transports
 
 test("streams a formatted reply without rendering the timeline and announces settlement once", async () => {
   const queries = createTestQueryClient();
-  const { readable, writable } = new TransformStream<Uint8Array>();
+  const { readable, writable } = new TransformStream<unknown>();
   const writer = writable.getWriter();
   const client = {
     environmentKey: "local:env_local",
     environmentId: sampleBot.environmentId,
-    transport: {
-      postJson: () => new Promise<unknown>(() => undefined),
-      openStream: async () => new Response(readable),
-    },
+    rpc: createFakeRpcClient(
+      () => new Promise<unknown>(() => undefined),
+      () => readable,
+    ),
     snapshots: {
       readPresence: async () => null,
       readConversation: async () => null,
@@ -371,7 +372,7 @@ test("streams a formatted reply without rendering the timeline and announces set
   };
   async function emit(event: BotStreamEvent & { protocolVersion?: number }) {
     await act(async () => {
-      await writer.write(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+      await writer.write({ eventJson: JSON.stringify(event) });
     });
   }
   const timelineCommit = vi.fn();

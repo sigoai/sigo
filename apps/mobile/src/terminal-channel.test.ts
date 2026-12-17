@@ -6,17 +6,14 @@ import {
 } from "@sigo/terminals/contract";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  EnvironmentError,
-  type EnvironmentConnection,
-  type RecordsTunnel,
-} from "./environment/connection.ts";
+import { EnvironmentError, type RecordsTunnel } from "./environment/connection.ts";
 import {
   ChannelClosed,
   InputRejected,
   openTerminalChannel,
   TakeRefused,
 } from "./terminal-channel.ts";
+import { fakeEnvironmentConnection } from "./test/environment-connection.ts";
 
 const reference = { environmentId: "env", coreId: "core", address: "t1" };
 
@@ -80,12 +77,10 @@ function environment(...tunnels: FakeTunnel[]) {
     if (!next) throw new Error("no tunnel");
     return next;
   });
-  const connection: EnvironmentConnection = {
-    id: "env",
-    post: vi.fn(),
-    join: vi.fn(async () => undefined),
+  const connection = fakeEnvironmentConnection({
     openRecords: open,
-  };
+    join: vi.fn(async () => undefined),
+  });
   return connection;
 }
 

@@ -231,7 +231,7 @@ vi.mock("./workspaces/workspace-join-sheet.tsx", () => ({
 }));
 
 vi.mock("./environment/relay.ts", () => {
-  const connection = { post: vi.fn(), stream: vi.fn(), access: undefined };
+  const connection = { stream: vi.fn(), access: undefined };
   return { relayConnectionFor: () => connection, reconnectMobileEnvironment: vi.fn() };
 });
 

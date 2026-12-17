@@ -64,7 +64,6 @@ const WORKTREE_ROUTES: Readonly<Record<string, TypedRoute>> = {
 const DOMAIN_CODE_HTTP_STATUS: Readonly<Record<string, number>> = {
   invalid_request: 400,
   session_required: 401,
-  invalid_proof: 403,
   control_denied: 403,
   outside_root: 403,
   core_unavailable: 404,

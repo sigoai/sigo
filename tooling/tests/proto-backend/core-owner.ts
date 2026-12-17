@@ -10,13 +10,13 @@ import {
   reportCorePower,
   selectCore,
 } from "../../../contexts/environment/src/client/core-management.ts";
-import { mapProtoAccessError } from "../../../contexts/environment/src/client/proto-access.ts";
 import {
   accountLinkRequestSchema,
   corePowerEventSchema,
   coreSelectRequestSchema,
 } from "../../../contexts/environment/src/contract.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
+import { rpcErrorResponse } from "./rpc-http-reply.ts";
 import {
   CORE_STATE_PATH,
   CORE_SELECT_PATH,
@@ -53,15 +53,10 @@ export const CORE_OWNER_ROUTES: Readonly<Record<string, TypedRoute>> = {
   ),
 };
 
-export function coreOwnerErrorResponse(error: unknown): Response {
-  const reply = mapProtoAccessError(error);
-  return Response.json(reply.body ?? {}, { status: reply.status });
-}
-
 /**
  * Register SIGO-840 Local-owner Environment, Account link, Core management, and Host daemon status
  * routes onto the shared proto test-helper registry (see `docs/agents/proto-test-helpers.md`).
  */
 export function registerProtoCoreOwnerRoutes(registry: ProtoBackendRegistry): void {
-  registerTypedRoutes(registry, CORE_OWNER_ROUTES, coreOwnerErrorResponse);
+  registerTypedRoutes(registry, CORE_OWNER_ROUTES, rpcErrorResponse);
 }

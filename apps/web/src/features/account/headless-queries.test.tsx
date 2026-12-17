@@ -63,9 +63,14 @@ describe("Bot settings public queries", () => {
     {
       name: "skills",
       read: (client: QueryClient, key: string, postJson: () => Promise<unknown>) =>
-        client.fetchQuery(skillsListQueryOptions(key, { postJson }, bot)),
+        client.fetchQuery(skillsListQueryOptions(key, createFakeRpcClient(postJson), bot)),
       useWrite(postJson: () => Promise<unknown>) {
-        const { mutateAsync } = useBotSkills(environment, { postJson }, bot, false).deleteSkill;
+        const { mutateAsync } = useBotSkills(
+          environment,
+          createFakeRpcClient(postJson),
+          bot,
+          false,
+        ).deleteSkill;
         return () => mutateAsync({ skillId: "skill-1" });
       },
       response: { deleted: true, skillId: "skill-1" },
@@ -330,10 +335,10 @@ describe("Account, Access, and Cloud query policy", () => {
         ...stubDevices,
         policy: "approve",
       });
-    const port = { read, write: vi.fn().mockResolvedValue(undefined) };
+    const port = { list: read, apply: vi.fn().mockResolvedValue(undefined) };
     const ownerOptions = ownerDevicesQueryOptions(owner, port);
     const remoteRead = vi.fn().mockResolvedValue(stubDevices);
-    const remoteOptions = ownerDevicesQueryOptions(remote, { ...port, read: remoteRead });
+    const remoteOptions = ownerDevicesQueryOptions(remote, { ...port, list: remoteRead });
     await client.fetchQuery(ownerOptions);
     await client.fetchQuery(remoteOptions);
     const { result } = renderHook(() => useOwnerDeviceAction(owner, port), {

@@ -6,23 +6,6 @@ export const SKILLS_NAMESPACE = "skills" as const;
 /** Required SQLite table/index/trigger prefix for `@sigo/skills` in `bots.sqlite`. */
 export const SKILLS_TABLE_PREFIX = "skill_" as const;
 
-/** Host daemon HTTP API paths for the Skills context. */
-export const SKILL_API_PATHS = {
-  list: "/api/skills/list",
-  get: "/api/skills/get",
-  save: "/api/skills/save",
-  delete: "/api/skills/delete",
-  toggle: "/api/skills/toggle",
-  forkOfficial: "/api/skills/fork-official",
-  importSkill: "/api/skills/import",
-  exportSkill: "/api/skills/export",
-  previewRevocation: "/api/skills/revocation/preview",
-  executeRevocation: "/api/skills/revocation/execute",
-  listVersions: "/api/skills/versions",
-  discoverCheckout: "/api/skills/checkout/discover",
-  catalog: "/api/skills/catalog",
-} as const;
-
 export const SKILL_SLUG_PATTERN: RegExp = /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$/;
 
 export const ALLOWED_SKILL_REFERENCE_EXTENSIONS: readonly string[] = [
