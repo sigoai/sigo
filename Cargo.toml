@@ -31,3 +31,10 @@ opt-level = 3
 
 [profile.release.package.sigo-terminal-renderer]
 opt-level = 3
+
+# Isolated profile for cargo-bloat diagnostics (ADR-0080): keeps symbols in target/<triple>/bloat/
+# so cargo-bloat never triggers a second fat-LTO rebuild or overwrites the stripped release binary.
+[profile.bloat]
+inherits = "release"
+strip = "debuginfo"
+lto = "thin"

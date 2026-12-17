@@ -454,9 +454,10 @@ test("uses the execution plan only after incremental CI is enabled", () => {
 });
 
 test.each([
-  ["Cargo.toml", ["static", "types", "rust", "test", "test-discovery"]],
+  ["Cargo.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
   ["deny.toml", ["static", "types", "rust", "test", "test-discovery"]],
-  ["rust-toolchain.toml", ["static", "types", "rust", "test", "test-discovery"]],
+  [".config/nextest.toml", ["static", "types", "rust", "test", "test-discovery"]],
+  ["rust-toolchain.toml", ["static", "types", "rust", "test", "test-discovery", "cli-binary"]],
   [
     "crates/sigo/src/main.rs",
     ["static", "types", "rust", "test", "test-discovery", "cli-binary", "e2e-real-core", "desktop"],

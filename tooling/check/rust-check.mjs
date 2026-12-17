@@ -1,5 +1,5 @@
 // Root Rust quality gate (invoked by `pnpm rust:check`):
-// cargo fmt --check, workspace clippy (-D warnings), workspace tests,
+// cargo fmt --check, workspace clippy (-D warnings), workspace tests (via cargo-nextest + doctests),
 // wasm32 clippy for sigo-terminal-renderer, and cargo-deny checks.
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -36,7 +36,22 @@ if (!probe("cargo", ["--version"])) {
 
 runCargo(["fmt", "--all", "--check"]);
 runCargo(["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"]);
-runCargo(["test", "--locked", "--workspace"]);
+
+if (probe("cargo", ["nextest", "--version"])) {
+  const nextestArgs = ["nextest", "run", "--locked", "--workspace"];
+  if (ci) nextestArgs.push("--profile", "ci");
+  runCargo(nextestArgs);
+  runCargo(["test", "--doc", "--locked", "--workspace"]);
+} else if (ci) {
+  throw new Error(
+    "CI requires cargo-nextest to run Rust workspace tests in parallel (install via taiki-e/install-action).",
+  );
+} else {
+  console.error(
+    "cargo-nextest not found (install with `cargo install cargo-nextest --locked`): falling back to cargo test.",
+  );
+  runCargo(["test", "--locked", "--workspace"]);
+}
 
 const sysroot = probe("rustc", ["--print", "sysroot"]);
 const hasWasmTarget =

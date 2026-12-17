@@ -17,7 +17,7 @@ on:
       web-shards:
         description: Web unit shard count for hosted timing experiments
         type: choice
-        default: "1"
+        default: "3"
         options: ["1", "2", "3", "4"]
 permissions:
   contents: read
@@ -53,7 +53,7 @@ jobs:
           BEFORE: ${{ github.event.before }}
           PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
           CI_PLAN_MODE: ${{ vars.SIGO_CI_PLAN }}
-          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
+          CI_WEB_SHARDS: ${{ inputs.web-shards || '3' }}
         run: node tooling/check/ci-scope.mjs
   static:
     needs: plan
@@ -137,7 +137,10 @@ jobs:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'rust')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
+    env:
+      # Shrink dev/test DWARF payloads and rust-cache archives while keeping panic line numbers.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
         with:
@@ -147,54 +150,29 @@ jobs:
           rust-components: rustfmt, clippy
           terminal-vt: "false"
           playwright-cache: "false"
-      - name: Install Linux musl target and Rust audit tools
-        shell: bash
-        run: |
-          # The hosted runner image can ship a stale packages.microsoft.com source whose
-          # InRelease now returns 403; drop only that source before updating Ubuntu lists.
-          sudo sh -c '
-            for list in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
-              if [ -f "$list" ] && grep -q "packages.microsoft.com" "$list"; then rm -f "$list"; fi
-            done
-          '
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends musl-tools
-          rustup target add x86_64-unknown-linux-musl
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deny,cargo-bloat
+          tool: cargo-deny,cargo-nextest,mold
+      - name: Enable mold linker for Linux host dev/test builds
+        shell: bash
+        run: |
+          if command -v mold >/dev/null 2>&1; then
+            mkdir -p "$HOME/.local/bin"
+            ln -sf "$(command -v mold)" "$HOME/.local/bin/ld.mold"
+            export PATH="$HOME/.local/bin:$PATH"
+            if printf 'int main(void) { return 0; }\n' | cc -x c - -fuse-ld=mold -o /tmp/sigo-mold-probe 2>/dev/null; then
+              rm -f /tmp/sigo-mold-probe
+              echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+              echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+            fi
+          fi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: .
+          shared-key: rust-check
       - run: pnpm proto:gen
       - uses: ./.github/actions/setup-herdr-core
       - run: pnpm rust:check
-      - name: Run herdr-client real-hc contract tests
-        run: cargo test --locked -p herdr-client --test real_hc_contract -- --nocapture
-      - name: Build static Linux musl release binary
-        run: cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
-      - name: Enforce <= 16 MiB executable size budget with cargo-bloat
-        run: node tooling/check/rust-size-budget.mjs --target x86_64-unknown-linux-musl --require-bloat
-      - name: Require Rust CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
-        run: >-
-          node tooling/check/measure-cli-startup.mjs
-          target/x86_64-unknown-linux-musl/release/sigo
-          --budget-p50 5 --budget-p99 15 --warmup 1 --samples 100 --baseline auto
-      - name: Require Rust CLI dynamic completion budgets (p50 <= 5 ms)
-        run: >-
-          node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs
-          target/x86_64-unknown-linux-musl/release/sigo
-          --budget-p50 5 --baseline auto
-      - name: Require Rust Host daemon start-to-hello budget (p95 <= 50 ms)
-        run: >-
-          node --conditions=@sigo/source tooling/check/measure-daemon-startup.mjs
-          target/x86_64-unknown-linux-musl/release/sigo
-          --warmup 1 --samples 100 --budget-p95 50
-      - name: Require Rust Host daemon memory budgets (ADR-0072)
-        run: >-
-          node --conditions=@sigo/source tooling/check/measure-daemon-memory.mjs
-          target/x86_64-unknown-linux-musl/release/sigo
-          --hc "$(command -v hc)"
       - name: Run bidirectional Rust <-> TS Secure channel differential fuzzing
         run: node --conditions=@sigo/source tooling/check/channel-interop.mjs
       - name: Run sigo-service-client contract tests against local Workers
@@ -269,7 +247,7 @@ jobs:
         name: Audit selected suite and shard coverage
         env:
           CI_TEST_JOBS: ${{ needs.plan.outputs.jobs }}
-          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
+          CI_WEB_SHARDS: ${{ inputs.web-shards || '3' }}
         run: node tooling/check/ci-test-discovery.mjs
   test-web:
     needs: [plan, test-discovery]
@@ -290,6 +268,10 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           playwright-cache: "false"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: .
+          shared-key: wasm-renderer
       - run: pnpm build:test --filter='@sigo/web^...'
       - name: Run Web unit shard
         env:
@@ -313,6 +295,10 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           playwright-cache: "false"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: .
+          shared-key: wasm-renderer
       - run: pnpm test:unit:run --lane=integration
   test-browser:
     needs: [plan, test-discovery]
@@ -353,8 +339,12 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
+          # Only Linux builds @sigo/web for standalone CLI E2E; macOS only verifies daemon-service.spec.ts.
+          terminal-vt: ${{ matrix.os == 'ubuntu-24.04' && 'true' || 'false' }}
           playwright-cache: "false"
-      - if: runner.os == 'Linux'
+      - name: Install Linux musl target
+        if: runner.os == 'Linux'
+        shell: bash
         run: |
           # The hosted runner image can ship a stale packages.microsoft.com source whose
           # InRelease now returns 403; drop only that source before updating Ubuntu lists.
@@ -366,22 +356,54 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
+      - if: runner.os == 'Linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-bloat
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: .
+          shared-key: cli-binary-${{ matrix.os }}
+      - name: Build static Linux musl release binary and test dependencies
+        if: runner.os == 'Linux'
+        run: |
           pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
           cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
           mkdir -p target/release
           cp target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
-      - if: runner.os == 'macOS'
+      - name: Build macOS release binary and service test dependencies
+        if: runner.os == 'macOS'
         run: |
-          pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
+          pnpm build:test --filter=@sigo/server... --filter=@sigo/relay-worker...
           pnpm build:cli
-      - name: Enforce <= 16 MiB executable size budget
+      - name: Enforce <= 16 MiB executable size budget (Linux)
+        if: runner.os == 'Linux'
+        env:
+          REQUIRE_BLOAT: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--require-bloat' || '' }}
+        run: node tooling/check/rust-size-budget.mjs --target x86_64-unknown-linux-musl ${REQUIRE_BLOAT:+"$REQUIRE_BLOAT"}
+      - name: Enforce <= 16 MiB executable size budget (macOS)
+        if: runner.os == 'macOS'
         run: node tooling/check/rust-size-budget.mjs
       - name: Require CLI cold-start budgets (p50 <= 5 ms, p99 <= 15 ms)
         if: runner.os == 'Linux'
-        run: node tooling/check/measure-cli-startup.mjs --warmup 1 --baseline auto --budget-p50 5 --budget-p99 15 target/release/sigo
+        run: node tooling/check/measure-cli-startup.mjs --warmup 1 --samples 100 --baseline auto --budget-p50 5 --budget-p99 15 target/x86_64-unknown-linux-musl/release/sigo
       - name: Require cached completion median <= 5 ms
         if: runner.os == 'Linux'
-        run: node tooling/check/measure-cli-completion.mjs --baseline auto --budget-p50 5 target/release/sigo
+        run: node --conditions=@sigo/source tooling/check/measure-cli-completion.mjs --baseline auto --budget-p50 5 target/x86_64-unknown-linux-musl/release/sigo
+      - name: Require Rust Host daemon start-to-hello budget (p95 <= 50 ms)
+        if: runner.os == 'Linux'
+        run: >-
+          node --conditions=@sigo/source tooling/check/measure-daemon-startup.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --warmup 1 --samples 100 --budget-p95 50
+      - if: runner.os == 'Linux'
+        uses: ./.github/actions/setup-herdr-core
+      - name: Require Rust Host daemon memory budgets (ADR-0072)
+        if: runner.os == 'Linux'
+        run: >-
+          node --conditions=@sigo/source tooling/check/measure-daemon-memory.mjs
+          target/x86_64-unknown-linux-musl/release/sigo
+          --hc "$(command -v hc)"
       - name: Prepare the disposable Linux user service manager
         if: runner.os == 'Linux'
         shell: bash
@@ -406,8 +428,6 @@ jobs:
         run: pnpm test:e2e --project=web --workers=1 tooling/tests/daemon-service.spec.ts
       - if: runner.os == 'Linux'
         run: pnpm exec playwright install --with-deps chromium
-      - if: runner.os == 'Linux'
-        uses: ./.github/actions/setup-herdr-core
       - name: Verify the standalone binary against isolated core and Service
         if: runner.os == 'Linux'
         run: pnpm test:e2e --project=web --workers=1 tooling/tests/sigo-cli.spec.ts tooling/tests/cli-doctor.spec.ts tooling/tests/token-login.spec.ts tooling/tests/conversations-bridge.spec.ts tooling/tests/conversations-bridge-controls.spec.ts
@@ -662,7 +682,7 @@ jobs:
         env:
           CI_RESULTS: ${{ toJSON(needs) }}
           PLANNED_JOBS: ${{ needs.plan.outputs.jobs }}
-          CI_WEB_SHARDS: ${{ inputs.web-shards || '1' }}
+          CI_WEB_SHARDS: ${{ inputs.web-shards || '3' }}
           CI_SHARD_PROOFS: ${{ runner.temp }}/sigo-ci-proofs
         run: node tooling/check/ci-ok.mjs
   verification-shadow:

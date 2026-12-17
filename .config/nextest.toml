@@ -1,0 +1,18 @@
+# Workspace cargo-nextest configuration (ADR-0080).
+[test-groups.process-heavy]
+max-threads = 2
+
+[profile.default]
+fail-fast = true
+slow-timeout = { period = "30s", terminate-after = 4 }
+
+[[profile.default.overrides]]
+filter = "binary(terminal_data_plane) | binary(tasks_supervisor_hc) | binary(agent_blackbox) | binary(coding_plan_resume) | binary(update_rollback) | binary(runtime_host) | binary(real_hc_contract) | binary(bot_durable_turns_sigkill)"
+test-group = "process-heavy"
+
+[profile.ci]
+fail-fast = false
+retries = 0
+status-level = "fail"
+final-status-level = "flaky"
+slow-timeout = { period = "45s", terminate-after = 4 }

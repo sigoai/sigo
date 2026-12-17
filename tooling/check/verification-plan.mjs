@@ -19,7 +19,7 @@ const SHARED_INPUT =
 const DESIGN_INPUT =
   /^docs\/(?:design|design-system)\/|^tooling\/tests\/(?:playwright-)?gallery[.-]/;
 const RUST_INPUT =
-  /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|rustfmt\.toml$|deny\.toml$|crates\/)/;
+  /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|rustfmt\.toml$|deny\.toml$|\.config\/nextest\.toml$|crates\/)/;
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
@@ -74,7 +74,7 @@ const CHECKS = {
   "cli-binary": {
     prerequisites: ["build:e2e", "herdr-core"],
     matches: (file) =>
-      /^(?:crates\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-(?:startup|completion)\.)/.test(
+      /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|crates\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/(?:rust-size-budget|measure-(?:cli-(?:startup|completion)|daemon-(?:startup|memory)))\.)/.test(
         file,
       ),
   },
