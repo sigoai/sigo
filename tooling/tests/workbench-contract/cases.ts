@@ -399,7 +399,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
   },
   {
     id: "handoff-report",
-    title: "接力上报：本机主人能报焦点与离开状态，受信设备没有这组接口（404）",
+    title: "接力上报：本机主人能报焦点与离开状态，受信设备被拒绝（403 owner_only）",
     async run({ env, coreId }) {
       const client = await env.client("contract-handoff");
       const owner = client.holder.kind === "computer";
@@ -420,9 +420,9 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
               { status: 400, body: { error: "invalid_request" } },
             ]
           : [
-              { status: 404, body: { error: "not_found" } },
-              { status: 404, body: { error: "not_found" } },
-              { status: 404, body: { error: "not_found" } },
+              { status: 403, body: { error: "owner_only" } },
+              { status: 403, body: { error: "owner_only" } },
+              { status: 403, body: { error: "owner_only" } },
             ],
       );
     },
@@ -432,15 +432,10 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
     title: "请求体超过 4096 字节：413 payload_too_large，不处理",
     async run({ env, coreId }) {
       const client = await env.client("contract-oversized");
-      const request = client.requestText(
+      const reply = await client.requestText(
         "/api/layout",
         JSON.stringify({ coreId, padding: "x".repeat(5000) }),
       );
-      if (client.holder.kind === "device") {
-        await expect(request).rejects.toThrow("Peer reset stream.");
-        return;
-      }
-      const reply = await request;
       expect({ status: reply.status, body: reply.body }).toEqual({
         status: 413,
         body: { error: "payload_too_large" },

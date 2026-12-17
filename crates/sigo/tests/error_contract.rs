@@ -40,14 +40,14 @@ const FAKED_METHODS: &[&str] = &[
     proto::METHOD_ENVIRONMENT_HELLO,
     proto::METHOD_ENVIRONMENT_STATUS,
     proto::METHOD_ENVIRONMENT_DIAGNOSTICS,
-    proto::METHOD_WORKBENCH_GET_CATALOG,
-    proto::METHOD_WORKBENCH_READ_SCREEN,
-    proto::METHOD_TERMINAL_SEND_INPUT,
-    proto::METHOD_TERMINAL_EXEC_PROGRAM,
-    proto::METHOD_AGENT_LIST,
-    proto::METHOD_AGENT_WAIT,
-    proto::METHOD_AGENT_REPLY,
-    proto::METHOD_AGENT_STOP,
+    proto::terminals::v1::workbench_service::methods::GET_CATALOG,
+    proto::terminals::v1::workbench_service::methods::READ_SCREEN,
+    proto::terminal::v1::terminal_service::methods::SEND_INPUT,
+    proto::terminal::v1::terminal_service::methods::EXEC_PROGRAM,
+    proto::terminals::v1::agent_service::methods::LIST_AGENTS,
+    proto::terminals::v1::agent_service::methods::WAIT_AGENT,
+    proto::terminals::v1::agent_service::methods::REPLY_AGENT,
+    proto::terminals::v1::agent_service::methods::STOP_AGENT,
     proto::METHOD_OWNER_ACCESS_LIST_DEVICES,
     proto::METHOD_OWNER_ACCESS_SET_POLICY,
     proto::METHOD_OWNER_ACCESS_REVOKE_DEVICE,
@@ -633,8 +633,14 @@ async fn local_daemon_failures_after_a_successful_catalog_read() {
     for (failure, trailer) in trailers() {
         let fixture = Fixture::new().daemon(
             Daemon::failing(trailer)
-                .ok(proto::METHOD_WORKBENCH_GET_CATALOG, &local_catalog())
-                .ok(proto::METHOD_AGENT_LIST, &blocked_agents())
+                .ok(
+                    proto::terminals::v1::workbench_service::methods::GET_CATALOG,
+                    &local_catalog(),
+                )
+                .ok(
+                    proto::terminals::v1::agent_service::methods::LIST_AGENTS,
+                    &blocked_agents(),
+                )
                 .ok(
                     proto::METHOD_OWNER_ACCESS_LIST_DEVICES,
                     &proto::access::v1::ListOwnerDevicesResponse {
@@ -671,24 +677,30 @@ async fn local_daemon_failures_after_a_successful_catalog_read() {
     ] {
         let fixture = Fixture::new().daemon(
             Daemon::default()
-                .ok(proto::METHOD_WORKBENCH_GET_CATALOG, &local_catalog())
-                .ok(proto::METHOD_AGENT_LIST, &blocked_agents())
                 .ok(
-                    proto::METHOD_TERMINAL_SEND_INPUT,
+                    proto::terminals::v1::workbench_service::methods::GET_CATALOG,
+                    &local_catalog(),
+                )
+                .ok(
+                    proto::terminals::v1::agent_service::methods::LIST_AGENTS,
+                    &blocked_agents(),
+                )
+                .ok(
+                    proto::terminal::v1::terminal_service::methods::SEND_INPUT,
                     &term_v1::SendInputResponse {
                         accepted: false,
                         error_code: code.to_owned(),
                     },
                 )
                 .ok(
-                    proto::METHOD_TERMINAL_EXEC_PROGRAM,
+                    proto::terminal::v1::terminal_service::methods::EXEC_PROGRAM,
                     &term_v1::ExecProgramResponse {
                         error_code: code.to_owned(),
                         ..Default::default()
                     },
                 )
                 .ok(
-                    proto::METHOD_AGENT_REPLY,
+                    proto::terminals::v1::agent_service::methods::REPLY_AGENT,
                     &terms_v1::ReplyAgentResponse {
                         error_code: code.to_owned(),
                         ..Default::default()

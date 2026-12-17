@@ -24,7 +24,6 @@ use herdr_client::session::CoreSession;
 use herdr_client::types::{
     Terminal as CoreTerminal, TerminalListParams, TerminalRunParams, TerminalState,
 };
-use prost::Message as _;
 use rusqlite::params;
 use serde::Serialize;
 use serde_json::Value;
@@ -36,8 +35,8 @@ use sigo_protocol::terminals::v1::{
     GetAgentLimitsResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
     RemoveScratchRequest, RemoveScratchResponse, ScratchTerminalRef, SummonScratchRequest,
     SummonScratchResponse, WorktreeBranchPlanKind, WorktreeCatalogCheckout, WorktreeCatalogKind,
-    WorktreeIntent, WorktreeIntentKind, WorktreeSource, WorktreeSpaceRef, enter_worktree_request,
-    summon_scratch_request,
+    WorktreeIntent, WorktreeIntentKind, WorktreeService, WorktreeSource, WorktreeSpaceRef,
+    enter_worktree_request, summon_scratch_request,
 };
 use sigo_protocol::{
     DOMAIN_CODE_AGENT_AVAILABILITY_UNKNOWN, DOMAIN_CODE_CONTROL_DENIED,
@@ -47,20 +46,17 @@ use sigo_protocol::{
     DOMAIN_CODE_WORKTREE_CATALOG_UNAVAILABLE, DOMAIN_CODE_WORKTREE_EXISTS,
     DOMAIN_CODE_WORKTREE_FAILED, DOMAIN_CODE_WORKTREE_OPEN_FAILED,
     DOMAIN_CODE_WORKTREE_SOURCE_CHANGED, DOMAIN_CODE_WORKTREE_SPAWN_FAILED,
-    DOMAIN_CODE_WORKTREE_STATE_CHANGED, METHOD_WORKTREE_ENTER,
-    METHOD_WORKTREE_GET_AGENT_AVAILABILITY, METHOD_WORKTREE_GET_AGENT_LIMITS,
-    METHOD_WORKTREE_GET_CATALOG, METHOD_WORKTREE_REMOVE_SCRATCH, METHOD_WORKTREE_SUMMON_SCRATCH,
+    DOMAIN_CODE_WORKTREE_STATE_CHANGED,
 };
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::open_query_only_existing;
 use sigo_types::time::{Clock, SystemClock, parse_rfc3339};
 use tokio::process::Command;
 use tokio::sync::{Mutex, watch};
 
-use crate::access::SessionCaller;
 use crate::agents::projection::AgentProjectionManager;
 use crate::layout::{LayoutManager, VersionedSnapshot};
-use crate::peer::PeerCredentials;
+use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
 
@@ -1250,140 +1246,82 @@ impl WorktreeManager {
     }
 }
 
-/// Registers `WorktreeService` handlers on an `RpcServer` for a Local owner peer.
-pub fn register_worktree_handlers(
-    server: &RpcServer,
+/// Generated `sigo.terminals.v1.WorktreeService` implementation (ADR-0081).
+pub struct WorktreeRpcService {
     state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    register_worktree_handlers_for_caller(server, state, SessionCaller::Local(peer));
 }
 
-/// Registers `WorktreeService` handlers on an `RpcServer` for either a Local owner
-/// or a Trusted Relay device caller.
-pub fn register_worktree_handlers_for_caller(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKTREE_GET_CATALOG, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = GetWorktreeCatalogRequest::decode(body.as_slice()).map_err(|err| {
-                    invalid_req(format!("Invalid GetWorktreeCatalogRequest: {err}"))
-                })?;
-                let resp = state.worktree.get_worktree_catalog(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+impl WorktreeRpcService {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
+}
+
+impl WorktreeService<DaemonAuthorizer> for WorktreeRpcService {
+    async fn get_worktree_catalog(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetWorktreeCatalogRequest,
+    ) -> Result<GetWorktreeCatalogResponse, Trailer> {
+        self.state.worktree.get_worktree_catalog(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes_to_completion(METHOD_WORKTREE_ENTER, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = EnterWorktreeRequest::decode(body.as_slice())
-                    .map_err(|err| invalid_req(format!("Invalid EnterWorktreeRequest: {err}")))?;
-                let may_control = caller.is_local_owner() || state.allow_remote_writes;
-                let resp = state.worktree.enter_worktree(req, may_control).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn enter_worktree(
+        &self,
+        caller: WorkbenchCtx,
+        request: EnterWorktreeRequest,
+    ) -> Result<EnterWorktreeResponse, Trailer> {
+        let may_control = caller.caller().is_local_owner() || self.state.allow_remote_writes;
+        self.state
+            .worktree
+            .enter_worktree(request, may_control)
+            .await
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKTREE_GET_AGENT_AVAILABILITY, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = GetAgentAvailabilityRequest::decode(body.as_slice()).map_err(|err| {
-                    invalid_req(format!("Invalid GetAgentAvailabilityRequest: {err}"))
-                })?;
-                let may_control = caller.is_local_owner() || state.allow_remote_writes;
-                let resp = state
-                    .worktree
-                    .get_agent_availability(req, may_control)
-                    .await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn get_agent_availability(
+        &self,
+        caller: WorkbenchCtx,
+        request: GetAgentAvailabilityRequest,
+    ) -> Result<GetAgentAvailabilityResponse, Trailer> {
+        let may_control = caller.caller().is_local_owner() || self.state.allow_remote_writes;
+        self.state
+            .worktree
+            .get_agent_availability(request, may_control)
+            .await
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKTREE_GET_AGENT_LIMITS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = GetAgentLimitsRequest::decode(body.as_slice())
-                    .map_err(|err| invalid_req(format!("Invalid GetAgentLimitsRequest: {err}")))?;
-                let resp = state.worktree.get_agent_limits(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn get_agent_limits(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetAgentLimitsRequest,
+    ) -> Result<GetAgentLimitsResponse, Trailer> {
+        self.state.worktree.get_agent_limits(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes_to_completion(
-            METHOD_WORKTREE_SUMMON_SCRATCH,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                async move {
-                    caller.require_workbench_access(&state.access)?;
-                    let req = SummonScratchRequest::decode(body.as_slice()).map_err(|err| {
-                        invalid_req(format!("Invalid SummonScratchRequest: {err}"))
-                    })?;
-                    let may_control = caller.is_local_owner() || state.allow_remote_writes;
-                    let env_id = state.environment_id();
-                    let resp = state
-                        .worktree
-                        .summon_scratch(req, &env_id, may_control)
-                        .await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn summon_scratch(
+        &self,
+        caller: WorkbenchCtx,
+        request: SummonScratchRequest,
+    ) -> Result<SummonScratchResponse, Trailer> {
+        let may_control = caller.caller().is_local_owner() || self.state.allow_remote_writes;
+        let env_id = self.state.environment_id();
+        self.state
+            .worktree
+            .summon_scratch(request, &env_id, may_control)
+            .await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_WORKTREE_REMOVE_SCRATCH,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                async move {
-                    caller.require_workbench_access(&state.access)?;
-                    let req = RemoveScratchRequest::decode(body.as_slice()).map_err(|err| {
-                        invalid_req(format!("Invalid RemoveScratchRequest: {err}"))
-                    })?;
-                    let may_control = caller.is_local_owner() || state.allow_remote_writes;
-                    let env_id = state.environment_id();
-                    let resp = state
-                        .worktree
-                        .remove_scratch(req, &env_id, may_control)
-                        .await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn remove_scratch(
+        &self,
+        caller: WorkbenchCtx,
+        request: RemoveScratchRequest,
+    ) -> Result<RemoveScratchResponse, Trailer> {
+        let may_control = caller.caller().is_local_owner() || self.state.allow_remote_writes;
+        let env_id = self.state.environment_id();
+        self.state
+            .worktree
+            .remove_scratch(request, &env_id, may_control)
+            .await
     }
 }
 

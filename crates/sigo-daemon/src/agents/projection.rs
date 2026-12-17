@@ -22,7 +22,7 @@ use sigo_protocol::terminals::v1::{
     ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse, ReplyInputKind, StopAgentRequest,
     StopAgentResponse, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
-use sigo_rpc::{ResponseSink, RpcContext, RpcResponseWriter, StatusCode, Trailer};
+use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
 use sigo_types::sync::{MutexExt, RwLockExt};
 use tokio::sync::{Mutex, Notify, broadcast, watch};
 
@@ -993,11 +993,10 @@ impl AgentProjectionManager {
     pub async fn wait_agent(
         &self,
         req: WaitAgentRequest,
-        writer: RpcResponseWriter,
-        ctx: RpcContext,
+        sink: ResponseSink<WaitAgentResponse>,
+        ctx: &RpcContext,
     ) -> Result<(), Trailer> {
-        self.wait_agent_mapped(req, ResponseSink::new(writer), ctx, |resp| resp)
-            .await
+        self.wait_agent_mapped(req, sink, ctx, |resp| resp).await
     }
 
     /// Streams `WaitAgent` state transitions until `Done`, error, timeout, or cancellation
@@ -1006,7 +1005,7 @@ impl AgentProjectionManager {
         &self,
         req: WaitAgentRequest,
         writer: ResponseSink<M>,
-        ctx: RpcContext,
+        ctx: &RpcContext,
         map_response: F,
     ) -> Result<(), Trailer>
     where

@@ -17,6 +17,9 @@ export const relayDevice: WorkbenchTransport = {
   coreEventSessions: 1,
   multiClient: true,
   deviations: {},
+  notApplicable: {
+    "oversized-body": "Typed RPCs over the Secure channel have no HTTP body limit (ADR-0081).",
+  },
   async start({ root, core, browser }) {
     const linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
     const { target } = linked;

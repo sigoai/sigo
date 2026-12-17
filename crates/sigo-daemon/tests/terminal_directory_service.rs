@@ -23,14 +23,9 @@ use sigo_protocol::terminals::v1::{
     ReadFinishedScreenResponse, ReadTerminalPreviewsRequest, ReadTerminalPreviewsResponse,
     RerunTerminalRequest, RerunTerminalResponse, StageScreenshotRequest, StageScreenshotResponse,
     StreamTerminalPreviewsRequest, StreamTerminalPreviewsResponse,
-    stream_terminal_previews_response,
+    stream_terminal_previews_response, terminal_directory_service::methods as dir_methods,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_TERMINAL_UNAVAILABLE, METHOD_TERMINAL_DIRECTORY_LIST,
-    METHOD_TERMINAL_DIRECTORY_READ_FINISHED_SCREEN, METHOD_TERMINAL_DIRECTORY_READ_PREVIEWS,
-    METHOD_TERMINAL_DIRECTORY_RERUN, METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT,
-    METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS,
-};
+use sigo_protocol::{DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_TERMINAL_UNAVAILABLE};
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::net::UnixStream;
 use uuid::Uuid;
@@ -244,7 +239,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     // --- Test 1: ListDirectory ---
     let dir_resp: ListDirectoryResponse = rpc
         .unary(
-            METHOD_TERMINAL_DIRECTORY_LIST,
+            dir_methods::LIST_DIRECTORY,
             &ListDirectoryRequest { refresh: true },
             opts.clone(),
         )
@@ -277,7 +272,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     // --- Test 2: ReadFinishedScreen ---
     let snap: ReadFinishedScreenResponse = rpc
         .unary(
-            METHOD_TERMINAL_DIRECTORY_READ_FINISHED_SCREEN,
+            dir_methods::READ_FINISHED_SCREEN,
             &ReadFinishedScreenRequest {
                 reference: Some(DirectoryTerminalRef {
                     environment_id: env_id.clone(),
@@ -294,7 +289,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     // Live terminal must be rejected with NOT_FOUND / terminal_unavailable.
     let live_err = rpc
         .unary::<ReadFinishedScreenRequest, ReadFinishedScreenResponse>(
-            METHOD_TERMINAL_DIRECTORY_READ_FINISHED_SCREEN,
+            dir_methods::READ_FINISHED_SCREEN,
             &ReadFinishedScreenRequest {
                 reference: Some(DirectoryTerminalRef {
                     environment_id: env_id.clone(),
@@ -322,12 +317,12 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     };
     let (r1, r2) = tokio::join!(
         rpc.unary::<RerunTerminalRequest, RerunTerminalResponse>(
-            METHOD_TERMINAL_DIRECTORY_RERUN,
+            dir_methods::RERUN_TERMINAL,
             &rerun_req,
             opts.clone(),
         ),
         rpc.unary::<RerunTerminalRequest, RerunTerminalResponse>(
-            METHOD_TERMINAL_DIRECTORY_RERUN,
+            dir_methods::RERUN_TERMINAL,
             &rerun_req,
             opts.clone(),
         ),
@@ -366,7 +361,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     for _ in 0..40 {
         let previews: ReadTerminalPreviewsResponse = rpc
             .unary(
-                METHOD_TERMINAL_DIRECTORY_READ_PREVIEWS,
+                dir_methods::READ_TERMINAL_PREVIEWS,
                 &ReadTerminalPreviewsRequest {
                     references: vec![DirectoryTerminalRef {
                         environment_id: env_id.clone(),
@@ -392,7 +387,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     assert!(ready_preview, "expected BEFORE_DELTA in preview");
 
     let mut preview_stream = rpc
-        .open_call(METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS, opts.clone())
+        .open_call(dir_methods::STREAM_TERMINAL_PREVIEWS, opts.clone())
         .expect("StreamTerminalPreviews open_call");
     preview_stream
         .send_request(&StreamTerminalPreviewsRequest {
@@ -471,7 +466,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
     let png_bytes = BASE64_STANDARD.decode(SAMPLE_PNG_B64).unwrap();
     let staged: StageScreenshotResponse = rpc
         .unary(
-            METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT,
+            dir_methods::STAGE_SCREENSHOT,
             &StageScreenshotRequest {
                 target: Some(DirectoryTerminalRef {
                     environment_id: env_id.clone(),
@@ -494,7 +489,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
 
     let bad_img_err = rpc
         .unary::<StageScreenshotRequest, StageScreenshotResponse>(
-            METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT,
+            dir_methods::STAGE_SCREENSHOT,
             &StageScreenshotRequest {
                 target: Some(DirectoryTerminalRef {
                     environment_id: env_id.clone(),

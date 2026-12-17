@@ -26,29 +26,26 @@ use herdr_client::types::{
     DocGetParams, DocGetResult, DocSetParams, DocSetResult, METHOD_DOC_GET, METHOD_DOC_SET,
     MachineState, MachineView, TerminalRunParams,
 };
-use prost::Message as _;
 use serde_json::Value;
 use sigo_protocol::layout::v1::{
     AgentPreset as ProtoAgentPreset, CloseDisposition, EditLayoutRequest, EditLayoutResponse,
     LayoutCaughtUp, LayoutEditConflict, LayoutEditRejected, LayoutEditSettled, LayoutPatch,
-    LayoutReleaseFailure, LayoutTopicCursor, MovePaneZone as ProtoMovePaneZone, ReadLayoutRequest,
-    ReadLayoutResponse, SplitDirection as ProtoSplitDirection, VersionedLayoutDocument,
-    WatchLayoutRequest, WatchLayoutResponse, edit_layout_request, edit_layout_response,
-    terminal_launch, terminal_placement,
+    LayoutReleaseFailure, LayoutService, LayoutTopicCursor, MovePaneZone as ProtoMovePaneZone,
+    ReadLayoutRequest, ReadLayoutResponse, SplitDirection as ProtoSplitDirection,
+    VersionedLayoutDocument, WatchLayoutRequest, WatchLayoutResponse, edit_layout_request,
+    edit_layout_response, terminal_launch, terminal_placement,
 };
 use sigo_protocol::{
     DOMAIN_CODE_CONTROL_DENIED, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
     DOMAIN_CODE_LAYOUT_UNAVAILABLE, DOMAIN_CODE_OUTCOME_UNKNOWN, DOMAIN_CODE_UNSUPPORTED_INTENT,
-    METHOD_LAYOUT_EDIT, METHOD_LAYOUT_READ, METHOD_LAYOUT_WATCH,
 };
-use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
+use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
 
-use crate::access::SessionCaller;
 use crate::agents::projection::{AgentProjectionManager, DocInvalidationReason};
-use crate::peer::PeerCredentials;
+use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
 
@@ -1002,7 +999,7 @@ impl LayoutManager {
     pub async fn watch_layout(
         &self,
         req: WatchLayoutRequest,
-        resp: &RpcResponseWriter,
+        resp: &ResponseSink<WatchLayoutResponse>,
         ctx: &RpcContext,
     ) -> Result<(), Trailer> {
         if req.core_ids.is_empty() || req.core_ids.len() > MAX_WATCH_CORES {
@@ -1345,134 +1342,49 @@ impl LayoutManager {
     }
 }
 
-/// Registers `LayoutService` handlers (`ReadLayout`, `EditLayout`, `WatchLayout`) on an `RpcServer`
-/// for a Local owner peer.
-pub fn register_layout_handlers(
-    server: &RpcServer,
+/// Generated `sigo.layout.v1.LayoutService` implementation (ADR-0081).
+pub struct LayoutRpcService {
     state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    register_layout_handlers_for_caller(server, state, SessionCaller::Local(peer));
 }
 
-/// Registers `LayoutService` handlers (`ReadLayout`, `EditLayout`, `WatchLayout`) on an `RpcServer`
-/// for either a Local owner or a Trusted Relay device caller.
-pub fn register_layout_handlers_for_caller(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle(
-            METHOD_LAYOUT_READ,
-            Arc::new(move |req, resp, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                Box::pin(async move {
-                    let Some(body) = req
-                        .recv_bytes()
-                        .await
-                        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
-                    else {
-                        return Err(Trailer::error(
-                            StatusCode::InvalidArgument,
-                            DOMAIN_CODE_INVALID_REQUEST,
-                            "Missing ReadLayoutRequest message.",
-                        ));
-                    };
-                    if body.len() > 4096 {
-                        resp.reset();
-                        return Ok(());
-                    }
-                    caller.require_workbench_access(&state.access)?;
-                    let parsed = ReadLayoutRequest::decode(body.as_slice()).map_err(|err| {
-                        Trailer::error(
-                            StatusCode::InvalidArgument,
-                            DOMAIN_CODE_INVALID_REQUEST,
-                            format!("Invalid ReadLayoutRequest: {err}"),
-                        )
-                    })?;
-                    let reply = state.layout.read_layout(parsed).await?;
-                    if !ctx.is_cancelled() {
-                        resp.send(&reply).await.map_err(|err| {
-                            Trailer::error(StatusCode::Internal, "", err.to_string())
-                        })?;
-                    }
-                    Ok(())
-                })
-            }),
-        );
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes_to_completion(METHOD_LAYOUT_EDIT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = EditLayoutRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid EditLayoutRequest: {err}"),
-                    )
-                })?;
-                let may_control = caller.is_local_owner() || state.allow_remote_writes;
-                let resp = state
-                    .layout
-                    .edit_layout(req, may_control, Some(&state.state_dir))
-                    .await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle(
-            METHOD_LAYOUT_WATCH,
-            Arc::new(move |req, resp, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                Box::pin(
-                    async move { handle_watch_layout_rpc(req, resp, ctx, state, caller).await },
-                )
-            }),
-        );
+impl LayoutRpcService {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
     }
 }
 
-async fn handle_watch_layout_rpc(
-    req: RpcRequestReader,
-    resp: RpcResponseWriter,
-    ctx: RpcContext,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) -> Result<(), Trailer> {
-    caller.require_workbench_access(&state.access)?;
-    let Some(first) = req
-        .recv_bytes()
-        .await
-        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
-    else {
-        return Err(Trailer::error(
-            StatusCode::InvalidArgument,
-            DOMAIN_CODE_INVALID_REQUEST,
-            "Missing WatchLayoutRequest message.",
-        ));
-    };
-    let parsed = WatchLayoutRequest::decode(first.as_slice()).map_err(|err| {
-        Trailer::error(
-            StatusCode::InvalidArgument,
-            DOMAIN_CODE_INVALID_REQUEST,
-            format!("Invalid WatchLayoutRequest: {err}"),
-        )
-    })?;
-    state.layout.watch_layout(parsed, &resp, &ctx).await
+impl LayoutService<DaemonAuthorizer> for LayoutRpcService {
+    async fn read_layout(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ReadLayoutRequest,
+    ) -> Result<ReadLayoutResponse, Trailer> {
+        self.state.layout.read_layout(request).await
+    }
+
+    async fn edit_layout(
+        &self,
+        caller: WorkbenchCtx,
+        request: EditLayoutRequest,
+    ) -> Result<EditLayoutResponse, Trailer> {
+        let may_control = caller.caller().is_local_owner() || self.state.allow_remote_writes;
+        self.state
+            .layout
+            .edit_layout(request, may_control, Some(&self.state.state_dir))
+            .await
+    }
+
+    async fn watch_layout(
+        &self,
+        caller: WorkbenchCtx,
+        request: WatchLayoutRequest,
+        responses: ResponseSink<WatchLayoutResponse>,
+    ) -> Result<(), Trailer> {
+        self.state
+            .layout
+            .watch_layout(request, &responses, caller.call())
+            .await
+    }
 }
 
 async fn read_layout_doc(

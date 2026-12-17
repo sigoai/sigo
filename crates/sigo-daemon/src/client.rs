@@ -32,11 +32,13 @@ use sigo_protocol::environment::v1::{
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
     PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
+    TerminalServiceClient,
 };
 use sigo_protocol::terminals::v1::{
-    GetCatalogRequest, GetCatalogResponse, ListAgentsRequest, ListAgentsResponse,
-    ReadScreenRequest, ReadScreenResponse, ReplyAgentRequest, ReplyAgentResponse, StopAgentRequest,
-    StopAgentResponse, WaitAgentRequest,
+    AgentServiceClient, GetCatalogRequest, GetCatalogResponse, ListAgentsRequest,
+    ListAgentsResponse, ReadScreenRequest, ReadScreenResponse, ReplyAgentRequest,
+    ReplyAgentResponse, StopAgentRequest, StopAgentResponse, WaitAgentRequest, WaitAgentResponse,
+    WorkbenchServiceClient,
 };
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, CatalogResponse, ForgetRequest, ForgetResponse, GetDocumentRequest,
@@ -46,15 +48,12 @@ use sigo_protocol::workspaces::v1::{
     SelectWorkspaceResponse, WorkspaceReplicaServiceClient,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_AGENT_LIST, METHOD_AGENT_REPLY,
-    METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO,
-    METHOD_ENVIRONMENT_STATUS, METHOD_OWNER_ACCESS_APPROVE_DEVICE,
+    DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_ENVIRONMENT_DIAGNOSTICS,
+    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_OWNER_ACCESS_APPROVE_DEVICE,
     METHOD_OWNER_ACCESS_CONFIRM_DEVICE, METHOD_OWNER_ACCESS_DENY_DEVICE,
     METHOD_OWNER_ACCESS_LIST_DEVICES, METHOD_OWNER_ACCESS_RESTORE_DEVICE,
     METHOD_OWNER_ACCESS_REVOKE_DEVICE, METHOD_OWNER_ACCESS_SET_POLICY,
-    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
-    METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT,
-    METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN, SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_RECORDS, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use sigo_rpc::{
     OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, ServerResponseStream,
@@ -254,8 +253,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_TERMINAL_LIST_CATALOG, &ListCatalogRequest {}, opts)
+        TerminalServiceClient::new(self.rpc.clone())
+            .list_catalog(&ListCatalogRequest {}, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -270,8 +269,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_TERMINAL_SEND_INPUT, req, opts)
+        TerminalServiceClient::new(self.rpc.clone())
+            .send_input(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -286,8 +285,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_TERMINAL_EXEC_PROGRAM, req, opts)
+        TerminalServiceClient::new(self.rpc.clone())
+            .exec_program(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -301,8 +300,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_AGENT_LIST, &ListAgentsRequest {}, opts)
+        AgentServiceClient::new(self.rpc.clone())
+            .list_agents(&ListAgentsRequest {}, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -312,13 +311,13 @@ impl LocalDaemonClient {
         &self,
         req: &WaitAgentRequest,
         timeout: Duration,
-    ) -> Result<RpcCallStream, LocalClientError> {
+    ) -> Result<ServerResponseStream<WaitAgentResponse>, LocalClientError> {
         let opts = RpcCallOptions {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .server_stream_bytes(METHOD_AGENT_WAIT, req.encode_to_vec(), opts)
+        AgentServiceClient::new(self.rpc.clone())
+            .wait_agent(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -333,8 +332,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_AGENT_REPLY, req, opts)
+        AgentServiceClient::new(self.rpc.clone())
+            .reply_agent(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -349,8 +348,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_AGENT_STOP, req, opts)
+        AgentServiceClient::new(self.rpc.clone())
+            .stop_agent(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -368,8 +367,8 @@ impl LocalDaemonClient {
         let req = PrepareRestartRequest {
             next_executable: next_executable.unwrap_or_default(),
         };
-        self.rpc
-            .unary(METHOD_TERMINAL_PREPARE_RESTART, &req, opts)
+        TerminalServiceClient::new(self.rpc.clone())
+            .prepare_restart(&req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -430,8 +429,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKBENCH_GET_CATALOG, &GetCatalogRequest {}, opts)
+        WorkbenchServiceClient::new(self.rpc.clone())
+            .get_catalog(&GetCatalogRequest {}, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -446,8 +445,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKBENCH_READ_SCREEN, req, opts)
+        WorkbenchServiceClient::new(self.rpc.clone())
+            .read_screen(req, opts)
             .await
     }
 

@@ -26,8 +26,7 @@ use sigo_channel::handshake::{
 };
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
-use sigo_protocol::METHOD_INBOX_STREAM;
-use sigo_protocol::terminals::v1::InboxCursor;
+use sigo_protocol::terminals::v1::{InboxCursor, inbox_service};
 use sigo_rpc::{RpcServer, decode_open_header};
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
@@ -46,22 +45,10 @@ use tokio::sync::{mpsc, watch};
 use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
-use crate::agents::inbox_service::{register_inbox_handlers, register_inbox_handlers_for_caller};
 use crate::environment_store::EnvironmentStoreError;
 use crate::files::rpc::register_source_comparison_handlers;
-use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
-use crate::notifications::rpc::register_notifications_handlers;
 use crate::peer::PeerCredentials;
 use crate::rpc_router::DaemonRouter;
-use crate::rpc_server::{
-    register_environment_handlers, register_environment_handlers_for_caller,
-    register_terminal_handlers, register_terminal_handlers_for_caller,
-    register_workbench_handlers_for_caller,
-};
-use crate::terminal_directory::{
-    register_terminal_directory_handlers, register_terminal_directory_handlers_for_caller,
-};
-use crate::worktree::register_worktree_handlers_for_caller;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
@@ -486,7 +473,7 @@ struct EarlyResumePayload {
 fn is_early_inbox_operation(operation: &str) -> bool {
     matches!(
         operation,
-        EARLY_INBOX_TOPIC_PATH | EARLY_INBOX_STREAM_PATH | METHOD_INBOX_STREAM
+        EARLY_INBOX_TOPIC_PATH | EARLY_INBOX_STREAM_PATH | inbox_service::methods::STREAM_INBOX
     )
 }
 
@@ -745,24 +732,12 @@ async fn serve_relay_mux_session(
     let rpc_state = Arc::clone(router.state());
     let caller = SessionCaller::Relay(Arc::clone(&relay_ctx));
     let dispatch_caller = Arc::new(caller.clone());
-    register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_source_comparison_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    register_inbox_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     crate::explainer_outbox::register_explainer_outbox_handlers(
         &server,
         Arc::clone(&rpc_state),
-        caller.clone(),
+        caller,
     );
-    register_notifications_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
-    register_terminal_directory_handlers_for_caller(
-        &server,
-        Arc::clone(&rpc_state),
-        caller.clone(),
-    );
-    register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
-    register_workbench_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
-    register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
@@ -861,17 +836,7 @@ pub async fn serve_mux_session(
 ) {
     let rpc_state = Arc::clone(router.state());
     let server = Arc::new(RpcServer::new(session.clone()));
-    register_environment_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_source_comparison_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(peer.clone()),
-    );
-    register_layout_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_terminal_directory_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_terminal_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_inbox_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_notifications_handlers(
         &server,
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer.clone()),
@@ -2076,7 +2041,10 @@ mod tests {
             .expect("trusted device must receive early inbox push stream")
             .expect("early stream must exist");
         assert_eq!(early_stream.stream_id(), 2);
-        assert_eq!(early_stream.header().method, METHOD_INBOX_STREAM);
+        assert_eq!(
+            early_stream.header().method,
+            inbox_service::methods::STREAM_INBOX
+        );
         assert_eq!(early_stream.header().trace_id, "early-subscribe");
 
         let _ = disc_tx.send(true);

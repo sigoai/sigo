@@ -12,15 +12,14 @@ use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::paths::ensure_private_socket_dir;
+use sigo_protocol::DOMAIN_CODE_CORE_UNAVAILABLE;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::layout::v1::{
     CloseDisposition, CloseTabIntent, CommandLaunch, CreateTerminalIntent, EditLayoutRequest,
     EditLayoutResponse, ReadLayoutRequest, ReadLayoutResponse, RenameIntent, TabPlacement,
     TerminalLaunch, TerminalPlacement, WatchLayoutRequest, WatchLayoutResponse,
-    edit_layout_request, edit_layout_response, terminal_launch, terminal_placement,
-};
-use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_LAYOUT_EDIT, METHOD_LAYOUT_READ, METHOD_LAYOUT_WATCH,
+    edit_layout_request, edit_layout_response, layout_service::methods as layout_methods,
+    terminal_launch, terminal_placement,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::net::UnixStream;
@@ -196,7 +195,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     // 1. ReadLayout returns exact version and preserves unknown fields & key order.
     let read: ReadLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_READ,
+            layout_methods::READ_LAYOUT,
             &ReadLayoutRequest {
                 core_id: core_id.clone(),
             },
@@ -217,7 +216,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     // 2. Open two concurrent WatchLayout streams before editing; verify initial fresh snapshot
     //    and real-time delivery of external `doc.set` changes!
     let mut watch1 = rpc
-        .open_call(METHOD_LAYOUT_WATCH, RpcCallOptions::default())
+        .open_call(layout_methods::WATCH_LAYOUT, RpcCallOptions::default())
         .expect("WatchLayout 1");
     watch1
         .send_request(&WatchLayoutRequest {
@@ -229,7 +228,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     watch1.close_requests();
 
     let mut watch2 = rpc
-        .open_call(METHOD_LAYOUT_WATCH, RpcCallOptions::default())
+        .open_call(layout_methods::WATCH_LAYOUT, RpcCallOptions::default())
         .expect("WatchLayout 2");
     watch2
         .send_request(&WatchLayoutRequest {
@@ -262,7 +261,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     // 3. EditLayout (rename) advances version to 2 and preserves unknown fields.
     let rename: EditLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_EDIT,
+            layout_methods::EDIT_LAYOUT,
             &EditLayoutRequest {
                 core_id: core_id.clone(),
                 version: 1,
@@ -305,7 +304,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     // 4. Stale version returns Conflict with latest snapshot (version 2).
     let stale: EditLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_EDIT,
+            layout_methods::EDIT_LAYOUT,
             &EditLayoutRequest {
                 core_id: core_id.clone(),
                 version: 1,
@@ -358,7 +357,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     let create_id = Uuid::new_v4().to_string();
     let created: EditLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_EDIT,
+            layout_methods::EDIT_LAYOUT,
             &EditLayoutRequest {
                 core_id: core_id.clone(),
                 version: 3,
@@ -394,7 +393,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     let tab_id = format!("tb{}", create_id.replace('-', ""));
     let closed: EditLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_EDIT,
+            layout_methods::EDIT_LAYOUT,
             &EditLayoutRequest {
                 core_id: core_id.clone(),
                 version: 4,
@@ -419,7 +418,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     // 7. Missing core returns NotFound / core_unavailable.
     let missing_err = rpc
         .unary::<ReadLayoutRequest, ReadLayoutResponse>(
-            METHOD_LAYOUT_READ,
+            layout_methods::READ_LAYOUT,
             &ReadLayoutRequest {
                 core_id: "missing-core".to_owned(),
             },

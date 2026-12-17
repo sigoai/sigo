@@ -2,17 +2,24 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sigo_protocol::environment::v1::{
-    DiagnosticsRequest, DiagnosticsResponse, EnvironmentService, HelloRequest, HelloResponse,
-    StatusRequest, StatusResponse,
+    DiagnosticsRequest, DiagnosticsResponse, EnvironmentHeartbeat, EnvironmentService,
+    EnvironmentSnapshotReason, EnvironmentStreamService, HelloRequest, HelloResponse,
+    StatusRequest, StatusResponse, StreamEnvironmentRequest, StreamEnvironmentResponse,
+    stream_environment_response,
 };
-use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
-use sigo_rpc::{StatusCode, Trailer};
+use sigo_protocol::{DOMAIN_CODE_CORE_UNAVAILABLE, SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
+use sigo_rpc::{ResponseSink, StatusCode, Trailer};
+use sigo_types::time::{Clock, SystemClock};
+use tokio::sync::broadcast;
 
 use crate::relay_link::read_environment_snapshot;
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx};
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
+
+const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
 pub struct Environment {
     state: Arc<DaemonRpcState>,
@@ -96,5 +103,130 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             relay: state.relay_state.get() as i32,
             degraded: state.supervision.snapshot(),
         })
+    }
+}
+
+/// Generated `sigo.environment.v1.EnvironmentStreamService` implementation (ADR-0081).
+pub struct EnvironmentStream {
+    state: Arc<DaemonRpcState>,
+}
+
+impl EnvironmentStream {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
+}
+
+fn response_revision_and_gen(resp: &StreamEnvironmentResponse) -> Option<(u64, u64)> {
+    match resp.event.as_ref()? {
+        stream_environment_response::Event::Snapshot(s) => Some((s.revision, s.generation)),
+        stream_environment_response::Event::Delta(d) => Some((d.revision, d.generation)),
+        stream_environment_response::Event::Status(s) => Some((s.revision, s.generation)),
+        stream_environment_response::Event::Heartbeat(h) => Some((h.revision, h.generation)),
+        stream_environment_response::Event::CaughtUp(_) => None,
+    }
+}
+
+impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
+    async fn stream_environment(
+        &self,
+        caller: WorkbenchCtx,
+        request: StreamEnvironmentRequest,
+        responses: ResponseSink<StreamEnvironmentResponse>,
+    ) -> Result<(), Trailer> {
+        let ctx = caller.call();
+
+        let environment_id = self.state.environment_id();
+        let hub = self.state.streams.environment_projection().clone();
+        let Some((initial_frames, mut last_revision, mut last_generation, mut event_rx)) = hub
+            .subscribe_with_resume(
+                &self.state.streams,
+                &environment_id,
+                request.resume_cursor.as_ref(),
+            )
+            .await
+        else {
+            return Err(Trailer::error(
+                StatusCode::Unavailable,
+                DOMAIN_CODE_CORE_UNAVAILABLE,
+                "No reachable herdr-core instance.",
+            ));
+        };
+
+        for frame in initial_frames {
+            if responses.send(&frame).await.is_err() {
+                return Ok(());
+            }
+        }
+
+        let mut heartbeat = tokio::time::interval(ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL);
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        heartbeat.tick().await;
+        let mut selection_rx = self
+            .state
+            .streams
+            .core_manager()
+            .subscribe_selection_changes();
+
+        loop {
+            tokio::select! {
+                _ = ctx.cancelled() => break,
+                changed = selection_rx.changed() => {
+                    if changed.is_ok() {
+                        break;
+                    }
+                }
+                _ = heartbeat.tick() => {
+                    let hb = StreamEnvironmentResponse {
+                        event: Some(stream_environment_response::Event::Heartbeat(
+                            EnvironmentHeartbeat {
+                                revision: last_revision,
+                                generation: last_generation,
+                                at_ms: SystemClock.now().0,
+                            },
+                        )),
+                    };
+                    if responses.send(&hb).await.is_err() {
+                        break;
+                    }
+                }
+                received = event_rx.recv() => {
+                    match received {
+                        Ok(msg) => {
+                            if let Some((rev, generation)) = response_revision_and_gen(&msg) {
+                                if generation < last_generation
+                                    || (generation == last_generation && rev <= last_revision)
+                                {
+                                    continue;
+                                }
+                                last_revision = rev;
+                                last_generation = generation;
+                            }
+                            if responses.send(&msg).await.is_err() {
+                                break;
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Lagged(_)) => {
+                            if let Some(snap) = hub.current_snapshot(
+                                &environment_id,
+                                EnvironmentSnapshotReason::Lagged,
+                            ) {
+                                last_revision = snap.revision;
+                                last_generation = snap.generation;
+                                let msg = StreamEnvironmentResponse {
+                                    event: Some(stream_environment_response::Event::Snapshot(snap)),
+                                };
+                                if responses.send(&msg).await.is_err() {
+                                    break;
+                                }
+                            }
+                        }
+                        Err(broadcast::error::RecvError::Closed) => break,
+                    }
+                }
+            }
+        }
+
+        Ok(())
     }
 }

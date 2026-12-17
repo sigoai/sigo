@@ -8,10 +8,17 @@ use sigo_protocol::access::v1::{DeviceAccessServiceServer, OwnerAccessServiceSer
 use sigo_protocol::bots::v1::bots_service;
 use sigo_protocol::conversations::v1::ConversationsServiceServer;
 use sigo_protocol::environment::v1::{
-    ComputerServiceServer, EnvironmentServiceServer, RemoteComputerServiceServer,
-    RemoteComputerTargetServiceServer,
+    ComputerServiceServer, CoreManagementServiceServer, EnvironmentServiceServer,
+    EnvironmentStreamServiceServer, RemoteComputerServiceServer, RemoteComputerTargetServiceServer,
 };
 use sigo_protocol::files::v1::FilesServiceServer;
+use sigo_protocol::layout::v1::LayoutServiceServer;
+use sigo_protocol::notifications::v1::NotificationsServiceServer;
+use sigo_protocol::terminal::v1::TerminalServiceServer;
+use sigo_protocol::terminals::v1::{
+    AgentServiceServer, InboxServiceServer, TerminalDirectoryServiceServer, WorkbenchServiceServer,
+    WorktreeServiceServer,
+};
 use sigo_protocol::workspaces::v1::WorkspaceReplicaServiceServer;
 use sigo_protocol::{
     METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
@@ -22,18 +29,25 @@ use sigo_rpc::{AuthPolicy, RpcRouter, RpcServer, decode_open_header, encode_trai
 
 use crate::access::SessionCaller;
 use crate::access::rpc::{DeviceAccess, OwnerAccess};
+use crate::agents::inbox_service::InboxRpcService;
 use crate::computer::Computer;
 use crate::conversations::Conversations;
-use crate::environment_service::Environment;
+use crate::core_manage::CoreManagement;
+use crate::environment_service::{Environment, EnvironmentStream};
 use crate::files::rpc::Files;
+use crate::layout::LayoutRpcService;
 use crate::live_preview::LivePreviewDispatcher;
+use crate::notifications::rpc::NotificationsRpcService;
 use crate::peer::PeerCredentials;
 use crate::remote_computer::{
     RemoteComputer, RemoteComputerTargetRpc, handle_remote_attach_stream,
 };
 use crate::rpc_auth::DaemonAuthorizer;
-use crate::rpc_server::DaemonRpcState;
+use crate::rpc_server::{AgentRpcService, DaemonRpcState, TerminalRpcService};
+use crate::terminal_directory::TerminalDirectoryRpcService;
+use crate::workbench::Workbench;
 use crate::workspace_replica::rpc::WorkspaceReplica;
+use crate::worktree::WorktreeRpcService;
 
 /// Daemon state together with the services that run on it. Build it once at startup.
 pub struct DaemonRouter {
@@ -69,6 +83,12 @@ impl DaemonRouter {
             .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
                 state,
             ))))
+            .with_service(EnvironmentStreamServiceServer::new(EnvironmentStream::new(
+                Arc::clone(state),
+            )))
+            .with_service(CoreManagementServiceServer::new(CoreManagement::new(
+                Arc::clone(state),
+            )))
             .with_service(DeviceAccessServiceServer::new(DeviceAccess::new(
                 Arc::clone(state),
             )))
@@ -80,7 +100,6 @@ impl DaemonRouter {
                 Arc::clone(state),
             )))
             .with_service(FilesServiceServer::new(Files::new(Arc::clone(state))))
-            .with_service(LivePreviewDispatcher::new(Arc::clone(state)))
             .with_service(RemoteComputerServiceServer::new(RemoteComputer::new(
                 Arc::clone(state),
             )))
@@ -89,7 +108,32 @@ impl DaemonRouter {
             ))
             .with_service(WorkspaceReplicaServiceServer::new(WorkspaceReplica::new(
                 Arc::clone(state),
-            )));
+            )))
+            .with_service(TerminalServiceServer::new(TerminalRpcService::new(
+                Arc::clone(state),
+            )))
+            .with_service(AgentServiceServer::new(AgentRpcService::new(Arc::clone(
+                state,
+            ))))
+            .with_service(WorkbenchServiceServer::new(Workbench::new(Arc::clone(
+                state,
+            ))))
+            .with_service(InboxServiceServer::new(InboxRpcService::new(Arc::clone(
+                state,
+            ))))
+            .with_service(NotificationsServiceServer::new(
+                NotificationsRpcService::new(Arc::clone(state)),
+            ))
+            .with_service(TerminalDirectoryServiceServer::new(
+                TerminalDirectoryRpcService::new(Arc::clone(state)),
+            ))
+            .with_service(LayoutServiceServer::new(LayoutRpcService::new(Arc::clone(
+                state,
+            ))))
+            .with_service(WorktreeServiceServer::new(WorktreeRpcService::new(
+                Arc::clone(state),
+            )))
+            .with_service(LivePreviewDispatcher::new(Arc::clone(state)));
         Self::register_raw_streams(&mut router, state);
         router
     }

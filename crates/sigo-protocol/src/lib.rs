@@ -148,16 +148,6 @@ pub const METHOD_OWNER_ACCESS_CANCEL_TICKET: &str =
 pub const METHOD_NATIVE_EXPLAINER_EXECUTE: &str =
     "/sigo.conversations.v1.NativeExplainerService/Execute";
 
-/// Fully qualified RPC method paths for `sigo.notifications.v1.NotificationsService`.
-pub const METHOD_NOTIFICATIONS_REGISTER_PUSH: &str =
-    "/sigo.notifications.v1.NotificationsService/RegisterPush";
-pub const METHOD_NOTIFICATIONS_OPEN_INBOX_FROM_PUSH: &str =
-    "/sigo.notifications.v1.NotificationsService/OpenInboxFromPush";
-pub const METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS: &str =
-    "/sigo.notifications.v1.NotificationsService/ReportHandoffFocus";
-pub const METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE: &str =
-    "/sigo.notifications.v1.NotificationsService/ReportHandoffPresence";
-
 /// Service names owned by the on-demand `sigo-runtime` process and transparently forwarded by
 /// `sigo-daemon` over the private daemon <-> runtime mux. Never includes `RuntimeInternalService`.
 pub const RUNTIME_SERVICE_NAMES: &[&str] = &[
@@ -176,29 +166,11 @@ pub fn is_runtime_method(method: &str) -> bool {
         .is_some_and(|(service, _)| RUNTIME_SERVICE_NAMES.contains(&service))
 }
 
-/// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`
-/// and `sigo.environment.v1.EnvironmentStreamService`.
+/// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`.
 pub const METHOD_ENVIRONMENT_HELLO: &str = "/sigo.environment.v1.EnvironmentService/Hello";
 pub const METHOD_ENVIRONMENT_STATUS: &str = "/sigo.environment.v1.EnvironmentService/Status";
 pub const METHOD_ENVIRONMENT_DIAGNOSTICS: &str =
     "/sigo.environment.v1.EnvironmentService/Diagnostics";
-pub const METHOD_ENVIRONMENT_STREAM: &str =
-    "/sigo.environment.v1.EnvironmentStreamService/StreamEnvironment";
-
-/// Fully qualified RPC method paths for `sigo.environment.v1.CoreManagementService`.
-pub const METHOD_CORE_GET_LOCAL_ENVIRONMENT: &str =
-    "/sigo.environment.v1.CoreManagementService/GetLocalEnvironment";
-pub const METHOD_CORE_GET_ACCOUNT_LINK_STATUS: &str =
-    "/sigo.environment.v1.CoreManagementService/GetAccountLinkStatus";
-pub const METHOD_CORE_LINK_ACCOUNT: &str = "/sigo.environment.v1.CoreManagementService/LinkAccount";
-pub const METHOD_CORE_GET_CORE_STATE: &str =
-    "/sigo.environment.v1.CoreManagementService/GetCoreState";
-pub const METHOD_CORE_SELECT_CORE: &str = "/sigo.environment.v1.CoreManagementService/SelectCore";
-pub const METHOD_CORE_GET_CORE_LOG: &str = "/sigo.environment.v1.CoreManagementService/GetCoreLog";
-pub const METHOD_CORE_REPORT_CORE_POWER: &str =
-    "/sigo.environment.v1.CoreManagementService/ReportCorePower";
-pub const METHOD_CORE_GET_HOST_DAEMON_STATUS: &str =
-    "/sigo.environment.v1.CoreManagementService/GetHostDaemonStatus";
 
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
 pub const METHOD_REMOTE_COMPUTER_ATTACH: &str =
@@ -218,65 +190,8 @@ pub const METHOD_COMPARE_EXPLAINER_SOURCES: &str =
 pub const METHOD_READ_EXPLAINER_SOURCE_DIFF: &str =
     "/sigo.files.v1.SourceComparisonService/ReadSourceDiff";
 
-/// Fully qualified RPC method paths for `sigo.layout.v1.LayoutService`.
-pub const METHOD_LAYOUT_READ: &str = "/sigo.layout.v1.LayoutService/ReadLayout";
-pub const METHOD_LAYOUT_EDIT: &str = "/sigo.layout.v1.LayoutService/EditLayout";
-pub const METHOD_LAYOUT_WATCH: &str = "/sigo.layout.v1.LayoutService/WatchLayout";
-
-/// Fully qualified RPC method paths for `sigo.terminal.v1.TerminalService`.
-pub const METHOD_TERMINAL_LIST_CATALOG: &str = "/sigo.terminal.v1.TerminalService/ListCatalog";
-pub const METHOD_TERMINAL_SEND_INPUT: &str = "/sigo.terminal.v1.TerminalService/SendInput";
-pub const METHOD_TERMINAL_EXEC_PROGRAM: &str = "/sigo.terminal.v1.TerminalService/ExecProgram";
-pub const METHOD_TERMINAL_PREPARE_RESTART: &str =
-    "/sigo.terminal.v1.TerminalService/PrepareRestart";
-
 /// Dedicated raw mux stream path for revision 7 binary terminal records (`InteractiveTerminal`, uncompressed).
 pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminal.v1.TerminalService/Records";
-
-/// Fully qualified RPC method paths for `sigo.terminals.v1.AgentService`.
-pub const METHOD_AGENT_LIST: &str = "/sigo.terminals.v1.AgentService/ListAgents";
-pub const METHOD_AGENT_WAIT: &str = "/sigo.terminals.v1.AgentService/WaitAgent";
-pub const METHOD_AGENT_REPLY: &str = "/sigo.terminals.v1.AgentService/ReplyAgent";
-pub const METHOD_AGENT_STOP: &str = "/sigo.terminals.v1.AgentService/StopAgent";
-
-/// Fully qualified RPC method paths for `sigo.terminals.v1.InboxService`.
-pub const METHOD_INBOX_GET: &str = "/sigo.terminals.v1.InboxService/GetInbox";
-pub const METHOD_INBOX_STREAM: &str = "/sigo.terminals.v1.InboxService/StreamInbox";
-pub const METHOD_INBOX_MARK: &str = "/sigo.terminals.v1.InboxService/MarkInbox";
-pub const METHOD_INBOX_PREVIEW: &str = "/sigo.terminals.v1.InboxService/PreviewInbox";
-pub const METHOD_INBOX_REPLY: &str = "/sigo.terminals.v1.InboxService/ReplyInbox";
-pub const METHOD_INBOX_STREAM_DISPLAY: &str = "/sigo.terminals.v1.InboxService/StreamInboxDisplay";
-pub const METHOD_INBOX_DECIDE_OPERATION_APPROVAL: &str =
-    "/sigo.terminals.v1.InboxService/DecideOperationApproval";
-
-/// Fully qualified RPC method paths for `sigo.terminals.v1.TerminalDirectoryService`.
-pub const METHOD_TERMINAL_DIRECTORY_LIST: &str =
-    "/sigo.terminals.v1.TerminalDirectoryService/ListDirectory";
-pub const METHOD_TERMINAL_DIRECTORY_RERUN: &str =
-    "/sigo.terminals.v1.TerminalDirectoryService/RerunTerminal";
-pub const METHOD_TERMINAL_DIRECTORY_READ_FINISHED_SCREEN: &str =
-    "/sigo.terminals.v1.TerminalDirectoryService/ReadFinishedScreen";
-pub const METHOD_TERMINAL_DIRECTORY_READ_PREVIEWS: &str =
-    "/sigo.terminals.v1.TerminalDirectoryService/ReadTerminalPreviews";
-pub const METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS: &str =
-    "/sigo.terminals.v1.TerminalDirectoryService/StreamTerminalPreviews";
-pub const METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT: &str =
-    "/sigo.terminals.v1.TerminalDirectoryService/StageScreenshot";
-
-/// Fully qualified RPC method paths for `sigo.terminals.v1.WorkbenchService`.
-pub const METHOD_WORKBENCH_GET_CATALOG: &str = "/sigo.terminals.v1.WorkbenchService/GetCatalog";
-pub const METHOD_WORKBENCH_READ_SCREEN: &str = "/sigo.terminals.v1.WorkbenchService/ReadScreen";
-
-/// Fully qualified RPC method paths for `sigo.terminals.v1.WorktreeService`.
-pub const METHOD_WORKTREE_GET_CATALOG: &str =
-    "/sigo.terminals.v1.WorktreeService/GetWorktreeCatalog";
-pub const METHOD_WORKTREE_ENTER: &str = "/sigo.terminals.v1.WorktreeService/EnterWorktree";
-pub const METHOD_WORKTREE_GET_AGENT_AVAILABILITY: &str =
-    "/sigo.terminals.v1.WorktreeService/GetAgentAvailability";
-pub const METHOD_WORKTREE_GET_AGENT_LIMITS: &str =
-    "/sigo.terminals.v1.WorktreeService/GetAgentLimits";
-pub const METHOD_WORKTREE_SUMMON_SCRATCH: &str = "/sigo.terminals.v1.WorktreeService/SummonScratch";
-pub const METHOD_WORKTREE_REMOVE_SCRATCH: &str = "/sigo.terminals.v1.WorktreeService/RemoveScratch";
 
 /// Stable domain error codes carried in `sigo.rpc.v1.Trailer.domain_code`.
 pub const DOMAIN_CODE_UPDATE_CLIENT: &str = "update_client";

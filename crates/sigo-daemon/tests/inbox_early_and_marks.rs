@@ -24,9 +24,8 @@ use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
     AgentState, AgentTerminalRef, GetInboxRequest, GetInboxResponse, InboxEntryIdentity,
     InboxGroup, InboxMarkAction, MarkInboxRequest, MarkInboxResponse, StreamInboxRequest,
-    StreamInboxResponse, stream_inbox_response,
+    StreamInboxResponse, inbox_service::methods as inbox_methods, stream_inbox_response,
 };
-use sigo_protocol::{METHOD_INBOX_GET, METHOD_INBOX_MARK, METHOD_INBOX_STREAM};
 use sigo_rpc::{RpcCallOptions, RpcClient};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -296,7 +295,7 @@ for line in sys.stdin:
             .expect("timed out waiting for early push stream")
             .expect("missing early push stream");
     assert_eq!(push_stream.stream_id(), 2);
-    assert_eq!(push_stream.header().method, METHOD_INBOX_STREAM);
+    assert_eq!(push_stream.header().method, inbox_methods::STREAM_INBOX);
     assert_eq!(push_stream.header().trace_id, "early-subscribe");
 
     let first_frame: StreamInboxResponse =
@@ -329,7 +328,7 @@ for line in sys.stdin:
     // 2. GetInbox unary returns the same entry, and StreamInbox resume with unchanged cursor emits `resumed`.
     let get_resp: GetInboxResponse = early_client
         .unary(
-            METHOD_INBOX_GET,
+            inbox_methods::GET_INBOX,
             &GetInboxRequest {},
             RpcCallOptions::default(),
         )
@@ -347,7 +346,7 @@ for line in sys.stdin:
 
     let mut resumed_call = early_client
         .server_stream_bytes(
-            METHOD_INBOX_STREAM,
+            inbox_methods::STREAM_INBOX,
             prost::Message::encode_to_vec(&StreamInboxRequest {
                 resume_cursor: Some(first_cursor),
                 enable_resume: true,
@@ -381,7 +380,7 @@ for line in sys.stdin:
     };
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Read as i32,
                 entry: Some(entry_id.clone()),
@@ -392,7 +391,7 @@ for line in sys.stdin:
         .expect("MarkInbox read");
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Snooze as i32,
                 entry: Some(entry_id.clone()),
@@ -435,7 +434,7 @@ for line in sys.stdin:
     // 4. Pin via MarkInbox writes `herdr.pinned=1` to real herdr-core, and Unpin removes it.
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Pin as i32,
                 entry: Some(entry_id.clone()),
@@ -455,7 +454,7 @@ for line in sys.stdin:
 
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Unpin as i32,
                 entry: Some(entry_id),
@@ -479,7 +478,7 @@ for line in sys.stdin:
     for _ in 0..40 {
         let snap: GetInboxResponse = early_client
             .unary(
-                METHOD_INBOX_GET,
+                inbox_methods::GET_INBOX,
                 &GetInboxRequest {},
                 RpcCallOptions::default(),
             )
@@ -502,7 +501,7 @@ for line in sys.stdin:
     let done_entry = done_entry.expect("probe transitioned to done");
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Read as i32,
                 entry: Some(InboxEntryIdentity {
@@ -655,7 +654,7 @@ for line in sys.stdin:
         for _ in 0..60 {
             let resp: GetInboxResponse = client
                 .unary(
-                    METHOD_INBOX_GET,
+                    inbox_methods::GET_INBOX,
                     &GetInboxRequest {},
                     RpcCallOptions::default(),
                 )
@@ -733,7 +732,7 @@ for line in sys.stdin:
     };
     let _: MarkInboxResponse = client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Unread as i32,
                 entry: Some(done_id.clone()),
@@ -785,7 +784,7 @@ for line in sys.stdin:
     };
     let _: MarkInboxResponse = client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Read as i32,
                 entry: Some(blocked_id.clone()),
@@ -826,7 +825,7 @@ for line in sys.stdin:
     for _ in 0..60 {
         let resp: GetInboxResponse = client
             .unary(
-                METHOD_INBOX_GET,
+                inbox_methods::GET_INBOX,
                 &GetInboxRequest {},
                 RpcCallOptions::default(),
             )
@@ -844,7 +843,7 @@ for line in sys.stdin:
     }
     let after_exit: GetInboxResponse = client
         .unary(
-            METHOD_INBOX_GET,
+            inbox_methods::GET_INBOX,
             &GetInboxRequest {},
             RpcCallOptions::default(),
         )
@@ -872,7 +871,7 @@ for line in sys.stdin:
         .output();
     let _: MarkInboxResponse = client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Pin as i32,
                 entry: Some(blocked_id),

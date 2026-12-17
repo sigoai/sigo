@@ -2697,7 +2697,7 @@ impl RemoteComputerTargetService<DaemonAuthorizer> for RemoteComputerTargetRpc {
             .wait_agent_mapped(
                 local_req,
                 responses,
-                caller.call().clone(),
+                caller.call(),
                 wait_agent_resp_to_target,
             )
             .await

@@ -9,7 +9,6 @@ import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "../../../contexts/terminals/src
 import {
   CoreManagementService,
   createDaemonRpcClient,
-  encodeOpenHeader,
   EnvironmentService,
   EnvironmentStreamService,
   FollowUpResponderKind,
@@ -29,6 +28,7 @@ import {
 import { callProtoLayoutHttpRoute, streamProtoLayoutWatchAsNdjsonResponse } from "./layout.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import { streamProtoEnvironmentAsNdjsonResponse } from "./local-owner.ts";
+import { callProtoNotificationsRoute } from "./notifications.ts";
 import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
 import { rpcErrorReply } from "./rpc-http-reply.ts";
 import {
@@ -36,7 +36,9 @@ import {
   isProtoTerminalDirectoryPath,
   streamProtoTerminalPreviewsAsNdjsonResponse,
 } from "./terminal-directory.ts";
-import { DEVICE_ACCESS_PATHS, OWNER_ACCESS_PATHS } from "./test-paths.ts";
+import { DEVICE_ACCESS_PATHS, NOTIFICATIONS_PATHS, OWNER_ACCESS_PATHS } from "./test-paths.ts";
+
+const NOTIFICATION_PATH_SET: ReadonlySet<string> = new Set(Object.values(NOTIFICATIONS_PATHS));
 
 const DEVICE_PATHS: readonly string[] = [
   ...Object.values(DEVICE_ACCESS_PATHS),
@@ -354,24 +356,6 @@ export async function protoEnvironmentFetch(
     }
   }
   if (path === "/api/layout" || path === "/api/layout/edit" || path === "/api/layout/watch") {
-    if (path === "/api/layout" && Buffer.byteLength(bodyText, "utf8") > 4096) {
-      const stream = session.openStream({
-        priority: "control",
-        metadata: encodeOpenHeader({
-          method: LayoutService.method.readLayout.path,
-          deadlineMs: 0,
-          traceId: "",
-        }),
-      });
-      await stream.send(new TextEncoder().encode(bodyText));
-      stream.close();
-      const iter = stream.messages[Symbol.asyncIterator]();
-      await iter.next();
-      return {
-        response: Response.json({ error: "payload_too_large" }, { status: 413 }),
-        session,
-      };
-    }
     if (path === "/api/layout/watch") {
       const response = await streamProtoLayoutWatchAsNdjsonResponse(
         session,
@@ -385,6 +369,15 @@ export async function protoEnvironmentFetch(
     try {
       const response = await callProtoLayoutHttpRoute(rpc, path, parsedBody, signal);
       return { response, session };
+    } finally {
+      rpc.dispose();
+    }
+  }
+  if (NOTIFICATION_PATH_SET.has(path)) {
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+    try {
+      const response = await callProtoNotificationsRoute(rpc, path, parsedBody, signal);
+      if (response) return { response, session };
     } finally {
       rpc.dispose();
     }
