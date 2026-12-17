@@ -424,14 +424,17 @@ impl Default for FilesManager {
     }
 }
 
-/// RAII guard removing an operation's cancellation handle on completion.
+/// RAII guard that ends an operation: it removes the cancellation handle and stops blocking scans that
+/// still poll the flag, which matters when the RPC deadline drops the handler.
 pub struct OperationGuard {
+    cancel: sync_watch::Sender<bool>,
     key: Option<String>,
     operations: Arc<Mutex<HashMap<String, sync_watch::Sender<bool>>>>,
 }
 
 impl Drop for OperationGuard {
     fn drop(&mut self) {
+        self.cancel.send_replace(true);
         if let Some(key) = self.key.take()
             && let Ok(mut map) = self.operations.lock()
         {
@@ -750,9 +753,10 @@ impl FilesManager {
             Some(owned)
         };
         (
-            tx,
+            tx.clone(),
             rx,
             OperationGuard {
+                cancel: tx,
                 key,
                 operations: Arc::clone(&self.operations),
             },

@@ -2280,6 +2280,7 @@ dependencies = [
  "libc",
  "libmimalloc-sys",
  "mimalloc",
+ "prost",
  "reqwest",
  "rusqlite",
  "rustls",
@@ -2426,6 +2427,7 @@ name = "sigo-rpc"
 version = "0.1.0"
 dependencies = [
  "hex",
+ "proptest",
  "prost",
  "prost-build",
  "protox",
@@ -2435,6 +2437,9 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -2836,6 +2841,7 @@ dependencies = [
  "bytes",
  "futures-core",
  "futures-sink",
+ "futures-util",
  "libc",
  "pin-project-lite",
  "tokio",

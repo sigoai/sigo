@@ -37,7 +37,8 @@ use sigo_protocol::{
     METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
 };
 use sigo_rpc::{
-    FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, StatusCode, Trailer, encode_trailer_frame,
+    FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, StatusCode, Trailer, encode_open_header,
+    encode_trailer_frame, in_rpc_span, new_trace_id,
 };
 use sigo_store::open_query_only_existing;
 use tokio::net::UnixStream;
@@ -1038,7 +1039,24 @@ impl RuntimeSupervisor {
     /// Transparently forwards any Runtime-owned Protobuf RPC stream (unary or streaming) over the
     /// daemon <-> runtime mux, waking Runtime on demand and returning structured
     /// `Trailer(Unavailable, "runtime_unavailable")` if Runtime cannot serve the call.
-    pub async fn forward_rpc_stream(&self, incoming: MuxStream, header: OpenHeader) {
+    ///
+    /// Runtime enforces the deadline. The call keeps its trace ID, or gets one here if it has none.
+    pub async fn forward_rpc_stream(
+        &self,
+        incoming: MuxStream,
+        mut header: OpenHeader,
+        caller_kind: &'static str,
+    ) {
+        if header.trace_id.is_empty() {
+            header.trace_id = new_trace_id();
+        }
+        let (method, trace_id) = (header.method.clone(), header.trace_id.clone());
+        let stream_id = incoming.id();
+        let call = self.forward_call(incoming, header);
+        in_rpc_span(&method, stream_id, &trace_id, caller_kind, call).await;
+    }
+
+    async fn forward_call(&self, incoming: MuxStream, header: OpenHeader) {
         let _guard = self.enter_in_flight();
         let active = match self.ensure_active(RuntimeWakeSource::Request).await {
             Ok(active) => active,
@@ -1052,7 +1070,7 @@ impl RuntimeSupervisor {
         let upstream = match active.session.open_stream(
             StreamOptions::new(opts.priority)
                 .with_compressible(opts.compressible)
-                .with_metadata(opts.metadata.clone()),
+                .with_metadata(encode_open_header(&header)),
         ) {
             Ok(stream) => Arc::new(stream),
             Err(err) => {
@@ -1100,7 +1118,15 @@ impl RuntimeSupervisor {
         let r2c = tokio::spawn(async move {
             let mut saw_trailer = false;
             loop {
-                match r2c_up.recv().await {
+                let received = tokio::select! {
+                    received = r2c_up.recv() => received,
+                    // A unary caller half-closes at once, so the other task no longer sees a reset.
+                    () = r2c_in.cancelled() => {
+                        r2c_up.reset();
+                        return;
+                    }
+                };
+                match received {
                     Ok(Some(frame)) => {
                         if frame.first() == Some(&FRAME_TRAILER) {
                             saw_trailer = true;

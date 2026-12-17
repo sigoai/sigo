@@ -63,7 +63,7 @@ export interface DaemonRpcClientOptions {
 }
 
 /** Generate a compact 16-hex correlation ID; `getRandomValues` exists in browsers, Node, and Hermes. */
-function createTraceId(): string {
+export function createTraceId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }

@@ -72,7 +72,7 @@ pub fn register_bot_snapshots_handlers(server: &RpcServer, state: Arc<BotSnapsho
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOT_SNAPSHOTS_PUBLISH, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_BOT_SNAPSHOTS_PUBLISH, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.bots.activity.acquire_lease();
@@ -91,40 +91,46 @@ pub fn register_bot_snapshots_handlers(server: &RpcServer, state: Arc<BotSnapsho
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOT_SNAPSHOTS_EXPORT_MIGRATION, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.bots.activity.acquire_lease();
-                let req = ExportMigrationRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid ExportMigrationRequest: {err}"),
-                    )
-                })?;
-                let resp = export_bot_migration(&state.bots, &state.routines, req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_BOT_SNAPSHOTS_EXPORT_MIGRATION,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.bots.activity.acquire_lease();
+                    let req = ExportMigrationRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid ExportMigrationRequest: {err}"),
+                        )
+                    })?;
+                    let resp = export_bot_migration(&state.bots, &state.routines, req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOT_SNAPSHOTS_IMPORT_MIGRATION, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.bots.activity.acquire_lease();
-                let req = ImportMigrationRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid ImportMigrationRequest: {err}"),
-                    )
-                })?;
-                let resp = import_bot_migration(&state.bots, &state.routines, req).await?;
-                state.publisher.schedule_publish();
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_BOT_SNAPSHOTS_IMPORT_MIGRATION,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.bots.activity.acquire_lease();
+                    let req = ImportMigrationRequest::decode(body.as_slice()).map_err(|err| {
+                        Trailer::error(
+                            StatusCode::InvalidArgument,
+                            DOMAIN_CODE_INVALID_REQUEST,
+                            format!("Invalid ImportMigrationRequest: {err}"),
+                        )
+                    })?;
+                    let resp = import_bot_migration(&state.bots, &state.routines, req).await?;
+                    state.publisher.schedule_publish();
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 }

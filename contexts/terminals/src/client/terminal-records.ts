@@ -1,4 +1,4 @@
-import { encodeOpenHeader, METHOD_TERMINAL_RECORDS } from "@sigo/daemon-protocol";
+import { createTraceId, encodeOpenHeader, METHOD_TERMINAL_RECORDS } from "@sigo/daemon-protocol";
 import type { Session, Stream, StreamOptions } from "@sigo/secure-channel";
 
 /**
@@ -23,7 +23,7 @@ export function openProtoTerminalRecordsStream(
     metadata: encodeOpenHeader({
       method: METHOD_TERMINAL_RECORDS,
       deadlineMs: 0,
-      traceId: "",
+      traceId: createTraceId(),
     }),
   });
   const cancel = () => stream.reset();

@@ -19,17 +19,21 @@ use std::sync::{Arc, Mutex};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
-use tracing::Subscriber;
 use tracing::level_filters::LevelFilter;
-use tracing_subscriber::filter::Targets;
+use tracing::{Level, Metadata, Subscriber};
+use tracing_subscriber::filter::{Targets, filter_fn};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 
-/// Subdirectory inside `<state_dir>` storing Host daemon logs (`0700`).
+/// Subdirectory inside `<state_dir>` storing Host daemon and Runtime logs (`0700`).
 pub const DAEMON_LOG_DIR_NAME: &str = "logs";
 
 /// Active Host daemon `tracing` log filename inside `<state_dir>/logs/` (`0600`).
 pub const DAEMON_LOG_FILE_NAME: &str = "daemon.log";
+
+/// Active Runtime `tracing` log filename inside `<state_dir>/logs/` (`0600`). Runtime is a separate
+/// process, and two processes cannot rotate one file.
+pub const RUNTIME_LOG_FILE_NAME: &str = "runtime.log";
 
 /// Default maximum bytes per log file before rotating (5 MiB).
 pub const DEFAULT_MAX_LOG_FILE_BYTES: u64 = 5 * 1024 * 1024;
@@ -61,6 +65,11 @@ impl LogRotationConfig {
     /// Builds the default `<state_dir>/logs/daemon.log` rotation config, honoring optional
     /// `SIGO_LOG_MAX_BYTES` and `SIGO_LOG_MAX_FILES` overrides (clamped to safe bounds).
     pub fn for_state_dir(state_dir: &Path) -> Self {
+        Self::for_log_path(daemon_log_path(state_dir))
+    }
+
+    /// Builds the same rotation config for another log file.
+    fn for_log_path(log_path: PathBuf) -> Self {
         let max_file_bytes = std::env::var("SIGO_LOG_MAX_BYTES")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
@@ -72,7 +81,7 @@ impl LogRotationConfig {
             .map(|v| v.clamp(1, MAX_ALLOWED_LOG_FILES))
             .unwrap_or(DEFAULT_MAX_LOG_FILES);
         Self {
-            log_path: daemon_log_path(state_dir),
+            log_path,
             max_file_bytes,
             max_files,
         }
@@ -84,6 +93,13 @@ pub fn daemon_log_path(state_dir: &Path) -> PathBuf {
     state_dir
         .join(DAEMON_LOG_DIR_NAME)
         .join(DAEMON_LOG_FILE_NAME)
+}
+
+/// Returns the canonical path `<state_dir>/logs/runtime.log`.
+pub fn runtime_log_path(state_dir: &Path) -> PathBuf {
+    state_dir
+        .join(DAEMON_LOG_DIR_NAME)
+        .join(RUNTIME_LOG_FILE_NAME)
 }
 
 /// Returns the rotated file path for `generation` (`1` -> `daemon.log.1`, etc.).
@@ -297,17 +313,38 @@ pub fn build_daemon_subscriber(
 /// so CLI cold-start budgets remain untouched (ADR-0072).
 pub fn init_daemon_logging(state_dir: &Path) -> io::Result<()> {
     let config = LogRotationConfig::for_state_dir(state_dir);
-    let filter_spec = std::env::var("SIGO_LOG")
-        .ok()
-        .filter(|v| !v.trim().is_empty())
-        .or_else(|| {
-            std::env::var("RUST_LOG")
-                .ok()
-                .filter(|v| !v.trim().is_empty())
-        });
-    let subscriber = build_daemon_subscriber(config, filter_spec.as_deref())?;
+    let subscriber = build_daemon_subscriber(config, env_filter_spec().as_deref())?;
     let _ = tracing::subscriber::set_global_default(subscriber);
     Ok(())
+}
+
+/// Installs the global `tracing` subscriber of the on-demand Runtime process, which writes to
+/// [`runtime_log_path`] under the same bounds, permissions, and redaction as the Host daemon.
+pub fn init_runtime_logging(state_dir: &Path) -> io::Result<()> {
+    let config = LogRotationConfig::for_log_path(runtime_log_path(state_dir));
+    let subscriber = build_runtime_subscriber(config, env_filter_spec().as_deref())?;
+    let _ = tracing::subscriber::set_global_default(subscriber);
+    Ok(())
+}
+
+fn build_runtime_subscriber(
+    config: LogRotationConfig,
+    filter_spec: Option<&str>,
+) -> io::Result<impl Subscriber + Send + Sync> {
+    Ok(build_daemon_subscriber(config, filter_spec)?.with(filter_fn(is_runtime_event_allowed)))
+}
+
+/// Runtime sends users' provider keys and agent output through HTTP crates. Their verbose events can
+/// contain headers and bodies in forms the redactor does not know, so `SIGO_LOG` cannot enable them.
+fn is_runtime_event_allowed(metadata: &Metadata<'_>) -> bool {
+    metadata.target().starts_with("sigo") || *metadata.level() <= Level::WARN
+}
+
+fn env_filter_spec() -> Option<String> {
+    ["SIGO_LOG", "RUST_LOG"]
+        .into_iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .find(|spec| !spec.trim().is_empty())
 }
 
 /// Reads the last `max_lines` from `<state_dir>/logs/daemon.log` (seamlessly spanning rotated
@@ -876,6 +913,33 @@ mod tests {
         assert!(tail.contains("iteration=39"));
         assert!(tail.lines().count() <= 15);
         assert!(tail.lines().count() >= 5);
+
+        let _ = fs::remove_dir_all(&state);
+    }
+
+    #[test]
+    fn runtime_log_is_separate_and_drops_verbose_dependency_events() {
+        let state = temp_state("sigo-runtime-log");
+        let log_path = runtime_log_path(&state);
+        let config = LogRotationConfig::for_log_path(log_path.clone());
+        let subscriber = build_runtime_subscriber(config, Some("trace")).unwrap();
+
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::debug!(target: "sigo_rpc::server", token = "owner-secret", "runtime event");
+            tracing::trace!(target: "h2::codec", "x-goog-api-key: provider-secret");
+            tracing::warn!(target: "hyper_util::client", "connection failed");
+        });
+
+        let contents = fs::read_to_string(&log_path).unwrap();
+        assert!(contents.contains("runtime event"));
+        assert!(contents.contains("connection failed"));
+        assert!(!contents.contains("owner-secret") && !contents.contains("provider-secret"));
+        assert!(!daemon_log_path(&state).exists());
+        #[cfg(unix)]
+        {
+            let mode = fs::metadata(&log_path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
 
         let _ = fs::remove_dir_all(&state);
     }

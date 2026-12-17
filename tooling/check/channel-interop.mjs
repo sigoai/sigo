@@ -18,7 +18,11 @@ import { fileURLToPath } from "node:url";
 import {
   createDaemonRpcClient,
   createDaemonRpcServer,
+  createProto,
   DaemonRpcError,
+  decodeResponseFrame,
+  encodeOpenHeader,
+  encodeProto,
   HelloRequestSchema,
   HelloResponseSchema,
   isDaemonRpcError,
@@ -826,6 +830,22 @@ async function rejection(promise) {
   throw new Error("Expected the RPC call to fail.");
 }
 
+/**
+ * Sends one request on a raw stream and returns every response frame. The TypeScript client fills in
+ * the trace ID and enforces the deadline locally, so it cannot show what the Rust server does.
+ */
+async function rawUnaryFrames(session, method, header) {
+  const stream = session.openStream({
+    priority: "control",
+    metadata: encodeOpenHeader({ method: method.path, deadlineMs: 0, traceId: "", ...header }),
+  });
+  await stream.send(encodeProto(method.input, createProto(method.input, {})));
+  stream.close();
+  const frames = [];
+  for await (const raw of stream.messages) frames.push(decodeResponseFrame(method.output, raw));
+  return frames;
+}
+
 async function runRpcInteropBothDirections(binPath, rng) {
   const staticKey = generateP256KeyMaterial(rng);
   const deviceKey = generateP256KeyMaterial(rng);
@@ -868,6 +888,17 @@ async function runRpcInteropBothDirections(binPath, rng) {
     assert.deepEqual(echo.features, ["ts-trace"]);
     const generated = await client.unary(RPC_ECHO, { appVersion: "default-trace" });
     assert.match(generated.features[0] ?? "", /^[0-9a-f]{16}$/u);
+
+    // Without a trace ID on the wire, the Rust router generates one in the same format.
+    const [untraced] = await rawUnaryFrames(session, RPC_ECHO, {});
+    assert.equal(untraced.kind, "message");
+    assert.match(untraced.value.features[0] ?? "", /^[0-9a-f]{16}$/u);
+
+    // Hard deadline enforced by the Rust server: one trailer and no response message.
+    const expired = await rawUnaryFrames(session, RPC_HANG, { deadlineMs: 100 });
+    assert.equal(expired.length, 1);
+    assert.equal(expired[0].kind, "trailer");
+    assert.equal(expired[0].trailer.status, StatusCode.DEADLINE_EXCEEDED);
 
     const failure = await rejection(client.unary(RPC_FAIL, {}));
     assert.ok(isDaemonRpcError(failure), String(failure));
@@ -948,7 +979,9 @@ async function runRpcInteropBothDirections(binPath, rng) {
 
     const exit = await exitPromise;
     if (exit.code !== 0) throw new Error(`Rust RpcClient <-> TS RPC server failed: ${exit.stderr}`);
-    assert.deepEqual(echoTraces, ["rust-trace"]);
+    assert.equal(echoTraces.length, 2);
+    assert.equal(echoTraces[0], "rust-trace");
+    assert.match(echoTraces[1], /^[0-9a-f]{16}$/u);
     assert.ok(hangSignal?.aborted, "The TS server did not abort the expired handler.");
     assert.equal(hangSignal.reason.status, StatusCode.DEADLINE_EXCEEDED);
   }
