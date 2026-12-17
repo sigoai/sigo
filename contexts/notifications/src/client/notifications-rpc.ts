@@ -1,11 +1,11 @@
 import {
   AgentRequestSchema,
-  AgentTerminalRefSchema,
   createProto,
   InboxOpenStatus,
   NotificationsService,
   PushDeliveryState,
   PushPlatform,
+  TerminalRefSchema,
   type DaemonRpcClient,
   type OpenInboxFromPushRequest,
   type OpenInboxFromPushResponse,
@@ -54,8 +54,8 @@ function decodeResolution({ status, reference }: OpenInboxFromPushResponse): Inb
   switch (status) {
     case InboxOpenStatus.CURRENT: {
       if (!reference) return { status: "unverifiable" };
-      const { environmentId, coreId, address } = reference;
-      return { status: "current", reference: { environmentId, coreId, address } };
+      const { environmentId, coreId, terminalId } = reference;
+      return { status: "current", reference: { environmentId, coreId, terminalId } };
     }
     case InboxOpenStatus.HANDLED:
       return { status: "handled" };
@@ -74,7 +74,7 @@ function encodeTarget(target: InboxTarget): OpenInboxFromPushRequest["target"] {
   if ("deliveryId" in target) return { case: "deliveryId", value: target.deliveryId };
   if ("request" in target)
     return { case: "request", value: createProto(AgentRequestSchema, target.request) };
-  return { case: "terminal", value: createProto(AgentTerminalRefSchema, target.terminal) };
+  return { case: "terminal", value: createProto(TerminalRefSchema, target.terminal) };
 }
 
 function callOptions(signal: AbortSignal | undefined) {

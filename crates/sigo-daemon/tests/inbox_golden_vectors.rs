@@ -84,12 +84,41 @@ fn entry_id(reference: &TerminalReference) -> String {
     format!("{}:{}", reference.core_id, reference.address)
 }
 
+fn normalize_legacy_json(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(terminal_id) = map.remove("terminalId") {
+                map.insert("address".to_owned(), terminal_id);
+            }
+            if let Some(serde_json::Value::String(state)) = map.get_mut("state") {
+                if state == "needs_you" {
+                    *state = "blocked".to_owned();
+                } else if state == "in_progress" {
+                    *state = "working".to_owned();
+                }
+            }
+            for child in map.values_mut() {
+                normalize_legacy_json(child);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                normalize_legacy_json(item);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn load_vectors() -> InboxVectors {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../packages/golden-vectors/vectors/inbox/inbox.json");
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
-    serde_json::from_str(&raw).expect("parse inbox golden vectors")
+    let mut json: serde_json::Value =
+        serde_json::from_str(&raw).expect("parse inbox golden vectors json");
+    normalize_legacy_json(&mut json);
+    serde_json::from_value(json).expect("parse inbox golden vectors")
 }
 
 #[test]

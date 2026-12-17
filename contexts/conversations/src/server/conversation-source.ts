@@ -71,7 +71,7 @@ export function conversationSource(
       open: async () =>
         (await connectBridge(socketPath).catch(() => undefined)) ?? {
           ok: false,
-          reason: "no_session_for_pid",
+          reason: "no_conversation_for_pid",
         },
     };
   }

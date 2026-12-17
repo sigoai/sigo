@@ -358,8 +358,8 @@ export type ConversationImageFailure = z.infer<typeof conversationImageFailureSc
 export const conversationsEndReasonSchema: z.ZodEnum<{
   protocol_error: "protocol_error";
   access_revoked: "access_revoked";
-  session_ended: "session_ended";
+  conversation_ended: "conversation_ended";
   core_changed: "core_changed";
   shutdown: "shutdown";
-}> = z.enum(["protocol_error", "access_revoked", "session_ended", "core_changed", "shutdown"]);
+}> = z.enum(["protocol_error", "access_revoked", "conversation_ended", "core_changed", "shutdown"]);
 export type ConversationsEndReason = z.infer<typeof conversationsEndReasonSchema>;

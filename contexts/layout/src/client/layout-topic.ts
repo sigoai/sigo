@@ -1,8 +1,7 @@
 import {
-  CORE_UNAVAILABLE_DOMAIN_CODE,
   createDaemonRpcClient,
+  DOMAIN_CODES,
   isDaemonRpcError,
-  LAYOUT_UNAVAILABLE_DOMAIN_CODE,
   LayoutService,
   StatusCode,
 } from "@sigo/daemon-protocol";
@@ -98,8 +97,8 @@ async function* openLayouts(
     if (
       isDaemonRpcError(error) &&
       (error.status === StatusCode.UNAVAILABLE ||
-        error.domainCode === CORE_UNAVAILABLE_DOMAIN_CODE ||
-        error.domainCode === LAYOUT_UNAVAILABLE_DOMAIN_CODE)
+        error.domainCode === DOMAIN_CODES.CORE_UNAVAILABLE ||
+        error.domainCode === DOMAIN_CODES.LAYOUT_UNAVAILABLE)
     )
       throw new TopicUnavailable();
     throw error;

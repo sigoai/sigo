@@ -21,7 +21,7 @@ import {
 
 export const RECORDS_VECTORS = "terminal-records/records.json";
 
-const reference = { environmentId: "env-1", coreId: "core-1", address: "t7" };
+const reference = { environmentId: "env-1", coreId: "core-1", terminalId: "t7" };
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
 const REVISIONS: Record<number, number> = {
@@ -49,7 +49,7 @@ export const UPSTREAM: Named<UpstreamRecord>[] = [
       mountId: 2,
       visible: false,
       screenOnly: true,
-      reference: { environmentId: "環境", coreId: "core-1", address: "dev/t3" },
+      reference: { environmentId: "環境", coreId: "core-1", terminalId: "dev/t3" },
     },
   ],
   [

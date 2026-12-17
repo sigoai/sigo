@@ -43,15 +43,15 @@ function applyEnvironmentEvent(
         : [...cores, event.core];
     } else if (event.upserts || event.removes) {
       const removed = new Set(event.removes ?? []);
-      const upserted = new Map((event.upserts ?? []).map((t) => [t.address, t]));
+      const upserted = new Map((event.upserts ?? []).map((t) => [t.terminalId, t]));
       cores = cores.map((core) => {
         if (core.coreId !== event.coreId) return core;
         const kept = core.terminals
-          .filter((t) => !removed.has(t.address))
+          .filter((t) => !removed.has(t.terminalId))
           .map((t) => {
-            const replacement = upserted.get(t.address);
+            const replacement = upserted.get(t.terminalId);
             if (replacement) {
-              upserted.delete(t.address);
+              upserted.delete(t.terminalId);
               return replacement;
             }
             return t;

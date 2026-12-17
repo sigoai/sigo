@@ -15,7 +15,7 @@ import {
 // The fake opener behaves like herdr-core as probed on an isolated core: every attach starts with a full-screen
 // snapshot, observe channels push RESIZE first, active channels carry raw output but never RESIZE notifications.
 
-const REFERENCE: TerminalReference = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+const REFERENCE: TerminalReference = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
 const QUIET_MS = 5;
 const GRID_80 = { cols: 80, rows: 24 };
 
@@ -354,7 +354,7 @@ describe("TerminalStreams single underlying stream", () => {
     };
     const coreSize = (cols: number, rows: number) => {
       for (const listener of sizeListeners)
-        listener({ coreId: REFERENCE.coreId, address: REFERENCE.address, cols, rows });
+        listener({ coreId: REFERENCE.coreId, address: REFERENCE.terminalId, cols, rows });
     };
     const streams = new TerminalStreams(opener, { quietMs: QUIET_MS });
     const watcher = observe(streams);

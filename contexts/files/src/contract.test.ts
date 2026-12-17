@@ -100,7 +100,7 @@ describe("Files channel binary frame codec", () => {
       {
         id: 1,
         op: "root.open",
-        reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       },
       { id: 2, op: "dir.list", root: "root-abc", path: "apps/web" },
       { id: 3, op: "dir.list", root: "root-abc", path: "" },

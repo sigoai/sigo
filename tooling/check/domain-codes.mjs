@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 export const DOMAIN_CODES_JSON_REL = "proto/sigo/rpc/v1/domain_codes.json";
 export const RUST_CODES_RS_REL = "crates/sigo-types/src/error/codes.rs";
+export const TS_CODES_TS_REL = "packages/daemon-protocol/src/gen/domain-codes.ts";
 
 const VALID_CODE = /^[a-z][a-z0-9_]*$/;
 
@@ -87,13 +88,33 @@ export function renderRustDomainCodes(codes) {
   return lines.join("\n");
 }
 
-/** Checks that `proto/sigo/rpc/v1/domain_codes.json` and `crates/sigo-types/src/error/codes.rs` match. */
+/** Renders the canonical TypeScript module for `packages/daemon-protocol/src/gen/domain-codes.ts`. */
+export function renderTsDomainCodes(codes) {
+  const lines = [
+    "// @generated from proto/sigo/rpc/v1/domain_codes.json by packages/daemon-protocol/scripts/generate.mjs.",
+    "// Do not edit by hand; run `pnpm proto:gen`.",
+    "",
+    "export const DOMAIN_CODES = {",
+  ];
+  for (const code of codes) {
+    lines.push(`  ${code.toUpperCase()}: ${JSON.stringify(code)},`);
+  }
+  lines.push("} as const;");
+  lines.push("");
+  lines.push("export type DomainCode = (typeof DOMAIN_CODES)[keyof typeof DOMAIN_CODES];");
+  lines.push("");
+  return lines.join("\n");
+}
+
+/** Checks that `proto/sigo/rpc/v1/domain_codes.json` matches Rust `codes.rs` and generated TS `domain-codes.ts` (when present). */
 export function checkDomainCodesSync({ root, read = (file) => readFileSync(file, "utf8") }) {
   const jsonFile = join(root, DOMAIN_CODES_JSON_REL);
   const rustFile = join(root, RUST_CODES_RS_REL);
+  const tsFile = join(root, TS_CODES_TS_REL);
   const hasJson = existsSync(jsonFile);
   const hasTypesCrate = existsSync(join(root, "crates/sigo-types/Cargo.toml"));
-  if (!hasJson && !hasTypesCrate) {
+  const hasTsFile = existsSync(tsFile);
+  if (!hasJson && !hasTypesCrate && !hasTsFile) {
     return [];
   }
   if (!hasJson) {
@@ -103,19 +124,26 @@ export function checkDomainCodesSync({ root, read = (file) => readFileSync(file,
   if (violations.length > 0) {
     return violations;
   }
-  const expected = renderRustDomainCodes(codes);
+  const syncViolations = [];
+  const expectedRust = renderRustDomainCodes(codes);
   if (!existsSync(rustFile)) {
-    return [
+    syncViolations.push(
       `${RUST_CODES_RS_REL}:1: missing generated Rust domain codes; run \`node tooling/check/domain-codes.mjs --write\``,
-    ];
-  }
-  const actual = read(rustFile);
-  if (actual !== expected) {
-    return [
+    );
+  } else if (read(rustFile) !== expectedRust) {
+    syncViolations.push(
       `${RUST_CODES_RS_REL}:1: out of sync with ${DOMAIN_CODES_JSON_REL}; run \`node tooling/check/domain-codes.mjs --write\``,
-    ];
+    );
   }
-  return [];
+  if (hasTsFile) {
+    const expectedTs = renderTsDomainCodes(codes);
+    if (read(tsFile) !== expectedTs) {
+      syncViolations.push(
+        `${TS_CODES_TS_REL}:1: out of sync with ${DOMAIN_CODES_JSON_REL}; run \`pnpm proto:gen\``,
+      );
+    }
+  }
+  return syncViolations;
 }
 
 const isMain =
@@ -130,7 +158,9 @@ if (isMain) {
     else if (arg === "--check") write = false;
     else if (!arg.startsWith("-") && rootArg === null) rootArg = arg;
     else {
-      console.error("Usage: node tooling/check/domain-codes.mjs [--check|--write] [workspace root]");
+      console.error(
+        "Usage: node tooling/check/domain-codes.mjs [--check|--write] [workspace root]",
+      );
       process.exit(2);
     }
   }

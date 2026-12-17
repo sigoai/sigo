@@ -38,12 +38,12 @@ export const handoffSchema: z.ZodType<Handoff> = z.object({
  * `since` is the focus start timestamp (ms). After Host daemon restarts, the client re-reports with the original `since` so the handoff outcome stays the same.
  */
 export interface HandoffFocus {
-  terminal: Pick<TerminalReference, "coreId" | "address"> | null;
+  terminal: Pick<TerminalReference, "coreId" | "terminalId"> | null;
   since: number;
 }
 
 export const handoffFocusSchema: z.ZodType<HandoffFocus> = z.object({
-  terminal: terminalReferenceSchema.pick({ coreId: true, address: true }).nullable(),
+  terminal: terminalReferenceSchema.pick({ coreId: true, terminalId: true }).nullable(),
   since: timestamp,
 });
 

@@ -221,7 +221,7 @@ describe("FilesReader.resolveTerminalPath & FilesChannelClient.resolveTerminalPa
     });
 
     const controller = new AbortController();
-    const ref = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+    const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
 
     // 1. Relative path resolves against its per-row directoryUri (dirA), NOT current cwd (dirB).
     const oldRow = await reader.resolveTerminalPath?.(
@@ -401,7 +401,7 @@ describe("FilesReader.resolveTerminalPath & FilesChannelClient.resolveTerminalPa
     });
 
     const controller = new AbortController();
-    const ref = { environmentId: "env-1", coreId: machine.id, address: "t-remote" };
+    const ref = { environmentId: "env-1", coreId: machine.id, terminalId: "t-remote" };
 
     // 1. A path existing ONLY on the local computer MUST NOT resolve for the remote terminal.
     const localTrapResult = await reader.resolveTerminalPath?.(
@@ -474,7 +474,7 @@ describe("FilesReader.resolveTerminalPath & FilesChannelClient.resolveTerminalPa
     session.start();
 
     try {
-      const ref = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+      const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
       session.receive(
         encodeFilesFrame({
           id: 1,
@@ -563,7 +563,7 @@ describe("FilesReader.resolveTerminalPath & FilesChannelClient.resolveTerminalPa
     });
 
     const controller = new AbortController();
-    const ref = { environmentId: "env-1", coreId: machine.id, address: "t-host" };
+    const ref = { environmentId: "env-1", coreId: machine.id, terminalId: "t-host" };
 
     // Exact FQDN matches.
     const exact = await reader.resolveTerminalPath?.(
@@ -643,7 +643,7 @@ describe("FilesReader.resolveTerminalPath & FilesChannelClient.resolveTerminalPa
     });
 
     const controller = new AbortController();
-    const ref = { environmentId: "env-1", coreId: machine.id, address: "t-sym" };
+    const ref = { environmentId: "env-1", coreId: machine.id, terminalId: "t-sym" };
     const resolved = await reader.resolveTerminalPath?.(
       ref,
       { kind: "path", value: "/remote-host/link-repo/src/app.ts" },
@@ -718,7 +718,7 @@ describe("FilesReader.resolveTerminalPath & FilesChannelClient.resolveTerminalPa
     });
 
     const controller = new AbortController();
-    const ref = { environmentId: "env-1", coreId: machine.id, address: "t-noreal" };
+    const ref = { environmentId: "env-1", coreId: machine.id, terminalId: "t-noreal" };
     const opened = await reader.resolveTerminalPath?.(
       ref,
       { kind: "path", value: "/remote-host/scoped/note.txt" },
@@ -761,7 +761,7 @@ describe("FilesReader.resolveTerminalPath & FilesChannelClient.resolveTerminalPa
       resolveTerminal: async () => ({ cwd: join(rawDir, "src"), isRemoteMachine: false }),
     });
     const controller = new AbortController();
-    const localRef = { environmentId: "env-1", coreId: "core-1", address: "t-lit" };
+    const localRef = { environmentId: "env-1", coreId: "core-1", terminalId: "t-lit" };
 
     // 1. Literal `/tmp/.../foo:12` exists: prefer it and mark `matchedLiteral: true` (no line jump).
     const localLiteral = await localReader.resolveTerminalPath?.(
@@ -836,7 +836,7 @@ describe("FilesReader.resolveTerminalPath & FilesChannelClient.resolveTerminalPa
         machineName: machine.name,
       }),
     });
-    const remoteRef = { environmentId: "env-1", coreId: machine.id, address: "t-rlit" };
+    const remoteRef = { environmentId: "env-1", coreId: machine.id, terminalId: "t-rlit" };
 
     const remoteLiteral = await remoteReader.resolveTerminalPath?.(
       remoteRef,

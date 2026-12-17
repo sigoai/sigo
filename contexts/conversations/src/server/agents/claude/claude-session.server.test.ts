@@ -36,7 +36,7 @@ describe("Claude conversation mapping", () => {
     await writeFile(join(home, "projects", "-work-app", `${SESSION}.jsonl`), "");
     expect(await resolveClaudeConversation({ claudeHome: home, pid: 999 })).toEqual({
       ok: false,
-      reason: "no_session_for_pid",
+      reason: "no_conversation_for_pid",
     });
   });
 
@@ -51,7 +51,7 @@ describe("Claude conversation mapping", () => {
     await writeFile(join(home, "sessions", "7.json"), "{nope");
     expect(await resolveClaudeConversation({ claudeHome: home, pid: 7 })).toEqual({
       ok: false,
-      reason: "invalid_session_file",
+      reason: "invalid_transcript_file",
     });
     await writeFile(
       join(home, "sessions", "8.json"),
@@ -70,7 +70,7 @@ describe("Claude conversation mapping", () => {
     );
     expect(await resolveClaudeConversation({ claudeHome: home, pid: 9 })).toEqual({
       ok: false,
-      reason: "invalid_session_file",
+      reason: "invalid_transcript_file",
     });
   });
 

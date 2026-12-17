@@ -112,7 +112,7 @@ export function createConversationChannelSession(
       if (!facts) return send({ id, op: "error", code: "terminal_not_found" });
       if (facts.app === undefined)
         return send({ id, op: "unavailable", reason: "not_agent_terminal" });
-      if (facts.remoteMachine) return send({ id, op: "unavailable", reason: "remote_machine" });
+      if (facts.remoteMachine) return send({ id, op: "unavailable", reason: "machine_target" });
       const source = conversationSource(facts, options);
       if ("reason" in source) return send({ id, op: "unavailable", reason: source.reason });
       const resolved = await source.open();

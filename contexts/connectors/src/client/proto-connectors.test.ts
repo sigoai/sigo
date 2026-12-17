@@ -1,9 +1,9 @@
 import {
-  AUTH_FAILED_DOMAIN_CODE,
   ConnectorsService,
   createDaemonRpcServer,
   createDaemonRpcSession,
   DaemonRpcError,
+  DOMAIN_CODES,
   StatusCode,
   type DaemonRpcClient,
   type DaemonRpcServer,
@@ -197,12 +197,12 @@ describe("proto-connectors client", () => {
     const tokens: string[] = [];
     server.handleUnary(ConnectorsService.method.connectConnectorToken, (req) => {
       tokens.push(req.token);
-      throw new DaemonRpcError(StatusCode.UNAUTHENTICATED, AUTH_FAILED_DOMAIN_CODE, "bad token");
+      throw new DaemonRpcError(StatusCode.UNAUTHENTICATED, DOMAIN_CODES.AUTH_FAILED, "bad token");
     });
     try {
       await expect(
         connectConnectorToken(rpc, { connectorId: "github", token: " gho_invalid\n" }),
-      ).rejects.toMatchObject({ name: "DaemonRpcError", domainCode: AUTH_FAILED_DOMAIN_CODE });
+      ).rejects.toMatchObject({ name: "DaemonRpcError", domainCode: DOMAIN_CODES.AUTH_FAILED });
       expect(tokens).toEqual(["gho_invalid"]);
     } finally {
       close();

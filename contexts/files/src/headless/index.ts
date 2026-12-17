@@ -103,7 +103,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
       : effectiveTarget?.coreId;
   const targetId =
     effectiveTarget?.kind === "terminal"
-      ? effectiveTarget.reference.address
+      ? effectiveTarget.reference.terminalId
       : effectiveTarget?.kind === "file"
         ? effectiveTarget.path
         : effectiveTarget?.spaceId;
@@ -154,7 +154,7 @@ export function useFilesDirectoryLoader(options: UseFilesDirectoryLoaderOptions)
     const requestOptions = { priority: "pane", signal } as const;
     const openPromise =
       targetKind === "terminal"
-        ? client.openRoot({ environmentId: envId, coreId, address: targetId }, requestOptions)
+        ? client.openRoot({ environmentId: envId, coreId, terminalId: targetId }, requestOptions)
         : targetKind === "file"
           ? client.openRootForFile
             ? client

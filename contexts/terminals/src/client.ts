@@ -75,6 +75,7 @@ export {
   MAX_INBOX_SNAPSHOT_BYTES,
   MAX_INBOX_SNAPSHOT_ENTRIES,
   MAX_INBOX_SNAPSHOT_TITLE_LENGTH,
+  OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
   offlineInboxValue,
   readOfflineInbox,
   serializeBoundedInboxSnapshot,

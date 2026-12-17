@@ -58,10 +58,10 @@ export function useConversation(
   cache?: ConversationDisplayCache,
   keepText = false,
 ): ConversationState {
-  const { environmentId, coreId, address } = reference;
+  const { environmentId, coreId, terminalId } = reference;
   const store = useMemo(() => {
     if (!client) return idleStore;
-    const target = { environmentId, coreId, address };
+    const target = { environmentId, coreId, terminalId };
     if (!cache) return storeFor(client, target);
     return {
       subscribe: (listener: () => void) =>
@@ -72,7 +72,7 @@ export function useConversation(
       getState: () => client.getState(target),
       getInitialState: () => IDLE,
     };
-  }, [address, cache, client, coreId, environmentId, keepText]);
+  }, [cache, client, coreId, environmentId, keepText, terminalId]);
   return useStore(store, (state) => state);
 }
 

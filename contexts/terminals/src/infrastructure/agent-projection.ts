@@ -425,20 +425,18 @@ export class AgentProjection {
     this.#fallbackIndex.clear();
     if (this.#projected) {
       const { entries, fallback } = this.#projected.inbox;
-      for (let i = 0; i < entries.length; i += 1) {
-        const entry = entries[i];
-        if (entry) {
-          this.#entryIndex.set(inboxItemKey(entry.reference.coreId, entry.reference.address), i);
-        }
-      }
-      if (fallback) {
-        for (let i = 0; i < fallback.length; i += 1) {
-          const item = fallback[i];
-          if (item) {
-            this.#fallbackIndex.set(inboxItemKey(item.reference.coreId, item.reference.address), i);
-          }
-        }
-      }
+      entries.forEach((entry, index) => {
+        this.#entryIndex.set(
+          inboxItemKey(entry.reference.coreId, entry.reference.terminalId),
+          index,
+        );
+      });
+      fallback?.forEach((item, index) => {
+        this.#fallbackIndex.set(
+          inboxItemKey(item.reference.coreId, item.reference.terminalId),
+          index,
+        );
+      });
     }
     for (const listener of this.#listeners) listener();
   }

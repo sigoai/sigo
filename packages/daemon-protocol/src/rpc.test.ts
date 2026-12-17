@@ -2,12 +2,12 @@ import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel"
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  APPROVAL_REQUIRED_DOMAIN_CODE,
   createDaemonRpcClient,
   createDaemonRpcServer,
   DaemonRpcError,
   decodeResponseFrame,
   DegradedCapabilityCode,
+  DOMAIN_CODES,
   encodeMessageFrame,
   encodeOpenHeader,
   encodeProto,
@@ -16,8 +16,6 @@ import {
   HelloRequestSchema,
   HelloResponseSchema,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type HelloRequest,
   type HelloResponse,
   type ProtoMethodSpec,
@@ -129,19 +127,19 @@ describe("mux RPC client and server", () => {
     const cases = [
       {
         status: StatusCode.FAILED_PRECONDITION,
-        domainCode: UPDATE_CLIENT_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.UPDATE_CLIENT,
         message: "Daemon requires protocol v2",
         details: { daemon_version: "3.0.0" },
       },
       {
         status: StatusCode.FAILED_PRECONDITION,
-        domainCode: UPDATE_DAEMON_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.UPDATE_DAEMON,
         message: "Client requires protocol v2",
         details: { daemon_version: "0.9.0" },
       },
       {
         status: StatusCode.PERMISSION_DENIED,
-        domainCode: APPROVAL_REQUIRED_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.APPROVAL_REQUIRED,
         message: "Device approval required",
         details: { code: "ABCD-1234" },
       },

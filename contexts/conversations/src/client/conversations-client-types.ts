@@ -150,8 +150,8 @@ export interface ConversationsClient {
 }
 
 /** Stable key of a terminal across clients and hooks. */
-export function conversationKey({ environmentId, coreId, address }: TerminalReference): string {
-  return `${environmentId}/${coreId}/${address}`;
+export function conversationKey({ environmentId, coreId, terminalId }: TerminalReference): string {
+  return `${environmentId}/${coreId}/${terminalId}`;
 }
 
 /** End reasons after which reconnecting cannot help: the device lost access, or the peers disagree on the protocol. */

@@ -1,20 +1,19 @@
 import {
   AgentState as ProtoAgentState,
+  DOMAIN_CODES,
   InboxGroup as ProtoInboxGroup,
   InboxMarkAction as ProtoInboxMarkAction,
-  INVALID_REQUEST_DOMAIN_CODE,
   isDaemonRpcError,
   OperationApprovalDecision as ProtoOperationApprovalDecision,
   OperationApprovalState as ProtoOperationApprovalState,
-  OUTCOME_UNKNOWN_DOMAIN_CODE,
   StatusCode,
   type AgentRequest,
-  type AgentTerminalRef,
   type InboxCursor as ProtoInboxCursor,
   type InboxEntry as ProtoInboxEntry,
   type InboxSnapshot as ProtoInboxSnapshot,
   type OperationApproval as ProtoOperationApproval,
   type StreamInboxResponse as ProtoStreamInboxResponse,
+  type TerminalRef,
 } from "@sigo/daemon-protocol";
 
 import {
@@ -38,10 +37,6 @@ import {
   type OperationApprovalState,
 } from "../operation-approval.ts";
 import type { TerminalReference } from "../reference.ts";
-
-export const INBOX_CORE_UNAVAILABLE_DOMAIN_CODE = "core_unavailable";
-export const INBOX_SESSION_ENDED_DOMAIN_CODE = "session_ended";
-export const INBOX_REQUEST_UNAVAILABLE_DOMAIN_CODE = "request_unavailable";
 
 export type { ExtendedInboxMarkAction };
 
@@ -91,12 +86,12 @@ export function mapAgentStateFromProto(state: ProtoAgentState): AgentState | nul
   switch (state) {
     case ProtoAgentState.IDLE:
       return "idle";
-    case ProtoAgentState.WORKING:
-      return "working";
+    case ProtoAgentState.IN_PROGRESS:
+      return "in_progress";
     case ProtoAgentState.DONE:
       return "done";
-    case ProtoAgentState.BLOCKED:
-      return "blocked";
+    case ProtoAgentState.NEEDS_YOU:
+      return "needs_you";
     case ProtoAgentState.ERROR:
       return "error";
     default:
@@ -108,12 +103,12 @@ function mapAgentStateToProto(state: AgentState | null): ProtoAgentState {
   switch (state) {
     case "idle":
       return ProtoAgentState.IDLE;
-    case "working":
-      return ProtoAgentState.WORKING;
+    case "in_progress":
+      return ProtoAgentState.IN_PROGRESS;
     case "done":
       return ProtoAgentState.DONE;
-    case "blocked":
-      return ProtoAgentState.BLOCKED;
+    case "needs_you":
+      return ProtoAgentState.NEEDS_YOU;
     case "error":
       return ProtoAgentState.ERROR;
     default:
@@ -123,25 +118,25 @@ function mapAgentStateToProto(state: AgentState | null): ProtoAgentState {
 
 export function mapInboxGroupFromProto(group: ProtoInboxGroup): InboxGroup {
   switch (group) {
-    case ProtoInboxGroup.ATTENTION:
+    case ProtoInboxGroup.NEEDS_YOU:
       return "attention";
     case ProtoInboxGroup.DONE:
       return "done";
-    case ProtoInboxGroup.ACTIVE:
+    case ProtoInboxGroup.IN_PROGRESS:
       return "active";
     default:
       return "idle";
   }
 }
 
-export function mapRefFromProto(ref: AgentTerminalRef | undefined): TerminalReference {
-  if (!ref || !ref.environmentId || !ref.coreId || !ref.address) {
+export function mapRefFromProto(ref: TerminalRef | undefined): TerminalReference {
+  if (!ref || !ref.environmentId || !ref.coreId || !ref.terminalId) {
     throw new Error("Inbox proto message is missing a valid terminal reference.");
   }
   return {
     environmentId: ref.environmentId,
     coreId: ref.coreId,
-    address: ref.address,
+    terminalId: ref.terminalId,
   };
 }
 
@@ -321,7 +316,7 @@ export interface ProtoInboxEntryIdentityInit {
   reference: {
     environmentId: string;
     coreId: string;
-    address: string;
+    terminalId: string;
   };
   hasCreatedAt: boolean;
   createdAt: number;
@@ -338,7 +333,7 @@ export function encodeProtoInboxEntryIdentity(
     reference: {
       environmentId: entry.reference.environmentId,
       coreId: entry.reference.coreId,
-      address: entry.reference.address,
+      terminalId: entry.reference.terminalId,
     },
     hasCreatedAt: entry.createdAt !== null,
     createdAt: entry.createdAt ?? 0,
@@ -352,16 +347,16 @@ export function encodeProtoInboxEntryIdentity(
 export function mapInboxRpcError(error: unknown): never {
   if (isDaemonRpcError(error)) {
     if (
-      error.domainCode === OUTCOME_UNKNOWN_DOMAIN_CODE ||
+      error.domainCode === DOMAIN_CODES.OUTCOME_UNKNOWN ||
       error.status === StatusCode.DEADLINE_EXCEEDED
     ) {
       throw new ProtoInboxOutcomeUnknownError(error.message || "Quick reply outcome is unknown.");
     }
-    if (error.domainCode === INBOX_SESSION_ENDED_DOMAIN_CODE) {
+    if (error.domainCode === DOMAIN_CODES.SESSION_ENDED) {
       throw new ProtoInboxSessionEndedError(error.message || "Session ended.");
     }
     if (
-      error.domainCode === INBOX_CORE_UNAVAILABLE_DOMAIN_CODE ||
+      error.domainCode === DOMAIN_CODES.CORE_UNAVAILABLE ||
       (error.status === StatusCode.UNAVAILABLE && error.domainCode === "")
     ) {
       throw new ProtoInboxCoreUnavailableError(error.message || "Local core is unavailable.");
@@ -373,7 +368,7 @@ export function mapInboxRpcError(error: unknown): never {
       throw new ProtoInboxUnauthorizedError(error.message || "Unauthorized Inbox access.");
     }
     if (
-      error.domainCode === INBOX_REQUEST_UNAVAILABLE_DOMAIN_CODE ||
+      error.domainCode === DOMAIN_CODES.REQUEST_UNAVAILABLE ||
       error.status === StatusCode.NOT_FOUND
     ) {
       throw new ProtoInboxRequestUnavailableError(
@@ -381,7 +376,7 @@ export function mapInboxRpcError(error: unknown): never {
       );
     }
     if (
-      error.domainCode === INVALID_REQUEST_DOMAIN_CODE ||
+      error.domainCode === DOMAIN_CODES.INVALID_REQUEST ||
       error.status === StatusCode.INVALID_ARGUMENT
     ) {
       throw new ProtoInboxInvalidRequestError(error.message || "Invalid Inbox request.");

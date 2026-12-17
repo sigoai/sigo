@@ -46,7 +46,7 @@ describe("createFilesClient", () => {
           kind: FilesRootKind.GIT,
           branch: "main",
           hasBranch: true,
-          isRemoteMachine: false,
+          isMachineTarget: false,
           revision: 1,
           rootPath: "/tmp/repo",
           hasRootPath: true,
@@ -87,7 +87,7 @@ describe("createFilesClient", () => {
           kind: FilesRootKind.GIT,
           branch: "main",
           hasBranch: true,
-          isRemoteMachine: false,
+          isMachineTarget: false,
           revision: 1,
           rootPath: "/tmp/repo",
           hasRootPath: true,
@@ -148,7 +148,7 @@ describe("createFilesClient", () => {
       const root = await harness.client.openRoot({
         environmentId: "env-1",
         coreId: "core-1",
-        address: "t1",
+        terminalId: "t1",
       });
       expect(root).toEqual({
         handle: "root-1",
@@ -177,7 +177,7 @@ describe("createFilesClient", () => {
       ]);
 
       const resolved = await harness.client.resolveTerminalPath?.(
-        { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
         { kind: "path", value: "/tmp/repo/README.md", rawValue: "/tmp/repo/README.md:10" },
         { mode: "open" },
       );

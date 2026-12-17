@@ -1,10 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
-  ADD_DEVICE_TICKET_LIFETIME_MS,
+  ADD_DEVICE_CODE_LIFETIME_MS,
   deviceKindSchema,
+  type AddDeviceCodeStatus,
   type DeviceLabel,
-  type TicketStatus,
 } from "../contract.ts";
 import { digest, newToken, transaction } from "./access-database.ts";
 
@@ -20,18 +20,18 @@ export class AddDeviceTickets {
     this.#db = db;
   }
 
-  /** Issues a ticket: stores only its digest, valid for 5 minutes. Also prunes tickets expired for over an hour. */
-  issue(): { ticket: string; expiresAt: number } {
-    const ticket = newToken();
+  /** Issues an Add-device code: stores only its digest, valid for 5 minutes. Also prunes codes expired for over an hour. */
+  issue(): { code: string; expiresAt: number } {
+    const code = newToken();
     const now = Date.now();
-    const expiresAt = now + ADD_DEVICE_TICKET_LIFETIME_MS;
+    const expiresAt = now + ADD_DEVICE_CODE_LIFETIME_MS;
     this.#db
       .prepare("DELETE FROM add_device_tickets WHERE expires_at <= ?")
       .run(now - TICKET_RETENTION_MS);
     this.#db
       .prepare("INSERT INTO add_device_tickets VALUES (?, ?, NULL, NULL)")
-      .run(digest(ticket), expiresAt);
-    return { ticket, expiresAt };
+      .run(digest(code), expiresAt);
+    return { code, expiresAt };
   }
 
   /**
@@ -75,12 +75,12 @@ export class AddDeviceTickets {
   }
 
   /** Local status lookup: waiting, redeemed by which device, or expired (missing counts as expired). */
-  status(ticket: string): TicketStatus {
+  status(code: string): AddDeviceCodeStatus {
     const row = this.#db
       .prepare(
         "SELECT t.expires_at, t.redeemed_at, d.name, d.kind FROM add_device_tickets t LEFT JOIN devices d ON d.id = t.device_id WHERE t.digest = ?",
       )
-      .get(digest(ticket));
+      .get(digest(code));
     if (typeof row?.redeemed_at === "number") {
       const kind = deviceKindSchema.safeParse(row.kind);
       return {

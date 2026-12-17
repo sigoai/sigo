@@ -42,7 +42,7 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
 
     const controller = new AbortController();
     const termRoot = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       controller.signal,
     );
     expect(termRoot.rootPath).toBe(realDir);
@@ -162,7 +162,7 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
     const controller = new AbortController();
     // Open a legitimate terminal root first.
     await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       controller.signal,
     );
 
@@ -258,7 +258,7 @@ describe("FilesReader.openRootForSpace and FilesChannelClient.openRootForSpace (
         encodeFilesFrame({
           id: 1,
           op: "root.open",
-          reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+          reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
         }),
       );
       await expect

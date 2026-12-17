@@ -1,4 +1,8 @@
-import { environmentKeyFingerprint, type AddDeviceCode, type ChannelTicket } from "./contract.ts";
+import {
+  environmentKeyFingerprint,
+  type AddDeviceCode,
+  type AddDeviceCodeRedemption,
+} from "./contract.ts";
 
 export {
   commitGrant,
@@ -58,8 +62,8 @@ export interface AddDevicePort {
    * Redeem on a Secure channel whose Environment identity matches the verified pin; a refusal
    * throws AddDeviceRefused.
    */
-  redeem(pin: string, ticket: ChannelTicket, signal: AbortSignal): Promise<void>;
-  label?: ChannelTicket["device"];
+  redeem(pin: string, redemption: AddDeviceCodeRedemption, signal: AbortSignal): Promise<void>;
+  label?: AddDeviceCodeRedemption["device"];
 }
 
 /**
@@ -78,10 +82,6 @@ export async function addDeviceWithCode(
   if ((await environmentKeyFingerprint(pin, (bytes) => port.sha256(bytes))) !== code.fingerprint)
     throw new AddDeviceRefused("key_mismatch");
 
-  await port.redeem(
-    pin,
-    { ticket: code.ticket, ...(port.label && { device: port.label }) },
-    signal,
-  );
+  await port.redeem(pin, { code: code.code, ...(port.label && { device: port.label }) }, signal);
   return { pin };
 }

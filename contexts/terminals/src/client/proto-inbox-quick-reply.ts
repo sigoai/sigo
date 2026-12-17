@@ -36,7 +36,7 @@ function encodeProtoAgentRequest(request: InboxRequest) {
     reference: {
       environmentId: request.reference.environmentId,
       coreId: request.reference.coreId,
-      address: request.reference.address,
+      terminalId: request.reference.terminalId,
     },
     createdAt: request.createdAt,
     turn: request.turn,

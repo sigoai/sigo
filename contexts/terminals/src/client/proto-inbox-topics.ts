@@ -25,7 +25,11 @@ import {
   type InboxEvent,
   type TerminalInbox,
 } from "../inbox.ts";
-import { cachedInboxSnapshotSchema, type OfflineInboxSnapshot } from "../offline-inbox.ts";
+import {
+  cachedInboxSnapshotSchema,
+  OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
+  type OfflineInboxSnapshot,
+} from "../offline-inbox.ts";
 import {
   decodeProtoInboxEvent,
   mapAgentStateFromProto,
@@ -62,6 +66,7 @@ function decodeProtoDisplayEntry(entry: InboxDisplayEntry) {
 
 export function decodeProtoDisplaySnapshot(snapshot: InboxDisplaySnapshot): OfflineInboxSnapshot {
   return cachedInboxSnapshotSchema.parse({
+    schemaVersion: OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
     savedAt: snapshot.savedAt,
     entries: snapshot.entries.map(decodeProtoDisplayEntry),
   });

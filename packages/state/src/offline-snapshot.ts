@@ -3,12 +3,14 @@ import { z } from "zod";
 const DAY = 24 * 60 * 60 * 1000;
 
 export const offlineSnapshotTtl: number = 7 * DAY;
+export const OFFLINE_SNAPSHOT_SCHEMA_VERSION = 2 as const;
 
 const cursorSchema: z.ZodType<OfflineSnapshotCursor> = z.object({
   generation: z.guid(),
   seq: z.number().int().positive(),
 });
-const snapshotSchema: z.ZodType<OfflineSnapshot> = z.strictObject({
+const persistedSnapshotSchema = z.strictObject({
+  schemaVersion: z.literal(OFFLINE_SNAPSHOT_SCHEMA_VERSION),
   savedAt: z.number().int().nonnegative(),
   cursor: cursorSchema.optional(),
   value: z.unknown(),
@@ -49,7 +51,12 @@ export function encodeOfflineSnapshot(
   cursor?: OfflineSnapshotCursor,
   now: number = Date.now(),
 ): string | undefined {
-  const record = JSON.stringify({ savedAt: now, cursor, value });
+  const record = JSON.stringify({
+    schemaVersion: OFFLINE_SNAPSHOT_SCHEMA_VERSION,
+    savedAt: now,
+    cursor,
+    value,
+  });
   if (offlineSnapshotBytes(record) <= maxBytes) return record;
   return undefined;
 }
@@ -61,7 +68,7 @@ export function decodeOfflineSnapshot(
 ): OfflineSnapshot | undefined {
   if (offlineSnapshotBytes(encoded) > maxBytes) return undefined;
   try {
-    const parsed = snapshotSchema.safeParse(JSON.parse(encoded));
+    const parsed = persistedSnapshotSchema.safeParse(JSON.parse(encoded));
     if (
       !parsed.success ||
       parsed.data.savedAt > now ||
@@ -70,7 +77,11 @@ export function decodeOfflineSnapshot(
     ) {
       return undefined;
     }
-    return parsed.data;
+    return {
+      savedAt: parsed.data.savedAt,
+      ...(parsed.data.cursor !== undefined && { cursor: parsed.data.cursor }),
+      value: parsed.data.value,
+    };
   } catch {
     return undefined;
   }

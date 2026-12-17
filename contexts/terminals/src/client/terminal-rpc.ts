@@ -1,11 +1,11 @@
 import {
   createProto,
+  DOMAIN_CODES,
   isDaemonRpcError,
   ScratchFileTargetSchema,
   ScratchSpaceTargetSchema,
   ScratchTerminalTargetSchema,
   StatusCode,
-  TERMINAL_UNAVAILABLE_DOMAIN_CODE,
   TerminalDirectoryService,
   WorktreeService,
   type DaemonRpcClient,
@@ -24,22 +24,22 @@ function options(deadlineMs: number, signal: AbortSignal | undefined) {
   return { deadlineMs, ...(signal && { signal }) };
 }
 
-function encodeReference({ environmentId, coreId, address }: TerminalReference) {
-  return { environmentId, coreId, address };
+function encodeReference({ environmentId, coreId, terminalId }: TerminalReference) {
+  return { environmentId, coreId, terminalId };
 }
 
-/** Run an exited program again in a new terminal, and return the new terminal's address. */
+/** Run an exited program again in a new terminal, and return the new terminal's ID. */
 export async function rerunTerminal(
   rpc: DaemonRpcClient,
   reference: TerminalReference,
   signal?: AbortSignal,
 ): Promise<string> {
-  const { address } = await rpc.unary(
+  const { terminalId } = await rpc.unary(
     TerminalDirectoryService.method.rerunTerminal,
     { reference: encodeReference(reference) },
     options(DIRECTORY_DEADLINE_MS, signal),
   );
-  return address;
+  return terminalId;
 }
 
 /** Last screen of a finished terminal, or null when the core no longer has the terminal. */
@@ -58,7 +58,7 @@ export async function readFinishedScreen(
   } catch (error) {
     if (
       isDaemonRpcError(error) &&
-      (error.domainCode === TERMINAL_UNAVAILABLE_DOMAIN_CODE ||
+      (error.domainCode === DOMAIN_CODES.TERMINAL_UNAVAILABLE ||
         error.status === StatusCode.NOT_FOUND)
     )
       return null;

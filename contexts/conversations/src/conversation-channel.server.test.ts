@@ -236,7 +236,7 @@ describe("conversation channel", () => {
     const h = harness(claude);
     h.open();
     await vi.waitFor(() => expect(h.sent).toHaveLength(1));
-    expect(h.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "invalid_session_file" });
+    expect(h.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "invalid_transcript_file" });
     h.session.close();
   });
 

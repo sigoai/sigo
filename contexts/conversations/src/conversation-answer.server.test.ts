@@ -19,7 +19,7 @@ import type { ConversationChannelSessionOptions } from "./server/conversation-ch
 
 // Answering a question the agent asked without stopping for it (Codex 0.177's request_user_input_async, decision 0131).
 
-const REF = { environmentId: "env", coreId: "core", address: "t1" };
+const REF = { environmentId: "env", coreId: "core", terminalId: "t1" };
 const ASKED_AT = "2026-12-14T12:21:11.956Z";
 const asked: ConversationEntry = {
   id: "call_q1",

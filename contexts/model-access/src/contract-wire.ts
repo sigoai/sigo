@@ -141,7 +141,7 @@ export const startCodingPlanSignInRequestSchema: z.ZodType<StartCodingPlanSignIn
  * environment runs host runtime discovery again and pushes the new Model readiness.
  */
 export interface StartCodingPlanSignInResponse {
-  readonly terminal: { readonly coreId: string; readonly address: string };
+  readonly terminal: { readonly coreId: string; readonly terminalId: string };
   /** The login command as the person would type it, for example `codex login`. */
   readonly command: string;
 }
@@ -150,7 +150,7 @@ export const startCodingPlanSignInResponseSchema: z.ZodType<StartCodingPlanSignI
   z.object({
     terminal: z.object({
       coreId: z.string().min(1).max(256),
-      address: z.string().min(1).max(256),
+      terminalId: z.string().min(1).max(256),
     }),
     command: z.string().min(1).max(256),
   });

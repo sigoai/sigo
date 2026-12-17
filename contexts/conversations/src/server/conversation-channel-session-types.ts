@@ -93,7 +93,7 @@ export interface ConversationChannelTransport {
 
 /** No conversation yet: Claude writes its transcript, and Codex runs its hook, on the first message. */
 export const NOT_STARTED_REASONS: ReadonlySet<ConversationUnavailableReason> = new Set([
-  "no_session_for_pid",
+  "no_conversation_for_pid",
   "transcript_not_found",
 ]);
 

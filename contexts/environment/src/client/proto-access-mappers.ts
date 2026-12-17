@@ -1,14 +1,14 @@
 import type {
+  AddDeviceCodeStatus,
   ApprovalStatus,
   PendingApproval,
-  TicketStatus,
   TrustedDevice,
 } from "@sigo/access/contract";
 import {
+  AddDeviceCodeState,
   ApprovalState,
-  TicketState,
   type AccountLinkLogin,
-  type GetTicketStatusResponse,
+  type GetAddDeviceCodeStatusResponse,
   type LinkedAccountInfo,
   type PendingApproval as ProtoPendingApproval,
   type TrustedDevice as ProtoTrustedDevice,
@@ -62,12 +62,12 @@ export function mapApprovalState(state: ApprovalState, expiresAtMs: number): App
   }
 }
 
-export function mapTicketState(status: GetTicketStatusResponse): TicketStatus {
+export function mapAddDeviceCodeState(status: GetAddDeviceCodeStatusResponse): AddDeviceCodeStatus {
   const { state, expiresAtMs, deviceName, hasDeviceName, deviceKind, hasDeviceKind } = status;
   switch (state) {
-    case TicketState.WAITING:
+    case AddDeviceCodeState.WAITING:
       return { state: "waiting", expiresAt: expiresAtMs };
-    case TicketState.REDEEMED:
+    case AddDeviceCodeState.REDEEMED:
       return {
         state: "redeemed",
         device: {

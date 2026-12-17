@@ -6,6 +6,7 @@
     "//#proto:gen": {
       "inputs": [
         "proto/**",
+        "proto/sigo/rpc/v1/domain_codes.json",
         "buf.yaml",
         "buf.gen.yaml",
         "packages/daemon-protocol/scripts/generate.mjs"

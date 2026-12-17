@@ -48,7 +48,7 @@ export class ConversationReplays {
       access,
       reference.environmentId,
       reference.coreId,
-      reference.address,
+      reference.terminalId,
       conversationId,
     ]);
     const previous = requested && this.#streams.get(requested.generation);

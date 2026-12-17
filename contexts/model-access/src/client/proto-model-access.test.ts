@@ -149,7 +149,7 @@ describe("model access RPC client", () => {
     }));
     server.handleUnary(ModelAccessService.method.getQuota, () => ({}));
     server.handleUnary(ModelAccessService.method.startCodingPlanSignIn, () => ({
-      terminal: { coreId: "core_1", address: "t-1" },
+      terminal: { coreId: "core_1", terminalId: "t-1" },
       command: "claude auth login",
     }));
 
@@ -176,7 +176,7 @@ describe("model access RPC client", () => {
       nextWakeAt: null,
     });
     await expect(startCodingPlanSignIn(rpc, { codingPlan: "claude-code" })).resolves.toEqual({
-      terminal: { coreId: "core_1", address: "t-1" },
+      terminal: { coreId: "core_1", terminalId: "t-1" },
       command: "claude auth login",
     });
   });

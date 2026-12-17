@@ -7,7 +7,7 @@ import { shownTitle } from "./shown-title.ts";
 
 /** Terminal facts needed by the tab bar; terminals missing from the directory are treated as having no program or title. */
 export interface TabLabelTerminal {
-  address: string;
+  terminalId: string;
   title: string;
   program?: ProjectedTerminalProgram | undefined;
 }
@@ -26,8 +26,8 @@ function leadTerminal(
   terminals: readonly TabLabelTerminal[],
 ): TabLabelTerminal | undefined {
   const shown = panes.map(
-    (address) =>
-      terminals.find((terminal) => terminal.address === address) ?? { address, title: "" },
+    (terminalId) =>
+      terminals.find((terminal) => terminal.terminalId === terminalId) ?? { terminalId, title: "" },
   );
   return shown.find((pane) => pane.program?.agent) ?? shown[0];
 }
@@ -56,7 +56,7 @@ export function tabLabel(
     const path = /^[~/]|^[A-Za-z]:\\/.test(title.replace(/^[^\p{L}\p{N}~/]+/u, ""));
     const telling =
       live !== "" &&
-      live !== lead.address &&
+      live !== lead.terminalId &&
       live !== program.name &&
       !path &&
       !live.includes("@") &&

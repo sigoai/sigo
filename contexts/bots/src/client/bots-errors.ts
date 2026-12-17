@@ -1,16 +1,11 @@
-import {
-  BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE,
-  BOT_NOT_FOUND_DOMAIN_CODE,
-  isDaemonRpcError,
-  MODEL_NOT_READY_DOMAIN_CODE,
-} from "@sigo/daemon-protocol";
+import { DOMAIN_CODES, isDaemonRpcError } from "@sigo/daemon-protocol";
 import { ZodError } from "zod";
 
 import { BotConversationError } from "./bot-conversation-protocol.ts";
 
 /** Whether the Runtime refused a message because the Bot's model is not `Ready` (ADR-0057). */
 export function isModelNotReady(error: unknown): boolean {
-  return isDaemonRpcError(error) && error.domainCode === MODEL_NOT_READY_DOMAIN_CODE;
+  return isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.MODEL_NOT_READY;
 }
 
 /**
@@ -19,9 +14,9 @@ export function isModelNotReady(error: unknown): boolean {
  */
 export function botConversationReadError(error: unknown): unknown {
   if (isDaemonRpcError(error)) {
-    if (error.domainCode === BOT_NOT_FOUND_DOMAIN_CODE)
+    if (error.domainCode === DOMAIN_CODES.BOT_NOT_FOUND)
       return new BotConversationError("not_found", error);
-    if (error.domainCode === BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE)
+    if (error.domainCode === DOMAIN_CODES.BOT_CONVERSATION_VERSION_MISMATCH)
       return new BotConversationError("unsupported_version", error);
   }
   if (error instanceof ZodError || error instanceof SyntaxError)

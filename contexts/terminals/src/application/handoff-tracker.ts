@@ -21,7 +21,7 @@ export interface InboxProjectionSource<T extends { inbox: TerminalInbox }> {
 }
 
 function sameTarget(a: TerminalTarget, b: TerminalTarget) {
-  return a.coreId === b.coreId && a.address === b.address;
+  return a.coreId === b.coreId && a.terminalId === b.terminalId;
 }
 
 /**
@@ -60,7 +60,7 @@ export class HandoffTracker {
   /** Last terminal focused on desktop (`null` if none) and focus start time; does not affect an existing handoff. */
   focus(target: TerminalTarget | null, since: number): void {
     this.#focus = target
-      ? { target: { coreId: target.coreId, address: target.address }, since }
+      ? { target: { coreId: target.coreId, terminalId: target.terminalId }, since }
       : undefined;
   }
 

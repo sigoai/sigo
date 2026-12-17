@@ -63,7 +63,7 @@ export async function resolveCodexConversation(
 ): Promise<CodexConversationResolution> {
   const report = await readCodexReport(reportPath);
   // Codex runs the hook only when a message is submitted, so no report means no conversation yet.
-  if (!report) return { ok: false, reason: "no_session_for_pid" };
+  if (!report) return { ok: false, reason: "no_conversation_for_pid" };
   const head = await firstLine(report.transcriptPath);
   if (head === undefined) return { ok: false, reason: "transcript_not_found" };
   const meta = codexSessionMeta(head);

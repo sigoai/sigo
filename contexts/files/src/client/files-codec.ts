@@ -62,7 +62,7 @@ export function mapProtoRootInfo(raw: ProtoFilesRootInfo | undefined): FilesRoot
     name: raw.name,
     kind: raw.kind === FilesRootKind.GIT ? "git" : "directory",
     branch: raw.hasBranch ? raw.branch : null,
-    isRemoteMachine: raw.isRemoteMachine,
+    isRemoteMachine: raw.isMachineTarget,
     revision: raw.revision,
     ...(raw.hasRootPath && raw.rootPath.length > 0 && { rootPath: raw.rootPath }),
   };

@@ -216,7 +216,7 @@ describe("LocalWorktreeSource + FilesReader.readDiff", () => {
     });
     const ac = new AbortController();
     const rootInfo = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "term-1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "term-1" },
       ac.signal,
     );
 
@@ -374,7 +374,7 @@ describe("LocalWorktreeSource + FilesReader.readDiff", () => {
     });
     const ac = new AbortController();
     const rootInfo = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "term-1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "term-1" },
       ac.signal,
     );
 
@@ -419,7 +419,7 @@ describe("LocalWorktreeSource + FilesReader.readDiff", () => {
       encodeFilesFrame({
         id: 1,
         op: "root.open",
-        reference: { environmentId: "env-1", coreId: "core-1", address: "term-1" },
+        reference: { environmentId: "env-1", coreId: "core-1", terminalId: "term-1" },
       }),
     );
     await expect.poll(() => frames.some((f) => f.header.op === "root.open.ok")).toBe(true);
@@ -591,7 +591,7 @@ describe("MachineWorktreeSource.readDiff", () => {
 
     const ac = new AbortController();
     const rootInfo = await reader.openRoot(
-      { environmentId: "env-1", coreId: "machine-1", address: "term-r" },
+      { environmentId: "env-1", coreId: "machine-1", terminalId: "term-r" },
       ac.signal,
     );
 

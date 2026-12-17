@@ -1,8 +1,7 @@
 import {
-  CORE_UNAVAILABLE_DOMAIN_CODE,
   createDaemonRpcClient,
+  DOMAIN_CODES,
   isDaemonRpcError,
-  PREVIEW_UNAVAILABLE_DOMAIN_CODE,
   StatusCode,
   TerminalDirectoryService,
 } from "@sigo/daemon-protocol";
@@ -77,8 +76,8 @@ async function* openPreviews(
     if (
       isDaemonRpcError(error) &&
       (error.status === StatusCode.UNAVAILABLE ||
-        error.domainCode === PREVIEW_UNAVAILABLE_DOMAIN_CODE ||
-        error.domainCode === CORE_UNAVAILABLE_DOMAIN_CODE)
+        error.domainCode === DOMAIN_CODES.PREVIEW_UNAVAILABLE ||
+        error.domainCode === DOMAIN_CODES.CORE_UNAVAILABLE)
     )
       throw new TopicUnavailable();
     throw error;

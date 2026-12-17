@@ -2,9 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import type {
   AccessPolicy,
+  AddDeviceCodeRedemption,
+  AddDeviceCodeRejection,
+  AddDeviceCodeStatus,
   ApprovalStatus,
   ChannelGrant,
-  ChannelTicket,
   DeviceKey,
   GrantRejection,
   OwnerDeviceCommand,
@@ -12,8 +14,6 @@ import type {
   OwnerDevices,
   PendingApproval,
   TrustedDevice,
-  TicketRejection,
-  TicketStatus,
   TrustedDevices,
 } from "../contract.ts";
 import { grantKeyId, verifyBootstrapGrant } from "../domain/bootstrap-grant.ts";
@@ -151,34 +151,34 @@ export class Access {
     return local?.service === link.service && local.accountId === link.accountId;
   }
 
-  /** Issue an AddDeviceTicket locally on the Environment ("Add phone" QR code). */
-  issueTicket(): { ticket: string; expiresAt: number } {
+  /** Issue an Add-device code locally on the Environment ("Add phone" QR code). */
+  issueAddDeviceCode(): { code: string; expiresAt: number } {
     return this.#store.tickets.issue();
   }
 
-  redeemChannelTicket(
-    redemption: ChannelTicket,
+  redeemAddDeviceCode(
+    redemption: AddDeviceCodeRedemption,
     publicKey: Uint8Array,
     signal?: AbortSignal,
-  ): "trusted" | TicketRejection {
+  ): "trusted" | AddDeviceCodeRejection {
     if (signal?.aborted) return "invalid_ticket";
     const result = this.#store.tickets.redeem(
-      redemption.ticket,
+      redemption.code,
       identifyChannelDevice(publicKey).id,
       redemption.device,
     );
     if (result === "invalid") return "invalid_ticket";
     if (result === "revoked") return "device_revoked";
-    this.#options?.onTicketRedeemed?.();
+    this.#options?.onAddDeviceCodeRedeemed?.();
     return result;
   }
 
-  ticketStatus(ticket: string): TicketStatus {
-    return this.#store.tickets.status(ticket);
+  addDeviceCodeStatus(code: string): AddDeviceCodeStatus {
+    return this.#store.tickets.status(code);
   }
 
-  cancelTicket(ticket: string): void {
-    this.#store.tickets.cancel(ticket);
+  cancelAddDeviceCode(code: string): void {
+    this.#store.tickets.cancel(code);
   }
 
   approvalStatus(receipt: string): ApprovalStatus {

@@ -451,11 +451,14 @@ test("domain_codes.json and generated sigo-types codes.rs must stay in sync", ()
     "proto/sigo/rpc/v1/domain_codes.json": validJson,
   });
   assert.equal(missingRust.status, 1);
-  assert.ok(missingRust.stderr.includes("crates/sigo-types/src/error/codes.rs:1: missing"), missingRust.stderr);
+  assert.ok(
+    missingRust.stderr.includes("crates/sigo-types/src/error/codes.rs:1: missing"),
+    missingRust.stderr,
+  );
 
   const driftedRust = check({
     "proto/sigo/rpc/v1/domain_codes.json": validJson,
-    "crates/sigo-types/src/error/codes.rs": "pub const ALPHA_ERROR: &str = \"alpha_error\";\n",
+    "crates/sigo-types/src/error/codes.rs": 'pub const ALPHA_ERROR: &str = "alpha_error";\n',
   });
   assert.equal(driftedRust.status, 1);
   assert.ok(driftedRust.stderr.includes("out of sync"), driftedRust.stderr);
@@ -467,8 +470,37 @@ test("domain_codes.json and generated sigo-types codes.rs must stay in sync", ()
   assert.ok(unsortedJson.stderr.includes("sorted alphabetically"), unsortedJson.stderr);
 
   const duplicateJson = check({
-    "proto/sigo/rpc/v1/domain_codes.json": JSON.stringify({ codes: ["alpha_error", "alpha_error"] }),
+    "proto/sigo/rpc/v1/domain_codes.json": JSON.stringify({
+      codes: ["alpha_error", "alpha_error"],
+    }),
   });
   assert.equal(duplicateJson.status, 1);
   assert.ok(duplicateJson.stderr.includes("duplicate domain code"), duplicateJson.stderr);
+
+  const driftedTs = check({
+    "proto/sigo/rpc/v1/domain_codes.json": validJson,
+    "crates/sigo-types/src/error/codes.rs": [
+      "// @generated from proto/sigo/rpc/v1/domain_codes.json by tooling/check/domain-codes.mjs.",
+      "// Do not edit by hand; run `node tooling/check/domain-codes.mjs --write`.",
+      "",
+      "//! Canonical Sigo domain error codes (ADR-0081 section 5).",
+      "",
+      'pub const ALPHA_ERROR: &str = "alpha_error";',
+      'pub const BETA_ERROR: &str = "beta_error";',
+      "",
+      "/// Every canonical domain error code in sorted order.",
+      "pub const ALL: &[&str] = &[",
+      "    ALPHA_ERROR,",
+      "    BETA_ERROR,",
+      "];",
+      "",
+    ].join("\n"),
+    "packages/daemon-protocol/src/gen/domain-codes.ts":
+      "export const DOMAIN_CODES = {} as const;\n",
+  });
+  assert.equal(driftedTs.status, 1);
+  assert.ok(
+    driftedTs.stderr.includes("packages/daemon-protocol/src/gen/domain-codes.ts:1: out of sync"),
+    driftedTs.stderr,
+  );
 });

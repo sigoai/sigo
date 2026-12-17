@@ -2,10 +2,9 @@ import {
   createDaemonRpcServer,
   createDaemonRpcSession,
   DaemonRpcError,
+  DOMAIN_CODES,
   RoutinesService,
-  ROUTINE_NOT_FOUND_DOMAIN_CODE,
   StatusCode,
-  VERSION_CONFLICT_DOMAIN_CODE,
   type DaemonRpcClient,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
@@ -257,28 +256,28 @@ describe("proto-routines client", () => {
     server.handleUnary(RoutinesService.method.getRoutine, () => {
       throw new DaemonRpcError(
         StatusCode.NOT_FOUND,
-        ROUTINE_NOT_FOUND_DOMAIN_CODE,
+        DOMAIN_CODES.ROUTINE_NOT_FOUND,
         "Routine not found.",
       );
     });
     server.handleUnary(RoutinesService.method.updateRoutine, () => {
       throw new DaemonRpcError(
         StatusCode.FAILED_PRECONDITION,
-        VERSION_CONFLICT_DOMAIN_CODE,
+        DOMAIN_CODES.VERSION_CONFLICT,
         "Version conflict.",
       );
     });
 
     try {
       await expect(getRoutine(rpc, { routineId: "rtn_missing12345" })).rejects.toMatchObject({
-        domainCode: ROUTINE_NOT_FOUND_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.ROUTINE_NOT_FOUND,
       });
       await expect(
         updateRoutine(rpc, {
           routineId: "rtn_missing12345",
           expectedVersion: 1,
         }),
-      ).rejects.toMatchObject({ domainCode: VERSION_CONFLICT_DOMAIN_CODE });
+      ).rejects.toMatchObject({ domainCode: DOMAIN_CODES.VERSION_CONFLICT });
     } finally {
       close();
     }

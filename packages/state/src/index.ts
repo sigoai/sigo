@@ -22,6 +22,7 @@ export {
 export {
   decodeOfflineSnapshot,
   encodeOfflineSnapshot,
+  OFFLINE_SNAPSHOT_SCHEMA_VERSION,
   offlineSnapshotBytes,
   offlineSnapshotKey,
   offlineSnapshotMatches,

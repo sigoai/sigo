@@ -1,6 +1,6 @@
 import {
-  CORE_UNAVAILABLE_DOMAIN_CODE,
   DaemonRpcError,
+  DOMAIN_CODES,
   StatusCode,
   TerminalDirectoryService,
   type DaemonRpcClient,
@@ -23,7 +23,7 @@ export async function readEnvironmentDirectory(
   if (!directory)
     throw new DaemonRpcError(
       StatusCode.UNAVAILABLE,
-      CORE_UNAVAILABLE_DOMAIN_CODE,
+      DOMAIN_CODES.CORE_UNAVAILABLE,
       "The Host daemon has no terminal directory.",
     );
   return decodeProtoEnvironmentDirectory(directory);

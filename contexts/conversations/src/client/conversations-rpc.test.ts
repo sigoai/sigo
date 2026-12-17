@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createConversationsClient } from "../client.ts";
 
-const REF = { environmentId: "env", coreId: "core", address: "t1" };
+const REF = { environmentId: "env", coreId: "core", terminalId: "t1" };
 const image = { type: "image/png" as const, bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47]) };
 
 describe("ConversationsClient over ConversationsService/Channel", () => {

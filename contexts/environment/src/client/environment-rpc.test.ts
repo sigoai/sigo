@@ -5,10 +5,10 @@ import {
   createDaemonRpcServer,
   DaemonRpcError,
   DirectoryFreshness,
+  DOMAIN_CODES,
   EnvironmentSnapshotReason,
   EnvironmentStreamService,
   LocalCoreConnectionState,
-  OWNER_ONLY_DOMAIN_CODE,
   StatusCode,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
@@ -69,7 +69,7 @@ const localCore = {
   generation: 3,
   freshness: DirectoryFreshness.FRESH,
 };
-const terminal = { address: "t1", title: "zsh", state: "running" };
+const terminal = { terminalId: "t1", title: "zsh", state: "running" };
 const directory = {
   environmentId: "env-1",
   name: "Mac mini",
@@ -146,7 +146,7 @@ test("core management calls carry typed requests and decode typed replies", asyn
 
 test("a refused core management call keeps its typed status and domain code", async () => {
   const rpc = createFakeRpcClient(() => {
-    throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, OWNER_ONLY_DOMAIN_CODE, "Owner only.");
+    throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, DOMAIN_CODES.OWNER_ONLY, "Owner only.");
   });
   await expect(getCoreState(rpc)).rejects.toMatchObject({
     status: StatusCode.PERMISSION_DENIED,
@@ -169,7 +169,7 @@ test("the directory read forwards refresh and fails when the daemon has no direc
       {
         coreId: "core-1",
         name: "main",
-        terminals: [{ address: "t1", name: null, title: "zsh", state: "live" }],
+        terminals: [{ terminalId: "t1", name: null, title: "zsh", state: "live" }],
       },
     ],
   });
@@ -209,7 +209,7 @@ test("the Environment topic folds typed deltas into one snapshot and resumes its
               revision: 5,
               generation: 3,
               coreId: "core-1",
-              upserts: [{ address: "t2", title: "vim", state: "running" }],
+              upserts: [{ terminalId: "t2", title: "vim", state: "running" }],
               removes: ["t1"],
             },
           },
@@ -225,9 +225,9 @@ test("the Environment topic folds typed deltas into one snapshot and resumes its
   expect(requests).toMatchObject([cursor]);
   expect(followed.kinds).toEqual(["snapshot", "caught-up", "changes"]);
   expect(followed.cursor).toEqual({ generation: GENERATION, seq: 5 });
-  expect(followed.value?.directory.cores[0]?.terminals.map(({ address }) => address)).toEqual([
-    "t2",
-  ]);
+  expect(followed.value?.directory.cores[0]?.terminals.map(({ terminalId }) => terminalId)).toEqual(
+    ["t2"],
+  );
 });
 
 test("the Environment topic reports an unreachable core as unavailable", async () => {

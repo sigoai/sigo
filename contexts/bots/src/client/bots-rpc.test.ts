@@ -1,10 +1,8 @@
 import {
-  BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE,
-  BOT_NOT_FOUND_DOMAIN_CODE,
   BotsService,
   DaemonRpcError,
-  MODEL_NOT_READY_DOMAIN_CODE,
-  RUNTIME_UNAVAILABLE_DOMAIN_CODE,
+  DOMAIN_CODES,
+  LivePreviewService,
   StatusCode,
 } from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
@@ -130,12 +128,12 @@ describe("BotsService client", () => {
       }));
       server.handleUnary(BotsService.method.getBot, async (req) => {
         if (req.botId === "bot_missing00001") {
-          throw new DaemonRpcError(StatusCode.NOT_FOUND, BOT_NOT_FOUND_DOMAIN_CODE, "Bot missing");
+          throw new DaemonRpcError(StatusCode.NOT_FOUND, DOMAIN_CODES.BOT_NOT_FOUND, "Bot missing");
         }
         if (req.protocolVersion !== BOT_CONVERSATION_PROTOCOL_VERSION) {
           throw new DaemonRpcError(
             StatusCode.FAILED_PRECONDITION,
-            BOT_CONVERSATION_VERSION_MISMATCH_DOMAIN_CODE,
+            DOMAIN_CODES.BOT_CONVERSATION_VERSION_MISMATCH,
             "Mismatch",
           );
         }
@@ -220,14 +218,14 @@ describe("BotsService client", () => {
       server.handleUnary(BotsService.method.listBots, async () => {
         throw new DaemonRpcError(
           StatusCode.UNAVAILABLE,
-          RUNTIME_UNAVAILABLE_DOMAIN_CODE,
+          DOMAIN_CODES.RUNTIME_UNAVAILABLE,
           "Runtime unavailable",
         );
       });
     });
 
     await expect(listBots(rpc)).rejects.toMatchObject({
-      domainCode: RUNTIME_UNAVAILABLE_DOMAIN_CODE,
+      domainCode: DOMAIN_CODES.RUNTIME_UNAVAILABLE,
       status: StatusCode.UNAVAILABLE,
     });
   });
@@ -263,7 +261,7 @@ describe("BotsService client", () => {
         if (req.text === "FAIL_412") {
           throw new DaemonRpcError(
             StatusCode.FAILED_PRECONDITION,
-            MODEL_NOT_READY_DOMAIN_CODE,
+            DOMAIN_CODES.MODEL_NOT_READY,
             "No model configured",
             { model_readiness: JSON.stringify(readiness) },
           );
@@ -616,7 +614,7 @@ describe("BotsService client", () => {
         totalFiles: 1,
         filesJson: [JSON.stringify(proof.files[0])],
       }));
-      server.handleUnary(BotsService.method.openLivePreview, async (req) =>
+      server.handleUnary(LivePreviewService.method.openLivePreview, async (req) =>
         req.wake
           ? {
               ok: true,
@@ -634,7 +632,7 @@ describe("BotsService client", () => {
               note: "Environment idle",
             },
       );
-      server.handleUnary(BotsService.method.wakeLivePreview, async () => ({
+      server.handleUnary(LivePreviewService.method.wakeLivePreview, async () => ({
         ok: true,
         proofId: proof.id,
         title: "Live preview · pay-41",

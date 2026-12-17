@@ -20,7 +20,7 @@ export function readUpstream(code: number, reader: Reader): UpstreamRecord {
       const reference = terminalReferenceSchema.safeParse({
         environmentId: reader.str(),
         coreId: reader.str(),
-        address: reader.str(),
+        terminalId: reader.str(),
       });
       if (!reference.success) outOfRange("reference");
       return {

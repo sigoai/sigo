@@ -91,7 +91,7 @@ describe("Codex conversation", () => {
     const { report } = await setup();
     expect(await resolveCodexConversation(report)).toEqual({
       ok: false,
-      reason: "no_session_for_pid",
+      reason: "no_conversation_for_pid",
     });
   });
 

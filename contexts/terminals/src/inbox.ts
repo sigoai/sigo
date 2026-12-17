@@ -5,8 +5,8 @@ import { handoffSchema, type Handoff } from "./handoff.ts";
 import { operationApprovalSchema, type OperationApproval } from "./operation-approval.ts";
 import { terminalReferenceSchema, type TerminalReference } from "./reference.ts";
 
-/** Five values of core `status.state` (OSC 7501). */
-export const AGENT_STATES = ["idle", "working", "done", "blocked", "error"] as const;
+/** Five canonical Sigo Agent states (GLOSSARY.md, ADR-0084). */
+export const AGENT_STATES = ["needs_you", "in_progress", "done", "idle", "error"] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
 
 export const HERDR_PINNED_LABEL = "herdr.pinned";
@@ -22,7 +22,7 @@ export const INBOX_GROUPS = ["attention", "done", "active", "idle"] as const;
 export type InboxGroup = (typeof INBOX_GROUPS)[number];
 
 /**
- * Canonical mapping from state to group (domain model section 0): blocked and error map to Needs you, working maps to In progress,
+ * Canonical mapping from state to group (domain model section 0): needs_you and error map to Needs you, in_progress maps to In progress,
  * and idle/done agents are split between Done and Idle by whether the current turn has been seen. Falls back to this turn's reported state when no shared mark exists.
  */
 export function inboxGroupOf(
@@ -31,10 +31,10 @@ export function inboxGroupOf(
   seen: number | null = null,
 ): InboxGroup {
   switch (state) {
-    case "blocked":
+    case "needs_you":
     case "error":
       return "attention";
-    case "working":
+    case "in_progress":
       return "active";
     case null:
       return "idle";
@@ -51,7 +51,7 @@ export const inboxRequestSchema: z.ZodObject<{
   reference: z.ZodObject<{
     environmentId: z.ZodString;
     coreId: z.ZodString;
-    address: z.ZodString;
+    terminalId: z.ZodString;
   }>;
   createdAt: z.ZodNumber;
   turn: z.ZodNumber;
@@ -208,7 +208,7 @@ export function requestIdentity(request: InboxRequest): InboxEntryIdentity {
     reference: request.reference,
     createdAt: request.createdAt,
     turn: request.turn,
-    state: "blocked",
+    state: "needs_you",
     since: request.blockedAt,
   };
 }
@@ -218,7 +218,7 @@ export function sameInboxRequest(a: InboxRequest, b: InboxRequest): boolean {
   return (
     a.reference.environmentId === b.reference.environmentId &&
     a.reference.coreId === b.reference.coreId &&
-    a.reference.address === b.reference.address &&
+    a.reference.terminalId === b.reference.terminalId &&
     a.createdAt === b.createdAt &&
     a.turn === b.turn &&
     a.blockedAt === b.blockedAt
@@ -321,8 +321,8 @@ export const inboxEventSchema: z.ZodType<InboxEvent> = z.discriminatedUnion("kin
 /** Handshake operation that asks for the Inbox before the first RPC. */
 export const INBOX_SUBSCRIPTION_PATH = "/api/channel/topics/inbox";
 
-function referenceKey({ environmentId, coreId, address }: TerminalReference): string {
-  return JSON.stringify([environmentId, coreId, address]);
+function referenceKey({ environmentId, coreId, terminalId }: TerminalReference): string {
+  return JSON.stringify([environmentId, coreId, terminalId]);
 }
 
 /** Sort by group order first, then newest state-entry timestamp within a group, then address. */
@@ -389,7 +389,7 @@ export const inboxResolutionSchema: z.ZodDiscriminatedUnion<
       reference: z.ZodObject<{
         environmentId: z.ZodString;
         coreId: z.ZodString;
-        address: z.ZodString;
+        terminalId: z.ZodString;
       }>;
     }>,
     z.ZodObject<{

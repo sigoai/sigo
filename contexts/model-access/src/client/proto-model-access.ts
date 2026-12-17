@@ -356,7 +356,7 @@ export async function startCodingPlanSignIn(
   );
   const terminal = required(resp.terminal, "terminal");
   return startCodingPlanSignInResponseSchema.parse({
-    terminal: { coreId: terminal.coreId, address: terminal.address },
+    terminal: { coreId: terminal.coreId, terminalId: terminal.terminalId },
     command: resp.command,
   });
 }

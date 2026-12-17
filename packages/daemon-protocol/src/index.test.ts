@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -33,7 +33,19 @@ describe("package entrypoint", () => {
     });
   });
 
-  it("keeps the codec, framing, error, and RPC runtime exports", () => {
+  it("re-exports generated DOMAIN_CODES matching domain_codes.json and removes handwritten *_DOMAIN_CODE constants", () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
+    const raw = readFileSync(path.join(repoRoot, "proto/sigo/rpc/v1/domain_codes.json"), "utf8");
+    const parsed: { codes: string[] } = JSON.parse(raw);
+    const expected = Object.fromEntries(parsed.codes.map((code) => [code.toUpperCase(), code]));
+
+    expect(entry.DOMAIN_CODES).toEqual(expected);
+
+    const legacyConstants = Object.keys(entry).filter((key) => key.endsWith("_DOMAIN_CODE"));
+    expect(legacyConstants).toEqual([]);
+  });
+
+  it("keeps the codec, framing, error, and RPC runtime exports and consolidated proto symbols", () => {
     expect(entry).toMatchObject({
       createProto: expect.any(Function),
       decodeProto: expect.any(Function),
@@ -43,10 +55,47 @@ describe("package entrypoint", () => {
       DaemonRpcError: expect.any(Function),
       createDaemonRpcClient: expect.any(Function),
       createDaemonRpcServer: expect.any(Function),
-      HASH_MISMATCH_DOMAIN_CODE: "hash_mismatch",
-      SLUG_CONFLICT_DOMAIN_CODE: "slug_conflict",
-      TASK_NOT_FOUND_DOMAIN_CODE: "task_not_found",
+      METHOD_TERMINAL_RECORDS: "/sigo.terminals.v1.TerminalService/Records",
     });
+
+    expect(entry.EnvironmentService.method.ping.path).toBe(
+      "/sigo.environment.v1.EnvironmentService/Ping",
+    );
+    expect(entry.EnvironmentService.method.prepareRestart.path).toBe(
+      "/sigo.environment.v1.EnvironmentService/PrepareRestart",
+    );
+    expect(entry.EnvironmentService.method.mutateEnvironment.path).toBe(
+      "/sigo.environment.v1.EnvironmentService/MutateEnvironment",
+    );
+    expect(entry.EnvironmentService.method.refreshLink.path).toBe(
+      "/sigo.environment.v1.EnvironmentService/RefreshLink",
+    );
+    expect(entry.PeerEnvironmentService.typeName).toBe(
+      "sigo.environment.v1.PeerEnvironmentService",
+    );
+    expect(entry.PeerEnvironmentTargetService.typeName).toBe(
+      "sigo.environment.v1.PeerEnvironmentTargetService",
+    );
+    expect(entry.TerminalService.typeName).toBe("sigo.terminals.v1.TerminalService");
+    expect(entry.LivePreviewService.method.openLivePreview.path).toBe(
+      "/sigo.bots.v1.LivePreviewService/OpenLivePreview",
+    );
+    expect(entry.LivePreviewService.method.wakeLivePreview.path).toBe(
+      "/sigo.bots.v1.LivePreviewService/WakeLivePreview",
+    );
+    expect(entry.OwnerAccessService.method.issueAddDeviceCode.path).toBe(
+      "/sigo.access.v1.OwnerAccessService/IssueAddDeviceCode",
+    );
+    expect(entry.DeviceAccessService.method.redeemAddDeviceCode.path).toBe(
+      "/sigo.access.v1.DeviceAccessService/RedeemAddDeviceCode",
+    );
+    expect(entry.TerminalRefSchema.desc.typeName).toBe("sigo.terminals.v1.TerminalRef");
+    expect(entry.EnvironmentCatalogSchema.desc.typeName).toBe(
+      "sigo.terminals.v1.EnvironmentCatalog",
+    );
+    expect("ComputerService" in entry).toBe(false);
+    expect("RemoteComputerService" in entry).toBe(false);
+    expect("RemoteComputerTargetService" in entry).toBe(false);
   });
 
   it("excludes internal Runtime proto definitions from TypeScript codegen", () => {

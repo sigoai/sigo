@@ -14,7 +14,7 @@ import { createConversationChannelSession } from "./server/conversation-channel-
 import { ConversationReplays } from "./server/conversation-replay.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
-const REF = { environmentId: "env", coreId: "core", address: "t1" };
+const REF = { environmentId: "env", coreId: "core", terminalId: "t1" };
 const user = (uuid: string, text: string) =>
   JSON.stringify({ type: "user", uuid, message: { role: "user", content: text } }) + "\n";
 

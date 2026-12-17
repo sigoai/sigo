@@ -1,4 +1,4 @@
-import { BOT_NOT_FOUND_DOMAIN_CODE, DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
 import { createFakeRpcClient, type FakeRpcCall } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryObserver, focusManager } from "@tanstack/react-query";
@@ -150,7 +150,7 @@ test("classifies an old response before parsing legacy reply fields", async () =
   expect(readConversation).not.toHaveBeenCalled();
 
   target.unary.mockRejectedValueOnce(
-    new DaemonRpcError(StatusCode.NOT_FOUND, BOT_NOT_FOUND_DOMAIN_CODE, "Bot missing"),
+    new DaemonRpcError(StatusCode.NOT_FOUND, DOMAIN_CODES.BOT_NOT_FOUND, "Bot missing"),
   );
   await expect(queryClient.fetchQuery(options)).rejects.toMatchObject({ kind: "not_found" });
   expect(readConversation).not.toHaveBeenCalled();

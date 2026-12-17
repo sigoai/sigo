@@ -1,13 +1,17 @@
 import type {
-  IssuedTicket,
+  AddDeviceCodeStatus,
+  IssuedAddDeviceCode,
   OwnerAccessAction,
   OwnerDevices,
-  TicketStatus,
 } from "@sigo/access/contract";
 import { OwnerAccessService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import { ACCESS_DEADLINE_MS } from "./device-access.ts";
-import { mapPendingApproval, mapTicketState, mapTrustedDevice } from "./proto-access-mappers.ts";
+import {
+  mapAddDeviceCodeState,
+  mapPendingApproval,
+  mapTrustedDevice,
+} from "./proto-access-mappers.ts";
 
 // Client for `OwnerAccessService`: device management for the Local owner (ADR-0014). Trusted devices
 // get `owner_only` and use `device-access.ts`.
@@ -63,30 +67,32 @@ export async function applyOwnerAccessAction(
   }
 }
 
-/** Issue the AddDeviceTicket for an "Add phone" QR code. */
-export async function issueAddDeviceTicket(
+/** Issue the Add-device code for an "Add phone" QR code. */
+export async function issueAddDeviceCode(
   rpc: DaemonRpcClient,
   signal?: AbortSignal,
-): Promise<IssuedTicket> {
-  const reply = await rpc.unary(method.issueTicket, {}, callOptions(signal));
-  const { ticket, expiresAtMs, environmentId, fingerprint, computer } = reply;
-  return { ticket, expiresAt: expiresAtMs, environmentId, fingerprint, computer };
+): Promise<IssuedAddDeviceCode> {
+  const reply = await rpc.unary(method.issueAddDeviceCode, {}, callOptions(signal));
+  const { code, expiresAtMs, environmentId, fingerprint, environmentName } = reply;
+  return { code, expiresAt: expiresAtMs, environmentId, fingerprint, environmentName };
 }
 
-/** Read whether a phone has used the ticket. */
-export async function getAddDeviceTicketStatus(
+/** Read whether a phone has used the Add-device code. */
+export async function getAddDeviceCodeStatus(
   rpc: DaemonRpcClient,
-  ticket: string,
+  code: string,
   signal?: AbortSignal,
-): Promise<TicketStatus> {
-  return mapTicketState(await rpc.unary(method.getTicketStatus, { ticket }, callOptions(signal)));
+): Promise<AddDeviceCodeStatus> {
+  return mapAddDeviceCodeState(
+    await rpc.unary(method.getAddDeviceCodeStatus, { code }, callOptions(signal)),
+  );
 }
 
-/** Make the ticket unusable. */
-export async function cancelAddDeviceTicket(
+/** Make the Add-device code unusable. */
+export async function cancelAddDeviceCode(
   rpc: DaemonRpcClient,
-  ticket: string,
+  code: string,
   signal?: AbortSignal,
 ): Promise<void> {
-  await rpc.unary(method.cancelTicket, { ticket }, callOptions(signal));
+  await rpc.unary(method.cancelAddDeviceCode, { code }, callOptions(signal));
 }

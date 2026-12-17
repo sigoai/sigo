@@ -223,24 +223,24 @@ export const ownerDeviceResultSchema: z.ZodType<OwnerDeviceResult> = z.discrimin
 export { matchDevicePrefix, MIN_DEVICE_PREFIX } from "./application/device-prefix.ts";
 
 /**
- * AddDeviceTicket issued locally by the Environment, together with the
+ * Add-device code issued locally by the Environment, together with the
  * Environment identity embedded in the QR code (environmentId, Environment public key fingerprint)
- * and Computer name (used when the Account's "My computers" has no name for it).
+ * and Environment name (used when the Account's "My computers" has no name for it).
  */
-export const issuedTicketSchema: z.ZodObject<{
-  ticket: z.ZodString;
+export const issuedAddDeviceCodeSchema: z.ZodObject<{
+  code: z.ZodString;
   expiresAt: z.ZodNumber;
   environmentId: z.ZodString;
   fingerprint: z.ZodString;
-  computer: z.ZodString;
+  environmentName: z.ZodString;
 }> = z.object({
-  ticket: token,
+  code: token,
   expiresAt: z.number().int(),
   environmentId: z.string(),
   fingerprint: token,
-  computer: z.string().max(256),
+  environmentName: z.string().max(256),
 });
-export type IssuedTicket = z.infer<typeof issuedTicketSchema>;
+export type IssuedAddDeviceCode = z.infer<typeof issuedAddDeviceCodeSchema>;
 
 /** Local owner handoff supplied to the browser without sending it in the resource request. */
 export const LOCAL_OWNER_FRAGMENT_PARAM = "local-owner";

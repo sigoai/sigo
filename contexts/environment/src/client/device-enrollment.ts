@@ -10,14 +10,15 @@ import {
 import {
   CHANNEL_ENROLLMENT_INTENT,
   challengeResponseSchema,
+  type AddDeviceCodeRedemption,
   type ApprovalStatus,
-  type ChannelTicket,
   type DeviceKey,
   type DeviceLabel,
 } from "@sigo/access/contract";
 import {
   createDaemonRpcClient,
   DeviceAccessService,
+  DOMAIN_CODES,
   isDaemonRpcError,
   RedeemGrantOutcome,
   StatusCode,
@@ -138,21 +139,21 @@ async function awaitApproval(
   throw new AccessRefused("grant_rejected");
 }
 
-/** Redeem the AddDeviceTicket from an "Add phone" QR code; refusals throw `AddDeviceRefused`. */
-export async function redeemAddDeviceTicket(
+/** Redeem the Add-device code from an "Add phone" QR code; refusals throw `AddDeviceRefused`. */
+export async function redeemAddDeviceCode(
   session: Session,
-  { ticket, device }: ChannelTicket,
+  { code, device }: AddDeviceCodeRedemption,
   signal: AbortSignal,
 ): Promise<void> {
   const { trusted } = await withRpc(session, (rpc) =>
     rpc.unary(
-      DeviceAccessService.method.redeemTicket,
-      { ticket, ...(device && { device }) },
+      DeviceAccessService.method.redeemAddDeviceCode,
+      { code, ...(device && { device }) },
       { deadlineMs: ACCESS_DEADLINE_MS, signal },
     ),
   ).catch((error: unknown) => {
     if (!isDenied(error)) throw error;
-    const revoked = isDaemonRpcError(error) && error.domainCode === "device_revoked";
+    const revoked = isDaemonRpcError(error) && error.domainCode === DOMAIN_CODES.DEVICE_REVOKED;
     throw new AddDeviceRefused(revoked ? "device_revoked" : "invalid_ticket");
   });
   if (!trusted) throw new Error("The computer did not trust this device.");

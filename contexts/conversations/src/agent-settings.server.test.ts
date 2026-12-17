@@ -19,7 +19,7 @@ import {
 import { createConversationChannelSession } from "./server/conversation-channel-session.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
-const REF = { environmentId: "env", coreId: "core", address: "t1" };
+const REF = { environmentId: "env", coreId: "core", terminalId: "t1" };
 
 // Records as Claude Code 2.1.345 writes them (only the fields read here).
 const reply = (uuid: string, model: string, effort: string) =>

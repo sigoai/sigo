@@ -363,7 +363,7 @@ describe("conversation channel bridge", () => {
     const h = harness({ ...claude, remoteMachine: true });
     h.open();
     await vi.waitFor(() => expect(h.sent).toHaveLength(1));
-    expect(h.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "remote_machine" });
+    expect(h.sent[0]).toEqual({ id: 1, op: "unavailable", reason: "machine_target" });
   });
 
   it("keeps the opening frame under the message limit when entries are large", async () => {

@@ -55,11 +55,11 @@ function createTestProtoEndpoint(setup: (server: DaemonRpcServer) => void): {
 }
 
 const sampleProtoEntry = {
-  reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+  reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
   hasCreatedAt: true,
   createdAt: 1000,
-  group: InboxGroup.ATTENTION,
-  state: AgentState.BLOCKED,
+  group: InboxGroup.NEEDS_YOU,
+  state: AgentState.NEEDS_YOU,
   title: "Review PR",
   agent: "claude",
   kind: "question",
@@ -73,7 +73,7 @@ const sampleProtoEntry = {
   detached: false,
   cwd: "/repo",
   request: {
-    reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+    reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
     createdAt: 1000,
     turn: 3,
     blockedAt: 2000,
@@ -118,7 +118,7 @@ describe("proto-inbox client", () => {
       expect(inbox.entries[0]).toMatchObject({
         title: "Review PR",
         group: "attention",
-        state: "blocked",
+        state: "needs_you",
         agent: "claude",
         message: "Ship now?",
         turn: 3,
@@ -197,7 +197,7 @@ describe("proto-inbox client", () => {
             sampleProtoEntry,
             {
               ...sampleProtoEntry,
-              reference: { environmentId: "env-1", coreId: "core-1", address: "t2" },
+              reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t2" },
               mark: { ...sampleProtoEntry.mark, pinned: false },
             },
           ],
@@ -238,7 +238,7 @@ describe("proto-inbox client", () => {
 
   it("supports quick reply preview/reply, stale attribution, display topic, and early topic push", async () => {
     const request = {
-      reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       createdAt: 1000,
       turn: 3,
       blockedAt: 2000,
@@ -248,14 +248,19 @@ describe("proto-inbox client", () => {
       server.handleUnary(InboxService.method.previewInbox, () => ({
         status: InboxRequestStatus.CURRENT,
         tail: ["? Continue?", "  1 Yes"],
-        agent: { state: AgentState.BLOCKED, title: "Review PR", hasSince: true, since: 2000 },
+        agent: { state: AgentState.NEEDS_YOU, title: "Review PR", hasSince: true, since: 2000 },
       }));
       server.handleUnary(InboxService.method.replyInbox, (req) => {
         if (req.input?.kind === InboxQuickReplyInputKind.KEYS) {
           seenKeys = [...req.input.keys];
           return {
             status: InboxRequestStatus.SENT,
-            agent: { state: AgentState.WORKING, title: "Review PR", hasSince: true, since: 2100 },
+            agent: {
+              state: AgentState.IN_PROGRESS,
+              title: "Review PR",
+              hasSince: true,
+              since: 2100,
+            },
           };
         }
         if (req.input?.kind === InboxQuickReplyInputKind.KEY && req.input.value === "2") {
@@ -278,7 +283,7 @@ describe("proto-inbox client", () => {
         }
         return {
           status: InboxRequestStatus.SENT,
-          agent: { state: AgentState.BLOCKED, title: "Review PR", hasSince: true, since: 2000 },
+          agent: { state: AgentState.NEEDS_YOU, title: "Review PR", hasSince: true, since: 2000 },
         };
       });
       server.handleServerStream(InboxService.method.streamInboxDisplay, async function* () {
@@ -293,8 +298,8 @@ describe("proto-inbox client", () => {
                   reference: sampleProtoEntry.reference,
                   hasCreatedAt: true,
                   createdAt: 1000,
-                  group: InboxGroup.ATTENTION,
-                  state: AgentState.BLOCKED,
+                  group: InboxGroup.NEEDS_YOU,
+                  state: AgentState.NEEDS_YOU,
                   title: "Review PR",
                   agent: "claude",
                   kind: "question",
@@ -361,7 +366,7 @@ describe("proto-inbox client", () => {
       expect(preview).toEqual({
         status: "current",
         tail: ["? Continue?", "  1 Yes"],
-        agent: { state: "blocked", title: "Review PR", since: 2000 },
+        agent: { state: "needs_you", title: "Review PR", since: 2000 },
       });
 
       const sent = await replyProtoInbox(
@@ -372,7 +377,7 @@ describe("proto-inbox client", () => {
       );
       expect(sent).toEqual({
         status: "sent",
-        agent: { state: "blocked", title: "Review PR", since: 2000 },
+        agent: { state: "needs_you", title: "Review PR", since: 2000 },
       });
 
       const stale = await replyProtoInbox(
@@ -399,7 +404,7 @@ describe("proto-inbox client", () => {
         replyProtoInbox(rpc, request, { kind: "keys", keys: ["1", "tab", "enter"] }),
       ).resolves.toEqual({
         status: "sent",
-        agent: { state: "working", title: "Review PR", since: 2100 },
+        agent: { state: "in_progress", title: "Review PR", since: 2100 },
       });
       expect(seenKeys).toEqual(["1", "tab", "enter"]);
 
@@ -436,7 +441,7 @@ describe("proto-inbox client", () => {
       id: requestId,
       origin: "Work Mac",
       agent: "claude-code",
-      terminal: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      terminal: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       action: "Allow new devices automatically",
       target: "Work Mac",
       createdAt: 1000,
@@ -482,7 +487,7 @@ describe("proto-inbox client", () => {
           id: requestId,
           origin: "Work Mac",
           agent: "claude-code",
-          terminal: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+          terminal: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
           action: "Allow new devices automatically",
           target: "Work Mac",
           createdAt: 1000,

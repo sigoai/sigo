@@ -80,7 +80,7 @@ describe("folders", () => {
 });
 
 describe("chatImageRead", () => {
-  const reference: TerminalReference = { environmentId: "e", coreId: "c", address: "t70" };
+  const reference: TerminalReference = { environmentId: "e", coreId: "c", terminalId: "t70" };
   const root = { handle: "r1", name: "files", rootPath: "/state/files", revision: 1 };
   const files = (kind: "image" | "text", partial = false) =>
     ({

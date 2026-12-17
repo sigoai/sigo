@@ -39,11 +39,11 @@ export const layoutEditSchema: z.ZodObject<{
 export type LayoutEdit = z.infer<typeof layoutEditSchema>;
 
 const layoutReleaseFailureSchema: z.ZodObject<{
-  address: z.ZodString;
+  terminalId: z.ZodString;
   operation: z.ZodEnum<{ label: "label"; end: "end" }>;
   reason: z.ZodEnum<{ unconfirmed: "unconfirmed"; still_in_layout: "still_in_layout" }>;
 }> = z.object({
-  address: z.string(),
+  terminalId: z.string(),
   operation: z.enum(["label", "end"]),
   reason: z.enum(["unconfirmed", "still_in_layout"]),
 });

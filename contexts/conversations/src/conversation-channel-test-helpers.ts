@@ -11,7 +11,7 @@ import {
 } from "./server/conversation-channel-session.ts";
 
 export const SESSION = "11111111-2222-3333-4444-555555555555";
-export const REF = { environmentId: "env", coreId: "core", address: "t1" };
+export const REF = { environmentId: "env", coreId: "core", terminalId: "t1" };
 
 export const user = (uuid: string, text: string): string =>
   JSON.stringify({

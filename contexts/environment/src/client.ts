@@ -61,8 +61,8 @@ export {
 } from "./client/device-access.ts";
 export {
   applyOwnerAccessAction,
-  cancelAddDeviceTicket,
-  getAddDeviceTicketStatus,
-  issueAddDeviceTicket,
+  cancelAddDeviceCode,
+  getAddDeviceCodeStatus,
+  issueAddDeviceCode,
   listOwnerDevices,
 } from "./client/owner-access.ts";

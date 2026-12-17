@@ -392,7 +392,7 @@ describe("FilesAgentWriteTracker", () => {
 
     const sessionA = connectSession();
     const sessionB = connectSession();
-    const ref = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+    const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
     sessionA.session.receive(encodeFilesFrame({ id: 1, op: "root.open", reference: ref }));
     sessionB.session.receive(encodeFilesFrame({ id: 1, op: "root.open", reference: ref }));
     await vi.advanceTimersByTimeAsync(0);

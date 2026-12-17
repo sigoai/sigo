@@ -1,15 +1,15 @@
 import { AccessRefused, AddDeviceRefused } from "@sigo/access/client";
 import type { ApprovalStatus } from "@sigo/access/contract";
 import {
+  AddDeviceCodeState,
   ApprovalState,
   createDaemonRpcServer,
   DaemonRpcError,
   DeviceAccessService,
-  OWNER_ONLY_DOMAIN_CODE,
+  DOMAIN_CODES,
   OwnerAccessService,
   RedeemGrantOutcome,
   StatusCode,
-  TicketState,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
@@ -18,16 +18,16 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   applyOwnerAccessAction,
-  cancelAddDeviceTicket,
+  cancelAddDeviceCode,
   decideDeviceApproval,
-  getAddDeviceTicketStatus,
-  issueAddDeviceTicket,
+  getAddDeviceCodeStatus,
+  issueAddDeviceCode,
   listOwnerDevices,
   listTrustedDevices,
 } from "../client.ts";
-import { beginGrantEnrollment, redeemAddDeviceTicket } from "./device-enrollment.ts";
+import { beginGrantEnrollment, redeemAddDeviceCode } from "./device-enrollment.ts";
 
-const TICKET = "A".repeat(43);
+const CODE = "A".repeat(43);
 const DEVICE_ID = "a".repeat(64);
 const signal = () => AbortSignal.timeout(5_000);
 
@@ -157,42 +157,45 @@ describe("OwnerAccessService client", () => {
     ]);
   });
 
-  it("issues, reads, and cancels an Add phone ticket", async () => {
+  it("issues, reads, and cancels an Add phone code", async () => {
     const statuses = [
-      { state: TicketState.WAITING, expiresAtMs: 8 },
+      { state: AddDeviceCodeState.WAITING, expiresAtMs: 8 },
       {
-        state: TicketState.REDEEMED,
+        state: AddDeviceCodeState.REDEEMED,
         deviceName: "iPhone 17 Pro",
         hasDeviceName: true,
         deviceKind: "phone",
         hasDeviceKind: true,
       },
-      { state: TicketState.REDEEMED },
-      { state: TicketState.EXPIRED },
+      { state: AddDeviceCodeState.REDEEMED },
+      { state: AddDeviceCodeState.EXPIRED },
     ];
     const canceled: string[] = [];
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(OwnerAccessService.method.issueTicket, () => ({
-        ticket: TICKET,
+      server.handleUnary(OwnerAccessService.method.issueAddDeviceCode, () => ({
+        code: CODE,
         expiresAtMs: 8,
         environmentId: "env-123",
         fingerprint: "F".repeat(43),
-        computer: "ada-mac",
+        environmentName: "ada-mac",
       }));
-      server.handleUnary(OwnerAccessService.method.getTicketStatus, () => statuses.shift() ?? {});
-      server.handleUnary(OwnerAccessService.method.cancelTicket, ({ ticket }) => {
-        canceled.push(ticket);
+      server.handleUnary(
+        OwnerAccessService.method.getAddDeviceCodeStatus,
+        () => statuses.shift() ?? {},
+      );
+      server.handleUnary(OwnerAccessService.method.cancelAddDeviceCode, ({ code }) => {
+        canceled.push(code);
         return { done: true };
       });
     });
-    await expect(issueAddDeviceTicket(rpc)).resolves.toEqual({
-      ticket: TICKET,
+    await expect(issueAddDeviceCode(rpc)).resolves.toEqual({
+      code: CODE,
       expiresAt: 8,
       environmentId: "env-123",
       fingerprint: "F".repeat(43),
-      computer: "ada-mac",
+      environmentName: "ada-mac",
     });
-    const read = () => getAddDeviceTicketStatus(rpc, TICKET);
+    const read = () => getAddDeviceCodeStatus(rpc, CODE);
     await expect(read()).resolves.toEqual({ state: "waiting", expiresAt: 8 });
     await expect(read()).resolves.toEqual({
       state: "redeemed",
@@ -203,32 +206,32 @@ describe("OwnerAccessService client", () => {
       device: { name: null, kind: null },
     });
     await expect(read()).resolves.toEqual({ state: "expired" });
-    await cancelAddDeviceTicket(rpc, TICKET);
-    expect(canceled).toEqual([TICKET]);
+    await cancelAddDeviceCode(rpc, CODE);
+    expect(canceled).toEqual([CODE]);
   });
 
   it("keeps the owner_only refusal for a Trusted device", async () => {
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(OwnerAccessService.method.issueTicket, () => {
-        throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, OWNER_ONLY_DOMAIN_CODE, "");
+      server.handleUnary(OwnerAccessService.method.issueAddDeviceCode, () => {
+        throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, DOMAIN_CODES.OWNER_ONLY, "");
       });
     });
-    await expect(issueAddDeviceTicket(rpc)).rejects.toMatchObject({
+    await expect(issueAddDeviceCode(rpc)).rejects.toMatchObject({
       status: StatusCode.PERMISSION_DENIED,
-      domainCode: OWNER_ONLY_DOMAIN_CODE,
+      domainCode: DOMAIN_CODES.OWNER_ONLY,
     });
   });
 });
 
 describe("device enrollment", () => {
-  it("redeems an Add phone ticket and tells a revoked device from a bad ticket", async () => {
+  it("redeems an Add phone code and tells a revoked device from a bad code", async () => {
     const answers: (() => { trusted: boolean })[] = [
       () => ({ trusted: true }),
       () => {
-        throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, "invalid_ticket", "");
+        throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, DOMAIN_CODES.INVALID_TICKET, "");
       },
       () => {
-        throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, "device_revoked", "");
+        throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, DOMAIN_CODES.DEVICE_REVOKED, "");
       },
       () => ({ trusted: false }),
       () => {
@@ -236,18 +239,18 @@ describe("device enrollment", () => {
       },
     ];
     const session = await openTestSession((server) => {
-      server.handleUnary(DeviceAccessService.method.redeemTicket, (request) => {
+      server.handleUnary(DeviceAccessService.method.redeemAddDeviceCode, (request) => {
         expect(request).toMatchObject({
-          ticket: TICKET,
+          code: CODE,
           device: { name: "iPhone 17 Pro", kind: "phone" },
         });
         return answers.shift()?.() ?? {};
       });
     });
     const redeem = () =>
-      redeemAddDeviceTicket(
+      redeemAddDeviceCode(
         session,
-        { ticket: TICKET, device: { name: "iPhone 17 Pro", kind: "phone" } },
+        { code: CODE, device: { name: "iPhone 17 Pro", kind: "phone" } },
         signal(),
       );
     await expect(redeem()).resolves.toBeUndefined();

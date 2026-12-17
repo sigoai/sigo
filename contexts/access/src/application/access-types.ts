@@ -28,8 +28,8 @@ export interface AccessOptions {
   ) => Promise<{ linked: boolean; active?: boolean; generation?: string } | undefined>;
   /** Called after a new device joins via Account for the first time (transaction committed), so the Environment notifies locally. */
   onNewDevice?: (device: NewDevice) => void;
-  /** Called after a scanning device redeems an AddDeviceTicket (transaction committed), so desktop shows "Connected". */
-  onTicketRedeemed?: () => void;
+  /** Called after a scanning device redeems an Add-device code (transaction committed), so desktop shows "Connected". */
+  onAddDeviceCodeRedeemed?: () => void;
   /** Called after a new device submits an approval request under "New devices require approval" (transaction committed), so the Environment displays the verification code locally. */
   onApprovalRequest?: (request: PendingApproval) => void;
   /** Called after a device is revoked (transaction committed and push registrations cascade-deleted), so push syncs the gateway registration. */

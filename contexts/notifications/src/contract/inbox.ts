@@ -13,7 +13,7 @@ export const inboxTargetSchema: z.ZodUnion<
         reference: z.ZodObject<{
           environmentId: z.ZodString;
           coreId: z.ZodString;
-          address: z.ZodString;
+          terminalId: z.ZodString;
         }>;
         createdAt: z.ZodNumber;
         turn: z.ZodNumber;
@@ -24,7 +24,7 @@ export const inboxTargetSchema: z.ZodUnion<
       terminal: z.ZodObject<{
         environmentId: z.ZodString;
         coreId: z.ZodString;
-        address: z.ZodString;
+        terminalId: z.ZodString;
       }>;
     }>,
   ]

@@ -74,17 +74,17 @@ export async function readClaudeSessionFile(
     raw = await readFile(join(claudeHome, "sessions", `${pid}.json`), "utf8");
   } catch (error: unknown) {
     // Claude is not running under this pid (or has not written its file yet).
-    if (isMissing(error)) return { ok: false, reason: "no_session_for_pid" };
+    if (isMissing(error)) return { ok: false, reason: "no_conversation_for_pid" };
     throw error;
   }
   let json: unknown;
   try {
     json = JSON.parse(raw);
   } catch {
-    return { ok: false, reason: "invalid_session_file" };
+    return { ok: false, reason: "invalid_transcript_file" };
   }
   const parsed = sessionFileSchema.safeParse(json);
-  if (!parsed.success) return { ok: false, reason: "invalid_session_file" };
+  if (!parsed.success) return { ok: false, reason: "invalid_transcript_file" };
   const { sessionId, cwd, version } = parsed.data;
   return { ok: true, pid, sessionId, cwd, version };
 }

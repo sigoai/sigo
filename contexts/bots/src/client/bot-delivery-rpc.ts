@@ -1,5 +1,6 @@
 import {
   BotsService,
+  LivePreviewService,
   type DaemonRpcClient,
   type GetProofDiffResponse as ProtoGetProofDiffResponse,
   type ListDeliveryProofsResponse as ProtoListDeliveryProofsResponse,
@@ -149,7 +150,7 @@ export async function openLivePreview(
   signal?: AbortSignal,
 ): Promise<OpenLivePreviewResponse> {
   const reply = await rpc.unary(
-    BotsService.method.openLivePreview,
+    LivePreviewService.method.openLivePreview,
     {
       botId: request.botId,
       proofId: request.proofId,
@@ -167,7 +168,7 @@ export async function wakeLivePreview(
   signal?: AbortSignal,
 ): Promise<OpenLivePreviewResponse> {
   const reply = await rpc.unary(
-    BotsService.method.wakeLivePreview,
+    LivePreviewService.method.wakeLivePreview,
     {
       botId,
       proofId,

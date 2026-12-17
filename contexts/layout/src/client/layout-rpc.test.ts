@@ -103,7 +103,12 @@ describe("editing", () => {
         : {
             result: {
               case: "settled",
-              value: { snapshot: document(9, "Docs"), obsolete: false, createdTabId: "tab2" },
+              value: {
+                snapshot: document(9, "Docs"),
+                obsolete: false,
+                createdTabId: "tab2",
+                releaseFailures: [{ terminalId: "t1", operation: "end", reason: "unconfirmed" }],
+              },
             },
           };
     });
@@ -116,6 +121,7 @@ describe("editing", () => {
       snapshot: { version: 9 },
       obsolete: false,
       createdTabId: "tab2",
+      releaseFailures: [{ terminalId: "t1", operation: "end", reason: "unconfirmed" }],
     });
     expect(seen).toEqual([8]);
     expect(sent).toMatchObject([

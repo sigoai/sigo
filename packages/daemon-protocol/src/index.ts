@@ -1,3 +1,4 @@
+export * from "./gen/domain-codes.ts";
 export * from "./gen/index.ts";
 export { createProto, decodeProto, encodeProto } from "./codec.ts";
 export * from "./errors.ts";

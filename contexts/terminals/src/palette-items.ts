@@ -21,7 +21,7 @@ interface PaletteCore {
   readonly coreId: string;
   readonly machine?: { readonly name: string } | null | undefined;
   readonly terminals: readonly {
-    readonly address: string;
+    readonly terminalId: string;
     readonly name: string | null;
     readonly title: string;
     readonly state: "live" | "finished";
@@ -40,9 +40,9 @@ export interface TerminalPaletteSnapshot {
   /** Inbox entries across computers; only this Environment's entries are used. */
   readonly entries: readonly InboxEntry[];
   /** Name of the Space holding a terminal, if any. */
-  readonly spaceName: (coreId: string, address: string) => string | undefined;
+  readonly spaceName: (coreId: string, terminalId: string) => string | undefined;
   /** Names of Panes showing this terminal in the shared layout. */
-  readonly paneNames?: (coreId: string, address: string) => readonly string[] | undefined;
+  readonly paneNames?: (coreId: string, terminalId: string) => readonly string[] | undefined;
 }
 
 function folderName(cwd: string | null): string | undefined {
@@ -69,22 +69,24 @@ export function terminalPaletteItems(snapshot: TerminalPaletteSnapshot): Palette
   );
   const scratch = new Set(
     cores.flatMap(({ coreId, terminals }) =>
-      terminals.filter((terminal) => terminal.scratch).map(({ address }) => key(coreId, address)),
+      terminals
+        .filter((terminal) => terminal.scratch)
+        .map(({ terminalId }) => key(coreId, terminalId)),
     ),
   );
   const seen = new Set<string>();
   const items: PaletteItem[] = [];
   const push = (
     coreId: string,
-    address: string,
+    terminalId: string,
     title: string,
     context: string | undefined,
     extra: { readonly status?: PaletteItemStatus; readonly terms?: readonly string[] },
   ) => {
     const machine = machineOf.get(coreId);
-    const subtitleTerms = snapshot.paneNames?.(coreId, address);
+    const subtitleTerms = snapshot.paneNames?.(coreId, terminalId);
     items.push({
-      ref: { kind: "terminal", environmentId, coreId, address },
+      ref: { kind: "terminal", environmentId, coreId, address: terminalId },
       title,
       subtitle: present([computer, machine, context, offline ? "Offline" : undefined]).join(" · "),
       ...((extra.status || offline) && {
@@ -93,7 +95,7 @@ export function terminalPaletteItems(snapshot: TerminalPaletteSnapshot): Palette
           ...(offline && { offline: true }),
         },
       }),
-      searchTerms: present([computer, machine, context, address, ...(extra.terms ?? [])]),
+      searchTerms: present([computer, machine, context, terminalId, ...(extra.terms ?? [])]),
       ...(subtitleTerms?.length && { subtitleTerms }),
       primaryCommand: OPEN_TERMINAL_COMMAND,
       alternateCommand: OPEN_TERMINAL_RIGHT_PANE_COMMAND,
@@ -103,27 +105,27 @@ export function terminalPaletteItems(snapshot: TerminalPaletteSnapshot): Palette
   for (const entry of entries) {
     const { reference } = entry;
     if (reference.environmentId !== environmentId) continue;
-    const id = key(reference.coreId, reference.address);
+    const id = key(reference.coreId, reference.terminalId);
     if (scratch.has(id) || seen.has(id)) continue;
     seen.add(id);
     push(
       reference.coreId,
-      reference.address,
+      reference.terminalId,
       entry.title,
-      spaceName(reference.coreId, reference.address) ?? folderName(entry.cwd),
+      spaceName(reference.coreId, reference.terminalId) ?? folderName(entry.cwd),
       { status: agentStatus(entry), terms: present([entry.agent]) },
     );
   }
   for (const { coreId, terminals } of cores) {
     for (const terminal of terminals) {
-      const id = key(coreId, terminal.address);
+      const id = key(coreId, terminal.terminalId);
       if (terminal.state !== "live" || terminal.scratch || seen.has(id)) continue;
       seen.add(id);
       push(
         coreId,
-        terminal.address,
-        terminal.name || terminal.title || terminal.address,
-        spaceName(coreId, terminal.address),
+        terminal.terminalId,
+        terminal.name || terminal.title || terminal.terminalId,
+        spaceName(coreId, terminal.terminalId),
         {},
       );
     }

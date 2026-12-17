@@ -10,6 +10,7 @@ import { expect, onTestFinished, test } from "vitest";
 
 import {
   followOfflineInbox,
+  OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
   readFinishedScreen,
   removeScratch,
   rerunTerminal,
@@ -18,14 +19,14 @@ import {
   type ProtoInboxDisplayEvent,
 } from "../client.ts";
 
-const reference = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+const reference = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
 const generation = "0ac42c3c-6eb3-4346-98e4-31a73b3d5b55";
 
 test("terminal actions send typed references and return typed results", async () => {
   const calls: { method: string; input: unknown }[] = [];
   const rpc = createFakeRpcClient(({ method, input }) => {
     calls.push({ method, input });
-    if (method === "RerunTerminal") return { address: "t2" };
+    if (method === "RerunTerminal") return { terminalId: "t2" };
     if (method === "ReadFinishedScreen") return { text: "exit 0" };
     if (method === "SummonScratch") return { reference, root: "/repo", name: "scratch" };
     return {};
@@ -107,12 +108,16 @@ test("the previews topic applies typed removes and upserts on top of its snapsho
 });
 
 test("the offline Inbox keeps its cached rows when the display stream only resumes", async () => {
-  const value = { savedAt: 5, entries: [] };
+  const value = { schemaVersion: OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION, savedAt: 5, entries: [] };
   const saved: unknown[] = [];
   const opened: unknown[] = [];
   async function* events(): AsyncGenerator<ProtoInboxDisplayEvent> {
     yield { kind: "resumed", cursor: { generation, seq: 3 } };
-    yield { kind: "snapshot", cursor: { generation, seq: 4 }, value: { savedAt: 9, entries: [] } };
+    yield {
+      kind: "snapshot",
+      cursor: { generation, seq: 4 },
+      value: { schemaVersion: OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION, savedAt: 9, entries: [] },
+    };
   }
   await followOfflineInbox(
     {
@@ -130,4 +135,28 @@ test("the offline Inbox keeps its cached rows when the display stream only resum
     [5, 3],
     [9, 4],
   ]);
+});
+
+test("the offline Inbox discards legacy v1 cached snapshots and requests a fresh snapshot", async () => {
+  const opened: unknown[] = [];
+  async function* events(): AsyncGenerator<ProtoInboxDisplayEvent> {
+    yield {
+      kind: "snapshot",
+      cursor: { generation, seq: 1 },
+      value: { schemaVersion: OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION, savedAt: 10, entries: [] },
+    };
+  }
+  await followOfflineInbox(
+    {
+      read: () =>
+        Promise.resolve({ value: { savedAt: 5, entries: [] }, cursor: { generation, seq: 2 } }),
+      save: () => {},
+    },
+    (cursor) => {
+      opened.push(cursor);
+      return events();
+    },
+    new AbortController().signal,
+  );
+  expect(opened).toEqual([undefined]);
 });

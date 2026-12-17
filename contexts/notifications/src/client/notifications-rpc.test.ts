@@ -1,6 +1,6 @@
 import {
-  DELIVERY_UNAVAILABLE_DOMAIN_CODE,
   DaemonRpcError,
+  DOMAIN_CODES,
   InboxOpenStatus,
   NotificationsService,
   PushDeliveryState,
@@ -19,7 +19,7 @@ import {
   reportHandoffPresence,
 } from "../client.ts";
 
-const reference = { environmentId: "env-1", coreId: "core-1", address: "t7" };
+const reference = { environmentId: "env-1", coreId: "core-1", terminalId: "t7" };
 const deliveryId = "3f1f7f0e-6f0c-4d0c-8a53-0f6f6b1f2a11";
 
 describe("NotificationsService client", () => {
@@ -112,11 +112,14 @@ describe("NotificationsService client", () => {
         return {};
       });
     });
-    await reportHandoffFocus(rpc, { terminal: { coreId: "core-1", address: "t7" }, since: 5 });
+    await reportHandoffFocus(rpc, { terminal: { coreId: "core-1", terminalId: "t7" }, since: 5 });
     await reportHandoffFocus(rpc, { terminal: null, since: 6 });
     await reportHandoffPresence(rpc, { away: true, at: 7 });
 
-    expect(focuses[0]).toMatchObject({ terminal: { coreId: "core-1", address: "t7" }, since: 5 });
+    expect(focuses[0]).toMatchObject({
+      terminal: { coreId: "core-1", terminalId: "t7" },
+      since: 5,
+    });
     expect(focuses[1]?.terminal).toBeUndefined();
     expect(focuses[1]?.since).toBe(6);
     expect(presences).toMatchObject([{ away: true, at: 7 }]);
@@ -124,11 +127,11 @@ describe("NotificationsService client", () => {
 
   it("keeps the status and domain code of a refusal", async () => {
     const rpc = createFakeRpcClient(() => {
-      throw new DaemonRpcError(StatusCode.NOT_FOUND, DELIVERY_UNAVAILABLE_DOMAIN_CODE, "Gone");
+      throw new DaemonRpcError(StatusCode.NOT_FOUND, DOMAIN_CODES.DELIVERY_UNAVAILABLE, "Gone");
     });
     await expect(openInboxFromPush(rpc, { deliveryId })).rejects.toMatchObject({
       status: StatusCode.NOT_FOUND,
-      domainCode: DELIVERY_UNAVAILABLE_DOMAIN_CODE,
+      domainCode: DOMAIN_CODES.DELIVERY_UNAVAILABLE,
     });
   });
 });

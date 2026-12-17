@@ -44,7 +44,7 @@ export interface TerminalObservers {
 /** Location of a terminal within an environment (omits environmentId since each TerminalControl serves one environment). */
 export interface TerminalTarget {
   coreId: string;
-  address: string;
+  terminalId: string;
 }
 
 export interface TerminalControlOptions {
@@ -58,8 +58,8 @@ export interface TerminalControlOptions {
   streams?: TerminalStreamsOptions;
 }
 
-export function targetKey({ coreId, address }: TerminalTarget): string {
-  return JSON.stringify([coreId, address]);
+export function targetKey({ coreId, terminalId }: TerminalTarget): string {
+  return JSON.stringify([coreId, terminalId]);
 }
 
 export const COMPUTER: ControlHolder = { kind: "computer" };

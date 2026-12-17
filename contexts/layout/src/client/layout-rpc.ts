@@ -1,13 +1,9 @@
 import {
-  CONTROL_DENIED_DOMAIN_CODE,
-  CORE_UNAVAILABLE_DOMAIN_CODE,
+  DOMAIN_CODES,
   EnvironmentRequestUnsent,
-  INVALID_REQUEST_DOMAIN_CODE,
   isDaemonRpcError,
-  LAYOUT_UNAVAILABLE_DOMAIN_CODE,
   LayoutService,
   StatusCode,
-  UNSUPPORTED_INTENT_DOMAIN_CODE,
   type DaemonRpcClient,
   type LayoutEditSettled,
   type ReadLayoutResponse,
@@ -118,8 +114,8 @@ function decodeReceipt(settled: LayoutEditSettled): LayoutReceipt {
     ...(settled.createdPaneId !== undefined && { createdPaneId: settled.createdPaneId }),
     ...(settled.focusedPaneId !== undefined && { focusedPaneId: settled.focusedPaneId }),
     ...(settled.releaseFailures.length > 0 && {
-      releaseFailures: settled.releaseFailures.map(({ address, operation, reason }) => ({
-        address,
+      releaseFailures: settled.releaseFailures.map(({ terminalId, operation, reason }) => ({
+        terminalId,
         operation,
         reason,
       })),
@@ -131,20 +127,20 @@ function decodeReceipt(settled: LayoutEditSettled): LayoutReceipt {
 function refusalOf(error: unknown): LayoutEditRefused | undefined {
   if (!isDaemonRpcError(error)) return undefined;
   const { status, domainCode } = error;
-  if (domainCode === UNSUPPORTED_INTENT_DOMAIN_CODE || domainCode === INVALID_REQUEST_DOMAIN_CODE)
+  if (domainCode === DOMAIN_CODES.UNSUPPORTED_INTENT || domainCode === DOMAIN_CODES.INVALID_REQUEST)
     return new LayoutEditRefused("invalid", domainCode);
   if (status === StatusCode.INVALID_ARGUMENT)
-    return new LayoutEditRefused("invalid", domainCode || INVALID_REQUEST_DOMAIN_CODE);
+    return new LayoutEditRefused("invalid", domainCode || DOMAIN_CODES.INVALID_REQUEST);
   if (
-    domainCode === CONTROL_DENIED_DOMAIN_CODE ||
+    domainCode === DOMAIN_CODES.CONTROL_DENIED ||
     status === StatusCode.PERMISSION_DENIED ||
     status === StatusCode.UNAUTHENTICATED
   )
-    return new LayoutEditRefused("denied", domainCode || CONTROL_DENIED_DOMAIN_CODE);
-  if (domainCode === CORE_UNAVAILABLE_DOMAIN_CODE || status === StatusCode.NOT_FOUND)
-    return new LayoutEditRefused("not-found", domainCode || CORE_UNAVAILABLE_DOMAIN_CODE);
-  if (domainCode === LAYOUT_UNAVAILABLE_DOMAIN_CODE || status === StatusCode.UNAVAILABLE)
-    return new LayoutEditRefused("unavailable", domainCode || LAYOUT_UNAVAILABLE_DOMAIN_CODE);
+    return new LayoutEditRefused("denied", domainCode || DOMAIN_CODES.CONTROL_DENIED);
+  if (domainCode === DOMAIN_CODES.CORE_UNAVAILABLE || status === StatusCode.NOT_FOUND)
+    return new LayoutEditRefused("not-found", domainCode || DOMAIN_CODES.CORE_UNAVAILABLE);
+  if (domainCode === DOMAIN_CODES.LAYOUT_UNAVAILABLE || status === StatusCode.UNAVAILABLE)
+    return new LayoutEditRefused("unavailable", domainCode || DOMAIN_CODES.LAYOUT_UNAVAILABLE);
   return undefined;
 }
 
