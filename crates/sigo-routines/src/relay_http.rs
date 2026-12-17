@@ -8,7 +8,7 @@ use sigo_host_core::{EnvironmentStore, LinkedEnvironmentSigner};
 use sigo_service_client::ServiceClient;
 use sigo_service_client::webhooks::{RegisterWebhookRouteRequest, SealedWebhookDeliveryJson};
 
-use crate::routines::crypto::build_webhook_hooks_origin;
+use crate::crypto::build_webhook_hooks_origin;
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 

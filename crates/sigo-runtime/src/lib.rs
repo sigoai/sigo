@@ -11,10 +11,9 @@ mod domain_ports;
 pub mod files;
 pub mod presets;
 pub mod proofs;
-pub mod routines;
 pub mod rpc_auth;
+mod runtime_ports;
 pub mod server;
-pub mod skills;
 pub mod snapshots;
 pub mod store;
 pub mod tasks;
@@ -26,14 +25,12 @@ pub use files::BotFileStore;
 pub use proofs::{
     BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, ProofCoordinator,
 };
-pub use routines::{ROUTINES_SCHEMA_PLAN, RoutineStore, RoutinesRpc, RoutinesServiceState};
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
 pub use server::{
     RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle, serve_runtime_unix_stream,
     serve_runtime_unix_stream_with_lifecycle,
 };
-pub use skills::{SKILLS_SCHEMA_PLAN, SkillFileStore, SkillStore, SkillsRpc, SkillsServiceState};
 pub use snapshots::{
     BotSnapshotPublisher, BotSnapshotsRpc, BotSnapshotsServiceState, SnapshotPublisherConfig,
 };
@@ -48,8 +45,8 @@ pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
         BOTS_SCHEMA_PLAN,
         sigo_model_access::schema_plan(),
         sigo_connectors::schema_plan(),
-        ROUTINES_SCHEMA_PLAN,
-        SKILLS_SCHEMA_PLAN,
+        sigo_routines::schema_plan(),
+        sigo_skills::schema_plan(),
     ]
 }
 

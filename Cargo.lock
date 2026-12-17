@@ -2582,6 +2582,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-routines"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "proptest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-host-core",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "url",
+ "uuid",
+ "zeroize",
+]
+
+[[package]]
 name = "sigo-rpc"
 version = "0.1.0"
 dependencies = [
@@ -2620,8 +2645,10 @@ dependencies = [
  "sigo-model-access",
  "sigo-platform",
  "sigo-protocol",
+ "sigo-routines",
  "sigo-rpc",
  "sigo-service-client",
+ "sigo-skills",
  "sigo-store",
  "sigo-types",
  "thiserror",
@@ -2653,6 +2680,24 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots",
+]
+
+[[package]]
+name = "sigo-skills"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]

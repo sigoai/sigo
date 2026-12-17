@@ -8,6 +8,7 @@ use sigo_protocol::routines::v1::{
 };
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_types::time::UnixMs;
 use thiserror::Error;
 
 /// Default push cooldown between alerts from the same Routine (5 minutes).
@@ -218,7 +219,7 @@ fn matches_day(parsed: &ParsedCron, dom: u32, dow: u32) -> bool {
 }
 
 /// Howard Hinnant's algorithm: converts days since 1970-01-01 to `(year, month 1..=12, day 1..=31)`.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
+pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z.rem_euclid(146_097) as u64;
@@ -233,7 +234,7 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 /// Howard Hinnant's algorithm: converts `(year, month 1..=12, day 1..=31)` to days since 1970-01-01.
-fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
     let yoe = y.rem_euclid(400) as u64;
@@ -251,19 +252,23 @@ fn dow_from_days(days: i64) -> u32 {
 
 /// Computes the next UTC epoch millisecond strictly after `after_ms` when `trigger` should fire.
 /// Returns `None` if a cron expression has no matching calendar date within 4 years.
-pub fn compute_next_schedule_at(trigger: &ScheduleTrigger, after_ms: i64) -> Option<i64> {
+pub fn compute_next_schedule_at(trigger: &ScheduleTrigger, after_ms: UnixMs) -> Option<UnixMs> {
     if trigger.schedule_kind == "interval" {
         let interval = if trigger.has_interval_ms {
             trigger.interval_ms
         } else {
             60_000
         };
-        return after_ms.checked_add(interval);
+        return after_ms.0.checked_add(interval).map(UnixMs);
     }
     let parsed = parse_cron_expression(&trigger.cron)?;
 
     // Start at the next whole UTC minute strictly after `after_ms`.
-    let start_minute_ms = after_ms.div_euclid(60_000) * 60_000 + 60_000;
+    let start_minute_ms = after_ms
+        .0
+        .div_euclid(60_000)
+        .checked_mul(60_000)?
+        .checked_add(60_000)?;
     let mut total_minutes = start_minute_ms.div_euclid(60_000);
     let (start_year, _, _) = civil_from_days(total_minutes.div_euclid(1_440));
     let max_year = start_year + 4;
@@ -303,7 +308,7 @@ pub fn compute_next_schedule_at(trigger: &ScheduleTrigger, after_ms: i64) -> Opt
             continue;
         }
 
-        return Some(total_minutes * 60_000);
+        return total_minutes.checked_mul(60_000).map(UnixMs);
     }
 }
 
@@ -327,8 +332,8 @@ pub fn initial_next_run_at(
     routine_id: &str,
     trigger: &RoutineTrigger,
     enabled: bool,
-    now_ms: i64,
-) -> Option<i64> {
+    now_ms: UnixMs,
+) -> Option<UnixMs> {
     if !enabled {
         return None;
     }
@@ -340,7 +345,10 @@ pub fn initial_next_run_at(
             } else {
                 DEFAULT_CONDITION_POLL_INTERVAL_MS
             };
-            Some(now_ms + compute_stagger_offset_ms(routine_id, poll))
+            now_ms
+                .0
+                .checked_add(compute_stagger_offset_ms(routine_id, poll))
+                .map(UnixMs)
         }
         TriggerOneof::Webhook(_) => None,
     }
@@ -470,20 +478,14 @@ mod tests {
     #[test]
     fn computes_next_cron_utc_timestamps_including_leap_day() {
         // 2026-06-15T10:00:00Z = 1781517600000 ms (Monday, dow = 1).
-        let after = days_from_civil(2026, 6, 15) * 86_400_000 + 10 * 3_600_000;
+        let after = UnixMs(days_from_civil(2026, 6, 15) * 86_400_000 + 10 * 3_600_000);
         let next = compute_next_schedule_at(&cron_trigger("30 10 * * *"), after).unwrap();
-        assert_eq!(next, after + 30 * 60_000);
-        assert_eq!(
-            format_rfc3339_millis(UnixMs(next)),
-            "2026-06-15T10:30:00.000Z"
-        );
+        assert_eq!(next, UnixMs(after.0 + 30 * 60_000));
+        assert_eq!(format_rfc3339_millis(next), "2026-06-15T10:30:00.000Z");
 
         // Feb 29 rolls forward to leap year 2028-02-29T00:00:00Z.
         let feb29 = compute_next_schedule_at(&cron_trigger("0 0 29 2 *"), after).unwrap();
-        assert_eq!(
-            format_rfc3339_millis(UnixMs(feb29)),
-            "2028-02-29T00:00:00.000Z"
-        );
+        assert_eq!(format_rfc3339_millis(feb29), "2028-02-29T00:00:00.000Z");
 
         // Invalid date Feb 31 never matches within 4 years.
         assert_eq!(
@@ -502,7 +504,10 @@ mod tests {
             timezone: String::new(),
         };
         assert!(validate_schedule_trigger(&sched).is_ok());
-        assert_eq!(compute_next_schedule_at(&sched, 10_000), Some(13_500));
+        assert_eq!(
+            compute_next_schedule_at(&sched, UnixMs(10_000)),
+            Some(UnixMs(13_500))
+        );
 
         let stagger = compute_stagger_offset_ms("rtn_abcdef012345", 60_000);
         assert!((0..15_000).contains(&stagger));

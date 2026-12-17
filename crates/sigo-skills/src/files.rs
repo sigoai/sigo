@@ -13,12 +13,12 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
 use sigo_protocol::skills::v1::{SkillBundle, SkillReferenceFile};
 
-use super::{
-    MAX_SKILL_FILE_BYTES, MAX_SKILL_REFERENCE_FILES, SkillError, format_skill_markdown,
+use crate::error::SkillError;
+use crate::model::{
+    MAX_SKILL_FILE_BYTES, MAX_SKILL_REFERENCE_FILES, format_skill_markdown,
     is_safe_relative_reference_path, is_valid_skill_slug, normalize_skill_slug,
-    parse_skill_markdown,
+    parse_skill_markdown, sha256_hex,
 };
-use crate::turns::taint::sha256_hex;
 
 /// Discovered read-only checkout skill loaded from `<checkoutRoot>/.agents/skills/<slug>/SKILL.md`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,64 +33,15 @@ pub struct CheckoutSkillRecord {
     pub updated_at: i64,
 }
 
-/// Materialized skill entry written into a `herdr-core` Run mount directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MountedRunSkill {
-    pub slug: String,
-    pub name: String,
-    pub source_kind: String,
-    pub tainted: bool,
-    pub skill_path: PathBuf,
-    pub reference_count: usize,
-}
-
-/// Result of mounting a Bot's enabled skills into an isolated Run mount directory.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RunSkillMountResult {
-    pub mount_dir: PathBuf,
-    pub catalog_path: PathBuf,
-    pub mounted_skills: Vec<MountedRunSkill>,
-}
-
-/// Input item for `SkillFileStore::mount_skills_for_run`.
-#[derive(Debug, Clone)]
-pub struct RunMountSkillInput {
-    pub slug: String,
-    pub name: String,
-    pub description: String,
-    pub source_kind: String,
-    pub tainted: bool,
-    pub skill_markdown: String,
-    pub references: Vec<SkillReferenceFile>,
-}
-
 /// On-disk filesystem store backing synced skills, imports/exports, checkout discovery, and run mounts.
 #[derive(Debug, Clone)]
 pub struct SkillFileStore {
     skills_root: PathBuf,
-    run_mounts_root: PathBuf,
 }
 
 impl SkillFileStore {
-    pub fn new(skills_root: PathBuf, run_mounts_root: Option<PathBuf>) -> Self {
-        let mounts = run_mounts_root.unwrap_or_else(|| {
-            skills_root
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join("skills-mounts")
-        });
-        Self {
-            skills_root,
-            run_mounts_root: mounts,
-        }
-    }
-
-    pub fn skills_root(&self) -> &Path {
-        &self.skills_root
-    }
-
-    pub fn run_mounts_root(&self) -> &Path {
-        &self.run_mounts_root
+    pub fn new(skills_root: PathBuf) -> Self {
+        Self { skills_root }
     }
 
     pub fn skill_directory(&self, slug: &str) -> Result<PathBuf, SkillError> {
@@ -204,70 +155,6 @@ impl SkillFileStore {
     pub fn discover_checkout_skills(&self, checkout_root: &str) -> Vec<CheckoutSkillRecord> {
         discover_checkout_skill_records(Path::new(checkout_root))
     }
-
-    /// Materializes a Bot's enabled skills into an isolated `herdr-core` Run mount directory.
-    pub fn mount_skills_for_run(
-        &self,
-        run_id: &str,
-        skills: &[RunMountSkillInput],
-    ) -> Result<RunSkillMountResult, SkillError> {
-        let safe_run_id = sanitize_run_id(run_id)?;
-        let mount_dir = self.run_mounts_root.join(safe_run_id);
-        if mount_dir.exists() || mount_dir.symlink_metadata().is_ok() {
-            fs::remove_dir_all(&mount_dir)?;
-        }
-        ensure_private_dir(&mount_dir)?;
-
-        let mut mounted_skills = Vec::new();
-        let mut catalog_lines = vec!["# Mounted Skills".to_owned(), String::new()];
-
-        for skill in skills {
-            assert_safe_slug(&skill.slug)?;
-            let skill_dir = mount_dir.join(&skill.slug);
-            ensure_private_dir(&skill_dir)?;
-            let skill_path = skill_dir.join("SKILL.md");
-            write_private_text_file(&skill_path, &skill.skill_markdown)?;
-            for reference in &skill.references {
-                if !is_safe_relative_reference_path(&reference.path) {
-                    continue;
-                }
-                let target = join_relative_segments(&skill_dir, &reference.path)?;
-                write_private_text_file(&target, &reference.content)?;
-            }
-            mounted_skills.push(MountedRunSkill {
-                slug: skill.slug.clone(),
-                name: skill.name.clone(),
-                source_kind: skill.source_kind.clone(),
-                tainted: skill.tainted,
-                skill_path,
-                reference_count: skill.references.len(),
-            });
-            let trust_tag = if skill.tainted { " [untrusted]" } else { "" };
-            catalog_lines.push(format!(
-                "- `/{}` ({}{}): {}",
-                skill.slug, skill.name, trust_tag, skill.description
-            ));
-        }
-
-        let catalog_path = mount_dir.join("CATALOG.md");
-        write_private_text_file(&catalog_path, &format!("{}\n", catalog_lines.join("\n")))?;
-
-        Ok(RunSkillMountResult {
-            mount_dir,
-            catalog_path,
-            mounted_skills,
-        })
-    }
-
-    /// Removes a previously created Run skill mount directory.
-    pub fn cleanup_run_mount(&self, run_id: &str) -> Result<(), SkillError> {
-        let safe_run_id = sanitize_run_id(run_id)?;
-        let mount_dir = self.run_mounts_root.join(safe_run_id);
-        if mount_dir.exists() || mount_dir.symlink_metadata().is_ok() {
-            fs::remove_dir_all(&mount_dir)?;
-        }
-        Ok(())
-    }
 }
 
 struct LoadedSkillDirectory {
@@ -286,26 +173,6 @@ fn assert_safe_slug(slug: &str) -> Result<(), SkillError> {
         )));
     }
     Ok(())
-}
-
-fn sanitize_run_id(run_id: &str) -> Result<String, SkillError> {
-    let safe: String = run_id
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-') {
-                ch
-            } else {
-                '_'
-            }
-        })
-        .take(96)
-        .collect();
-    if safe.is_empty() || safe == "." || safe == ".." {
-        return Err(SkillError::InvalidRequest(format!(
-            "Invalid runId for skill mount: \"{run_id}\"."
-        )));
-    }
-    Ok(safe)
 }
 
 fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
@@ -673,7 +540,7 @@ mod tests {
     fn sync_export_import_and_checkout_discovery_prevent_symlink_escape() {
         let root = std::env::temp_dir().join(format!("sigo-skills-fs-{}", Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
-        let file_store = SkillFileStore::new(root.join("skills"), None);
+        let file_store = SkillFileStore::new(root.join("skills"));
 
         // 1. Sync active skill & verify disk layout.
         let synced = file_store

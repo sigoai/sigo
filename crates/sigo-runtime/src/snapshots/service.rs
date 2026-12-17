@@ -10,10 +10,10 @@ use sigo_protocol::bots::v1::{
 use sigo_rpc::Trailer;
 
 use crate::bots_service::BotsServiceState;
-use crate::routines::RoutinesServiceState;
 use crate::rpc_auth::{RuntimeAuthorizer, WorkbenchCtx};
 use crate::snapshots::migration::{export_bot_migration, import_bot_migration};
 use crate::snapshots::publisher::BotSnapshotPublisher;
+use sigo_routines::RoutinesServiceState;
 
 /// Shared state backing `sigo.bots.v1.BotSnapshotsService`.
 #[derive(Clone)]

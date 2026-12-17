@@ -4,7 +4,7 @@
 
 use sigo_protocol::skills::v1::{SkillCatalogEntry, SkillCatalogSnapshot, SkillSummary};
 
-use crate::turns::compaction::estimate_tokens;
+use crate::model::estimate_tokens;
 
 /// Default token budget for the compact `SkillCatalog` projected into Bot prompts.
 pub const DEFAULT_SKILL_CATALOG_MAX_TOKENS: u32 = 1200;

@@ -1,33 +1,6 @@
-//! Rust Skills domain, SQLite store, SKILL.md disk sync, catalog, and Protobuf service (ADR-0031, ADR-0072, SIGO-868).
-
-pub mod catalog;
-pub mod files;
-pub mod official;
-pub mod service;
-pub mod store;
+//! Pure Skills markdown, slug, reference-path, hashing, and token-estimation helpers.
 
 use std::collections::BTreeMap;
-
-use sigo_rpc::{StatusCode, Trailer};
-use sigo_types::error::codes;
-use thiserror::Error;
-
-pub use catalog::{
-    DEFAULT_SKILL_CATALOG_MAX_ENTRIES, DEFAULT_SKILL_CATALOG_MAX_TOKENS, build_skill_catalog,
-    is_skill_catalog_eligible,
-};
-pub use files::{CheckoutSkillRecord, MountedRunSkill, RunSkillMountResult, SkillFileStore};
-pub use official::{
-    OFFICIAL_SKILLS, OfficialReferenceDef, OfficialSkillDef, find_official_skill,
-    get_official_skill, is_official_skill_slug, official_skill_for_preset,
-};
-pub use service::{
-    ExecutedSkillTool, PreprocessedSkillMessage, SkillsRpc, SkillsServiceState, TurnTaintLineage,
-};
-pub use store::{
-    BotSkillBindingRow, CommitSkillVersionInput, CommitSkillVersionResult, SKILLS_SCHEMA_PLAN,
-    SkillStore, StoredSkillRow,
-};
 
 /// Maximum size in bytes for a single `SKILL.md` or reference text file (128 KiB).
 pub const MAX_SKILL_FILE_BYTES: usize = 128 * 1024;
@@ -38,61 +11,6 @@ pub const MAX_SKILL_REFERENCE_FILES: usize = 24;
 /// Whitelisted text file extensions for skill reference attachments.
 pub const ALLOWED_SKILL_REFERENCE_EXTENSIONS: &[&str] =
     &[".md", ".txt", ".json", ".yaml", ".yml", ".toml", ".csv"];
-
-/// Typed domain errors emitted by `SkillsServiceState` and mapped to stable RPC trailers.
-#[derive(Debug, Error)]
-pub enum SkillError {
-    #[error("{0}")]
-    NotFound(String),
-    #[error("{0}")]
-    OfficialReadOnly(String),
-    #[error("{0}")]
-    CheckoutReadOnly(String),
-    #[error("{0}")]
-    SlugConflict(String),
-    #[error("{0}")]
-    InvalidSkill(String),
-    #[error("{0}")]
-    InvalidRequest(String),
-    #[error("storage error: {0}")]
-    Store(#[from] sigo_store::StoreError),
-    #[error("sqlite error: {0}")]
-    Sqlite(#[from] rusqlite::Error),
-    #[error("filesystem error: {0}")]
-    Io(#[from] std::io::Error),
-}
-
-impl SkillError {
-    pub fn to_trailer(&self) -> Trailer {
-        match self {
-            Self::NotFound(msg) => {
-                Trailer::error(StatusCode::NotFound, codes::SKILL_NOT_FOUND, msg)
-            }
-            Self::OfficialReadOnly(msg) => Trailer::error(
-                StatusCode::AlreadyExists,
-                codes::OFFICIAL_SKILL_READ_ONLY,
-                msg,
-            ),
-            Self::CheckoutReadOnly(msg) => Trailer::error(
-                StatusCode::FailedPrecondition,
-                codes::CHECKOUT_SKILL_READ_ONLY,
-                msg,
-            ),
-            Self::SlugConflict(msg) => {
-                Trailer::error(StatusCode::AlreadyExists, codes::SLUG_CONFLICT, msg)
-            }
-            Self::InvalidSkill(msg) => {
-                Trailer::error(StatusCode::InvalidArgument, codes::INVALID_SKILL, msg)
-            }
-            Self::InvalidRequest(msg) => {
-                Trailer::error(StatusCode::InvalidArgument, codes::INVALID_REQUEST, msg)
-            }
-            Self::Store(err) => Trailer::error(StatusCode::Internal, "", err.to_string()),
-            Self::Sqlite(err) => Trailer::error(StatusCode::Internal, "", err.to_string()),
-            Self::Io(err) => Trailer::error(StatusCode::Internal, "", err.to_string()),
-        }
-    }
-}
 
 /// Validates a canonical lowercase kebab-case skill slug (`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`).
 pub fn is_valid_skill_slug(slug: &str) -> bool {
@@ -139,10 +57,7 @@ pub fn normalize_skill_slug(raw: &str) -> String {
     out
 }
 
-/// Validates that a skill reference file path is a safe relative text path:
-/// - POSIX relative path (no leading `/`, no `\`, no `..`, no NUL bytes, no dot-prefixed segments)
-/// - Cannot be `SKILL.md` itself
-/// - Must end with one of the whitelisted text extensions.
+/// Validates that a skill reference file path is a safe relative text path.
 pub fn is_safe_relative_reference_path(file_path: &str) -> bool {
     if file_path.is_empty() || file_path.len() > 240 {
         return false;
@@ -192,7 +107,6 @@ pub struct ParsedSkillMarkdown {
 }
 
 /// Hand-written deterministic YAML-style `---` frontmatter parser (zero external crates).
-/// Mirrors `parseSkillMarkdown` in `contexts/skills/src/contract/base-schemas.ts`.
 pub fn parse_skill_markdown(raw: &str) -> ParsedSkillMarkdown {
     let normalized = raw.replace("\r\n", "\n");
     if !normalized.starts_with("---\n") {
@@ -283,7 +197,6 @@ fn escape_frontmatter_value(value: &str) -> String {
 }
 
 /// Formats canonical `SKILL.md` content with standard YAML frontmatter and body.
-/// Mirrors `formatSkillMarkdown` in `contexts/skills/src/contract/base-schemas.ts`.
 pub fn format_skill_markdown(
     name: &str,
     description: &str,
@@ -316,7 +229,6 @@ pub struct SlashSkillInvocation {
 }
 
 /// Detects a leading `/skill-slug [optional prompt]` invocation in a chat message.
-/// Mirrors `parseSlashSkillInvocation` in `contexts/skills/src/contract/base-schemas.ts`.
 pub fn parse_slash_skill_invocation(message: &str) -> Option<SlashSkillInvocation> {
     let trimmed = message.trim();
     let rest = trimmed.strip_prefix('/')?;
@@ -328,6 +240,26 @@ pub fn parse_slash_skill_invocation(message: &str) -> Option<SlashSkillInvocatio
     }
     let args = rest[split_idx..].trim().to_owned();
     Some(SlashSkillInvocation { slug, args })
+}
+
+/// Lowercase SHA-256 hex digest used for skill content and reference hashes.
+pub(crate) fn sha256_hex(input: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    use std::fmt::Write as _;
+    let digest = Sha256::digest(input);
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        let _ = write!(&mut out, "{b:02x}");
+    }
+    out
+}
+
+/// Conservative UTF-8 byte-based token estimate (~4 UTF-8 bytes per token).
+pub(crate) fn estimate_tokens(text: &str) -> usize {
+    if text.is_empty() {
+        return 0;
+    }
+    text.len().div_ceil(4)
 }
 
 #[cfg(test)]
