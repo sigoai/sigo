@@ -5,11 +5,13 @@
 //! (zero external Git library crates).
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
+use std::{fs, io};
 
+use sigo_types::sync::MutexExt;
+use thiserror::Error;
 use tokio::process::Command;
 
 const GIT_WORKTREE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -55,7 +57,28 @@ pub fn run_terminal_key(core_id: &str, address: &str) -> String {
     format!("{core_id}\0{address}")
 }
 
-async fn run_git_command(cwd: &Path, args: &[&str]) -> Result<String, String> {
+/// Failure of one bounded `git` invocation.
+#[derive(Debug, Error)]
+enum GitCommandError {
+    #[error("git command timed out")]
+    Timeout,
+    #[error("failed to spawn git: {0}")]
+    Spawn(#[source] io::Error),
+    /// Git exited with a failure status; carries its trimmed stderr.
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// Reason a worktree path is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+enum WorktreePathError {
+    #[error("Worktree path must not contain parent traversal.")]
+    ParentTraversal,
+    #[error("Worktree path escapes bot-worktrees root.")]
+    OutsideRoot,
+}
+
+async fn run_git_command(cwd: &Path, args: &[&str]) -> Result<String, GitCommandError> {
     let mut cmd = Command::new("git");
     cmd.arg("-C")
         .arg(cwd)
@@ -63,25 +86,28 @@ async fn run_git_command(cwd: &Path, args: &[&str]) -> Result<String, String> {
         .env("GIT_TERMINAL_PROMPT", "0");
     let output = tokio::time::timeout(GIT_WORKTREE_TIMEOUT, cmd.output())
         .await
-        .map_err(|_| "git command timed out".to_owned())?
-        .map_err(|err| format!("failed to spawn git: {err}"))?;
+        .map_err(|_| GitCommandError::Timeout)?
+        .map_err(GitCommandError::Spawn)?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(stderr.trim().to_owned());
+        return Err(GitCommandError::Failed(stderr.trim().to_owned()));
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
 /// Validates that `candidate` stays strictly beneath `<state_dir>/bot-worktrees`.
-fn ensure_inside_worktrees_root(state_dir: &Path, candidate: &Path) -> Result<PathBuf, String> {
+fn ensure_inside_worktrees_root(
+    state_dir: &Path,
+    candidate: &Path,
+) -> Result<PathBuf, WorktreePathError> {
     let root = state_dir.join("bot-worktrees");
     for comp in candidate.components() {
         if matches!(comp, Component::ParentDir) {
-            return Err("Worktree path must not contain parent traversal.".to_owned());
+            return Err(WorktreePathError::ParentTraversal);
         }
     }
     if !candidate.starts_with(&root) {
-        return Err("Worktree path escapes bot-worktrees root.".to_owned());
+        return Err(WorktreePathError::OutsideRoot);
     }
     Ok(candidate.to_path_buf())
 }
@@ -217,30 +243,19 @@ impl BotWorktreeRegistry {
 
     pub fn track(&self, terminal_key: String, entry: ActiveWorktreeEntry) {
         self.by_bot
-            .lock()
-            .expect("worktree by_bot lock")
+            .lock_unpoisoned()
             .entry(entry.bot_id.clone())
             .or_default()
             .insert(entry.clone());
         self.by_terminal
-            .lock()
-            .expect("worktree by_terminal lock")
+            .lock_unpoisoned()
             .insert(terminal_key, entry);
     }
 
     pub async fn release(&self, terminal_key: &str) {
-        let entry = self
-            .by_terminal
-            .lock()
-            .expect("worktree by_terminal lock")
-            .remove(terminal_key);
+        let entry = self.by_terminal.lock_unpoisoned().remove(terminal_key);
         if let Some(entry) = entry {
-            if let Some(set) = self
-                .by_bot
-                .lock()
-                .expect("worktree by_bot lock")
-                .get_mut(&entry.bot_id)
-            {
+            if let Some(set) = self.by_bot.lock_unpoisoned().get_mut(&entry.bot_id) {
                 set.remove(&entry);
             }
             remove_isolated_worktree(&entry).await;
@@ -250,13 +265,12 @@ impl BotWorktreeRegistry {
     pub async fn cleanup_bot(&self, bot_id: &str) {
         let entries: Vec<ActiveWorktreeEntry> = self
             .by_bot
-            .lock()
-            .expect("worktree by_bot lock")
+            .lock_unpoisoned()
             .remove(bot_id)
             .map(|set| set.into_iter().collect())
             .unwrap_or_default();
         if !entries.is_empty() {
-            let mut by_term = self.by_terminal.lock().expect("worktree by_terminal lock");
+            let mut by_term = self.by_terminal.lock_unpoisoned();
             by_term.retain(|_, v| v.bot_id != bot_id);
         }
         for entry in entries {

@@ -13,6 +13,7 @@ use sigo_protocol::{
     METHOD_RUNTIME_INTERNAL_WAKE, METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use tokio::net::UnixStream;
 use tokio::sync::{Notify, watch};
@@ -125,15 +126,19 @@ pub async fn serve_runtime_unix_stream(
         environment_id,
     ) {
         Ok(conn_store) => {
-            let now_ms = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_millis() as i64);
+            let now_ms = SystemClock.now().0;
             let _ = conn_store.quarantine_unreadable_connections(now_ms);
-            Some(Arc::new(ConnectorsServiceState::new(
-                conn_store,
-                ConnectorHttpClient::new(),
-                activity.clone(),
-            )))
+            match ConnectorHttpClient::new() {
+                Ok(http) => Some(Arc::new(ConnectorsServiceState::new(
+                    conn_store,
+                    http,
+                    activity.clone(),
+                ))),
+                Err(err) => {
+                    tracing::warn!(%err, "Connectors HTTP client initialization degraded; Bots remain available.");
+                    None
+                }
+            }
         }
         Err(err) => {
             tracing::warn!(%err, "Connectors store initialization degraded; Bots remain available.");
@@ -453,7 +458,7 @@ fn register_internal_control_handlers(
         server.handle_unary_bytes(METHOD_RUNTIME_INTERNAL_DRAIN, move |_body, _ctx| {
             let drain_tx = drain_tx.clone();
             async move {
-                let _ = drain_tx.send(true);
+                drain_tx.send_replace(true);
                 let resp = RuntimeDrainResponse { drained: true };
                 serde_json::to_vec(&resp)
                     .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))

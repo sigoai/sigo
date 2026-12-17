@@ -2,7 +2,7 @@
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use prost::Message;
 use sigo_protocol::bots::v1::{
@@ -29,6 +29,7 @@ use sigo_protocol::{
     METHOD_BOTS_UPDATE_TASK, METHOD_BOTS_WAKE_LIVE_PREVIEW,
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
 
@@ -244,7 +245,7 @@ impl BotsServiceState {
         let memory_note_count = count_memory_notes(&memory_content);
 
         let bot_id = format!("bot_{}", short_hex_12());
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
 
         self.files
             .write_document(&bot_id, "soul", &soul_content)
@@ -392,7 +393,7 @@ impl BotsServiceState {
         if !is_valid_bot_id(&req.bot_id) {
             return Err(invalid_request("Invalid botId."));
         }
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let updated = match req.action.as_str() {
             "pause" => self
                 .store
@@ -483,7 +484,7 @@ impl BotsServiceState {
             return Err(bot_not_found());
         }
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         self.files
             .write_document(&req.bot_id, &req.kind, &req.content)
             .map_err(internal_err)?;
@@ -991,7 +992,7 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
                             _ = ctx.cancelled() => break,
                             _ = heartbeat.tick() => {
                                 let rev = state.turns.current_revision();
-                                let at = now_unix_ms();
+                                let at = SystemClock.now().0;
                                 let hb_json = serde_json::json!({
                                     "kind": "heartbeat",
                                     "revision": rev,
@@ -1097,12 +1098,6 @@ fn short_hex_12() -> String {
     let mut buf = Uuid::encode_buffer();
     let hex = Uuid::new_v4().simple().encode_lower(&mut buf);
     hex[..12].to_owned()
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {

@@ -4,9 +4,10 @@
 
 use std::collections::HashMap;
 use std::process::Stdio;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use sigo_protocol::model_access::v1::DetectedCliAgent;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::process::Command;
 
 use super::catalog::{CODING_PLAN_SETUPS, brain_adapter_for_cli_kind};
@@ -117,12 +118,6 @@ fn parse_probe_lines(output: &str) -> HashMap<String, ProbeLine> {
     map
 }
 
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
-
 /// Runs the login-shell probe for all coding agent CLIs. Returns `None` if the login shell fails
 /// or times out so callers preserve their previously persisted discovery snapshot.
 pub async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
@@ -145,7 +140,7 @@ pub async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
     let found = parse_probe_lines(&stdout);
-    let updated_at = now_unix_ms();
+    let updated_at = SystemClock.now().0;
 
     let agents = CODING_PLAN_SETUPS
         .iter()
