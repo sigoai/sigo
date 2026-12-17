@@ -1,10 +1,10 @@
 import { parseLayoutViews, type LayoutView } from "@sigo/layout/client";
 import { offlineSnapshotMatches } from "@sigo/state";
 import { queryKeys } from "@sigo/state/react";
-import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { skipToken, type SkipToken, useQueries, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 
-import { listLayout, subscribeLayouts } from "../environment-api.ts";
+import { subscribeLayouts } from "../environment-api.ts";
 import type { EnvironmentConnection } from "../environment/connection.ts";
 import { mobileOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { layoutFailureState, type LayoutCore } from "./space-views.ts";
@@ -32,16 +32,13 @@ function isCoreQueryable(core: LayoutCore): boolean {
  * Live layouts for each core on a computer (SIGO-201 / SIGO-263). Query cache is keyed by computer and core:
  * - `enabled` is false when Spaces is hidden, the app is backgrounded, or the environment/local core is known offline, avoiding relay traffic;
  * - offline or identity-mismatched machine targets pause layout requests, preserve stale layouts, and resume automatically when back online;
- * - Cursor-capable connections use the subscription for initial state and recovery.
- * - The recovery token reconciles request-only connections after an interruption.
+ * - the subscription cursor covers initial state and recovery, so nothing else reads a layout.
  */
 export function useComputerLayouts(
   connection: EnvironmentConnection,
   cores: readonly LayoutCore[],
   enabled: boolean,
-  recoveryToken = 0,
 ): ComputerLayouts {
-  const streaming = connection.topic !== undefined;
   const [retryToken, setRetryToken] = useState(0);
   const [liveResult, setLiveResult] = useState<{
     connection: EnvironmentConnection;
@@ -49,16 +46,10 @@ export function useComputerLayouts(
     missing: ReadonlySet<string>;
   }>();
   const queries = useQueries({
-    queries: cores.map((core) => {
-      const coreEnabled = enabled && isCoreQueryable(core);
-      return {
-        queryKey: queryKeys.environment(connection.id, "layout", core.coreId),
-        queryFn: ({ signal }: { signal: AbortSignal }) =>
-          listLayout(connection, core.coreId, signal),
-        enabled: coreEnabled && !streaming,
-        retry: false,
-      };
-    }),
+    queries: cores.map((core) => ({
+      queryKey: queryKeys.environment(connection.id, "layout", core.coreId),
+      queryFn: skipToken as SkipToken | (() => LayoutView),
+    })),
   });
 
   const queryClient = useQueryClient();
@@ -104,19 +95,18 @@ export function useComputerLayouts(
           yield layouts;
         }
       } catch (error) {
-        if (!signal.aborted && streaming) {
+        if (!signal.aborted) {
           setLiveResult({ connection, key: topicKey, missing: new Set(ids) });
         }
         throw error;
       }
     },
     publish: (layouts) => {
-      if (streaming)
-        setLiveResult({
-          connection,
-          key: topicKey,
-          missing: new Set(ids.filter((id) => !Object.hasOwn(layouts, id))),
-        });
+      setLiveResult({
+        connection,
+        key: topicKey,
+        missing: new Set(ids.filter((id) => !Object.hasOwn(layouts, id))),
+      });
       for (const [coreId, view] of Object.entries(layouts))
         queryClient.setQueryData<LayoutView>(
           queryKeys.environment(connection.id, "layout", coreId),
@@ -125,39 +115,19 @@ export function useComputerLayouts(
     },
   });
 
-  const lastRecovery = useRef(recoveryToken);
-  function refetchAll() {
-    for (const [index, query] of queries.entries()) {
-      const core = cores[index];
-      if (core && isCoreQueryable(core)) {
-        void query.refetch();
-      }
-    }
-  }
-  const refetchAfterRecovery = useEffectEvent(refetchAll);
-  useEffect(() => {
-    if (!enabled || streaming || recoveryToken === lastRecovery.current) return;
-    lastRecovery.current = recoveryToken;
-    refetchAfterRecovery();
-  }, [enabled, recoveryToken, streaming]);
-
   const current =
     liveResult?.connection === connection && liveResult.key === topicKey ? liveResult : undefined;
-  const failedCoreIds = streaming
-    ? (current?.missing ?? new Set<string>())
-    : new Set(cores.flatMap(({ coreId }, index) => (queries[index]?.isError ? [coreId] : [])));
+  const failedCoreIds = current?.missing ?? new Set<string>();
   return {
     views: queries.map(({ data }) => data),
     ...layoutFailureState(cores, failedCoreIds),
     loading: queries.some((query, index) => {
       const core = cores[index];
-      return Boolean(core && isCoreQueryable(core) && query.isPending && (!streaming || !current));
+      return Boolean(core && isCoreQueryable(core) && query.isPending && !current);
     }),
     retry: () => {
-      if (streaming) {
-        setLiveResult(undefined);
-        setRetryToken((token) => token + 1);
-      } else refetchAll();
+      setLiveResult(undefined);
+      setRetryToken((token) => token + 1);
     },
   };
 }

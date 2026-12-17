@@ -3,7 +3,7 @@ import { serveTestRpc } from "@sigo/daemon-protocol/testing";
 import { expect, test, vi } from "vitest";
 
 import { conversationsClientFor } from "./conversations-channel.ts";
-import type { RpcEnvironmentConnection } from "./environment/connection.ts";
+import { fakeEnvironmentConnection } from "./test/environment-connection.ts";
 
 const reference = { environmentId: "env", coreId: "core", address: "t1" };
 
@@ -21,12 +21,7 @@ test("Chat follows a conversation over the connection's RPC client", async () =>
       }
     });
   });
-  const environment: RpcEnvironmentConnection = {
-    id: "env",
-    rpc,
-    post: vi.fn(),
-    join: vi.fn(async () => undefined),
-  };
+  const environment = fakeEnvironmentConnection({ rpc });
 
   const client = conversationsClientFor(environment);
   expect(conversationsClientFor(environment)).toBe(client);

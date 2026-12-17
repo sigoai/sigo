@@ -279,6 +279,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
   );
 
   return {
+    state: (environmentId) => entries.get(environmentId)?.state ?? { status: "offline" },
     observe(environmentId, listener) {
       const target = entry(environmentId);
       target.listeners.add(listener);

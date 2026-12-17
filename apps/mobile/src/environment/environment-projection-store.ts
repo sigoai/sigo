@@ -7,6 +7,7 @@ import {
   type EnvironmentProjectionStore,
   type EnvironmentProjectionStoreState,
   type EnvironmentRefusal,
+  type EnvironmentSnapshotEvent,
   type ProjectionFailure,
 } from "@sigo/environment/client";
 import {
@@ -21,7 +22,7 @@ import { offlineSnapshotMatches } from "@sigo/state";
 import { readApprovalStatus, subscribeEnvironment } from "../environment-api.ts";
 import { clearMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
 import { mobileOfflineSnapshot } from "../security/offline-snapshot.ts";
-import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
+import { isAccessDenied, type EnvironmentConnection } from "./connection.ts";
 import { AccessRefused, ApprovalPending, type WaitingApproval } from "./join.ts";
 import type { ComputerRefusal } from "./open-computer.ts";
 
@@ -79,11 +80,7 @@ function classify(error: unknown): ProjectionFailure {
       approval: { waiting: error.waiting, environmentName: "" },
     };
   }
-  if (error instanceof EnvironmentError) {
-    if (error.status === 401 || error.status === 403) return { kind: "unauthorized" };
-    if (error.status === 503 && error.code === "core_unavailable")
-      return { kind: "core_unavailable" };
-  }
+  if (isAccessDenied(error)) return { kind: "unauthorized" };
   return { kind: "transport" };
 }
 
@@ -118,7 +115,7 @@ export function createMobileProjectionStore(
   connection: EnvironmentConnection,
   options: EnvironmentProjectionStoreOptions = {},
 ): EnvironmentProjectionStore {
-  const reader = new TopicReader<EnvironmentStreamEvent>();
+  const reader = new TopicReader<EnvironmentSnapshotEvent>();
   let persist: ReturnType<typeof mobileOfflineSnapshot>;
   let hydration:
     | Promise<{ event: EnvironmentStreamEvent; savedAt: number } | undefined>

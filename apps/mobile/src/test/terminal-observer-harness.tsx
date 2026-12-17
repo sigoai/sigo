@@ -11,6 +11,7 @@ import type { TerminalChannel, ChannelEvent } from "../terminal-channel.ts";
 import type { TerminalClipboardOperation } from "../terminal-clipboard-operation.ts";
 import { TerminalObserver } from "../terminal-observer.tsx";
 import type { TerminalModes } from "../ui/patterns/terminal-key-bar/terminalModes.ts";
+import { fakeEnvironmentConnection } from "./environment-connection.ts";
 
 export type ObserveEvent = ChannelEvent;
 
@@ -189,12 +190,8 @@ export function Harness({
 }
 
 export function environment() {
-  const post = vi.fn() as unknown as EnvironmentConnection["post"];
-  return {
-    id: "env",
-    post,
-    join: vi.fn().mockResolvedValue(undefined),
-  };
+  const join = vi.fn<EnvironmentConnection["join"]>().mockResolvedValue(undefined);
+  return { ...fakeEnvironmentConnection(), join };
 }
 
 export async function openTerminal(renderer: Root) {

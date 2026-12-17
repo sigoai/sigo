@@ -9,7 +9,7 @@ import {
   resolveComputerBanner,
   type ComputerConnectionBanner,
 } from "../environment/connection-scope.ts";
-import type { EnvironmentConnection, RpcEnvironmentConnection } from "../environment/connection.ts";
+import type { EnvironmentConnection } from "../environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "../environment/environment-projection-store.ts";
 import { useEnvironmentProjection } from "../environment/environment-projection.ts";
 import type { ComputerAccess } from "../environment/open-computer.ts";
@@ -53,7 +53,6 @@ export interface ComputerAccessSnapshot {
   readonly projection: EnvironmentProjectionState | undefined;
   readonly banner: ComputerConnectionBanner | undefined;
   readonly readAt: number;
-  readonly recoveries: number;
   readonly offlineSnapshotAt?: number;
   readonly reconnecting: boolean;
   readonly retry: () => void;
@@ -61,8 +60,8 @@ export interface ComputerAccessSnapshot {
 
 /**
  * Open a computer (SIGO-263):
- * - Trusted devices subscribe to the Host daemon unified environment projection stream `POST /api/environment/stream` (snapshot + deltas),
- *   eliminating steady-state 5s polling of `/api/terminals`.
+ * - Trusted devices subscribe to the Host daemon unified Environment projection stream (snapshot + deltas),
+ *   so nothing polls the terminal directory.
  * - When the Computer requires approval, its Secure channel tracks the verification code and current status.
  * - Background/foreground transitions (`enabled`) pause/resume the stream to save power, reconnecting on foreground or network recovery (`networkEpoch`).
  * - When device authorization is revoked, immediately stops the stream, clears protected directory data, and enters `refused`.
@@ -104,7 +103,6 @@ export function useComputerAccess(
     projection: storeState.projection,
     banner: resolveComputerBanner(storeState),
     readAt: storeState.updatedAt,
-    recoveries: storeState.recoveries,
     ...(storeState.offlineSnapshotAt !== undefined && {
       offlineSnapshotAt: storeState.offlineSnapshotAt,
     }),
@@ -118,7 +116,7 @@ export function useComputerAccess(
 }
 
 /** Trusted phone: polls pending approval requests on this computer to approve or deny. */
-export function useApprovalRequests(connection: RpcEnvironmentConnection, enabled: boolean) {
+export function useApprovalRequests(connection: EnvironmentConnection, enabled: boolean) {
   const scope = { kind: "environment", key: connection.id } as const;
   const requests = useQuery(
     trustedDevicesQueryOptions(

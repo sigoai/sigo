@@ -9,7 +9,7 @@ import { useVerification } from "./use-inbox-verification.ts";
 vi.mock("../account/computer-screen.tsx", () => ({
   refusalMessages: { device_revoked: "This phone was revoked on the computer." },
 }));
-vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: vi.fn(() => ({})) }));
+vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: vi.fn(() => ({ rpc: {} })) }));
 vi.mock("@sigo/notifications/client", () => ({ openInboxFromPush: vi.fn() }));
 
 const SERVICE = new URL("http://127.0.0.1:8791");
@@ -48,7 +48,10 @@ afterEach(() => {
 
 describe("useVerification", () => {
   it("仍有效就打开终端", async () => {
-    vi.mocked(openInboxFromPush).mockResolvedValue({ status: "current", reference: REFERENCE });
+    vi.mocked(openInboxFromPush).mockResolvedValue({
+      status: "current",
+      reference: REFERENCE,
+    });
     const openTerminal = vi.fn();
     const renderer = createRoot();
     act(() => renderer.render(<Probe openTerminal={openTerminal} />));

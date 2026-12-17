@@ -1,7 +1,10 @@
 import { createHash, createPublicKey, generateKeyPairSync } from "node:crypto";
 
+import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
 import { trustedExplainerDevice } from "./explainer-follow-up-device.ts";
 
 const fixture = vi.hoisted(() => ({
@@ -14,7 +17,6 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock("../environment/device-key.ts", () => ({ loadDevice: fixture.loadDevice }));
-vi.mock("@sigo/environment/client", () => ({ listTrustedDevices: fixture.listDevices }));
 vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: fixture.connection }));
 vi.mock("../account/account-client.ts", () => ({ readBearer: async () => "signed-in-fixture" }));
 vi.mock("../security/access-scopes.ts", async () => {
@@ -58,7 +60,9 @@ const fingerprint = createHash("sha256")
 beforeEach(() => {
   vi.resetAllMocks();
   fixture.loadDevice.mockResolvedValue(device);
-  fixture.connection.mockReturnValue({ rpc: {} });
+  fixture.connection.mockReturnValue(
+    fakeEnvironmentConnection({ rpc: createFakeRpcClient(() => fixture.listDevices()) }),
+  );
   fixture.write.mockResolvedValue(undefined);
   fixture.delete.mockResolvedValue(undefined);
 });
@@ -92,5 +96,15 @@ it("explains distrust and clears cached trust when the Computer refuses this key
     "This phone is not trusted by Mac mini.",
   );
   expect(fixture.write).not.toHaveBeenCalled();
+  expect(fixture.delete).toHaveBeenCalledTimes(1);
+});
+
+it("treats an access denial from the Computer as distrust", async () => {
+  fixture.listDevices.mockRejectedValue(
+    new DaemonRpcError(StatusCode.PERMISSION_DENIED, "device_revoked", "Denied"),
+  );
+  await expect(trustedExplainerDevice(access, computer, AbortSignal.timeout(500))).rejects.toThrow(
+    "This phone is not trusted by Mac mini.",
+  );
   expect(fixture.delete).toHaveBeenCalledTimes(1);
 });

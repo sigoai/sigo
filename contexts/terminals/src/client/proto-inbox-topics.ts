@@ -116,16 +116,15 @@ export interface StreamProtoInboxOptions {
   readonly resumeCursor?: InboxCursor;
 }
 
-/** Subscribe to `InboxService/StreamInbox` events over an established mux `Session`. */
+/** Subscribe to `InboxService/StreamInbox` events. */
 export async function* streamProtoInboxEvents(
-  session: Session,
+  rpc: DaemonRpcClient,
   signal: AbortSignal,
   options: StreamProtoInboxOptions = {},
 ): AsyncGenerator<InboxEvent, void, undefined> {
   const { resumeCursor, enableResume = resumeCursor !== undefined } = options;
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    for await (const raw of client.serverStream(
+    for await (const raw of rpc.serverStream(
       InboxService.method.streamInbox,
       { enableResume, ...(resumeCursor && { resumeCursor }) },
       { signal, priority: "metadata", compressible: true },
@@ -136,8 +135,22 @@ export async function* streamProtoInboxEvents(
   } catch (error) {
     if (signal.aborted) throw signal.reason;
     mapInboxRpcError(error);
+  }
+}
+
+async function* openInboxEvents(
+  session: Session,
+  cursor: TopicCursor | undefined,
+  signal: AbortSignal,
+): AsyncGenerator<InboxEvent, void, undefined> {
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  try {
+    yield* streamProtoInboxEvents(rpc, signal, {
+      enableResume: true,
+      ...(cursor && { resumeCursor: { id: cursor.generation, seq: cursor.seq } }),
+    });
   } finally {
-    client.dispose();
+    rpc.dispose();
   }
 }
 
@@ -285,11 +298,5 @@ export const inboxChannelTopic: ChannelTopic<TerminalInbox> = {
     accept: acceptEarlyInbox,
   },
   open: (session, cursor, signal) =>
-    publishInboxEvents(
-      streamProtoInboxEvents(session, signal, {
-        enableResume: true,
-        ...(cursor && { resumeCursor: { id: cursor.generation, seq: cursor.seq } }),
-      }),
-      cursor,
-    ),
+    publishInboxEvents(openInboxEvents(session, cursor, signal), cursor),
 };

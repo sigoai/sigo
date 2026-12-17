@@ -44,6 +44,5 @@ export {
   TopicUnavailable,
   topicBody,
   topicUpdates,
-  valueTopic,
 } from "./topic-stream.ts";
 export { ChannelPrewarm, type PrewarmIntent } from "./channel-prewarm.ts";

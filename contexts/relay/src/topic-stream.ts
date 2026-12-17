@@ -1,9 +1,7 @@
 import { z } from "zod";
 
-import { openChannelStream, readChannelEvents, readChannelStream } from "./channel-stream.ts";
-import type { ChannelTopic } from "./channel-topic.ts";
-import { applyTopicPatch } from "./topic-patch.ts";
-import { topicCursorSchema, topicKey, type TopicCursor, type TopicState } from "./topic.ts";
+import { readChannelEvents } from "./channel-stream.ts";
+import { topicCursorSchema, type TopicCursor, type TopicState } from "./topic.ts";
 
 const topicFrame = z.discriminatedUnion("kind", [
   z.looseObject({ kind: z.literal("snapshot"), cursor: topicCursorSchema }),
@@ -148,40 +146,6 @@ export async function* topicBody(body: ReadableStream<Uint8Array>): AsyncGenerat
     await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
-}
-
-/** JSON route topic for Mobile feeds that do not call Protobuf yet (removed by SIGO-994). */
-export function valueTopic(
-  path: string,
-  parameters: Readonly<Record<string, unknown>> = {},
-): ChannelTopic<unknown> {
-  return {
-    key: topicKey({ path }, parameters),
-    name: path.slice(path.lastIndexOf("/") + 1),
-    async *open(session, cursor, signal) {
-      const stream = await openChannelStream(
-        session,
-        path,
-        { priority: "metadata", compressible: true },
-        { method: "POST", body: { ...parameters, subscription: true, cursor } },
-        signal,
-      );
-      try {
-        const { head, body } = await readChannelStream(stream);
-        if (head.status === 503) throw new TopicUnavailable();
-        if (head.status !== 200) throw new Error("Topic subscription refused.");
-        for await (const frame of readTopicFrames(body)) {
-          if (frame.kind === "caught-up") yield frame;
-          else if (frame.kind === "snapshot") {
-            if (frame.value === undefined) throw new Error("Missing topic snapshot value.");
-            yield { ...frame, apply: () => frame.value };
-          } else yield { ...frame, apply: (before) => applyTopicPatch(before, frame.changes) };
-        }
-      } finally {
-        stream.reset();
-      }
-    },
-  };
 }
 
 /** Expose the latest committed topic state from a push subscriber to an async consumer. */

@@ -1,12 +1,12 @@
 import { createConversationsClient, type ConversationsClient } from "@sigo/conversations/client";
 
-import type { RpcEnvironmentConnection } from "./environment/connection.ts";
+import type { EnvironmentConnection } from "./environment/connection.ts";
 import { clearMobileEnvironment } from "./security/access-scopes.ts";
 
-const clients = new WeakMap<RpcEnvironmentConnection, ConversationsClient>();
+const clients = new WeakMap<EnvironmentConnection, ConversationsClient>();
 
 /** The Chat channel client for a computer connection; it connects while a conversation is watched. */
-export function conversationsClientFor(environment: RpcEnvironmentConnection): ConversationsClient {
+export function conversationsClientFor(environment: EnvironmentConnection): ConversationsClient {
   const existing = clients.get(environment);
   if (existing) return existing;
   const created = createConversationsClient({

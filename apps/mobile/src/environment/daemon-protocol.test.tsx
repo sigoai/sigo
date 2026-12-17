@@ -235,11 +235,9 @@ describe("mobile Protobuf daemon protocol", () => {
         enrollment.complete(pair.clientSession, "c".repeat(43), AbortSignal.timeout(5_000)),
       ).resolves.toEqual({});
 
-      const rpc = createDaemonRpcClient(pair.clientSession, { acceptServerStreams: false });
-      await expect(listTrustedDevices(rpc, AbortSignal.timeout(5_000))).resolves.toMatchObject({
-        currentDeviceId: deviceId,
-        policy: "trust",
-      });
+      await expect(
+        listTrustedDevices(createDaemonRpcClient(pair.clientSession), AbortSignal.timeout(5_000)),
+      ).resolves.toMatchObject({ currentDeviceId: deviceId, policy: "trust" });
     } finally {
       pair.close();
     }

@@ -1,10 +1,10 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
-import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { listTrustedDevices } from "@sigo/environment/client";
 import { ChannelPendingTrust } from "@sigo/relay/channel-client";
 import { z } from "zod";
 
+import { isAccessDenied } from "../environment/connection.ts";
 import { loadDevice } from "../environment/device-key.ts";
 import { AccessRefused, ApprovalPending } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
@@ -94,9 +94,7 @@ export async function trustedExplainerDevice(
     if (
       error instanceof AccessRefused ||
       error instanceof ChannelPendingTrust ||
-      (isDaemonRpcError(error) &&
-        (error.status === StatusCode.UNAUTHENTICATED ||
-          error.status === StatusCode.PERMISSION_DENIED)) ||
+      isAccessDenied(error) ||
       error instanceof ApprovalPending ||
       error instanceof ExplainerDeviceUntrusted ||
       lease.signal.aborted

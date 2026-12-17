@@ -46,6 +46,11 @@ export interface DaemonRpcSession extends Session {
    * `DEFAULT_UNARY_DEADLINE_MS`; pass `deadlineMs: 0` for a call that may wait indefinitely.
    */
   readonly rpc: DaemonRpcClient;
+  /**
+   * Client for a write that must still be wanted when it leaves. `beforeSend` runs once the stream is
+   * open, right before the first request frame; an error it throws cancels the call as unsent.
+   */
+  readonly guardedRpc: (beforeSend: () => void) => DaemonRpcClient;
 }
 
 function asError(reason: unknown, fallback: string): Error {
@@ -65,6 +70,7 @@ class GatedStream implements Stream {
   #sending: Promise<unknown> = Promise.resolve();
   #finish!: () => void;
   #sent = false;
+  #beforeSend: (() => void) | undefined;
 
   constructor(id: number, options: StreamOptions, open: DaemonRpcSessionOptions["open"]) {
     this.id = id;
@@ -84,6 +90,22 @@ class GatedStream implements Stream {
   /** Whether the first request frame reached the live channel. */
   get sent(): boolean {
     return this.#sent;
+  }
+
+  /** Run a check right before the first frame; an error it throws fails the stream. */
+  guard(beforeSend: () => void): void {
+    this.#beforeSend = beforeSend;
+  }
+
+  #checkFirstFrame(): void {
+    const check = this.#beforeSend;
+    this.#beforeSend = undefined;
+    try {
+      check?.();
+    } catch (error) {
+      this.fail(asError(error, "Environment request cancelled."));
+      throw error;
+    }
   }
 
   #attach(raw: Stream): void {
@@ -134,7 +156,10 @@ class GatedStream implements Stream {
   }
 
   async send(bytes: Bytes, backgroundTerminal?: boolean): Promise<void> {
-    const work = this.#raw.then((raw) => raw.send(bytes, backgroundTerminal));
+    const work = this.#raw.then((raw) => {
+      this.#checkFirstFrame();
+      return raw.send(bytes, backgroundTerminal);
+    });
     this.#sending = work.catch(() => undefined);
     await this.#race(work);
     this.#sent = true;
@@ -158,6 +183,7 @@ class GatedStream implements Stream {
 function createGatedClient(
   session: Omit<Session, "openStream"> & { openStream(options: StreamOptions): GatedStream },
   isGateError: (error: unknown) => boolean,
+  beforeSend?: () => void,
 ): DaemonRpcClient {
   function begin() {
     let stream: GatedStream | undefined;
@@ -166,6 +192,7 @@ function createGatedClient(
         ...session,
         openStream(options) {
           const opened = session.openStream(options);
+          if (beforeSend) opened.guard(beforeSend);
           stream = opened;
           return opened;
         },
@@ -175,7 +202,8 @@ function createGatedClient(
     return {
       client,
       report(error: unknown): unknown {
-        if (stream?.sent || isGateError(error)) return error;
+        if (stream?.sent || isGateError(error) || error instanceof EnvironmentRequestUnsent)
+          return error;
         // A trailer proves the Environment answered, even when it did so before any request frame.
         if (isDaemonRpcError(error) && error.status !== StatusCode.DEADLINE_EXCEEDED) return error;
         return new EnvironmentRequestUnsent(error);
@@ -286,5 +314,9 @@ export function createDaemonRpcSession(options: DaemonRpcSessionOptions): Daemon
   };
   if (signal?.aborted) onAbort();
   else signal?.addEventListener("abort", onAbort, { once: true });
-  return { ...session, rpc: createGatedClient(session, options.isGateError) };
+  return {
+    ...session,
+    rpc: createGatedClient(session, options.isGateError),
+    guardedRpc: (beforeSend) => createGatedClient(session, options.isGateError, beforeSend),
+  };
 }

@@ -6,7 +6,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from
 import { Platform, View } from "react-native";
 
 import { ComputerUpdateCallout, refusalMessages } from "./account/computer-screen.tsx";
-import type { RpcEnvironmentConnection } from "./environment/connection.ts";
+import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
 import { reconnectMobileEnvironment, relayConnectionFor } from "./environment/relay.ts";
@@ -85,7 +85,7 @@ export function TerminalScreen({
   const [attempt, setAttempt] = useState(0);
   const [refusal, setRefusal] = useState<AccessRefusal>();
   const [replyUnconfirmed, setReplyUnconfirmed] = useState(false);
-  const [reauthorized, setReauthorized] = useState<RpcEnvironmentConnection>();
+  const [reauthorized, setReauthorized] = useState<EnvironmentConnection>();
   const environment = reauthorized ?? relayConnectionFor(link.service, link.environmentId);
   const draftTarget = terminalDraftTargetFromLink(link);
   // Remembered per terminal on this phone; Chat until a view is chosen.

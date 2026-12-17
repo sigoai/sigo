@@ -382,27 +382,6 @@ export function applyInboxEvent(
   };
 }
 
-const MAX_INBOX_EVENT_LENGTH = 4 * 1024 * 1024;
-
-/** Parse the Inbox stream line-by-line; fails without skipping on oversized lines or trailing incomplete lines. */
-export async function* readInboxEvents(
-  chunks: AsyncIterable<string>,
-): AsyncGenerator<InboxEvent, void, unknown> {
-  let pending = "";
-  for await (const chunk of chunks) {
-    pending += chunk;
-    let start = 0;
-    for (let end = pending.indexOf("\n"); end !== -1; end = pending.indexOf("\n", start)) {
-      if (end - start > MAX_INBOX_EVENT_LENGTH) throw new Error("Inbox event exceeds limit.");
-      yield inboxEventSchema.parse(JSON.parse(pending.slice(start, end)));
-      start = end + 1;
-    }
-    pending = pending.slice(start);
-    if (pending.length > MAX_INBOX_EVENT_LENGTH) throw new Error("Inbox event exceeds limit.");
-  }
-  if (pending) throw new Error("Incomplete inbox event.");
-}
-
 export const inboxResolutionSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{

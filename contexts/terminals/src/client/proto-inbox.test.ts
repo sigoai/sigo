@@ -166,7 +166,7 @@ describe("proto-inbox client", () => {
     const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
     try {
       const events = [];
-      for await (const ev of streamProtoInboxEvents(session, AbortSignal.timeout(5_000), {
+      for await (const ev of streamProtoInboxEvents(rpc, AbortSignal.timeout(5_000), {
         resumeCursor: { id: "gen-1", seq: 1 },
       })) {
         events.push(ev);
@@ -174,7 +174,7 @@ describe("proto-inbox client", () => {
       expect(events).toEqual([{ kind: "resumed", cursor: { id: "gen-1", seq: 1 } }]);
 
       await expect(async () => {
-        for await (const _ev of streamProtoInboxEvents(session, AbortSignal.timeout(5_000))) {
+        for await (const _ev of streamProtoInboxEvents(rpc, AbortSignal.timeout(5_000))) {
           // Expect error before first item.
         }
       }).rejects.toBeInstanceOf(ProtoInboxCoreUnavailableError);
