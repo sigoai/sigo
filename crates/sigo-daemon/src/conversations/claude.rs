@@ -17,8 +17,6 @@ use sigo_protocol::conversations::v1::{
 };
 use tokio::sync::{mpsc, watch};
 
-use crate::chat_bridge::acp::text_change_hunks;
-use crate::conversations::bridge::BridgeFeedHandle;
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
 use crate::conversations::{ASK_MAX_QUESTIONS, PERMISSION_MAX_FILES};
@@ -1452,14 +1450,12 @@ pub enum FeedEvent {
     Unreadable,
 }
 
-/// Shared feed state implemented by Claude, Codex, and Chat bridge conversations.
+/// Shared feed state implemented by Claude Code and Codex conversations.
 pub struct OpenFeed {
     pub conversation_id: String,
     pub initial_entries: Vec<ConversationEntry>,
     pub initial_more: bool,
     pub unreadable: bool,
-    pub refuses_images: bool,
-    pub bridge: Option<BridgeFeedHandle>,
     pub(crate) history: Vec<ConversationEntry>,
     pub(crate) from: usize,
     pub(crate) stop_tx: watch::Sender<bool>,
@@ -1602,6 +1598,68 @@ fn parse_mcp_tool_name(tool: &str) -> Option<(&str, &str)> {
     let server = &rest[..sep];
     let name = &rest[sep + 2..];
     (!server.is_empty() && !name.is_empty()).then_some((server, name))
+}
+
+fn lines_of(text: &str) -> Vec<&str> {
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        text.strip_suffix('\n')
+            .unwrap_or(text)
+            .split('\n')
+            .collect()
+    }
+}
+
+/// Computes diff hunks turning `old_text` into `new_text`.
+pub fn text_change_hunks(old_text: Option<&str>, new_text: &str) -> Vec<ToolHunk> {
+    let before = lines_of(old_text.unwrap_or(""));
+    let after = lines_of(new_text);
+    if old_text.is_none_or(str::is_empty) {
+        return if after.is_empty() {
+            Vec::new()
+        } else {
+            vec![ToolHunk {
+                old_start: 0,
+                new_start: 1,
+                lines: after.into_iter().map(|l| format!("+{l}")).collect(),
+            }]
+        };
+    }
+    let mut start = 0usize;
+    while start < before.len() && start < after.len() && before[start] == after[start] {
+        start += 1;
+    }
+    let mut end = 0usize;
+    while end < before.len() - start
+        && end < after.len() - start
+        && before[before.len() - 1 - end] == after[after.len() - 1 - end]
+    {
+        end += 1;
+    }
+    if start == before.len() && start == after.len() {
+        return Vec::new();
+    }
+    let from = start.saturating_sub(3);
+    let mut lines = Vec::new();
+    for line in &before[from..start] {
+        lines.push(format!(" {line}"));
+    }
+    for line in &before[start..before.len() - end] {
+        lines.push(format!("-{line}"));
+    }
+    for line in &after[start..after.len() - end] {
+        lines.push(format!("+{line}"));
+    }
+    let after_end = (before.len() - end + 3).min(before.len());
+    for line in &before[before.len() - end..after_end] {
+        lines.push(format!(" {line}"));
+    }
+    vec![ToolHunk {
+        old_start: (from + 1) as u32,
+        new_start: (from + 1) as u32,
+        lines,
+    }]
 }
 
 fn claude_change_file(path: String, before: Option<&str>, after: &str) -> PermissionFile {
@@ -2031,8 +2089,6 @@ pub async fn start_claude_feed(
         initial_entries: opening_entries,
         initial_more: from > 0,
         unreadable,
-        refuses_images: false,
-        bridge: None,
         history: main_initial,
         from,
         stop_tx,
@@ -2368,5 +2424,19 @@ mod tests {
             "tool_input": {}
         });
         assert!(claude_permission_entry(&exit_plan, "s1", 1_700_000_000_000).is_none());
+    }
+
+    #[test]
+    fn computes_text_change_hunks_for_new_and_edited_files() {
+        let new_hunks = text_change_hunks(None, "hello\n");
+        assert_eq!(new_hunks.len(), 1);
+        assert_eq!(new_hunks[0].old_start, 0);
+        assert_eq!(new_hunks[0].new_start, 1);
+        assert_eq!(new_hunks[0].lines, vec!["+hello"]);
+
+        let edit_hunks = text_change_hunks(Some("a\nb\nc\n"), "a\nB\nc\n");
+        assert_eq!(edit_hunks.len(), 1);
+        assert_eq!(edit_hunks[0].old_start, 1);
+        assert_eq!(edit_hunks[0].lines, vec![" a", "-b", "+B", " c"]);
     }
 }

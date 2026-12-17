@@ -3,9 +3,9 @@ import { toolRow } from "./chat-tools.ts";
 import { callVerb } from "./chat-verbs.ts";
 import type { ChatTool } from "./chat-view-types.ts";
 
-/** A waiting permission request, for the request card (decisions 0106, 0131). */
+/** A waiting permission request, for the request card (decision 0131). */
 export interface ChatPermission {
-  /** As the adapter words it: the bridge's question, or one made from what a hook reported. */
+  /** As the adapter words it: from a permission hook or screen detector. */
   readonly question: string;
   /** The options in order, then what Esc answers; each key is typed into the terminal to answer. */
   readonly options: readonly ChatPromptOption[];
@@ -18,10 +18,10 @@ const ASKED_NEAR_MS = 30_000;
 
 /**
  * What the newest permission request offers, while the terminal's Inbox entry waits on it; undefined for any other
- * request, or one this conversation has not caught up with yet. A bridge reports its question as `status.msg`, so the
- * two match. An agent's hook cannot name it to core (Codex), so there nothing in the conversation may have happened
- * after it (an entry written late but dated before it does not count), and it must be asked within moments of core
- * seeing the agent blocked.
+ * request, or one this conversation has not caught up with yet. When core's `status.msg` matches the permission's
+ * question they pair directly; otherwise (for example a hook that cannot name it to core), nothing in the
+ * conversation may have happened after it (an entry written late but dated before it does not count), and it must be
+ * asked within moments of core seeing the agent blocked.
  */
 export function chatPermission(
   entries: readonly ConversationEntry[],
@@ -200,8 +200,8 @@ export interface ChatPromptQuestion {
 
 /**
  * The request card's content (decision 0131): one shape whichever agent asks. Each agent's adapter reports what it
- * knows as conversation entries (a bridge's or hook's `permission`, a question tool's `ask`); this is the only reading
- * of them, so clients draw the card without knowing the agent.
+ * knows as conversation entries (a hook's or screen detector's `permission`, a question tool's `ask`); this is the
+ * only reading of them, so clients draw the card without knowing the agent.
  */
 export interface ChatPrompt {
   readonly question: string;

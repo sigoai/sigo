@@ -73,7 +73,6 @@ function ChatComposer({
   onTerminal,
   searchFiles,
   attachImage,
-  imagesRefused,
   listCommands,
   onStop,
   settings,
@@ -289,10 +288,9 @@ function ChatComposer({
     event.preventDefault();
     input.current?.focus();
   };
-  const plus = (attachImage || imagesRefused || searchFiles) && (
+  const plus = (attachImage || searchFiles) && (
     <ComposerPlusMenu
       onAttachImage={attachImage && (() => picker.current?.click())}
-      imagesRefused={imagesRefused}
       onMentionFile={searchFiles && mentionFile}
       onCloseAutoFocus={focusDraft}
       defaultOpen={plusMenuOpen}

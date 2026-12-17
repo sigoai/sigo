@@ -95,7 +95,7 @@ export const CONVERSATION_COMMAND_HINT_CHARS: number = 200;
 
 /**
  * A slash command the agent takes: built in, or one of the user's own commands or skills. `terminal` marks one that
- * opens a dialog in the terminal, which Chat cannot show; `hint` says what to type after it (a Chat bridge's agent).
+ * opens a dialog in the terminal, which Chat cannot show; `hint` says what to type after it.
  */
 export const conversationCommandSchema: z.ZodObject<{
   name: z.ZodString;
@@ -117,12 +117,11 @@ export const CONVERSATIONS_MAX_CONFIG_CHOICES: number = 100;
 const configValueSchema: z.ZodString = z.string().min(1).max(256);
 
 /**
- * A setting the agent supplies, shown as one selector in the composer: a Chat bridge's agent reports it (ACP
- * `configOptions`, SIGO-512); for Claude Code and Codex, Host daemon reads it from what the agent keeps (decision 0114).
- * `value` is the current choice; `category` (model, thought level, mode...) is for presentation only. `label` is what
- * the selector shows when it says more than the choice's name (`Opus 5.5` for Opus); `note` ends the menu; `more` is a
- * last item that runs an agent command in the terminal, for choices the menu does not list. A `danger` choice comes
- * last, after a rule.
+ * A setting the agent supplies, shown as one selector in the composer: Host daemon reads it from what the agent keeps
+ * (decision 0114). `value` is the current choice; `category` (model, thought level, mode...) is for presentation only.
+ * `label` is what the selector shows when it says more than the choice's name (`Opus 5.5` for Opus); `note` ends the
+ * menu; `more` is a last item that runs an agent command in the terminal, for choices the menu does not list. A
+ * `danger` choice comes last, after a rule.
  */
 export const conversationConfigOptionSchema: z.ZodObject<{
   id: z.ZodString;
@@ -274,7 +273,7 @@ export const conversationsRequestSchema: z.ZodDiscriminatedUnion<
   z.object({ id: requestIdSchema, op: z.literal("older"), seq: requestIdSchema }),
   /** Stops the agent's current turn in the terminal of the subscription `id` with the program's own stop key (SIGO-511). */
   z.object({ id: requestIdSchema, op: z.literal("stop"), seq: requestIdSchema }),
-  /** Switches one of the agent's settings for the subscription `id` (a Chat bridge, SIGO-512). */
+  /** Switches one of the agent's settings for the subscription `id` (decision 0114). */
   z.object({
     id: requestIdSchema,
     op: z.literal("set_config"),

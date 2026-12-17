@@ -7,7 +7,6 @@ import type {
 import {
   CHAT_CONFIG_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
-  CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
@@ -213,7 +212,6 @@ export function PaneChatBody({
   readonly onRetry: () => void;
 }) {
   const desktopBridge = useDesktopBridge();
-  const refusesImages = state.status === "open" && state.images === false;
   const images = files?.images;
   const config = "config" in state ? state.config : undefined;
   const { settings, onSetting } = useAgentSettings(config, {
@@ -265,16 +263,12 @@ export function PaneChatBody({
       composer={{
         agentName,
         searchFiles: files?.search,
-        // An agent that takes no images explains why on paste or drop too.
-        attachImage: refusesImages
-          ? () => Promise.resolve(void toast.error(CHAT_IMAGES_REFUSED))
-          : (image, signal) => attachImage(agent.uploadImage, image, signal),
-        imagesRefused: refusesImages ? CHAT_IMAGES_REFUSED : undefined,
+        attachImage: (image, signal) => attachImage(agent.uploadImage, image, signal),
         listCommands: agent.commands,
         suggestion,
         // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
         onStop: activity ? () => stopTurn(agent, state, onTerminal) : undefined,
-        // The agent's settings: a Chat bridge's as it reports them (0109), Claude Code's and Codex's as they keep them (0114).
+        // The agent's settings as it keeps them (decision 0114).
         settings,
         onSetting,
         usage,

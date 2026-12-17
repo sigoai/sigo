@@ -134,7 +134,7 @@ test("maps external inputs and propagates to reverse dependents", () => {
   expect(goldenVectorResult.crates).toEqual(["sigo", "sigo-daemon", "sigo-records"]);
 
   const fixtureResult = computeAffectedRustCrates({
-    changedFiles: ["contexts/conversations/test/fixtures/fake-acp-agent.mjs"],
+    changedFiles: ["contexts/conversations/test/fixtures/claude-real-shape.jsonl"],
     metadata: syntheticMetadata(),
   });
   expect(fixtureResult.scope).toBe("partial");
@@ -213,7 +213,7 @@ test("classifies CLI binary inputs accurately for verification planning", () => 
   expect(isRustCliBinaryInput(".cargo/config.toml")).toBe(true);
   expect(isRustCliBinaryInput("proto/sigo/v1/daemon.proto")).toBe(true);
   expect(isRustCliBinaryInput("herdr.lock.toml")).toBe(true);
-  expect(isRustCliBinaryInput("contexts/conversations/test/fixtures/fake-acp-agent.mjs")).toBe(
+  expect(isRustCliBinaryInput("contexts/conversations/test/fixtures/claude-real-shape.jsonl")).toBe(
     true,
   );
   expect(isRustCliBinaryInput("tooling/tests/cli-attach-pty.py")).toBe(true);

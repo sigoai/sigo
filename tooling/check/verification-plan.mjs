@@ -20,7 +20,7 @@ const SHARED_INPUT =
 const DESIGN_INPUT =
   /^docs\/(?:design|design-system)\/|^tooling\/tests\/(?:playwright-)?gallery[.-]/;
 const CLI_BINARY_TOOLING_INPUT =
-  /^tooling\/tests\/(?:sigo-cli|cli-doctor|cli-agent|cli-workspace|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|^tooling\/check\/(?:rust-(?:bin-cache|size-budget)|measure-(?:cli-(?:startup|completion)|daemon-(?:startup|memory)))\./;
+  /^tooling\/tests\/(?:sigo-cli|cli-doctor|cli-agent|cli-workspace|daemon-service|token-login|host-daemon-fixture)\.|^tooling\/check\/(?:rust-(?:bin-cache|size-budget)|measure-(?:cli-(?:startup|completion)|daemon-(?:startup|memory)))\./;
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;

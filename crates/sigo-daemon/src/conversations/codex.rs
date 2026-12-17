@@ -1473,8 +1473,6 @@ pub async fn start_codex_feed(
         initial_entries: opening_entries,
         initial_more: from > 0,
         unreadable,
-        refuses_images: false,
-        bridge: None,
         history,
         from,
         stop_tx,

@@ -45,8 +45,6 @@ export type ConversationState =
       readonly entries: readonly ConversationEntry[];
       /** Earlier entries exist (`available`) or are on their way (`loading`); absent once everything is shown. */
       readonly older?: "available" | "loading" | undefined;
-      /** The agent takes no images, so the composer attaches none (a Chat bridge whose agent declares no image input). */
-      readonly images?: false | undefined;
       /** The agent's settings, one selector each. */
       readonly config?: readonly ConversationConfigOption[] | undefined;
     }

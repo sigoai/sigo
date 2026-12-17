@@ -11,15 +11,12 @@ import {
   type ConversationStopFailure,
 } from "@sigo/conversations/contract";
 import { useConversation, useOfflineConversation } from "@sigo/conversations/headless";
-import { createPersistedStore } from "@sigo/state";
 import type { TerminalImageType, TerminalReference } from "@sigo/terminals/contract";
 import { useMemo, useState } from "react";
-import { z } from "zod";
 
 import type { PaneCardView } from "../../ui/index.ts";
 import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
-import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
 import { desktopOfflineLease } from "../security/access-scopes.ts";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import {
@@ -56,7 +53,7 @@ export interface PaneChat {
   ) => Promise<"sent" | ConversationAnswerFailure>;
   /**
    * The agent puts a message stopped before its answer back into its input: Claude Code does (checked on 2.1.345),
-   * Codex keeps it (0.177), and a Chat bridge has no input of its own (decision 0119 §8).
+   * Codex keeps it (0.177, decision 0119 §8).
    */
   readonly handsBack: boolean;
   /** Saves an image pasted into the composer next to the terminal; resolves with its quoted path. */
@@ -68,7 +65,7 @@ export interface PaneChat {
    * 2.1.346; Codex 0.177 and Antigravity 1.5.29 have none, decision 0127).
    */
   readonly suggestion?: (() => Promise<string | undefined>) | undefined;
-  /** Switches one of the agent's settings (a Chat bridge, decision 0109). */
+  /** Switches one of the agent's settings (decision 0114). */
   readonly setConfig: (
     configId: string,
     value: string,
@@ -88,46 +85,34 @@ export type ChatImageUpload = (
   signal: AbortSignal,
 ) => Promise<{ readonly path: string } | ConversationImageFailure>;
 
-/** The pane and the device use the same numeric view preference. */
+/** The pane stores its view preference numerically per device and per terminal. */
 export const PANE_VIEW_STORED: Readonly<Record<PaneCardView, number>> = { chat: 1, terminal: 2 };
 
-const lastView = createPersistedStore({
-  key: { name: "sigo:new-terminal:last-view", medium: "localStorage", retention: "device" },
-  schema: z.literal([0, PANE_VIEW_STORED.chat, PANE_VIEW_STORED.terminal]),
-  storage: localPreferenceStorage,
-  defaultValue: 0,
-  register: true,
-});
-
 /**
- * Before the first choice, Chat bridges open in Chat and other agents in Terminal. Chat needs a Chat source.
+ * Before an explicit per-pane choice, Web and Desktop open agent terminals in Terminal view (ADR-0086).
+ * Chat needs a Chat source.
  */
-export function shownView(
-  stored: number,
-  app: string | null | undefined,
-  available: boolean,
-): PaneCardView {
+export function shownView(stored: number, available: boolean): PaneCardView {
   if (!available) return "terminal";
   if (stored === PANE_VIEW_STORED.chat) return "chat";
-  if (stored === PANE_VIEW_STORED.terminal) return "terminal";
-  return chatAgent(app)?.source === "bridge" ? "chat" : "terminal";
+  return "terminal";
 }
 
 /**
- * A pane's Chat view (ADR-0012): which view shows, whether Chat can be chosen, and the conversation. The
+ * A pane's Chat view (ADR-0086): which view shows, whether Chat can be chosen, and the conversation. The
  * conversation is subscribed only while Chat is showing, so Host daemon tails transcripts for visible panes only.
- * Each pane samples the last explicit choice on this device at mount unless it has its own saved view.
+ * New panes default to Terminal view on Web and Desktop; switching is remembered per device and per terminal.
  */
 export function usePaneChat(
   client: EnvironmentClient,
   reference: TerminalReference,
   live: boolean,
   app: string | null | undefined,
-  /** Sigo launched this agent with the Chat hook or the Chat bridge (the directory's `chatHook`). */
+  /** Sigo launched this agent with the Codex Chat hook (the directory's `chatHook`). */
   chatHook: boolean,
   viewKey?: string,
 ): PaneChat {
-  const [stored, setStored] = useState(() => readViewportPreference(viewKey, lastView.getState()));
+  const [stored, setStored] = useState(() => readViewportPreference(viewKey, 0));
   const [tasksFolded, setTasksFolded] = useState<string>();
   const showView = (view: PaneCardView) => {
     setStored(PANE_VIEW_STORED[view]);
@@ -140,7 +125,7 @@ export function usePaneChat(
     client.access ?? (desktop ? desktopOfflineLease(reference.environmentId) : undefined);
   const topic = "conversation:" + JSON.stringify([reference.coreId, reference.address]);
   const cache = useMemo(() => webOfflineSnapshot(lease, topic, 128 * 1024), [lease, topic]);
-  const chosen = shownView(stored, app, canFollow || desktop) === "chat";
+  const chosen = shownView(stored, canFollow || desktop) === "chat";
   // The registry caches one client per Environment, so this lookup is idempotent.
   const conversations = chosen && canFollow ? getConversationsClient(client) : undefined;
   const conversation = useConversation(conversations, reference, cache, desktop);
@@ -152,15 +137,7 @@ export function usePaneChat(
     view: shown ? "chat" : "terminal",
     available,
     reason: chatUnavailableCopy(missing ?? "unsupported_agent"),
-    setView(view) {
-      showView(view);
-      if (!available) return;
-      try {
-        lastView.setState(PANE_VIEW_STORED[view]);
-      } catch {
-        // The pane can still switch when storage is unavailable.
-      }
-    },
+    setView: showView,
     openTerminal: () => showView("terminal"),
     conversation,
     offlineEntries,

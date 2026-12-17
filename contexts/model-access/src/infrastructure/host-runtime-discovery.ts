@@ -19,7 +19,7 @@ export interface LoginShellPort {
 export const HOST_RUNTIME_IDS = ["claude-code", "codex", "antigravity", "opencode"] as const;
 export type HostRuntimeId = (typeof HOST_RUNTIME_IDS)[number];
 
-/** One coding agent on the environment, as the Create menu and the Chat bridge read it. */
+/** One coding agent on the environment, as the Create menu reads it. */
 export interface HostRuntime {
   readonly id: HostRuntimeId;
   readonly status: HostRuntimeStatus;

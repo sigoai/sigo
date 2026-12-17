@@ -62,7 +62,6 @@ export function decodeProtoConversationResponse(
         conversationId: ev.conversationId,
         entries: decodeProtoConversationEntries(ev.entries),
         ...(ev.more && { more: true as const }),
-        ...(ev.refusesImages && { images: false as const }),
         ...(ev.configFollows && { configFollows: true as const }),
         ...(ev.cursor && { cursor: { generation: ev.cursor.generation, seq: ev.cursor.seq } }),
         ...(ev.from && { from: { generation: ev.from.generation, seq: ev.from.seq } }),

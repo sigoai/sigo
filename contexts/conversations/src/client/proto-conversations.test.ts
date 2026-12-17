@@ -293,7 +293,6 @@ describe("proto conversations codec", () => {
             conversationId: "c1",
             entries: [],
             more: false,
-            refusesImages: true,
             configFollows: true,
           },
         },
@@ -304,7 +303,6 @@ describe("proto conversations codec", () => {
       op: "opened",
       conversationId: "c1",
       entries: [],
-      images: false,
       configFollows: true,
     });
   });

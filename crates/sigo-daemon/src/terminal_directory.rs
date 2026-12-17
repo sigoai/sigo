@@ -59,7 +59,6 @@ use crate::streams::TerminalStreamManager;
 const HERDR_SEEN_LABEL: &str = "herdr.seen";
 const SCRATCH_LABEL: &str = "sigo.scratch";
 const CODEX_CHAT_LABEL: &str = "sigo.codex-chat";
-const CHAT_BRIDGE_LABEL: &str = "sigo.chat-bridge";
 
 const MAX_REF_PART_LEN: usize = 256;
 const MAX_PREVIEW_BATCH: usize = 16;
@@ -1738,11 +1737,7 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
     let chat_hook = term
         .labels
         .get(CODEX_CHAT_LABEL)
-        .is_some_and(|v| !v.is_empty())
-        || term
-            .labels
-            .get(CHAT_BRIDGE_LABEL)
-            .is_some_and(|v| !v.is_empty());
+        .is_some_and(|v| !v.is_empty());
 
     ProjectedTerminal {
         address: term.address.clone(),

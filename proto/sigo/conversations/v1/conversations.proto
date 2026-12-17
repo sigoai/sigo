@@ -408,7 +408,8 @@ enum UnavailableReason {
   UNAVAILABLE_REASON_UNSUPPORTED_AGENT_VERSION = 8;
   UNAVAILABLE_REASON_UNREADABLE_TRANSCRIPT = 9;
   UNAVAILABLE_REASON_NOT_LAUNCHED_BY_SIGO = 10;
-  UNAVAILABLE_REASON_AGENT_SIGNED_OUT = 11;
+  // Retired by ADR-0086; kept on wire for buf FILE compatibility.
+  UNAVAILABLE_REASON_AGENT_SIGNED_OUT = 11 [deprecated = true];
 }
 
 enum ChannelErrorCode {
@@ -507,7 +508,8 @@ message OpenedEvent {
   string conversation_id = 1;
   repeated ConversationEntry entries = 2;
   bool more = 3;
-  bool refuses_images = 4;
+  // Retired by ADR-0086; kept on wire for buf FILE compatibility.
+  bool refuses_images = 4 [deprecated = true];
   optional TopicCursor cursor = 5;
   optional TopicCursor from = 6;
   bool config_follows = 7;

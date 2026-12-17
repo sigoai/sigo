@@ -9,7 +9,7 @@ import { PANE_VIEW_STORED, shownView, usePaneChat } from "./use-pane-chat.ts";
 vi.mock("../desktop/use-desktop-bridge.ts", () => ({ useDesktopBridge: () => undefined }));
 vi.mock("./conversations-channel-registry.ts", () => ({ getConversationsClient: vi.fn() }));
 
-test("new agent panes inherit the last view choice and existing panes keep their own", () => {
+test("new agent panes default to terminal on Web and Desktop, and each pane remembers its own view", () => {
   const client = environmentClient({ via: "local", environmentId: "env" });
   const mount = (address: string, agent = "codex") => {
     const reference = { environmentId: "env", coreId: "core", address };
@@ -21,34 +21,47 @@ test("new agent panes inherit the last view choice and existing panes keep their
   const first = mount("t1");
   expect(first.result.current.view).toBe("terminal");
   act(() => first.result.current.setView("chat"));
-  const shell = mount("t2", "shell");
-  expect(shell.result.current.view).toBe("terminal");
-  act(() => shell.result.current.setView("terminal"));
-  const second = mount("t3", "");
-  expect(second.result.current.view).toBe("terminal");
-  second.rerender("codex");
-  expect(second.result.current.view).toBe("chat");
+  expect(first.result.current.view).toBe("chat");
 
-  // A command that opens the terminal does not choose a default for other panes.
+  // Switching one pane to Chat never overrides newly opened agent panes on Web or Desktop.
+  const second = mount("t2", "claude-code");
+  expect(second.result.current.view).toBe("terminal");
+  const third = mount("t3", "");
+  expect(third.result.current.view).toBe("terminal");
+  third.rerender("codex");
+  expect(third.result.current.view).toBe("terminal");
+
+  // Switching back to terminal in one pane leaves other panes untouched.
+  act(() => second.result.current.setView("chat"));
   act(() => second.result.current.openTerminal());
   expect(second.result.current.view).toBe("terminal");
-  const third = mount("t4", "claude-code");
-  expect(third.result.current.view).toBe("chat");
-  act(() => third.result.current.setView("terminal"));
-  expect(mount("t5", "agy").result.current.view).toBe("terminal");
-  first.rerender("codex");
   expect(first.result.current.view).toBe("chat");
+
+  // Remounting a pane restores its own saved view on this device.
   first.unmount();
   expect(mount("t1").result.current.view).toBe("chat");
+  second.unmount();
+  expect(mount("t2", "claude-code").result.current.view).toBe("terminal");
 });
 
-test("without a saved choice, a Chat bridge opens in Chat and other agents in Terminal", () => {
+test("without a saved choice, Web and Desktop default to Terminal regardless of agent", () => {
   const nothingStored = 0;
-  expect(shownView(nothingStored, "agy", true)).toBe("chat");
-  expect(shownView(nothingStored, "claude-code", true)).toBe("terminal");
-  expect(shownView(PANE_VIEW_STORED.terminal, "agy", true)).toBe("terminal");
-  expect(shownView(PANE_VIEW_STORED.chat, "claude-code", true)).toBe("chat");
-  expect(shownView(PANE_VIEW_STORED.chat, "claude-code", false)).toBe("terminal");
+  expect(shownView(nothingStored, true)).toBe("terminal");
+  expect(shownView(PANE_VIEW_STORED.terminal, true)).toBe("terminal");
+  expect(shownView(PANE_VIEW_STORED.chat, true)).toBe("chat");
+  expect(shownView(PANE_VIEW_STORED.chat, false)).toBe("terminal");
+});
+
+test("Antigravity reports an explicit unsupported reason without mentioning the Create menu", () => {
+  const client = environmentClient({ via: "local", environmentId: "env" });
+  const reference = { environmentId: "env", coreId: "core", address: "t-agy" };
+  const pane = renderHook(() =>
+    usePaneChat(client, reference, true, "antigravity", false, "t-agy:view"),
+  );
+  expect(pane.result.current.available).toBe(false);
+  expect(pane.result.current.view).toBe("terminal");
+  expect(pane.result.current.reason).toBe("Chat is not available for this agent yet");
+  expect(pane.result.current.reason).not.toContain("Create menu");
 });
 
 test("connecting only while a client opens the conversation, not while Chat cannot follow the terminal", () => {

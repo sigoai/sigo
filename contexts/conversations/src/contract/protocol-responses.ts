@@ -27,7 +27,6 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       conversationId: z.ZodString;
       entries: z.ZodArray<typeof conversationEntrySchema>;
       more: z.ZodOptional<z.ZodLiteral<true>>;
-      images: z.ZodOptional<z.ZodLiteral<false>>;
       configFollows: z.ZodOptional<z.ZodLiteral<true>>;
       cursor: z.ZodOptional<typeof topicCursorSchema>;
       from: z.ZodOptional<typeof topicCursorSchema>;
@@ -144,8 +143,6 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     entries: z.array(conversationEntrySchema),
     /** Earlier entries exist; `older` pages them in. */
     more: z.literal(true).optional(),
-    /** The agent takes no images (a Chat bridge whose agent does not declare image input), so Chat attaches none. */
-    images: z.literal(false).optional(),
     /** Initial settings follow immediately in their own frame so the entries keep their full byte budget. */
     configFollows: z.literal(true).optional(),
     cursor: topicCursorSchema.optional(),
@@ -207,7 +204,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     seq: requestIdSchema,
     reason: conversationImageFailureSchema,
   }),
-  /** Claude Code's built-in commands first, then the user's own, or a Chat bridge agent's; empty for other agents. */
+  /** Claude Code's built-in commands first, then the user's own; empty for other agents. */
   z.object({
     id: requestIdSchema,
     op: z.literal("commands"),

@@ -1,79 +1,157 @@
-import { appendFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   createConversationsClient,
-  type ConversationDisplayCache,
   type ConversationState,
   type ConversationsTransportEvents,
 } from "./client.ts";
-import { decodeConversationsRequest, decodeConversationsResponse } from "./contract.ts";
-import { createConversationChannelSession } from "./server/conversation-channel-session.ts";
-import { ConversationReplays } from "./server/conversation-replay.ts";
+import {
+  decodeConversationsRequest,
+  type ConversationCommand,
+  type ConversationConfigOption,
+  type ConversationEntry,
+  type ConversationSendFailure,
+  type ConversationStopFailure,
+  type ConversationsRequest,
+  type ConversationsResponse,
+} from "./contract.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
 const REF = { environmentId: "env", coreId: "core", address: "t1" };
-const user = (uuid: string, text: string) =>
-  JSON.stringify({ type: "user", uuid, message: { role: "user", content: text } }) + "\n";
+const userEntry = (id: string, text: string): ConversationEntry => ({ id, kind: "user", text });
 
-let home: string;
-let transcript: string;
-beforeEach(async () => {
-  home = await mkdtemp(join(tmpdir(), "chat-client-"));
-  await mkdir(join(home, "sessions"), { recursive: true });
-  await mkdir(join(home, "projects", "-work"), { recursive: true });
-  transcript = join(home, "projects", "-work", `${SESSION}.jsonl`);
-  await writeFile(
-    join(home, "sessions", "100.json"),
-    JSON.stringify({ pid: 100, sessionId: SESSION }),
-  );
-  await writeFile(transcript, user("u1", "one"));
-});
-afterEach(() => rm(home, { recursive: true, force: true }));
+interface MockPeerOptions {
+  readonly open?: (
+    req: Extract<ConversationsRequest, { op: "open" }>,
+    send: (frame: ConversationsResponse) => void,
+  ) => void;
+  readonly send?: (text: string) => Promise<"sent" | ConversationSendFailure>;
+  readonly stop?: () => Promise<"stopped" | ConversationStopFailure>;
+  readonly saveImage?: (bytes: Uint8Array) => Promise<{ path: string }>;
+  readonly commands?: readonly ConversationCommand[];
+  readonly suggestion?: () => Promise<string | undefined>;
+  readonly older?: (id: number, seq: number, send: (frame: ConversationsResponse) => void) => void;
+}
 
-/** Client wired to a real channel session through an in-memory transport. */
-type Facts = { app: string | undefined; pid: number | undefined };
-
-function connected(
-  facts: Facts | (() => Facts | undefined) = { app: "claude-code", pid: 100 },
-  send?: Parameters<typeof createConversationChannelSession>[0]["send"],
-  saveImage?: Parameters<typeof createConversationChannelSession>[0]["saveImage"],
-  stopTurn?: Parameters<typeof createConversationChannelSession>[0]["stop"],
-  readScreen?: Parameters<typeof createConversationChannelSession>[0]["readScreen"],
-) {
-  const received: unknown[] = [];
+/** Client wired to an in-memory protocol responder through the injected ConversationsTransport. */
+function connected(options: MockPeerOptions = {}) {
+  const received: ConversationsRequest[] = [];
+  const activeEvents: ConversationsTransportEvents[] = [];
   let opens = 0;
+  const uploadChunks = new Map<string, Uint8Array[]>();
+
+  const sendFrame = (events: ConversationsTransportEvents, frame: ConversationsResponse) => {
+    events.message(JSON.stringify(frame));
+  };
+
   const client = createConversationsClient({
     connect: (events: ConversationsTransportEvents) => {
       opens += 1;
-      const session = createConversationChannelSession({
-        claudeHome: home,
-        notStartedPollMs: 20,
-        resolveTerminal: async () => (typeof facts === "function" ? facts() : facts),
-        send,
-        saveImage,
-        stop: stopTurn,
-        readScreen,
-        transport: {
-          send: (text) => events.message(text),
-          close: () => events.close(),
-        },
-      });
+      activeEvents.push(events);
       queueMicrotask(() => events.open());
       return {
         send: (bytes) => {
-          received.push(JSON.parse(new TextDecoder().decode(bytes)));
-          session.receive(bytes);
+          const req = decodeConversationsRequest(bytes);
+          if (!req) return;
+          received.push(req);
+          const reply = (frame: ConversationsResponse) =>
+            queueMicrotask(() => sendFrame(events, frame));
+          switch (req.op) {
+            case "open": {
+              if (options.open) {
+                options.open(req, reply);
+              } else {
+                reply({
+                  id: req.id,
+                  op: "opened",
+                  conversationId: SESSION,
+                  entries: [userEntry("u1", "one")],
+                });
+              }
+              break;
+            }
+            case "older": {
+              options.older?.(req.id, req.seq, reply);
+              break;
+            }
+            case "send": {
+              const run = options.send ?? (async () => "sent" as const);
+              void run(req.text).then((outcome) =>
+                reply(
+                  outcome === "sent"
+                    ? { id: req.id, op: "sent", seq: req.seq }
+                    : { id: req.id, op: "send_failed", seq: req.seq, reason: outcome },
+                ),
+              );
+              break;
+            }
+            case "stop": {
+              const run = options.stop ?? (async () => "stopped" as const);
+              void run().then((outcome) =>
+                reply(
+                  outcome === "stopped"
+                    ? { id: req.id, op: "stopped", seq: req.seq }
+                    : { id: req.id, op: "stop_failed", seq: req.seq, reason: outcome },
+                ),
+              );
+              break;
+            }
+            case "image": {
+              const key = `${req.id}:${req.seq}`;
+              const list = uploadChunks.get(key) ?? [];
+              list.push(Buffer.from(req.data, "base64"));
+              uploadChunks.set(key, list);
+              if (req.last) {
+                uploadChunks.delete(key);
+                const merged = Buffer.concat(list);
+                const save = options.saveImage ?? (async () => ({ path: "'/tmp/sigo-chat.png'" }));
+                void save(merged).then((saved) =>
+                  reply({ id: req.id, op: "image_saved", seq: req.seq, path: saved.path }),
+                );
+              }
+              break;
+            }
+            case "image_cancel": {
+              uploadChunks.delete(`${req.id}:${req.seq}`);
+              break;
+            }
+            case "commands": {
+              reply({
+                id: req.id,
+                op: "commands",
+                seq: req.seq,
+                commands: [...(options.commands ?? [])],
+              });
+              break;
+            }
+            case "suggestion": {
+              const read = options.suggestion ?? (async () => undefined);
+              void read().then((text) =>
+                reply({
+                  id: req.id,
+                  op: "suggestion",
+                  seq: req.seq,
+                  ...(text !== undefined && { text }),
+                }),
+              );
+              break;
+            }
+            default:
+              break;
+          }
         },
-        close: () => session.close(),
+        close: () => undefined,
       };
     },
     closeDelayMs: 20,
   });
-  return { client, received, opens: () => opens };
+
+  const emit = (frame: ConversationsResponse) => {
+    const current = activeEvents.at(-1);
+    if (current) sendFrame(current, frame);
+  };
+
+  return { client, received, emit, opens: () => opens };
 }
 
 describe("conversations client", () => {
@@ -84,12 +162,16 @@ describe("conversations client", () => {
   });
 
   it("opens lazily, shows the latest entries, then merges appended ones without duplicates", async () => {
-    const { client } = connected();
+    const { client, emit } = connected();
     const states: ConversationState[] = [];
     const stop = client.watch(REF, (state) => states.push(state));
     expect(states[0]).toEqual({ status: "loading" });
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
-    await appendFile(transcript, user("u2", "two") + user("u1", "dup"));
+    emit({
+      id: 1,
+      op: "entries",
+      entries: [userEntry("u2", "two"), userEntry("u1", "dup")],
+    });
     await vi.waitFor(() => {
       const state = client.getState(REF);
       expect(state.status === "open" && state.entries.map(({ id }) => id)).toEqual(["u1", "u2"]);
@@ -98,173 +180,36 @@ describe("conversations client", () => {
     client.dispose();
   });
 
-  it("resumes with an empty acknowledgment or only missing entries and snapshots after daemon restart", async () => {
-    let replay = new ConversationReplays();
-    let disconnect: (() => void) | undefined;
-    const replies = vi.fn();
-    const store = createConversationsClient({
-      reconnectBaseDelayMs: 1,
-      connect(events) {
-        const session = createConversationChannelSession({
-          claudeHome: home,
-          resolveTerminal: async () => ({ app: "claude-code", pid: 100 }),
-          replay: { streams: replay, scope: "device-enrollment" },
-          transport: {
-            send(text) {
-              replies(JSON.parse(text));
-              events.message(text);
-            },
-            close: events.close,
-          },
-        });
-        disconnect = () => {
-          session.close();
-          events.close();
-        };
-        queueMicrotask(events.open);
-        return { send: (bytes) => session.receive(bytes), close: () => session.close() };
-      },
-    });
-    const stop = store.watch(REF, () => {});
-    const opens = () =>
-      replies.mock.calls.map(([reply]) => reply).filter((reply) => reply.op === "opened");
-    try {
-      await expect.poll(opens).toHaveLength(1);
-      const initial = opens()[0];
-      expect(initial).toMatchObject({ entries: [expect.objectContaining({ id: "u1" })] });
-
-      disconnect?.();
-      await expect.poll(opens).toHaveLength(2);
-      expect(opens()[1]).toMatchObject({
-        from: initial.cursor,
-        cursor: initial.cursor,
-        entries: [],
-      });
-
-      disconnect?.();
-      await appendFile(transcript, user("u2", "two"));
-      await expect.poll(opens).toHaveLength(3);
-      expect(opens()[2]).toMatchObject({
-        from: initial.cursor,
-        entries: [expect.objectContaining({ id: "u2" })],
-      });
-      const applied = store.getState(REF);
-      expect(applied.status === "open" && applied.entries.map((entry) => entry.id)).toEqual([
-        "u1",
-        "u2",
-      ]);
-
-      replay = new ConversationReplays();
-      disconnect?.();
-      await expect.poll(opens).toHaveLength(4);
-      expect(opens()[3]).not.toHaveProperty("from");
-      expect(opens()[3]).toMatchObject({
-        entries: [expect.objectContaining({ id: "u1" }), expect.objectContaining({ id: "u2" })],
-      });
-    } finally {
-      stop();
-      store.dispose();
-    }
-  });
-
-  it("applies a display cursor across cold observers without using the display base for interactive history", async () => {
-    let replay = new ConversationReplays();
-    let stored: Awaited<ReturnType<ConversationDisplayCache["read"]>>;
-    const cache: ConversationDisplayCache = {
-      read: async () => stored,
-      save(value, cursor) {
-        stored = { value, cursor };
-      },
-    };
-    const replies = vi.fn();
-    const sent = vi.fn();
-    const output = () =>
-      replies.mock.calls.map(([reply]) => reply).filter((reply) => reply.op === "display");
-    async function visit(mode: "text" | "metadata" = "text") {
-      const before = output().length;
-      const client = createConversationsClient({
-        connect(events) {
-          const session = createConversationChannelSession({
-            claudeHome: home,
-            resolveTerminal: async () => ({ app: "claude-code", pid: 100 }),
-            replay: { streams: replay, scope: "device-enrollment" },
-            send: sent,
-            transport: {
-              send(text) {
-                replies(decodeConversationsResponse(text));
-                events.message(text);
-              },
-              close: events.close,
-            },
-          });
-          queueMicrotask(events.open);
-          return { send: (bytes) => session.receive(bytes), close: () => session.close() };
-        },
-      });
-      const release = client.watch(REF, () => {}, { mode, cache });
-      try {
-        await expect.poll(output).toHaveLength(before + 1);
-        await expect.poll(() => client.getState(REF).status).toBe("open");
-        return client.getState(REF);
-      } finally {
-        release();
-        client.dispose();
-      }
-    }
-
-    await visit();
-    expect(output()[0]).toMatchObject({
-      value: { entries: [{ id: "u1", text: "one" }], count: 1 },
-    });
-    const originalCursor = stored?.cursor;
-    await visit();
-    expect(output()[1]).toMatchObject({
-      from: originalCursor,
-      cursor: originalCursor,
-      value: { entries: [], count: 0 },
-    });
-    await appendFile(transcript, user("u2", "two"));
-    const live = await visit();
-    expect(output()[2]).toMatchObject({
-      from: originalCursor,
-      value: { entries: [{ id: "u2" }], count: 1 },
-    });
-    expect(stored?.value).toMatchObject({ entries: [{ id: "u1" }, { id: "u2" }], count: 2 });
-    expect(live.status === "open" && live.entries.map(({ id }) => id)).toEqual(["u1", "u2"]);
-    expect(sent).not.toHaveBeenCalled();
-
-    replay = new ConversationReplays();
-    await visit();
-    expect(output()[3]).not.toHaveProperty("from");
-    expect(output()[3]).toMatchObject({
-      value: { entries: [{ id: "u1" }, { id: "u2" }], count: 2 },
-    });
-
-    stored = undefined;
-    await visit("metadata");
-    expect(output()[4]).toMatchObject({ value: { entries: [], count: 2 } });
-    expect(JSON.stringify(stored)).not.toContain('"two"');
-    expect(decodeConversationsRequest(JSON.stringify(output()[4]))).toBeUndefined();
-  });
-
   it("publishes known settings with the first open state each time Chat is shown", async () => {
-    const { client, received } = connected();
+    let effort = "high";
+    const config = (): ConversationConfigOption[] => [
+      { id: "model", name: "Model", value: "opus", choices: [{ value: "opus", name: "Opus" }] },
+      {
+        id: "effort",
+        name: "Effort",
+        value: effort,
+        choices: [
+          { value: "high", name: "High" },
+          { value: "low", name: "Low" },
+        ],
+      },
+    ];
+    const { client, received } = connected({
+      open(req, reply) {
+        reply({
+          id: req.id,
+          op: "opened",
+          conversationId: SESSION,
+          entries: [userEntry("u1", "one")],
+          configFollows: true,
+        });
+        reply({ id: req.id, op: "config", options: config() });
+      },
+    });
     let closes = 0;
     try {
-      for (const effort of ["high", "low"]) {
-        await appendFile(
-          transcript,
-          JSON.stringify({
-            type: "assistant",
-            uuid: effort,
-            effort,
-            message: {
-              role: "assistant",
-              model: "claude-opus-5-5",
-              content: [{ type: "text", text: "done" }],
-            },
-          }) + "\n",
-        );
+      for (const nextEffort of ["high", "low"]) {
+        effort = nextEffort;
         const states: ConversationState[] = [];
         const stop = client.watch(REF, (state) => states.push(state));
         await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
@@ -278,9 +223,7 @@ describe("conversations client", () => {
         // Wait out the close delay, so the next show opens the conversation again.
         closes += 1;
         await vi.waitFor(() =>
-          expect(received.filter((frame) => (frame as { op: string }).op === "close")).toHaveLength(
-            closes,
-          ),
+          expect(received.filter((frame) => frame.op === "close")).toHaveLength(closes),
         );
       }
     } finally {
@@ -289,12 +232,23 @@ describe("conversations client", () => {
   });
 
   it("pages earlier entries in front, one page at a time, until none are left", async () => {
-    // Chat opens with the latest 200; five more are earlier.
-    await writeFile(
-      transcript,
-      Array.from({ length: 205 }, (_, index) => user(`u${index}`, `message ${index}`)).join(""),
+    const all = Array.from({ length: 205 }, (_, index) =>
+      userEntry(`u${index}`, `message ${index}`),
     );
-    const { client, received } = connected();
+    const { client, received } = connected({
+      open(req, reply) {
+        reply({
+          id: req.id,
+          op: "opened",
+          conversationId: SESSION,
+          entries: all.slice(5),
+          more: true,
+        });
+      },
+      older(id, seq, reply) {
+        reply({ id, op: "older", seq, entries: all.slice(0, 5) });
+      },
+    });
     client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF)).toMatchObject({ older: "available" }));
     const opened = client.getState(REF);
@@ -316,12 +270,16 @@ describe("conversations client", () => {
       "u5",
     ]);
     expect(paged).not.toHaveProperty("older");
-    expect(received.filter((frame) => (frame as { op: string }).op === "older")).toHaveLength(1);
+    expect(received.filter((frame) => frame.op === "older")).toHaveLength(1);
     client.dispose();
   });
 
   it("surfaces why a terminal has no Chat", async () => {
-    const { client } = connected({ app: undefined, pid: 5 });
+    const { client } = connected({
+      open(req, reply) {
+        reply({ id: req.id, op: "unavailable", reason: "not_agent_terminal" });
+      },
+    });
     client.watch(REF, () => undefined);
     await vi.waitFor(() =>
       expect(client.getState(REF)).toEqual({ status: "unavailable", reason: "not_agent_terminal" }),
@@ -330,11 +288,19 @@ describe("conversations client", () => {
   });
 
   it("shows a conversation that has not started, then opens it once the agent writes its transcript", async () => {
-    await rm(transcript);
-    const { client } = connected();
+    const { client, emit } = connected({
+      open(req, reply) {
+        reply({ id: req.id, op: "not_started" });
+      },
+    });
     client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF)).toEqual({ status: "notStarted" }));
-    await writeFile(transcript, user("u1", "first"));
+    emit({
+      id: 1,
+      op: "opened",
+      conversationId: SESSION,
+      entries: [userEntry("u1", "first")],
+    });
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
     client.dispose();
   });
@@ -382,9 +348,20 @@ describe("conversations client", () => {
 
   it("opens a conversation again on retry after an error, and leaves other states alone", async () => {
     let known = false;
-    const { client, received } = connected(() =>
-      known ? { app: "claude-code", pid: 100 } : undefined,
-    );
+    const { client, received } = connected({
+      open(req, reply) {
+        if (!known) {
+          reply({ id: req.id, op: "error", code: "terminal_not_found" });
+        } else {
+          reply({
+            id: req.id,
+            op: "opened",
+            conversationId: SESSION,
+            entries: [userEntry("u1", "one")],
+          });
+        }
+      },
+    });
     client.watch(REF, () => undefined);
     await vi.waitFor(() =>
       expect(client.getState(REF)).toEqual({ status: "error", code: "terminal_not_found" }),
@@ -394,13 +371,13 @@ describe("conversations client", () => {
     expect(client.getState(REF)).toEqual({ status: "loading" });
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
     client.retry(REF);
-    expect(received.filter((frame) => (frame as { op: string }).op === "open")).toHaveLength(2);
+    expect(received.filter((frame) => frame.op === "open")).toHaveLength(2);
     client.dispose();
   });
 
   it("shares one open per terminal and closes it a while after the last watcher leaves", async () => {
     const { client, received, opens } = connected();
-    const ops = (op: string) => received.filter((frame) => (frame as { op: string }).op === op);
+    const ops = (op: string) => received.filter((frame) => frame.op === op);
     const stopA = client.watch(REF, () => undefined);
     const stopB = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
@@ -485,35 +462,6 @@ describe("conversations client", () => {
     await expect(client.setConfig(REF, "mode", "plan")).resolves.toBe("unavailable");
     events.current!.message(JSON.stringify({ id: 1, op: "from_the_future", anything: [1] }));
     expect(client.getState(REF).status).toBe("open");
-    stop();
-  });
-
-  it("keeps that a conversation takes no images, through pages of earlier entries", async () => {
-    const client = createConversationsClient({
-      connect: (next) => {
-        queueMicrotask(() => next.open());
-        return {
-          send: (bytes) => {
-            const frame = JSON.parse(new TextDecoder().decode(bytes)) as {
-              id: number;
-              op: string;
-              seq?: number;
-            };
-            const reply =
-              frame.op === "open"
-                ? { op: "opened", conversationId: "c1", entries: [], more: true, images: false }
-                : { op: "older", seq: frame.seq, entries: [] };
-            next.message(JSON.stringify({ id: frame.id, ...reply }));
-          },
-          close: () => undefined,
-        };
-      },
-    });
-    const stop = client.watch(REF, () => undefined);
-    await vi.waitFor(() => expect(client.getState(REF)).toMatchObject({ images: false }));
-    client.loadOlder(REF);
-    await vi.waitFor(() => expect(client.getState(REF)).not.toHaveProperty("older"));
-    expect(client.getState(REF)).toMatchObject({ status: "open", images: false });
     stop();
   });
 
@@ -650,9 +598,11 @@ describe("conversations client", () => {
 
   it("sends a message to an open conversation and resolves with its own reply", async () => {
     const typed: string[] = [];
-    const { client } = connected(undefined, async (_reference, text) => {
-      typed.push(text);
-      return text === "wait" ? "blocked" : "sent";
+    const { client } = connected({
+      send: async (text) => {
+        typed.push(text);
+        return text === "wait" ? "blocked" : "sent";
+      },
     });
     const stop = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
@@ -665,10 +615,9 @@ describe("conversations client", () => {
 
   it("refuses to send before Chat opens, and answers unknown when the channel drops mid-send", async () => {
     let release: () => void = () => undefined;
-    const { client } = connected(
-      undefined,
-      () => new Promise((resolve) => (release = () => resolve("sent"))),
-    );
+    const { client } = connected({
+      send: () => new Promise((resolve) => (release = () => resolve("sent"))),
+    });
     await expect(client.send(REF, "early")).resolves.toBe("not_open");
     const stop = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
@@ -685,7 +634,7 @@ describe("conversations client", () => {
       Promise.resolve("not_stopped"),
       new Promise((resolve) => (release = () => resolve("stopped"))),
     ];
-    const { client } = connected(undefined, undefined, undefined, () => outcomes.shift()!);
+    const { client } = connected({ stop: () => outcomes.shift()! });
     await expect(client.stop(REF)).resolves.toBe("not_open");
     const stop = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
@@ -698,25 +647,22 @@ describe("conversations client", () => {
   });
 
   it("uploads an image in 32 KiB slices and resolves with the saved path", async () => {
-    const saved: Buffer[] = [];
-    const { client, received } = connected(
-      undefined,
-      undefined,
-      async (_reference, _type, bytes) => {
+    const saved: Uint8Array[] = [];
+    const { client, received } = connected({
+      saveImage: async (bytes) => {
         saved.push(bytes);
         return { path: "'/tmp/sigo-chat.png'" };
       },
-    );
+    });
     const stop = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
     const bytes = Uint8Array.from({ length: 40_000 }, (_, index) => index % 251);
     await expect(client.uploadImage(REF, { type: "image/png", bytes })).resolves.toEqual({
       path: "'/tmp/sigo-chat.png'",
     });
-    expect(saved[0]?.equals(Buffer.from(bytes))).toBe(true);
+    expect(Buffer.from(saved[0] ?? []).equals(Buffer.from(bytes))).toBe(true);
     const slices = received.filter(
-      (frame): frame is { offset: number; last?: true } =>
-        (frame as { op?: string }).op === "image",
+      (frame): frame is Extract<ConversationsRequest, { op: "image" }> => frame.op === "image",
     );
     expect(slices.map(({ offset, last }) => [offset, last ?? false])).toEqual([
       [0, false],
@@ -726,7 +672,7 @@ describe("conversations client", () => {
   });
 
   it("refuses an image before Chat opens, and cancels one the user removed", async () => {
-    const { client, received } = connected(undefined, undefined, async () => ({ path: "x" }));
+    const { client, received } = connected({ saveImage: async () => ({ path: "x" }) });
     const bytes = new Uint8Array([1, 2, 3]);
     await expect(client.uploadImage(REF, { type: "image/png", bytes })).resolves.toBe("not_open");
     const stop = client.watch(REF, () => undefined);
@@ -740,7 +686,9 @@ describe("conversations client", () => {
   });
 
   it("lists the agent's slash commands once Chat is open, and none before", async () => {
-    const { client } = connected();
+    const { client } = connected({
+      commands: [{ name: "clear", description: "Start a new conversation" }],
+    });
     await expect(client.commands(REF)).resolves.toEqual([]);
     const stop = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));
@@ -750,10 +698,7 @@ describe("conversations client", () => {
   });
 
   it("asks for the agent's suggestion once Chat is open, and gets none before (decision 0127)", async () => {
-    const rule = "─".repeat(40);
-    const { client } = connected(undefined, undefined, undefined, undefined, async () =>
-      [rule, "❯ commit it", rule].join("\n"),
-    );
+    const { client } = connected({ suggestion: async () => "commit it" });
     await expect(client.suggestion(REF)).resolves.toBeUndefined();
     const stop = client.watch(REF, () => undefined);
     await vi.waitFor(() => expect(client.getState(REF).status).toBe("open"));

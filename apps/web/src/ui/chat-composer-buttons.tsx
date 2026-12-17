@@ -23,14 +23,11 @@ const PLUS_ICON_CLASS = "size-3.75 text-fg-muted";
 /** The `+` at the start of the composer row: attach an image, or reference a file; each item is left out when its callback is missing. */
 function ComposerPlusMenu({
   onAttachImage,
-  imagesRefused,
   onMentionFile,
   onCloseAutoFocus,
   defaultOpen,
 }: {
   onAttachImage?: (() => void) | undefined;
-  /** Why this agent takes no images: Attach image shows greyed out with it. */
-  imagesRefused?: string | undefined;
   onMentionFile?: (() => void) | undefined;
   onCloseAutoFocus: (event: Event) => void;
   defaultOpen?: boolean | undefined;
@@ -50,23 +47,10 @@ function ComposerPlusMenu({
         onCloseAutoFocus={onCloseAutoFocus}
         className={PLUS_MENU_CLASS}
       >
-        {onAttachImage && !imagesRefused && (
+        {onAttachImage && (
           <DropdownMenuItem onSelect={onAttachImage} className={PLUS_ITEM_CLASS}>
             <ImagePlus aria-hidden="true" strokeWidth={1.5} className={PLUS_ICON_CLASS} />
             Attach image…
-          </DropdownMenuItem>
-        )}
-        {imagesRefused && (
-          <DropdownMenuItem disabled className={cn(PLUS_ITEM_CLASS, "h-auto items-start py-1.5")}>
-            <ImagePlus
-              aria-hidden="true"
-              strokeWidth={1.5}
-              className={cn(PLUS_ICON_CLASS, "mt-0.5")}
-            />
-            <span className="flex flex-col">
-              Attach image…
-              <span className="text-caption text-fg-subtle">{imagesRefused}</span>
-            </span>
           </DropdownMenuItem>
         )}
         {onMentionFile && (

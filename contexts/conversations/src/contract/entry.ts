@@ -356,14 +356,13 @@ const permissionFileSchema: z.ZodObject<{
   lines: z.array(z.string()),
 });
 
-/** Keys a Chat bridge reads to answer a permission request, one per option in the protocol's order (Quick reply keys). */
+/** Keys used to answer a permission request, one per option in order (Quick reply keys). */
 export const PERMISSION_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const;
 
 /**
- * An agent asks before it runs a tool: a Chat bridge's (ACP `session/request_permission`, decision 0106), or what an
- * agent's permission hook reported (Codex, decision 0131). Chat draws it as the request card while the terminal's
- * Inbox entry waits on it; the answer is the option's key, typed into the terminal through Quick reply or at the
- * keyboard. An edit carries its change, cut like a tool result's.
+ * An agent asks before it runs a tool: reported by an agent's permission hook or screen detector (decision 0131).
+ * Chat draws it as the request card while the terminal's Inbox entry waits on it; the answer is the option's key,
+ * typed into the terminal through Quick reply or at the keyboard. An edit carries its change, cut like a tool result's.
  */
 const permissionEntrySchema: z.ZodObject<{
   id: z.ZodString;
@@ -423,10 +422,9 @@ const planTaskSchema: z.ZodObject<{
 });
 
 /**
- * A change to the agent's task plan (decision 0117). With `replace`, `tasks` is the whole plan in order (a Chat
- * bridge's ACP `plan` update); without it, each task updates the one with the same `key` or adds it at the end
- * (Claude Code's `TaskCreate` and `TaskUpdate`, one task at a time, with `text` only when it is known). Bounded, so it
- * has no free text to cut.
+ * A change to the agent's task plan (decision 0117). With `replace`, `tasks` is the whole plan in order; without it,
+ * each task updates the one with the same `key` or adds it at the end (Claude Code's `TaskCreate` and `TaskUpdate`,
+ * one task at a time, with `text` only when it is known). Bounded, so it has no free text to cut.
  */
 const planEntrySchema: z.ZodObject<{
   id: z.ZodString;

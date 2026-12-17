@@ -151,7 +151,6 @@ export function createConversationReceiver(
         conversationId: frame.conversationId,
         entries,
         ...(frame.more && { older: "available" as const }),
-        ...(frame.images === false && { images: false as const }),
       };
       if (frame.configFollows) subscription.opening = opened;
       else setState(subscription, opened);
@@ -164,7 +163,6 @@ export function createConversationReceiver(
         conversationId: state.conversationId,
         entries: [...frame.entries.filter(({ id }) => !seen.has(id)), ...state.entries],
         ...(frame.more && { older: "available" as const }),
-        ...(state.images === false && { images: false as const }),
         ...(state.config && { config: state.config }),
       });
     } else if (frame.op === "config") {

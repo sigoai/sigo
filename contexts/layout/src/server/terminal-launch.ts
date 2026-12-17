@@ -37,9 +37,8 @@ export interface TerminalLauncher {
     request: NewWorktree,
   ): Promise<{ cwd: string } | { rejected: WorktreeRejection }>;
   /**
-   * How to launch an agent from the create menu in `cwd`: extra arguments, such as the hook that gives Codex a Chat
-   * (ADR-0012) or Sigo's status line that gives Claude Code's Agent limits (ADR-0053), or a program to run instead of
-   * the agent's own, such as the Chat bridge; plus labels. Undefined launches the agent plain.
+   * How to launch an agent from the create menu in `cwd`: extra arguments, such as the permission hook or Sigo's
+   * status line (ADR-0053), plus labels. Undefined launches the agent plain.
    */
   agentLaunch?(preset: AgentPreset, cwd: string | null): Promise<AgentLaunch | undefined>;
   /**

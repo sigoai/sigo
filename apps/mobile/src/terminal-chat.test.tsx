@@ -170,9 +170,9 @@ test("agent-reported Claude Code has a Chat source, Codex only with Sigo's Chat 
   expect(hasChatSource(undefined, true)).toBe(false);
 });
 
-test("Antigravity has a Chat source only as the Chat bridge Sigo launched", () => {
+test("Antigravity has no Chat source until its native adapter is wired", () => {
   const antigravity = { key: "antigravity", name: "Antigravity", agent: true };
-  expect(hasChatSource(antigravity, true)).toBe(true);
+  expect(hasChatSource(antigravity, true)).toBe(false);
   expect(hasChatSource(antigravity, false)).toBe(false);
 });
 
@@ -220,7 +220,7 @@ test("draws the conversation, its request card from the Inbox, and answers throu
 });
 
 test("names the terminal's own agent in the composer by its product name", async () => {
-  fake.inbox = { entries: [entry(reference, { agent: "agy" })], fallback: null };
+  fake.inbox = { entries: [entry(reference, { agent: "antigravity" })], fallback: null };
   const renderer = await screen();
   expect(thread(renderer).props.agentName).toBe("Antigravity");
   fake.inbox = { entries: [entry(reference, { agent: "claude-code" })], fallback: null };
@@ -228,10 +228,10 @@ test("names the terminal's own agent in the composer by its product name", async
   expect(thread(again).props.agentName).toBe("Claude Code");
 });
 
-test("a Chat bridge's permission request brings its options and the tool it asks about", async () => {
+test("a permission request brings its options and the tool it asks about", async () => {
   const question = "Allow Write hello.txt?";
   fake.inbox = {
-    entries: [entry(reference, { agent: "agy", kind: "permission", message: question })],
+    entries: [entry(reference, { agent: "antigravity", kind: "permission", message: question })],
     fallback: null,
   };
   const renderer = await screen();
@@ -309,7 +309,6 @@ test("offers @ files and the system paste button once Chat is open; a pasted ima
   fake.state = { status: "open", conversationId: "c1", entries: [] };
   const renderer = await screen();
   expect(thread(renderer).props.searchFiles).toBeTypeOf("function");
-  expect(thread(renderer).props.onAttachRefused).toBeUndefined();
   let upload: Promise<string | undefined> | undefined;
   const paste = thread(renderer).props.attach(
     (next: Promise<string | undefined>) => (upload = next),
@@ -374,14 +373,6 @@ test("iOS keeps selected photos outside the text and restores them when sending 
   } finally {
     fake.os = "android";
   }
-});
-
-test("greys out attaching for an agent that takes no images, and says why when tapped (decision 0107)", async () => {
-  fake.state = { status: "open", conversationId: "c1", entries: [], images: false };
-  const renderer = await screen();
-  expect(thread(renderer).props.attach).toBeUndefined();
-  act(() => thread(renderer).props.onAttachRefused());
-  expect(notice(renderer)).toBe("This agent doesn't take images in Chat.");
 });
 
 test("offers Stop only while the agent works; when core saw no stop it says so and offers the terminal (SIGO-511)", async () => {

@@ -31,7 +31,6 @@ export const UNAVAILABLE_REASONS: Readonly<Record<number, ConversationUnavailabl
   [UnavailableReason.UNSUPPORTED_AGENT_VERSION]: "unsupported_agent_version",
   [UnavailableReason.UNREADABLE_TRANSCRIPT]: "unreadable_transcript",
   [UnavailableReason.NOT_LAUNCHED_BY_SIGO]: "not_launched_by_sigo",
-  [UnavailableReason.AGENT_SIGNED_OUT]: "agent_signed_out",
 };
 
 export const ERROR_CODES: Readonly<Record<number, ConversationsErrorCode>> = {

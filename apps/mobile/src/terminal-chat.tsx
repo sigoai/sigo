@@ -2,7 +2,6 @@ import { CHAT_AGENTS, missingChatSource } from "@sigo/conversations/contract";
 import {
   CHAT_ANSWER_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
-  CHAT_IMAGES_REFUSED,
   CHAT_SEND_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   chatAgentName,
@@ -61,10 +60,9 @@ const INBOX_RETRY_MS = 3_000;
 const CLIPBOARD_READ_MS = 15_000;
 
 /**
- * Whether a terminal's agent has a Chat source (ADR-0012): Claude Code always; Codex and Antigravity only when Sigo
- * launched them with the Chat hook or the Chat bridge (`chatHook`). The program table resolves the reported app
- * (`claude-code`, `codex`, the bridge's `agy`) to its key, so any agent under that key counts; `agent` says the agent
- * reported it, as Web's `status.app` check does.
+ * Whether a terminal's agent has a Chat source (ADR-0086): Claude Code always; Codex when Sigo launched it with its
+ * Chat hook (`chatHook`). The program table resolves the reported app (`claude-code`, `codex`) to its key, so any
+ * agent under that key counts; `agent` says the agent reported it, as Web's `status.app` check does.
  */
 export function hasChatSource(
   program: ProjectedTerminalProgram | undefined,
@@ -172,9 +170,7 @@ export function TerminalChat({
   const [notice, setNoticeState] = useState({ text: "", terminal: false });
   // `terminal`: the notice offers Open in terminal, where the agent can be handled by hand.
   const setNotice = (text: string, terminal = false) => setNoticeState({ text, terminal });
-  const imagesRefused = state.status === "open" && state.images === false;
-  const canAttach =
-    Boolean(client) && !imagesRefused && (state.status === "open" || state.status === "notStarted");
+  const canAttach = Boolean(client) && (state.status === "open" || state.status === "notStarted");
   const attachments = useTerminalChatImages({
     client,
     reference,
@@ -446,7 +442,6 @@ export function TerminalChat({
             ? (track) => <TerminalSystemPaste plain onStart={() => startPaste(track)} />
             : undefined
         }
-        onAttachRefused={imagesRefused ? () => setNotice(CHAT_IMAGES_REFUSED) : undefined}
       />
     </View>
   );

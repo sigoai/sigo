@@ -28,12 +28,12 @@ use sigo_channel::rpc::{
 use sigo_protocol::conversations::v1::{
     AnswerFailedEvent, AnswerFailureReason, AnsweredEvent, CallerConversation, ChannelEndReason,
     ChannelErrorCode, ChannelRequest, ChannelResponse, CommandsEvent, ConfigEvent,
-    ConfigFailedEvent, ConfigFailureReason, ConfigSetEvent, ConversationEntry,
-    ConversationTerminalRef, EndEvent, EntriesEvent, ErrorEvent, GetCallerContextRequest,
-    GetCallerContextResponse, ImageFailureReason, MessageKind, NotStartedEvent, OlderEvent,
-    OpenedEvent, SendFailedEvent, SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason,
-    StoppedEvent, SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request,
-    channel_response, conversation_entry,
+    ConfigFailedEvent, ConfigFailureReason, ConversationEntry, ConversationTerminalRef, EndEvent,
+    EntriesEvent, ErrorEvent, GetCallerContextRequest, GetCallerContextResponse,
+    ImageFailureReason, MessageKind, NotStartedEvent, OlderEvent, OpenedEvent, SendFailedEvent,
+    SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason, StoppedEvent,
+    SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request, channel_response,
+    conversation_entry,
 };
 use sigo_protocol::{
     DOMAIN_CODE_PERMISSION_DENIED, METHOD_CONVERSATIONS_CHANNEL,
@@ -45,8 +45,6 @@ use crate::access::SessionCaller;
 use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
 use crate::agents::inbox_service::resolve_caller_holder;
 use crate::agents::projection::ANSWER_KEY_PAUSE_MS;
-use crate::chat_bridge::bridge_agent_for_app;
-use crate::conversations::bridge::{BridgeFeedHandle, connect_bridge_feed};
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, chunk_within_budget};
 use crate::conversations::claude::{
     FeedEvent, OpenFeed, claude_suggestion, parse_iso_unix_ms, resolve_claude_conversation,
@@ -534,14 +532,13 @@ struct OpenTaskConfig {
     state: Arc<DaemonRpcState>,
     claude_home: PathBuf,
     codex_reports: PathBuf,
-    bridges_dir: PathBuf,
     out_tx: mpsc::UnboundedSender<ChannelResponse>,
     internal_tx: mpsc::UnboundedSender<InternalEvent>,
     cancel_rx: watch::Receiver<bool>,
 }
 
 async fn run_open_subscription(mut cfg: OpenTaskConfig) {
-    let mut told: Option<&'static str> = None;
+    let mut told_not_started = false;
     loop {
         if *cfg.cancel_rx.borrow() {
             return;
@@ -667,14 +664,8 @@ async fn run_open_subscription(mut cfg: OpenTaskConfig) {
                     Err(reason) => Err(reason),
                 }
             }
-            ANTIGRAVITY_APP => Err(UnavailableReason::NotLaunchedBySigo),
-            other if bridge_agent_for_app(Some(other)).is_some() => match facts.pid {
-                Some(pid) => {
-                    let socket_path = cfg.bridges_dir.join(format!("{pid}.sock"));
-                    connect_bridge_feed(&socket_path, CONVERSATIONS_OPEN_LATEST_COUNT).await
-                }
-                None => Err(UnavailableReason::NotLaunchedBySigo),
-            },
+            // Wired to the Antigravity adapter in SIGO-1033.
+            ANTIGRAVITY_APP => Err(UnavailableReason::UnsupportedAgent),
             _ => Err(UnavailableReason::UnsupportedAgent),
         };
 
@@ -697,27 +688,15 @@ async fn run_open_subscription(mut cfg: OpenTaskConfig) {
                     .send(InternalEvent::FeedOpened { id: cfg.id, feed });
                 return;
             }
-            Err(reason)
-                if is_not_started_reason(reason) || reason == UnavailableReason::AgentSignedOut =>
-            {
-                let signed_out = reason == UnavailableReason::AgentSignedOut;
-                let waiting = if signed_out {
-                    "agent_signed_out"
-                } else {
-                    "not_started"
-                };
-                if told != Some(waiting) {
-                    told = Some(waiting);
-                    if signed_out {
-                        send_unavailable(&cfg.out_tx, cfg.id, UnavailableReason::AgentSignedOut);
-                    } else {
-                        let _ = cfg.out_tx.send(ChannelResponse {
-                            id: cfg.id,
-                            payload: Some(channel_response::Payload::NotStarted(NotStartedEvent {
-                                config: Vec::new(),
-                            })),
-                        });
-                    }
+            Err(reason) if is_not_started_reason(reason) => {
+                if !told_not_started {
+                    told_not_started = true;
+                    let _ = cfg.out_tx.send(ChannelResponse {
+                        id: cfg.id,
+                        payload: Some(channel_response::Payload::NotStarted(NotStartedEvent {
+                            config: Vec::new(),
+                        })),
+                    });
                 }
                 tokio::select! {
                     _ = cfg.cancel_rx.wait_for(|&v| v) => return,
@@ -774,7 +753,6 @@ pub async fn handle_conversations_channel(
         .and_then(|relay| relay.revocation_receiver());
     let claude_home = resolve_claude_home();
     let codex_reports = state.state_dir.join("codex-chat");
-    let bridges_dir = state.state_dir.join("chat-bridges");
 
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<ChannelResponse>();
     let (in_tx, in_rx) = mpsc::unbounded_channel::<ChannelRequest>();
@@ -802,7 +780,6 @@ pub async fn handle_conversations_channel(
             coord_caller,
             claude_home,
             codex_reports,
-            bridges_dir,
             revocation_rx,
             &mut writer_closed_rx,
             coord_out_tx,
@@ -833,7 +810,6 @@ async fn run_channel_coordinator(
     caller: SessionCaller,
     claude_home: PathBuf,
     codex_reports: PathBuf,
-    bridges_dir: PathBuf,
     mut revocation_rx: Option<watch::Receiver<bool>>,
     writer_closed_rx: &mut watch::Receiver<bool>,
     out_tx: mpsc::UnboundedSender<ChannelResponse>,
@@ -844,39 +820,13 @@ async fn run_channel_coordinator(
     let mut references: HashMap<u64, ConversationTerminalRef> = HashMap::new();
     let asked_by_sub: Arc<StdMutex<HashMap<u64, AskedQuestion>>> =
         Arc::new(StdMutex::new(HashMap::new()));
-    let bridge_image_targets: Arc<
-        StdMutex<HashMap<u64, (ConversationTerminalRef, BridgeFeedHandle)>>,
-    > = Arc::new(StdMutex::new(HashMap::new()));
 
     let save_state = Arc::clone(&state);
     let save_caller = caller.clone();
-    let save_bridges = Arc::clone(&bridge_image_targets);
     let save_fn: SaveImageFn = Arc::new(move |reference, media_type, bytes, mut cancel_rx| {
         let state = Arc::clone(&save_state);
         let caller = save_caller.clone();
-        let bridges = Arc::clone(&save_bridges);
         Box::pin(async move {
-            let matched_bridge = bridges.lock().ok().and_then(|map| {
-                map.values()
-                    .find(|(r, _)| {
-                        r.environment_id == reference.environment_id
-                            && r.core_id == reference.core_id
-                            && r.address == reference.address
-                    })
-                    .map(|(_, h)| h.clone())
-            });
-            if let Some(handle) = matched_bridge {
-                if handle.refuses_images() {
-                    return Err(ImageFailureReason::Unavailable);
-                }
-                if !caller_may_control(&state, &caller) {
-                    return Err(ImageFailureReason::Forbidden);
-                }
-                if terminal_image_extension(&media_type).is_none() {
-                    return Err(ImageFailureReason::Invalid);
-                }
-                return handle.attach_image(media_type, &bytes).await;
-            }
             if !caller_may_control(&state, &caller) {
                 return Err(ImageFailureReason::Forbidden);
             }
@@ -934,35 +884,6 @@ async fn run_channel_coordinator(
                             feed.stop();
                             continue;
                         }
-                        let mut initial_config = Vec::new();
-                        if let Some(handle) = feed.bridge.clone() {
-                            let (ftx, mut frx) = mpsc::unbounded_channel();
-                            let forward_tx = internal_tx.clone();
-                            let forward_task = tokio::spawn(async move {
-                                while let Some(ev) = frx.recv().await {
-                                    if forward_tx
-                                        .send(InternalEvent::Feed { id, event: ev })
-                                        .is_err()
-                                    {
-                                        break;
-                                    }
-                                }
-                            });
-                            feed.handles.push(forward_task);
-                            let (latest, more, history, from, cfg) =
-                                handle.activate(CONVERSATIONS_OPEN_LATEST_COUNT, ftx);
-                            feed.initial_entries = latest;
-                            feed.initial_more = more;
-                            feed.history = history;
-                            feed.from = from;
-                            initial_config = cfg;
-                            if let Some(r) = references.get(&id).cloned()
-                                && let Ok(mut guard) = bridge_image_targets.lock()
-                            {
-                                guard.insert(id, (r, handle));
-                            }
-                        }
-                        let config_follows = !initial_config.is_empty();
                         let initial_entries = std::mem::take(&mut feed.initial_entries);
                         if let Ok(mut guard) = asked_by_sub.lock() {
                             if let Some(q) = update_open_question(None, &initial_entries) {
@@ -971,28 +892,21 @@ async fn run_channel_coordinator(
                                 guard.remove(&id);
                             }
                         }
+                        #[allow(deprecated)] // `refuses_images` is retired on wire for buf FILE compatibility (ADR-0086).
                         let opened = OpenedEvent {
                             conversation_id: feed.conversation_id.clone(),
                             entries: initial_entries,
                             more: feed.initial_more,
-                            refuses_images: feed.refuses_images,
+                            refuses_images: false,
                             cursor: None,
                             from: None,
-                            config_follows,
+                            config_follows: false,
                         };
                         feeds.insert(id, feed);
                         let _ = out_tx.send(ChannelResponse {
                             id,
                             payload: Some(channel_response::Payload::Opened(opened)),
                         });
-                        if config_follows {
-                            let _ = out_tx.send(ChannelResponse {
-                                id,
-                                payload: Some(channel_response::Payload::Config(ConfigEvent {
-                                    options: initial_config,
-                                })),
-                            });
-                        }
                     }
                     InternalEvent::Feed { id, event } => {
                         if !feeds.contains_key(&id) {
@@ -1030,9 +944,6 @@ async fn run_channel_coordinator(
                             FeedEvent::Unreadable => {
                                 if let Some(mut feed) = feeds.remove(&id) {
                                     feed.stop();
-                                }
-                                if let Ok(mut guard) = bridge_image_targets.lock() {
-                                    guard.remove(&id);
                                 }
                                 if let Ok(mut guard) = asked_by_sub.lock() {
                                     guard.remove(&id);
@@ -1103,7 +1014,6 @@ async fn run_channel_coordinator(
                                     state: Arc::clone(&state),
                                     claude_home: claude_home.clone(),
                                     codex_reports: codex_reports.clone(),
-                                    bridges_dir: bridges_dir.clone(),
                                     out_tx: out_tx.clone(),
                                     internal_tx: internal_tx.clone(),
                                     cancel_rx,
@@ -1117,9 +1027,6 @@ async fn run_channel_coordinator(
                                 }
                                 if let Some(mut feed) = feeds.remove(&id) {
                                     feed.stop();
-                                }
-                                if let Ok(mut guard) = bridge_image_targets.lock() {
-                                    guard.remove(&id);
                                 }
                                 if let Ok(mut guard) = asked_by_sub.lock() {
                                     guard.remove(&id);
@@ -1150,26 +1057,17 @@ async fn run_channel_coordinator(
                                     });
                                     continue;
                                 };
-                                let bridge_handle = feeds.get(&id).and_then(|f| f.bridge.clone());
                                 let st = Arc::clone(&state);
                                 let cl = caller.clone();
                                 let tx = out_tx.clone();
                                 tokio::spawn(async move {
-                                    let outcome = if let Some(handle) = bridge_handle {
-                                        if !caller_may_control(&st, &cl) {
-                                            Err(SendFailureReason::Forbidden)
-                                        } else {
-                                            handle.send_prompt(send_req.text).await
-                                        }
-                                    } else {
-                                        send_chat_message_to_terminal(
-                                            &st,
-                                            &cl,
-                                            &reference,
-                                            send_req.text,
-                                        )
-                                        .await
-                                    };
+                                    let outcome = send_chat_message_to_terminal(
+                                        &st,
+                                        &cl,
+                                        &reference,
+                                        send_req.text,
+                                    )
+                                    .await;
                                     let payload = match outcome {
                                         Ok(()) => channel_response::Payload::Sent(SentEvent { seq }),
                                         Err(reason) => channel_response::Payload::SendFailed(
@@ -1199,20 +1097,12 @@ async fn run_channel_coordinator(
                                     });
                                     continue;
                                 };
-                                let bridge_handle = feeds.get(&id).and_then(|f| f.bridge.clone());
                                 let st = Arc::clone(&state);
                                 let cl = caller.clone();
                                 let tx = out_tx.clone();
                                 tokio::spawn(async move {
-                                    let outcome = if let Some(handle) = bridge_handle {
-                                        if !caller_may_control(&st, &cl) {
-                                            Err(StopFailureReason::Forbidden)
-                                        } else {
-                                            handle.stop_turn().await
-                                        }
-                                    } else {
-                                        stop_agent_turn_in_terminal(&st, &cl, &reference).await
-                                    };
+                                    let outcome =
+                                        stop_agent_turn_in_terminal(&st, &cl, &reference).await;
                                     let payload = match outcome {
                                         Ok(()) => {
                                             channel_response::Payload::Stopped(StoppedEvent { seq })
@@ -1232,19 +1122,6 @@ async fn run_channel_coordinator(
                             }
                             channel_request::Payload::Commands(cmd_req) => {
                                 let seq = cmd_req.seq;
-                                if let Some(handle) = feeds.get(&id).and_then(|f| f.bridge.as_ref())
-                                {
-                                    let _ = out_tx.send(ChannelResponse {
-                                        id,
-                                        payload: Some(channel_response::Payload::Commands(
-                                            CommandsEvent {
-                                                seq,
-                                                commands: handle.commands(),
-                                            },
-                                        )),
-                                    });
-                                    continue;
-                                }
                                 let reference = references.get(&id).cloned();
                                 let st = Arc::clone(&state);
                                 let ch = claude_home.clone();
@@ -1280,65 +1157,21 @@ async fn run_channel_coordinator(
                             }
                             channel_request::Payload::SetConfig(cfg_req) => {
                                 let seq = cfg_req.seq;
-                                if !references.contains_key(&id) || !feeds.contains_key(&id) {
-                                    let _ = out_tx.send(ChannelResponse {
-                                        id,
-                                        payload: Some(channel_response::Payload::ConfigFailed(
-                                            ConfigFailedEvent {
-                                                seq,
-                                                reason: ConfigFailureReason::NotOpen as i32,
-                                            },
-                                        )),
-                                    });
-                                    continue;
-                                }
-                                let Some(handle) = feeds.get(&id).and_then(|f| f.bridge.clone())
-                                else {
-                                    let _ = out_tx.send(ChannelResponse {
-                                        id,
-                                        payload: Some(channel_response::Payload::ConfigFailed(
-                                            ConfigFailedEvent {
-                                                seq,
-                                                reason: ConfigFailureReason::Unavailable as i32,
-                                            },
-                                        )),
-                                    });
-                                    continue;
-                                };
-                                if !caller_may_control(&state, &caller) {
-                                    let _ = out_tx.send(ChannelResponse {
-                                        id,
-                                        payload: Some(channel_response::Payload::ConfigFailed(
-                                            ConfigFailedEvent {
-                                                seq,
-                                                reason: ConfigFailureReason::Forbidden as i32,
-                                            },
-                                        )),
-                                    });
-                                    continue;
-                                }
-                                let tx = out_tx.clone();
-                                tokio::spawn(async move {
-                                    let payload = match handle
-                                        .set_config(cfg_req.config_id, cfg_req.value)
-                                        .await
-                                    {
-                                        Ok(()) => {
-                                            channel_response::Payload::ConfigSet(ConfigSetEvent {
-                                                seq,
-                                            })
-                                        }
-                                        Err(reason) => channel_response::Payload::ConfigFailed(
-                                            ConfigFailedEvent {
-                                                seq,
-                                                reason: reason as i32,
-                                            },
-                                        ),
+                                let reason =
+                                    if !references.contains_key(&id) || !feeds.contains_key(&id) {
+                                        ConfigFailureReason::NotOpen
+                                    } else {
+                                        // Retained for Decision 0114 agent settings (wired in SIGO-1038).
+                                        ConfigFailureReason::Unavailable
                                     };
-                                    let _ = tx.send(ChannelResponse {
-                                        id,
-                                        payload: Some(payload),
-                                    });
+                                let _ = out_tx.send(ChannelResponse {
+                                    id,
+                                    payload: Some(channel_response::Payload::ConfigFailed(
+                                        ConfigFailedEvent {
+                                            seq,
+                                            reason: reason as i32,
+                                        },
+                                    )),
                                 });
                             }
                             channel_request::Payload::Image(slice) => {
@@ -1488,9 +1321,6 @@ async fn run_channel_coordinator(
     }
     for (_, mut feed) in feeds.drain() {
         feed.stop();
-    }
-    if let Ok(mut guard) = bridge_image_targets.lock() {
-        guard.clear();
     }
     if let Ok(mut guard) = asked_by_sub.lock() {
         guard.clear();
