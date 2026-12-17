@@ -931,7 +931,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
 }
 
 #[tokio::test]
-async fn antigravity_reports_unsupported_agent_and_set_config_returns_unavailable() {
+async fn legacy_agy_reports_unsupported_agent_and_set_config_returns_unavailable() {
     let root = temp_dir("sigo-conv-agy-unavail");
     let state_dir = root.join("state");
     fs::create_dir_all(&state_dir).unwrap();
@@ -1011,7 +1011,8 @@ async fn antigravity_reports_unsupported_agent_and_set_config_returns_unavailabl
         .open_call(METHOD_CONVERSATIONS_CHANNEL, RpcCallOptions::default())
         .unwrap();
 
-    // Native Antigravity returns UnsupportedAgent (not NotLaunchedBySigo) until SIGO-1033 wires its adapter.
+    // Native Antigravity is wired through AgyAdapter (SIGO-1033) and never returns
+    // UnsupportedAgent or NotLaunchedBySigo.
     call.send_request(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Open(OpenConversation {
@@ -1029,7 +1030,7 @@ async fn antigravity_reports_unsupported_agent_and_set_config_returns_unavailabl
     assert!(matches!(
         resp.payload,
         Some(channel_response::Payload::Unavailable(ev))
-            if ev.reason == UnavailableReason::UnsupportedAgent as i32
+            if ev.reason != UnavailableReason::UnsupportedAgent as i32
     ));
 
     // Legacy `agy` app also returns UnsupportedAgent now that Chat bridge is removed.

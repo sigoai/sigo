@@ -2,6 +2,7 @@
 
 mod cloud_host;
 mod conversations_adapter;
+mod conversations_agy;
 mod conversations_channel;
 mod conversations_codex;
 mod explainer_outbox;

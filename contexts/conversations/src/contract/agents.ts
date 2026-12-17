@@ -54,11 +54,11 @@ export const CHAT_AGENTS: readonly ChatAgent[] = [
     suggests: false,
   },
   {
-    // Native Antigravity TUI; wired to the transcript adapter in SIGO-1033.
     app: "antigravity",
     name: "Antigravity",
     runtime: "antigravity",
     program: "antigravity",
+    source: "transcript",
     handsBack: false,
     suggests: false,
   },

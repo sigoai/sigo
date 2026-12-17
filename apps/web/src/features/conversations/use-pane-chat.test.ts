@@ -62,16 +62,20 @@ test("hand-typed Codex without a Sigo launch hook still offers the Chat switcher
   expect(pane.result.current.view).toBe("terminal");
 });
 
-test("Antigravity reports an explicit unsupported reason without mentioning the Create menu", () => {
+test("Antigravity exposes the Chat switcher for hand-typed terminals and defaults to Terminal on Web/Desktop", () => {
+  vi.mocked(getConversationsClient).mockReturnValue(
+    createConversationsClient({ connect: () => new Promise(() => undefined) }),
+  );
   const client = environmentClient({ via: "local", environmentId: "env" });
   const reference = { environmentId: "env", coreId: "core", address: "t-agy" };
   const pane = renderHook(() =>
     usePaneChat(client, reference, true, "antigravity", false, "t-agy:view"),
   );
-  expect(pane.result.current.available).toBe(false);
+  expect(pane.result.current.available).toBe(true);
   expect(pane.result.current.view).toBe("terminal");
-  expect(pane.result.current.reason).toBe("Chat is not available for this agent yet");
-  expect(pane.result.current.reason).not.toContain("Create menu");
+  act(() => pane.result.current.setView("chat"));
+  expect(pane.result.current.view).toBe("chat");
+  vi.mocked(getConversationsClient).mockReset();
 });
 
 test("connecting only while a client opens the conversation, not while Chat cannot follow the terminal", () => {

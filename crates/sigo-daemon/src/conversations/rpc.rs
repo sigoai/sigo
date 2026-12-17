@@ -49,8 +49,8 @@ use crate::agents::inbox_service::resolve_caller_holder;
 pub use crate::conversations::adapter::resolve_claude_home;
 use crate::conversations::adapter::{
     AdapterPaths, AnswerContext, CORE_INPUT_TIMEOUT, ChatAdapter, FeedEvent, OpenFeed,
-    OpenQuestion, ReadFeedRequest, ResolvedConversation, ResolvedWithAdapter, StopAction,
-    TerminalFacts,
+    OpenQuestion, ReadFeedRequest, ResolvedConversation, ResolvedWithAdapter, ScreenState,
+    StopAction, TerminalFacts,
 };
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, chunk_within_budget};
 use crate::conversations::images::{
@@ -267,6 +267,7 @@ async fn send_chat_message_to_terminal(
     state: &DaemonRpcState,
     caller: &SessionCaller,
     reference: &ConversationTerminalRef,
+    adapter: Option<Arc<dyn ChatAdapter>>,
     text: String,
 ) -> Result<(), SendFailureReason> {
     if !caller_may_control(state, caller) {
@@ -275,6 +276,32 @@ async fn send_chat_message_to_terminal(
     let Some(session) = find_live_local_core_for_terminal(state, reference).await else {
         return Err(SendFailureReason::Unavailable);
     };
+    let adapter = match adapter {
+        Some(a) => Some(a),
+        None => resolve_terminal_facts(state, reference)
+            .await
+            .and_then(|facts| {
+                facts
+                    .app
+                    .as_deref()
+                    .and_then(|app| state.chat_adapters.get(app))
+            }),
+    };
+    if let Some(ref adapter) = adapter
+        && adapter.checks_screen_before_send()
+    {
+        let read = session
+            .terminal_read(TerminalReadParams {
+                caller: None,
+                lines: Some(0),
+                terminal: reference.address.clone(),
+            })
+            .await
+            .map_err(|_| SendFailureReason::Unavailable)?;
+        if adapter.detect_screen(&read.text) != ScreenState::Ready {
+            return Err(SendFailureReason::Blocked);
+        }
+    }
     let opts = CoreRpcCallOptions {
         timeout: Some(CORE_INPUT_TIMEOUT),
         write: true,
@@ -793,7 +820,7 @@ async fn run_channel_coordinator(
                         });
                     }
                     InternalEvent::Feed { id, event } => {
-                        let Some(active) = feeds.get(&id) else {
+                        let Some(active) = feeds.get_mut(&id) else {
                             continue;
                         };
                         let adapter = Arc::clone(&active.adapter);
@@ -824,6 +851,35 @@ async fn run_channel_coordinator(
                                     payload: Some(channel_response::Payload::Config(ConfigEvent {
                                         options,
                                     })),
+                                });
+                            }
+                            FeedEvent::Reopened {
+                                conversation_id,
+                                history,
+                                latest_count,
+                            } => {
+                                let (entries, more) =
+                                    active.feed.reopen(conversation_id.clone(), history, latest_count);
+                                if let Ok(mut guard) = asked_by_sub.lock() {
+                                    if let Some(q) = adapter.detect_open_question(None, &entries) {
+                                        guard.insert(id, q);
+                                    } else {
+                                        guard.remove(&id);
+                                    }
+                                }
+                                #[allow(deprecated)] // `refuses_images` is retired on wire for buf FILE compatibility (ADR-0086).
+                                let opened = OpenedEvent {
+                                    conversation_id,
+                                    entries,
+                                    more,
+                                    refuses_images: false,
+                                    cursor: None,
+                                    from: None,
+                                    config_follows: false,
+                                };
+                                let _ = out_tx.send(ChannelResponse {
+                                    id,
+                                    payload: Some(channel_response::Payload::Opened(opened)),
                                 });
                             }
                             FeedEvent::Unreadable => {
@@ -941,6 +997,9 @@ async fn run_channel_coordinator(
                                     });
                                     continue;
                                 };
+                                let known_adapter = feeds
+                                    .get(&id)
+                                    .map(|active| Arc::clone(&active.adapter));
                                 let st = Arc::clone(&state);
                                 let cl = caller.clone();
                                 let tx = out_tx.clone();
@@ -949,6 +1008,7 @@ async fn run_channel_coordinator(
                                         &st,
                                         &cl,
                                         &reference,
+                                        known_adapter,
                                         send_req.text,
                                     )
                                     .await;
