@@ -384,7 +384,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       timeout: 20_000,
     });
 
-    // SIGO-118 A2: cross-computer jumps swap only the main area without remounting the sidebar. Collapse Spaces, then press Cmd+J to jump to the Needs-you terminal on the other computer:
+    // SIGO-118 A2: cross-computer jumps swap only the main area without remounting the sidebar. Collapse Spaces, then click the Inbox Next button to jump to the Needs-you terminal on the other computer:
     // focus goes to the pane and Spaces stays collapsed; then collapse Inbox and go back to local, and Inbox stays collapsed.
     await spaces
       .getByRole("button", {
@@ -393,14 +393,14 @@ test.describe("桌面汇总账号下的电脑", () => {
       .click();
     await expect(spaces).toHaveAttribute("data-state", "closed");
     const remoteTerminal = (url: URL) => isOtherComputer(url, localPath);
-    // Begin with the local terminal focused, so Cmd+J visits the remote entry.
+    // Begin with the local terminal focused, so Next visits the remote entry.
     await window
       .getByRole("region", {
         name: "alpha-agent terminal",
       })
       .locator("textarea")
       .focus();
-    await nativeKey(app, "J", ["meta"]);
+    await window.locator('[data-slot="inbox-next-button"]').click();
     await expect(window).toHaveURL(remoteTerminal, {
       timeout: 20_000,
     });

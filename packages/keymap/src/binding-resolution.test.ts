@@ -554,7 +554,7 @@ test("macOS 录制花括号时核对默认上一标签，已有显式字符仍�
   );
 });
 
-test("toggle-scratch defaults to Ctrl+`, can be rebound, and detects conflicts", () => {
+test("toggle-scratch defaults to Ctrl+` off Apple, can be rebound, and detects conflicts", () => {
   const layout = new Map([["Backquote", "`"]]);
   const ctrlBackquote: ShortcutPress = {
     key: "`",
@@ -568,7 +568,6 @@ test("toggle-scratch defaults to Ctrl+`, can be rebound, and detects conflicts",
   const supported = ["toggle-scratch", "toggle-files"] as const;
 
   for (const environment of [
-    { host: "web", platform: "macos", layout },
     { host: "web", platform: "linux", layout },
   ] as const satisfies readonly ShortcutBindingEnvironment[]) {
     const defaults = resolveShortcutBindings(environment, supported, []);
@@ -579,7 +578,6 @@ test("toggle-scratch defaults to Ctrl+`, can be rebound, and detects conflicts",
   }
 
   for (const environment of [
-    { host: "desktop", platform: "macos", layout },
     { host: "desktop", platform: "windows", layout },
     { host: "desktop", platform: "linux", layout },
   ] as const satisfies readonly ShortcutBindingEnvironment[]) {
@@ -593,9 +591,9 @@ test("toggle-scratch defaults to Ctrl+`, can be rebound, and detects conflicts",
     ).toBe("toggle-scratch");
   }
 
-  const webMac = {
+  const webLinux = {
     host: "web",
-    platform: "macos",
+    platform: "linux",
     layout,
   } as const satisfies ShortcutBindingEnvironment;
   const reboundPress: ShortcutPress = {
@@ -606,7 +604,7 @@ test("toggle-scratch defaults to Ctrl+`, can be rebound, and detects conflicts",
     metaKey: false,
     shiftKey: false,
   };
-  const rebound = resolveShortcutBindings(webMac, supported, [
+  const rebound = resolveShortcutBindings(webLinux, supported, [
     {
       action: "toggle-scratch",
       scope: "terminal",
@@ -616,13 +614,13 @@ test("toggle-scratch defaults to Ctrl+`, can be rebound, and detects conflicts",
   ]);
   expect(rebound.issues.size).toBe(0);
   expect(
-    matchEffectiveShortcut(rebound, webMac, "terminal", ctrlBackquote, () => true),
+    matchEffectiveShortcut(rebound, webLinux, "terminal", ctrlBackquote, () => true),
   ).toBeUndefined();
-  expect(matchEffectiveShortcut(rebound, webMac, "terminal", reboundPress, () => true)).toBe(
+  expect(matchEffectiveShortcut(rebound, webLinux, "terminal", reboundPress, () => true)).toBe(
     "toggle-scratch",
   );
 
-  const conflictedByChar = resolveShortcutBindings(webMac, supported, [
+  const conflictedByChar = resolveShortcutBindings(webLinux, supported, [
     {
       action: "toggle-files",
       scope: "terminal",
@@ -639,7 +637,7 @@ test("toggle-scratch defaults to Ctrl+`, can be rebound, and detects conflicts",
     conflicts: ["toggle-files"],
   });
 
-  const conflictedByPhysical = resolveShortcutBindings(webMac, supported, [
+  const conflictedByPhysical = resolveShortcutBindings(webLinux, supported, [
     {
       action: "toggle-files",
       scope: "terminal",

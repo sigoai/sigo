@@ -147,7 +147,7 @@ export function ScratchSheetHeader({
   const zoomLabel = zoomed ? "Restore Scratch" : "Zoom Scratch";
   const effectiveZoomHint = zoomHint || (isApple ? "⇧⌘Enter" : "Ctrl+Shift+Enter");
   const zoomTitle = `${zoomLabel} ${effectiveZoomHint}`;
-  const effectiveToggleHint = toggleHint || (isApple ? "⌃`" : "Ctrl+`");
+  const effectiveToggleHint = toggleHint || (isApple ? "⌘J" : "Ctrl+`");
   const hideTitle = `Hide ${effectiveToggleHint}`;
 
   return (

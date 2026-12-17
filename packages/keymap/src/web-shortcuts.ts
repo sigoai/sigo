@@ -50,8 +50,8 @@ const webChords = {
   "toggle-pane-zoom": ["Meta+Shift+Enter", "Ctrl+Shift+Enter"],
   "toggle-right-panel": ["Meta+Alt+KeyB", "Ctrl+Alt+KeyB"],
   "toggle-files": ["Meta+Shift+KeyE", ""],
-  "toggle-scratch": ["Ctrl+`", "Ctrl+`"],
-  "next-attention": ["Meta+KeyJ", ""],
+  "toggle-scratch": ["Meta+KeyJ", "Ctrl+`"],
+  "next-attention": ["", ""],
   "open-ready-explainer": ["Meta+Shift+KeyX", "Ctrl+Shift+KeyX"],
   "terminal-search": ["Meta+KeyF", "Ctrl+Shift+KeyF"],
   "copy-terminal-id": ["Meta+.", "Ctrl+Shift+."],
@@ -105,7 +105,7 @@ export function matchWebShortcut(
     (event.key === "`" || event.code === "Backquote") &&
     (mapped === undefined || mapped === "`")
   )
-    return "toggle-scratch";
+    return apple ? undefined : "toggle-scratch";
   if (event.metaKey !== apple || event.ctrlKey === apple) return undefined;
   if (
     !event.altKey &&
@@ -151,6 +151,7 @@ export function matchWebShortcut(
       "reopen-closed",
       "toggle-right-panel",
       "toggle-files",
+      "toggle-scratch",
       "next-attention",
       "open-ready-explainer",
       "terminal-search",

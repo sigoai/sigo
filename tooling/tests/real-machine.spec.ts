@@ -10,6 +10,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { cleanUp, coreRpc, evidenceDir, layoutRpc, readProbe } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { TOGGLE_SCRATCH_KEY } from "./scratch-chord.ts";
 
 const socket = process.env.SIGO_TEST_MACHINE_SOCKET;
 const machineName = process.env.SIGO_TEST_MACHINE;
@@ -587,7 +588,7 @@ test("real hc machine: summoning Scratch from a remote pane runs a sigo.scratch 
     await remotePane.click();
     await expect(remotePane.getByRole("textbox", { name: "Terminal input" })).toBeFocused();
 
-    await page.keyboard.press("Control+Backquote");
+    await page.keyboard.press(TOGGLE_SCRATCH_KEY);
     const scratchSheet = page.locator("[data-scratch-sheet]");
     await expect(scratchSheet).toBeVisible({ timeout: 15_000 });
     await expect(

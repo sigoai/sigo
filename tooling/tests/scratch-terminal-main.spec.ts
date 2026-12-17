@@ -281,7 +281,7 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
       async ({ scratchSheet, mainPane, probe, readTerminalScreen }) => {
         const beforeKeys = (await probe()).keys;
 
-        // 1. Search "scratch" in Cmd+K and verify Toggle Scratch appears with its Ctrl+` / ⌃` shortcut hint.
+        // 1. Search "scratch" in Cmd+K and verify Toggle Scratch appears with its Cmd+J / Ctrl+` shortcut hint.
         const palette = await openCommandPalette(page);
         const searchInput = palette.getByPlaceholder("Search or run a command");
         await searchInput.fill("scratch");
@@ -289,7 +289,7 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
         const toggleOption = palette.getByRole("option", { name: /Toggle Scratch/ });
         await expect(toggleOption).toBeVisible();
         await expect(toggleOption).not.toHaveAttribute("aria-disabled", "true");
-        await expect(toggleOption).toContainText(/(?:⌃`|Ctrl\+`)/);
+        await expect(toggleOption).toContainText(/(?:⌘J|Ctrl\+`)/);
 
         // 2. Executing Toggle Scratch closes Cmd+K, opens Scratch, and focuses Scratch input without focus-trap stealback.
         await toggleOption.click();

@@ -30,7 +30,7 @@ test.describe("SIGO-607: Scratch sheet drag resize, zoom, layering, and motion",
           /Zoom Scratch (?:⇧⌘Enter|Ctrl\+Shift\+Enter)/,
         );
         const hideButton = scratchSheet.getByRole("button", { name: "Hide Scratch" });
-        await expect(hideButton).toHaveAttribute("title", /Hide (?:⌃`|Ctrl\+`)/);
+        await expect(hideButton).toHaveAttribute("title", /Hide (?:⌘J|Ctrl\+`)/);
 
         await expect(scratchSheet).toHaveAttribute("data-scratch-address", /.+/);
         const scratchAddress = await scratchSheet.getAttribute("data-scratch-address");

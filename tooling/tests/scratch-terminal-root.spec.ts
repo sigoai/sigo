@@ -6,6 +6,7 @@ import { expect, test } from "@playwright/test";
 import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { createFilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { TOGGLE_SCRATCH_KEY } from "./scratch-chord.ts";
 import { withScratchWorkbench } from "./scratch-fixture.ts";
 import { addLinkedWorktree, listReplySchema, readCoreScreen } from "./scratch-terminal-fixture.ts";
 const hc = process.env.SIGO_TEST_HC;
@@ -88,7 +89,7 @@ test.describe("Scratch root following and Files rail alignment (SIGO-606)", () =
         await expect(mainInput).toBeAttached();
         await paneMain.click();
         await expect(mainInput).toBeFocused();
-        await page.keyboard.press("Control+Backquote");
+        await page.keyboard.press(TOGGLE_SCRATCH_KEY);
         await expect(scratchSheet).toBeVisible();
         await expect(scratchSheet.getByRole("heading", { name: "Scratch · repo" })).toBeVisible();
 
@@ -273,13 +274,13 @@ test.describe("Scratch root following and Files rail alignment (SIGO-606)", () =
         const filePeek = page.locator('[data-slot="file-peek"]');
         await expect(filePeek).toBeVisible();
 
-        await page.keyboard.press("Control+Backquote");
+        await page.keyboard.press(TOGGLE_SCRATCH_KEY);
         await expect(scratchSheet).toBeVisible();
         await expect(scratchSheet.getByRole("heading", { name: "Scratch · repo" })).toBeVisible();
         await expect(railRootName).toHaveText("repo");
 
         // Hide Scratch and dismiss File Peek.
-        await page.keyboard.press("Control+Backquote");
+        await page.keyboard.press(TOGGLE_SCRATCH_KEY);
         await expect(scratchSheet).toBeHidden();
         await filePeek.click();
         await page.keyboard.press("Escape");
@@ -289,7 +290,7 @@ test.describe("Scratch root following and Files rail alignment (SIGO-606)", () =
         await paneFile.click();
         await expect(railRootName).toHaveText("repo-feature");
 
-        await page.keyboard.press("Control+Backquote");
+        await page.keyboard.press(TOGGLE_SCRATCH_KEY);
         await expect(scratchSheet).toBeVisible();
         await expect(
           scratchSheet.getByRole("heading", { name: "Scratch · repo-feature" }),
@@ -305,7 +306,7 @@ test.describe("Scratch root following and Files rail alignment (SIGO-606)", () =
           .poll(() => readCoreScreen(core!.socketPath, featureScratchAddr), { timeout: 10_000 })
           .toContain(`FILE_PANE_ROOT_606=${worktreeDir}`);
 
-        await page.keyboard.press("Control+Backquote");
+        await page.keyboard.press(TOGGLE_SCRATCH_KEY);
         await expect(scratchSheet).toBeHidden();
 
         // C. Empty tab / Space: both Files rail and Scratch resolve Space repository (`repo-feature`).
@@ -313,7 +314,7 @@ test.describe("Scratch root following and Files rail alignment (SIGO-606)", () =
         await expect(page.getByText("No tabs in this Space yet.")).toBeVisible();
         await expect(railRootName).toHaveText("repo-feature");
 
-        await page.keyboard.press("Control+Backquote");
+        await page.keyboard.press(TOGGLE_SCRATCH_KEY);
         await expect(scratchSheet).toBeVisible();
         await expect(
           scratchSheet.getByRole("heading", { name: "Scratch · repo-feature" }),

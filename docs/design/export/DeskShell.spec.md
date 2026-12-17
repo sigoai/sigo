@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:0d1af8991461c801`
+- Source hash: `sha256:60697163ce59fe1b`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -249,7 +249,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - “Inbox”
           - if `{{inboxBadgeShown}}`
             - span aria-label=“{{inboxBadgeLabel}}” “{{inboxBadge}}”
-        - kbd title=“Next needs you” “⌘J”
+        - button type=“button” title=“Next needs you” “Next”
         - if `{{inboxSec.open}}`
           - each `{{groups}}` as `g`
             - section
@@ -431,7 +431,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Behind remote”
 - “Inbox”
 - “Next needs you”
-- “⌘J”
+- “Next”
 - “Pinned”
 - “Unread”
 - “{{a.title}} actions”
@@ -570,7 +570,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Collapse sidebar”
 - “Show sidebar”
 - “Hide sidebar”
-- “Ctrl+`”
+- “⌘J”
 - “OpenCode”
 - “iPhone is observing”
 - “Bots, Spaces and Inbox”

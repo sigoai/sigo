@@ -141,7 +141,7 @@ body{margin:0}
       <section aria-label="Inbox" style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px">
         <div style="{{secHeadRow}}">
           <button type="button" aria-expanded="{{inboxSec.expanded}}" onClick="{{inboxSec.toggle}}" style="{{secHead}}">Inbox<sc-if value="{{inboxBadgeShown}}" hint-placeholder-val="{{ false }}"><span aria-label="{{inboxBadgeLabel}}" style="{{badgeStyle}}">{{inboxBadge}}</span></sc-if></button>
-          <kbd title="Next needs you" style="height: 18px; flex: none; display: inline-flex; align-items: center; margin-right: 6px; padding: 0 7px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">⌘J</kbd>
+          <button type="button" title="Next needs you" style="height: 18px; flex: none; display: inline-flex; align-items: center; margin-right: 6px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; font-weight: 500; color: var(--fg-muted)">Next</button>
         </div>
         <sc-if value="{{inboxSec.open}}" hint-placeholder-val="{{ true }}">
         <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
@@ -822,7 +822,7 @@ class Component extends DCLogic {
       sidebarCollapsed: !!this.props.sidebarCollapsed, sidebarOpen: !this.props.sidebarCollapsed,
       tabCreateOpen,
       scratchRunning: this.props.scratchRunning ?? false,
-      scratchShortcut: this.props.platform === 'web' ? 'Ctrl+`' : '⌃`',
+      scratchShortcut: '⌘J',
       tabCreateExpanded: String(tabCreateOpen),
       tabCreateAgents: [
         { ...agentIcons.claude, disabled: false, opacity: 1, onClick: () => this.setState({ tabCreateOpen: false }) },

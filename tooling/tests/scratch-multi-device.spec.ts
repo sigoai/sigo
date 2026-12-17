@@ -16,6 +16,7 @@ import {
 import { createFilesRepoFixture, type FilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
 import { terminalCanvas } from "./scene-fixture.ts";
+import { TOGGLE_SCRATCH_KEY } from "./scratch-chord.ts";
 
 const hc = process.env.SIGO_TEST_HC;
 test.skip(!hc, "Requires an isolated real hc");
@@ -75,7 +76,7 @@ function makeDeviceHandle(page: Page, screen: ScreenReader): DeviceHandle {
     scratchSheet,
     scratchInput,
     screen,
-    pressToggleScratch: () => page.keyboard.press("Control+Backquote"),
+    pressToggleScratch: () => page.keyboard.press(TOGGLE_SCRATCH_KEY),
     async focusMainPane() {
       await mainPane.click();
       await expect(mainInput).toBeFocused();

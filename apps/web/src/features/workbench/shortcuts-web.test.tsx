@@ -83,12 +83,12 @@ test("Web 宿主保留的关闭键优先于分屏字符，单独 AltGraph 标志
   }
 });
 
-test("Web 的 ⌘J 仅在可执行的终端输入焦点内消费", () => {
+test("Web 的 ⌘J（临时终端）在可执行时于工作台任意位置消费", () => {
   const userAgent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Macintosh");
   const stop = startShortcuts(undefined);
   const open = vi.fn();
   function Workbench({ available }: { available: boolean }) {
-    useShortcut("next-attention", open, { available });
+    useShortcut("toggle-scratch", open, { available });
     return (
       <>
         <button type="button">工作台</button>
@@ -101,8 +101,8 @@ test("Web 的 ⌘J 仅在可执行的终端输入焦点内消费", () => {
     const { getByRole, rerender } = render(<Workbench available />);
     const outside = getByRole("button");
     outside.focus();
-    expect(fireEvent.keyDown(outside, press)).toBe(true);
-    expect(fireEvent.keyUp(outside, press)).toBe(true);
+    expect(fireEvent.keyDown(outside, press)).toBe(false);
+    expect(fireEvent.keyUp(outside, press)).toBe(false);
     const input = getByRole("textbox");
     input.focus();
     expect(fireEvent.keyDown(input, { ...press, isComposing: true })).toBe(true);
@@ -111,7 +111,7 @@ test("Web 的 ⌘J 仅在可执行的终端输入焦点内消费", () => {
     rerender(<Workbench available={false} />);
     expect(fireEvent.keyDown(input, press)).toBe(true);
     expect(fireEvent.keyUp(input, press)).toBe(true);
-    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledTimes(2);
   } finally {
     stop();
     userAgent.mockRestore();

@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:e93f77e8b6242793`
+- Source hash: `sha256:e6ac071dd7953531`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -314,7 +314,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{footer}}”
       - if `{{hasFooterMore}}`
         - “{{footerMore}}”
-        - kbd “⌘J Next”
+        - button type=“button” “Next”
   - if `{{hasExit}}`
     - “{{exit}}”
     - button type=“button” “Rerun”
@@ -364,7 +364,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unified diff”
 - “Command positions”
 - “Release to send file”
-- “⌘J Next”
+- “Next”
 - “Rerun”
 - “Close pane”
 

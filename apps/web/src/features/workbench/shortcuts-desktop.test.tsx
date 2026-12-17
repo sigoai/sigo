@@ -413,11 +413,11 @@ test("动作集合变了但这条提示没变时，读提示的组件不重渲�
 });
 
 test.each([
-  { ua: "Macintosh", label: "⌃`", reboundLabel: "⌃⇧Y" },
+  { ua: "Macintosh", label: "⌘J", reboundLabel: "⌃⇧Y" },
   { ua: "Windows", label: "Ctrl+`", reboundLabel: "Ctrl+Shift+Y" },
   { ua: "Linux", label: "Ctrl+`", reboundLabel: "Ctrl+Shift+Y" },
 ])(
-  "Desktop $ua toggles Scratch on Ctrl+`, allows toggle inside .scratch-sheet, blocks modal dialogs, and applies rebinding",
+  "Desktop $ua toggles Scratch on its default chord (Cmd+J on macOS, Ctrl+` elsewhere), allows toggle inside .scratch-sheet, blocks modal dialogs, and applies rebinding",
   async ({ ua, label, reboundLabel }) => {
     const platformName = ua === "Macintosh" ? "macos" : ua === "Windows" ? "windows" : "linux";
     const storageKey = `sigo:keyboard:desktop:${platformName}`;
@@ -428,6 +428,7 @@ test.each([
       value: async () =>
         new Map([
           ["Backquote", "`"],
+          ["KeyJ", "j"],
           ["KeyY", "y"],
         ]),
     });
@@ -469,7 +470,10 @@ test.each([
         }),
       );
 
-      const ctrlBackquote = { key: "`", code: "Backquote", ctrlKey: true };
+      const ctrlBackquote =
+        ua === "Macintosh"
+          ? { key: "j", code: "KeyJ", metaKey: true }
+          : { key: "`", code: "Backquote", ctrlKey: true };
       expect(fireEvent.keyDown(mainInput, ctrlBackquote)).toBe(false);
       expect(fireEvent.keyUp(mainInput, ctrlBackquote)).toBe(false);
       expect(toggle).toHaveBeenCalledTimes(1);

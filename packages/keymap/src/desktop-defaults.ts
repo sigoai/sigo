@@ -86,8 +86,9 @@ export const DESKTOP_DEFAULTS = {
   "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
   "toggle-right-panel": ["workbench", "Meta+Alt+b", "Ctrl+Alt+b", "Ctrl+Alt+b"],
   "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
-  "toggle-scratch": ["workbench", "Ctrl+`", "Ctrl+`", "Ctrl+`"],
-  "next-attention": ["workbench", "Meta+j", "", ""],
+  "toggle-scratch": ["workbench", "Meta+j", "Ctrl+`", "Ctrl+`"],
+  // No default chord: Cmd+J belongs to toggle-scratch. Reach it from the Inbox/pane "Next" buttons or the palette.
+  "next-attention": ["workbench", "", "", ""],
   copy: ["terminal", "Meta+c", "Ctrl+Shift+c", "Ctrl+Shift+c"],
   paste: ["terminal", "Meta+v", "Ctrl+Shift+v", "Ctrl+Shift+v"],
   "font-increase": [

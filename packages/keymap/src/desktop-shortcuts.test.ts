@@ -64,8 +64,8 @@ test("桌面三平台逐项声明父规格的默认组合、别名与作用域",
     "toggle-sidebar": ["workbench", "Meta+b", "Ctrl+Shift+b", "Ctrl+Shift+b"],
     "toggle-right-panel": ["workbench", "Meta+Alt+b", "Ctrl+Alt+b", "Ctrl+Alt+b"],
     "toggle-files": ["workbench", "Meta+Shift+e", "", ""],
-    "toggle-scratch": ["workbench", "Ctrl+`", "Ctrl+`", "Ctrl+`"],
-    "next-attention": ["workbench", "Meta+j", "", ""],
+    "toggle-scratch": ["workbench", "Meta+j", "Ctrl+`", "Ctrl+`"],
+    "next-attention": ["workbench", "", "", ""],
     copy: ["terminal", "Meta+c", "Ctrl+Shift+c", "Ctrl+Shift+c"],
     paste: ["terminal", "Meta+v", "Ctrl+Shift+v", "Ctrl+Shift+v"],
     "font-increase": [
@@ -147,7 +147,7 @@ test("binding, space, and numpad labels are all English", () => {
   expect(desktopShortcutBindings("toggle-right-panel", "macos", false)).toEqual([
     keyboardLayoutUnconfirmed,
   ]);
-  expect(desktopShortcutBindings("toggle-scratch", "macos", true)).toEqual(["⌃`"]);
+  expect(desktopShortcutBindings("toggle-scratch", "macos", true)).toEqual(["⌘J"]);
   expect(desktopShortcutBindings("toggle-scratch", "windows", true)).toEqual(["Ctrl+`"]);
   expect(desktopShortcutBindings("toggle-scratch", "linux", true)).toEqual(["Ctrl+`"]);
   expect(desktopShortcutBindings("toggle-scratch", "macos", false)).toEqual([

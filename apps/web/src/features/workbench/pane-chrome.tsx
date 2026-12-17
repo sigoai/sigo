@@ -11,7 +11,7 @@ import {
   otherInputNoticeLabel,
   waitedLabel,
 } from "./pane-status.ts";
-import { useShortcutHint } from "./shortcuts.ts";
+import { runShortcut, useShortcutHint } from "./shortcuts.ts";
 import { useNow } from "./use-now.ts";
 import { useWorkbench } from "./workbench-context.ts";
 
@@ -105,10 +105,19 @@ export function PaneAttentionBar({
           {others === 1 ? "1 more needs you" : `${others} more need you`}
         </span>
       )}
-      {nextHint && (
-        <kbd className="inline-flex h-5.5 items-center rounded-capsule bg-fill-regular px-2.5 font-sans text-caption font-normal text-fg-muted">
-          {nextHint} Next
-        </kbd>
+      {others > 0 && (
+        <button
+          type="button"
+          data-slot="pane-next-button"
+          title={nextHint ? `Next needs you (${nextHint})` : "Next needs you"}
+          onClick={() => {
+            runShortcut("next-attention");
+          }}
+          className="inline-flex h-5.5 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-regular px-2.5 font-sans text-caption font-normal text-fg-muted transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+        >
+          Next
+          {nextHint && <span className="text-fg-subtle">{nextHint}</span>}
+        </button>
       )}
     </div>
   );
