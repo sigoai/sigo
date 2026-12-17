@@ -49,7 +49,15 @@ export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
   unavailable: "This terminal can no longer take input.",
   not_open: "Chat is not connected yet. Try again in a moment.",
   unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
+  has_draft: "The terminal has unsent text. Replace it or open the terminal to keep it.",
 };
+
+/** Draft-protection confirmation dialog copy shared across Web, Desktop, and Mobile (ADR-0086, SIGO-1037). */
+export const CHAT_DRAFT_GUARD_TITLE = "Terminal has unsent text";
+export const CHAT_DRAFT_GUARD_DESCRIPTION =
+  "Sending from Chat will replace what is currently typed in the terminal input.";
+export const CHAT_DRAFT_GUARD_REPLACE = "Replace and send";
+export const CHAT_DRAFT_GUARD_OPEN_TERMINAL = "Open terminal";
 
 /** Why a picked option did not go in whole (decision 0131); the terminal shows where the question stands. */
 export const CHAT_ANSWER_FAILURE_COPY: Record<ConversationAnswerFailure, string> = {

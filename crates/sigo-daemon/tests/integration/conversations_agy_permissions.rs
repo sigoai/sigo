@@ -765,6 +765,7 @@ async fn agy_permission_screen_emits_card_answers_each_key_and_rejects_stale_and
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 102,
             text: "do not blind type".to_owned(),
+            replace_draft: false,
         })),
     })
     .await

@@ -92,6 +92,8 @@ message CloseConversation {}
 message SendMessage {
   uint64 seq = 1 [jstype = JS_NUMBER];
   string text = 2;
+  // Clear user-typed terminal input draft before pasting this message (ADR-0086, SIGO-1037).
+  bool replace_draft = 3;
 }
 
 message ImageSlice {
@@ -447,6 +449,7 @@ enum SendFailureReason {
   SEND_FAILURE_REASON_UNAVAILABLE = 3;
   SEND_FAILURE_REASON_NOT_OPEN = 4;
   SEND_FAILURE_REASON_UNKNOWN = 5;
+  SEND_FAILURE_REASON_HAS_DRAFT = 6;
 }
 
 enum StopFailureReason {
@@ -561,6 +564,8 @@ message SentEvent {
 message SendFailedEvent {
   uint64 seq = 1 [jstype = JS_NUMBER];
   SendFailureReason reason = 2;
+  // Present when reason is SEND_FAILURE_REASON_HAS_DRAFT: the unsent text currently in the terminal input line.
+  optional string draft = 3;
 }
 
 message StoppedEvent {

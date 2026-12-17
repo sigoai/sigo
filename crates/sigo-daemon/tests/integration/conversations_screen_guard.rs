@@ -689,6 +689,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 10,
             text: "do not confirm brew upgrade".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -741,6 +742,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
             payload: Some(channel_request::Payload::Send(SendMessage {
                 seq,
                 text: "blocked".to_owned(),
+                replace_draft: false,
             })),
         })
         .await
@@ -794,6 +796,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 114,
             text: "blocked on recognized prompt".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -840,6 +843,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 14,
             text: "safe codex message".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -908,6 +912,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
             payload: Some(channel_request::Payload::Send(SendMessage {
                 seq: seq_base,
                 text: "blocked claude send".to_owned(),
+                replace_draft: false,
             })),
         })
         .await
@@ -962,6 +967,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 28,
             text: "cannot chat during prompt".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -987,6 +993,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 29,
             text: "safe claude message".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -1061,6 +1068,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
             payload: Some(channel_request::Payload::Send(SendMessage {
                 seq,
                 text: "blocked agy send".to_owned(),
+                replace_draft: false,
             })),
         })
         .await
@@ -1120,6 +1128,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 40,
             text: "first prompt blocked".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -1148,6 +1157,7 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 41,
             text: "first prompt allowed".to_owned(),
+            replace_draft: false,
         })),
     })
     .await

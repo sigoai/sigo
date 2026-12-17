@@ -501,7 +501,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         sent_texts: Mutex::new(Vec::new()),
         sent_keys: Mutex::new(Vec::new()),
         interrupt_outcome: Mutex::new("stopped".to_owned()),
-        screen_text: Mutex::new(format!("{rule}\n❯ run the tests\n{rule}\n")),
+        screen_text: Mutex::new(format!("{rule}\n❯\u{00a0}run the tests\n{rule}\n")),
         put_dir: put_dir.clone(),
         put_buffers: Mutex::new(std::collections::HashMap::new()),
     });
@@ -648,12 +648,13 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         other => panic!("expected Entries, got {other:?}"),
     }
 
-    // Send message -> clears input + pastes text.
+    // Send message -> suggestion is not a user draft, so pastes text with zero clear keys.
     call.send_request(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 2,
             text: "hello agent".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -667,7 +668,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         mock_core.sent_texts.lock().await.as_slice(),
         ["hello agent"]
     );
-    assert_eq!(mock_core.sent_keys.lock().await[0].len(), 64);
+    assert!(mock_core.sent_keys.lock().await.is_empty());
 
     // Suggestion reads screen text.
     call.send_request(&ChannelRequest {

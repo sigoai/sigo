@@ -19,6 +19,7 @@ import {
   conversationStopFailureSchema,
   conversationsEndReasonSchema,
   conversationsErrorCodeSchema,
+  MAX_CONVERSATION_MESSAGE_CHARS,
   requestIdSchema,
 } from "./protocol-schemas.ts";
 
@@ -79,6 +80,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       op: z.ZodLiteral<"send_failed">;
       seq: z.ZodNumber;
       reason: typeof conversationSendFailureSchema;
+      draft: z.ZodOptional<z.ZodString>;
     }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"stopped">; seq: z.ZodNumber }>,
     z.ZodObject<{
@@ -192,6 +194,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("send_failed"),
     seq: requestIdSchema,
     reason: conversationSendFailureSchema,
+    draft: z.string().max(MAX_CONVERSATION_MESSAGE_CHARS).optional(),
   }),
   z.object({ id: requestIdSchema, op: z.literal("stopped"), seq: requestIdSchema }),
   z.object({

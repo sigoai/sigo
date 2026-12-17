@@ -2,7 +2,6 @@ import type { ConversationState } from "@sigo/conversations/client";
 import type {
   ConversationEntry,
   ConversationNeedsTerminalReason,
-  ConversationSendFailure,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import {
@@ -23,7 +22,7 @@ import type { ReadChatImage } from "@sigo/files/client";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
 import { SquareTerminal } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   Button,
@@ -39,6 +38,7 @@ import {
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
+import { ChatDraftGuardDialog } from "./chat-draft-guard-dialog.tsx";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 import type { ChatRequestState } from "./use-chat-request.ts";
 import type { usePaneChatView } from "./use-pane-chat-view.ts";
@@ -65,13 +65,21 @@ async function attachImage(
   return undefined;
 }
 
-/** Sends a composer message; anything but `sent` is explained, and the text goes back into the composer. */
+interface PendingDraftConflict {
+  readonly pendingText: string;
+  readonly draft: string;
+  readonly resolve: (sent: boolean) => void;
+}
+
+/** Sends a composer message; `has_draft` prompts the user to replace or open the terminal (SIGO-1037). */
 async function sendMessage(
-  send: (text: string) => Promise<"sent" | ConversationSendFailure>,
+  send: PaneChatAgent["send"],
   text: string,
+  onDraftConflict: (draft: string, pendingText: string) => Promise<boolean>,
 ): Promise<boolean> {
   const outcome = await send(text);
   if (outcome === "sent") return true;
+  if (typeof outcome !== "string") return onDraftConflict(outcome.draft, text);
   toast.error(CHAT_SEND_FAILURE_COPY[outcome]);
   return false;
 }
@@ -247,6 +255,63 @@ export function PaneChatBody({
   readonly onRetry: () => void;
 }) {
   const desktopBridge = useDesktopBridge();
+  const [draftConflict, setDraftConflict] = useState<PendingDraftConflict>();
+  const [replacingDraft, setReplacingDraft] = useState(false);
+  const conflictRef = useRef<PendingDraftConflict | undefined>(undefined);
+  useEffect(
+    () => () => {
+      conflictRef.current?.resolve(false);
+    },
+    [],
+  );
+
+  function askDraftConflict(draft: string, pendingText: string): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      conflictRef.current?.resolve(false);
+      const next: PendingDraftConflict = { pendingText, draft, resolve };
+      conflictRef.current = next;
+      setDraftConflict(next);
+    });
+  }
+
+  async function replaceDraftAndSend() {
+    const conflict = draftConflict;
+    if (!conflict || replacingDraft) return;
+    setReplacingDraft(true);
+    try {
+      const outcome = await agent.send(conflict.pendingText, { replaceDraft: true });
+      conflictRef.current = undefined;
+      setDraftConflict(undefined);
+      if (outcome === "sent") {
+        conflict.resolve(true);
+        return;
+      }
+      const reason = typeof outcome === "string" ? outcome : outcome.reason;
+      toast.error(CHAT_SEND_FAILURE_COPY[reason]);
+      conflict.resolve(false);
+    } finally {
+      setReplacingDraft(false);
+    }
+  }
+
+  function openTerminalForDraft() {
+    const conflict = draftConflict;
+    if (!conflict || replacingDraft) return;
+    conflictRef.current = undefined;
+    setDraftConflict(undefined);
+    conflict.resolve(false);
+    // Let ChatComposer restore and persist the pending message before switching away from Chat.
+    setTimeout(onTerminal, 0);
+  }
+
+  function cancelDraftConflict() {
+    const conflict = draftConflict;
+    if (!conflict || replacingDraft) return;
+    conflictRef.current = undefined;
+    setDraftConflict(undefined);
+    conflict.resolve(false);
+  }
+
   const images = files?.images;
   const config = "config" in state ? state.config : undefined;
   const { settings, onSetting } = useAgentSettings(config, {
@@ -324,17 +389,33 @@ export function PaneChatBody({
       tasksFolded={agent.tasksFolded}
       onTasksFolded={agent.setTasksFolded}
       // A snapshot is read-only: no composer until the live conversation opens.
-      onSend={snapshot ? undefined : (text) => sendMessage(agent.send, text)}
+      onSend={snapshot ? undefined : (text) => sendMessage(agent.send, text, askDraftConflict)}
       onKey={request.onKey}
       onAnswer={request.onAnswer}
       onTerminal={onTerminal}
+    />
+  );
+  const draftDialog = (
+    <ChatDraftGuardDialog
+      draft={draftConflict?.draft}
+      replacing={replacingDraft}
+      onReplace={() => void replaceDraftAndSend()}
+      onOpenTerminal={openTerminalForDraft}
+      onCancel={cancelDraftConflict}
     />
   );
   const needsTerminal =
     !snapshot && (state.status === "open" || state.status === "notStarted")
       ? state.needsTerminal
       : undefined;
-  if (!snapshot && !needsTerminal) return thread;
+  if (!snapshot && !needsTerminal) {
+    return (
+      <>
+        {thread}
+        {draftDialog}
+      </>
+    );
+  }
   // The live conversation needs the terminal or cannot be followed: keep the thread `h-full min-h-0`
   // so it shrinks cleanly to make room for the top banner or bottom offline notice.
   return (
@@ -355,6 +436,7 @@ export function PaneChatBody({
           Showing last known messages. This snapshot is not live.
         </p>
       )}
+      {draftDialog}
     </div>
   );
 }

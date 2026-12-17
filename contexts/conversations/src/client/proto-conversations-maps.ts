@@ -66,6 +66,7 @@ export const SEND_FAILURES: Readonly<Record<number, ConversationSendFailure>> = 
   [SendFailureReason.UNAVAILABLE]: "unavailable",
   [SendFailureReason.NOT_OPEN]: "not_open",
   [SendFailureReason.UNKNOWN]: "unknown",
+  [SendFailureReason.HAS_DRAFT]: "has_draft",
 };
 
 export const STOP_FAILURES: Readonly<Record<number, ConversationStopFailure>> = {

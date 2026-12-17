@@ -1,4 +1,8 @@
-import type { ConversationsClient, ConversationState } from "@sigo/conversations/client";
+import type {
+  ConversationSendOutcome,
+  ConversationsClient,
+  ConversationState,
+} from "@sigo/conversations/client";
 import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
@@ -30,7 +34,7 @@ const fake = vi.hoisted(() => ({
   attachmentChoice: 0,
   pick: vi.fn(),
   listeners: new Set<() => void>(),
-  send: vi.fn(async (): Promise<string> => "sent"),
+  send: vi.fn(async (): Promise<ConversationSendOutcome> => "sent"),
   inbox: undefined as TerminalInbox | undefined,
   preview: vi.fn(async () => ({ status: "current", tail: ["Advance?", "  1. Yes"], agent: null })),
   reply: vi.fn(async () => ({ status: "sent" })),
@@ -50,11 +54,18 @@ vi.mock("react-native", () => ({
     showActionSheetWithOptions: (_: unknown, choose: (choice: number) => void) =>
       choose(fake.attachmentChoice),
   },
+  Modal: "Modal",
+  ScrollView: "ScrollView",
+  Text: "Text",
   View: "View",
 }));
 vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: fake.pick }));
 vi.mock("expo-clipboard", () => ({ getImageAsync: vi.fn() }));
-vi.mock("./ui/index.ts", () => ({ Callout: "Callout", ChatThread: "ChatThread" }));
+vi.mock("./ui/index.ts", () => ({
+  Button: "Button",
+  Callout: "Callout",
+  ChatThread: "ChatThread",
+}));
 vi.mock("./inbox/inbox-screen.tsx", () => ({ useNow: () => 1_000 }));
 vi.mock("./conversations-channel.ts", () => {
   const client = {
@@ -116,7 +127,7 @@ function setState(state: ConversationState) {
 }
 
 async function render(node: ReactElement): Promise<Root> {
-  const renderer = createRoot({ textComponentTypes: ["Text", "Callout"] });
+  const renderer = createRoot({ textComponentTypes: ["Text", "Callout", "Button"] });
   await act(async () => renderer.render(node));
   return renderer;
 }
@@ -694,5 +705,78 @@ test("renders agy screen permission card on Mobile, sends exact digit/esc keys, 
   await act(async () => props.onKey("1"));
   expect(notice(renderer)).toBe("This device can view this terminal but not type into it.");
 
+  await act(async () => renderer.unmount());
+});
+
+test("shows draft confirmation modal on has_draft with Replace and send and Open terminal actions (SIGO-1037)", async () => {
+  fake.state = { status: "open", conversationId: "c-draft", entries: [] };
+  const onTerminal = vi.fn();
+  const renderer = await render(
+    <TerminalChat
+      environment={{} as EnvironmentConnection}
+      reference={reference}
+      draftTarget={defaultDraftTarget}
+      active
+      onTerminal={onTerminal}
+      onInbox={vi.fn()}
+    />,
+  );
+
+  // 1. Open terminal cancels send (keeps Chat composer draft) and switches to Terminal.
+  fake.send.mockResolvedValueOnce({
+    ok: false,
+    reason: "has_draft",
+    draft: "half typed on computer",
+  });
+  let openTerminalOutcome: boolean | undefined;
+  let sendPromise: Promise<boolean>;
+  await act(async () => {
+    sendPromise = thread(renderer).props.onSend("chat message");
+    await Promise.resolve();
+  });
+  const draftText = renderer.container.queryAll(
+    (node) => node.props.testID === "chat-draft-guard-text",
+  )[0];
+  expect(draftText?.props.children).toBe("half typed on computer");
+
+  const openBtn = renderer.container.queryAll(
+    (node) => node.props.testID === "chat-draft-guard-open-terminal",
+  )[0];
+  expect(openBtn?.props.children).toBe("Open terminal");
+  await act(async () => {
+    openBtn?.props.onPress();
+    openTerminalOutcome = await sendPromise!;
+  });
+  expect(openTerminalOutcome).toBe(false);
+  expect(onTerminal).toHaveBeenCalledOnce();
+  expect(
+    renderer.container.queryAll((node) => node.props.testID === "chat-draft-guard-dialog"),
+  ).toHaveLength(0);
+
+  // 2. Replace and send retries with { replaceDraft: true } and resolves true.
+  fake.send.mockResolvedValueOnce({
+    ok: false,
+    reason: "has_draft",
+    draft: "half typed on computer",
+  });
+  fake.send.mockResolvedValueOnce("sent");
+  let replaceOutcome: boolean | undefined;
+  await act(async () => {
+    sendPromise = thread(renderer).props.onSend("chat message");
+    await Promise.resolve();
+  });
+  const replaceBtn = renderer.container.queryAll(
+    (node) => node.props.testID === "chat-draft-guard-replace",
+  )[0];
+  expect(replaceBtn?.props.children).toBe("Replace and send");
+  await act(async () => {
+    replaceBtn?.props.onPress();
+    replaceOutcome = await sendPromise!;
+  });
+  expect(replaceOutcome).toBe(true);
+  expect(fake.send).toHaveBeenLastCalledWith(reference, "chat message", { replaceDraft: true });
+  expect(
+    renderer.container.queryAll((node) => node.props.testID === "chat-draft-guard-dialog"),
+  ).toHaveLength(0);
   await act(async () => renderer.unmount());
 });

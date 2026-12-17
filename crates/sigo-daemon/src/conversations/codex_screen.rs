@@ -9,7 +9,8 @@
 //!   directory trust dialog, interactive picker (`/resume`, `/model`, etc.), sign-in flow, or
 //!   unrecognized non-input screen.
 //!
-//! Input-line draft extraction extends this module in SIGO-1037.
+//! Input-line draft extraction (ADR-0086, SIGO-1037) reads user-typed text from the prompt line
+//! while ignoring empty prompts and placeholder/dim text.
 
 use sigo_protocol::conversations::v1::NeedsTerminalReason;
 
@@ -160,6 +161,78 @@ fn is_numbered_menu_choice(body: &str) -> bool {
     digit_end > 0 && bytes.get(digit_end) == Some(&b'.')
 }
 
+fn is_dim_ansi_prefix(text: &str) -> bool {
+    let trimmed = text.trim_start_matches(' ');
+    trimmed.starts_with("\x1b[2m")
+        || trimmed.starts_with("\x1b[90m")
+        || trimmed.starts_with("\x1b[38;5;24")
+}
+
+fn is_codex_placeholder(body: &str) -> bool {
+    if body.is_empty() {
+        return true;
+    }
+    if body.starts_with("Try \"") && body.ends_with('"') {
+        return true;
+    }
+    matches!(
+        body,
+        "Ask Codex to do anything"
+            | "Ask Codex anything"
+            | "Type a message..."
+            | "Type a message…"
+            | "Write tests for @filename"
+            | "Explain this codebase"
+            | "Summarize recent commits"
+            | "Find and fix a bug in @filename"
+            | "Improve documentation in @filename"
+            | "Implement {feature}"
+    )
+}
+
+fn strip_box_sides(line: &str) -> &str {
+    let trimmed = line.trim();
+    let stripped = trimmed
+        .strip_prefix('│')
+        .or_else(|| trimmed.strip_prefix('┃'))
+        .unwrap_or(trimmed);
+    let stripped = stripped
+        .strip_suffix('│')
+        .or_else(|| stripped.strip_suffix('┃'))
+        .unwrap_or(stripped);
+    stripped.trim()
+}
+
+/// Extracts real user-typed draft text from Codex's input line, returning `None` when the screen
+/// is not at a normal input prompt or holds only empty/placeholder/dim text (ADR-0086, SIGO-1037).
+pub fn read_codex_input_draft(screen_text: &str) -> Option<String> {
+    if detect_codex_screen(screen_text) != ScreenState::Ready {
+        return None;
+    }
+    let lines: Vec<&str> = screen_text.lines().collect();
+    let window_start = lines.len().saturating_sub(ACTIVE_WINDOW_LINES * 2);
+    let prompt_rel = lines[window_start..]
+        .iter()
+        .rposition(|line| is_codex_prompt_line(line))?;
+    let prompt_idx = window_start + prompt_rel;
+
+    let raw_line = strip_box_sides(lines[prompt_idx]);
+    let after = raw_line
+        .strip_prefix('›')
+        .or_else(|| raw_line.strip_prefix('❯'))
+        .or_else(|| raw_line.strip_prefix('>'))?;
+
+    if after.starts_with('\u{00a0}') || is_dim_ansi_prefix(after) {
+        return None;
+    }
+
+    let body = after.trim();
+    if is_codex_placeholder(body) {
+        return None;
+    }
+    Some(body.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,5 +290,25 @@ mod tests {
                 reason: NeedsTerminalReason::UnrecognizedPrompt,
             }
         );
+    }
+
+    #[test]
+    fn reads_codex_input_draft_and_ignores_empty_and_placeholders() {
+        assert_eq!(read_codex_input_draft(&fixture("normal.txt")), None);
+        assert_eq!(
+            read_codex_input_draft(&fixture("draft.txt")).as_deref(),
+            Some("check the rollout parser edge case")
+        );
+        assert_eq!(read_codex_input_draft(&fixture("update_prompt.txt")), None);
+        assert_eq!(
+            read_codex_input_draft(&fixture("permission_prompt.txt")),
+            None
+        );
+
+        let placeholder = "› Ask Codex to do anything\n\n  gpt-5.4 · ? for shortcuts\n";
+        assert_eq!(read_codex_input_draft(placeholder), None);
+
+        let dim = "› \x1b[2mWrite tests for @filename\x1b[0m\n";
+        assert_eq!(read_codex_input_draft(dim), None);
     }
 }

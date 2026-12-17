@@ -1,0 +1,9 @@
+╭──────────────────────────────────────────╮
+│ >_ OpenAI Codex (v0.177.4)               │
+│ model: gpt-5.4                           │
+│ directory: ~/work/sigo                   │
+╰──────────────────────────────────────────╯
+
+› check the rollout parser edge case
+
+  gpt-5.4 · ? for shortcuts

@@ -23,7 +23,7 @@ use crate::conversations::adapter::{
 };
 pub use crate::conversations::adapter::{FeedEvent, OpenFeed, version_within};
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
-use crate::conversations::claude_screen::detect_claude_screen;
+use crate::conversations::claude_screen::{detect_claude_screen, read_claude_input_draft};
 use crate::conversations::commands::list_claude_commands;
 use crate::conversations::hooks::claude_permission_path;
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
@@ -182,6 +182,10 @@ impl ChatAdapter for ClaudeAdapter {
 
     fn detect_screen(&self, screen_text: &str) -> ScreenState {
         detect_claude_screen(screen_text)
+    }
+
+    fn read_input_draft(&self, screen_text: &str) -> Option<String> {
+        read_claude_input_draft(screen_text)
     }
 
     fn supports_suggestion(&self) -> bool {

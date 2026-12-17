@@ -596,6 +596,12 @@ pub trait ChatAdapter: Send + Sync + 'static {
         ScreenState::Ready
     }
 
+    /// Reads user-typed draft text currently sitting in the agent's terminal input line, or `None`
+    /// when the input line is empty or holds only placeholder/suggestion text (ADR-0086, SIGO-1037).
+    fn read_input_draft(&self, _screen_text: &str) -> Option<String> {
+        None
+    }
+
     /// Delivers answer keys for an open question or request to the live terminal.
     fn answer<'a>(&'a self, ctx: AnswerContext<'a>) -> BoxFuture<'a, AnswerOutcome> {
         Box::pin(default_answer_keys(ctx))
