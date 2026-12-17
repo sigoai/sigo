@@ -1,19 +1,19 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, relative } from "node:path";
-
-import { z } from "zod";
+import { join } from "node:path";
 
 import {
-  computeNativeFingerprint,
+  hasDevelopmentTeam,
   MOBILE_BUNDLE_ID,
+  physicalIosBuildArguments,
   readOfficialMobileEnv,
   resolveDeveloperDir,
   resolveMobileServiceEnv,
   shouldRebuildNative,
   type DevMobileArguments,
 } from "./dev-mobile-config.ts";
+import { collectNativeFingerprint } from "./dev-mobile-fingerprint.ts";
 import {
   ensureMetroRunning,
   readInstallRecord,
@@ -37,11 +37,6 @@ import { repositoryRoot } from "./workspace-sources.ts";
 // needed, and launches Sigo on the selected physical phone, iOS simulator, or Android device.
 
 const MOBILE_DIR = join(repositoryRoot, "apps/mobile");
-const IGNORED_MODULE_DIRS = new Set(["build", ".build", "node_modules", ".git"]);
-
-const mobilePackageSchema = z.object({
-  dependencies: z.record(z.string(), z.string()).optional(),
-});
 
 function readCommandStdout(
   command: string,
@@ -121,39 +116,6 @@ function discoverTargets(iosEnv: NodeJS.ProcessEnv, adbPath?: string): MobileTar
   return targets;
 }
 
-function walkFiles(dir: string, root: string, entries: { path: string; content: string }[]): void {
-  if (!existsSync(dir)) return;
-  for (const name of readdirSync(dir)) {
-    if (IGNORED_MODULE_DIRS.has(name) || name === ".DS_Store") continue;
-    const full = join(dir, name);
-    const stats = statSync(full);
-    if (stats.isDirectory()) {
-      walkFiles(full, root, entries);
-    } else if (stats.isFile()) {
-      entries.push({ path: relative(root, full), content: readFileSync(full, "utf8") });
-    }
-  }
-}
-
-function collectNativeFingerprint(mobileDir: string): string {
-  const entries: { path: string; content: string }[] = [];
-  const pkgPath = join(mobileDir, "package.json");
-  const pkg = mobilePackageSchema.safeParse(JSON.parse(readFileSync(pkgPath, "utf8")));
-  const deps = pkg.success && pkg.data.dependencies ? pkg.data.dependencies : {};
-  const sortedDeps = Object.keys(deps)
-    .sort()
-    .map((key) => `${key}:${deps[key] ?? ""}`)
-    .join("\n");
-  entries.push({ path: "package.json#dependencies", content: sortedDeps });
-
-  for (const rel of ["app.json", "ios/Podfile"]) {
-    const full = join(mobileDir, rel);
-    if (existsSync(full)) entries.push({ path: rel, content: readFileSync(full, "utf8") });
-  }
-  walkFiles(join(mobileDir, "modules"), mobileDir, entries);
-  return computeNativeFingerprint(entries);
-}
-
 function probeInstalledApp(
   target: MobileTarget,
   iosEnv: NodeJS.ProcessEnv,
@@ -218,6 +180,25 @@ function resolveAndroidExpoDevice(
   return avd || target.id;
 }
 
+function buildAndInstallPhysicalIos(
+  deviceId: string,
+  iosDir: string,
+  buildEnv: NodeJS.ProcessEnv,
+): void {
+  const derivedDataPath = join(iosDir, "build/run-mobile");
+  console.log("Building Sigo for the physical iPhone (updates provisioning when needed)...");
+  execFileSync("xcodebuild", physicalIosBuildArguments({ deviceId, derivedDataPath }), {
+    cwd: iosDir,
+    env: buildEnv,
+    stdio: "inherit",
+  });
+  const appPath = join(derivedDataPath, "Build/Products/Debug-iphoneos/Sigo.app");
+  execFileSync("xcrun", ["devicectl", "device", "install", "app", "--device", deviceId, appPath], {
+    env: buildEnv,
+    stdio: "inherit",
+  });
+}
+
 function buildAndInstallNative(options: {
   target: MobileTarget;
   port: number;
@@ -239,6 +220,16 @@ function buildAndInstallNative(options: {
       console.log("Syncing CocoaPods in apps/mobile/ios...");
       execFileSync("pod", ["install"], { cwd: iosDir, env: buildEnv, stdio: "inherit" });
     }
+    const pbxprojPath = join(iosDir, "Sigo.xcodeproj/project.pbxproj");
+    if (
+      options.target.kind === "physical" &&
+      existsSync(join(iosDir, "Sigo.xcworkspace")) &&
+      hasDevelopmentTeam(readFileSync(pbxprojPath, "utf8"))
+    ) {
+      buildAndInstallPhysicalIos(options.target.id, iosDir, buildEnv);
+      return;
+    }
+    // Simulators need no provisioning; without a pinned team, Expo selects one and provisions it.
     execFileSync(
       "pnpm",
       ["exec", "expo", "run:ios", "--device", options.target.id, "--no-bundler"],

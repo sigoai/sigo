@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import {
   computeNativeFingerprint,
   DevMobileUsageError,
+  hasDevelopmentTeam,
   parseDevMobileArguments,
+  physicalIosBuildArguments,
   readOfficialMobileEnv,
   resolveDeveloperDir,
   resolveMobileServiceEnv,
@@ -304,6 +306,21 @@ describe("device discovery parsers and selection", () => {
       }).id,
     ).toBe("00008140-00091C643E6B001C");
     expect(() => selectMobileTarget(targets, { filter: "android" })).toThrow(DevMobileUsageError);
+  });
+});
+
+describe("physical iPhone signing", () => {
+  it("allows provisioning updates so new capabilities refresh the cached profile", () => {
+    const args = physicalIosBuildArguments({ deviceId: "udid-1", derivedDataPath: "/tmp/dd" });
+    expect(args).toContain("-allowProvisioningUpdates");
+    expect(args).toContain("-allowProvisioningDeviceRegistration");
+    expect(args).toContain("id=udid-1");
+  });
+
+  it("detects whether the generated project pins a development team", () => {
+    expect(hasDevelopmentTeam("DEVELOPMENT_TEAM = ABCDE12345;")).toBe(true);
+    expect(hasDevelopmentTeam('DEVELOPMENT_TEAM = "";')).toBe(false);
+    expect(hasDevelopmentTeam("CODE_SIGN_STYLE = Automatic;")).toBe(false);
   });
 });
 
