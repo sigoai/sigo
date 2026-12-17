@@ -63,7 +63,7 @@ body{margin:0}
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m17 11-5-5-5 5"></path><path d="m17 18-5-5-5 5"></path></svg>
           </sc-if>
         </button>
-        <button type="button" aria-label="Hide Scratch" title="Hide ⌃`" style="{{iconBtn}}">
+        <button type="button" aria-label="Hide Scratch" title="Hide ⌘J" style="{{iconBtn}}">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
         </button>
       </header>
@@ -86,7 +86,7 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     // Scratch terminal (decision 0113). scratch: hidden = closed Scratch sheet and closed Create menu /
-    // open = summoned with Ctrl+`, a 40% sheet over the bottom of the pane grid, in control at once /
+    // open = summoned with Cmd+J (Ctrl+` off macOS), a 40% sheet over the bottom of the pane grid, in control at once /
     // running-dot = the open Create menu shows foreground activity on the Scratch item /
     // zoomed = toggle-pane-zoom with focus in the Scratch, the sheet covers the whole grid /
     // with-peek = a File peek stays open beneath the Scratch /

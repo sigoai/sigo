@@ -175,14 +175,14 @@ async function checkPanes(page: Page, core: Core, terminals: { ask: string; plai
   await inboxToggle.click();
   await expect(sidebar.getByLabel("2 items need you")).toBeVisible();
   await inboxToggle.click();
-  // The Next hint follows the platform keymap: PC Web has no next-attention chord, so the hint is absent there.
+  // The pane bar always offers a Next button; next-attention has no default chord, so it shows no key hint unless the user binds one.
   const nextHint = (await webKeyboardExpectationsFor(page)).hint("next-attention");
   for (const frame of [ask, plain]) {
     const bar = frame.locator('[data-slot="pane-attention"]');
     await expect(bar).toContainText(/^Waiting for reply · (just now|\d+ min)/);
     await expect(bar).toContainText("1 more needs you");
-    if (nextHint) await expect(bar.locator("kbd")).toHaveText(`${nextHint} Next`);
-    else await expect(bar.locator("kbd")).toHaveCount(0);
+    const next = bar.locator('[data-slot="pane-next-button"]');
+    await expect(next).toHaveText(nextHint ? `Next${nextHint}` : "Next");
   }
 
   // Plain transitions to In progress: its reply bar disappears, ask's bar drops "more need", and collapsed badge updates to 1.

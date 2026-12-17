@@ -221,27 +221,36 @@ describe("桌面默认解析", () => {
     expect(desktopShortcutLabel("command-palette", "macos")).toBe("⌘K");
     expect(desktopShortcutLabel("settings", "linux")).toBe("");
     expect(desktopShortcutLabel("next-attention", "windows")).toBe("");
-    expect(desktopShortcutLabel("toggle-scratch", "macos")).toBe("⌃`");
+    expect(desktopShortcutLabel("next-attention", "macos")).toBe("");
+    expect(desktopShortcutLabel("toggle-scratch", "macos")).toBe("⌘J");
     expect(desktopShortcutLabel("toggle-scratch", "windows")).toBe("Ctrl+`");
     expect(desktopShortcutLabel("toggle-scratch", "linux")).toBe("Ctrl+`");
   });
 
-  test("toggle-scratch defaults to Ctrl+` on all platforms without being treated as a browser host key", () => {
+  test("toggle-scratch defaults to Cmd+J on Apple and Ctrl+` elsewhere; next-attention has no default chord", () => {
     const ctrlBackquote = { ...press("Backquote", { ctrlKey: true }), key: "`" };
     expect(isShortcutId("toggle-scratch")).toBe(true);
-    expect(webShortcutChord("toggle-scratch", true)).toBe("Ctrl+`");
+    expect(webShortcutChord("toggle-scratch", true)).toBe("Meta+KeyJ");
+    expect(webShortcutChord("next-attention", true)).toBeUndefined();
+    expect(webShortcutChord("next-attention", false)).toBeUndefined();
     expect(webShortcutChord("toggle-scratch", false)).toBe("Ctrl+`");
-    expect(matchWebShortcut(ctrlBackquote, true)).toBe("toggle-scratch");
+    expect(matchWebShortcut({ ...press("KeyJ", { metaKey: true }), key: "j" }, true)).toBe(
+      "toggle-scratch",
+    );
+    expect(matchWebShortcut(ctrlBackquote, true)).toBeUndefined();
     expect(matchWebShortcut(ctrlBackquote, false)).toBe("toggle-scratch");
-    expect(matchWebShortcut(ctrlBackquote, true, "`")).toBe("toggle-scratch");
+    expect(matchWebShortcut(ctrlBackquote, true, "`")).toBeUndefined();
     expect(matchWebShortcut(ctrlBackquote, true, "§")).toBeUndefined();
     expect(matchWebShortcut({ ...ctrlBackquote, shiftKey: true }, true)).toBeUndefined();
     expect(matchWebShortcut({ ...ctrlBackquote, metaKey: true }, true)).toBeUndefined();
     expect(isWebHostKey(ctrlBackquote, true)).toBe(false);
     expect(isWebHostKey(ctrlBackquote, false)).toBe(false);
     expect(
-      resolveDesktopShortcut({ ...ctrlBackquote, character: "`" }, "macos", ["toggle-scratch"]),
-    ).toBe("toggle-scratch");
+      resolveDesktopShortcut({ ...ctrlBackquote, character: "`" }, "macos", [
+        "toggle-scratch",
+        "next-attention",
+      ]),
+    ).toBeUndefined();
     expect(
       resolveDesktopShortcut({ ...ctrlBackquote, character: "`" }, "linux", ["toggle-scratch"]),
     ).toBe("toggle-scratch");

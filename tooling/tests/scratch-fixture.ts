@@ -7,6 +7,7 @@ import { z } from "zod";
 import { coreRpc, layoutRpc, readProbe, startCore, type ProbeReading } from "./core-fixture.ts";
 import { createFilesRepoFixture, type FilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
+import { TOGGLE_SCRATCH_KEY } from "./scratch-chord.ts";
 
 const coreTerminalFactsSchema = z.object({
   address: z.string(),
@@ -129,7 +130,7 @@ export async function withScratchWorkbench(
         socketPath: coreSocket,
         scratchSheet: page.locator("[data-scratch-sheet]"),
         mainPane,
-        pressToggleScratch: () => page.keyboard.press("Control+Backquote"),
+        pressToggleScratch: () => page.keyboard.press(TOGGLE_SCRATCH_KEY),
         probe,
         async readTerminalFacts(address: string) {
           const reply = await coreRpc(coreSocket, "terminal.get", { terminal: address });

@@ -35,7 +35,7 @@ export function webShortcutImpacts(
       "split-down",
       browser === "safari" ? "add to Reading List" : "bookmark all tabs",
     ]);
-    if (browser === "firefox") entries.push(["next-attention", "browser Downloads"]);
+    if (browser === "firefox") entries.push(["toggle-scratch", "browser Downloads"]);
   } else if (
     !apple &&
     browser === "chromium" &&

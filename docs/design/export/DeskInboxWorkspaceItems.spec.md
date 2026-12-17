@@ -3,7 +3,7 @@
 # Desktop · Inbox · Workspace items (DeskInboxWorkspaceItems)
 
 - Source: [DeskInboxWorkspaceItems.dc.html](../DeskInboxWorkspaceItems.dc.html)
-- Source hash: `sha256:f08cbbb347a835fd`
+- Source hash: `sha256:a81bca21b26b508e`
 - Page title: Sigo Workbench · Inbox Workspace items
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -64,7 +64,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - button aria-expanded=“false” type=“button” “Spaces”
     - section aria-label=“Inbox”
       - button aria-expanded=“true” type=“button” “Inbox”
-      - kbd title=“Next needs you” “⌘J”
+      - button type=“button” title=“Next needs you” “Next”
       - each `{{groups}}` as `g`
         - section aria-label=“{{g.label}}”
           - button aria-expanded=“true” type=“button”
@@ -113,7 +113,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Spaces”
 - “Inbox”
 - “Next needs you”
-- “⌘J”
+- “Next”
 - “Claude”
 - “Unread”
 - “Role: Member”

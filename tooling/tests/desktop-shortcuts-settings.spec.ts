@@ -18,7 +18,7 @@ test("Desktop Keyboard Settings can rebind Toggle Scratch with immediate effect 
   const root = join(temp, "core");
   const socket = join(root, "herdr-core", "default.sock");
   const apple = process.platform === "darwin";
-  const defaultHint = apple ? "⌃`" : "Ctrl+`";
+  const defaultHint = apple ? "⌘J" : "Ctrl+`";
   const reboundHint = apple ? "⌃⇧Y" : "Ctrl+Shift+Y";
   const evidence = evidenceDir("SIGO-610");
   const files = createFilesRepoFixture();
@@ -108,8 +108,8 @@ test("Desktop Keyboard Settings can rebind Toggle Scratch with immediate effect 
     const beforeWinches = before.winches ?? 0;
     const scratchSheet = page.locator("[data-scratch-sheet]");
 
-    // Old default (Ctrl+`) no longer toggles Scratch.
-    await nativeKey(app, "`", ["control"]);
+    // Old default (Cmd+J, Ctrl+` off macOS) no longer toggles Scratch.
+    await (apple ? nativeKey(app, "J", ["meta"]) : nativeKey(app, "`", ["control"]));
     await expect(scratchSheet).toHaveCount(0);
 
     // Rebound shortcut (Ctrl+Shift+Y) immediately opens Scratch without resizing the main pane.

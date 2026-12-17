@@ -571,7 +571,7 @@ test("Stale native New terminal menu item cannot open new target after the focus
   }
 });
 
-test("Desktop Ctrl+` toggles Scratch in unauthenticated Local workbench without menu interception or pane PTY resize @desktop", async () => {
+test("Desktop Cmd+J (Ctrl+` off macOS) toggles Scratch in unauthenticated Local workbench without menu interception or pane PTY resize @desktop", async () => {
   test.skip(
     !process.env.SIGO_TEST_HC || process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires an Electron GUI session and isolated hc.",
@@ -580,7 +580,7 @@ test("Desktop Ctrl+` toggles Scratch in unauthenticated Local workbench without 
   const root = join(temp, "core");
   const socket = join(root, "herdr-core", "default.sock");
   const apple = process.platform === "darwin";
-  const expectedHint = apple ? "⌃`" : "Ctrl+`";
+  const expectedHint = apple ? "⌘J" : "Ctrl+`";
   const evidence = evidenceDir("SIGO-610");
   const files = createFilesRepoFixture();
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
@@ -649,25 +649,26 @@ test("Desktop Ctrl+` toggles Scratch in unauthenticated Local workbench without 
     });
     const menuItem = await readMenuItem();
 
-    await app.evaluate(({ BrowserWindow }) => {
+    await app.evaluate(({ BrowserWindow }, chordApple) => {
       const contents = BrowserWindow.getAllWindows()[0]?.webContents;
       const events: Array<{ type: string; key: string; code: string; control: boolean }> = [];
       contents?.on("before-input-event", (_event, input) => {
-        if (input.code === "Backquote" || input.key === "`") {
+        if (chordApple ? input.code === "KeyJ" : input.code === "Backquote" || input.key === "`") {
           events.push({
             type: input.type,
             key: input.key,
             code: input.code,
-            control: input.control,
+            // The toggle chord's modifier: Meta on macOS, Control elsewhere.
+            control: chordApple ? input.meta : input.control,
           });
         }
       });
       Reflect.set(globalThis, "scratchNativeBackquoteEvents", events);
-    });
+    }, apple);
 
     // Summon Scratch via the native Electron input path (Ctrl+`).
     const scratchSheet = page.locator("[data-scratch-sheet]");
-    await nativeKey(app, "`", ["control"]);
+    await (apple ? nativeKey(app, "J", ["meta"]) : nativeKey(app, "`", ["control"]));
     await expect(scratchSheet).toBeVisible();
     await expect(scratchSheet.getByRole("heading", { name: "Scratch · repo" })).toBeVisible();
     await expect(scratchSheet.getByText("Observing")).toHaveCount(0);
@@ -706,7 +707,7 @@ test("Desktop Ctrl+` toggles Scratch in unauthenticated Local workbench without 
     await page.screenshot({ path: join(evidence, "desktop-scratch-open.png") });
 
     // Hide Scratch via native Ctrl+` from inside Scratch's terminal input.
-    await nativeKey(app, "`", ["control"]);
+    await (apple ? nativeKey(app, "J", ["meta"]) : nativeKey(app, "`", ["control"]));
     await expect(scratchSheet).toBeHidden();
     await expect(mainInput).toBeFocused();
 

@@ -28,7 +28,7 @@ import {
 import { useLayoutLiveBatch, useLayoutPushAvailable } from "./layout-api.ts";
 import { layoutReadable } from "./layout-status.ts";
 import { PaletteMemorySync } from "./palette-memory-sync.tsx";
-import { useShortcut, useShortcutHint } from "./shortcuts.ts";
+import { runShortcut, useShortcut, useShortcutHint } from "./shortcuts.ts";
 import { ComputerSpaces } from "./sidebar-spaces.tsx";
 import { useTerminalSpaceNames } from "./terminal-spaces.ts";
 import {
@@ -305,14 +305,18 @@ export function WorkbenchSidebar({
                     Handle one by one
                   </button>
                 )}
-                {nextHint && (
-                  <kbd
-                    title="Next needs you"
-                    className="mr-1.5 inline-flex h-4.5 flex-none items-center rounded-capsule bg-fill-regular px-1.75 font-sans text-caption text-fg-subtle"
-                  >
-                    {nextHint}
-                  </kbd>
-                )}
+                <button
+                  type="button"
+                  data-slot="inbox-next-button"
+                  title={nextHint ? `Next needs you (${nextHint})` : "Next needs you"}
+                  onClick={() => {
+                    runShortcut("next-attention");
+                  }}
+                  className="mr-1.5 inline-flex h-4.5 flex-none cursor-pointer items-center gap-1 rounded-capsule border-0 bg-fill-regular px-2 text-caption font-medium text-fg-muted transition-colors outline-none hover:bg-fill-hover hover:text-fg focus-visible:ring-2 focus-visible:ring-line-focus"
+                >
+                  Next
+                  {nextHint && <span className="font-normal text-fg-subtle">{nextHint}</span>}
+                </button>
               </div>
             ),
             open: inboxOpen,

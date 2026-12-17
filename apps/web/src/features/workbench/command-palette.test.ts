@@ -60,7 +60,7 @@ describe("Command items", () => {
       const macBindings = createShortcutConfiguration(false, ["toggle-scratch"], []).labels(
         "toggle-scratch",
       );
-      expect(macBindings).toEqual(["⌃`"]);
+      expect(macBindings).toEqual(["⌘J"]);
       ua.mockReturnValue("Mozilla/5.0 (X11; Linux x86_64)");
       expect(
         createShortcutConfiguration(false, ["toggle-scratch"], []).labels("toggle-scratch"),
@@ -72,7 +72,7 @@ describe("Command items", () => {
       ]);
       expect(results.map(({ item }) => item.title)).toEqual(["Toggle Scratch"]);
       expect(results[0]?.kind).toBe("Command");
-      expect(results[0]?.item.accessories?.shortcut).toEqual(["⌃`"]);
+      expect(results[0]?.item.accessories?.shortcut).toEqual(["⌘J"]);
     } finally {
       ua.mockRestore();
     }
