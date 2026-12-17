@@ -545,7 +545,7 @@ async fn handle_read_file_stream(
             }
             _ = ctx.cancelled() => {
                 let _ = op_tx.send(true);
-                return Err(cancelled_trailer(&ctx));
+                return Err(cancelled_trailer(ctx));
             }
             _ = op_rx.wait_for(|&c| c) => {
                 return Err(FilesError::cancelled().into_trailer());
@@ -573,7 +573,7 @@ async fn handle_read_file_stream(
             let mut seq = 0u64;
             while offset < total_len {
                 if ctx.is_cancelled() {
-                    return Err(cancelled_trailer(&ctx));
+                    return Err(cancelled_trailer(ctx));
                 }
                 if *op_rx.borrow() {
                     return Err(FilesError::cancelled().into_trailer());
@@ -740,7 +740,7 @@ async fn handle_watch_stream(
             res = start_fut => res.map_err(FilesError::into_trailer)?,
             _ = ctx.cancelled() => {
                 let _ = op_tx.send(true);
-                return Err(cancelled_trailer(&ctx));
+                return Err(cancelled_trailer(ctx));
             }
             _ = op_rx.wait_for(|&c| c) => {
                 return Err(FilesError::cancelled().into_trailer());
@@ -1004,7 +1004,7 @@ async fn handle_read_diff_stream(
             }
             _ = ctx.cancelled() => {
                 let _ = op_tx.send(true);
-                return Err(cancelled_trailer(&ctx));
+                return Err(cancelled_trailer(ctx));
             }
             _ = op_rx.wait_for(|&c| c) => {
                 return Err(FilesError::cancelled().into_trailer());
@@ -1097,7 +1097,7 @@ async fn handle_search_stream(
             }
             _ = ctx.cancelled() => {
                 let _ = op_tx.send(true);
-                return Err(cancelled_trailer(&ctx));
+                return Err(cancelled_trailer(ctx));
             }
             _ = op_rx.wait_for(|&c| c) => {
                 return Err(FilesError::cancelled().into_trailer());
