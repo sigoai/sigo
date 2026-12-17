@@ -445,7 +445,7 @@ async fn device_approval_async(
     } else {
         AccessStore::new(state_dir)
             .set_policy(policy)
-            .map_err(|err| CliError::new(ErrorCode::Failed, err, "sigo device list"))?;
+            .map_err(|err| CliError::new(ErrorCode::Failed, err.to_string(), "sigo device list"))?;
     }
 
     let text = if policy == "approve" {
@@ -729,7 +729,7 @@ async fn apply_owner_action(
         "restore" => store.restore_device(&matched.id),
         _ => Ok(false),
     }
-    .map_err(|err| CliError::new(ErrorCode::Failed, err, "sigo device list"))?;
+    .map_err(|err| CliError::new(ErrorCode::Failed, err.to_string(), "sigo device list"))?;
 
     if !applied {
         return Err(missing_device_error(action, matched.name.as_deref()));

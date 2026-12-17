@@ -15,6 +15,7 @@ pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
 pub mod environment_projection;
+pub mod environment_service;
 pub mod explainer_follow_ups;
 mod explainer_native;
 pub mod explainer_outbox;
@@ -34,6 +35,8 @@ pub mod relay_link;
 pub mod relay_responder;
 pub mod remote_computer;
 pub mod resume_ring;
+pub mod rpc_auth;
+pub mod rpc_router;
 pub mod rpc_server;
 pub mod runtime_supervisor;
 pub mod service;
@@ -58,9 +61,9 @@ mod tests {
         DegradedCapabilityCode, HelloRequest, HelloResponse, StatusRequest,
     };
     use sigo_protocol::{
-        DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
+        DOMAIN_CODE_OWNER_ONLY, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
     };
-    use sigo_rpc::{RpcClient, RpcServer};
+    use sigo_rpc::RpcClient;
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
@@ -70,7 +73,9 @@ mod tests {
     use crate::paths::ensure_private_socket_dir;
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
-    use crate::rpc_server::{DaemonRpcState, register_environment_handlers};
+    use crate::relay_responder::serve_mux_session;
+    use crate::rpc_router::DaemonRouter;
+    use crate::rpc_server::DaemonRpcState;
     use crate::supervisor::SupervisionRegistry;
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
@@ -325,9 +330,13 @@ mod tests {
             origin: crate::peer::PeerOrigin::UnixSocket,
         };
 
-        let server = RpcServer::new(server_session);
-        register_environment_handlers(&server, rpc_state, foreign_peer);
-        let dispatch = server.spawn_dispatch();
+        let (_disconnect_tx, disconnect_rx) = tokio::sync::watch::channel(false);
+        let dispatch = tokio::spawn(serve_mux_session(
+            server_session,
+            DaemonRouter::new(rpc_state),
+            foreign_peer,
+            disconnect_rx,
+        ));
 
         let client = RpcClient::new(client_session);
         let hello: HelloResponse = client
@@ -359,7 +368,7 @@ mod tests {
                 ..
             } => {
                 assert_eq!(status, sigo_rpc::StatusCode::PermissionDenied as i32);
-                assert_eq!(domain_code, DOMAIN_CODE_PERMISSION_DENIED);
+                assert_eq!(domain_code, DOMAIN_CODE_OWNER_ONLY);
             }
             other => panic!("expected PermissionDenied, got {other:?}"),
         }

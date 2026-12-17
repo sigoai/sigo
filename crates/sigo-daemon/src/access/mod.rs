@@ -7,14 +7,14 @@ pub mod store;
 pub mod watch;
 
 use sigo_types::secret::{SecretBytes, SecretString};
+use sigo_types::sync::MutexExt as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use sigo_channel::limits::POINT_SIZE;
 use sigo_protocol::{
-    DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY, DOMAIN_CODE_PERMISSION_DENIED,
-    DOMAIN_CODE_SESSION_REQUIRED,
+    DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY, DOMAIN_CODE_SESSION_REQUIRED,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
@@ -27,8 +27,8 @@ use crate::access::grant::{
     opens_commitment, parse_grant_kid, verification_code, verify_bootstrap_grant,
 };
 use crate::access::store::{
-    AccessStore, ApprovalPollStatus, GrantLink, GrantRedemptionOutcome, StoredDeviceTrust,
-    StoredPendingApproval, TicketRedemptionOutcome,
+    AccessStore, AccessStoreError, ApprovalPollStatus, GrantLink, GrantRedemptionOutcome,
+    StoredDeviceTrust, StoredPendingApproval, TicketRedemptionOutcome,
 };
 use crate::access::watch::{AccessRevocationWatch, DeviceSessionWatch};
 use crate::health::now_unix_ms;
@@ -64,7 +64,7 @@ pub enum ChannelGrantResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApprovalDecisionResult {
     Decided,
-    InvalidProof,
+    SessionRequired,
     UnknownRequest,
     ServiceUnavailable,
 }
@@ -137,7 +137,7 @@ impl AccessManager {
     }
 
     /// Revokes `device_id` (trusted or not) and immediately tears down all active sessions/streams.
-    pub fn revoke_device(&self, device_id: &str) -> Result<bool, String> {
+    pub fn revoke_device(&self, device_id: &str) -> Result<bool, AccessStoreError> {
         let removed = self.store.revoke_device(device_id)?;
         self.watch.notify_revoked(device_id);
         let next = self.revocation_tx.borrow().wrapping_add(1);
@@ -147,7 +147,7 @@ impl AccessManager {
 
     /// Revokes `device_id` ONLY if it is currently a trusted device (Local owner semantics),
     /// immediately tearing down all active sessions/streams on success.
-    pub fn revoke_known_device(&self, device_id: &str) -> Result<bool, String> {
+    pub fn revoke_known_device(&self, device_id: &str) -> Result<bool, AccessStoreError> {
         let removed = self.store.revoke_known_device(device_id)?;
         if removed {
             self.watch.notify_revoked(device_id);
@@ -266,9 +266,6 @@ impl AccessManager {
         target_device_id: &str,
         approve: bool,
     ) -> ApprovalDecisionResult {
-        if !self.store.is_trusted(acting_device_id) {
-            return ApprovalDecisionResult::InvalidProof;
-        }
         if !approve {
             return match self.store.deny(target_device_id) {
                 Ok(true) => ApprovalDecisionResult::Decided,
@@ -301,8 +298,9 @@ impl AccessManager {
         if !self.matches_linked_account(&link.service, &link.account_id) {
             return ApprovalDecisionResult::UnknownRequest;
         }
+        // The check above waited for the Account Service, so the acting device may be revoked by now.
         if !self.store.is_trusted(acting_device_id) {
-            return ApprovalDecisionResult::InvalidProof;
+            return ApprovalDecisionResult::SessionRequired;
         }
         match self
             .store
@@ -467,7 +465,7 @@ impl RelayDeviceContext {
     /// and still matches its admitted enrollment row in `access.sqlite`.
     pub fn is_active_trusted(&self, access: &AccessManager) -> bool {
         let expected_enrollment = {
-            let guard = self.state.lock().expect("relay device state lock poisoned");
+            let guard = self.state.lock_unpoisoned();
             if !guard.trusted || guard.logged_out {
                 return false;
             }
@@ -484,9 +482,21 @@ impl RelayDeviceContext {
             && access.store().device_enrollment(&self.device_id) == expected_enrollment
     }
 
+    /// Rejects the call unless [`Self::is_active_trusted`] holds.
+    pub fn require_trusted(&self, access: &AccessManager) -> Result<(), Trailer> {
+        if self.is_active_trusted(access) {
+            return Ok(());
+        }
+        Err(Trailer::error(
+            StatusCode::Unauthenticated,
+            DOMAIN_CODE_SESSION_REQUIRED,
+            "Trusted device session required.",
+        ))
+    }
+
     /// Clones a `watch::Receiver<bool>` for the active revocation channel (for child streams).
     pub fn revocation_receiver(&self) -> Option<tokio_watch::Receiver<bool>> {
-        let guard = self.state.lock().expect("relay device state lock poisoned");
+        let guard = self.state.lock_unpoisoned();
         guard
             .session_watch
             .as_ref()
@@ -496,7 +506,7 @@ impl RelayDeviceContext {
     /// Records device activity (at 1-minute resolution) if this session is actively trusted.
     pub fn record_activity(&self, access: &AccessManager) {
         let enrollment = {
-            let guard = self.state.lock().expect("relay device state lock poisoned");
+            let guard = self.state.lock_unpoisoned();
             if !guard.trusted || guard.logged_out {
                 return;
             }
@@ -519,7 +529,7 @@ impl RelayDeviceContext {
         }
         let rx = watch.receiver();
         {
-            let mut guard = self.state.lock().expect("relay device state lock poisoned");
+            let mut guard = self.state.lock_unpoisoned();
             if guard.logged_out {
                 return false;
             }
@@ -534,7 +544,7 @@ impl RelayDeviceContext {
 
     /// Begins a single-flight grant redemption, consuming the handshake challenge.
     pub fn begin_grant_redemption(&self) -> Option<(String, String)> {
-        let mut guard = self.state.lock().expect("relay device state lock poisoned");
+        let mut guard = self.state.lock_unpoisoned();
         if guard.trusted
             || guard.logged_out
             || guard.enrollment_running
@@ -549,7 +559,7 @@ impl RelayDeviceContext {
     }
 
     pub fn finish_grant_redemption(&self, pending_receipt: Option<SecretString>) {
-        let mut guard = self.state.lock().expect("relay device state lock poisoned");
+        let mut guard = self.state.lock_unpoisoned();
         guard.enrollment_running = false;
         if let Some(receipt) = pending_receipt {
             guard.pending_receipt = Some(receipt);
@@ -557,7 +567,7 @@ impl RelayDeviceContext {
     }
 
     pub fn begin_ticket_redemption(&self) -> bool {
-        let mut guard = self.state.lock().expect("relay device state lock poisoned");
+        let mut guard = self.state.lock_unpoisoned();
         if guard.logged_out || guard.enrollment_running || guard.pending_receipt.is_some() {
             return false;
         }
@@ -566,13 +576,13 @@ impl RelayDeviceContext {
     }
 
     pub fn finish_ticket_redemption(&self) {
-        let mut guard = self.state.lock().expect("relay device state lock poisoned");
+        let mut guard = self.state.lock_unpoisoned();
         guard.enrollment_running = false;
     }
 
     pub fn poll_approval_status(&self, access: &AccessManager) -> ApprovalPollStatus {
         let receipt = {
-            let guard = self.state.lock().expect("relay device state lock poisoned");
+            let guard = self.state.lock_unpoisoned();
             if guard.approval_granted {
                 return ApprovalPollStatus::Approved;
             }
@@ -586,7 +596,7 @@ impl RelayDeviceContext {
             let upgraded = self.upgrade_to_trusted(access);
             if upgraded {
                 let consumed = {
-                    let mut guard = self.state.lock().expect("relay device state lock poisoned");
+                    let mut guard = self.state.lock_unpoisoned();
                     guard.approval_granted = true;
                     guard.pending_receipt.take()
                 };
@@ -606,7 +616,7 @@ impl RelayDeviceContext {
         let is_trusted = self.is_active_trusted(access);
         if is_trusted {
             {
-                let mut guard = self.state.lock().expect("relay device state lock poisoned");
+                let mut guard = self.state.lock_unpoisoned();
                 guard.trusted = false;
                 guard.logged_out = true;
                 guard.session_watch = None;
@@ -620,7 +630,7 @@ impl RelayDeviceContext {
             return true;
         }
         let pending = {
-            let mut guard = self.state.lock().expect("relay device state lock poisoned");
+            let mut guard = self.state.lock_unpoisoned();
             if guard.logged_out {
                 None
             } else {
@@ -667,76 +677,63 @@ impl SessionCaller {
         }
     }
 
-    /// Requires Local owner credentials for `OwnerAccessService/*` (returns `owner_only` to Relay devices).
+    /// [`Self::kind`] of every device on a Relay channel.
+    pub const RELAY_KIND: &str = "relay";
+
+    /// Kind of caller in RPC tracing spans.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Local(peer) => peer.origin.caller_kind(),
+            Self::Relay(_) => Self::RELAY_KIND,
+        }
+    }
+
+    /// Requires the local owner (`owner_only`).
     pub fn require_owner_access(&self) -> Result<(), Trailer> {
         self.require_owner_peer().map(|_| ())
     }
 
-    /// Requires Local owner credentials and returns the underlying `PeerCredentials`.
+    /// Requires the local owner (`owner_only`) and returns the underlying `PeerCredentials`.
     pub fn require_owner_peer(&self) -> Result<&PeerCredentials, Trailer> {
         match self {
             Self::Local(peer) if peer.is_local_owner => Ok(peer),
-            Self::Relay(_) => Err(Trailer::error(
+            Self::Local(_) | Self::Relay(_) => Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 DOMAIN_CODE_OWNER_ONLY,
                 "Only the local owner may call this procedure.",
             )),
-            Self::Local(_) => Err(Trailer::error(
-                StatusCode::PermissionDenied,
-                DOMAIN_CODE_PERMISSION_DENIED,
-                "Only the local owner may call this procedure.",
-            )),
         }
     }
 
-    /// Requires a remote Relay device channel for `DeviceAccessService/*` (returns `device_only` to Local owner).
+    /// Requires a device on a Relay channel, trusted or not (`device_only`).
     pub fn require_relay_device(&self) -> Result<&Arc<RelayDeviceContext>, Trailer> {
         match self {
             Self::Relay(ctx) => Ok(ctx),
-            Self::Local(peer) if peer.is_local_owner => Err(Trailer::error(
+            Self::Local(_) => Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 DOMAIN_CODE_DEVICE_ONLY,
                 "Only a remote device over a Secure channel may call this procedure.",
             )),
-            Self::Local(_) => Err(Trailer::error(
-                StatusCode::PermissionDenied,
-                DOMAIN_CODE_PERMISSION_DENIED,
-                "Only a remote device over a Secure channel may call this procedure.",
-            )),
         }
     }
 
-    /// Requires an actively trusted remote Relay device (`device_only` to Local owner, `session_required` if untrusted).
+    /// Requires an actively trusted device on a Relay channel (`device_only` for local callers,
+    /// `session_required` for other devices).
     pub fn require_trusted_relay_device(
         &self,
         access: &AccessManager,
     ) -> Result<&Arc<RelayDeviceContext>, Trailer> {
         let ctx = self.require_relay_device()?;
-        if !ctx.is_active_trusted(access) {
-            return Err(Trailer::error(
-                StatusCode::Unauthenticated,
-                DOMAIN_CODE_SESSION_REQUIRED,
-                "Trusted device session required.",
-            ));
-        }
+        ctx.require_trusted(access)?;
         Ok(ctx)
     }
 
-    /// Allows either Local owner OR an actively trusted Relay device (for shared workbench/terminal RPCs).
+    /// Requires the local owner or an actively trusted device (`owner_only` for other local callers,
+    /// `session_required` for other devices).
     pub fn require_workbench_access(&self, access: &AccessManager) -> Result<(), Trailer> {
         match self {
-            Self::Local(peer) if peer.is_local_owner => Ok(()),
-            Self::Relay(ctx) if ctx.is_active_trusted(access) => Ok(()),
-            Self::Relay(_) => Err(Trailer::error(
-                StatusCode::Unauthenticated,
-                DOMAIN_CODE_SESSION_REQUIRED,
-                "Trusted device session required.",
-            )),
-            Self::Local(_) => Err(Trailer::error(
-                StatusCode::PermissionDenied,
-                DOMAIN_CODE_PERMISSION_DENIED,
-                "Only the local owner or a trusted device may call this procedure.",
-            )),
+            Self::Local(_) => self.require_owner_access(),
+            Self::Relay(ctx) => ctx.require_trusted(access),
         }
     }
 }

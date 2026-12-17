@@ -12,6 +12,7 @@ use crate::error::RpcError;
 use crate::framing::{
     ResponseFrame, decode_open_header, decode_response_frame, encode_open_header,
 };
+use crate::stream::{BidiStream, ClientRequestSink, ServerResponseStream};
 use crate::trace::outgoing_trace_id;
 use crate::wire::{OpenHeader, StatusCode, Trailer};
 
@@ -35,6 +36,14 @@ impl Default for RpcCallOptions {
             compressible: false,
         }
     }
+}
+
+pub(crate) fn decode_response<M: Message + Default>(bytes: &[u8]) -> Result<M, RpcError> {
+    M::decode(bytes).map_err(invalid_response)
+}
+
+fn invalid_response(err: prost::DecodeError) -> RpcError {
+    RpcError::Protocol(format!("failed to decode response protobuf: {err}"))
 }
 
 /// Client-side handle for an active RPC call or server-initiated push stream. Dropping it before the
@@ -126,15 +135,42 @@ impl RpcCallStream {
         }
     }
 
+    /// Receives the only response of the call, after the request side was closed.
+    pub(crate) async fn recv_single_response_bytes(&mut self) -> Result<Vec<u8>, RpcError> {
+        let Some(reply) = self.recv_response_bytes().await? else {
+            return Err(Trailer::error(
+                StatusCode::Internal,
+                "",
+                format!(
+                    "RPC {} completed without a response message.",
+                    self.header.method
+                ),
+            )
+            .into_rpc_error());
+        };
+        if self.recv_response_bytes().await?.is_some() {
+            self.cancel();
+            return Err(Trailer::error(
+                StatusCode::Internal,
+                "",
+                format!(
+                    "Expected a single response message for {}.",
+                    self.header.method
+                ),
+            )
+            .into_rpc_error());
+        }
+        Ok(reply)
+    }
+
+    pub(crate) fn mux_stream(&self) -> Arc<MuxStream> {
+        Arc::clone(&self.stream)
+    }
+
     /// Receives the next decoded protobuf response message.
     pub async fn recv_response<M: Message + Default>(&mut self) -> Result<Option<M>, RpcError> {
         match self.recv_response_bytes().await? {
-            Some(bytes) => {
-                let msg = M::decode(bytes.as_slice()).map_err(|err| {
-                    RpcError::Protocol(format!("failed to decode response protobuf: {err}"))
-                })?;
-                Ok(Some(msg))
-            }
+            Some(bytes) => decode_response(&bytes).map(Some),
             None => Ok(None),
         }
     }
@@ -150,10 +186,11 @@ impl Drop for RpcCallStream {
     }
 }
 
-/// Generic ADR-0072 RPC client running over a `MuxSession`.
+/// Generic ADR-0072 RPC client running over a `MuxSession`. Clones share the session.
+#[derive(Clone)]
 pub struct RpcClient {
     session: MuxSession,
-    server_streams_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<RpcCallStream>>,
+    server_streams_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<RpcCallStream>>>,
 }
 
 impl RpcClient {
@@ -188,7 +225,7 @@ impl RpcClient {
         });
         Self {
             session,
-            server_streams_rx: tokio::sync::Mutex::new(rx),
+            server_streams_rx: Arc::new(tokio::sync::Mutex::new(rx)),
         }
     }
 
@@ -231,31 +268,7 @@ impl RpcClient {
         let mut call = self.open_call(method, options)?;
         call.send_request_bytes(request).await?;
         call.close_requests();
-        let first = call.recv_response_bytes().await?;
-        let Some(reply) = first else {
-            return Err(Trailer::error(
-                StatusCode::Internal,
-                "",
-                format!(
-                    "RPC {} completed without a response message.",
-                    call.header.method
-                ),
-            )
-            .into_rpc_error());
-        };
-        if call.recv_response_bytes().await?.is_some() {
-            call.cancel();
-            return Err(Trailer::error(
-                StatusCode::Internal,
-                "",
-                format!(
-                    "Expected a single response message for {}.",
-                    call.header.method
-                ),
-            )
-            .into_rpc_error());
-        }
-        Ok(reply)
+        call.recv_single_response_bytes().await
     }
 
     /// Performs a typed protobuf unary RPC call.
@@ -268,8 +281,7 @@ impl RpcClient {
         let raw = self
             .unary_bytes(method, request.encode_to_vec(), options)
             .await?;
-        O::decode(raw.as_slice())
-            .map_err(|err| RpcError::Protocol(format!("failed to decode response protobuf: {err}")))
+        decode_response(&raw)
     }
 
     /// Opens a server-streaming RPC call by sending a single request and half-closing the client side.
@@ -283,6 +295,36 @@ impl RpcClient {
         call.send_request_bytes(request).await?;
         call.close_requests();
         Ok(call)
+    }
+
+    /// Performs a typed server-streaming RPC call.
+    pub async fn server_stream<I: Message, O: Message + Default>(
+        &self,
+        method: impl Into<String>,
+        request: &I,
+        options: RpcCallOptions,
+    ) -> Result<ServerResponseStream<O>, RpcError> {
+        self.server_stream_bytes(method, request.encode_to_vec(), options)
+            .await
+            .map(ServerResponseStream::new)
+    }
+
+    /// Opens a typed client-streaming RPC call.
+    pub fn client_stream<I: Message, O: Message + Default>(
+        &self,
+        method: impl Into<String>,
+        options: RpcCallOptions,
+    ) -> Result<ClientRequestSink<I, O>, RpcError> {
+        self.open_call(method, options).map(ClientRequestSink::new)
+    }
+
+    /// Opens a typed bidirectional RPC call.
+    pub fn bidi_stream<I: Message, O: Message + Default>(
+        &self,
+        method: impl Into<String>,
+        options: RpcCallOptions,
+    ) -> Result<BidiStream<I, O>, RpcError> {
+        self.open_call(method, options).map(BidiStream::new)
     }
 
     /// Accepts the next server-initiated push stream (even stream ID).

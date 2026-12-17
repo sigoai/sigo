@@ -2,11 +2,20 @@ syntax = "proto3";
 
 package sigo.terminals.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 service AgentService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
   rpc ListAgents(ListAgentsRequest) returns (ListAgentsResponse);
   rpc WaitAgent(WaitAgentRequest) returns (stream WaitAgentResponse);
-  rpc ReplyAgent(ReplyAgentRequest) returns (ReplyAgentResponse);
-  rpc StopAgent(StopAgentRequest) returns (StopAgentResponse);
+  rpc ReplyAgent(ReplyAgentRequest) returns (ReplyAgentResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc StopAgent(StopAgentRequest) returns (StopAgentResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
 }
 
 message AgentTerminalRef {

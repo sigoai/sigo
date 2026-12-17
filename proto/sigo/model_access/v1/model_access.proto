@@ -2,21 +2,35 @@ syntax = "proto3";
 
 package sigo.model_access.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 service ModelAccessService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc GetOverview(GetOverviewRequest) returns (GetOverviewResponse);
   rpc DetectCliAgents(DetectCliAgentsRequest) returns (DetectCliAgentsResponse);
   rpc UpdateSlots(UpdateSlotsRequest) returns (UpdateSlotsResponse);
-  rpc ConnectCredential(ConnectCredentialRequest) returns (ConnectCredentialResponse);
-  rpc ConnectCustomEndpoint(ConnectCustomEndpointRequest) returns (ConnectCustomEndpointResponse);
-  rpc ReplaceCredential(ReplaceCredentialRequest) returns (ReplaceCredentialResponse);
-  rpc RecheckCredential(RecheckCredentialRequest) returns (RecheckCredentialResponse);
+  rpc ConnectCredential(ConnectCredentialRequest) returns (ConnectCredentialResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ConnectCustomEndpoint(ConnectCustomEndpointRequest) returns (ConnectCustomEndpointResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ReplaceCredential(ReplaceCredentialRequest) returns (ReplaceCredentialResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc RecheckCredential(RecheckCredentialRequest) returns (RecheckCredentialResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc DisconnectCredential(DisconnectCredentialRequest) returns (DisconnectCredentialResponse);
   rpc GetCredentialBalance(GetCredentialBalanceRequest) returns (GetCredentialBalanceResponse);
   rpc DiscoverCustomModels(DiscoverCustomModelsRequest) returns (DiscoverCustomModelsResponse);
   rpc GetQuota(GetQuotaRequest) returns (GetQuotaResponse);
   rpc ReportQuota(ReportQuotaRequest) returns (ReportQuotaResponse);
   rpc ClearQuota(ClearQuotaRequest) returns (ClearQuotaResponse);
-  rpc StartCodingPlanSignIn(StartCodingPlanSignInRequest) returns (StartCodingPlanSignInResponse);
+  rpc StartCodingPlanSignIn(StartCodingPlanSignInRequest) returns (StartCodingPlanSignInResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
 }
 
 message ModelCredentialSummary {

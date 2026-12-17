@@ -2,8 +2,15 @@ syntax = "proto3";
 
 package sigo.environment.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 service ComputerService {
-  rpc MutateComputer(MutateComputerRequest) returns (MutateComputerResponse);
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  rpc MutateComputer(MutateComputerRequest) returns (MutateComputerResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc RefreshLink(RefreshLinkRequest) returns (RefreshLinkResponse);
   rpc ListLocalDevices(ListLocalDevicesRequest) returns (ListLocalDevicesResponse);
 }

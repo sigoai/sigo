@@ -2,16 +2,32 @@ syntax = "proto3";
 
 package sigo.routines.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 service RoutinesService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc ListRoutines(ListRoutinesRequest) returns (ListRoutinesResponse);
   rpc GetRoutine(GetRoutineRequest) returns (GetRoutineResponse);
-  rpc CreateRoutine(CreateRoutineRequest) returns (CreateRoutineResponse);
-  rpc UpdateRoutine(UpdateRoutineRequest) returns (UpdateRoutineResponse);
+  rpc CreateRoutine(CreateRoutineRequest) returns (CreateRoutineResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc UpdateRoutine(UpdateRoutineRequest) returns (UpdateRoutineResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc ToggleRoutine(ToggleRoutineRequest) returns (ToggleRoutineResponse);
-  rpc DeleteRoutine(DeleteRoutineRequest) returns (DeleteRoutineResponse);
-  rpc RunRoutineNow(RunRoutineNowRequest) returns (RunRoutineNowResponse);
-  rpc CheckConditions(CheckConditionsRequest) returns (CheckConditionsResponse);
-  rpc IngestSealedWebhook(IngestSealedWebhookRequest) returns (IngestSealedWebhookResponse);
+  rpc DeleteRoutine(DeleteRoutineRequest) returns (DeleteRoutineResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc RunRoutineNow(RunRoutineNowRequest) returns (RunRoutineNowResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc CheckConditions(CheckConditionsRequest) returns (CheckConditionsResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc IngestSealedWebhook(IngestSealedWebhookRequest) returns (IngestSealedWebhookResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc SetBotRoutineMute(SetBotRoutineMuteRequest) returns (SetBotRoutineMuteResponse);
   rpc ClaimProposalWebhookUrl(ClaimProposalWebhookUrlRequest) returns (ClaimProposalWebhookUrlResponse);
 }

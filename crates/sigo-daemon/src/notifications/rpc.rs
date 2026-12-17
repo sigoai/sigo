@@ -13,10 +13,10 @@ use sigo_protocol::notifications::v1::{
 };
 use sigo_protocol::terminals::v1::AgentTerminalRef;
 use sigo_protocol::{
-    DOMAIN_CODE_DELIVERY_UNAVAILABLE, DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_INVALID_PROOF,
-    DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_NOT_FOUND, DOMAIN_CODE_SESSION_REQUIRED,
-    METHOD_NOTIFICATIONS_OPEN_INBOX_FROM_PUSH, METHOD_NOTIFICATIONS_REGISTER_PUSH,
-    METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS, METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE,
+    DOMAIN_CODE_DELIVERY_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_NOT_FOUND,
+    DOMAIN_CODE_SESSION_REQUIRED, METHOD_NOTIFICATIONS_OPEN_INBOX_FROM_PUSH,
+    METHOD_NOTIFICATIONS_REGISTER_PUSH, METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS,
+    METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE,
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_service_client::push::validate_gateway_origin;
@@ -147,37 +147,13 @@ async fn handle_register_push(
     caller: SessionCaller,
     req: RegisterPushRequest,
 ) -> Result<RegisterPushResponse, Trailer> {
-    let device_id = match caller {
-        SessionCaller::Relay(ctx) => {
-            if !ctx.is_active_trusted(&state.access) {
-                return Err(Trailer::error(
-                    StatusCode::Unauthenticated,
-                    DOMAIN_CODE_SESSION_REQUIRED,
-                    "Session is no longer active.",
-                ));
-            }
-            ctx.device_id.clone()
-        }
-        SessionCaller::Local(_) => {
-            return Err(Trailer::error(
-                StatusCode::PermissionDenied,
-                DOMAIN_CODE_DEVICE_ONLY,
-                "Push registration requires a Trusted device session.",
-            ));
-        }
-    };
-
+    let device_id = &caller
+        .require_trusted_relay_device(&state.access)?
+        .device_id;
     let input = validate_register_push(req)?;
-    if !state.access.store().is_trusted(&device_id) {
-        return Err(Trailer::error(
-            StatusCode::PermissionDenied,
-            DOMAIN_CODE_INVALID_PROOF,
-            "Device is not trusted.",
-        ));
-    }
     state
         .notifications
-        .register_push(&device_id, &input)
+        .register_push(device_id, &input)
         .map_err(|err| Trailer::error(StatusCode::Internal, DOMAIN_CODE_INVALID_REQUEST, err))?;
     Ok(RegisterPushResponse { registered: true })
 }

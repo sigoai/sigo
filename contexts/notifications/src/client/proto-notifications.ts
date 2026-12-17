@@ -152,9 +152,6 @@ function mapNotificationsError(error: unknown): ProtoNotificationsHttpReply | un
   if (error.domainCode === DEVICE_ONLY_DOMAIN_CODE) {
     return { status: 403, body: { error: "device_only" } };
   }
-  if (error.domainCode === "invalid_proof") {
-    return { status: 403, body: { error: "invalid_proof" } };
-  }
   if (error.domainCode === "session_required" || error.status === StatusCode.UNAUTHENTICATED) {
     return { status: 401, body: { error: "session_required" } };
   }
