@@ -3,7 +3,7 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use sigo_protocol::runtime::v1::{
     RuntimeBot, RuntimeBotList, RuntimeBotPushAlert, RuntimeBotPushAlertList, RuntimeDemand,
-    RuntimeLiveActivity, RuntimeStateSnapshot, RuntimeStateUpdate,
+    RuntimeLiveActivity, RuntimeStateSnapshot, WatchRuntimeStateResponse,
 };
 use sigo_protocol::runtime_state::{
     RUNTIME_STATE_FILE, apply_runtime_state_update, diff_runtime_state, read_runtime_state,
@@ -147,7 +147,7 @@ fn incremental_update_only_carries_changed_sections_and_reconstructs_next_snapsh
 #[test]
 fn update_replaces_whole_list_sections() {
     let first = sample_snapshot(1);
-    let mut update = RuntimeStateUpdate {
+    let mut update = WatchRuntimeStateResponse {
         revision: 3,
         bots: Some(RuntimeBotList { items: Vec::new() }),
         push_alerts: Some(RuntimeBotPushAlertList { items: Vec::new() }),

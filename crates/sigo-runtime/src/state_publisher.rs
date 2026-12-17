@@ -130,7 +130,7 @@ impl RuntimeStatePublisher {
         &self,
         previous: Option<&RuntimeStateSnapshot>,
         next: &RuntimeStateSnapshot,
-    ) -> sigo_protocol::runtime::v1::RuntimeStateUpdate {
+    ) -> sigo_protocol::runtime::v1::WatchRuntimeStateResponse {
         diff_runtime_state(previous, next)
     }
 

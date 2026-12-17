@@ -22,8 +22,8 @@ use sigo_protocol::runtime::v1::{
     BotEventsRequest, BotEventsResponse, DrainRequest, DrainResponse, FlushSnapshotsRequest,
     FlushSnapshotsResponse, IdleCheckRequest, IdleCheckResponse, PrepareLivePreviewRequest,
     PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalService,
-    RuntimeInternalServiceServer, RuntimeStateUpdate, WakeRequest, WakeResponse,
-    WatchRuntimeStateRequest, WebhookDeliverRequest, WebhookDeliverResponse,
+    RuntimeInternalServiceServer, WakeRequest, WakeResponse, WatchRuntimeStateRequest,
+    WatchRuntimeStateResponse, WebhookDeliverRequest, WebhookDeliverResponse,
     runtime_internal_service,
 };
 use sigo_protocol::skills::v1::skills_service;
@@ -706,7 +706,7 @@ impl RuntimeInternalService<DaemonAuthorizer> for StubRuntimeInternal {
         &self,
         caller: super::RuntimeInternalCtx,
         _request: WatchRuntimeStateRequest,
-        _responses: ResponseSink<RuntimeStateUpdate>,
+        _responses: ResponseSink<WatchRuntimeStateResponse>,
     ) -> Result<(), Trailer> {
         match caller {}
     }

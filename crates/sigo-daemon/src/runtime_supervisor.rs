@@ -27,8 +27,8 @@ use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_protocol::runtime::v1::{
     DrainRequest, FlushSnapshotsRequest, IdleCheckRequest, PrepareLivePreviewRequest,
     PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalServiceClient,
-    RuntimeStateSnapshot, RuntimeStateUpdate, WakeRequest, WakeResponse, WakeSource,
-    WatchRuntimeStateRequest, WebhookDeliverRequest, WebhookDeliverResponse,
+    RuntimeStateSnapshot, WakeRequest, WakeResponse, WakeSource, WatchRuntimeStateRequest,
+    WatchRuntimeStateResponse, WebhookDeliverRequest, WebhookDeliverResponse,
 };
 use sigo_protocol::runtime_state::{merge_runtime_state_update, read_runtime_state};
 use sigo_rpc::{
@@ -315,14 +315,14 @@ enum OperationCompletion {
 enum ActorEvent {
     Command(Option<Command>),
     OpDone(Option<Result<OperationCompletion, tokio::task::JoinError>>),
-    StateUpdate(Option<Result<Option<RuntimeStateUpdate>, RpcError>>),
+    StateUpdate(Option<Result<Option<WatchRuntimeStateResponse>, RpcError>>),
     ChildExit(u64, u32, Option<i32>),
     Timer,
 }
 
 struct ActorState {
     active: Option<ActiveRuntime>,
-    watch_stream: Option<ServerResponseStream<RuntimeStateUpdate>>,
+    watch_stream: Option<ServerResponseStream<WatchRuntimeStateResponse>>,
     snapshot: Option<RuntimeStateSnapshot>,
     consecutive_failures: u32,
     retry_not_before_ms: Option<i64>,
@@ -360,8 +360,8 @@ async fn wait_child(active: &mut Option<ActiveRuntime>) -> (u64, u32, Option<i32
 }
 
 async fn next_state_update(
-    stream: &mut Option<ServerResponseStream<RuntimeStateUpdate>>,
-) -> Option<Result<Option<RuntimeStateUpdate>, RpcError>> {
+    stream: &mut Option<ServerResponseStream<WatchRuntimeStateResponse>>,
+) -> Option<Result<Option<WatchRuntimeStateResponse>, RpcError>> {
     match stream {
         Some(stream) => Some(stream.recv().await),
         None => std::future::pending().await,
@@ -783,7 +783,7 @@ impl RuntimeSupervisorActor {
 
     fn handle_state_update(
         &mut self,
-        update: Option<Result<Option<RuntimeStateUpdate>, RpcError>>,
+        update: Option<Result<Option<WatchRuntimeStateResponse>, RpcError>>,
     ) {
         match update {
             Some(Ok(Some(update))) => {

@@ -9,7 +9,7 @@ use prost::Message as _;
 
 use crate::runtime::v1::{
     RuntimeBotList, RuntimeBotPushAlertList, RuntimeConnectorDegradationList, RuntimeRoutineList,
-    RuntimeStateSnapshot, RuntimeStateUpdate,
+    RuntimeStateSnapshot, WatchRuntimeStateResponse,
 };
 
 /// File name of the compact Runtime state snapshot inside `<state_dir>`.
@@ -123,9 +123,9 @@ fn ensure_private_state_dir(state_dir: &Path) -> io::Result<()> {
 pub fn diff_runtime_state(
     previous: Option<&RuntimeStateSnapshot>,
     next: &RuntimeStateSnapshot,
-) -> RuntimeStateUpdate {
+) -> WatchRuntimeStateResponse {
     let Some(previous) = previous else {
-        return RuntimeStateUpdate {
+        return WatchRuntimeStateResponse {
             revision: next.revision,
             has_configured_work: Some(next.has_configured_work),
             has_webhook_endpoints: Some(next.has_webhook_endpoints),
@@ -145,7 +145,7 @@ pub fn diff_runtime_state(
             }),
         };
     };
-    let mut update = RuntimeStateUpdate {
+    let mut update = WatchRuntimeStateResponse {
         revision: next.revision,
         ..Default::default()
     };
@@ -187,7 +187,7 @@ pub fn diff_runtime_state(
 /// Applies an incremental update produced by [`diff_runtime_state`] onto the previous snapshot.
 pub fn apply_runtime_state_update(
     current: &RuntimeStateSnapshot,
-    update: &RuntimeStateUpdate,
+    update: &WatchRuntimeStateResponse,
 ) -> RuntimeStateSnapshot {
     let mut next = current.clone();
     next.revision = update.revision;
@@ -221,7 +221,7 @@ pub fn apply_runtime_state_update(
 /// Applies an update onto an optional snapshot, replaying the full state from the first update.
 pub fn merge_runtime_state_update(
     current: Option<RuntimeStateSnapshot>,
-    update: &RuntimeStateUpdate,
+    update: &WatchRuntimeStateResponse,
 ) -> RuntimeStateSnapshot {
     match current {
         Some(current) => apply_runtime_state_update(&current, update),

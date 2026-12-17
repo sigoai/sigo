@@ -23,8 +23,8 @@ use sigo_protocol::runtime::v1::{
     BotEventsRequest, BotEventsResponse, DrainRequest, DrainResponse, FlushSnapshotsRequest,
     FlushSnapshotsResponse, IdleCheckRequest, IdleCheckResponse, PrepareLivePreviewRequest,
     PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalService,
-    RuntimeInternalServiceServer, RuntimeStateUpdate, WakeRequest, WakeResponse, WakeSource,
-    WatchRuntimeStateRequest, WebhookDeliverRequest, WebhookDeliverResponse,
+    RuntimeInternalServiceServer, WakeRequest, WakeResponse, WakeSource, WatchRuntimeStateRequest,
+    WatchRuntimeStateResponse, WebhookDeliverRequest, WebhookDeliverResponse,
 };
 use sigo_protocol::skills::v1::SkillsServiceServer;
 use sigo_routines::{RoutinesRpc, RoutinesServiceState};
@@ -229,7 +229,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         &self,
         caller: RuntimeInternalCtx,
         _request: WatchRuntimeStateRequest,
-        responses: ResponseSink<RuntimeStateUpdate>,
+        responses: ResponseSink<WatchRuntimeStateResponse>,
     ) -> Result<(), Trailer> {
         let mut rx = self.state_publisher.subscribe();
         let mut previous: Option<sigo_protocol::runtime::v1::RuntimeStateSnapshot> = None;

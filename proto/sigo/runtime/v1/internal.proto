@@ -25,7 +25,7 @@ service RuntimeInternalService {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
   rpc BotEvents(BotEventsRequest) returns (stream BotEventsResponse);
-  rpc WatchRuntimeState(WatchRuntimeStateRequest) returns (stream RuntimeStateUpdate);
+  rpc WatchRuntimeState(WatchRuntimeStateRequest) returns (stream WatchRuntimeStateResponse);
 }
 
 enum WakeSource {
@@ -124,7 +124,7 @@ message RuntimeStateSnapshot {
   repeated RuntimeConnectorDegradation degraded_connectors = 9;
 }
 
-message RuntimeStateUpdate {
+message WatchRuntimeStateResponse {
   uint64 revision = 1;
   optional bool has_configured_work = 2;
   optional bool has_webhook_endpoints = 3;
