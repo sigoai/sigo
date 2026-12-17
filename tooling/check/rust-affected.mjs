@@ -19,7 +19,7 @@ const EXTERNAL_INPUTS = [
   { pattern: /^herdr\.lock\.toml$/, crates: ["herdr-client"] },
   {
     pattern: /^packages\/golden-vectors\//,
-    crates: ["herdr-client", "sigo-channel", "sigo-daemon", "sigo-records"],
+    crates: ["herdr-client", "sigo-channel", "sigo-daemon", "sigo-inbox", "sigo-records"],
     testOnly: true,
   },
   {

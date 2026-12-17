@@ -393,7 +393,7 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
-        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
@@ -583,7 +583,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
-        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await

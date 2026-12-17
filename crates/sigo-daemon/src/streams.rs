@@ -254,15 +254,12 @@ impl TerminalStreamManager {
 
 /// Daemon approval port adapter for the Layer 3 generated `TerminalService` implementation.
 pub struct DaemonTerminalApprovalPort {
-    approvals: crate::operation_approvals::OperationApprovals,
+    approvals: sigo_inbox::OperationApprovals,
     allow_remote_writes: bool,
 }
 
 impl DaemonTerminalApprovalPort {
-    pub fn new(
-        approvals: crate::operation_approvals::OperationApprovals,
-        allow_remote_writes: bool,
-    ) -> Self {
+    pub fn new(approvals: sigo_inbox::OperationApprovals, allow_remote_writes: bool) -> Self {
         Self {
             approvals,
             allow_remote_writes,
@@ -307,7 +304,7 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
                 .as_ref()
                 .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
                 .unwrap_or_else(|| "Terminal".to_owned());
-            let facts = crate::operation_approvals::OperationApprovalFacts {
+            let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal send".to_owned(),
                 target: target_label,
             };
@@ -317,18 +314,18 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
             let deferred_req = request;
             approvals
                 .admit(
-                    &peer,
+                    &crate::inbox_wiring::inbox_peer(&peer),
                     facts,
                     move || async move { immediate_streams.send_input(immediate_req).await },
                     move || async move {
                         let res: SendInputResponse =
                             deferred_streams.send_input(deferred_req).await;
                         if res.accepted {
-                            crate::operation_approvals::ApprovalExecutionOutcome::Succeeded
+                            sigo_inbox::ApprovalExecutionOutcome::Succeeded
                         } else if res.error_code == sigo_types::error::codes::OUTCOME_UNKNOWN {
-                            crate::operation_approvals::ApprovalExecutionOutcome::OutcomeUnknown
+                            sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
                         } else {
-                            crate::operation_approvals::ApprovalExecutionOutcome::Unavailable
+                            sigo_inbox::ApprovalExecutionOutcome::Unavailable
                         }
                     },
                 )
@@ -357,7 +354,7 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
                 .as_ref()
                 .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
                 .unwrap_or_else(|| "Terminal".to_owned());
-            let facts = crate::operation_approvals::OperationApprovalFacts {
+            let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal exec".to_owned(),
                 target: target_label,
             };
@@ -367,18 +364,18 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
             let deferred_req = request;
             approvals
                 .admit(
-                    &peer,
+                    &crate::inbox_wiring::inbox_peer(&peer),
                     facts,
                     move || async move { immediate_streams.exec_program(immediate_req).await },
                     move || async move {
                         let res: ExecProgramResponse =
                             deferred_streams.exec_program(deferred_req).await;
                         if res.error_code.is_empty() {
-                            crate::operation_approvals::ApprovalExecutionOutcome::Succeeded
+                            sigo_inbox::ApprovalExecutionOutcome::Succeeded
                         } else if res.error_code == sigo_types::error::codes::OUTCOME_UNKNOWN {
-                            crate::operation_approvals::ApprovalExecutionOutcome::OutcomeUnknown
+                            sigo_inbox::ApprovalExecutionOutcome::OutcomeUnknown
                         } else {
-                            crate::operation_approvals::ApprovalExecutionOutcome::Unavailable
+                            sigo_inbox::ApprovalExecutionOutcome::Unavailable
                         }
                     },
                 )

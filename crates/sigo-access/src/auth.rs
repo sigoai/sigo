@@ -67,6 +67,10 @@ impl sigo_rpc::TerminalOwnerCall for LocalOwnerCtx {
     fn terminal_peer(&self) -> Arc<dyn Any + Send + Sync> {
         Arc::new(self.peer.clone())
     }
+
+    fn owner_rpc_context(&self) -> Option<&RpcContext> {
+        Some(&self.call)
+    }
 }
 
 impl sigo_rpc::LocalOwnerCall for LocalOwnerCtx {

@@ -297,7 +297,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
             sockets: vec![core.socket.clone()],
         },
         handoff_path: None,
-        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await

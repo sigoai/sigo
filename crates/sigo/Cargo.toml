@@ -26,6 +26,7 @@ sigo-connectors.workspace = true
 sigo-conversations.workspace = true
 sigo-daemon.workspace = true
 sigo-host-core.workspace = true
+sigo-inbox.workspace = true
 sigo-peer-environment.workspace = true
 sigo-platform = { workspace = true, features = ["host", "keychain", "tty"] }
 sigo-protocol.workspace = true

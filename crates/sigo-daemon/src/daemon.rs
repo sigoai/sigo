@@ -3,7 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 #[cfg(unix)]
@@ -20,9 +20,6 @@ use tokio_util::task::TaskTracker;
 
 use crate::access_ports::daemon_access;
 use crate::account_link::AccountLinker;
-use crate::agents::inbox_service::InboxService;
-use crate::agents::inbox_store::InboxMarksStore;
-use crate::agents::projection::AgentProjectionManager;
 use crate::cloud_host::CloudHostReporter;
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
@@ -33,8 +30,6 @@ use crate::handoff::{
 use crate::loopback::{RunningLoopback, bind_loopback_listener};
 use crate::notifications::NotificationsManager;
 use crate::notifications::bot_push::RuntimeStateBotPushSource;
-use crate::notifications::handoff::DesktopHandoffTracker;
-use crate::operation_approvals::OperationApprovals;
 use crate::relay_link::{RelayState, RelayTimingConfig, spawn_relay_supervisor_tracked};
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{
@@ -55,6 +50,7 @@ use sigo_host_core::{
     DaemonExitClass, StartupHealth, SupervisionRegistry, record_startup_failure,
     record_startup_serving, startup_retry_delay_ms,
 };
+use sigo_inbox::{AgentProjectionManager, InboxService};
 
 /// Wrapper around [`ReplicaCredentialReader`] so [`DaemonOptions`] can derive `Debug`.
 #[derive(Clone)]
@@ -440,51 +436,43 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             .clone()
             .map(|provider| Arc::new(provider) as Arc<dyn ReplicaCredentialPort>),
     );
-    let agents = AgentProjectionManager::new(
-        options.state_dir.clone(),
-        options.core_config.clone(),
-        streams.clone(),
-    );
-    let inbox_marks = InboxMarksStore::with_snooze_ms(
-        &options.state_dir,
-        streams.local_environment_id(),
-        supervision.clone(),
-        options.inbox_snooze_ms,
-    );
-    let inbox = InboxService::new(agents.clone(), inbox_marks.clone());
+    let tracker = TaskTracker::new();
+    let explainer_outbox = Arc::new(OnceLock::new());
     if let Ok(outbox) = crate::explainer_outbox::ExplainerOutbox::start(
         &options.state_dir,
         options.replica_credential_reader.map(|provider| provider.0),
         shutdown_rx.clone(),
     ) {
-        inbox.attach_explainer_outbox(outbox);
+        let _ = explainer_outbox.set(outbox);
     }
-
-    let desktop_handoff = DesktopHandoffTracker::new(
+    let inbox_stack = crate::inbox_wiring::build_inbox_stack(
         streams.local_environment_id(),
-        agents.clone(),
-        streams.clone(),
-    );
-    let notifications = NotificationsManager::new(
-        options.state_dir.clone(),
-        agents.clone(),
-        inbox_marks.clone(),
+        &options.state_dir,
+        &streams,
+        supervision.clone(),
+        options.inbox_snooze_ms,
         access.clone(),
-        streams.clone(),
-        desktop_handoff.clone(),
-    );
-    inbox.attach_handoff(desktop_handoff);
-    inbox.attach_notifications(notifications.clone());
-    let operation_approvals = OperationApprovals::new(
-        options.state_dir.clone(),
-        streams.clone(),
         shutdown_rx.clone(),
+        tracker.clone(),
+        |agents, marks, access, handoff| {
+            NotificationsManager::new(
+                options.state_dir.clone(),
+                agents.clone(),
+                marks.clone(),
+                access.clone(),
+                streams.clone(),
+                handoff.clone(),
+            )
+        },
     );
-    inbox.attach_operation_approvals(operation_approvals.clone());
+    let agents = inbox_stack.agents;
+    let inbox_marks = inbox_stack.marks;
+    let inbox = inbox_stack.inbox;
+    let notifications = inbox_stack.notifications;
+    let operation_approvals = inbox_stack.operation_approvals;
     let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES")
         .map(|v| v == "1")
         .unwrap_or(true);
-    let tracker = TaskTracker::new();
     let workbench_config = crate::workbench_wiring::workbench_config(
         &options.state_dir,
         &streams,
@@ -612,6 +600,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         restart_tx: Some(restart_tx),
         allow_remote_writes,
         claude_home: resolve_claude_home(),
+        explainer_outbox,
     });
     let daemon_token = CancellationToken::new();
     let router = DaemonRouter::with_tasks(

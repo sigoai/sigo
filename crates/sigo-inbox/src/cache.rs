@@ -12,7 +12,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::agents::inbox::{AgentState, InboxEntry, InboxGroup};
+use crate::inbox::{AgentState, InboxEntry, InboxGroup};
 use sigo_host_core::ensure_private_socket_dir;
 
 pub const CLI_CACHE_DIR: &str = "cli-cache";
@@ -208,7 +208,7 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
-    use crate::agents::inbox::{InboxMark, TerminalReference};
+    use crate::inbox::{InboxMark, TerminalReference};
 
     fn temp_dir(label: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!("sigo-cache-{label}-{}", Uuid::new_v4()));
@@ -221,11 +221,12 @@ mod tests {
         let dir = temp_dir("cjk");
         let entries = vec![
             InboxEntry {
-                reference: TerminalReference {
-                    environment_id: "env-1".to_owned(),
-                    core_id: "core-1".to_owned(),
-                    address: "t1".to_owned(),
-                },
+                reference: TerminalReference::try_new(
+                    "env-1".to_owned(),
+                    "core-1".to_owned(),
+                    "t1".to_owned(),
+                )
+                .unwrap(),
                 created_at: Some(1000),
                 group: InboxGroup::Attention,
                 state: Some(AgentState::Blocked),
@@ -243,11 +244,12 @@ mod tests {
                 mark: InboxMark::default(),
             },
             InboxEntry {
-                reference: TerminalReference {
-                    environment_id: "env-1".to_owned(),
-                    core_id: "core-1".to_owned(),
-                    address: "t2".to_owned(),
-                },
+                reference: TerminalReference::try_new(
+                    "env-1".to_owned(),
+                    "core-1".to_owned(),
+                    "t2".to_owned(),
+                )
+                .unwrap(),
                 created_at: Some(1000),
                 group: InboxGroup::Active,
                 state: Some(AgentState::Working),

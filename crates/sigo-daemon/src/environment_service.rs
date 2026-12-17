@@ -20,10 +20,10 @@ use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{broadcast, oneshot};
 
 use crate::computer::{handle_mutate_environment, handle_refresh_link};
-use crate::operation_approvals::{ApprovalExecutionOutcome, OperationApprovalFacts};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
 use crate::rpc_server::{DaemonRpcState, RestartRequest};
+use sigo_inbox::{ApprovalExecutionOutcome, OperationApprovalFacts};
 
 const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -200,7 +200,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             return state
                 .operation_approvals
                 .admit(
-                    caller.peer(),
+                    &crate::inbox_wiring::inbox_peer(caller.peer()),
                     facts,
                     move || async move {
                         handle_mutate_environment(

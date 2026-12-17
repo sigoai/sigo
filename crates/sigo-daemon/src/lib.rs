@@ -4,8 +4,6 @@
 
 pub mod access_ports;
 pub mod account_link;
-pub mod agent_context;
-pub mod agents;
 pub mod clock;
 pub mod cloud_host;
 pub mod computer;
@@ -23,10 +21,10 @@ pub use files_wiring::new_files_manager;
 pub mod explainer_outbox;
 pub mod explainer_sources;
 pub mod handoff;
+pub mod inbox_wiring;
 pub mod live_preview;
 pub mod loopback;
 pub mod notifications;
-pub mod operation_approvals;
 pub mod peer;
 pub mod peer_environment_wiring;
 pub mod relay_link;
@@ -96,7 +94,7 @@ mod tests {
                 sockets: vec![state.join("missing-core.sock")],
             },
             handoff_path: None,
-            inbox_snooze_ms: crate::agents::inbox_store::DEFAULT_SNOOZE_MS,
+            inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
         })
         .await;
@@ -175,7 +173,7 @@ mod tests {
                 sockets: vec![state.join("missing.sock")],
             },
             handoff_path: None,
-            inbox_snooze_ms: crate::agents::inbox_store::DEFAULT_SNOOZE_MS,
+            inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
         })
         .await
@@ -230,34 +228,21 @@ mod tests {
                 sockets: vec![],
             },
         );
-        let agents = crate::agents::projection::AgentProjectionManager::new(
-            state.clone(),
-            CoreConfig {
-                source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
-                sockets: vec![],
-            },
-            streams.clone(),
-        );
-        let marks = crate::agents::inbox_store::InboxMarksStore::new(
-            &state,
-            "env-test".to_owned(),
-            SupervisionRegistry::new(),
-        );
-        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
         let access = crate::access_ports::daemon_access(state.clone());
-        let handoff = crate::notifications::handoff::DesktopHandoffTracker::new(
+        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             "env-test".to_owned(),
-            agents.clone(),
-            streams.clone(),
-        );
-        let notifications = crate::notifications::NotificationsManager::new(
-            state.clone(),
-            agents.clone(),
-            marks,
+            &state,
+            &streams,
+            SupervisionRegistry::new(),
+            sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            streams.clone(),
-            handoff,
+            tokio::sync::watch::channel(false).1,
+            tokio_util::task::TaskTracker::new(),
         );
+        let agents = inbox_stack.agents;
+        let inbox = inbox_stack.inbox;
+        let notifications = inbox_stack.notifications;
+        let operation_approvals = inbox_stack.operation_approvals;
         let wb_config = crate::workbench_wiring::workbench_config(
             &state,
             &streams,
@@ -267,12 +252,6 @@ mod tests {
         );
         let (layout, terminal_directory, worktree) =
             crate::workbench_wiring::build_managers(wb_config, &streams);
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-        let operation_approvals = crate::operation_approvals::OperationApprovals::new(
-            state.clone(),
-            streams.clone(),
-            shutdown_rx,
-        );
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
@@ -313,6 +292,7 @@ mod tests {
             restart_tx: None,
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
+            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         });
 
         let foreign_peer = PeerCredentials {

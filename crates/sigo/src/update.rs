@@ -1005,6 +1005,11 @@ pub fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
                 StoreConfig::default(),
             )
             .map(|store| store.close()),
+            "inbox.sqlite" => {
+                let plan = sigo_inbox::schema_plan();
+                SqliteStore::open(&path, Some(&plan), StoreConfig::default())
+                    .map(|store| store.close())
+            }
             _ => verify_existing_wal_database(&path),
         };
 

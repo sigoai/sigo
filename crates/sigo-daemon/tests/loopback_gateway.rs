@@ -156,7 +156,7 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
             sockets: vec![root.join("missing-core.sock")],
         },
         handoff_path: None,
-        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     };
 
@@ -456,7 +456,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
             sockets: vec![state.join("missing-core.sock")],
         },
         handoff_path: None,
-        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: Some(ReplicaCredentialProvider(Arc::new(|_| {
             Some(StoredReplicaCredential {
                 account_id: "fixture-account".into(),

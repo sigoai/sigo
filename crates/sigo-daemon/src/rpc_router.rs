@@ -30,7 +30,6 @@ use sigo_rpc::{AuthPolicy, RpcRouter, decode_open_header, encode_trailer_frame};
 use tokio_util::sync::CancellationToken;
 
 use crate::access_ports::OperationApprovalGate;
-use crate::agents::inbox_service::InboxRpcService;
 use crate::conversations_port::ConversationsPort;
 use crate::core_manage::CoreManagement;
 use crate::environment_service::{Environment, EnvironmentStream};
@@ -42,7 +41,7 @@ use crate::notifications::rpc::NotificationsRpcService;
 use crate::peer::PeerCredentials;
 use crate::peer_environment_wiring::new_peer_environment;
 use crate::rpc_auth::DaemonAuthorizer;
-use crate::rpc_server::{AgentRpcService, DaemonRpcState};
+use crate::rpc_server::DaemonRpcState;
 use crate::source_comparison_rpc::SourceComparison;
 use crate::workbench::Workbench;
 use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};
@@ -175,15 +174,19 @@ impl DaemonRouter {
                     )),
                 ),
             ))
-            .with_service(AgentServiceServer::new(AgentRpcService::new(Arc::clone(
-                state,
-            ))))
+            .with_service(AgentServiceServer::new(
+                crate::inbox_wiring::agent_rpc_service(
+                    state.agents.clone(),
+                    state.operation_approvals.clone(),
+                    state.allow_remote_writes,
+                ),
+            ))
             .with_service(WorkbenchServiceServer::new(Workbench::new(Arc::clone(
                 state,
             ))))
-            .with_service(InboxServiceServer::new(InboxRpcService::new(Arc::clone(
-                state,
-            ))))
+            .with_service(InboxServiceServer::new(sigo_inbox::InboxRpcService::new(
+                state.inbox.clone(),
+            )))
             .with_service(NotificationsServiceServer::new(
                 NotificationsRpcService::new(Arc::clone(state)),
             ))

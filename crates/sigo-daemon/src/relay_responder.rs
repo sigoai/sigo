@@ -534,7 +534,6 @@ pub async fn accept_relay_channel_with_token(
     );
     relay_ctx.set_session_attachment(
         rpc_state
-            .inbox
             .explainer_outbox()
             .and_then(|outbox| outbox.scope())
             .map(SessionAttachment::new),
@@ -1302,30 +1301,21 @@ mod tests {
             sockets: vec![],
         };
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
-        let agents = crate::agents::projection::AgentProjectionManager::new(
-            state_dir.clone(),
-            core_config.clone(),
-            streams.clone(),
-        );
-        let marks = crate::agents::inbox_store::InboxMarksStore::new(
-            &state_dir,
-            env_id.clone(),
-            SupervisionRegistry::new(),
-        );
-        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
         let access_mgr = daemon_access(state_dir.clone());
-        let notifications = crate::notifications::NotificationsManager::new(
-            state_dir.clone(),
-            agents.clone(),
-            marks,
+        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
+            env_id.clone(),
+            &state_dir,
+            &streams,
+            SupervisionRegistry::new(),
+            sigo_inbox::DEFAULT_SNOOZE_MS,
             access_mgr.clone(),
-            streams.clone(),
-            crate::notifications::handoff::DesktopHandoffTracker::new(
-                env_id.clone(),
-                agents.clone(),
-                streams.clone(),
-            ),
+            tokio::sync::watch::channel(false).1,
+            tokio_util::task::TaskTracker::new(),
         );
+        let agents = inbox_stack.agents;
+        let inbox = inbox_stack.inbox;
+        let notifications = inbox_stack.notifications;
+        let operation_approvals = inbox_stack.operation_approvals;
         let wb_config = crate::workbench_wiring::workbench_config(
             &state_dir,
             &streams,
@@ -1356,11 +1346,7 @@ mod tests {
             streams: streams.clone(),
             agents,
             inbox,
-            operation_approvals: crate::operation_approvals::OperationApprovals::new(
-                state_dir.to_path_buf(),
-                streams,
-                tokio::sync::watch::channel(false).1,
-            ),
+            operation_approvals,
             notifications,
             layout,
             terminal_directory,
@@ -1376,6 +1362,7 @@ mod tests {
             restart_tx: None,
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
+            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
@@ -1492,29 +1479,20 @@ mod tests {
             sockets: vec![],
         };
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
-        let agents = crate::agents::projection::AgentProjectionManager::new(
-            state_dir.clone(),
-            core_config.clone(),
-            streams.clone(),
-        );
-        let marks = crate::agents::inbox_store::InboxMarksStore::new(
-            &state_dir,
+        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            &state_dir,
+            &streams,
             SupervisionRegistry::new(),
-        );
-        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let notifications = crate::notifications::NotificationsManager::new(
-            state_dir.clone(),
-            agents.clone(),
-            marks,
+            sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            streams.clone(),
-            crate::notifications::handoff::DesktopHandoffTracker::new(
-                env_id.clone(),
-                agents.clone(),
-                streams.clone(),
-            ),
+            tokio::sync::watch::channel(false).1,
+            tokio_util::task::TaskTracker::new(),
         );
+        let agents = inbox_stack.agents;
+        let inbox = inbox_stack.inbox;
+        let notifications = inbox_stack.notifications;
+        let operation_approvals = inbox_stack.operation_approvals;
         let wb_config = crate::workbench_wiring::workbench_config(
             &state_dir,
             &streams,
@@ -1545,11 +1523,7 @@ mod tests {
             streams: streams.clone(),
             agents,
             inbox,
-            operation_approvals: crate::operation_approvals::OperationApprovals::new(
-                state_dir.to_path_buf(),
-                streams,
-                tokio::sync::watch::channel(false).1,
-            ),
+            operation_approvals,
             notifications,
             layout,
             terminal_directory,
@@ -1565,6 +1539,7 @@ mod tests {
             restart_tx: None,
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
+            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
@@ -1645,29 +1620,20 @@ mod tests {
             sockets: vec![],
         };
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
-        let agents = crate::agents::projection::AgentProjectionManager::new(
-            state_dir.clone(),
-            core_config.clone(),
-            streams.clone(),
-        );
-        let marks = crate::agents::inbox_store::InboxMarksStore::new(
-            &state_dir,
+        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            &state_dir,
+            &streams,
             SupervisionRegistry::new(),
-        );
-        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let notifications = crate::notifications::NotificationsManager::new(
-            state_dir.clone(),
-            agents.clone(),
-            marks,
+            sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            streams.clone(),
-            crate::notifications::handoff::DesktopHandoffTracker::new(
-                env_id.clone(),
-                agents.clone(),
-                streams.clone(),
-            ),
+            tokio::sync::watch::channel(false).1,
+            tokio_util::task::TaskTracker::new(),
         );
+        let agents = inbox_stack.agents;
+        let inbox = inbox_stack.inbox;
+        let notifications = inbox_stack.notifications;
+        let operation_approvals = inbox_stack.operation_approvals;
         let wb_config = crate::workbench_wiring::workbench_config(
             &state_dir,
             &streams,
@@ -1698,11 +1664,7 @@ mod tests {
             streams: streams.clone(),
             agents,
             inbox,
-            operation_approvals: crate::operation_approvals::OperationApprovals::new(
-                state_dir.to_path_buf(),
-                streams,
-                tokio::sync::watch::channel(false).1,
-            ),
+            operation_approvals,
             notifications,
             layout,
             terminal_directory,
@@ -1718,6 +1680,7 @@ mod tests {
             restart_tx: None,
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
+            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(LOCAL_CHANNEL_FRAME_BYTES);
@@ -1856,29 +1819,20 @@ mod tests {
             sockets: vec![],
         };
         let streams = TerminalStreamManager::new(state_dir.clone(), core_config.clone());
-        let agents = crate::agents::projection::AgentProjectionManager::new(
-            state_dir.clone(),
-            core_config.clone(),
-            streams.clone(),
-        );
-        let marks = crate::agents::inbox_store::InboxMarksStore::new(
-            &state_dir,
+        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
             env_id.clone(),
+            &state_dir,
+            &streams,
             SupervisionRegistry::new(),
-        );
-        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let notifications = crate::notifications::NotificationsManager::new(
-            state_dir.clone(),
-            agents.clone(),
-            marks,
+            sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            streams.clone(),
-            crate::notifications::handoff::DesktopHandoffTracker::new(
-                env_id.clone(),
-                agents.clone(),
-                streams.clone(),
-            ),
+            tokio::sync::watch::channel(false).1,
+            tokio_util::task::TaskTracker::new(),
         );
+        let agents = inbox_stack.agents;
+        let inbox = inbox_stack.inbox;
+        let notifications = inbox_stack.notifications;
+        let operation_approvals = inbox_stack.operation_approvals;
         let wb_config = crate::workbench_wiring::workbench_config(
             &state_dir,
             &streams,
@@ -1909,11 +1863,7 @@ mod tests {
             streams: streams.clone(),
             agents,
             inbox,
-            operation_approvals: crate::operation_approvals::OperationApprovals::new(
-                state_dir.to_path_buf(),
-                streams,
-                tokio::sync::watch::channel(false).1,
-            ),
+            operation_approvals,
             notifications,
             layout,
             terminal_directory,
@@ -1929,6 +1879,7 @@ mod tests {
             restart_tx: None,
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
+            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         });
 
         // 1. Trusted device sends Flight 1 early inbox subscribe -> immediately receives even stream ID 2.

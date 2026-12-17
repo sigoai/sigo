@@ -13,16 +13,16 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::error::codes;
 use uuid::Uuid;
 
-use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
 use crate::conversations_port::caller_conversation;
-use crate::operation_approvals::{
-    ApprovalExecutionOutcome, ExplainerApprovalTarget, OperationAdmissionError,
-    OperationApprovalFacts, account_link_scope, sanitize_display,
-};
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_inbox::{AgentContext, CallerPane};
+use sigo_inbox::{
+    ApprovalExecutionOutcome, ExplainerApprovalTarget, OperationAdmissionError,
+    OperationApprovalFacts, account_link_scope, sanitize_display,
+};
 
 /// Generated `sigo.conversations.v1.NativeExplainerService` implementation mounted on
 /// `DaemonRouter` (ADR-0081).
@@ -53,8 +53,12 @@ impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
         let action = NativeExplainerAction::try_from(request.action)
             .map_err(|_| invalid("Invalid Explainer action."))?;
         let service = NativeExplainerClient::new(&self.state.state_dir, &request)?;
-        let context =
-            classify_native_caller(peer, &self.state.streams, &service.environment_id).await;
+        let context = crate::inbox_wiring::classify_caller(
+            peer,
+            &self.state.streams,
+            &service.environment_id,
+        )
+        .await;
         check_caller_context(&context)?;
         let result = execute(&self.state, service, request, action, context, peer).await?;
         Ok(NativeExplainerServiceExecuteResponse {
@@ -152,9 +156,9 @@ async fn execute(
             let mut identity = actor(pane);
             identity["kind"] = json!("native");
             let terminal = TerminalRef {
-                environment_id: pane.terminal.environment_id.clone(),
-                core_id: pane.terminal.core_id.clone(),
-                terminal_id: pane.terminal.address.clone(),
+                environment_id: pane.terminal.environment_id.to_string(),
+                core_id: pane.terminal.core_id.to_string(),
+                terminal_id: pane.terminal.address.to_string(),
             };
             if let Some(conversation) = caller_conversation(state, pane, &terminal).await {
                 identity["conversationId"] = json!(conversation.id);
@@ -173,7 +177,9 @@ async fn execute(
         inspect["workspaceId"] = json!(workspace);
     }
     let summary = service.send(inspect).await?;
-    if classify_native_caller(peer, &state.streams, &service.environment_id).await != context {
+    if crate::inbox_wiring::classify_caller(peer, &state.streams, &service.environment_id).await
+        != context
+    {
         return Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer());
     }
     let version = summary["version"]
@@ -335,8 +341,8 @@ mod tests {
     use sigo_types::error::codes;
 
     use super::check_caller_context;
-    use crate::agent_context::{AgentContext, CallerPane};
-    use crate::agents::inbox::TerminalReference;
+    use sigo_inbox::TerminalReference;
+    use sigo_inbox::{AgentContext, CallerPane};
 
     #[test]
     fn check_caller_context_denies_bot_and_unknown_callers_fail_closed() {
@@ -351,11 +357,12 @@ mod tests {
         assert!(check_caller_context(&AgentContext::Ordinary).is_ok());
         assert!(
             check_caller_context(&AgentContext::Agent(CallerPane {
-                terminal: TerminalReference {
-                    environment_id: "env-1".to_owned(),
-                    core_id: "core-1".to_owned(),
-                    address: "t1".to_owned(),
-                },
+                terminal: TerminalReference::try_new(
+                    "env-1".to_owned(),
+                    "core-1".to_owned(),
+                    "t1".to_owned(),
+                )
+                .unwrap(),
                 root_pid: 100,
                 foreground_pid: Some(200),
                 reported: true,

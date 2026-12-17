@@ -9,7 +9,6 @@
 
 pub mod bot_push;
 pub mod crypto;
-pub mod handoff;
 pub mod rpc;
 pub mod store;
 pub mod transport;
@@ -25,9 +24,6 @@ use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
-use crate::agents::inbox::{AgentState, InboxEntry, InboxRequest, InboxResolution, ProjectedInbox};
-use crate::agents::inbox_store::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
-use crate::agents::projection::{AgentProjectionManager, ProjectionOrigin};
 use crate::clock::now_ms_u64;
 use crate::notifications::crypto::{
     BotPushCategory, BotPushOption, BotPushTarget, MAX_PUSH_PLAINTEXT_BYTES,
@@ -35,7 +31,6 @@ use crate::notifications::crypto::{
     TAIL_LINES, bot_collapse_of, bot_thread_of, build_push_message, collapse_of, fit_push_content,
     reminder_key, request_key, seal_push_content, terminal_alert_key, thread_of,
 };
-use crate::notifications::handoff::DesktopHandoffTracker;
 use crate::notifications::store::{
     DeliveryRecord, DeliveryState, NotificationsStore, NotificationsStoreError, OpenTarget,
     PushRegistrationInput,
@@ -46,6 +41,10 @@ use crate::notifications::transport::{
 };
 use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
+use sigo_inbox::DesktopHandoffTracker;
+use sigo_inbox::{AgentProjectionManager, ProjectionOrigin};
+use sigo_inbox::{AgentState, InboxEntry, InboxRequest, InboxResolution, ProjectedInbox};
+use sigo_inbox::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
 
 const TAIL_READ_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -713,9 +712,9 @@ impl NotificationsManager {
                     .inner
                     .streams
                     .is_observed_by_device(
-                        &entry.reference.environment_id,
-                        &entry.reference.core_id,
-                        &entry.reference.address,
+                        entry.reference.environment_id.as_str(),
+                        entry.reference.core_id.as_str(),
+                        entry.reference.address.as_str(),
                     )
                     .await;
                 let present = alert.state == PushAlertState::Done && !self.inner.handoff.is_away();
@@ -761,8 +760,8 @@ impl NotificationsManager {
 
                 let tail = read_terminal_tail(
                     &self.inner.streams,
-                    &entry.reference.core_id,
-                    &entry.reference.address,
+                    entry.reference.core_id.as_str(),
+                    entry.reference.address.as_str(),
                     TAIL_LINES,
                 )
                 .await;

@@ -6,13 +6,11 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_daemon::agents::inbox::{
+use sigo_host_core::{LocalClientError, LocalDaemonClient, now_ms_u64};
+use sigo_inbox::{
     AgentState, InboxEntry, InboxGroup, InboxRequest, effective_agent_state_label, entry_from_proto,
 };
-use sigo_daemon::agents::projection::{
-    MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
-};
-use sigo_host_core::{LocalClientError, LocalDaemonClient, now_ms_u64};
+use sigo_inbox::{MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text};
 use sigo_protocol::environment::v1::PeerEnvironmentOutcome;
 use sigo_protocol::terminals::v1::{
     AgentRequest as ProtoAgentRequest, ReplyAgentRequest, ReplyInputKind, StopAgentRequest,
@@ -282,13 +280,13 @@ async fn load_agents(
                     let Some(entry) = entry_from_proto(proto_entry) else {
                         continue;
                     };
-                    if entry.reference.environment_id != comp.id {
+                    if entry.reference.environment_id.as_str() != comp.id {
                         continue;
                     }
                     let key = entry_key(
-                        &entry.reference.environment_id,
-                        &entry.reference.core_id,
-                        &entry.reference.address,
+                        entry.reference.environment_id.as_str(),
+                        entry.reference.core_id.as_str(),
+                        entry.reference.address.as_str(),
                     );
                     if !entries_by_key.contains_key(&key) {
                         ordered_keys.push(key.clone());
@@ -633,9 +631,9 @@ pub fn run_view(
             let is_local = comp.is_some_and(|c| c.local);
             let path = format!(
                 "/computers/{}/terminals/{}/{}",
-                encode_path_segment(&selected.entry.reference.environment_id),
-                encode_path_segment(&selected.entry.reference.core_id),
-                encode_path_segment(&selected.entry.reference.address),
+                encode_path_segment(selected.entry.reference.environment_id.as_str()),
+                encode_path_segment(selected.entry.reference.core_id.as_str()),
+                encode_path_segment(selected.entry.reference.address.as_str()),
             );
             let service = loaded.workbench.account.as_ref().map(|a| &a.service);
             let (url, launch_url) =
@@ -756,9 +754,9 @@ pub fn run_reply(
         let reply_req = ReplyAgentRequest {
             request: Some(ProtoAgentRequest {
                 reference: Some(TerminalRef {
-                    environment_id: request.reference.environment_id,
-                    core_id: request.reference.core_id,
-                    terminal_id: request.reference.address,
+                    environment_id: request.reference.environment_id.to_string(),
+                    core_id: request.reference.core_id.to_string(),
+                    terminal_id: request.reference.address.to_string(),
                 }),
                 created_at: request.created_at,
                 turn: request.turn,
@@ -896,9 +894,9 @@ pub fn run_stop(
         )?;
         let stop_req = StopAgentRequest {
             reference: Some(TerminalRef {
-                environment_id: selected.entry.reference.environment_id.clone(),
-                core_id: selected.entry.reference.core_id.clone(),
-                terminal_id: selected.entry.reference.address.clone(),
+                environment_id: selected.entry.reference.environment_id.to_string(),
+                core_id: selected.entry.reference.core_id.to_string(),
+                terminal_id: selected.entry.reference.address.to_string(),
             }),
             has_created_at: selected.entry.created_at.is_some(),
             created_at: selected.entry.created_at.unwrap_or(0),
@@ -1017,9 +1015,9 @@ pub fn run_wait(
         let row = selected.row.clone();
         let wait_req = WaitAgentRequest {
             reference: Some(TerminalRef {
-                environment_id: selected.entry.reference.environment_id.clone(),
-                core_id: selected.entry.reference.core_id.clone(),
-                terminal_id: selected.entry.reference.address.clone(),
+                environment_id: selected.entry.reference.environment_id.to_string(),
+                core_id: selected.entry.reference.core_id.to_string(),
+                terminal_id: selected.entry.reference.address.to_string(),
             }),
             has_created_at: selected.entry.created_at.is_some(),
             created_at: selected.entry.created_at.unwrap_or(0),
@@ -1177,7 +1175,7 @@ pub fn run_wait(
                         match kind {
                             WaitAgentEventKind::Agent => {
                                 if let Some(entry) = resp.entry.and_then(entry_from_proto) {
-                                    if entry.reference.environment_id != row.computer_id {
+                                    if entry.reference.environment_id.as_str() != row.computer_id {
                                         final_exit = Some(output.failure(&CliError::new(
                                             ErrorCode::Failed,
                                             "Agent response belongs to another Computer.",
@@ -1204,7 +1202,7 @@ pub fn run_wait(
                             WaitAgentEventKind::Done => {
                                 let parsed = resp.entry.and_then(entry_from_proto);
                                 if let Some(ref e) = parsed
-                                    && e.reference.environment_id != row.computer_id
+                                    && e.reference.environment_id.as_str() != row.computer_id
                                 {
                                     final_exit = Some(output.failure(&CliError::new(
                                         ErrorCode::Failed,

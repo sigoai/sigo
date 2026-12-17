@@ -9,14 +9,69 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use herdr_client::types::{TerminalListParams, TerminalState};
+use sigo_platform::process::{ProcessIdentity, inspect_process};
 
-use crate::agents::inbox::{BOT_OWNED_TERMINAL_LABEL, TerminalReference};
-use crate::peer::{PeerCredentials, PeerOrigin, ProcessIdentity, read_process_identity};
-use crate::streams::TerminalStreamManager;
+use crate::inbox::{BOT_OWNED_TERMINAL_LABEL, TerminalReference};
+use crate::ports::TerminalCorePort;
 
 const MAX_ANCESTRY_DEPTH: usize = 48;
 const MAX_ROOT_START_SKEW_MS: i64 = 10_000;
 const CORE_CALLER_QUERY_TIMEOUT: Duration = Duration::from_millis(1_500);
+
+/// Transport origin for a local Unix or loopback caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallerOrigin {
+    /// Authenticated via kernel peer credentials on the local Unix domain socket.
+    UnixSocket,
+    /// Authenticated via the HMAC-signed Local owner HTTP cookie on loopback.
+    LoopbackCookie,
+}
+
+impl CallerOrigin {
+    pub fn caller_kind(self) -> &'static str {
+        match self {
+            Self::UnixSocket => "local",
+            Self::LoopbackCookie => "loopback",
+        }
+    }
+}
+
+/// Verified identity of a local caller used by Agent context classification and approvals.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallerPeer {
+    pub uid: u32,
+    pub pid: u32,
+    pub start_time_us: u64,
+    pub is_local_owner: bool,
+    pub origin: CallerOrigin,
+}
+
+impl CallerPeer {
+    pub fn loopback_owner(uid: u32) -> Self {
+        Self {
+            uid,
+            pid: 0,
+            start_time_us: 0,
+            is_local_owner: true,
+            origin: CallerOrigin::LoopbackCookie,
+        }
+    }
+
+    pub fn non_owner() -> Self {
+        Self {
+            uid: 0,
+            pid: 0,
+            start_time_us: 0,
+            is_local_owner: false,
+            origin: CallerOrigin::UnixSocket,
+        }
+    }
+
+    /// Returns `true` only for a cookie-authenticated Local workbench browser session.
+    pub fn is_loopback_workbench(&self) -> bool {
+        self.is_local_owner && self.origin == CallerOrigin::LoopbackCookie
+    }
+}
 
 /// Local `herdr-core` live pane metadata used for fail-closed caller attribution.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,10 +107,10 @@ fn current_euid() -> u32 {
 /// Walks the process ancestry from `caller` up to init (`ppid <= 1`), guarding against UID
 /// transitions, PID reuse (`parent.started > current.started`), cycles, and depth >= 48.
 pub fn walk_ancestry(
-    caller: &PeerCredentials,
+    caller: &CallerPeer,
     read: &impl Fn(u32) -> Option<ProcessIdentity>,
 ) -> Option<Vec<ProcessIdentity>> {
-    if caller.origin != PeerOrigin::UnixSocket || caller.pid == 0 || caller.start_time_us == 0 {
+    if caller.origin != CallerOrigin::UnixSocket || caller.pid == 0 || caller.start_time_us == 0 {
         return None;
     }
     let first = read(caller.pid)?;
@@ -102,7 +157,7 @@ fn has_bot_label(labels: &BTreeMap<String, String>) -> bool {
         || labels.contains_key("sigo.bot_run")
 }
 
-pub(crate) fn is_bot_owned_terminal(
+pub fn is_bot_owned_terminal(
     address: &str,
     by_address: &HashMap<&str, (&BTreeMap<String, String>, Option<&str>)>,
 ) -> bool {
@@ -137,7 +192,7 @@ fn pane_is_bot_owned(pane: &CallerPane, panes: &[CallerPane]) -> bool {
         let Some(parent) = panes.iter().find(|candidate| {
             candidate.terminal.environment_id == pane.terminal.environment_id
                 && candidate.terminal.core_id == pane.terminal.core_id
-                && candidate.terminal.address == parent_addr
+                && candidate.terminal.address.as_str() == parent_addr
         }) else {
             return false;
         };
@@ -214,15 +269,17 @@ pub fn classify_lineage(
 /// Fails closed (`Err`) if no local core is reachable, any core query fails, or any live reported
 /// pane is missing its root PID.
 pub async fn read_caller_panes(
-    streams: &TerminalStreamManager,
+    core: &dyn TerminalCorePort,
     environment_id: &str,
 ) -> Result<Vec<CallerPane>, &'static str> {
-    let cores = streams.live_core_sessions().await;
+    let cores = core.live_core_sessions().await;
     if cores.is_empty() {
         return Err("No local core is available.");
     }
     let mut panes = Vec::new();
-    for (core_id, _socket_path, session) in cores {
+    for entry in cores {
+        let core_id = entry.core_id;
+        let session = entry.session;
         let list = session
             .terminal_list(TerminalListParams {
                 all: Some(true),
@@ -275,12 +332,15 @@ pub async fn read_caller_panes(
                 .as_deref()
                 .filter(|p| !p.contains('/'))
                 .map(ToOwned::to_owned);
+            let Some(terminal) = TerminalReference::try_new(
+                environment_id.to_owned(),
+                core_id.clone(),
+                term.address.clone(),
+            ) else {
+                return Err("Local core returned an invalid terminal address.");
+            };
             panes.push(CallerPane {
-                terminal: TerminalReference {
-                    environment_id: environment_id.to_owned(),
-                    core_id: core_id.clone(),
-                    address: term.address.clone(),
-                },
+                terminal,
                 root_pid,
                 foreground_pid,
                 reported: term.reported,
@@ -297,30 +357,30 @@ pub async fn read_caller_panes(
 /// Classifies a native Unix socket caller using kernel peer credentials, full process ancestry,
 /// fresh local `herdr-core` pane facts, and secondary post-query TOCTOU re-verification.
 pub async fn classify_native_caller(
-    caller: &PeerCredentials,
-    streams: &TerminalStreamManager,
+    caller: &CallerPeer,
+    core: &dyn TerminalCorePort,
     environment_id: &str,
 ) -> AgentContext {
     #[cfg(not(unix))]
     {
-        let _ = (caller, streams, environment_id);
+        let _ = (caller, core, environment_id);
         AgentContext::Unknown
     }
 
     #[cfg(unix)]
     {
         if !caller.is_local_owner
-            || caller.origin != PeerOrigin::UnixSocket
+            || caller.origin != CallerOrigin::UnixSocket
             || caller.uid != current_euid()
         {
             return AgentContext::Unknown;
         }
-        let Some(processes) = walk_ancestry(caller, &read_process_identity) else {
+        let Some(processes) = walk_ancestry(caller, &inspect_process) else {
             return AgentContext::Unknown;
         };
         let Ok(Ok(panes)) = tokio::time::timeout(
             CORE_CALLER_QUERY_TIMEOUT,
-            read_caller_panes(streams, environment_id),
+            read_caller_panes(core, environment_id),
         )
         .await
         else {
@@ -329,17 +389,19 @@ pub async fn classify_native_caller(
         // Secondary TOCTOU check: every process in the ancestry must still have identical identity.
         if !processes
             .iter()
-            .all(|entry| same_process(entry, read_process_identity(entry.pid).as_ref()))
+            .all(|entry| same_process(entry, inspect_process(entry.pid).as_ref()))
         {
             return AgentContext::Unknown;
         }
-        classify_lineage(&processes, &panes, &read_process_identity)
+        classify_lineage(&processes, &panes, &inspect_process)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
+
+    use sigo_types::id::TerminalId;
 
     use super::*;
 
@@ -356,13 +418,13 @@ mod tests {
         }
     }
 
-    fn caller_for(proc: &ProcessIdentity) -> PeerCredentials {
-        PeerCredentials {
+    fn caller_for(proc: &ProcessIdentity) -> CallerPeer {
+        CallerPeer {
             uid: proc.uid,
             pid: proc.pid,
             start_time_us: proc.start_time_us,
             is_local_owner: true,
-            origin: PeerOrigin::UnixSocket,
+            origin: CallerOrigin::UnixSocket,
         }
     }
 
@@ -373,11 +435,12 @@ mod tests {
         created_at: Option<u64>,
     ) -> CallerPane {
         CallerPane {
-            terminal: TerminalReference {
-                environment_id: "env-1".to_owned(),
-                core_id: "core-1".to_owned(),
-                address: "t1".to_owned(),
-            },
+            terminal: TerminalReference::try_new(
+                "env-1".to_owned(),
+                "core-1".to_owned(),
+                "t1".to_owned(),
+            )
+            .unwrap(),
             root_pid,
             foreground_pid,
             reported,
@@ -523,10 +586,10 @@ mod tests {
 
         // Child terminal whose herdr-core parent is Bot-owned -> Bot even when unlabeled and unreported.
         let mut bot_parent = sample_pane(999, None, false, Some(1_700_000_000_000));
-        bot_parent.terminal.address = "t-bot".to_owned();
+        bot_parent.terminal.address = TerminalId::try_from("t-bot".to_owned()).unwrap();
         bot_parent.bot_owned = true;
         let mut child_pane = sample_pane(100, Some(200), false, Some(1_700_000_000_500));
-        child_pane.terminal.address = "t-child".to_owned();
+        child_pane.terminal.address = TerminalId::try_from("t-child".to_owned()).unwrap();
         child_pane.parent_address = Some("t-bot".to_owned());
         assert_eq!(
             classify_lineage(&chain, &[bot_parent, child_pane], &read),
@@ -535,10 +598,10 @@ mod tests {
 
         // Child process inside a nested pane whose OS ancestor is a Bot pane -> Bot.
         let mut os_bot_ancestor = sample_pane(100, None, false, Some(1_700_000_000_000));
-        os_bot_ancestor.terminal.address = "t-bot-os".to_owned();
+        os_bot_ancestor.terminal.address = TerminalId::try_from("t-bot-os".to_owned()).unwrap();
         os_bot_ancestor.bot_owned = true;
         let mut nested_pane = sample_pane(200, Some(200), true, Some(1_700_000_001_000));
-        nested_pane.terminal.address = "t-nested".to_owned();
+        nested_pane.terminal.address = TerminalId::try_from("t-nested".to_owned()).unwrap();
         assert_eq!(
             classify_lineage(&chain, &[os_bot_ancestor, nested_pane], &read),
             AgentContext::Bot
