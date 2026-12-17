@@ -23,6 +23,7 @@ use sigo_protocol::terminals::v1::{
     StopAgentResponse, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
 use sigo_rpc::{RpcContext, RpcResponseWriter, StatusCode, Trailer};
+use sigo_types::sync::{MutexExt, RwLockExt};
 use tokio::sync::{Mutex, Notify, broadcast, watch};
 
 use crate::agents::cache::{
@@ -216,15 +217,14 @@ impl AgentProjectionManager {
     pub fn current(&self) -> Option<ProjectedInbox> {
         self.inner
             .projected
-            .read()
-            .expect("projected lock")
+            .read_unpoisoned()
             .as_ref()
             .map(|(projected, _)| projected.clone())
     }
 
     /// Returns the latest projected Inbox snapshot together with its publication origin.
     pub fn current_with_origin(&self) -> Option<(ProjectedInbox, ProjectionOrigin)> {
-        self.inner.projected.read().expect("projected lock").clone()
+        self.inner.projected.read_unpoisoned().clone()
     }
 
     /// Registers a synchronous listener invoked on every projection publication (preserving exact
@@ -232,8 +232,7 @@ impl AgentProjectionManager {
     pub fn add_publish_listener(&self, listener: PublishListener) {
         self.inner
             .publish_listeners
-            .lock()
-            .expect("publish listeners lock")
+            .lock_unpoisoned()
             .push(listener);
     }
 
@@ -260,7 +259,7 @@ impl AgentProjectionManager {
     /// Returns known terminal `cwd` values for `core_id` (preferring foreground cwd when present).
     /// Supports both local host cores and connected `hc machine` target `core_id`s.
     pub fn terminal_cwds(&self, core_id: &str) -> HashMap<String, String> {
-        let hosts = self.inner.hosts.lock().expect("hosts lock");
+        let hosts = self.inner.hosts.lock_unpoisoned();
         let extract_cwd = |tracked: &TrackedTerminal| -> Option<String> {
             tracked
                 .terminal
@@ -346,11 +345,7 @@ impl AgentProjectionManager {
         };
         let next = build_local_agents_snapshot(0, &projected.inbox.entries).agents;
         {
-            let guard = self
-                .inner
-                .last_cached_agents
-                .lock()
-                .expect("last_cached_agents lock");
+            let guard = self.inner.last_cached_agents.lock_unpoisoned();
             if guard.as_ref() == Some(&next) {
                 return;
             }
@@ -363,11 +358,7 @@ impl AgentProjectionManager {
             tracing::debug!(error = %err, "failed to update local-agents.json cache");
             return;
         }
-        *self
-            .inner
-            .last_cached_agents
-            .lock()
-            .expect("last_cached_agents lock") = Some(next);
+        *self.inner.last_cached_agents.lock_unpoisoned() = Some(next);
     }
 
     async fn run_shared_feed(&self, mut shutdown: watch::Receiver<bool>) {
@@ -477,7 +468,7 @@ impl AgentProjectionManager {
             map.insert(terminal.address.clone(), TrackedTerminal { terminal, seq });
         }
         {
-            let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+            let mut hosts = self.inner.hosts.lock_unpoisoned();
             hosts.insert(
                 core_id.to_owned(),
                 HostCoreState {
@@ -496,7 +487,7 @@ impl AgentProjectionManager {
 
     fn remove_host(&self, core_id: &str) {
         let removed = {
-            let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+            let mut hosts = self.inner.hosts.lock_unpoisoned();
             hosts.remove(core_id).is_some()
         };
         if removed {
@@ -527,7 +518,7 @@ impl AgentProjectionManager {
                 .or_else(|| data.get("machine"))
                 .and_then(serde_json::Value::as_str)
                 .and_then(|machine_name| {
-                    let hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let hosts = self.inner.hosts.lock_unpoisoned();
                     hosts.get(core_id).and_then(|host| {
                         host.machines
                             .iter()
@@ -544,7 +535,7 @@ impl AgentProjectionManager {
             if doc_name == herdr_client::layout::HERDR_APP_DOC_NAME {
                 let placed = read_placed_terminals(session).await;
                 let changed = {
-                    let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.seq = host.seq.max(seq);
                         if host.placed != placed {
@@ -589,7 +580,7 @@ impl AgentProjectionManager {
                 };
                 if let Some(fg_val) = parsed_fg {
                     let updated = {
-                        let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                        let mut hosts = self.inner.hosts.lock_unpoisoned();
                         if let Some(host) = hosts.get_mut(core_id) {
                             host.seq = host.seq.max(seq);
                             if let Some(tracked) = host.terminals.get_mut(&address) {
@@ -615,7 +606,7 @@ impl AgentProjectionManager {
             CoreEventType::Unknown(_) => return,
             CoreEventType::Removed => {
                 let changed = {
-                    let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.seq = host.seq.max(seq);
                         host.deleted_seq.insert(address.clone(), seq);
@@ -632,7 +623,7 @@ impl AgentProjectionManager {
             CoreEventType::Title => {
                 if let Some(new_title) = data.get("title").and_then(serde_json::Value::as_str) {
                     let updated = {
-                        let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                        let mut hosts = self.inner.hosts.lock_unpoisoned();
                         if let Some(host) = hosts.get_mut(core_id) {
                             host.seq = host.seq.max(seq);
                             if let Some(tracked) = host.terminals.get_mut(&address) {
@@ -658,7 +649,7 @@ impl AgentProjectionManager {
                         parsed.address = address.clone();
                     }
                     let inserted = {
-                        let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                        let mut hosts = self.inner.hosts.lock_unpoisoned();
                         if let Some(host) = hosts.get_mut(core_id) {
                             host.seq = host.seq.max(seq);
                             if host
@@ -709,7 +700,7 @@ impl AgentProjectionManager {
                     terminal.address = address.clone();
                 }
                 let updated = {
-                    let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.seq = host.seq.max(seq);
                         if host
@@ -737,7 +728,7 @@ impl AgentProjectionManager {
             }
             Err(herdr_client::error::CoreError::Rpc(rpc_err)) if rpc_err.is_not_found() => {
                 let removed = {
-                    let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.terminals.remove(&address).is_some()
                     } else {
@@ -755,7 +746,7 @@ impl AgentProjectionManager {
     }
 
     fn build_core_terminals(&self) -> Vec<CoreTerminals> {
-        let hosts = self.inner.hosts.lock().expect("hosts lock");
+        let hosts = self.inner.hosts.lock_unpoisoned();
         let mut seen_ids: HashSet<String> = HashSet::new();
         let mut targets: Vec<CoreTerminals> = Vec::new();
 
@@ -860,17 +851,13 @@ impl AgentProjectionManager {
             Some(project_inbox(&env_id, &targets))
         };
         let listeners = if next.is_some() {
-            self.inner
-                .publish_listeners
-                .lock()
-                .expect("publish listeners lock")
-                .clone()
+            self.inner.publish_listeners.lock_unpoisoned().clone()
         } else {
             Vec::new()
         };
         let has_snapshot = next.is_some();
         {
-            let mut guard = self.inner.projected.write().expect("projected lock");
+            let mut guard = self.inner.projected.write_unpoisoned();
             *guard = next.as_ref().map(|p| (p.clone(), origin));
         }
         if let Some(ref projected) = next {
@@ -947,15 +934,14 @@ impl AgentProjectionManager {
         let key = format!("{core_id}\0{address}");
         self.inner
             .handlers
-            .lock()
-            .expect("handlers lock")
+            .lock_unpoisoned()
             .get(&key)
             .is_some_and(|&at| at >= blocked_at)
     }
 
     fn record_handler(&self, core_id: &str, address: &str, at: u64) -> Option<u64> {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.inner.handlers.lock().expect("handlers lock");
+        let mut guard = self.inner.handlers.lock_unpoisoned();
         if guard.len() >= MAX_HANDLER_RECORDS
             && !guard.contains_key(&key)
             && let Some(oldest_key) = guard
@@ -970,7 +956,7 @@ impl AgentProjectionManager {
 
     fn restore_handler(&self, core_id: &str, address: &str, previous: Option<u64>) {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.inner.handlers.lock().expect("handlers lock");
+        let mut guard = self.inner.handlers.lock_unpoisoned();
         match previous {
             Some(ts) => {
                 guard.insert(key, ts);

@@ -26,6 +26,7 @@ use sigo_service_client::webhooks::{
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::open_query_only_existing;
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::computer::mark_account_link_unlinked_cas;
@@ -907,7 +908,7 @@ fn spawn_relay_data_tunnel(
         return;
     }
     {
-        let mut set = active_tunnels.lock().expect("tunnel set poisoned");
+        let mut set = active_tunnels.lock_unpoisoned();
         if set.contains(&ticket) || set.len() >= MAX_ACTIVE_TUNNELS {
             return;
         }
@@ -922,16 +923,13 @@ fn spawn_relay_data_tunnel(
                 RelayDataChannel::connect_host(&relay_origin, &environment_id, &ticket),
             ) => res,
             _ = conn_disc_rx.wait_for(|&v| v) => {
-                cleanup_set.lock().expect("tunnel set poisoned").remove(&cleanup_ticket);
+                cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
                 return;
             }
         } {
             Ok(Ok(ch)) => ch,
             _ => {
-                cleanup_set
-                    .lock()
-                    .expect("tunnel set poisoned")
-                    .remove(&cleanup_ticket);
+                cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
                 return;
             }
         };
@@ -949,10 +947,7 @@ fn spawn_relay_data_tunnel(
             accept_relay_channel(carrier, rpc_state, environment_id, identity, conn_disc_rx).await;
         }
 
-        cleanup_set
-            .lock()
-            .expect("tunnel set poisoned")
-            .remove(&cleanup_ticket);
+        cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
     });
 }
 

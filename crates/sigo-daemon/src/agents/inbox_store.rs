@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rusqlite::{OptionalExtension, params};
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, watch};
 
 use crate::agents::inbox::{
@@ -271,7 +272,7 @@ impl InboxMarksStore {
     }
 
     fn ensure_open(&self) -> Result<SqliteStore, StoreError> {
-        let mut guard = self.inner.state.lock().expect("inbox marks lock poisoned");
+        let mut guard = self.inner.state.lock_unpoisoned();
         if let Some(ref existing) = guard.store {
             return Ok(existing.clone());
         }
@@ -303,7 +304,7 @@ impl InboxMarksStore {
 
     fn load_rows(&self) -> Result<Vec<MarkRow>, StoreError> {
         {
-            let guard = self.inner.state.lock().expect("inbox marks lock poisoned");
+            let guard = self.inner.state.lock_unpoisoned();
             if let Some(ref cached) = guard.rows_cache {
                 return Ok(cached.clone());
             }
@@ -372,14 +373,14 @@ impl InboxMarksStore {
             }
             Ok(out)
         })?;
-        let mut guard = self.inner.state.lock().expect("inbox marks lock poisoned");
+        let mut guard = self.inner.state.lock_unpoisoned();
         guard.rows_cache = Some(rows.clone());
         Ok(rows)
     }
 
     fn notify_changed(&self) {
         {
-            let mut guard = self.inner.state.lock().expect("inbox marks lock poisoned");
+            let mut guard = self.inner.state.lock_unpoisoned();
             guard.rows_cache = None;
         }
         let next = self.inner.version_tx.borrow().wrapping_add(1);
@@ -672,7 +673,7 @@ impl InboxMarksStore {
 
     /// Closes the underlying SQLite store if it was opened.
     pub fn close(&self) {
-        let mut guard = self.inner.state.lock().expect("inbox marks lock poisoned");
+        let mut guard = self.inner.state.lock_unpoisoned();
         if let Some(store) = guard.store.take() {
             store.close();
         }

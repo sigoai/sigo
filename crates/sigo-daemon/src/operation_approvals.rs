@@ -20,6 +20,7 @@ use sigo_protocol::{
     DOMAIN_CODE_CALLER_IDENTITY_UNAVAILABLE,
 };
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -329,7 +330,7 @@ impl OperationApprovals {
 
     fn shutdown_clear(&self) {
         {
-            let mut guard = self.inner.lock().expect("operation approvals lock");
+            let mut guard = self.inner.lock_unpoisoned();
             guard.shutdown = true;
             for (_, mut entry) in guard.records.drain() {
                 if let Some(timer) = entry.timer.take() {
@@ -349,7 +350,7 @@ impl OperationApprovals {
 
     /// Returns all active and recently settled approvals, newest first.
     pub fn snapshot(&self) -> Vec<OperationApproval> {
-        let guard = self.inner.lock().expect("operation approvals lock");
+        let guard = self.inner.lock_unpoisoned();
         guard
             .order
             .iter()
@@ -389,7 +390,7 @@ impl OperationApprovals {
 
     fn remove_record(&self, id: &str) {
         let removed = {
-            let mut guard = self.inner.lock().expect("operation approvals lock");
+            let mut guard = self.inner.lock_unpoisoned();
             if let Some(mut entry) = guard.records.remove(id) {
                 if let Some(timer) = entry.timer.take() {
                     timer.abort();
@@ -407,7 +408,7 @@ impl OperationApprovals {
 
     fn expire_if_pending(&self, id: &str) {
         let changed = {
-            let mut guard = self.inner.lock().expect("operation approvals lock");
+            let mut guard = self.inner.lock_unpoisoned();
             if guard
                 .records
                 .get(id)
@@ -501,7 +502,7 @@ impl OperationApprovals {
                 let execute: ExecuteFn = Box::new(move || Box::pin(deferred()));
 
                 {
-                    let mut guard = self.inner.lock().expect("operation approvals lock");
+                    let mut guard = self.inner.lock_unpoisoned();
                     if guard.shutdown || guard.records.len() >= MAX_APPROVAL_REQUESTS {
                         return Err(OperationAdmissionError::ApprovalUnavailable);
                     }
@@ -558,7 +559,7 @@ impl OperationApprovals {
         }
 
         let claimed = {
-            let mut guard = self.inner.lock().expect("operation approvals lock");
+            let mut guard = self.inner.lock_unpoisoned();
             if guard.shutdown {
                 return None;
             }
@@ -640,7 +641,7 @@ impl OperationApprovals {
                 };
 
                 let settled = {
-                    let mut guard = self.inner.lock().expect("operation approvals lock");
+                    let mut guard = self.inner.lock_unpoisoned();
                     self.settle_locked(&mut guard, id, final_state, Some(actor))
                 };
                 self.bump_version();

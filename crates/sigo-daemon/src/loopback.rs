@@ -25,6 +25,7 @@ use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
 use sigo_types::secret::{SecretBytes, SecretString};
+use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
@@ -252,7 +253,7 @@ impl LocalOwnerAuth {
             return None;
         }
 
-        let mut redeemed = self.redeemed.lock().expect("redeemed lock poisoned");
+        let mut redeemed = self.redeemed.lock_unpoisoned();
         redeemed.retain(|_, &mut until| until > now_ms);
         if redeemed.contains_key(nonce) {
             return None;

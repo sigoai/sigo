@@ -45,6 +45,7 @@ use sigo_rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, ServerPushStream, StatusCode,
     Trailer,
 };
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
@@ -736,57 +737,48 @@ impl InboxService {
     }
 
     pub(crate) fn attach_explainer_outbox(&self, outbox: crate::explainer_outbox::ExplainerOutbox) {
-        *self
-            .explainer_outbox
-            .lock()
-            .expect("inbox Explainer outbox lock") = Some(outbox);
+        *self.explainer_outbox.lock_unpoisoned() = Some(outbox);
     }
 
     pub(crate) fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
-        self.explainer_outbox
-            .lock()
-            .expect("inbox Explainer outbox lock")
-            .clone()
+        self.explainer_outbox.lock_unpoisoned().clone()
     }
 
     /// Attaches the Desktop handoff tracker so `GetInbox` and `StreamInbox` carry transient
     /// handoff entries without affecting push notifications.
     pub fn attach_handoff(&self, handoff: DesktopHandoffTracker) {
-        *self.handoff.lock().expect("inbox handoff lock") = Some(handoff);
+        *self.handoff.lock_unpoisoned() = Some(handoff);
     }
 
     /// Attaches `NotificationsManager` so `ReplyInbox` marks the replying device's push alerts as
     /// read before sending input (preventing "Handled elsewhere" on the replying device).
     pub fn attach_notifications(&self, notifications: NotificationsManager) {
-        *self.notifications.lock().expect("inbox notifications lock") = Some(notifications);
+        *self.notifications.lock_unpoisoned() = Some(notifications);
     }
 
     /// Attaches `OperationApprovals` so pending/settled Agent-context approval Requests surface
     /// in `GetInbox` and `StreamInbox` and can be decided via `DecideOperationApproval`.
     pub fn attach_operation_approvals(&self, approvals: OperationApprovals) {
-        *self.approvals.lock().expect("inbox approvals lock") = Some(approvals);
+        *self.approvals.lock_unpoisoned() = Some(approvals);
     }
 
     fn subscribe_handoff(&self) -> Option<watch::Receiver<u64>> {
         self.handoff
-            .lock()
-            .expect("inbox handoff lock")
+            .lock_unpoisoned()
             .as_ref()
             .map(DesktopHandoffTracker::subscribe)
     }
 
     fn subscribe_approvals(&self) -> Option<watch::Receiver<u64>> {
         self.approvals
-            .lock()
-            .expect("inbox approvals lock")
+            .lock_unpoisoned()
             .as_ref()
             .map(OperationApprovals::subscribe)
     }
 
     fn current_approvals(&self) -> Vec<OperationApproval> {
         self.approvals
-            .lock()
-            .expect("inbox approvals lock")
+            .lock_unpoisoned()
             .as_ref()
             .map(OperationApprovals::snapshot)
             .unwrap_or_default()
@@ -796,8 +788,7 @@ impl InboxService {
         let mut decorated = self.marks.decorate(inbox);
         decorated.handoff = self
             .handoff
-            .lock()
-            .expect("inbox handoff lock")
+            .lock_unpoisoned()
             .as_ref()
             .and_then(DesktopHandoffTracker::current);
         decorated.approvals = self.current_approvals();
@@ -974,7 +965,7 @@ impl InboxService {
 
     fn terminal_lock(&self, core_id: &str, address: &str) -> Arc<Mutex<()>> {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.seen_locks.lock().expect("seen_locks poisoned");
+        let mut guard = self.seen_locks.lock_unpoisoned();
         Arc::clone(guard.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
     }
 
@@ -1217,7 +1208,7 @@ impl InboxService {
         reconnect: bool,
     ) -> Vec<StreamInboxResponse> {
         let cursor = if enable_resume {
-            Some(self.replay.lock().expect("replay lock").checkpoint(next))
+            Some(self.replay.lock_unpoisoned().checkpoint(next))
         } else {
             None
         };
@@ -1280,7 +1271,7 @@ impl InboxService {
         let checkpoint = req
             .resume_cursor
             .as_ref()
-            .and_then(|c| self.replay.lock().expect("replay lock").find(c));
+            .and_then(|c| self.replay.lock_unpoisoned().find(c));
 
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
@@ -1395,8 +1386,7 @@ impl InboxService {
     ) -> Option<InboxHandlerInfo> {
         let key = format!("{core_id}\0{address}");
         self.handlers
-            .lock()
-            .expect("handlers lock")
+            .lock_unpoisoned()
             .get(&key)
             .filter(|rec| rec.at >= blocked_at)
             .map(handler_to_proto)
@@ -1409,7 +1399,7 @@ impl InboxService {
         record: InboxHandlerRecord,
     ) -> Option<InboxHandlerRecord> {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.handlers.lock().expect("handlers lock");
+        let mut guard = self.handlers.lock_unpoisoned();
         if guard.len() >= MAX_HANDLER_RECORDS
             && !guard.contains_key(&key)
             && let Some(oldest_key) = guard
@@ -1429,7 +1419,7 @@ impl InboxService {
         previous: Option<InboxHandlerRecord>,
     ) {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.handlers.lock().expect("handlers lock");
+        let mut guard = self.handlers.lock_unpoisoned();
         match previous {
             Some(rec) => {
                 guard.insert(key, rec);
@@ -1450,7 +1440,7 @@ impl InboxService {
         since_ms: Option<u64>,
     ) -> Result<Option<InboxHandlerRecord>, ()> {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.handlers.lock().expect("handlers lock");
+        let mut guard = self.handlers.lock_unpoisoned();
         if let Some(since) = since_ms
             && guard.get(&key).is_some_and(|rec| rec.at >= since)
         {
@@ -1680,11 +1670,7 @@ impl InboxService {
         // Record that this device is replying before sending input so the push loop will not send
         // "Handled elsewhere" back to the replying device when the request transitions to handled.
         if let SessionCaller::Relay(ctx) = caller {
-            let notif = self
-                .notifications
-                .lock()
-                .expect("inbox notifications lock")
-                .clone();
+            let notif = self.notifications.lock_unpoisoned().clone();
             if let Some(notifications) = notif {
                 notifications.record_replied(&ctx.device_id, &request);
             }
@@ -1739,11 +1725,7 @@ impl InboxService {
         // Record that this device is replying before sending input so the push loop will not send
         // "Handled elsewhere" back to the replying device when the request transitions to handled.
         if let SessionCaller::Relay(ctx) = caller {
-            let notif = self
-                .notifications
-                .lock()
-                .expect("inbox notifications lock")
-                .clone();
+            let notif = self.notifications.lock_unpoisoned().clone();
             if let Some(notifications) = notif {
                 notifications.record_replied(&ctx.device_id, &request);
             }
@@ -1916,12 +1898,10 @@ impl InboxService {
         ctx: RpcContext,
         mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
-        let saved = req.resume_cursor.as_ref().and_then(|c| {
-            self.display_replay
-                .lock()
-                .expect("display replay lock")
-                .find(c)
-        });
+        let saved = req
+            .resume_cursor
+            .as_ref()
+            .and_then(|c| self.display_replay.lock_unpoisoned().find(c));
 
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
@@ -1939,11 +1919,7 @@ impl InboxService {
         }
 
         let mut previous = build_display_snapshot(&initial_inbox);
-        let initial_cursor = self
-            .display_replay
-            .lock()
-            .expect("display replay lock")
-            .checkpoint(&previous);
+        let initial_cursor = self.display_replay.lock_unpoisoned().checkpoint(&previous);
         let initial_frame = if saved.as_ref() == Some(&previous) {
             StreamInboxDisplayResponse {
                 cursor: Some(initial_cursor),
@@ -1995,11 +1971,7 @@ impl InboxService {
                 continue;
             }
             saw_outage = false;
-            let cursor = self
-                .display_replay
-                .lock()
-                .expect("display replay lock")
-                .checkpoint(&next);
+            let cursor = self.display_replay.lock_unpoisoned().checkpoint(&next);
             let frame = StreamInboxDisplayResponse {
                 cursor: Some(cursor),
                 event: Some(stream_inbox_display_response::Event::Snapshot(next.clone())),
@@ -2056,7 +2028,7 @@ impl InboxService {
     ) {
         let checkpoint = resume_cursor
             .as_ref()
-            .and_then(|c| self.replay.lock().expect("replay lock").find(c));
+            .and_then(|c| self.replay.lock_unpoisoned().find(c));
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
         let mut handoff_rx = self.subscribe_handoff();

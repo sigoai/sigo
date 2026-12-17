@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use herdr_client::types::TerminalReadParams;
 use serde_json::json;
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, watch};
 use uuid::Uuid;
 
@@ -312,7 +313,7 @@ impl NotificationsManager {
 
     /// Registers the Stage 9 (`SIGO-867`) Bot push alert & Live Activity source.
     pub fn set_bot_push_source(&self, source: Arc<dyn BotPushSource>) {
-        *self.inner.bot_source.lock().expect("bot source lock") = Some(source);
+        *self.inner.bot_source.lock_unpoisoned() = Some(source);
         self.inner.wake.notify_one();
     }
 
@@ -488,7 +489,7 @@ impl NotificationsManager {
             .filter_map(base_alert)
             .map(|a| a.key)
             .collect();
-        let mut guard = self.inner.baseline.lock().expect("baseline lock");
+        let mut guard = self.inner.baseline.lock_unpoisoned();
         guard.snapshot_baseline.retain(|k| active_keys.contains(k));
         guard
             .confirmed_event_keys
@@ -536,12 +537,7 @@ impl NotificationsManager {
         self.inner.transport.sync_gateway(&trusted).await;
         self.inner.transport.sync_credentials(&trusted).await;
 
-        let bot_source = self
-            .inner
-            .bot_source
-            .lock()
-            .expect("bot source lock")
-            .clone();
+        let bot_source = self.inner.bot_source.lock_unpoisoned().clone();
         let projected_raw = self.inner.agents.current_with_origin();
         let decorated_entries: Option<Vec<InboxEntry>> = projected_raw
             .as_ref()
@@ -706,7 +702,7 @@ impl NotificationsManager {
         for entry in entries {
             for alert in alerts_of(entry) {
                 let in_baseline = {
-                    let guard = self.inner.baseline.lock().expect("baseline lock");
+                    let guard = self.inner.baseline.lock_unpoisoned();
                     guard.snapshot_baseline.contains(&alert.key)
                 };
                 if in_baseline {
@@ -756,7 +752,7 @@ impl NotificationsManager {
                 }
 
                 if !recipients.is_empty() {
-                    let mut guard = self.inner.baseline.lock().expect("baseline lock");
+                    let mut guard = self.inner.baseline.lock_unpoisoned();
                     guard.confirmed_event_keys.remove(&alert.key);
                 }
                 if due.is_empty() {

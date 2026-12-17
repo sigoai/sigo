@@ -81,6 +81,7 @@ use sigo_service_client::signing::{
     channel_key_certificate_message, random_token_b64u,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
 use crate::access::SessionCaller;
@@ -137,16 +138,11 @@ impl CachedRemotePeer {
     }
 
     fn pending_snapshot(&self) -> Option<(String, i64)> {
-        self.pending
-            .lock()
-            .ok()
-            .and_then(|guard| guard.as_ref().cloned())
+        self.pending.lock_unpoisoned().clone()
     }
 
     fn set_pending(&self, next: Option<(String, i64)>) {
-        if let Ok(mut guard) = self.pending.lock() {
-            *guard = next;
-        }
+        *self.pending.lock_unpoisoned() = next;
     }
 
     fn open_target_terminal_records_stream(&self) -> Result<MuxStream, MuxError> {
@@ -171,18 +167,14 @@ fn manager_registry() -> &'static StdMutex<HashMap<PathBuf, RemoteComputerManage
 
 /// Returns the per-`state_dir` `RemoteComputerManager` for this daemon instance.
 pub fn manager_for_state_dir(state_dir: &Path) -> RemoteComputerManager {
-    let mut guard = manager_registry()
-        .lock()
-        .expect("remote computer manager registry poisoned");
+    let mut guard = manager_registry().lock_unpoisoned();
     guard.entry(state_dir.to_path_buf()).or_default().clone()
 }
 
 /// Closes and removes all cached outbound peer sessions for `state_dir` on daemon shutdown.
 pub async fn close_for_state_dir(state_dir: &Path) {
     let removed = {
-        let mut guard = manager_registry()
-            .lock()
-            .expect("remote computer manager registry poisoned");
+        let mut guard = manager_registry().lock_unpoisoned();
         guard.remove(state_dir)
     };
     if let Some(mgr) = removed {
@@ -208,7 +200,7 @@ impl RemoteComputerManager {
     }
 
     fn key_lock(&self, service: &str, computer_id: &str) -> Arc<AsyncMutex<()>> {
-        let mut guard = self.locks.lock().expect("remote computer locks poisoned");
+        let mut guard = self.locks.lock_unpoisoned();
         Arc::clone(
             guard
                 .entry((service.to_owned(), computer_id.to_owned()))
@@ -3515,15 +3507,11 @@ pub async fn handle_remote_attach_stream(
                                     }
                                     let (take_tx, take_rx) = oneshot::channel::<bool>();
                                     {
-                                        let mut guard = deferred_pending
-                                            .lock()
-                                            .expect("attach pending take lock");
+                                        let mut guard = deferred_pending.lock_unpoisoned();
                                         *guard = Some((take_id, take_tx));
                                     }
                                     if deferred_remote.send(encoded).await.is_err() {
-                                        let mut guard = deferred_pending
-                                            .lock()
-                                            .expect("attach pending take lock");
+                                        let mut guard = deferred_pending.lock_unpoisoned();
                                         if guard.as_ref().is_some_and(|(id, _)| *id == take_id) {
                                             *guard = None;
                                         }
@@ -3534,9 +3522,7 @@ pub async fn handle_remote_attach_stream(
                                     {
                                         Ok(Ok(true)) => ApprovalExecutionOutcome::Succeeded,
                                         _ => {
-                                            let mut guard = deferred_pending
-                                                .lock()
-                                                .expect("attach pending take lock");
+                                            let mut guard = deferred_pending.lock_unpoisoned();
                                             if guard.as_ref().is_some_and(|(id, _)| *id == take_id)
                                             {
                                                 *guard = None;
@@ -3650,8 +3636,7 @@ pub async fn handle_remote_attach_stream(
                         && take_id != 0
                     {
                         let resolved = {
-                            let mut guard =
-                                down_pending_take.lock().expect("attach pending take lock");
+                            let mut guard = down_pending_take.lock_unpoisoned();
                             if guard.as_ref().is_some_and(|(id, _)| *id == take_id) {
                                 guard.take().map(|(_, tx)| tx)
                             } else {
@@ -3673,11 +3658,7 @@ pub async fn handle_remote_attach_stream(
             }
         }
         down_closed.store(true, Ordering::Release);
-        if let Some((_, tx)) = down_pending_take
-            .lock()
-            .expect("attach pending take lock")
-            .take()
-        {
+        if let Some((_, tx)) = down_pending_take.lock_unpoisoned().take() {
             let _ = tx.send(false);
         }
         down_client.close();

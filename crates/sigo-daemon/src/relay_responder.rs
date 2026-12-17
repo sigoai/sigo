@@ -42,6 +42,7 @@ use sigo_service_client::signing::{
     random_token_b64u,
 };
 use sigo_store::open_query_only_existing;
+use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
@@ -563,9 +564,9 @@ pub async fn accept_relay_channel(
         if admission == PeerAdmission::Trusted {
             if let Some(early) = intent
                 && is_early_inbox_operation(&early.operation)
-                && let Ok(mut guard) = reply_early_inbox.lock()
             {
-                *guard = Some(parse_early_inbox_cursor(&early.payload));
+                *reply_early_inbox.lock_unpoisoned() =
+                    Some(parse_early_inbox_cursor(&early.payload));
             }
             return Some(br#"{"status":"trusted"}"#.to_vec());
         }
@@ -575,9 +576,7 @@ pub async fn accept_relay_channel(
             && is_valid_token(&parsed.commitment)
             && let Ok(challenge) = random_token_b64u()
         {
-            if let Ok(mut guard) = reply_enroll.lock() {
-                *guard = Some((parsed.commitment, challenge.clone()));
-            }
+            *reply_enroll.lock_unpoisoned() = Some((parsed.commitment, challenge.clone()));
             return Some(
                 format!("{{\"status\":\"untrusted\",\"challenge\":\"{challenge}\"}}").into_bytes(),
             );
@@ -630,9 +629,8 @@ pub async fn accept_relay_channel(
     };
 
     let (commitment, challenge) = enroll_handshake
-        .lock()
-        .ok()
-        .and_then(|mut g| g.take())
+        .lock_unpoisoned()
+        .take()
         .map_or((None, None), |(c, ch)| (Some(c), Some(ch)));
 
     let (relay_ctx, logout_rx, revocation_rx_rx) = RelayDeviceContext::new(
@@ -648,7 +646,7 @@ pub async fn accept_relay_channel(
     let (early_close_tx, early_close_rx) = watch::channel(false);
     let early_task = if peer_device.admission == PeerAdmission::Trusted
         && relay_ctx.is_active_trusted(&rpc_state.access)
-        && let Some(resume_cursor) = early_inbox_intent.lock().ok().and_then(|mut g| g.take())
+        && let Some(resume_cursor) = early_inbox_intent.lock_unpoisoned().take()
     {
         // ADR-0066: push initial Inbox snapshot/resume on server-initiated even stream ID 2
         // immediately after Flight 2 (before waiting for initiator AUTH_ACK).

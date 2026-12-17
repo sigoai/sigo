@@ -12,6 +12,7 @@ use sigo_protocol::conversations::v1::{
     ConfigChoice, ConfigOption, ConversationCommand, PlanTask, PlanTaskStatus, ToolCallEntry,
     ToolHunk, ToolKind, ToolResultEntry, ToolResultStatus,
 };
+use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -165,7 +166,7 @@ impl AcpConnection {
                             (None, Some(resp_id)) => {
                                 if let Some(key) = id_key(&resp_id)
                                     && let Some(waiter) =
-                                        pending_read.lock().ok().and_then(|mut m| m.remove(&key))
+                                        pending_read.lock_unpoisoned().remove(&key)
                                 {
                                     if let Some(err_obj) =
                                         obj.get("error").and_then(Value::as_object)
@@ -238,9 +239,7 @@ impl AcpConnection {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let key = format!("n:{id}");
         let (tx, rx) = oneshot::channel();
-        if let Ok(mut guard) = self.pending.lock() {
-            guard.insert(key.clone(), tx);
-        }
+        self.pending.lock_unpoisoned().insert(key.clone(), tx);
         let line = format!(
             "{}\n",
             json!({
@@ -251,9 +250,7 @@ impl AcpConnection {
             })
         );
         if self.writer_tx.send(line).is_err() {
-            if let Ok(mut guard) = self.pending.lock() {
-                guard.remove(&key);
-            }
+            self.pending.lock_unpoisoned().remove(&key);
             return Err(AcpError::Exited("The agent exited".to_owned()));
         }
         rx.await
@@ -311,10 +308,8 @@ impl AcpConnection {
 }
 
 fn reject_all_pending(pending: &PendingMap, msg: &str) {
-    if let Ok(mut guard) = pending.lock() {
-        for (_, tx) in guard.drain() {
-            let _ = tx.send(Err(AcpError::Exited(msg.to_owned())));
-        }
+    for (_, tx) in pending.lock_unpoisoned().drain() {
+        let _ = tx.send(Err(AcpError::Exited(msg.to_owned())));
     }
 }
 

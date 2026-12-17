@@ -4,6 +4,7 @@
 
 use crate::paths::sha256_hex;
 use sigo_types::secret::SecretString;
+use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -164,19 +165,19 @@ impl PushTransport {
     }
 
     pub fn has_reported_live_activity(&self) -> bool {
-        let mem = self.memory.lock().expect("transport memory lock");
+        let mem = self.memory.lock_unpoisoned();
         mem.live_activity_reported.is_some() || !mem.credential_live_activity.is_empty()
     }
 
     fn supports_origin(&self, origin: &str) -> bool {
-        let mem = self.memory.lock().expect("transport memory lock");
+        let mem = self.memory.lock_unpoisoned();
         mem.unsupported
             .get(origin)
             .is_none_or(|&until| until <= now_unix_ms())
     }
 
     fn mark_unsupported(&self, origin: &str) {
-        let mut mem = self.memory.lock().expect("transport memory lock");
+        let mut mem = self.memory.lock_unpoisoned();
         mem.unsupported.insert(
             origin.to_owned(),
             now_unix_ms().saturating_add(UNSUPPORTED_RETRY_MS),
@@ -291,7 +292,7 @@ impl PushTransport {
 
     fn forget_credential(&self, credential: &str) {
         self.store.delete_gateway_credential(credential);
-        let mut mem = self.memory.lock().expect("transport memory lock");
+        let mut mem = self.memory.lock_unpoisoned();
         mem.credential_live_activity
             .remove(&sha256_hex(credential.as_bytes()));
     }
@@ -857,7 +858,7 @@ impl PushTransport {
             let credential_digest = sha256_hex(credential.expose_secret().as_bytes());
             let own_sig = format!("{base_sig}\n{}", row.installation);
             let skip = {
-                let mem = self.memory.lock().expect("transport memory lock");
+                let mem = self.memory.lock_unpoisoned();
                 mem.credential_live_activity
                     .get(&credential_digest)
                     .map(|report| &report.state)
@@ -884,7 +885,7 @@ impl PushTransport {
                 .await,
                 Ok(GatewayHttpReply::Ok(_))
             );
-            let mut mem = self.memory.lock().expect("transport memory lock");
+            let mut mem = self.memory.lock_unpoisoned();
             if ok {
                 mem.credential_live_activity.insert(
                     credential_digest,
@@ -927,7 +928,7 @@ impl PushTransport {
             .as_bytes(),
         );
         let skip = {
-            let mem = self.memory.lock().expect("transport memory lock");
+            let mem = self.memory.lock_unpoisoned();
             mem.live_activity_reported.as_ref().is_some_and(|r| {
                 r.origin == service_origin
                     && r.signature == full_sig
@@ -944,7 +945,7 @@ impl PushTransport {
                 .await,
             Ok(GatewayHttpReply::Ok(_))
         );
-        let mut mem = self.memory.lock().expect("transport memory lock");
+        let mut mem = self.memory.lock_unpoisoned();
         mem.live_activity_reported = ok.then_some(ReportedState {
             origin: service_origin,
             signature: full_sig,
@@ -954,7 +955,7 @@ impl PushTransport {
 
     /// Earliest Live Activity heartbeat timestamp (if any Live Activity report is active).
     pub fn next_live_activity_wake_ms(&self) -> Option<u64> {
-        let mem = self.memory.lock().expect("transport memory lock");
+        let mem = self.memory.lock_unpoisoned();
         let mut next: Option<u64> = None;
         if let Some(ref reported) = mem.live_activity_reported {
             let at = reported.at.saturating_add(LIVE_ACTIVITY_HEARTBEAT_MS);
@@ -970,7 +971,7 @@ impl PushTransport {
     /// Clears Live Activity reports from gateways on daemon shutdown (best-effort, 2 s timeout).
     pub async fn retire_live_activity(&self) {
         let (service_reported, cred_reported) = {
-            let mut mem = self.memory.lock().expect("transport memory lock");
+            let mut mem = self.memory.lock_unpoisoned();
             (
                 mem.live_activity_reported.take(),
                 std::mem::take(&mut mem.credential_live_activity),

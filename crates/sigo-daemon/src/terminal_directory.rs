@@ -45,6 +45,7 @@ use sigo_protocol::{
     METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS,
 };
 use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, Notify, watch};
 use uuid::Uuid;
 
@@ -223,7 +224,7 @@ impl TerminalDirectoryManager {
         previews: &HashMap<String, String>,
         resume: Option<&PreviewTopicCursor>,
     ) -> (PreviewTopicCursor, Option<HashMap<String, String>>) {
-        let mut guard = self.preview_replays.lock().expect("preview replays lock");
+        let mut guard = self.preview_replays.lock_unpoisoned();
         if !guard.contains_key(key)
             && guard.len() >= MAX_PREVIEW_REPLAY_KEYS
             && let Some(evict) = guard.keys().next().cloned()

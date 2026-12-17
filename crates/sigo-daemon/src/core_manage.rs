@@ -31,6 +31,7 @@ use sigo_protocol::{
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_store::open_query_only_existing;
+use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 
 use crate::access::SessionCaller;
@@ -348,7 +349,7 @@ impl CoreLog {
     pub fn record(&self, input: CoreLogRecord) {
         let code = sanitize_code(&input.code);
         let detail = format_safe_detail(&input.sockets);
-        let mut guard = self.inner.lock().expect("core log lock poisoned");
+        let mut guard = self.inner.lock_unpoisoned();
 
         if input.kind == "unreachable" || input.kind == "reconnecting" {
             guard.had_failure = true;
@@ -388,7 +389,7 @@ impl CoreLog {
     }
 
     pub fn record_connected(&self, sockets: &[PathBuf]) {
-        let mut guard = self.inner.lock().expect("core log lock poisoned");
+        let mut guard = self.inner.lock_unpoisoned();
         if guard
             .entries
             .back()
@@ -471,7 +472,7 @@ impl CoreLog {
     }
 
     pub fn entries(&self) -> Vec<CoreLogEntry> {
-        let guard = self.inner.lock().expect("core log lock poisoned");
+        let guard = self.inner.lock_unpoisoned();
         guard.entries.iter().cloned().collect()
     }
 }
@@ -723,9 +724,7 @@ impl CoreManager {
             }
             CorePowerEventKind::Resume => {
                 self.inner.suspended.store(false, Ordering::Release);
-                if let Ok(mut guard) = self.inner.consecutive_failures.lock() {
-                    *guard = 0;
-                }
+                *self.inner.consecutive_failures.lock_unpoisoned() = 0;
                 let rev = self.inner.power_tx.borrow().revision.saturating_add(1);
                 let _ = self.inner.power_tx.send(PowerSignal {
                     suspended: false,

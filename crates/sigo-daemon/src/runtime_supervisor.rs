@@ -44,6 +44,7 @@ use sigo_rpc::{
     encode_trailer_frame, in_rpc_span, new_trace_id,
 };
 use sigo_store::open_query_only_existing;
+use sigo_types::sync::MutexExt;
 use tokio::net::UnixStream;
 use tokio::process::Command as TokioCommand;
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
@@ -743,20 +744,11 @@ impl RuntimeSupervisor {
     /// Registers a zero-poll callback invoked whenever Bot DecisionCards, Tasks, or Routines
     /// change in `sigo-runtime` (wired to `NotificationsManager::notify_bots_changed()`).
     pub fn set_on_bots_changed(&self, hook: BotsChangedHook) {
-        *self
-            .inner
-            .on_bots_changed
-            .lock()
-            .expect("bots changed hook lock") = Some(hook);
+        *self.inner.on_bots_changed.lock_unpoisoned() = Some(hook);
     }
 
     fn notify_bots_changed(&self) {
-        let hook = self
-            .inner
-            .on_bots_changed
-            .lock()
-            .expect("bots changed hook lock")
-            .clone();
+        let hook = self.inner.on_bots_changed.lock_unpoisoned().clone();
         if let Some(cb) = hook {
             cb();
         }
@@ -766,7 +758,7 @@ impl RuntimeSupervisor {
     /// Strictly a no-op when Runtime is dormant (NEVER spawns `sigo-runtime`).
     pub async fn flush_snapshots_if_active(&self) {
         let active = {
-            let st = self.inner.state.lock().expect("runtime state lock");
+            let st = self.inner.state.lock_unpoisoned();
             st.active.clone()
         };
         let Some(rt) = active else {
@@ -812,7 +804,7 @@ impl RuntimeSupervisor {
     pub fn reconcile_startup_demand(&self) {
         let demand = inspect_runtime_demand(&self.inner.config.state_dir, now_unix_ms());
         {
-            let mut st = self.inner.state.lock().expect("runtime state lock");
+            let mut st = self.inner.state.lock_unpoisoned();
             st.last_known_next_wake_at_ms = demand.next_wake_at_ms;
         }
         if demand.wake_now {
@@ -829,8 +821,7 @@ impl RuntimeSupervisor {
     pub fn active_pid(&self) -> Option<u32> {
         self.inner
             .state
-            .lock()
-            .expect("runtime state lock")
+            .lock_unpoisoned()
             .active
             .as_ref()
             .map(|rt| rt.pid)
@@ -841,8 +832,7 @@ impl RuntimeSupervisor {
         let cached = self
             .inner
             .state
-            .lock()
-            .expect("runtime state lock")
+            .lock_unpoisoned()
             .last_known_next_wake_at_ms;
         if cached.is_some() {
             return cached;
@@ -852,7 +842,7 @@ impl RuntimeSupervisor {
 
     /// Arms or cancels the single supervisor wake timer (never uses periodic polling).
     pub fn schedule_wake_at(&self, wake_at_ms: Option<i64>) {
-        let mut st = self.inner.state.lock().expect("runtime state lock");
+        let mut st = self.inner.state.lock_unpoisoned();
         st.last_known_next_wake_at_ms = wake_at_ms;
         if let Some(prev) = st.wake_task.take() {
             prev.abort();
@@ -1187,7 +1177,7 @@ impl RuntimeSupervisor {
     pub async fn shutdown(&self) {
         self.inner.live_preview.close().await;
         {
-            let mut st = self.inner.state.lock().expect("runtime state lock");
+            let mut st = self.inner.state.lock_unpoisoned();
             st.shutting_down = true;
             if let Some(t) = st.idle_task.take() {
                 t.abort();
@@ -1198,7 +1188,7 @@ impl RuntimeSupervisor {
         }
         let _lock = self.inner.lifecycle_lock.lock().await;
         let active = {
-            let mut st = self.inner.state.lock().expect("runtime state lock");
+            let mut st = self.inner.state.lock_unpoisoned();
             st.active.take()
         };
         if let Some(rt) = active {
@@ -1216,14 +1206,14 @@ impl RuntimeSupervisor {
     }
 
     fn cancel_idle_timer(&self) {
-        let mut st = self.inner.state.lock().expect("runtime state lock");
+        let mut st = self.inner.state.lock_unpoisoned();
         if let Some(task) = st.idle_task.take() {
             task.abort();
         }
     }
 
     fn arm_idle_timer_if_needed(&self) {
-        let mut st = self.inner.state.lock().expect("runtime state lock");
+        let mut st = self.inner.state.lock_unpoisoned();
         if st.shutting_down
             || st.active.is_none()
             || self.inner.in_flight.load(Ordering::Acquire) > 0
@@ -1243,7 +1233,7 @@ impl RuntimeSupervisor {
 
     async fn try_idle_exit(&self) {
         {
-            let mut st = self.inner.state.lock().expect("runtime state lock");
+            let mut st = self.inner.state.lock_unpoisoned();
             st.idle_task = None;
             if st.shutting_down
                 || st.active.is_none()
@@ -1258,7 +1248,7 @@ impl RuntimeSupervisor {
             return;
         }
         let target = {
-            let st = self.inner.state.lock().expect("runtime state lock");
+            let st = self.inner.state.lock_unpoisoned();
             if st.shutting_down {
                 return;
             }
@@ -1295,7 +1285,7 @@ impl RuntimeSupervisor {
         // Remove active handle under lock before draining so any concurrent request waits cleanly
         // on `lifecycle_lock` and starts a fresh Runtime afterwards.
         {
-            let mut st = self.inner.state.lock().expect("runtime state lock");
+            let mut st = self.inner.state.lock_unpoisoned();
             if st
                 .active
                 .as_ref()
@@ -1336,7 +1326,7 @@ impl RuntimeSupervisor {
         source: RuntimeWakeSource,
     ) -> Result<Arc<ActiveRuntime>, RuntimeUnavailable> {
         {
-            let st = self.inner.state.lock().expect("runtime state lock");
+            let st = self.inner.state.lock_unpoisoned();
             if st.shutting_down {
                 return Err(RuntimeUnavailable {
                     message: "Host daemon is shutting down.".to_owned(),
@@ -1350,7 +1340,7 @@ impl RuntimeSupervisor {
 
         let _lock = self.inner.lifecycle_lock.lock().await;
         {
-            let st = self.inner.state.lock().expect("runtime state lock");
+            let st = self.inner.state.lock_unpoisoned();
             if st.shutting_down {
                 return Err(RuntimeUnavailable {
                     message: "Host daemon is shutting down.".to_owned(),
@@ -1510,7 +1500,7 @@ impl RuntimeSupervisor {
         });
 
         {
-            let mut st = self.inner.state.lock().expect("runtime state lock");
+            let mut st = self.inner.state.lock_unpoisoned();
             st.active = Some(Arc::clone(&runtime));
             st.consecutive_failures = 0;
             st.retry_not_before_ms = None;
@@ -1552,7 +1542,7 @@ impl RuntimeSupervisor {
         exit_class: RuntimeExitClass,
         exit_code: Option<i32>,
     ) {
-        let mut st = self.inner.state.lock().expect("runtime state lock");
+        let mut st = self.inner.state.lock_unpoisoned();
         let was_active = st
             .active
             .as_ref()
@@ -1619,7 +1609,7 @@ impl RuntimeSupervisor {
     }
 
     fn record_failure(&self, message: String, fatal: bool) -> RuntimeUnavailable {
-        let mut st = self.inner.state.lock().expect("runtime state lock");
+        let mut st = self.inner.state.lock_unpoisoned();
         st.consecutive_failures = st.consecutive_failures.saturating_add(1);
         let failures = st.consecutive_failures;
         let delay_ms = if fatal {

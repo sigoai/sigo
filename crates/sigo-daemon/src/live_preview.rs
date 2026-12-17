@@ -36,6 +36,7 @@ use sigo_protocol::{
     DOMAIN_CODE_INVALID_REQUEST, METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW,
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex as AsyncMutex, watch};
@@ -221,11 +222,7 @@ impl LivePreviewBroker {
 
     /// Returns the isolated preview origin (`http://127.0.0.1:<port>`) if already started.
     pub fn isolated_origin(&self) -> Option<String> {
-        self.state
-            .lock()
-            .expect("live preview state lock")
-            .isolated_origin
-            .clone()
+        self.state.lock_unpoisoned().isolated_origin.clone()
     }
 
     /// Lazily binds and starts the dedicated isolated `127.0.0.1:0` preview HTTP server.
@@ -262,10 +259,7 @@ impl LivePreviewBroker {
             }
         });
 
-        self.state
-            .lock()
-            .expect("live preview state lock")
-            .isolated_origin = Some(origin.clone());
+        self.state.lock_unpoisoned().isolated_origin = Some(origin.clone());
         *guard = Some(IsolatedListenerHandle {
             origin: origin.clone(),
             close_tx,
@@ -282,7 +276,7 @@ impl LivePreviewBroker {
         let grant_token = random_base64url(32)?;
         let digest_key = sha256_hex(grant_token.expose_secret().as_bytes());
 
-        let mut st = self.state.lock().expect("live preview state lock");
+        let mut st = self.state.lock_unpoisoned();
         prune_expired(&mut st, now);
         let expires_at = now.saturating_add(st.grant_ttl_ms);
         st.grants.insert(
@@ -310,14 +304,14 @@ impl LivePreviewBroker {
 
     /// True while any unexpired grant or session exists.
     pub fn has_active_sessions(&self) -> bool {
-        let mut st = self.state.lock().expect("live preview state lock");
+        let mut st = self.state.lock_unpoisoned();
         prune_expired(&mut st, now_unix_ms());
         !st.grants.is_empty() || !st.sessions.is_empty()
     }
 
     /// Immediately removes all grants and sessions owned by `device_id`.
     pub fn revoke_device(&self, device_id: &str) {
-        let mut st = self.state.lock().expect("live preview state lock");
+        let mut st = self.state.lock_unpoisoned();
         st.grants
             .retain(|_, record| record.device_id.as_deref() != Some(device_id));
         st.sessions
@@ -495,7 +489,7 @@ impl LivePreviewBroker {
         let now = now_unix_ms();
         let digest_key = sha256_hex(grant_token.as_bytes());
         let record = {
-            let mut st = self.state.lock().expect("live preview state lock");
+            let mut st = self.state.lock_unpoisoned();
             prune_expired(&mut st, now);
             // Single-use: remove immediately before validating TTL or trust to prevent replay races.
             st.grants.remove(&digest_key)?
@@ -515,7 +509,7 @@ impl LivePreviewBroker {
         let secret_digest = sha256_bytes(cookie_secret.expose_secret().as_bytes());
 
         let max_age_sec = {
-            let mut st = self.state.lock().expect("live preview state lock");
+            let mut st = self.state.lock_unpoisoned();
             let session_ttl_ms = st.session_ttl_ms;
             let normalized_initial = if record.target.initial_path.starts_with('/') {
                 record.target.initial_path.clone()
@@ -557,16 +551,12 @@ impl LivePreviewBroker {
         }
         let now = now_unix_ms();
         let session = {
-            let mut st = self.state.lock().expect("live preview state lock");
+            let mut st = self.state.lock_unpoisoned();
             prune_expired(&mut st, now);
             st.sessions.get(session_id).cloned()?
         };
         if session.expires_at <= now {
-            self.state
-                .lock()
-                .expect("live preview state lock")
-                .sessions
-                .remove(session_id);
+            self.state.lock_unpoisoned().sessions.remove(session_id);
             return None;
         }
         if let (Some(dev_id), Some(acc)) = (session.device_id.as_deref(), access)
@@ -588,7 +578,7 @@ impl LivePreviewBroker {
     /// Cleanly tears down the isolated preview listener (if running) and clears all grants/sessions.
     pub async fn close(&self) {
         {
-            let mut st = self.state.lock().expect("live preview state lock");
+            let mut st = self.state.lock_unpoisoned();
             st.grants.clear();
             st.sessions.clear();
             st.isolated_origin = None;

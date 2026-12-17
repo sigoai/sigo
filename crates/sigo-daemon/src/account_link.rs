@@ -29,6 +29,7 @@ use sigo_service_client::signing::{
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::open_query_only_existing;
+use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -493,7 +494,7 @@ impl AccountLinker {
         // Hold the round lock while reading the persisted account_link row so callers never
         // observe a torn snapshot where SQLite reflects a newly linked account while `login`
         // is still `pending`.
-        let guard = self.inner.round.lock().expect("account link lock poisoned");
+        let guard = self.inner.round.lock_unpoisoned();
         let linked = read_active_linked_info(&self.inner.state_dir);
         let login = guard.login.clone();
         drop(guard);
@@ -501,7 +502,7 @@ impl AccountLinker {
     }
 
     fn begin_round(&self, service: &str) -> (u64, watch::Receiver<bool>) {
-        let mut guard = self.inner.round.lock().expect("account link lock poisoned");
+        let mut guard = self.inner.round.lock_unpoisoned();
         if let Some(prev) = guard.cancel_tx.take() {
             let _ = prev.send(true);
         }
@@ -522,7 +523,7 @@ impl AccountLinker {
     }
 
     fn set_login_if_current(&self, round_id: u64, next: AccountLinkLogin) {
-        let mut guard = self.inner.round.lock().expect("account link lock poisoned");
+        let mut guard = self.inner.round.lock_unpoisoned();
         if guard.round_id == round_id {
             guard.login = Some(next);
         }
@@ -760,7 +761,7 @@ impl AccountLinker {
                 } else {
                     account.name.as_str()
                 };
-                let mut guard = self.inner.round.lock().expect("account link lock poisoned");
+                let mut guard = self.inner.round.lock_unpoisoned();
                 if save_local_account_link(
                     &state_dir,
                     origin.as_str(),

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use herdr_client::types::{TerminalListParams, TerminalState};
+use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 
 use crate::agents::inbox::{InboxHandoff, TerminalReference};
@@ -126,27 +127,27 @@ impl DesktopHandoffTracker {
 
     /// Current handoff entry, if active and unexpired.
     pub fn current(&self) -> Option<InboxHandoff> {
-        let guard = self.inner.state.lock().expect("handoff lock");
+        let guard = self.inner.state.lock_unpoisoned();
         guard.handoff.clone()
     }
 
     /// True when no one is actively using the computer: Desktop reported `away = true` OR Desktop
     /// never reported presence (CLI host). Matches TS `isDesktopAway() !== false`.
     pub fn is_away(&self) -> bool {
-        let guard = self.inner.state.lock().expect("handoff lock");
+        let guard = self.inner.state.lock_unpoisoned();
         guard.desktop_away != Some(false)
     }
 
     /// Reports the last focused terminal (`None` when unfocused) and focus start timestamp (ms).
     /// Does not modify an existing handoff entry.
     pub fn focus(&self, target: Option<HandoffTarget>, since: u64) {
-        let mut guard = self.inner.state.lock().expect("handoff lock");
+        let mut guard = self.inner.state.lock_unpoisoned();
         guard.focus = target.map(|t| FocusState { target: t, since });
     }
 
     /// Reports computer lock/idle (`away = true`) or user return (`away = false`) at `at` (ms).
     pub fn presence(&self, away: bool, at: u64) {
-        let mut guard = self.inner.state.lock().expect("handoff lock");
+        let mut guard = self.inner.state.lock_unpoisoned();
         let prev_desktop_away = guard.desktop_away;
         guard.desktop_away = Some(away);
         let away_changed = prev_desktop_away != Some(away);
@@ -202,7 +203,7 @@ impl DesktopHandoffTracker {
         let target_clone = target;
         let task = tokio::spawn(async move {
             let title = tracker.resolve_title(&target_clone).await;
-            let mut guard = tracker.inner.state.lock().expect("handoff lock");
+            let mut guard = tracker.inner.state.lock_unpoisoned();
             if guard.pending_target.as_ref() != Some(&target_clone) || guard.away_since != Some(at)
             {
                 return;
@@ -242,7 +243,7 @@ impl DesktopHandoffTracker {
     /// Called when a Trusted device opens/observes `(core_id, address)`. Clears any matching
     /// handoff entry or pending lookup. Local owner opening the terminal does NOT call this.
     pub fn opened(&self, core_id: &str, address: &str) {
-        let mut guard = self.inner.state.lock().expect("handoff lock");
+        let mut guard = self.inner.state.lock_unpoisoned();
         if guard
             .pending_target
             .as_ref()
@@ -267,7 +268,7 @@ impl DesktopHandoffTracker {
 
     /// Cancels background lookup and expiry timers on daemon shutdown.
     pub fn close(&self) {
-        let mut guard = self.inner.state.lock().expect("handoff lock");
+        let mut guard = self.inner.state.lock_unpoisoned();
         Self::cancel_pending_locked(&mut guard);
         if let Some(handle) = guard.expiry_task.take() {
             handle.abort();
@@ -336,7 +337,7 @@ impl DesktopHandoffTracker {
             guard.expiry_task = Some(tokio::spawn(async move {
                 let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms.max(1));
                 tokio::time::sleep_until(deadline).await;
-                let mut g = tracker.inner.state.lock().expect("handoff lock");
+                let mut g = tracker.inner.state.lock_unpoisoned();
                 let matches = g.handoff.as_ref().is_some_and(|h| {
                     h.left_at == expected_left_at && h.expires_at == expected_expires_at
                 });

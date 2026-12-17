@@ -24,6 +24,7 @@ use sigo_store::{
     StoreError, is_process_alive, read_instance_holder, snapshot_sqlite_database,
     verify_existing_wal_database,
 };
+use sigo_types::sync::MutexExt;
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -177,9 +178,7 @@ pub fn register_remote_updater(
     state_dir: &Path,
     callback: RemoteUpdateCallback,
 ) -> RemoteUpdaterGuard {
-    let mut guard = remote_updater_registry()
-        .lock()
-        .expect("remote updater registry poisoned");
+    let mut guard = remote_updater_registry().lock_unpoisoned();
     guard.insert(
         state_dir.to_path_buf(),
         RegisteredRemoteUpdater {
@@ -194,25 +193,19 @@ pub fn register_remote_updater(
 
 /// Unregisters any signed remote updater associated with `state_dir`.
 pub fn unregister_remote_updater(state_dir: &Path) {
-    let mut guard = remote_updater_registry()
-        .lock()
-        .expect("remote updater registry poisoned");
+    let mut guard = remote_updater_registry().lock_unpoisoned();
     guard.remove(state_dir);
 }
 
 /// Returns `true` when `state_dir` has a signed remote updater registered.
 pub fn has_remote_updater(state_dir: &Path) -> bool {
-    let guard = remote_updater_registry()
-        .lock()
-        .expect("remote updater registry poisoned");
+    let guard = remote_updater_registry().lock_unpoisoned();
     guard.contains_key(state_dir)
 }
 
 /// Returns the registered signed remote updater and its single-flight flag for `state_dir`.
 pub fn get_remote_updater(state_dir: &Path) -> Option<(RemoteUpdateCallback, Arc<AtomicBool>)> {
-    let guard = remote_updater_registry()
-        .lock()
-        .expect("remote updater registry poisoned");
+    let guard = remote_updater_registry().lock_unpoisoned();
     guard
         .get(state_dir)
         .map(|entry| (Arc::clone(&entry.callback), Arc::clone(&entry.in_flight)))
@@ -641,15 +634,11 @@ fn run_candidate_rehearsal_subprocess(
                 if let Some(msg) = trimmed.strip_prefix(MIGRATION_PROGRESS_PREFIX) {
                     let msg = msg.trim();
                     if !msg.is_empty() {
-                        reader_progress
-                            .lock()
-                            .expect("progress lock")
-                            .push(msg.to_owned());
+                        reader_progress.lock_unpoisoned().push(msg.to_owned());
                     }
                 } else if !trimmed.trim().is_empty() {
                     reader_errors
-                        .lock()
-                        .expect("errors lock")
+                        .lock_unpoisoned()
                         .push(trimmed.trim().to_owned());
                 }
                 line.clear();
@@ -691,7 +680,7 @@ fn run_candidate_rehearsal_subprocess(
         let _ = h.join();
     }
 
-    for msg in progress_lines.lock().expect("progress lock").iter() {
+    for msg in progress_lines.lock_unpoisoned().iter() {
         on_progress(msg);
     }
 
@@ -699,7 +688,7 @@ fn run_candidate_rehearsal_subprocess(
         return Ok(());
     }
 
-    let collected = error_lines.lock().expect("errors lock");
+    let collected = error_lines.lock_unpoisoned();
     let tail: Vec<&str> = collected
         .iter()
         .rev()

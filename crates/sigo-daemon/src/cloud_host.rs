@@ -22,6 +22,7 @@ use std::time::Duration;
 use sigo_service_client::cloud::{CloudHeartbeatRequest, CloudHibernateRequest};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -394,11 +395,7 @@ impl CloudHostReporter {
 
     fn get_or_build_client(&self, origin_str: &str) -> Option<ServiceClient> {
         {
-            let guard = self
-                .inner
-                .cached_client
-                .lock()
-                .expect("cloud client lock poisoned");
+            let guard = self.inner.cached_client.lock_unpoisoned();
             if let Some((ref cached_origin, ref client)) = *guard
                 && cached_origin == origin_str
             {
@@ -407,11 +404,7 @@ impl CloudHostReporter {
         }
         let origin = ServiceOrigin::parse(origin_str).ok()?;
         let client = ServiceClient::with_timeout(origin, CLOUD_HTTP_TIMEOUT).ok()?;
-        let mut guard = self
-            .inner
-            .cached_client
-            .lock()
-            .expect("cloud client lock poisoned");
+        let mut guard = self.inner.cached_client.lock_unpoisoned();
         *guard = Some((origin_str.to_owned(), client.clone()));
         Some(client)
     }

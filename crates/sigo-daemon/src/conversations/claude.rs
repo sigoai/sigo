@@ -15,6 +15,7 @@ use sigo_protocol::conversations::v1::{
     PlanTaskStatus, ThinkingEntry, ToolCallEntry, ToolHunk, ToolInputPair, ToolKind,
     ToolResultEntry, ToolResultStatus, UnavailableReason, conversation_entry,
 };
+use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
 
 use crate::chat_bridge::acp::text_change_hunks;
@@ -1479,11 +1480,8 @@ impl OpenFeed {
         for handle in self.handles.drain(..) {
             handle.abort();
         }
-        if let Ok(mut guard) = self.tails.lock() {
-            for tail in guard.iter_mut() {
-                tail.stop();
-            }
-            guard.clear();
+        for mut tail in self.tails.lock_unpoisoned().drain(..) {
+            tail.stop();
         }
     }
 }
@@ -1840,9 +1838,7 @@ pub async fn start_claude_feed(
     )
     .await?;
 
-    if let Ok(mut guard) = tails.lock() {
-        guard.push(main_tail);
-    }
+    tails.lock_unpoisoned().push(main_tail);
 
     let mut opening_entries =
         latest_within_budget(&main_initial, latest_count, FRAME_ENTRIES_BUDGET);
@@ -1885,7 +1881,7 @@ pub async fn start_claude_feed(
                     tokio::select! {
                         _ = async { let _ = perm_stop.wait_for(|&v| v).await; } => break,
                         _ = ticker.tick() => {
-                            let cur = perm_session.lock().ok().map(|g| g.clone()).unwrap_or_default();
+                            let cur = perm_session.lock_unpoisoned().clone();
                             let pp = perm_path.clone();
                             if let Ok(Some((perm, _))) = tokio::task::spawn_blocking(move || {
                                 read_claude_permission(&pp, &cur)
@@ -1934,18 +1930,11 @@ pub async fn start_claude_feed(
                             continue;
                         }
                         current_session = found.session_id.clone();
-                        if let Ok(mut guard) = watch_session.lock() {
-                            *guard = current_session.clone();
+                        watch_session.lock_unpoisoned().clone_from(&current_session);
+                        for mut tail in watch_tails.lock_unpoisoned().drain(..) {
+                            tail.stop();
                         }
-                        if let Ok(mut guard) = watch_tails.lock() {
-                            for tail in guard.iter_mut() {
-                                tail.stop();
-                            }
-                            guard.clear();
-                        }
-                        if let Ok(mut guard) = watch_subs.lock() {
-                            guard.clear();
-                        }
+                        watch_subs.lock_unpoisoned().clear();
                         switches += 1;
                         let _ = watch_tx.send(FeedEvent::Entries(vec![ConversationEntry {
                             kind: Some(conversation_entry::Kind::Message(MessageEntry {
@@ -1985,9 +1974,7 @@ pub async fn start_claude_feed(
                                     )
                                     .await
                                 {
-                                    if let Ok(mut guard) = watch_tails.lock() {
-                                        guard.push(next_tail);
-                                    }
+                                    watch_tails.lock_unpoisoned().push(next_tail);
                                     if next_unreadable {
                                         let _ = watch_tx.send(FeedEvent::Unreadable);
                                         return;
@@ -2081,7 +2068,7 @@ async fn start_claude_conversation_tail(
                 tokio::spawn(async move {
                     let deadline = Instant::now() + FIND_SUBAGENT_TIMEOUT;
                     while Instant::now() < deadline && !*st.borrow() {
-                        if tr.lock().is_ok_and(|g| g.contains(&tool_use_id)) {
+                        if tr.lock_unpoisoned().contains(&tool_use_id) {
                             return;
                         }
                         let pc = p.clone();
@@ -2092,10 +2079,7 @@ async fn start_claude_conversation_tail(
                                 list.into_iter().find(|s| s.tool_use_id == tool_use_id)
                             });
                         if let Some(sub) = found {
-                            let inserted = tr
-                                .lock()
-                                .map(|mut g| g.insert(sub.tool_use_id.clone()))
-                                .unwrap_or(false);
+                            let inserted = tr.lock_unpoisoned().insert(sub.tool_use_id.clone());
                             if !inserted {
                                 return;
                             }
@@ -2116,8 +2100,8 @@ async fn start_claude_conversation_tail(
                                 }
                                 if sub.finished || *st.borrow() {
                                     sub_tail.stop();
-                                } else if let Ok(mut g) = t.lock() {
-                                    g.push(sub_tail);
+                                } else {
+                                    t.lock_unpoisoned().push(sub_tail);
                                 }
                             }
                             return;
@@ -2143,10 +2127,9 @@ async fn start_claude_conversation_tail(
         .unwrap_or_default();
     let mut nested_map: HashMap<String, Vec<ConversationEntry>> = HashMap::new();
     for sub in subagents {
-        let already = tracked_subagents
-            .lock()
-            .map(|mut g| !g.insert(sub.tool_use_id.clone()))
-            .unwrap_or(true);
+        let already = !tracked_subagents
+            .lock_unpoisoned()
+            .insert(sub.tool_use_id.clone());
         if already {
             continue;
         }
@@ -2165,8 +2148,8 @@ async fn start_claude_conversation_tail(
             nested_map.insert(sub.tool_use_id.clone(), sub_init);
             if sub.finished || *stop_rx.borrow() {
                 sub_tail.stop();
-            } else if let Ok(mut g) = tails.lock() {
-                g.push(sub_tail);
+            } else {
+                tails.lock_unpoisoned().push(sub_tail);
             }
         }
     }

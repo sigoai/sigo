@@ -15,6 +15,7 @@ use sigo_protocol::conversations::v1::{
     ThinkingEntry, ToolCallEntry, ToolHunk, ToolKind, ToolResultEntry, ToolResultStatus,
     UnavailableReason, conversation_entry,
 };
+use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
 
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
@@ -1326,9 +1327,7 @@ pub async fn start_codex_feed(
 
     let (history, unreadable, rollout_tail) =
         start_rollout(report.transcript_path.clone(), event_tx.clone()).await?;
-    if let Ok(mut guard) = tails.lock() {
-        guard.push(rollout_tail);
-    }
+    tails.lock_unpoisoned().push(rollout_tail);
 
     let latest = latest_within_budget(&history, latest_count, FRAME_ENTRIES_BUDGET);
     let from = history.len().saturating_sub(latest.len());
@@ -1401,11 +1400,8 @@ pub async fn start_codex_feed(
                         }
                         current_session = next_report.session_id.clone();
                         asked_at = None;
-                        if let Ok(mut guard) = watch_tails.lock() {
-                            for tail in guard.iter_mut() {
-                                tail.stop();
-                            }
-                            guard.clear();
+                        for mut tail in watch_tails.lock_unpoisoned().drain(..) {
+                            tail.stop();
                         }
                         switches += 1;
                         let _ = watch_tx.send(FeedEvent::Entries(vec![ConversationEntry {
@@ -1437,9 +1433,7 @@ pub async fn start_codex_feed(
                                 if let Ok((next_history, next_unreadable, next_tail)) =
                                     start_rollout(found.transcript_path, watch_tx.clone()).await
                                 {
-                                    if let Ok(mut guard) = watch_tails.lock() {
-                                        guard.push(next_tail);
-                                    }
+                                    watch_tails.lock_unpoisoned().push(next_tail);
                                     if next_unreadable {
                                         let _ = watch_tx.send(FeedEvent::Unreadable);
                                         return;

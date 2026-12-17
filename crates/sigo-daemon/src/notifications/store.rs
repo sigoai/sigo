@@ -17,6 +17,7 @@ use std::os::unix::fs::PermissionsExt;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sigo_types::secret::SecretString;
+use sigo_types::sync::MutexExt;
 
 use crate::agents::inbox::{InboxRequest, TerminalReference};
 use crate::notifications::crypto::{PushPlatform, request_key};
@@ -298,7 +299,7 @@ impl NotificationsStore {
     }
 
     fn with_existing<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Option<T> {
-        let mut guard = self.conn.lock().expect("notifications db lock");
+        let mut guard = self.conn.lock_unpoisoned();
         if guard.is_none() {
             if !self.db_path.exists() {
                 return None;
@@ -312,7 +313,7 @@ impl NotificationsStore {
     }
 
     fn with_rw<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
-        let mut guard = self.conn.lock().expect("notifications db lock");
+        let mut guard = self.conn.lock_unpoisoned();
         if guard.is_none() {
             if !self.state_dir.exists() {
                 fs::create_dir_all(&self.state_dir).map_err(|err| err.to_string())?;
@@ -1123,7 +1124,7 @@ impl NotificationsStore {
     }
 
     pub fn close(&self) {
-        let mut guard = self.conn.lock().expect("notifications db lock");
+        let mut guard = self.conn.lock_unpoisoned();
         *guard = None;
     }
 }

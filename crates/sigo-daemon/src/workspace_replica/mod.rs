@@ -52,6 +52,7 @@ use self::types::{
     status_to_proto, task_to_proto, validate_replica_mutation, workspace_scope_key,
     workspace_to_proto,
 };
+use sigo_types::sync::MutexExt;
 
 const DEFAULT_IDLE_TIMEOUT_MS: u64 = 15_000;
 const MIN_IDLE_TIMEOUT_MS: u64 = 50;
@@ -291,7 +292,7 @@ impl WorkspaceReplicaManager {
     pub async fn shutdown(&self) {
         let _ = self.inner.shutdown_tx.send(true);
         let store = {
-            let mut guard = self.inner.state.lock().expect("replica manager lock");
+            let mut guard = self.inner.state.lock_unpoisoned();
             for (_, mut scope) in guard.scopes.drain() {
                 if let Some(mut live) = scope.live.take() {
                     live.abort_all();
@@ -311,7 +312,7 @@ impl WorkspaceReplicaManager {
     }
 
     fn ensure_store(&self) -> Result<WorkspaceReplicaStore, ReplicaError> {
-        let mut guard = self.inner.state.lock().expect("replica manager lock");
+        let mut guard = self.inner.state.lock_unpoisoned();
         if let Some(ref store) = guard.store {
             return Ok(store.clone());
         }
@@ -322,7 +323,7 @@ impl WorkspaceReplicaManager {
     }
 
     fn generation_of(&self, scope_key: &str) -> u64 {
-        let guard = self.inner.state.lock().expect("replica manager lock");
+        let guard = self.inner.state.lock_unpoisoned();
         guard.generations.get(scope_key).copied().unwrap_or(0)
     }
 
@@ -373,7 +374,7 @@ impl WorkspaceReplicaManager {
                 .as_bytes(),
         );
         if let Some(account_id) = {
-            let guard = self.inner.state.lock().expect("replica manager lock");
+            let guard = self.inner.state.lock_unpoisoned();
             guard.tokens.get(&token_key).map(|c| c.account_id.clone())
         } {
             return Ok(ReplicaCredential {
@@ -402,7 +403,7 @@ impl WorkspaceReplicaManager {
             receipt_id: None,
         };
         if self.link_matches(&scope) {
-            let mut guard = self.inner.state.lock().expect("replica manager lock");
+            let mut guard = self.inner.state.lock_unpoisoned();
             guard.tokens.insert(
                 token_key,
                 CachedToken {
@@ -419,7 +420,7 @@ impl WorkspaceReplicaManager {
 
     fn begin_scope_request(&self, credential: &ReplicaCredential) -> String {
         let key = credential.scope.scope_key();
-        let mut guard = self.inner.state.lock().expect("replica manager lock");
+        let mut guard = self.inner.state.lock_unpoisoned();
         if let Some(existing) = guard.scopes.get_mut(&key) {
             if existing.credential.bearer.expose_secret() != credential.bearer.expose_secret()
                 || existing.credential.scope.receipt_id != credential.scope.receipt_id
@@ -448,7 +449,7 @@ impl WorkspaceReplicaManager {
     }
 
     fn end_scope_request(&self, key: &str) {
-        let mut guard = self.inner.state.lock().expect("replica manager lock");
+        let mut guard = self.inner.state.lock_unpoisoned();
         if let Some(scope) = guard.scopes.get_mut(key) {
             scope.in_flight = scope.in_flight.saturating_sub(1);
             if let Some(ref live) = scope.live {
@@ -463,7 +464,7 @@ impl WorkspaceReplicaManager {
     fn forget_scope(&self, store: &WorkspaceReplicaStore, scope: &WorkspaceReplicaScope) {
         let key = scope.scope_key();
         {
-            let mut guard = self.inner.state.lock().expect("replica manager lock");
+            let mut guard = self.inner.state.lock_unpoisoned();
             let next_gen = guard.generations.get(&key).copied().unwrap_or(0) + 1;
             guard.generations.insert(key.clone(), next_gen);
             if let Some(mut existing) = guard.scopes.remove(&key) {
@@ -487,7 +488,7 @@ impl WorkspaceReplicaManager {
             return false;
         }
         let key = credential.scope.scope_key();
-        let mut guard = self.inner.state.lock().expect("replica manager lock");
+        let mut guard = self.inner.state.lock_unpoisoned();
         let scope = guard
             .scopes
             .entry(key.clone())
@@ -526,7 +527,7 @@ impl WorkspaceReplicaManager {
             loop {
                 tokio::select! {
                     _ = tokio::time::sleep(idle_timeout) => {
-                        let mut guard = mgr_idle.inner.state.lock().expect("replica manager lock");
+                        let mut guard = mgr_idle.inner.state.lock_unpoisoned();
                         let Some(scope) = guard.scopes.get_mut(&key_idle) else {
                             return;
                         };
@@ -591,7 +592,7 @@ impl WorkspaceReplicaManager {
         }
         let key = credential.scope.scope_key();
         let (stream_cancel_rx, caught_up, roster_revision) = {
-            let mut guard = self.inner.state.lock().expect("replica manager lock");
+            let mut guard = self.inner.state.lock_unpoisoned();
             let Some(scope) = guard.scopes.get_mut(&key) else {
                 return;
             };
@@ -644,7 +645,7 @@ impl WorkspaceReplicaManager {
                 move || {
                     roster_revoked.fetch_add(1, Ordering::Relaxed);
                     {
-                        let mut guard = mgr_revoked.inner.state.lock().expect("replica lock");
+                        let mut guard = mgr_revoked.inner.state.lock_unpoisoned();
                         if let Some(scope) = guard.scopes.get_mut(&key_revoked)
                             && let Some(ref mut live) = scope.live
                             && let Some(entry) = live.streams.remove(&ws_revoked)
@@ -658,7 +659,7 @@ impl WorkspaceReplicaManager {
             .await;
 
             // Remove finished stream entry if still ours.
-            let mut guard = mgr.inner.state.lock().expect("replica manager lock");
+            let mut guard = mgr.inner.state.lock_unpoisoned();
             if let Some(scope) = guard.scopes.get_mut(&key_clone)
                 && let Some(ref mut live) = scope.live
                 && live
@@ -686,7 +687,7 @@ impl WorkspaceReplicaManager {
 
         let key = credential.scope.scope_key();
         let (cancel_rx, wake) = {
-            let mut guard = self.inner.state.lock().expect("replica manager lock");
+            let mut guard = self.inner.state.lock_unpoisoned();
             let scope = guard
                 .scopes
                 .entry(key.clone())
@@ -736,7 +737,7 @@ impl WorkspaceReplicaManager {
 
             let mut restart_cred: Option<ReplicaCredential> = None;
             {
-                let mut guard = mgr.inner.state.lock().expect("replica manager lock");
+                let mut guard = mgr.inner.state.lock_unpoisoned();
                 if let Some(scope) = guard.scopes.get_mut(&key_clone) {
                     let is_same = scope
                         .outbox
@@ -785,7 +786,7 @@ impl WorkspaceReplicaManager {
             return CatalogRefreshOutcome::Unauthorized;
         }
         let roster_before = {
-            let guard = self.inner.state.lock().expect("replica manager lock");
+            let guard = self.inner.state.lock_unpoisoned();
             guard
                 .scopes
                 .get(&key)
@@ -824,7 +825,7 @@ impl WorkspaceReplicaManager {
             return CatalogRefreshOutcome::Offline;
         }
         if let Some((ref arc_before, rev_before)) = roster_before {
-            let guard = self.inner.state.lock().expect("replica manager lock");
+            let guard = self.inner.state.lock_unpoisoned();
             if let Some(live_after) = guard.scopes.get(&key).and_then(|s| s.live.as_ref())
                 && Arc::ptr_eq(&live_after.roster_revision, arc_before)
                 && live_after.roster_revision.load(Ordering::Relaxed) != rev_before
@@ -841,7 +842,7 @@ impl WorkspaceReplicaManager {
         }
 
         {
-            let mut guard = self.inner.state.lock().expect("replica manager lock");
+            let mut guard = self.inner.state.lock_unpoisoned();
             if let Some(scope) = guard.scopes.get_mut(&key)
                 && let Some(ref mut live) = scope.live
             {
@@ -904,7 +905,7 @@ impl WorkspaceReplicaManager {
         scope_key: &str,
     ) -> Result<(), ReplicaError> {
         let already_synced = {
-            let guard = self.inner.state.lock().expect("replica manager lock");
+            let guard = self.inner.state.lock_unpoisoned();
             guard
                 .scopes
                 .get(scope_key)
@@ -916,7 +917,7 @@ impl WorkspaceReplicaManager {
                 CatalogRefreshOutcome::Unauthorized => return Err(ReplicaError::sign_in_required()),
                 CatalogRefreshOutcome::Synced => {
                     if self.ensure_live(store, credential) {
-                        let mut guard = self.inner.state.lock().expect("replica manager lock");
+                        let mut guard = self.inner.state.lock_unpoisoned();
                         if let Some(live) = guard
                             .scopes
                             .get_mut(scope_key)
@@ -945,7 +946,7 @@ impl WorkspaceReplicaManager {
         workspace_id: &str,
     ) -> Result<(), ReplicaError> {
         let stream_caught_up = {
-            let guard = self.inner.state.lock().expect("replica manager lock");
+            let guard = self.inner.state.lock_unpoisoned();
             guard
                 .scopes
                 .get(scope_key)
@@ -1369,7 +1370,7 @@ impl WorkspaceReplicaManager {
         } else {
             // Still fence any in-memory tokens/generations even if DB wasn't created yet.
             let key = workspace_scope_key(&scope.service, &scope.account_id);
-            let mut guard = self.inner.state.lock().expect("replica manager lock");
+            let mut guard = self.inner.state.lock_unpoisoned();
             let next_gen = guard.generations.get(&key).copied().unwrap_or(0) + 1;
             guard.generations.insert(key.clone(), next_gen);
             guard.tokens.retain(|_, v| v.scope_key != key);

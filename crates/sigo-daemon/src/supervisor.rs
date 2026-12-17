@@ -5,6 +5,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, RwLock};
 
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
+use sigo_types::sync::RwLockExt;
 
 type DegradationProbe = Arc<dyn Fn() -> Vec<DegradedCapability> + Send + Sync>;
 
@@ -39,18 +40,12 @@ impl SupervisionRegistry {
             message: message.into(),
             recovery_action: recovery_action.into(),
         };
-        self.modules
-            .write()
-            .expect("supervision registry poisoned")
-            .insert(module, entry);
+        self.modules.write_unpoisoned().insert(module, entry);
     }
 
     /// Clears a previously degraded module once it recovers.
     pub fn recover(&self, module: &str) {
-        self.modules
-            .write()
-            .expect("supervision registry poisoned")
-            .remove(module);
+        self.modules.write_unpoisoned().remove(module);
     }
 
     /// Registers a dynamic read-only probe whose degraded entries are merged into `snapshot()`.
@@ -58,24 +53,13 @@ impl SupervisionRegistry {
         &self,
         probe: impl Fn() -> Vec<DegradedCapability> + Send + Sync + 'static,
     ) {
-        self.probes
-            .write()
-            .expect("supervision probes poisoned")
-            .push(Arc::new(probe));
+        self.probes.write_unpoisoned().push(Arc::new(probe));
     }
 
     /// Returns a deterministically ordered snapshot of all degraded capabilities.
     pub fn snapshot(&self) -> Vec<DegradedCapability> {
-        let mut merged = self
-            .modules
-            .read()
-            .expect("supervision registry poisoned")
-            .clone();
-        let probes: Vec<DegradationProbe> = self
-            .probes
-            .read()
-            .expect("supervision probes poisoned")
-            .clone();
+        let mut merged = self.modules.read_unpoisoned().clone();
+        let probes: Vec<DegradationProbe> = self.probes.read_unpoisoned().clone();
         for probe in probes {
             if let Ok(items) = catch_unwind(AssertUnwindSafe(|| probe())) {
                 for item in items {
@@ -87,12 +71,7 @@ impl SupervisionRegistry {
     }
 
     pub fn is_degraded(&self, module: &str) -> bool {
-        if self
-            .modules
-            .read()
-            .expect("supervision registry poisoned")
-            .contains_key(module)
-        {
+        if self.modules.read_unpoisoned().contains_key(module) {
             return true;
         }
         self.snapshot().iter().any(|item| item.module == module)
