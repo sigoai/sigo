@@ -165,7 +165,7 @@ export function Harness({
       link={{
         service: new URL("https://example.test"),
         environmentId: "env",
-        reference: { environmentId: "env", coreId, address: "t1" },
+        reference: { environmentId: "env", coreId, terminalId: "t1" },
         href: `sigo://remote?environment=env&core=${coreId}&terminal=t1`,
       }}
       environment={environment}

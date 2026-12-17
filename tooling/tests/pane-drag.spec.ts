@@ -724,7 +724,7 @@ test("observing device drag-rearrange updates layout document with zero PTY resi
     expect(dirReply.status).toBe(200);
     const directory = terminalDirectorySchema.parse(await dirReply.json());
     const coreId = directory.cores.find(({ terminals }) =>
-      terminals.some(({ address }) => address === "t7"),
+      terminals.some(({ terminalId: address }) => address === "t7"),
     )?.coreId;
     if (!coreId) throw new Error("Missing coreId for probe terminal t7");
 

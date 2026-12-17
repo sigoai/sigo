@@ -189,7 +189,7 @@ test("Inbox 流随探针五种状态与 hc get 逐字段一致，并在 core 重
     const coreId = follower.state.inbox!.fallback![0]!.reference.coreId;
 
     const entryOf = (address: string) =>
-      follower.state.inbox?.entries.find((entry) => entry.reference.address === address);
+      follower.state.inbox?.entries.find((entry) => entry.reference.terminalId === address);
     /** Re-read `hc get` until the stream entry matches it field by field. */
     const matchesCore = async (address: string, present = true) => {
       if (present) await expect.poll(() => entryOf(address), { timeout: 10_000 }).toBeDefined();
@@ -243,7 +243,7 @@ test("Inbox 流随探针五种状态与 hc get 逐字段一致，并在 core 重
       .toBe("working");
     expect(get(helper!).parent).toBe(probe);
     await matchesCore(helper!);
-    expect((entryOf(helper!) as InboxEntry).parent?.address).toBe(probe);
+    expect((entryOf(helper!) as InboxEntry).parent?.terminalId).toBe(probe);
 
     // Planned core restart (processes preserved): Host daemon reconnects to core and resyncs from its fresh snapshot (SIGO-261, e635c464),
     // so the open stream stays up and converges, and a new subscription reads the same entries.

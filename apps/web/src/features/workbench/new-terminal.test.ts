@@ -311,8 +311,8 @@ describe("创建终端结果未知核对与旧回执拦截（SIGO-260）", () =>
         coreId: "core",
         name: "default",
         terminals: [
-          { address: "t7", name: null, title: "", state: "live" },
-          { address: "t8", name: null, title: "新建任务", state: "live" },
+          { terminalId: "t7", name: null, title: "", state: "live" },
+          { terminalId: "t8", name: null, title: "新建任务", state: "live" },
         ],
       },
       layout: {
@@ -348,8 +348,8 @@ describe("创建终端结果未知核对与旧回执拦截（SIGO-260）", () =>
         coreId: "core",
         name: "default",
         terminals: [
-          { address: "t7", name: null, title: "", state: "live" },
-          { address: "t8", name: null, title: "新建任务", state: "live" },
+          { terminalId: "t7", name: null, title: "", state: "live" },
+          { terminalId: "t8", name: null, title: "新建任务", state: "live" },
         ],
       },
       layout: { version: 1, value: { spaces: [{ id: "sp-sigo", tabs: [] }] } },
@@ -369,7 +369,7 @@ describe("创建终端结果未知核对与旧回执拦截（SIGO-260）", () =>
         directoryCore: {
           coreId: "core",
           name: "default",
-          terminals: [{ address: "t7", name: null, title: "", state: "live" }],
+          terminals: [{ terminalId: "t7", name: null, title: "", state: "live" }],
         },
         layout: { version: 1, value: { spaces: [] } },
         coreStatus: { state: "reconnecting", generation: 1, freshness: "stale", lastSyncedAt: 100 },
@@ -382,7 +382,7 @@ describe("创建终端结果未知核对与旧回执拦截（SIGO-260）", () =>
         directoryCore: {
           coreId: "core",
           name: "default",
-          terminals: [{ address: "t7", name: null, title: "", state: "live" }],
+          terminals: [{ terminalId: "t7", name: null, title: "", state: "live" }],
         },
         layout: { version: 1, value: { spaces: [] } },
         coreStatus: { state: "connected", generation: 2, freshness: "fresh", lastSyncedAt: 200 },

@@ -206,17 +206,17 @@ function registerDefaultLocalOwnerRoutes(registry: ProtoBackendRegistry): void {
   });
 
   registry.registerLocalOwnerRoute("/api/terminals", async (context) => {
-    const catalog = await withLocalClient(context, (client) =>
+    const { catalog } = await withLocalClient(context, (client) =>
       client.listCatalog(context.signal ? { signal: context.signal } : undefined),
     );
     return Response.json({
-      environmentId: catalog.environmentId,
-      name: catalog.name,
-      cores: catalog.targets.map((target) => ({
+      environmentId: catalog?.environmentId ?? "",
+      name: catalog?.name ?? "",
+      cores: (catalog?.targets ?? []).map((target) => ({
         coreId: target.id,
         name: target.name,
         terminals: target.terminals.map((terminal) => ({
-          address: terminal.address,
+          terminalId: terminal.terminalId,
           name: terminal.name || null,
           title: terminal.title,
           state: terminal.state === "finished" || terminal.state === "exited" ? "finished" : "live",

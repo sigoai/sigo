@@ -345,7 +345,7 @@ describe("BotDecisionScreen (IOSBotChat page=card)", () => {
   it("pins a standard native bar with an Inbox back item, the card title and pending count, and Open terminal", () => {
     const onClose = vi.fn();
     const onOpenTerminal = vi.fn();
-    const terminalRef = { environmentId: "env-cloud", sessionId: "s1", paneId: "p1" };
+    const terminalRef = { environmentId: "env-cloud", coreId: "core-1", address: "p1" };
     const card = {
       id: "card-guardrail",
       botId: "iris",
@@ -410,7 +410,11 @@ describe("BotDecisionScreen (IOSBotChat page=card)", () => {
       if (terminal?.type === "button") terminal.onPress();
     });
     expect(onClose).toHaveBeenCalledTimes(2);
-    expect(onOpenTerminal).toHaveBeenCalledWith(terminalRef);
+    expect(onOpenTerminal).toHaveBeenCalledWith({
+      environmentId: "env-cloud",
+      coreId: "core-1",
+      terminalId: "p1",
+    });
     act(() => title.unmount());
     act(() => root.unmount());
   });

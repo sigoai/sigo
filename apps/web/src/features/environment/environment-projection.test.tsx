@@ -65,7 +65,7 @@ function makeSnapshotEvent(
           name: "默认 core",
           freshness: "fresh",
           terminals: terminals.map((t) => ({
-            address: t.address,
+            terminalId: t.address,
             name: t.name ?? null,
             title: t.title ?? "",
             state: t.state,
@@ -87,7 +87,7 @@ function Probe({ client, host = true }: { client: EnvironmentClient; host?: bool
       <span data-testid="freshness">{state.projection?.localCore.freshness ?? "none"}</span>
       <span data-testid="recoveries">{state.recoveries}</span>
       <span data-testid="terminals">
-        {terminals.map((t) => `${t.address}:${t.title}`).join(",")}
+        {terminals.map((t) => `${t.terminalId}:${t.title}`).join(",")}
       </span>
     </div>
   );
@@ -210,7 +210,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         coreId: "core-1",
         upserts: [
           {
-            address: "t1",
+            terminalId: "t1",
             name: null,
             title: "v2",
             state: "live",

@@ -1,9 +1,6 @@
 import type { z } from "zod";
 
-import {
-  INVALID_REQUEST_DOMAIN_CODE,
-  type DaemonRpcClient,
-} from "../../../packages/daemon-protocol/src/index.ts";
+import { DOMAIN_CODES, type DaemonRpcClient } from "../../../packages/daemon-protocol/src/index.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
 
@@ -36,7 +33,7 @@ export async function callTypedRoute(
   signal?: AbortSignal,
 ): Promise<Response> {
   const call = route(body ?? {});
-  if (!call) return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+  if (!call) return Response.json({ error: DOMAIN_CODES.INVALID_REQUEST }, { status: 400 });
   try {
     return Response.json(await call(rpc, signal));
   } catch (error) {

@@ -27,7 +27,7 @@ const root: LayoutNode = {
 
 function entry(address: string, group: InboxGroup, coreId = "core-a"): InboxEntry {
   return {
-    reference: { environmentId: "env", coreId, address },
+    reference: { environmentId: "env", coreId, terminalId: address },
     createdAt: null,
     group,
     state: null,

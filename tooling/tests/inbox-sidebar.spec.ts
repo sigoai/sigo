@@ -111,7 +111,7 @@ function isolatedCore(root: string, socket: string) {
           ...command,
         ),
       ),
-    ).address;
+    ).terminalId;
   const get = (address: string) =>
     JSON.parse(core("get", address, "--json")) as {
       status: { state: string } | null;

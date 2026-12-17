@@ -7,7 +7,7 @@ import {
   EnvironmentService,
   FilesService,
   StatusCode,
-  TerminalService,
+  WorkbenchService,
 } from "@sigo/daemon-protocol";
 import { environmentTopic } from "@sigo/environment/client";
 import type { GrantEnrollmentOptions } from "@sigo/environment/device-enrollment";
@@ -18,7 +18,6 @@ import {
   type CertifiedChannelOptions,
   type ConnectedChannel,
 } from "@sigo/relay/channel-client";
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./connection.ts";
@@ -89,34 +88,11 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
       openStream(streamOptions) {
         const lifetime = new AbortController();
         const finished = Promise.withResolvers<void>();
-        const encoder = new TextEncoder();
-        const metadataText = new TextDecoder().decode(streamOptions.metadata);
-        if (metadataText.startsWith("{")) {
-          const ping = metadataText.includes(CHANNEL_PING_PATH);
-          if (!ping) fixture.endpoints.push(JSON.parse(metadataText));
-          return {
-            id: fixture.endpoints.length,
-            options: streamOptions,
-            signal: lifetime.signal,
-            finished: finished.promise,
-            messages: {
-              async *[Symbol.asyncIterator]() {
-                yield encoder.encode(JSON.stringify({ status: ping ? 204 : 200, headers: {} }));
-                if (!ping) yield encoder.encode('{"fixture":true}');
-              },
-            },
-            async send() {},
-            close() {},
-            reset() {
-              lifetime.abort();
-              finished.resolve();
-            },
-          };
-        }
         const { method } = decodeOpenHeader(streamOptions.metadata);
         const isHello = method === EnvironmentService.method.hello.path;
-        const isCatalog = method === TerminalService.method.listCatalog.path;
-        if (!isHello) fixture.endpoints.push({ method });
+        const isPing = method === EnvironmentService.method.ping.path;
+        const isCatalog = method === WorkbenchService.method.getCatalog.path;
+        if (!isHello && !isPing) fixture.endpoints.push({ method });
         return {
           id: fixture.endpoints.length,
           options: streamOptions,
@@ -124,6 +100,11 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
           finished: finished.promise,
           messages: {
             async *[Symbol.asyncIterator]() {
+              if (isPing) {
+                yield encodeMessageFrame(EnvironmentService.method.ping.output, {});
+                yield encodeTrailerFrame({ status: StatusCode.OK, message: "", domainCode: "" });
+                return;
+              }
               if (isHello) {
                 yield encodeMessageFrame(EnvironmentService.method.hello.output, {
                   protocolVersion: 1,
@@ -145,10 +126,12 @@ vi.mock("@sigo/relay/channel-client", async (original) => ({
               }
               if (!isHello && fixture.stall) await new Promise(() => undefined);
               if (isCatalog) {
-                yield encodeMessageFrame(TerminalService.method.listCatalog.output, {
-                  environmentId: "env-1",
-                  name: "Fixture",
-                  targets: [],
+                yield encodeMessageFrame(WorkbenchService.method.getCatalog.output, {
+                  catalog: {
+                    environmentId: "env-1",
+                    name: "Fixture",
+                    targets: [],
+                  },
                 });
                 yield encodeTrailerFrame({ status: StatusCode.OK, message: "", domainCode: "" });
               }
@@ -223,7 +206,7 @@ const { AccessRefused, ApprovalPending } = await import("./join.ts");
 const service = new URL("https://api.example.test");
 
 function listCatalog(connection: EnvironmentConnection, signal: AbortSignal) {
-  return connection.rpc.unary(TerminalService.method.listCatalog, {}, { signal });
+  return connection.rpc.unary(WorkbenchService.method.getCatalog, {}, { signal });
 }
 
 /** Open a terminal stream and wait for its first record, as the terminal screen does. */
@@ -264,14 +247,14 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
     ),
     first.rpc.unary(FilesService.method.filesHello, {}, { signal }).catch(() => undefined),
   ]);
-  expect(catalog).toMatchObject({ name: "Fixture" });
+  expect(catalog).toMatchObject({ catalog: { name: "Fixture" } });
   terminal?.close();
   expect(fixture.carrierTargets).toEqual(["https://relay.example.test"]);
   expect(fixture.opens).toBe(1);
   expect(fixture.endpoints).toEqual(
     expect.arrayContaining([
-      { method: "/sigo.terminal.v1.TerminalService/ListCatalog" },
-      { method: "/sigo.terminal.v1.TerminalService/Records" },
+      { method: "/sigo.terminals.v1.WorkbenchService/GetCatalog" },
+      { method: "/sigo.terminals.v1.TerminalService/Records" },
       { method: "/sigo.conversations.v1.ConversationsService/Channel" },
       { method: "/sigo.files.v1.FilesService/FilesHello" },
     ]),
@@ -365,8 +348,8 @@ test("an aborted operation never dispatches and does not interrupt another opera
 
 test("typed RPCs share the connection's channel", async () => {
   const conn = relayConnectionFor(service, "env-1");
-  await expect(conn.rpc.unary(TerminalService.method.listCatalog, {})).resolves.toMatchObject({
-    name: "Fixture",
+  await expect(conn.rpc.unary(WorkbenchService.method.getCatalog, {})).resolves.toMatchObject({
+    catalog: { name: "Fixture" },
   });
   expect(fixture.opens).toBe(1);
 });
@@ -374,7 +357,7 @@ test("typed RPCs share the connection's channel", async () => {
 test("a typed RPC reports a pending approval instead of an unsent request", async () => {
   const waiting = relayConnectionFor(service, "env-1");
   waiting.enableEnrollment?.();
-  await expect(waiting.rpc.unary(TerminalService.method.listCatalog, {})).rejects.toBeInstanceOf(
+  await expect(waiting.rpc.unary(WorkbenchService.method.getCatalog, {})).rejects.toBeInstanceOf(
     ApprovalPending,
   );
 });
@@ -388,7 +371,7 @@ test("authenticated revocation fences existing connection objects and dispatches
   });
   await expect(conn.openRecords(signal)).rejects.toMatchObject({ reason: "device_revoked" });
   await expect(
-    conn.rpc.unary(TerminalService.method.listCatalog, {}, { signal }),
+    conn.rpc.unary(WorkbenchService.method.getCatalog, {}, { signal }),
   ).rejects.toMatchObject({ reason: "device_revoked" });
   expect(fixture.opens).toBe(1);
   expect(fixture.endpoints).toEqual([]);
@@ -439,7 +422,7 @@ test("explicit restored-device reconnect enrolls only after a verified untrusted
   expect(fixture.opens).toBe(2);
   expect(fixture.grantCount).toBe(1);
   expect(restored.access?.signal.aborted).toBe(false);
-  expect(await listCatalog(restored, signal)).toMatchObject({ name: "Fixture" });
+  expect(await listCatalog(restored, signal)).toMatchObject({ catalog: { name: "Fixture" } });
   expect(fixture.grantCount).toBe(1);
 });
 

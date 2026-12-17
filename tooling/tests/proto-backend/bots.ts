@@ -53,7 +53,7 @@ import {
 import {
   BotsService,
   createDaemonRpcClient,
-  INVALID_REQUEST_DOMAIN_CODE,
+  DOMAIN_CODES,
   type DaemonRpcClient,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
@@ -183,7 +183,7 @@ export function registerProtoBotRoutes(registry: ProtoBackendRegistry): void {
     BOT_API_PATHS.stream,
     async (target, _path, body, existing) => {
       const request = streamRequestSchema.safeParse(body ?? {});
-      if (!request.success) throw new Error(INVALID_REQUEST_DOMAIN_CODE);
+      if (!request.success) throw new Error(DOMAIN_CODES.INVALID_REQUEST);
       const temporary = isTestSession(existing)
         ? undefined
         : await openTestChannel(target as EnvironmentTarget, await createDevice());

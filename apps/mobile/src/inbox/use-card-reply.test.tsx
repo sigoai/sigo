@@ -21,7 +21,7 @@ vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: vi.fn() }));
 
 const SERVICE = new URL("http://127.0.0.1:8791");
 const REQUEST: InboxRequest = {
-  reference: { environmentId: "env", coreId: "core", address: "t1" },
+  reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
   createdAt: 1,
   turn: 1,
   blockedAt: 2,
@@ -30,7 +30,7 @@ const ENTRY: InboxEntry = {
   reference: REQUEST.reference,
   createdAt: 1,
   group: "attention",
-  state: "blocked",
+  state: "needs_you",
   title: "SIGO-204 收尾",
   agent: "claude",
   kind: "question",

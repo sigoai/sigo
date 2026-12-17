@@ -13,7 +13,7 @@ vi.mock("./security/access-scopes.ts", () => ({
 import { conversationsClientFor } from "./conversations-channel.ts";
 import { fakeEnvironmentConnection } from "./test/environment-connection.ts";
 
-const reference = { environmentId: "env", coreId: "core", address: "t1" };
+const reference = { environmentId: "env", coreId: "core", terminalId: "t1" };
 
 describe("Mobile ConversationsService Protobuf contract", () => {
   afterEach(() => {

@@ -22,9 +22,9 @@ import { accountInboxView, connectionMessage } from "./inbox-view.ts";
 
 function entry(environmentId: string, address: string, over: Partial<InboxEntry> = {}): InboxEntry {
   return {
-    reference: { environmentId, coreId: "core", address },
+    reference: { environmentId, coreId: "core", terminalId: address },
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title: `${environmentId}/${address}`,
     agent: null,
     kind: "question",
@@ -152,7 +152,7 @@ describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
 
     await vi.waitFor(() => expect(streams.opened).toEqual(["mac", "vps", "mac"]), UNTIL);
     streams.push("mac", {
-      entries: [entry("mac", "t1", { state: "working", group: "active" })],
+      entries: [entry("mac", "t1", { state: "in_progress", group: "active" })],
       fallback: null,
     });
     await tick();
@@ -318,7 +318,7 @@ describe("账号下多台电脑的 Inbox 订阅（SIGO-75）", () => {
       entries: [
         entry("vps", "t2", {
           group: "active",
-          state: "working",
+          state: "in_progress",
           title: "Fresh live task",
           cwd: "/srv/live-repo",
         }),

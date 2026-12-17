@@ -155,7 +155,7 @@ export const terminalViewsStore = createPersistedStore({
 });
 
 export const terminalViewKey = (reference: TerminalReference): string =>
-  JSON.stringify([reference.environmentId, reference.coreId, reference.address]);
+  JSON.stringify([reference.environmentId, reference.coreId, reference.terminalId]);
 
 export const chosenTerminalView = (reference: TerminalReference): TerminalView | undefined =>
   terminalViewsStore.getState()[terminalViewKey(reference)];

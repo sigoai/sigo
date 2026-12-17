@@ -85,7 +85,7 @@ export function ExplainerPublicationConsentCorner({
   const pending = useExplainerPublicationConsent(client);
   const [dismissed, setDismissed] = useState<string>();
   const id = pending?.id;
-  const current = pending?.terminalCoreId === coreId && pending.terminalAddress === address;
+  const current = pending?.terminalCoreId === coreId && pending.terminalId === address;
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!element || !id || !current) return;

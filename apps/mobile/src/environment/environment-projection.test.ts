@@ -43,7 +43,7 @@ function snapshotEvent(
           coreId: "core-local",
           name: "默认 core",
           freshness: "fresh",
-          terminals: [{ address: "t1", name: "shell", title: "zsh", state: "live" }],
+          terminals: [{ terminalId: "t1", name: "shell", title: "zsh", state: "live" }],
         },
       ],
     },
@@ -173,14 +173,14 @@ describe("MobileEnvironmentProjectionStore", () => {
       revision: 2,
       generation: 1,
       coreId: "core-local",
-      upserts: [{ address: "t2", name: "dev", title: "pnpm dev", state: "live" }],
+      upserts: [{ terminalId: "t2", name: "dev", title: "pnpm dev", state: "live" }],
     });
     await flush();
 
     expect(toMobileProjection(store.getSnapshot()).projection?.revision).toBe(2);
     expect(
       toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals.map(
-        (t) => t.address,
+        (t) => t.terminalId,
       ),
     ).toEqual(["t1", "t2"]);
 
@@ -244,7 +244,7 @@ describe("MobileEnvironmentProjectionStore", () => {
       revision: 5,
       generation: 1,
       coreId: "core-local",
-      upserts: [{ address: "t9", name: "late", title: "", state: "live" }],
+      upserts: [{ terminalId: "t9", name: "late", title: "", state: "live" }],
     });
     await flush();
 
@@ -265,8 +265,8 @@ describe("MobileEnvironmentProjectionStore", () => {
               name: "默认 core",
               freshness: "fresh",
               terminals: [
-                { address: "t1", name: "shell", title: "zsh", state: "live" },
-                { address: "t9", name: "late", title: "", state: "live" },
+                { terminalId: "t1", name: "shell", title: "zsh", state: "live" },
+                { terminalId: "t9", name: "late", title: "", state: "live" },
               ],
             },
           ],
@@ -278,7 +278,7 @@ describe("MobileEnvironmentProjectionStore", () => {
     expect(toMobileProjection(store.getSnapshot()).projection?.revision).toBe(6);
     expect(
       toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals.map(
-        (t) => t.address,
+        (t) => t.terminalId,
       ),
     ).toEqual(["t1", "t9"]);
 
@@ -312,7 +312,8 @@ describe("MobileEnvironmentProjectionStore", () => {
     // Retain the latest projection snapshot without entering failed state
     expect(toMobileProjection(store.getSnapshot()).phase).toBe("ready");
     expect(
-      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals[0]?.address,
+      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals[0]
+        ?.terminalId,
     ).toBe("t1");
 
     // Foregrounding re-subscribes
@@ -335,7 +336,7 @@ describe("MobileEnvironmentProjectionStore", () => {
               coreId: "core-local",
               name: "默认 core",
               freshness: "fresh",
-              terminals: [{ address: "t2", name: "after-resume", title: "", state: "live" }],
+              terminals: [{ terminalId: "t2", name: "after-resume", title: "", state: "live" }],
             },
           ],
         },
@@ -345,7 +346,8 @@ describe("MobileEnvironmentProjectionStore", () => {
 
     expect(toMobileProjection(store.getSnapshot()).projection?.generation).toBe(2);
     expect(
-      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals[0]?.address,
+      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals[0]
+        ?.terminalId,
     ).toBe("t2");
     expect(toMobileProjection(store.getSnapshot()).transport).toBe("connected");
 
@@ -603,7 +605,8 @@ describe("MobileEnvironmentProjectionStore", () => {
     expect(toMobileProjection(store.getSnapshot()).transport).toBe("connected");
     expect(toMobileProjection(store.getSnapshot()).coreUnavailable).toBe(false);
     expect(
-      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals[0]?.address,
+      toMobileProjection(store.getSnapshot()).projection?.directory.cores[0]?.terminals[0]
+        ?.terminalId,
     ).toBe("t1");
     release();
   });

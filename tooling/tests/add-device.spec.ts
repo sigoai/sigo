@@ -40,11 +40,11 @@ function fingerprint(pin: string) {
   return createHash("sha256").update(Buffer.from(pin, "base64url")).digest("base64url");
 }
 
-/** Environment-local AddDeviceTicket issuance (same Access instance Desktop calls via hosted Host daemon). */
-function issueTicket() {
+/** Environment-local AddDeviceCode issuance (same Access instance Desktop calls via hosted Host daemon). */
+function issueCode() {
   const access = new Access(join(root, "state"));
   try {
-    return access.issueTicket().ticket;
+    return access.issueAddDeviceCode().code;
   } finally {
     access.close();
   }
@@ -64,12 +64,12 @@ async function issueLogin() {
   return ((await response.json()) as { token: string }).token;
 }
 
-async function scanCode(ticket = issueTicket()): Promise<AddDeviceCode> {
+async function scanCode(code = issueCode()): Promise<AddDeviceCode> {
   return {
     service: linked.site.service.origin.origin,
     environmentId: linked.target.environmentId,
     fingerprint: fingerprint(linked.target.pin),
-    ticket,
+    code,
     login: await issueLogin(),
     account: linked.owner.name,
     computer: "ada-mac",

@@ -1,10 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import {
+  addDeviceCodeRedemptionSchema,
   CHANNEL_ENROLLMENT_INTENT,
   channelEnrollmentIntentSchema,
   channelGrantSchema,
-  channelTicketSchema,
 } from "@sigo/access/contract";
 import { Access, identifyChannelDevice } from "@sigo/access/server";
 import {
@@ -14,11 +14,95 @@ import {
   readAccountLinkStatus,
   readEnvironmentChannelKeys,
 } from "@sigo/environment/server";
-import { acceptResponder, type Carrier, type EarlyIntent, type Stream } from "@sigo/secure-channel";
-import { INBOX_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
+import {
+  acceptResponder,
+  type Carrier,
+  type EarlyIntent,
+  type Session,
+  type Stream,
+  type StreamOptions,
+} from "@sigo/secure-channel";
 import { z } from "zod";
 
 import { TEST_HOST_PATHS } from "./test-host-paths.ts";
+
+export const TEST_EARLY_INBOX_OPERATION = "/sigo.terminals.v1.InboxService/StreamInbox";
+
+const responseHeadSchema = z.object({
+  status: z.number().int().min(100).max(599),
+  headers: z.record(z.string(), z.string()),
+});
+
+export async function openTestChannelStream(
+  session: Session,
+  path: string,
+  options: Omit<StreamOptions, "metadata">,
+  input: { method: "POST"; body: unknown },
+  signal?: AbortSignal,
+): Promise<Stream> {
+  signal?.throwIfAborted();
+  const stream = session.openStream({
+    ...options,
+    metadata: encoder.encode(JSON.stringify({ path, method: input.method })),
+  });
+  const cancel = () => stream.reset();
+  signal?.addEventListener("abort", cancel, { once: true });
+  void stream.finished.then(() => signal?.removeEventListener("abort", cancel));
+  try {
+    await stream.send(encoder.encode(JSON.stringify(input.body)));
+    stream.close();
+    return stream;
+  } catch (error) {
+    stream.reset();
+    throw error;
+  }
+}
+
+export async function readTestChannelStream(stream: Stream, early = false) {
+  const messages = stream.messages[Symbol.asyncIterator]();
+  const first = await messages.next();
+  if (first.done) throw new Error("Missing test channel response headers.");
+  const delimiter = early ? first.value.indexOf(10) : first.value.length;
+  if (delimiter < 0) throw new Error("Incomplete test channel response headers.");
+  const head = responseHeadSchema.parse(decodeJson(first.value.subarray(0, delimiter)));
+  const rest = first.value.subarray(delimiter + 1);
+  return {
+    head,
+    body: {
+      async *[Symbol.asyncIterator]() {
+        if (rest.length) yield rest;
+        for (let next = await messages.next(); !next.done; next = await messages.next()) {
+          yield next.value;
+        }
+      },
+    },
+  };
+}
+
+export async function requestTestChannelSession(
+  session: Session,
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+) {
+  const stream = await openTestChannelStream(
+    session,
+    path,
+    { priority: "control" },
+    { method: "POST", body },
+    signal,
+  );
+  try {
+    const response = await readTestChannelStream(stream);
+    let json = "";
+    const textDecoder = new TextDecoder("utf-8", { fatal: true });
+    for await (const chunk of response.body) json += textDecoder.decode(chunk, { stream: true });
+    json += textDecoder.decode();
+    return { ...response.head, body: json ? (JSON.parse(json) as unknown) : undefined };
+  } finally {
+    stream.reset();
+  }
+}
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -149,7 +233,7 @@ export async function createTestHostResponder(directory: string): Promise<TestHo
         },
         replyToDevice(_publicKey, admission, intent) {
           if (admission === "trusted") {
-            if (intent?.operation === INBOX_SUBSCRIPTION_PATH) early = intent;
+            if (intent?.operation === TEST_EARLY_INBOX_OPERATION) early = intent;
             return encoder.encode(JSON.stringify({ status: "trusted" }));
           }
           if (intent?.operation === CHANNEL_ENROLLMENT_INTENT) {
@@ -181,7 +265,7 @@ export async function createTestHostResponder(directory: string): Promise<TestHo
           parsed.data.cursor?.generation === inboxCursor.generation &&
           parsed.data.cursor.seq === inboxCursor.seq;
         const earlyStream = session.openStream({
-          metadata: encoder.encode(JSON.stringify({ path: INBOX_SUBSCRIPTION_PATH })),
+          metadata: encoder.encode(JSON.stringify({ path: TEST_EARLY_INBOX_OPERATION })),
           priority: "metadata",
           compressible: true,
         });
@@ -250,12 +334,12 @@ export async function createTestHostResponder(directory: string): Promise<TestHo
             }
 
             if (path === TEST_HOST_PATHS.ticket) {
-              const parsed = channelTicketSchema.safeParse(body);
+              const parsed = addDeviceCodeRedemptionSchema.safeParse(body);
               if (!parsed.success || !authenticated || pendingReceipt) {
                 await sendJsonResponse(stream, 403, { error: "invalid_ticket" });
                 return;
               }
-              const result = access.redeemChannelTicket(parsed.data, publicKey);
+              const result = access.redeemAddDeviceCode(parsed.data, publicKey);
               if (result === "trusted") {
                 if (!trusted) trust(identityInfo);
                 await sendJsonResponse(stream, 200, { trusted: true });

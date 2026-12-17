@@ -200,7 +200,7 @@ for (const desktop of [false, true]) {
         }),
       );
       const target = directory.cores.find((core) =>
-        core.terminals.some((terminal) => terminal.address === "t7"),
+        core.terminals.some((terminal) => terminal.terminalId === "t7"),
       );
       if (!target) throw new Error("未找到隔离探针终端");
       const writerBookmark = new URL(

@@ -186,7 +186,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
         Boolean(
           state.directory.cores
             .find((each) => each.coreId === coreId)
-            ?.terminals.some((t) => t.address === createdAddress && t.state === "live"),
+            ?.terminals.some((t) => t.terminalId === createdAddress && t.state === "live"),
         ),
       );
       expect(afterCreate.revision).toBeGreaterThan(first.revision);
@@ -197,7 +197,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
         Boolean(
           state.directory.cores
             .find((each) => each.coreId === coreId)
-            ?.terminals.some((t) => t.address === createdAddress && t.state === "finished"),
+            ?.terminals.some((t) => t.terminalId === createdAddress && t.state === "finished"),
         ),
       );
       await stream.close();
@@ -210,7 +210,9 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       if (reconnectedFirst.kind === "snapshot") {
         expect(
           reconnectedFirst.directory.cores.find((each) => each.coreId === coreId)?.terminals,
-        ).toContainEqual(expect.objectContaining({ address: createdAddress, state: "finished" }));
+        ).toContainEqual(
+          expect.objectContaining({ terminalId: createdAddress, state: "finished" }),
+        );
       }
       await reconnected.close();
     },
@@ -226,7 +228,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       const first = inboxEventSchema.parse(await stream.next());
       expect(first.kind).toBe("snapshot");
       const isProbe = (entry: { reference: TerminalReference }) =>
-        entry.reference.address === "t7" && entry.reference.coreId === context.coreId;
+        entry.reference.terminalId === "t7" && entry.reference.coreId === context.coreId;
       const listed = await inboxUntil(stream, applyInboxEvent(undefined, first), (inbox) =>
         inbox.entries.some(isProbe),
       );
@@ -364,7 +366,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
         (await client.request("/api/terminals")).body,
       );
       expect(directory.cores.find((each) => each.coreId === coreId)?.terminals).toContainEqual(
-        expect.objectContaining({ address, state: "live" }),
+        expect.objectContaining({ terminalId: address, state: "live" }),
       );
     },
   },
@@ -378,7 +380,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       expect(killed.error).toBeUndefined();
       const reply = await client.request("/api/terminal/rerun", { reference: reference(address) });
       expect(reply.status, JSON.stringify(reply.body)).toBe(200);
-      const { address: next } = reply.body as { address: string };
+      const { terminalId: next } = reply.body as { terminalId: string };
       expect(next).not.toBe(address);
       const layout = JSON.stringify((await readLayout(client, coreId)).value);
       expect(layout).toContain(`"terminal":"${next}"`);
@@ -404,7 +406,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       const client = await env.client("contract-handoff");
       const owner = client.holder.kind === "computer";
       const focus = await client.request("/api/handoff/focus", {
-        terminal: { coreId, address: "t7" },
+        terminal: { coreId, terminalId: "t7" },
         since: Date.now(),
       });
       const presence = await client.request("/api/handoff/presence", {
@@ -565,7 +567,7 @@ export function defineWorkbenchContract(transport: WorkbenchTransport): void {
         core,
         coreEventSessions: transport.coreEventSessions,
         coreId,
-        reference: (address) => ({ environmentId: env.environmentId, coreId, address }),
+        reference: (terminalId) => ({ environmentId: env.environmentId, coreId, terminalId }),
       };
     });
 

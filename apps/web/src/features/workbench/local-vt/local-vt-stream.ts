@@ -69,7 +69,7 @@ export class LocalVtStream {
     if (isDevHudEnabled())
       this.#latency = new LatencyPresentation(parts.renderer, parts.ports.signal);
     const { reference } = parts.ports;
-    this.#address = remoteMountKey(reference.coreId, reference.address);
+    this.#address = remoteMountKey(reference.coreId, reference.terminalId);
     // Mount policy must exist before #events captures it in its host object.
     this.#policy = new StreamMountPolicy({
       remote: Boolean(parts.ports.remote),

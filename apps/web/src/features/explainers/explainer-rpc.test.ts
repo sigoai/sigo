@@ -44,7 +44,7 @@ describe("explainer publication consent RPC", () => {
           id: PENDING_ID,
           title: "Architecture walkthrough",
           terminalCoreId: "core-1",
-          terminalAddress: "term-1",
+          terminalId: "term-1",
           mac: true,
         },
       };
@@ -55,7 +55,7 @@ describe("explainer publication consent RPC", () => {
         id: PENDING_ID,
         title: "Architecture walkthrough",
         terminalCoreId: "core-1",
-        terminalAddress: "term-1",
+        terminalId: "term-1",
         mac: true,
       },
     });
@@ -204,8 +204,14 @@ describe("explainer source comparison and follow-up RPC", () => {
   });
 
   test("probes follow-up responder and returns null on RPC error", async () => {
-    const rpc = createFakeRpcClient(({ method }) => {
+    const rpc = createFakeRpcClient(({ method, input }) => {
       expect(method).toBe("ProbeFollowUpResponder");
+      expect(input).toMatchObject({
+        coreId: "core-1",
+        terminalId: "term-1",
+        agent: "codex",
+        conversationId: "conv-1",
+      });
       return { responder: FollowUpResponderKind.ORIGINAL_CONVERSATION, busy: true };
     });
 

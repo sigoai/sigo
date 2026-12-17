@@ -76,7 +76,7 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
     // The bridge reports in like any agent, so its terminal shows in Inbox.
     type Inbox = {
       entries: {
-        reference: { environmentId: string; coreId: string; address: string };
+        reference: { environmentId: string; coreId: string; terminalId: string };
         state: string | null;
         kind: string | null;
         message: string | null;
@@ -85,7 +85,7 @@ test("Chat for a terminal running the Chat bridge opens its conversation and sen
     };
     const inboxEntry = async () =>
       ((await (await owner("/api/inbox")).json()) as Inbox).entries.find(
-        ({ reference }) => reference.address === address,
+        ({ reference }) => reference.terminalId === address,
       );
     await expect.poll(inboxEntry, { timeout: 15_000 }).toBeTruthy();
     const reference = (await inboxEntry())!.reference;

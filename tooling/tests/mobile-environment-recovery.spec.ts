@@ -10,33 +10,25 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import {
-  AccessRefused,
-  EnvironmentError,
-  expectOk,
-  type EnvironmentReply,
-} from "../../contexts/access/src/client.ts";
+import { AccessRefused, EnvironmentError } from "../../contexts/access/src/client.ts";
 import {
   createEnvironmentProjectionStore,
+  EnvironmentHelloRefused,
   type EnvironmentProjectionStoreState,
   type ProjectionFailure,
 } from "../../contexts/environment/src/client.ts";
+import { streamProtoEnvironment } from "../../contexts/environment/src/client/proto-hello.ts";
 import {
   ENVIRONMENT_STREAM_PATH,
   normalizeMachineTargetState,
-  environmentStreamEventSchema,
-  type EnvironmentStreamEvent,
   type EnvironmentProjectionState,
   type MachineTargetStatus,
 } from "../../contexts/environment/src/contract.ts";
-import { TopicReader } from "../../contexts/relay/src/channel-client.ts";
-import { applyTopicPatch } from "../../contexts/relay/src/contract.ts";
 import { type ControlRecord } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, coreRpc, startCore } from "./core-fixture.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
-  environmentFetch,
   openTestChannel,
   type EnvironmentTarget,
   type TestDevice,
@@ -50,21 +42,6 @@ const hex = (text: string) => Buffer.from(text).toString("hex");
 function countOccurrences(haystack: string, needle: string): number {
   if (!needle) return 0;
   return haystack.split(needle).length - 1;
-}
-
-async function* replyChunks(body: ReadableStream<Uint8Array> | null): AsyncGenerator<Uint8Array> {
-  if (!body) return;
-  const reader = body.getReader();
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) return;
-      yield value;
-    }
-  } finally {
-    await reader.cancel().catch(() => undefined);
-    reader.releaseLock();
-  }
 }
 
 interface RelayProjectionClient {
@@ -94,26 +71,7 @@ function startMobileRelayProjection(
   const { target } = linked;
   let session: TestEnvironmentChannel | null = initialSession;
   const paths: string[] = [];
-  const reader = new TopicReader<EnvironmentStreamEvent>();
   let release: (() => void) | undefined;
-
-  async function send(
-    path: string,
-    body: object,
-    signal: AbortSignal,
-    leased: TestEnvironmentChannel | null,
-  ): Promise<EnvironmentReply> {
-    paths.push(path);
-    const result = await environmentFetch(target, path, JSON.stringify(body), leased, signal);
-    if (result.session !== undefined) session = result.session;
-    return {
-      status: result.response.status,
-      chunks: () => replyChunks(result.response.body),
-      discard: async () => {
-        await result.response.body?.cancel();
-      },
-    };
-  }
 
   async function join(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
@@ -135,29 +93,16 @@ function startMobileRelayProjection(
     transport: {
       via: "relay",
       async *open(signal) {
-        const updates = reader.read(
-          async function* (request) {
-            const reply = await expectOk(
-              await send(ENVIRONMENT_STREAM_PATH, request, signal, session),
-            );
-            yield* reply.chunks();
-          },
-          {
-            snapshot: (frame) => environmentStreamEventSchema.parse(frame.value),
-            changes: (value, changes) =>
-              environmentStreamEventSchema.parse(applyTopicPatch(value, changes)),
-          },
-          signal,
-        );
-        for await (const event of updates) {
-          if (event.kind !== "snapshot" || !reader.cursor)
-            throw new Error("Missing Environment snapshot or cursor.");
-          yield { ...event, incarnation: reader.cursor.generation };
-        }
+        if (!session) throw new Error("Missing Secure channel session.");
+        paths.push(ENVIRONMENT_STREAM_PATH);
+        yield* streamProtoEnvironment(session, signal);
       },
       classify(error): ProjectionFailure {
         if (error instanceof AccessRefused) return { kind: "refused", reason: error.reason };
-        if (error instanceof EnvironmentError && error.status === 401) {
+        if (
+          error instanceof EnvironmentHelloRefused ||
+          (error instanceof EnvironmentError && error.status === 401)
+        ) {
           return {
             kind: "unauthorized",
             renew: async (signal) => {
@@ -231,7 +176,7 @@ async function openRelayTerminalToFirstFrame(
   target: EnvironmentTarget,
   device: TestDevice,
   session: TestEnvironmentChannel | null,
-  reference: { environmentId: string; coreId: string; address: string },
+  reference: { environmentId: string; coreId: string; terminalId: string },
 ): Promise<RelayTerminal> {
   const { status, channel } = await openDeviceRecords(target, device, session);
   expect(status).toBe(200);
@@ -297,7 +242,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     expect(localCore).toBeDefined();
     const probeTerminal = localCore?.terminals.find((t) => t.name === "mobile-probe");
     expect(probeTerminal).toBeDefined();
-    const probeAddress = probeTerminal!.address;
+    const probeAddress = probeTerminal!.terminalId;
     expect(client.paths.filter((p) => p === "/api/terminals")).toHaveLength(0);
 
     // 2. Live incremental delta: creating a terminal in the isolated core updates the projection stream automatically.
@@ -314,7 +259,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
           client
             ?.getState()
             .projection?.directory.cores.find((c) => !c.machine)
-            ?.terminals.some((t) => t.address === addedAddress) ?? false,
+            ?.terminals.some((t) => t.terminalId === addedAddress) ?? false,
         { timeout: 10_000 },
       )
       .toBe(true);
@@ -337,7 +282,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
           client
             ?.getState()
             .projection?.directory.cores.find((c) => !c.machine)
-            ?.terminals.some((t) => t.address === bgAddress) ?? false,
+            ?.terminals.some((t) => t.terminalId === bgAddress) ?? false,
         { timeout: 10_000 },
       )
       .toBe(true);
@@ -357,7 +302,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
     const reference = {
       environmentId: linked.target.environmentId,
       coreId: localCore!.coreId,
-      address: probeAddress,
+      terminalId: probeAddress,
     };
     const probeBefore = await core.probe();
     // The reconnect after the restart may have rotated the session (SIGO-347): open channels on the current one.
@@ -419,7 +364,7 @@ test("中继受信手机会话：快照与增量、前后台重连、环境传�
       {
         environmentId: peer.target.environmentId,
         coreId: peerLocalCore.coreId,
-        address: peerTerminal.address,
+        terminalId: peerTerminal.terminalId,
       },
     );
     const peerPaths = peerClient.paths.filter((path) => path === ENVIRONMENT_STREAM_PATH).length;
@@ -509,7 +454,7 @@ test("Host restart replaces the Secure channel and restores terminal streams", a
     const observed = await openRelayTerminalToFirstFrame(linked.target, device, current, {
       environmentId: linked.target.environmentId,
       coreId: localCore!.coreId,
-      address: probeTerminal!.address,
+      terminalId: probeTerminal!.terminalId,
     });
     expect(observed.firstFrame.length).toBeGreaterThan(0);
     observed.abort();
@@ -577,7 +522,7 @@ test("中继受信手机会话：机器目标掉线与身份失配只隔离该�
     const betaObs = await openRelayTerminalToFirstFrame(linked.target, device, client.session(), {
       environmentId: linked.target.environmentId,
       coreId: "machine-b",
-      address: "t1",
+      terminalId: "t1",
     });
     await takeAndSendThroughRelay(betaObs, "BETA_OK\r");
     await expect
@@ -596,7 +541,7 @@ test("中继受信手机会话：机器目标掉线与身份失配只隔离该�
     const alphaObs = await openRelayTerminalToFirstFrame(linked.target, device, client.session(), {
       environmentId: linked.target.environmentId,
       coreId: "machine-a",
-      address: "t1",
+      terminalId: "t1",
     });
     await takeAndSendThroughRelay(alphaObs, "ALPHA_BACK\r");
     await expect

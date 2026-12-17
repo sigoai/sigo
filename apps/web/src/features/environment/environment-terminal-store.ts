@@ -38,7 +38,7 @@ export function resolveProjectedTerminal(
   if (client && getCachedEnvironmentProjection(client) !== undefined) {
     return liveTerminal;
   }
-  return fallbackTerminals?.find((entry) => entry.address === address);
+  return fallbackTerminals?.find((entry) => entry.terminalId === address);
 }
 
 export function useEnvironmentTerminal(

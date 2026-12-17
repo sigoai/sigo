@@ -43,7 +43,7 @@ export function useTerminalChatImages({
   const uploads = useRef(new Map<string, AbortController>());
   const picking = useRef(false);
   const previews = useRef(new Map<string, string>());
-  const { environmentId, coreId, address } = reference;
+  const { environmentId, coreId, terminalId: address } = reference;
 
   useEffect(() => {
     const controller = new AbortController();

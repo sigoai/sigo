@@ -160,7 +160,13 @@ export async function probeExplainerFollowUpResponder(
   try {
     const result = await rpc.unary(
       SourceComparisonService.method.probeFollowUpResponder,
-      { operationId: crypto.randomUUID(), ...input },
+      {
+        operationId: crypto.randomUUID(),
+        coreId: input.coreId,
+        terminalId: input.terminalAddress,
+        agent: input.agent,
+        conversationId: input.conversationId,
+      },
       { ...(signal && { signal }), deadlineMs: 6_000 },
     );
     const parsed = followUpResponderProbeResponseSchema.safeParse({

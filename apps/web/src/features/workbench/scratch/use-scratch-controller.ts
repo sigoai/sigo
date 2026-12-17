@@ -172,7 +172,7 @@ export function useScratchController({
       focusRestore.rememberFocusTarget({
         environmentId: root.environmentId,
         coreId: root.coreId,
-        address: root.address,
+        terminalId: root.address,
         paneId: root.paneId,
       });
       return;
@@ -272,7 +272,7 @@ export function useScratchController({
     if (state.open && state.session && sameTerminalReference(state.session.reference, reference)) {
       close(true);
     }
-    const key = JSON.stringify([reference.environmentId, reference.coreId, reference.address]);
+    const key = JSON.stringify([reference.environmentId, reference.coreId, reference.terminalId]);
     if (lastRemovedKeyRef.current === key) return;
     lastRemovedKeyRef.current = key;
     const targetClient = computerClient(workbench, reference.environmentId);

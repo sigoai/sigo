@@ -70,12 +70,12 @@ export function useStandaloneTerminalTarget({
   connection: RefObject<ViewerConnection | null>;
   focus: () => void;
 }) {
-  const { environmentId, coreId, address } = reference;
+  const { environmentId, coreId, terminalId: address } = reference;
   const focusNow = useEffectEvent(focus);
   useEffect(() => {
     if (!stores || !enabled || !address || accessSignal?.aborted) return;
     const unregister = registerTerminalPaneTarget(stores, {
-      reference: { environmentId, coreId, address },
+      reference: { environmentId, coreId, terminalId: address },
       paneId,
       title,
       getControlSnapshot: () =>

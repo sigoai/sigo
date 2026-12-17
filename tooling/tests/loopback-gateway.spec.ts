@@ -333,7 +333,7 @@ test("loopback gateway enforces Host, Origin, pageOrigins, COOP/COEP, single-use
             Date.now() < deadline &&
             !state?.directory.cores
               .find((c) => c.coreId === coreId)
-              ?.terminals.some((t) => t.address === created && t.state === "live")
+              ?.terminals.some((t) => t.terminalId === created && t.state === "live")
           ) {
             const next = await iterator.next();
             if (next.done) break;

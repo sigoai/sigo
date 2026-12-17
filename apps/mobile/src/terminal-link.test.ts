@@ -10,7 +10,7 @@ import {
 
 const SERVICE = new URL("https://sigo.example");
 const ENVIRONMENT = "3f1c9a2e-6b7d-4e5f-8a9b-0c1d2e3f4a5b";
-const reference = { environmentId: ENVIRONMENT, coreId: "core-1", address: "t7" };
+const reference = { environmentId: ENVIRONMENT, coreId: "core-1", terminalId: "t7" };
 
 describe("经中继的终端链接", () => {
   test("记住的终端能原样读回：服务、电脑与终端引用", () => {
@@ -43,7 +43,7 @@ describe("经中继的终端链接", () => {
     expect(second).not.toBe(first);
     expect(reuseTerminalLink(first, second)).toBe(first);
 
-    const other = terminalLink(SERVICE, ENVIRONMENT, { ...reference, address: "t8" });
+    const other = terminalLink(SERVICE, ENVIRONMENT, { ...reference, terminalId: "t8" });
     expect(reuseTerminalLink(first, other)).toBe(other);
     expect(reuseTerminalLink(first, undefined)).toBeUndefined();
     expect(reuseTerminalLink(undefined, first)).toBe(first);

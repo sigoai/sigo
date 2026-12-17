@@ -29,6 +29,13 @@ describe("sigo/no-pseudo-http-shim identifier guard", () => {
     ["contexts/conversations/src/client/channel.ts", "openProtoConversationsTransport"],
     ["apps/mobile/src/environment/connection.ts", "RpcEnvironmentConnection"],
     ["apps/mobile/src/environment/relay.ts", "protoMobileHandlers"],
+    ["contexts/relay/src/channel-manager.ts", "CHANNEL_PING_PATH"],
+    ["contexts/relay/src/channel-manager.ts", "openChannelStream"],
+    ["contexts/relay/src/channel-manager.ts", "readChannelStream"],
+    ["contexts/terminals/src/inbox.ts", "INBOX_SUBSCRIPTION_PATH"],
+    ["apps/mobile/src/environment/relay.ts", "redeemMobileTicket"],
+    ["apps/web/src/features/settings/peers.ts", "RemoteComputerService"],
+    ["apps/web/src/features/bots/errors.ts", "BOT_NOT_FOUND_DOMAIN_CODE"],
   ])("rejects retired pseudo-HTTP shim identifier %s -> %s", (file, name) => {
     const reason = pseudoHttpShimIdentifierReason(root, prod(file), name);
     expect(reason).toContain("ADR-0084");
@@ -82,6 +89,12 @@ describe("sigo/no-pseudo-http-shim string and import guard", () => {
     ],
     ["apps/mobile/src/files-channel.ts", "/api/files/channel"],
     ["apps/web/src/features/environment/channel-worker-host.ts", "./channel-worker-proto.ts"],
+    ["contexts/relay/src/channel-manager.ts", "/api/channel/ping"],
+    ["contexts/terminals/src/client/proto-inbox-topics.ts", "/api/channel/topics/inbox"],
+    ["contexts/terminals/src/inbox.ts", "/api/inbox/stream"],
+    ["apps/desktop/src/daemon.ts", "/sigo.terminal.v1.TerminalService/SendInput"],
+    ["apps/web/src/features/settings/peers.ts", "/sigo.environment.v1.ComputerService/Status"],
+    ["contexts/relay/src/channel-client.ts", "./channel-stream.ts"],
   ])("rejects retired pseudo-HTTP route or shim import %s -> %s", (file, text) => {
     const reason = pseudoHttpShimStringReason(root, prod(file), text);
     expect(reason).toContain("ADR-0084");

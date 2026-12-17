@@ -252,7 +252,7 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
       kind: "mount",
       mountId: 1,
       visible: true,
-      reference: { environmentId: env.environmentId, coreId: coreId!, address: "t9999" },
+      reference: { environmentId: env.environmentId, coreId: coreId!, terminalId: "t9999" },
     });
     await expect
       .poll(() => records.records.find((record) => record.kind === "unmounted"), {

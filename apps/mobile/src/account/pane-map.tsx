@@ -170,7 +170,7 @@ function PaneCard({
             status={pane.status}
             pingKey={
               reference
-                ? `${reference.environmentId}:${reference.coreId}:${reference.address}`
+                ? `${reference.environmentId}:${reference.coreId}:${reference.terminalId}`
                 : undefined
             }
           />
@@ -215,7 +215,7 @@ function PaneCard({
         accessibilityLabel={`${pane.title}, ${pane.footer ?? statusText}`}
         testID={
           pane.kind === "terminal" && reference
-            ? `space-pane-${reference.address}`
+            ? `space-pane-${reference.terminalId}`
             : `space-placeholder-${pane.nodeId}`
         }
         style={[styles.paneCard, borderStyle, { flex, backgroundColor: colors.surfaceTerminal }]}
@@ -230,7 +230,7 @@ function PaneCard({
       accessibilityRole="button"
       accessibilityLabel={`${pane.title}, ${statusText}${current ? ", currently viewing" : ""}`}
       accessibilityState={{ selected: current }}
-      testID={`space-pane-${reference.address}`}
+      testID={`space-pane-${reference.terminalId}`}
       onPress={() => onOpenTerminal(reference, pane.title, pane.place)}
       style={({ pressed }) => [
         styles.paneCard,
@@ -306,7 +306,7 @@ function LiveNode({
       pane={pane}
       offlineSnapshot={offlineSnapshot}
       flex={nodeWeight(node)}
-      current={currentAddress !== undefined && pane.reference?.address === currentAddress}
+      current={currentAddress !== undefined && pane.reference?.terminalId === currentAddress}
       onOpenTerminal={onOpenTerminal}
     />
   );

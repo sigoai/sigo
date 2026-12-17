@@ -20,10 +20,10 @@ function inboxEntry(
   extra: Partial<InboxEntry> = {},
 ): InboxEntry {
   return {
-    reference: { environmentId: "env-1", coreId: "core-1", address },
+    reference: { environmentId: "env-1", coreId: "core-1", terminalId: address },
     createdAt: 1,
     group,
-    state: group === "attention" ? "blocked" : group === "active" ? "working" : "idle",
+    state: group === "attention" ? "needs_you" : group === "active" ? "in_progress" : "idle",
     title: address,
     agent: "claude",
     kind: null,
@@ -117,7 +117,7 @@ describe("pane-geometry", () => {
         {
           coreId: "core-1",
           name: "default",
-          terminals: [{ address: "t1", name: null, title: "Live title", state: "live" }],
+          terminals: [{ terminalId: "t1", name: null, title: "Live title", state: "live" }],
         },
       ],
     };
@@ -141,7 +141,7 @@ describe("pane-geometry", () => {
       "Live title",
       "Live title",
     ]);
-    expect(panes.map(({ reference }) => reference?.address)).toEqual(["t1", "t1", "t1", "t1"]);
+    expect(panes.map(({ reference }) => reference?.terminalId)).toEqual(["t1", "t1", "t1", "t1"]);
   });
 
   it("describes terminal panes with live previews, fallback messages, and file placeholders", () => {
@@ -154,8 +154,8 @@ describe("pane-geometry", () => {
           coreId: "core-1",
           name: "default",
           terminals: [
-            { address: "t1", name: "claude", title: "claude", state: "live", cwd: "/w/sigo" },
-            { address: "t2", name: "zsh", title: "zsh", state: "finished", cwd: "/w/sigo" },
+            { terminalId: "t1", name: "claude", title: "claude", state: "live", cwd: "/w/sigo" },
+            { terminalId: "t2", name: "zsh", title: "zsh", state: "finished", cwd: "/w/sigo" },
           ],
         },
       ],

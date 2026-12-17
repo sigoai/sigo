@@ -1,18 +1,18 @@
 import { z } from "zod";
 
 import {
+  addDeviceCodeRedemptionSchema,
   changePolicySchema,
   channelGrantSchema,
-  channelTicketSchema,
   decideApprovalSchema,
 } from "../../../contexts/access/src/contract.ts";
 import {
   applyOwnerAccessAction,
-  cancelAddDeviceTicket,
+  cancelAddDeviceCode,
   confirmTrustedDevice,
   decideDeviceApproval,
-  getAddDeviceTicketStatus,
-  issueAddDeviceTicket,
+  getAddDeviceCodeStatus,
+  issueAddDeviceCode,
   listOwnerDevices,
   listTrustedDevices,
   logOutDevice,
@@ -40,7 +40,7 @@ const anyBody = z.unknown();
 const emptyBody = z.strictObject({});
 const policyBody = changePolicySchema;
 const deviceBody = decideApprovalSchema;
-const ticketBody = channelTicketSchema.pick({ ticket: true });
+const codeBody = addDeviceCodeRedemptionSchema.pick({ code: true });
 
 function route<T>(
   schema: z.ZodType<T>,
@@ -76,10 +76,10 @@ const redeemGrant: AccessRoute = async (rpc, body, signal) => {
     : { status: 200, body: { trusted: true } };
 };
 
-const redeemTicket = route(channelTicketSchema, async (rpc, { ticket, device }, signal) => {
+const redeemCode = route(addDeviceCodeRedemptionSchema, async (rpc, { code, device }, signal) => {
   const { trusted } = await rpc.unary(
-    DeviceAccessService.method.redeemTicket,
-    { ticket, ...(device && { device }) },
+    DeviceAccessService.method.redeemAddDeviceCode,
+    { code, ...(device && { device }) },
     signal && { signal },
   );
   return { trusted };
@@ -87,7 +87,7 @@ const redeemTicket = route(channelTicketSchema, async (rpc, { ticket, device }, 
 
 const ACCESS_ROUTES: Readonly<Record<string, AccessRoute>> = {
   [DEVICE_ACCESS_PATHS.grant]: redeemGrant,
-  [DEVICE_ACCESS_PATHS.ticket]: redeemTicket,
+  [DEVICE_ACCESS_PATHS.ticket]: redeemCode,
   [DEVICE_ACCESS_PATHS.approval]: route(emptyBody, (rpc, _body, signal) =>
     getApprovalStatus(rpc, signal),
   ),
@@ -131,13 +131,13 @@ const ACCESS_ROUTES: Readonly<Record<string, AccessRoute>> = {
   [OWNER_ACCESS_PATHS.revoke]: ownerAction("revoke"),
   [OWNER_ACCESS_PATHS.restore]: ownerAction("restore"),
   [OWNER_ACCESS_PATHS.issueTicket]: route(anyBody, (rpc, _body, signal) =>
-    issueAddDeviceTicket(rpc, signal),
+    issueAddDeviceCode(rpc, signal),
   ),
-  [OWNER_ACCESS_PATHS.ticketStatus]: route(ticketBody, (rpc, { ticket }, signal) =>
-    getAddDeviceTicketStatus(rpc, ticket, signal),
+  [OWNER_ACCESS_PATHS.ticketStatus]: route(codeBody, (rpc, { code }, signal) =>
+    getAddDeviceCodeStatus(rpc, code, signal),
   ),
-  [OWNER_ACCESS_PATHS.cancelTicket]: route(ticketBody, async (rpc, { ticket }, signal) => {
-    await cancelAddDeviceTicket(rpc, ticket, signal);
+  [OWNER_ACCESS_PATHS.cancelTicket]: route(codeBody, async (rpc, { code }, signal) => {
+    await cancelAddDeviceCode(rpc, code, signal);
     return { done: true };
   }),
 };

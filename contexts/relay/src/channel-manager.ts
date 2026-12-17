@@ -1,13 +1,8 @@
-import type { Session, Stream } from "@sigo/secure-channel";
+import type { Session } from "@sigo/secure-channel";
 
-import { openChannelStream, readChannelStream } from "./channel-stream.ts";
+import { pingChannelSession } from "./channel-ping.ts";
 import type { ChannelTopic } from "./channel-topic.ts";
-import {
-  CHANNEL_PING_PATH,
-  MOBILE_CHANNEL_IDLE_MS,
-  RELAY_V2_CLOSE,
-  type TopicCursor,
-} from "./contract.ts";
+import { MOBILE_CHANNEL_IDLE_MS, RELAY_V2_CLOSE, type TopicCursor } from "./contract.ts";
 import { RelayCloseError } from "./data-carrier.ts";
 import type { TopicState } from "./topic.ts";
 
@@ -139,24 +134,16 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     attempt.probing = true;
     void (async () => {
       const age = performance.now() - (attempt.lastAlive ?? performance.now());
+      const deadlineMs = Math.max(500, Math.round(DEAD_MS - age));
       const timer = setTimeout(
         () => fail(target, attempt, new Error("Secure channel heartbeat timed out.")),
-        Math.max(500, DEAD_MS - age),
+        deadlineMs,
       );
-      let stream: Stream | undefined;
       try {
-        stream = await openChannelStream(
-          session,
-          CHANNEL_PING_PATH,
-          { priority: "control" },
-          { method: "POST", body: options.mobile ? { mobile: true } : {} },
-        );
-        const { head } = await readChannelStream(stream);
-        if (head.status !== 204) throw new Error("Secure channel heartbeat refused.");
+        await pingChannelSession(session, attempt.controller.signal, deadlineMs);
         attempt.lastAlive = performance.now();
       } finally {
         clearTimeout(timer);
-        stream?.reset();
         attempt.probing = false;
       }
     })().catch((error) => fail(target, attempt, error));
@@ -215,7 +202,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         attempt.lastAlive = performance.now();
         target.delay = CHANNEL_RETRY_MIN_MS;
         update(target, { status: "live" });
-        if (foreground) {
+        if (foreground && connected.heartbeat !== false) {
           attempt.heartbeat = setInterval(() => heartbeat(target, attempt), HEARTBEAT_MS);
         }
         if (options.mobile) heartbeat(target, attempt, true);

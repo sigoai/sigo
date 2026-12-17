@@ -42,7 +42,7 @@ export function useTerminalPanes({
   readonly onSelect: (reference: TerminalReference, title: string, place?: TerminalPlace) => void;
   readonly now: number;
 }) {
-  const { address, coreId, environmentId } = reference;
+  const { terminalId: address, coreId, environmentId } = reference;
   const [visible, setVisible] = useState(false);
   const sheet = useSheet<string>();
   const core =
@@ -66,21 +66,23 @@ export function useTerminalPanes({
   const otherTabs = space?.tabs.filter((other) => other.id !== tab?.id) ?? [];
   const currentIndex = addresses.indexOf(address);
   const live = new Set(
-    terminals.filter((terminal) => terminal.state === "live").map((terminal) => terminal.address),
+    terminals
+      .filter((terminal) => terminal.state === "live")
+      .map((terminal) => terminal.terminalId),
   );
   const previewReferences = addresses
     .filter((candidate) => live.has(candidate))
-    .map((address) => ({ address, coreId, environmentId }));
+    .map((terminalId) => ({ terminalId, coreId, environmentId }));
   const { previews } = useTerminalPreviews(environment, previewReferences, enabled && visible);
 
   function select(next: string) {
     if (next === address) return;
     const terminal = terminals.find(
-      (terminal) => terminal.address === next && terminal.state === "live",
+      (terminal) => terminal.terminalId === next && terminal.state === "live",
     );
     if (!terminal) return;
     onSelect(
-      { address: next, coreId, environmentId },
+      { terminalId: next, coreId, environmentId },
       terminalLabel(terminal),
       terminalPlaceOf(terminal, directory?.name ?? ""),
     );
@@ -142,7 +144,7 @@ export function useTerminalPanes({
             lookup={lookup}
             previews={previews}
             now={now}
-            onOpenTerminal={(target) => sheet.confirm(target.address)}
+            onOpenTerminal={(target) => sheet.confirm(target.terminalId)}
           />
           <Text className="text-label text-fg-subtle">
             Thumbnails update live.

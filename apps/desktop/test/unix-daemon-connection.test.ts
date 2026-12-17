@@ -10,10 +10,9 @@ import {
   createProto,
   DaemonDescriptorSchema,
   DaemonRpcError,
+  DOMAIN_CODES,
   EnvironmentService,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
@@ -275,8 +274,8 @@ describe("DesktopUnixDaemonConnection", () => {
 
   it("propagates update_client and update_daemon immediately without retrying", async () => {
     for (const { domainCode, expectedAction } of [
-      { domainCode: UPDATE_CLIENT_DOMAIN_CODE, expectedAction: "update_client" },
-      { domainCode: UPDATE_DAEMON_DOMAIN_CODE, expectedAction: "update_daemon" },
+      { domainCode: DOMAIN_CODES.UPDATE_CLIENT, expectedAction: "update_client" },
+      { domainCode: DOMAIN_CODES.UPDATE_DAEMON, expectedAction: "update_daemon" },
     ] as const) {
       const stateDir = makeTempDir("sigo-upd");
       const mock = await startMockUnixDaemon(stateDir, (rpc) => {

@@ -158,7 +158,9 @@ export const MUX_SCENARIOS: MuxScenario[] = [
         stream: 2,
         priority: "metadata",
         compressible: false,
-        metadata: toHex(ascii('{"path":"/api/channel/topics/inbox"}')),
+        metadata: toHex(
+          Uint8Array.of(0x0a, 0x2b, ...ascii("/sigo.terminals.v1.InboxService/StreamInbox")),
+        ),
       },
       {
         actor: "responder",

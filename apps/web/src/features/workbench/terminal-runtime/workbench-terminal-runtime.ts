@@ -98,7 +98,7 @@ export function terminalPanes(
   return [{ pane: root.id, address, title: root.title || address }];
 }
 
-const referenceKey = ({ environmentId, coreId, address }: TerminalReference) =>
+const referenceKey = ({ environmentId, coreId, terminalId: address }: TerminalReference) =>
   JSON.stringify([environmentId, coreId, address]);
 
 export class RuntimeScope<S extends RuntimeSession = RuntimeSession> {
@@ -236,7 +236,7 @@ export class RuntimeScope<S extends RuntimeSession = RuntimeSession> {
           const position = { tab: key, pane };
           wanted.set(slotKey, {
             position,
-            reference: { environmentId, coreId, address },
+            reference: { environmentId, coreId, terminalId: address },
             title,
             relay,
             recovery: this.#generation > 0,

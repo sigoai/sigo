@@ -74,7 +74,12 @@ function useNextAttention(
   const peek = useTerminalPeek();
   const readOnOpen = useReadOnOpen();
   const focused = useFocusedTerminal();
-  const next = nextAttention(sections, peek?.active ?? focused);
+  const focusedRef = focused && {
+    environmentId: focused.environmentId,
+    coreId: focused.coreId,
+    terminalId: focused.address,
+  };
+  const next = nextAttention(sections, peek?.active ?? focusedRef);
   // Consume the keystroke only when a next entry is found.
   useShortcut(
     "next-attention",
@@ -167,7 +172,13 @@ export function InboxPanel({
   const peeked = useTerminalPeek()?.active;
   const selected: CurrentInboxItem | undefined = peeked
     ? { reference: peeked, peek: true }
-    : focused && { reference: focused };
+    : focused && {
+        reference: {
+          environmentId: focused.environmentId,
+          coreId: focused.coreId,
+          terminalId: focused.address,
+        },
+      };
   const { inbox, connection, disconnected } = state;
   const approvals = inbox?.approvals ?? [];
   const publishConsent = useExplainerPublicationConsent(client.client);

@@ -19,7 +19,6 @@ import {
 } from "../../../contexts/terminals/src/client/proto-inbox.ts";
 import {
   extendedInboxMarkRequestSchema,
-  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   inboxPreviewRequestSchema,
   inboxReplyRequestSchema,
   inboxResumeRequestSchema,
@@ -31,6 +30,7 @@ import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
+import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "./test-paths.ts";
 import { typedRoute, type TypedRoute } from "./typed-routes.ts";
 
 function isSession(value: unknown): value is Session {

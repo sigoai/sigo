@@ -2,6 +2,7 @@
 import {
   createDaemonRpcServer,
   createProto,
+  EnvironmentService,
   EnvironmentStreamService,
   InboxService,
   LayoutService,
@@ -12,7 +13,6 @@ import {
   type ProtoMessage,
   type ProtoMethodSpec,
 } from "@sigo/daemon-protocol";
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import { createMemoryCarrierPair, openLocalSession, type Session } from "@sigo/secure-channel";
 import { expect, test, vi } from "vitest";
 
@@ -44,17 +44,18 @@ test("each tab releases its hidden lease after five minutes and another tab can 
     ]);
     sessions.push(server);
     void server.closed.then(() => closed.push(server));
-    server.onStream((stream) => {
-      void (async () => {
-        const meta = new TextDecoder().decode(stream.options.metadata);
-        const ping = meta.includes(CHANNEL_PING_PATH);
-        const head = new TextEncoder().encode(
-          JSON.stringify({ status: ping ? 204 : 200, headers: {} }),
-        );
-        await stream.send(head);
-        if (ping) stream.close();
-      })().catch(() => stream.reset());
-    });
+    const daemon = createDaemonRpcServer(server);
+    daemon.handleUnary(EnvironmentService.method.ping, () => ({}));
+    daemon.handleServerStream(InboxService.method.streamInbox, (_input, { signal }) => ({
+      [Symbol.asyncIterator]: () => ({
+        next: () =>
+          new Promise<IteratorResult<never>>((resolve) =>
+            signal.addEventListener("abort", () => resolve({ value: undefined, done: true }), {
+              once: true,
+            }),
+          ),
+      }),
+    }));
     return { session, earlyAccepted: false };
   });
   function tab() {
@@ -151,6 +152,7 @@ test("tabs of one Computer share one mux stream for each of the four subscriptio
         ended.push(method.path);
       });
     }
+    daemon.handleUnary(EnvironmentService.method.ping, () => ({}));
     serve(EnvironmentStreamService.method.streamEnvironment, []);
     serve(InboxService.method.streamInbox, []);
     serve(LayoutService.method.watchLayout, [
@@ -175,7 +177,7 @@ test("tabs of one Computer share one mux stream for each of the four subscriptio
     return { session, earlyAccepted: false };
   });
 
-  const reference = { environmentId: scope.environmentId, coreId: "core-1", address: "t1" };
+  const reference = { environmentId: scope.environmentId, coreId: "core-1", terminalId: "t1" };
   const targets = [
     { method: ENVIRONMENT_TOPIC },
     { method: LAYOUTS_TOPIC, params: { coreIds: ["core-1"] } },

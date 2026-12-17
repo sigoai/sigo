@@ -227,10 +227,10 @@ function sampleInbox(environmentId: string, title: string): TerminalInbox {
   return {
     entries: [
       {
-        reference: { environmentId, coreId: "core-1", address: "t1" },
+        reference: { environmentId, coreId: "core-1", terminalId: "t1" },
         createdAt: 1_700_000_000_000,
         group: "active",
-        state: "working",
+        state: "in_progress",
         title,
         agent: "claude",
         kind: null,
@@ -347,17 +347,17 @@ it("synchronously clears terminal, chat, and bot drafts on Environment revocatio
   const victimTarget = {
     serviceOrigin: originA,
     environmentId: victim.environmentId,
-    reference: { environmentId: victim.environmentId, coreId: "core-1", address: "t1" },
+    reference: { environmentId: victim.environmentId, coreId: "core-1", terminalId: "t1" },
   };
   const siblingTarget = {
     serviceOrigin: originA,
     environmentId: sibling.environmentId,
-    reference: { environmentId: sibling.environmentId, coreId: "core-1", address: "t1" },
+    reference: { environmentId: sibling.environmentId, coreId: "core-1", terminalId: "t1" },
   };
   const otherServiceTarget = {
     serviceOrigin: originB,
     environmentId: otherService.environmentId,
-    reference: { environmentId: otherService.environmentId, coreId: "core-1", address: "t1" },
+    reference: { environmentId: otherService.environmentId, coreId: "core-1", terminalId: "t1" },
   };
   const victimBot = { serviceOrigin: originA, environmentId: victim.environmentId, botId: "bot-1" };
   const siblingBot = {

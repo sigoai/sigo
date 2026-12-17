@@ -11,8 +11,8 @@ import {
   createDaemonRpcServer,
   DaemonRpcError,
   EnvironmentService,
+  DOMAIN_CODES,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
 } from "../../packages/daemon-protocol/src/index.ts";
 import { openLocalSession, type Carrier } from "../../packages/secure-channel/src/index.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
@@ -173,7 +173,7 @@ for (const { peer, response, protoFailure, prompt } of [
     protoFailure: () =>
       new DaemonRpcError(
         StatusCode.FAILED_PRECONDITION,
-        UPDATE_CLIENT_DOMAIN_CODE,
+        DOMAIN_CODES.UPDATE_CLIENT,
         "Update client to connect.",
         { daemon_version: "2.0.0" },
       ),

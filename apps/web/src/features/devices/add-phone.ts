@@ -1,9 +1,9 @@
 import { createAddPhoneAttemptStore, type AddPhoneLogin } from "@sigo/access/headless";
 import { accountProviderSchema, type AccountProvider } from "@sigo/accounts/contract";
 import {
-  cancelAddDeviceTicket,
-  getAddDeviceTicketStatus,
-  issueAddDeviceTicket,
+  cancelAddDeviceCode,
+  getAddDeviceCodeStatus,
+  issueAddDeviceCode,
 } from "@sigo/environment/client";
 import { useStore } from "@sigo/state/react";
 import { use, useEffect, useEffectEvent, useState } from "react";
@@ -121,9 +121,9 @@ export function useAddPhoneAttempt(account: AddPhoneAccount) {
   function issue() {
     const { rpc } = requireLocalClient(client);
     void start({
-      issueTicket: () => issueAddDeviceTicket(rpc),
-      cancelTicket: (ticket) => cancelAddDeviceTicket(rpc, ticket),
-      ticketStatus: (ticket) => getAddDeviceTicketStatus(rpc, ticket),
+      issueCode: () => issueAddDeviceCode(rpc),
+      cancelCode: (code) => cancelAddDeviceCode(rpc, code),
+      codeStatus: (code) => getAddDeviceCodeStatus(rpc, code),
       issueLogin: () => account.issueLogin(),
       cancelLogin: (token) => account.cancelLogin(token),
       computers: () => account.computers(),

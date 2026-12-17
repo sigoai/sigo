@@ -114,7 +114,7 @@ export function useObserverControls(props: TerminalObserverProps, session: Obser
   const composerHeader = draftNotice ?? retryNotice;
 
   const tools = useTerminalTools({
-    address: link.reference.address,
+    address: link.reference.terminalId,
     coreId: link.reference.coreId,
     href: link.href,
     terminalId: terminalToolId(link.reference, props.environmentState?.projection),

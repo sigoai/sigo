@@ -218,8 +218,8 @@ vi.mock("./environment/environment-projection.ts", () => ({
                 {
                   coreId: "core-1",
                   name: "",
-                  terminals: mocks.projectionAddresses.map((address) => ({
-                    address,
+                  terminals: mocks.projectionAddresses.map((terminalId) => ({
+                    terminalId,
                     name: null,
                     title: "",
                     state: "live",
@@ -353,7 +353,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 
     // Open terminal from Spaces tab and save a draft in memory.
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
-    const ref = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+    const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
     const link = terminalLink(SERVICE, "env-1", ref);
     const target = terminalDraftTargetFromLink(link);
     act(() =>
@@ -397,8 +397,8 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
   it("clears the draft of a pane the fresh directory no longer lists and keeps the open pane's draft (SIGO-716)", () => {
     const { renderer } = renderShell();
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
-    const open = { environmentId: "env-1", coreId: "core-1", address: "t1" };
-    const closed = { environmentId: "env-1", coreId: "core-1", address: "t2" };
+    const open = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
+    const closed = { environmentId: "env-1", coreId: "core-1", terminalId: "t2" };
     const openTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, "env-1", open));
     const closedTarget = terminalDraftTargetFromLink(terminalLink(SERVICE, "env-1", closed));
     terminalDrafts.set(openTarget, "terminal", "keep me");
@@ -434,7 +434,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     expect(mocks.botMounts).toBe(1);
 
     // Push terminal from inside BotChatScreen: BotChatScreen stays mounted underneath while Terminal is on top.
-    const ref = { environmentId: "env-1", coreId: "core-1", address: "t-bot" };
+    const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t-bot" };
     act(() =>
       (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(ref, "Agent"),
     );
@@ -471,7 +471,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     );
     act(() =>
       (botChat(renderer)?.props.onOpenTerminal as (...args: unknown[]) => void)(
-        { environmentId: "env-1", coreId: "core-1", address: "t-chat" },
+        { environmentId: "env-1", coreId: "core-1", terminalId: "t-chat" },
         "Claude",
       ),
     );
@@ -487,7 +487,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     mocks.projectionChatAvailable = false;
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
-        { environmentId: "env-1", coreId: "core-1", address: "t-err" },
+        { environmentId: "env-1", coreId: "core-1", terminalId: "t-err" },
         true,
         "zsh",
       ),
@@ -504,7 +504,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     act(() => (accountHome(renderer).props.onTab as (tab: string) => void)("spaces"));
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
-        { environmentId: "env-1", coreId: "core-1", address: "t-old" },
+        { environmentId: "env-1", coreId: "core-1", terminalId: "t-old" },
         false,
         "Old",
       ),
@@ -515,7 +515,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     const incoming = terminalLink(SERVICE, "env-2", {
       environmentId: "env-2",
       coreId: "core-2",
-      address: "t-new",
+      terminalId: "t-new",
     });
     act(() => {
       for (const listener of mocks.urlListeners) listener({ url: incoming.href });
@@ -547,7 +547,7 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
 
   it("preserves active terminal, draft, and bot selection across narrow <-> iPad split breakpoint changes", () => {
     const { renderer, rerender } = renderShell();
-    const ref = { environmentId: "env-1", coreId: "core-1", address: "t-split" };
+    const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t-split" };
     const link = terminalLink(SERVICE, "env-1", ref);
     const target = terminalDraftTargetFromLink(link);
     act(() =>

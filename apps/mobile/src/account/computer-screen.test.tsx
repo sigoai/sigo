@@ -335,7 +335,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
             coreId: "core-local",
             name: "Default core",
             freshness: "fresh",
-            terminals: [{ address: "t1", name: "shell", title: "zsh", state: "live" }],
+            terminals: [{ terminalId: "t1", name: "shell", title: "zsh", state: "live" }],
           },
           {
             coreId: "machine-a",
@@ -372,7 +372,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
       revision: 2,
       generation: 1,
       coreId: "core-local",
-      upserts: [{ address: "t2", name: "worker", title: "node", state: "live" }],
+      upserts: [{ terminalId: "t2", name: "worker", title: "node", state: "live" }],
     });
     await flush();
     expect(byTestID(renderer, "unplaced-terminal-core-local-t2")).toBeDefined();
@@ -457,7 +457,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
             coreId: "core-local",
             name: "Default core",
             freshness: "fresh",
-            terminals: [{ address: "t1", name: "secret-term", title: "", state: "live" }],
+            terminals: [{ terminalId: "t1", name: "secret-term", title: "", state: "live" }],
           },
         ],
       },

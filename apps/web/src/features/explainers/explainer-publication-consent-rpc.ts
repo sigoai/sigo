@@ -13,7 +13,7 @@ export const publicationConsentSchema = z.object({
       id: z.uuid(),
       title: z.string().min(1).max(240),
       terminalCoreId: z.string().optional(),
-      terminalAddress: z.string().optional(),
+      terminalId: z.string().optional(),
       mac: z.boolean(),
     })
     .optional(),

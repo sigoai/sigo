@@ -62,7 +62,7 @@ test("Chat over the Secure channel checks device trust and closes on revocation"
         .map((terminal) => ({
           environmentId: directory.environmentId,
           coreId: entry.coreId,
-          address: terminal.address,
+          terminalId: terminal.terminalId,
         })),
     )[0];
     if (!found) throw new Error("claude terminal not found.");

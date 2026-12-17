@@ -24,7 +24,7 @@ vi.mock("./security/access-scopes.ts", () => ({
 import { filesClientFor } from "./files-channel.ts";
 import { fakeEnvironmentConnection } from "./test/environment-connection.ts";
 
-const reference = { environmentId: "env", coreId: "core", address: "t1" };
+const reference = { environmentId: "env", coreId: "core", terminalId: "t1" };
 
 const sampleRoot = {
   handle: "root-1",

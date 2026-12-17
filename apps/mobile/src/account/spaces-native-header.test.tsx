@@ -45,7 +45,7 @@ import { PlatformContext, type MobilePlatform } from "../platform/theme/themeSta
 import { SpacesPage } from "./spaces-page.tsx";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
 
-const BUILD: TerminalReference = { environmentId: "mac", coreId: "core-1", address: "%1" };
+const BUILD: TerminalReference = { environmentId: "mac", coreId: "core-1", terminalId: "%1" };
 
 function computer(id: string, name: string, online: boolean, titles: string[]): ComputerInbox {
   return {
@@ -55,7 +55,7 @@ function computer(id: string, name: string, online: boolean, titles: string[]): 
     inbox: {
       entries: [],
       fallback: titles.map((title, index) => ({
-        reference: { environmentId: id, coreId: "core-1", address: `%${index + 1}` },
+        reference: { environmentId: id, coreId: "core-1", terminalId: `%${index + 1}` },
         title,
       })),
     },

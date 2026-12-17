@@ -14,9 +14,9 @@ const cores = [
     coreId: "core-1",
     name: "main",
     terminals: [
-      { address: "t1", name: "zsh", title: "", state: "live" as const },
-      { address: "t2", name: "pnpm dev", title: "", state: "live" as const },
-      { address: "t3", name: "finished", title: "", state: "finished" as const },
+      { terminalId: "t1", name: "zsh", title: "", state: "live" as const },
+      { terminalId: "t2", name: "pnpm dev", title: "", state: "live" as const },
+      { terminalId: "t3", name: "finished", title: "", state: "finished" as const },
     ],
   },
 ];

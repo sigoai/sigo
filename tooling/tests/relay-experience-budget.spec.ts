@@ -457,14 +457,17 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
         const event = environmentStreamEventSchema.parse(projection?.value);
         if (event.kind !== "snapshot") throw new Error("Expected Environment snapshot.");
         const core = event.directory.cores[0]?.coreId;
-        if (!core || !event.directory.cores[0]?.terminals.some(({ address }) => address === "t7"))
+        if (
+          !core ||
+          !event.directory.cores[0]?.terminals.some(({ terminalId: address }) => address === "t7")
+        )
           throw new Error("Isolated core or terminal catalog unavailable.");
         const previewKey = terminalPreviewKey(core, "t7");
         const previewText = () =>
           z.record(z.string(), z.string()).parse(previews?.value)[previewKey];
         let previews: TopicState<unknown> | undefined;
         const previewParameters = {
-          references: [{ environmentId: id, coreId: core, address: "t7" }],
+          references: [{ environmentId: id, coreId: core, terminalId: "t7" }],
           lines: 40,
         };
         off.push(
@@ -569,7 +572,7 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
             return (
               current.kind === "snapshot" &&
               current.directory.cores.some(({ terminals }) =>
-                terminals.some((terminal) => terminal.address === address),
+                terminals.some((terminal) => terminal.terminalId === address),
               )
             );
           })

@@ -22,13 +22,13 @@ import { AccessRefused } from "./environment/join.ts";
 import { fakeEnvironmentConnection, serveEnvironment } from "./test/environment-connection.ts";
 
 const request = {
-  reference: { environmentId: "env", coreId: "core", address: "t1" },
+  reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
   createdAt: 1,
   turn: 1,
   blockedAt: 2,
 };
 
-const entry: InboxEntryIdentity = { ...request, state: "blocked", since: request.blockedAt };
+const entry: InboxEntryIdentity = { ...request, state: "needs_you", since: request.blockedAt };
 const { signal } = new AbortController();
 
 describe("Inbox writes on a Secure channel", () => {

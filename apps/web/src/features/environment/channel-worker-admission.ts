@@ -358,7 +358,12 @@ export function localConnect(
     const owner = binding.owners.values().next().value;
     if (!owner) throw new Error("Missing Local owner attachment.");
     const { port } = await requestOwner(owner, { kind: "local-carrier" }, signal);
-    if (port) return openLocalChannel(createLocalPortChannelCarrier(port, signal));
+    if (port) {
+      return {
+        ...(await openLocalChannel(createLocalPortChannelCarrier(port, signal))),
+        heartbeat: false,
+      };
+    }
     throw new Error("The Local owner carrier is unavailable.");
   };
 }

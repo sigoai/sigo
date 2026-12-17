@@ -114,7 +114,10 @@ export const HANDSHAKE_CASES: HandshakeCase[] = [
       "Host daemon carrier profile: Flight 1 is prefixed with 0x02 and the selected static point.",
     environmentId: "vector-a",
     certifiedKeyPreface: true,
-    earlyData: { operation: "/api/channel/topics/inbox", payload: ascii("{}") },
+    earlyData: {
+      operation: "/sigo.terminals.v1.InboxService/StreamInbox",
+      payload: Uint8Array.of(0x10, 0x01),
+    },
     reply: new Uint8Array(),
     rekeyAfterFrames: 4096,
     records: [{ direction: "i2r", plaintext: ACK }],

@@ -270,11 +270,12 @@ test("opens and pins a ready Explainer without disturbing the Desktop PTY @deskt
     await window.goto(new URL("/?settings=account", window.url()).href);
     await signInDesktop(app, window, service, github, "keyboard");
     await expect(window.getByRole("region", { name: "Account" })).toContainText("Ada Lovelace");
-    const { environmentId, targets } = await withLocalDaemon(stateDirectory, (client) =>
+    const { catalog } = await withLocalDaemon(stateDirectory, (client) =>
       client.listCatalog({ deadlineMs: 10_000 }),
     );
-    const coreId = targets[0]?.id;
-    if (!coreId) throw new Error("The isolated terminal core did not register.");
+    const environmentId = catalog?.environmentId;
+    const coreId = catalog?.targets[0]?.id;
+    if (!environmentId || !coreId) throw new Error("The isolated terminal core did not register.");
     await expect
       .poll(async () => {
         const response = await service.fetch("/v1/account/environments", { headers });

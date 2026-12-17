@@ -105,7 +105,7 @@ function QueueModeDialogContent({
       .filter((entry) => entry.group === "attention" && !entry.mark.muted)
       .map((entry) => ({
         kind: "terminal" as const,
-        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.address}`,
+        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.terminalId}`,
         entry,
       })),
   ];
@@ -338,7 +338,14 @@ function QueueModeDialogContent({
                 onAnswer={(answer) => handleAnswerBotCard(currentItem, answer)}
                 onReply={(text) => handleReplyBotCard(currentItem, text)}
                 {...(currentItem.entry.terminalRef && {
-                  onOpenTerminal: () => openTerminalTarget(currentItem.entry.terminalRef!),
+                  onOpenTerminal: () => {
+                    const ref = currentItem.entry.terminalRef!;
+                    openTerminalTarget({
+                      environmentId: ref.environmentId,
+                      coreId: ref.coreId,
+                      terminalId: ref.address,
+                    });
+                  },
                 })}
                 {...(currentItem.entry.pendingCard.kind === "delivery" &&
                   currentItem.entry.pendingCard.payload.proofId && {

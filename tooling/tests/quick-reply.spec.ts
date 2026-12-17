@@ -122,8 +122,8 @@ test("快速回复逐字节送达当前请求；过期请求不送达并说明�
         expect(reply.status).toBe(200);
         const entry = terminalInboxSchema
           .parse(reply.body)
-          .entries.find(({ reference }) => reference.address === address);
-        request = entry?.state === "blocked" ? entry.request : undefined;
+          .entries.find(({ reference }) => reference.terminalId === address);
+        request = entry?.state === "needs_you" ? entry.request : undefined;
         expect(request).toBeTruthy();
         // The projection may still reflect the previous blocked state: wait until the new request's identity appears.
         expect(request!.blockedAt).not.toBe(previous?.blockedAt);

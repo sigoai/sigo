@@ -223,7 +223,7 @@ export function createAddProviderTransportHarness(): AddProviderTransportHarness
       }
       if (method === "StartCodingPlanSignIn") {
         return {
-          terminal: { coreId: "core_1", address: "t-sign-in" },
+          terminal: { coreId: "core_1", terminalId: "t-sign-in" },
           command: "claude auth login",
         };
       }

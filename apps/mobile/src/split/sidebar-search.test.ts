@@ -6,9 +6,9 @@ import { searchSidebar } from "./sidebar-search.ts";
 
 function entry(address: string, title: string, cwd: string | null): InboxEntry {
   return {
-    reference: { environmentId: "mac", coreId: "core", address },
+    reference: { environmentId: "mac", coreId: "core", terminalId: address },
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title,
     agent: null,
     kind: null,
@@ -42,7 +42,7 @@ const inboxes: ComputerInbox[] = [
     inbox: {
       entries: [],
       fallback: [
-        { reference: { environmentId: "vps", coreId: "c2", address: "t9" }, title: "metrics" },
+        { reference: { environmentId: "vps", coreId: "c2", terminalId: "t9" }, title: "metrics" },
       ],
     },
     connected: false,
@@ -97,7 +97,7 @@ describe("侧栏「跳转到终端或 Space」", () => {
       spaces: [],
       terminals: [
         {
-          reference: { environmentId: "vps", coreId: "c2", address: "t9" },
+          reference: { environmentId: "vps", coreId: "c2", terminalId: "t9" },
           title: "metrics",
           folder: undefined,
           computerName: "vps-tokyo",

@@ -68,7 +68,7 @@ test("renders a warm projection on frame zero and isolates changes among forty m
               name: "Default core",
               freshness: "fresh",
               terminals: addresses.map((address) => ({
-                address,
+                terminalId: address,
                 name: null,
                 title: `Task ${address}`,
                 state: "live",
@@ -109,7 +109,7 @@ test("renders a warm projection on frame zero and isolates changes among forty m
         coreId: "core-1",
         upserts: [
           {
-            address: "t0",
+            terminalId: "t0",
             name: null,
             title: "Renamed task",
             cwd: "/project",

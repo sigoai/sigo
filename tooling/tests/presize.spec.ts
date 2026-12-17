@@ -358,7 +358,7 @@ async function holdOnOtherDevice(bench: Bench): Promise<{ readonly grid: Grid; c
       reference: {
         environmentId: bench.local.environmentId,
         coreId,
-        address: bench.addresses.c,
+        terminalId: bench.addresses.c,
       },
     });
     await channel.control(1, 0);

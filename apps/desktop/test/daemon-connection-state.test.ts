@@ -3,9 +3,9 @@ import { join } from "node:path";
 
 import {
   DaemonRpcError,
+  DOMAIN_CODES,
   EnvironmentService,
   StatusCode,
-  UPDATE_DAEMON_DOMAIN_CODE,
 } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -161,7 +161,7 @@ test("an incompatible daemon is reported once and renegotiated after its socket 
     rpc.handleUnary(EnvironmentService.method.hello, () => {
       throw new DaemonRpcError(
         StatusCode.FAILED_PRECONDITION,
-        UPDATE_DAEMON_DOMAIN_CODE,
+        DOMAIN_CODES.UPDATE_DAEMON,
         "mismatch",
         { daemon_version: "0.9.0" },
       );

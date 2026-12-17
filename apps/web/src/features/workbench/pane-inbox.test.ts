@@ -7,16 +7,21 @@ import { PaneInbox } from "./pane-inbox.ts";
 // Panes subscribe only to their own terminal's Inbox entry (SIGO-298 deviation 3): when another
 // terminal's entry changes, this pane still receives the identical object reference.
 
-const STATE = { attention: "blocked", active: "working", done: "done", idle: "idle" } as const;
+const STATE = {
+  attention: "needs_you",
+  active: "in_progress",
+  done: "done",
+  idle: "idle",
+} as const;
 
-function entry(address: string, group: InboxGroup): InboxEntry {
-  const reference = { environmentId: "env", coreId: "core", address };
+function entry(terminalId: string, group: InboxGroup): InboxEntry {
+  const reference = { environmentId: "env", coreId: "core", terminalId };
   return {
     reference,
     createdAt: 1,
     group,
     state: STATE[group],
-    title: address,
+    title: terminalId,
     agent: null,
     kind: null,
     message: null,
@@ -30,7 +35,7 @@ function entry(address: string, group: InboxGroup): InboxEntry {
   };
 }
 
-const at = (address: string) => ({ environmentId: "env", coreId: "core", address });
+const at = (terminalId: string) => ({ environmentId: "env", coreId: "core", terminalId });
 
 test("别的终端的条目变化时，窗格读到同一个对象；自己的变化才换", () => {
   const inbox = new PaneInbox();

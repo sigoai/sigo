@@ -39,7 +39,7 @@ export function useWorkbenchFocus(scene: WorkbenchScene) {
     ? paneEntry(inbox?.entries ?? [], {
         environmentId,
         coreId: core.coreId,
-        address: focusedAddress,
+        terminalId: focusedAddress,
       })
     : undefined;
 

@@ -4,7 +4,7 @@ import { describe, expect, test } from "vitest";
 import { keyInput, requestKey, settledFrom } from "./chat-request.ts";
 
 const request: InboxRequest = {
-  reference: { environmentId: "e", coreId: "c", address: "w1" },
+  reference: { environmentId: "e", coreId: "c", terminalId: "w1" },
   createdAt: 1,
   turn: 2,
   blockedAt: 3,

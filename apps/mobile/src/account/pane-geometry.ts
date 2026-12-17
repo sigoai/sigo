@@ -31,7 +31,7 @@ export function buildPaneStatusLookup(inboxes: readonly ComputerInbox[]): PaneSt
   const entries = new Map<string, InboxEntry>();
   for (const { inbox } of inboxes) {
     for (const entry of inbox?.entries ?? []) {
-      const { environmentId, coreId, address } = entry.reference;
+      const { environmentId, coreId, terminalId: address } = entry.reference;
       entries.set(`${environmentId}:${coreId}:${address}`, entry);
     }
   }
@@ -158,7 +158,7 @@ export function describeLayoutPane(
   if (isTerminalPane(node) && node.content?.terminal) {
     const address = node.content.terminal;
     const core = directory?.cores.find((candidate) => candidate.coreId === coreId);
-    const terminal = core?.terminals.find((candidate) => candidate.address === address);
+    const terminal = core?.terminals.find((candidate) => candidate.terminalId === address);
     const entry = lookup.entryOf(environmentId, coreId, address);
     const live = terminal ? terminal.state === "live" : entry !== undefined;
     const title =
@@ -171,7 +171,7 @@ export function describeLayoutPane(
       title,
       status: live ? (entry?.group ?? "idle") : "idle",
       live,
-      reference: { environmentId, coreId, address },
+      reference: { environmentId, coreId, terminalId: address },
       place: terminal ? terminalPlaceOf(terminal, directory?.name ?? "") : undefined,
       preview,
       footer: paneFooterText(entry, live, now),

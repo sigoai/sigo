@@ -74,12 +74,12 @@ export function TerminalPeek({
   const active = use(WindowSceneRole) === "active";
   const client = useComputerClient(reference.environmentId);
   const core = directory?.cores.find(({ coreId }) => coreId === reference.coreId);
-  const liveTerminal = useEnvironmentTerminal(client, reference.coreId, reference.address);
+  const liveTerminal = useEnvironmentTerminal(client, reference.coreId, reference.terminalId);
   const terminal = resolveProjectedTerminal(
     client,
     liveTerminal,
     core?.terminals,
-    reference.address,
+    reference.terminalId,
   );
   const recoveries =
     useMachineTargetRecovery(reference.coreId, core?.machine) + coreLink.recoveries;
@@ -113,7 +113,7 @@ export function TerminalPeek({
   const pinKey = isApple ? "⌘↵" : "Ctrl+Enter";
   const title =
     [entry?.title, terminal?.title, terminal?.name].find(
-      (title) => title && title !== reference.address,
+      (title) => title && title !== reference.terminalId,
     ) ?? "Terminal";
   const observing =
     !ownsInput && !finished && retained === undefined && !coreLink.lost && !targetLoss;
@@ -148,7 +148,7 @@ export function TerminalPeek({
     if (!pinTarget || pinning || !active || sheetRef.current?.closest("[inert]")) return;
     const bounds = sheetRef.current?.getBoundingClientRect();
     setPinning(true);
-    const started = pinTarget.split(reference.address, {
+    const started = pinTarget.split(reference.terminalId, {
       direction,
       onExisting: () => setPinning(false),
       onPinned(paneId) {
@@ -240,9 +240,9 @@ export function TerminalPeek({
             className="min-w-0 truncate text-caption text-fg-muted no-underline hover:underline"
           >
             from{" "}
-            {parentTitle && parentTitle !== parent.address
+            {parentTitle && parentTitle !== parent.terminalId
               ? parentTitle
-              : compactParentAddress(parent.address)}
+              : compactParentAddress(parent.terminalId)}
           </Link>
         )}
         <span className="flex-1" />
@@ -268,7 +268,7 @@ export function TerminalPeek({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" data-terminal-peek-actions>
             <CopyTerminalIdMenuItem
-              terminalId={formatTerminalId(reference.address, core?.machine?.name)}
+              terminalId={formatTerminalId(reference.terminalId, core?.machine?.name)}
             />
           </DropdownMenuContent>
         </DropdownMenu>
@@ -316,7 +316,7 @@ export function TerminalPeek({
         {finished && (retained === false || (!ready && retained !== true)) ? (
           <FinishedPeekScreen reference={reference} />
         ) : (
-          <SingleTerminalStage terminal={reference.address}>
+          <SingleTerminalStage terminal={reference.terminalId}>
             <TerminalObserver
               key={recoveries}
               inboxEntry={liveEntry}
@@ -327,7 +327,7 @@ export function TerminalPeek({
                 client.target.via === "local" &&
                 !!core &&
                 !core.machine &&
-                !reference.address.includes("/")
+                !reference.terminalId.includes("/")
               }
               title={title}
               onConnectionEnd={onConnectionEnd}

@@ -128,7 +128,11 @@ export class WorkbenchTerminalSession implements RuntimeSession {
     // The terminal moved from Peek into the layout: release the Peek's observer before this mount opens.
     const { reference } = spec;
     stores.attachments.peekObservers.get(
-      JSON.stringify([environmentKey(deps().client.target), reference.coreId, reference.address]),
+      JSON.stringify([
+        environmentKey(deps().client.target),
+        reference.coreId,
+        reference.terminalId,
+      ]),
     )?.();
     this.#unregisterTarget = registerTerminalPaneTarget(stores, {
       reference,
@@ -283,7 +287,7 @@ export class TerminalRuntimeHost {
     });
     exposeTerminalRuntimeHooks(() =>
       [...this.runtime.slots()].map(({ spec, session }) => ({
-        address: spec.reference.address,
+        address: spec.reference.terminalId,
         tab: spec.position.tab.tab,
         host: session.host,
         grid: () => session.state.getState().grid,

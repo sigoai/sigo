@@ -29,13 +29,8 @@ import {
   toggleSkillRequestSchema,
 } from "../../../contexts/skills/src/contract.ts";
 import {
-  CHECKOUT_SKILL_READ_ONLY_DOMAIN_CODE,
-  INVALID_SKILL_DOMAIN_CODE,
+  DOMAIN_CODES,
   isDaemonRpcError,
-  OFFICIAL_SKILL_READ_ONLY_DOMAIN_CODE,
-  RUNTIME_UNAVAILABLE_DOMAIN_CODE,
-  SKILL_NOT_FOUND_DOMAIN_CODE,
-  SLUG_CONFLICT_DOMAIN_CODE,
   StatusCode,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
@@ -43,12 +38,12 @@ import { SKILL_API_PATHS } from "./test-paths.ts";
 import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
 
 const CODE_STATUS: Readonly<Record<string, number>> = {
-  [SKILL_NOT_FOUND_DOMAIN_CODE]: 404,
-  [OFFICIAL_SKILL_READ_ONLY_DOMAIN_CODE]: 409,
-  [CHECKOUT_SKILL_READ_ONLY_DOMAIN_CODE]: 409,
-  [SLUG_CONFLICT_DOMAIN_CODE]: 409,
-  [INVALID_SKILL_DOMAIN_CODE]: 400,
-  [RUNTIME_UNAVAILABLE_DOMAIN_CODE]: 503,
+  [DOMAIN_CODES.SKILL_NOT_FOUND]: 404,
+  [DOMAIN_CODES.OFFICIAL_SKILL_READ_ONLY]: 409,
+  [DOMAIN_CODES.CHECKOUT_SKILL_READ_ONLY]: 409,
+  [DOMAIN_CODES.SLUG_CONFLICT]: 409,
+  [DOMAIN_CODES.INVALID_SKILL]: 400,
+  [DOMAIN_CODES.RUNTIME_UNAVAILABLE]: 503,
 };
 
 function skillErrorResponse(error: unknown): Response {

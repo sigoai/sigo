@@ -1,4 +1,4 @@
-import { TicketState } from "@sigo/daemon-protocol";
+import { AddDeviceCodeState } from "@sigo/daemon-protocol";
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -63,19 +63,23 @@ function renderAddPhone({
     target: { via: "local", environmentId },
     rpc: createFakeRpcClient(({ method, input }) => {
       switch (method) {
-        case "IssueTicket":
+        case "IssueAddDeviceCode":
           return {
-            ticket: "a".repeat(43),
+            code: "a".repeat(43),
             environmentId,
             fingerprint: "b".repeat(43),
-            computer: "MacBook Pro",
+            environmentName: "MacBook Pro",
             expiresAtMs: expiresAt,
           };
-        case "GetTicketStatus":
+        case "GetAddDeviceCodeStatus":
           return status === "connected"
-            ? { state: TicketState.REDEEMED, deviceName: "iPhone 17 Pro", deviceKind: "phone" }
-            : { state: TicketState.WAITING, expiresAtMs: expiresAt };
-        case "CancelTicket":
+            ? {
+                state: AddDeviceCodeState.REDEEMED,
+                deviceName: "iPhone 17 Pro",
+                deviceKind: "phone",
+              }
+            : { state: AddDeviceCodeState.WAITING, expiresAtMs: expiresAt };
+        case "CancelAddDeviceCode":
           cancelTicket(input);
           return {};
         default:
@@ -167,6 +171,6 @@ test("closing during issuance cancels both late one-use credentials", async () =
   releaseLogin();
   await waitFor(() => {
     expect(view.cancelLogin).toHaveBeenCalledExactlyOnceWith("c".repeat(43));
-    expect(view.cancelTicket).toHaveBeenCalledExactlyOnceWith({ ticket: "a".repeat(43) });
+    expect(view.cancelTicket).toHaveBeenCalledExactlyOnceWith({ code: "a".repeat(43) });
   });
 });

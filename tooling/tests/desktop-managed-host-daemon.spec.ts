@@ -159,7 +159,9 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
         expect(directory.status).toBe(200);
         coreId = terminalDirectorySchema
           .parse(directory.body)
-          .cores.find(({ terminals }) => terminals.some(({ address }) => address === "t7"))?.coreId;
+          .cores.find(({ terminals }) =>
+            terminals.some(({ terminalId: address }) => address === "t7"),
+          )?.coreId;
         expect(coreId).toBeDefined();
         phoneSession = opened.session;
       } finally {
@@ -199,7 +201,7 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
     records = phone;
     if (!phone)
       throw new Error(`Cannot open the paired phone's terminal stream (${channel.status}).`);
-    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const reference = { environmentId: target.environmentId, coreId, terminalId: "t7" };
     phone.send({ kind: "mount", mountId: 1, visible: true, reference });
     expect(await phone.control(1, 0)).toMatchObject({
       owner: "other",

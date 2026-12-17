@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { TestService } from "../../apps/server/test/service.ts";
 import { AddDeviceRefused, type AddDevicePort } from "../../contexts/access/src/client.ts";
-import { redeemAddDeviceTicket } from "../../contexts/environment/src/client/device-enrollment.ts";
+import { redeemAddDeviceCode } from "../../contexts/environment/src/client/device-enrollment.ts";
 import { openTestChannel, type TestDevice } from "./environment-client.ts";
 
 // Node-side "phone": after scanning, runs the real @sigo/access/client flow (same code as the mobile app).
@@ -43,7 +43,7 @@ export function nodePhone(options: NodePhoneOptions) {
       return found && (options.pinFromService ?? found.publicKey);
     },
     sha256: (bytes) => createHash("sha256").update(bytes).digest(),
-    async redeem(pin, ticket, signal) {
+    async redeem(pin, redemption, signal) {
       opened.push("/api/ticket");
       const token =
         accountToken ??
@@ -64,7 +64,7 @@ export function nodePhone(options: NodePhoneOptions) {
       const { session, status } = await openTestChannel(target, device, undefined, signal);
       try {
         if (status.status === "revoked") throw new AddDeviceRefused("device_revoked");
-        await redeemAddDeviceTicket(session, ticket, signal).catch((error: unknown) => {
+        await redeemAddDeviceCode(session, redemption, signal).catch((error: unknown) => {
           // Playwright loads @sigo/access twice, so specs match this copy of the class.
           if (!(error instanceof Error && error.name === "AddDeviceRefused" && "reason" in error))
             throw error;

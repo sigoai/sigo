@@ -16,7 +16,7 @@ import {
 } from "../../../contexts/terminals/src/contract.ts";
 import {
   DaemonRpcError,
-  INVALID_REQUEST_DOMAIN_CODE,
+  DOMAIN_CODES,
   isDaemonRpcError,
   StatusCode,
   type DaemonRpcClient,
@@ -32,7 +32,7 @@ import {
 } from "./typed-routes.ts";
 
 const STATUS_REPLY: ReadonlyMap<StatusCode, readonly [number, string]> = new Map([
-  [StatusCode.INVALID_ARGUMENT, [400, INVALID_REQUEST_DOMAIN_CODE]],
+  [StatusCode.INVALID_ARGUMENT, [400, DOMAIN_CODES.INVALID_REQUEST]],
   [StatusCode.UNAUTHENTICATED, [401, "session_required"]],
   [StatusCode.PERMISSION_DENIED, [403, "permission_denied"]],
   [StatusCode.NOT_FOUND, [404, "not_found"]],
@@ -56,8 +56,8 @@ function handoffRoute<T>(
   return typedRoute(z.unknown(), async (rpc, body, signal) => {
     const input = schema.safeParse(body);
     if (!input.success) {
-      await reportHandoffFocus(rpc, { terminal: { coreId: "", address: "" }, since: 0 }, signal);
-      throw new DaemonRpcError(StatusCode.INVALID_ARGUMENT, INVALID_REQUEST_DOMAIN_CODE, "");
+      await reportHandoffFocus(rpc, { terminal: { coreId: "", terminalId: "" }, since: 0 }, signal);
+      throw new DaemonRpcError(StatusCode.INVALID_ARGUMENT, DOMAIN_CODES.INVALID_REQUEST, "");
     }
     await run(rpc, input.data, signal);
     return { reported: true };

@@ -662,8 +662,8 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     let request: InboxRequest | null | undefined;
     await expect(async () => {
       const inbox = terminalInboxSchema.parse(await (await owner("/api/inbox")).json());
-      const blocked = inbox.entries.find(({ reference }) => reference.address === claude);
-      request = blocked?.state === "blocked" ? blocked.request : undefined;
+      const blocked = inbox.entries.find(({ reference }) => reference.terminalId === claude);
+      request = blocked?.state === "needs_you" ? blocked.request : undefined;
       expect(request).toBeTruthy();
     }).toPass({ timeout: 10_000 });
     // Not awaited yet: the receipt comes after a re-read, and the settled card only stays for a moment.

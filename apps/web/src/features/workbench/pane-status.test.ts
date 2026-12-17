@@ -19,34 +19,39 @@ import {
 
 // G3 pane title bar and attention bar: "N more need you" matches sidebar badge counts, durations in minutes, and holder labels.
 
-const STATE = { attention: "blocked", active: "working", done: "done", idle: "idle" } as const;
+const STATE = {
+  attention: "needs_you",
+  active: "in_progress",
+  done: "done",
+  idle: "idle",
+} as const;
 
 function entry(
-  address: string,
+  terminalId: string,
   group: InboxGroup,
   options: { mark?: Partial<InboxMark>; parent?: string; since?: number; coreId?: string } = {},
 ): InboxEntry {
-  const reference = { environmentId: "env", coreId: options.coreId ?? "core", address };
+  const reference = { environmentId: "env", coreId: options.coreId ?? "core", terminalId };
   return {
     reference,
     createdAt: 1,
     group,
     state: STATE[group],
-    title: address,
+    title: terminalId,
     agent: null,
     kind: null,
     message: null,
     progress: null,
     since: options.since ?? 0,
     turn: 0,
-    parent: options.parent ? { ...reference, address: options.parent } : null,
+    parent: options.parent ? { ...reference, terminalId: options.parent } : null,
     cwd: null,
     request: null,
     mark: { ...NO_INBOX_MARK, ...options.mark },
   };
 }
 
-const at = (address: string, coreId = "core") => ({ environmentId: "env", coreId, address });
+const at = (terminalId: string, coreId = "core") => ({ environmentId: "env", coreId, terminalId });
 
 test("窗格条目按环境、core、地址找；没上报的终端没有条目", () => {
   const entries = [entry("t1", "active"), entry("t2", "idle", { coreId: "other" })];
@@ -73,7 +78,7 @@ test("还有 N 个在等你：侧栏角标的数减去自己，计入需要处�
     entry("t7", "attention", { coreId: "other" }),
   ];
   // Request on t5 puts the parent row into Needs you; the t5 request itself is counted.
-  expect(waitingEntries(entries).map(({ reference }) => reference.address)).toEqual([
+  expect(waitingEntries(entries).map(({ reference }) => reference.terminalId)).toEqual([
     "t1",
     "t2",
     "t5",

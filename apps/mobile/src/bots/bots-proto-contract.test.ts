@@ -12,7 +12,8 @@ import {
   BotSnapshotsService,
   BotsService,
   DaemonRpcError,
-  MODEL_NOT_READY_DOMAIN_CODE,
+  DOMAIN_CODES,
+  LivePreviewService,
   StatusCode,
 } from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
@@ -238,7 +239,7 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
   it("opens and wakes Live Preview over BotsService and builds the authenticated Relay redeem URL", async () => {
     const calls: string[] = [];
     const rpc = await serveTestRpc((server) => {
-      server.handleUnary(BotsService.method.openLivePreview, (req) => {
+      server.handleUnary(LivePreviewService.method.openLivePreview, (req) => {
         calls.push(`open:${req.botId}:${req.proofId}:${String(req.wake)}`);
         return {
           ok: false,
@@ -246,7 +247,7 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
           note: "Preview server is asleep",
         };
       });
-      server.handleUnary(BotsService.method.wakeLivePreview, (req) => {
+      server.handleUnary(LivePreviewService.method.wakeLivePreview, (req) => {
         calls.push(`wake:${req.botId}:${req.proofId}`);
         return {
           ok: true,
@@ -305,7 +306,7 @@ describe("Mobile BotsService & Live Preview Protobuf contract", () => {
       server.handleUnary(BotsService.method.sendBotMessage, () => {
         throw new DaemonRpcError(
           StatusCode.FAILED_PRECONDITION,
-          MODEL_NOT_READY_DOMAIN_CODE,
+          DOMAIN_CODES.MODEL_NOT_READY,
           "Connect a model provider first.",
           {
             model_readiness: JSON.stringify({

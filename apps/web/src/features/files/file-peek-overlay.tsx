@@ -133,7 +133,7 @@ function FilePeekOverlayOpen({
     ? {
         environmentId: focusedTerminal.environmentId,
         coreId: focusedTerminal.coreId,
-        address: focusedTerminal.address,
+        terminalId: focusedTerminal.address,
       }
     : undefined;
   const targetTerminalHandle = getTerminalPaneTarget(stores, targetReference);
@@ -225,12 +225,12 @@ function FilePeekOverlayOpen({
   const targetPaneId = focusedTerminal?.paneId ?? targetTerminalHandle?.paneId;
   const targetEnvId = targetReference?.environmentId;
   const targetCoreId = targetReference?.coreId;
-  const targetAddress = targetReference?.address;
+  const targetAddress = targetReference?.terminalId;
   useEffect(() => {
     if (!hasSelection || !targetEnvId || !targetCoreId || !targetAddress) return;
     return highlightSendTarget(stores, {
       paneId: targetPaneId,
-      reference: { environmentId: targetEnvId, coreId: targetCoreId, address: targetAddress },
+      reference: { environmentId: targetEnvId, coreId: targetCoreId, terminalId: targetAddress },
     });
   }, [hasSelection, targetPaneId, targetEnvId, targetCoreId, targetAddress, stores]);
 

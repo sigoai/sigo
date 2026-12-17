@@ -1,22 +1,24 @@
 import { z } from "zod";
 
-import { expectOk, readJson, type EnvironmentPost } from "#test-fixtures/access-client";
 import { issueLocalOwnerToken, readLocalCredential } from "#test-fixtures/access-server";
 import { AccountApi } from "#test-fixtures/accounts-client";
-import {
-  TERMINAL_RECORDS_PATH,
-  TERMINAL_RECORDS_PROTOCOL,
-  terminalDirectorySchema,
-} from "#test-fixtures/terminals-contract";
+import { terminalDirectorySchema, type TerminalDirectory } from "#test-fixtures/terminals-contract";
 
 import { beginGrantEnrollment } from "../../contexts/environment/src/client/device-enrollment.ts";
+import { decodeProtoEnvironmentDirectory } from "../../contexts/environment/src/client/proto-stream.ts";
 import {
   createCertifiedChannelConnector,
-  openChannelStream,
   openRelayCarrier,
-  readChannelStream,
 } from "../../contexts/relay/src/channel-client.ts";
+import {
+  createDaemonRpcClient,
+  encodeOpenHeader,
+  METHOD_TERMINAL_RECORDS,
+  TerminalDirectoryService,
+} from "../../packages/daemon-protocol/src/index.ts";
+import type { Session } from "../../packages/secure-channel/src/index.ts";
 import { createDevice, type TestDevice } from "../tests/environment-client.ts";
+import { connectProtoLoopbackDaemon } from "../tests/proto-backend/local-owner.ts";
 
 /** Terminal records channel (ADR-0028): downstream record bytes (chunks are not record-aligned) and upstream messages. */
 export interface RecordsLink {
@@ -26,7 +28,7 @@ export interface RecordsLink {
 }
 
 export interface Connection {
-  post: EnvironmentPost;
+  listDirectory(signal: AbortSignal): Promise<TerminalDirectory>;
   /** Open the terminal records channel (via Relay or loopback WebSocket). */
   records(signal: AbortSignal): Promise<RecordsLink>;
 }
@@ -36,6 +38,43 @@ const Socket = WebSocket as unknown as new (
   url: URL,
   options: { protocols: string[]; headers: Record<string, string> },
 ) => WebSocket;
+
+function sessionConnection(session: Session): Connection {
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  return {
+    async listDirectory(signal) {
+      const response = await rpc.unary(
+        TerminalDirectoryService.method.listDirectory,
+        { refresh: false },
+        { signal },
+      );
+      if (!response.directory) throw new Error("The Environment returned no terminal directory.");
+      return terminalDirectorySchema.parse(decodeProtoEnvironmentDirectory(response.directory));
+    },
+    async records(recordsSignal) {
+      recordsSignal.throwIfAborted();
+      const stream = session.openStream({
+        priority: "interactive-terminal",
+        compressible: false,
+        metadata: encodeOpenHeader({
+          method: METHOD_TERMINAL_RECORDS,
+          deadlineMs: 0,
+          traceId: "",
+        }),
+      });
+      const close = () => stream.reset();
+      recordsSignal.addEventListener("abort", close, { once: true });
+      return {
+        chunks: stream.messages,
+        send: (message) => stream.send(message),
+        close: () => {
+          recordsSignal.removeEventListener("abort", close);
+          close();
+        },
+      };
+    },
+  };
+}
 
 /** `relay` is the Relay origin from the Service's discovery document (ADR-0040); Account calls stay on `account.service`. */
 export function relayClient(
@@ -87,55 +126,7 @@ export function relayClient(
     await approval;
     if (requireGrant && !requestedGrant)
       throw new Error("First connection did not request a grant.");
-    return {
-      async post(path, body, requestSignal) {
-        const stream = await openChannelStream(
-          session,
-          path,
-          { priority: "control" },
-          {
-            method: "POST",
-            body,
-          },
-          requestSignal,
-        );
-        const reply = await readChannelStream(stream);
-        return {
-          status: reply.head.status,
-          async *chunks() {
-            try {
-              yield* reply.body;
-            } finally {
-              stream.reset();
-            }
-          },
-          async discard() {
-            stream.reset();
-          },
-        };
-      },
-      async records(recordsSignal) {
-        const stream = await openChannelStream(
-          session,
-          TERMINAL_RECORDS_PATH,
-          {
-            priority: "interactive-terminal",
-          },
-          { method: "UPGRADE" },
-          recordsSignal,
-        );
-        const reply = await readChannelStream(stream);
-        if (reply.head.status !== 200) {
-          stream.reset();
-          throw new Error(`Could not open remote terminal records (HTTP ${reply.head.status}).`);
-        }
-        return {
-          chunks: reply.body,
-          send: (message) => stream.send(message),
-          close: () => stream.reset(),
-        };
-      },
-    } satisfies Connection;
+    return sessionConnection(session);
   };
 }
 
@@ -154,93 +145,10 @@ export async function loopbackClient(
   });
   const cookie = session.headers.getSetCookie()[0]?.split(";")[0];
   await session.body?.cancel();
-  if (!session.ok || !cookie) throw new Error(`本机会话兑换失败（HTTP ${session.status}）。`);
-  return {
-    records: (recordsSignal) => loopbackRecords(origin, cookie, recordsSignal),
-    post: async (path, body, requestSignal) => {
-      const response = await fetch(new URL(path, origin), {
-        method: "POST",
-        headers: { Origin: origin, Cookie: cookie, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: requestSignal,
-      });
-      return {
-        status: response.status,
-        async *chunks() {
-          if (!response.body) return;
-          const reader = response.body.getReader();
-          try {
-            while (true) {
-              const next = await reader.read();
-              if (next.done) return;
-              yield next.value;
-            }
-          } finally {
-            try {
-              await reader.cancel();
-            } finally {
-              reader.releaseLock();
-            }
-          }
-        },
-        discard: async () => response.body?.cancel(),
-      };
-    },
-  };
-}
-
-/** Loopback records channel: handshakes with the local owner cookie and queues incoming messages for the reader. */
-async function loopbackRecords(
-  origin: string,
-  cookie: string,
-  signal: AbortSignal,
-): Promise<RecordsLink> {
-  const url = new URL(TERMINAL_RECORDS_PATH, origin);
-  url.protocol = "ws:";
-  const socket = new Socket(url, {
-    protocols: [TERMINAL_RECORDS_PROTOCOL],
-    headers: { Origin: origin, Cookie: cookie },
-  });
-  socket.binaryType = "arraybuffer";
-  const queue: Uint8Array[] = [];
-  let wake: (() => void) | undefined;
-  let ended = false;
-  const notify = () => {
-    wake?.();
-    wake = undefined;
-  };
-  socket.addEventListener("message", ({ data }) => {
-    if (data instanceof ArrayBuffer) queue.push(new Uint8Array(data));
-    notify();
-  });
-  socket.addEventListener("close", () => {
-    ended = true;
-    notify();
-  });
-  const close = () => socket.close();
-  signal.addEventListener("abort", close, { once: true });
-  const opened = await new Promise<boolean>((resolve) => {
-    socket.addEventListener("open", () => resolve(true), { once: true });
-    socket.addEventListener("close", () => resolve(false), { once: true });
-  });
-  if (!opened) throw new Error("本机数据通道握手被拒。");
-  return {
-    chunks: (async function* () {
-      while (true) {
-        const next = queue.shift();
-        if (next) yield next;
-        else if (ended) return;
-        else await new Promise<void>((resolve) => (wake = resolve));
-      }
-    })(),
-    send(message) {
-      if (socket.readyState !== WebSocket.OPEN)
-        return Promise.reject(new Error("数据通道已关闭。"));
-      socket.send(message);
-      return Promise.resolve();
-    },
-    close,
-  };
+  if (!session.ok || !cookie)
+    throw new Error(`Local owner session failed (HTTP ${session.status}).`);
+  const daemon = await connectProtoLoopbackDaemon(origin, cookie, signal);
+  return sessionConnection(daemon.session);
 }
 
 export const newDevice = createDevice;
@@ -248,14 +156,13 @@ export const newDevice = createDevice;
 export const probeNameSchema = z.string().regex(/^sigo-bench-[0-9a-f]{12}$/);
 
 export async function findProbe(connection: Connection, name: string, signal: AbortSignal) {
-  const directory = terminalDirectorySchema.parse(
-    await readJson(await expectOk(await connection.post("/api/terminals", {}, signal))),
-  );
+  const directory = await connection.listDirectory(signal);
   const matches = directory.cores.flatMap(({ coreId, terminals }) =>
     terminals
       .filter((terminal) => terminal.state === "live" && terminal.name === name)
-      .map(({ address }) => ({ coreId, address, environmentId: directory.environmentId })),
+      .map(({ terminalId }) => ({ coreId, terminalId, environmentId: directory.environmentId })),
   );
-  if (matches.length !== 1 || !matches[0]) throw new Error(`需要唯一的运行中基准探针：${name}`);
+  if (matches.length !== 1 || !matches[0])
+    throw new Error(`Need a unique live benchmark probe: ${name}`);
   return matches[0];
 }

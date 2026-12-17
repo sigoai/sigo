@@ -41,7 +41,7 @@ async function findTerminalReference(
       return {
         environmentId: directory.environmentId,
         coreId: core.coreId,
-        address: terminal.address,
+        terminalId: terminal.terminalId,
       };
     }
   }
@@ -447,7 +447,7 @@ test.describe("FilePeek Diff UI E2E (SIGO-428)", () => {
     try {
       const owner = await env.owner();
       const repoRef = await findTerminalReference(() => owner("/api/terminals"), "repo-term");
-      await seedSinglePaneLayout(core.socketPath, fixture.repoDir, repoRef.address);
+      await seedSinglePaneLayout(core.socketPath, fixture.repoDir, repoRef.terminalId);
 
       await page.setViewportSize({ width: 1440, height: 900 });
       await env.signIn(page);

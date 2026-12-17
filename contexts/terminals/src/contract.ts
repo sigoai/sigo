@@ -388,7 +388,6 @@ export {
 } from "./palette-items.ts";
 
 export {
-  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
   cachedInboxSnapshotSchema,
   offlineInboxValue,

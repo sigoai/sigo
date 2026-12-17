@@ -13,12 +13,16 @@ import {
   ChannelRevoked,
   type ConnectedChannel,
 } from "./channel-manager.ts";
-import { decodeChannelJson } from "./channel-stream.ts";
 import {
   channelAccessReplySchema,
   verifyChannelKeyCertificate,
   type ChannelKeyCertificate,
 } from "./contract.ts";
+
+function decodeChannelJson(value: Uint8Array | undefined): unknown {
+  if (!value) return undefined;
+  return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(value));
+}
 
 const ATTEMPT_MS = 15_000;
 

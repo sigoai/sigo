@@ -43,7 +43,7 @@ describe("就地呈现的选中态按行订阅", () => {
     const terminal = renderHook(
       () => {
         renders.terminal += 1;
-        return useTerminalChosen({ environmentId: "env", coreId: "core", address: "x" }, false);
+        return useTerminalChosen({ environmentId: "env", coreId: "core", terminalId: "x" }, false);
       },
       { wrapper },
     );

@@ -1,4 +1,4 @@
-import { type ApprovalStatus, type ChannelTicket } from "@sigo/access/contract";
+import { type AddDeviceCodeRedemption, type ApprovalStatus } from "@sigo/access/contract";
 import { createDaemonRpcSession } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import {
@@ -36,7 +36,7 @@ export interface Target {
   credential?: { token: string; issuedAt: number };
   pending?: PendingApproval;
   updateRequired?: EnvironmentUpdateRequired;
-  ticket?: ChannelTicket;
+  addDeviceCode?: AddDeviceCodeRedemption;
   restoration?: Promise<EnvironmentConnection>;
   enroll: boolean;
   trusted: boolean;
@@ -228,7 +228,7 @@ export function makeTarget(
       targets.delete(id);
       delete target.credential;
       delete target.pending;
-      delete target.ticket;
+      delete target.addDeviceCode;
       delete target.session;
     },
     { once: true },

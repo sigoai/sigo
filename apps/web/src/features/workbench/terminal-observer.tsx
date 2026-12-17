@@ -64,7 +64,7 @@ export function TerminalObserver({
   recovered = false,
   runtime,
 }: TerminalObserverProps) {
-  const { environmentId, address } = reference;
+  const { environmentId, terminalId: address } = reference;
   const client = useComputerClient(environmentId);
   const appearance = useAppearance();
   const fontSize = paneFont?.size ?? appearance.terminalFontSize;

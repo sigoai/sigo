@@ -1,4 +1,4 @@
-import { EnvironmentRequestUnsent, UNSUPPORTED_INTENT_DOMAIN_CODE } from "@sigo/daemon-protocol";
+import { DOMAIN_CODES, EnvironmentRequestUnsent } from "@sigo/daemon-protocol";
 import {
   applyLayoutEdit,
   LayoutEditRefused,
@@ -173,7 +173,7 @@ async function sendLayoutEdit(
     if (
       intent.kind === "rename-pane" &&
       error instanceof LayoutEditRefused &&
-      error.code === UNSUPPORTED_INTENT_DOMAIN_CODE
+      error.code === DOMAIN_CODES.UNSUPPORTED_INTENT
     )
       throw new LayoutIntentUnsupported();
     throw error;

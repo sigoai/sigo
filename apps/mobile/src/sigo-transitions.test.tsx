@@ -410,7 +410,7 @@ describe("MobileScreen native push/pop transitions & swipe-back (SIGO-616)", () 
         true,
       ),
     );
-    const ref = { environmentId: "env-1", coreId: "core-1", address: "t-swipe" };
+    const ref = { environmentId: "env-1", coreId: "core-1", terminalId: "t-swipe" };
     const link = terminalLink(SERVICE, "env-1", ref);
     const target = terminalDraftTargetFromLink(link);
     act(() =>

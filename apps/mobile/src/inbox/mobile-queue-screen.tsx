@@ -261,7 +261,16 @@ export function MobileQueueScreen({
                   {...(onReplyBotCard && {
                     onReply: (text: string) => void onReplyBotCard(current.entry, text),
                   })}
-                  onOpenTerminal={(reference) => openTerminal(reference, current.entry.title)}
+                  onOpenTerminal={(reference) =>
+                    openTerminal(
+                      {
+                        environmentId: reference.environmentId,
+                        coreId: reference.coreId,
+                        terminalId: reference.address,
+                      },
+                      current.entry.title,
+                    )
+                  }
                   {...(onOpenBotPreview && {
                     onOpenPreview: (proofId: string, wake: boolean) =>
                       openPreview(current.entry, proofId, wake),

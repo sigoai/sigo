@@ -15,7 +15,7 @@ import {
 } from "./terminal-channel.ts";
 import { fakeEnvironmentConnection } from "./test/environment-connection.ts";
 
-const reference = { environmentId: "env", coreId: "core", address: "t1" };
+const reference = { environmentId: "env", coreId: "core", terminalId: "t1" };
 
 /** Fake tunnel: pushes downstream record bytes on demand (including split records) and decodes/records upstream writes. */
 class FakeTunnel implements RecordsTunnel {

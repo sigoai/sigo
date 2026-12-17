@@ -29,7 +29,7 @@ import {
   startCodingPlanSignInRequestSchema,
   updateModelSlotsRequestSchema,
 } from "../../../contexts/model-access/src/contract.ts";
-import { RUNTIME_UNAVAILABLE_DOMAIN_CODE } from "../../../packages/daemon-protocol/src/index.ts";
+import { DOMAIN_CODES } from "../../../packages/daemon-protocol/src/index.ts";
 import { redeemProtoLocalOwnerCookie } from "./local-owner.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
 import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
@@ -63,7 +63,7 @@ function mapModelAccessErrorToHttpResponse(error: unknown): Response {
       { status: error.status },
     );
   }
-  return Response.json({ error: RUNTIME_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+  return Response.json({ error: DOMAIN_CODES.RUNTIME_UNAVAILABLE }, { status: 503 });
 }
 
 const MODEL_ACCESS_ROUTES = {

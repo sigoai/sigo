@@ -1,12 +1,7 @@
 import { CHANNEL_ENROLLMENT_INTENT } from "../../contexts/access/src/contract.ts";
 // Node-side Secure channel client for isolated acceptance fixtures.
 import { AccountApi } from "../../contexts/accounts/src/client.ts";
-import {
-  openChannelStream,
-  openRelayCarrier,
-  readChannelStream,
-  requestChannelSession,
-} from "../../contexts/relay/src/channel-client.ts";
+import { openRelayCarrier } from "../../contexts/relay/src/channel-client.ts";
 import {
   channelAccessReplySchema,
   verifyChannelKeyCertificate,
@@ -15,7 +10,6 @@ import {
 import { openInitiator, type Session } from "../../packages/secure-channel/src/index.ts";
 import {
   defaultProtoBackendRegistry,
-  isProtoTestBackend,
   ProtoBackendNotImplementedError,
   protoEnvironmentFetch,
 } from "./proto-backend/index.ts";
@@ -124,80 +118,28 @@ export async function environmentRequest(
   body: unknown = {},
   session?: TestEnvironmentChannel | null,
 ): Promise<EnvironmentReply> {
-  if (isProtoTestBackend()) {
-    const reply = await defaultProtoBackendRegistry.dispatchDeviceRequest(
-      target,
-      path,
-      body,
-      session ?? channelFrom(body),
-    );
-    return {
-      status: reply.status,
-      body: reply.body,
-      session: reply.session as TestEnvironmentChannel | undefined,
-    };
-  }
-  let channel = session ?? channelFrom(body);
-  if (!channel) {
-    const temporary = await openTestChannel(target, await createDevice());
-    channel = temporary.session;
-    try {
-      const reply = await requestChannelSession(channel, path, body, AbortSignal.timeout(15_000));
-      return { status: reply.status, body: reply.body, session: undefined };
-    } finally {
-      channel.close();
-    }
-  }
-  const reply = await requestChannelSession(channel, path, body, AbortSignal.timeout(15_000));
-  return { status: reply.status, body: reply.body, session: channel };
+  const reply = await defaultProtoBackendRegistry.dispatchDeviceRequest(
+    target,
+    path,
+    body,
+    session ?? channelFrom(body),
+  );
+  return {
+    status: reply.status,
+    body: reply.body,
+    session: reply.session as TestEnvironmentChannel | undefined,
+  };
 }
 
 export async function openTestStream(
-  target: EnvironmentTarget,
-  device: TestDevice | null,
-  session: TestEnvironmentChannel | null,
+  _target: EnvironmentTarget,
+  _device: TestDevice | null,
+  _session: TestEnvironmentChannel | null,
   path: string,
-  priority: "interactive-terminal" | "metadata" | "bulk",
-  proof?: unknown,
-) {
-  if (isProtoTestBackend()) {
-    throw new ProtoBackendNotImplementedError("openTestStream", path);
-  }
-  const controller = new AbortController();
-  let dedicated: TestEnvironmentChannel | undefined;
-  try {
-    const channel =
-      session ??
-      channelFrom(proof) ??
-      (device ? (dedicated = (await openTestChannel(target, device)).session) : undefined);
-    if (!channel)
-      return {
-        head: { status: 401 },
-        body: [],
-        close: () => controller.abort(),
-        send: () => Promise.reject(new Error("The fixture channel is unavailable.")),
-      };
-    const stream = await openChannelStream(
-      channel,
-      path,
-      { priority },
-      { method: "UPGRADE" },
-      controller.signal,
-    );
-    const reply = await readChannelStream(stream);
-    return {
-      ...reply,
-      close() {
-        controller.abort();
-        dedicated?.close();
-      },
-      send: (bytes: Uint8Array) => stream.send(new Uint8Array(bytes)),
-    };
-  } catch (error) {
-    controller.abort();
-    dedicated?.close();
-    throw error;
-  }
+  _priority: "interactive-terminal" | "metadata" | "bulk",
+  _proof?: unknown,
+): Promise<never> {
+  throw new ProtoBackendNotImplementedError("openTestStream", path);
 }
 
 export async function environmentFetch(
@@ -207,42 +149,7 @@ export async function environmentFetch(
   session: TestEnvironmentChannel | null,
   signal: AbortSignal,
 ): Promise<{ response: Response; session: TestEnvironmentChannel }> {
-  if (isProtoTestBackend()) {
-    return protoEnvironmentFetch(path, body, session, signal);
-  }
-  if (!session) throw new Error("The fixture must open a Secure channel before sending requests.");
-  const stream = await openChannelStream(
-    session,
-    path,
-    { priority: "control" },
-    {
-      method: "POST",
-      body: JSON.parse(body || "{}"),
-    },
-    signal,
-  );
-  const { head, body: chunks } = await readChannelStream(stream);
-  const iterator = chunks[Symbol.asyncIterator]();
-  const responseBody = new ReadableStream<Uint8Array<ArrayBuffer>>({
-    async pull(controller) {
-      const chunk = await iterator.next();
-      if (chunk.done) controller.close();
-      else controller.enqueue(chunk.value);
-    },
-    async cancel() {
-      stream.reset();
-      await iterator.return?.();
-    },
-  });
-  const empty = head.status === 204 || head.status === 205 || head.status === 304;
-  if (empty) stream.reset();
-  return {
-    response: new Response(empty ? null : responseBody, {
-      status: head.status,
-      headers: { "content-type": head.headers["content-type"] ?? "application/json" },
-    }),
-    session,
-  };
+  return protoEnvironmentFetch(path, body, session, signal);
 }
 
 export async function environmentStream(
@@ -251,42 +158,12 @@ export async function environmentStream(
   body: unknown = {},
   session?: TestEnvironmentChannel | null,
 ): Promise<{ status: number; lines: AsyncGenerator; close(): void }> {
-  if (isProtoTestBackend()) {
-    return defaultProtoBackendRegistry.dispatchDeviceStream(
-      target,
-      path,
-      body,
-      session ?? channelFrom(body),
-    );
-  }
-  const controller = new AbortController();
-  const { response } = await environmentFetch(
+  return defaultProtoBackendRegistry.dispatchDeviceStream(
     target,
     path,
-    JSON.stringify(body),
-    session ?? channelFrom(body) ?? null,
-    AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
+    body,
+    session ?? channelFrom(body),
   );
-  async function* lines() {
-    let pending = "";
-    const decode = new TextDecoder();
-    const reader = response.body?.getReader();
-    try {
-      if (!reader) return;
-      while (true) {
-        const chunk = await reader.read();
-        if (chunk.done) break;
-        pending += decode.decode(chunk.value, { stream: true });
-        for (let end = pending.indexOf("\n"); end !== -1; end = pending.indexOf("\n")) {
-          yield JSON.parse(pending.slice(0, end)) as unknown;
-          pending = pending.slice(end + 1);
-        }
-      }
-    } finally {
-      await reader?.cancel();
-    }
-  }
-  return { status: response.status, lines: lines(), close: () => controller.abort() };
 }
 
 /** Associates the authenticated fixture channel with its request body. */

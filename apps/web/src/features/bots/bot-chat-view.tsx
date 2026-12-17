@@ -191,7 +191,13 @@ export function BotChatView({
     setReplyingToCard,
     setComposerDraft,
     setClaimedWebhookUrl,
-    openTerminal,
+    openTerminal: (terminal) => {
+      void openTerminal({
+        environmentId: terminal.environmentId,
+        coreId: terminal.coreId,
+        terminalId: terminal.address,
+      });
+    },
   });
 
   if (isLoading || failure || !bot) {

@@ -39,7 +39,7 @@ function target(
   return {
     serviceOrigin,
     environmentId,
-    reference: { environmentId, coreId, address },
+    reference: { environmentId, coreId, terminalId: address },
   };
 }
 
@@ -68,7 +68,7 @@ describe("createTerminalDraftStore", () => {
     const link = terminalLink(new URL("https://a.test/"), "env-1", {
       environmentId: "env-1",
       coreId: "core-1",
-      address: "t1",
+      terminalId: "t1",
     });
 
     store.set(terminalDraftTargetFromLink(link), "terminal", "git status");

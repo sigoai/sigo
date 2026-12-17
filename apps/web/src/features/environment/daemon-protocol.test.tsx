@@ -1,10 +1,9 @@
 import {
   createDaemonRpcServer,
   DaemonRpcError,
+  DOMAIN_CODES,
   EnvironmentService,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import {
@@ -123,7 +122,7 @@ describe("web Protobuf daemon protocol", () => {
       rpc.handleUnary(EnvironmentService.method.hello, () => {
         throw new DaemonRpcError(
           StatusCode.FAILED_PRECONDITION,
-          UPDATE_CLIENT_DOMAIN_CODE,
+          DOMAIN_CODES.UPDATE_CLIENT,
           "Daemon requires newer client",
           { daemon_version: "2.4.0" },
         );
@@ -162,7 +161,7 @@ describe("web Protobuf daemon protocol", () => {
       rpc.handleUnary(EnvironmentService.method.hello, () => {
         throw new DaemonRpcError(
           StatusCode.FAILED_PRECONDITION,
-          UPDATE_DAEMON_DOMAIN_CODE,
+          DOMAIN_CODES.UPDATE_DAEMON,
           "Client requires newer daemon",
           { daemon_version: "0.9.0" },
         );

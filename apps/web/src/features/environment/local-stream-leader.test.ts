@@ -138,7 +138,7 @@ const SAMPLE_STATE: SharedLocalProjectionState = {
           coreId: "core-1",
           name: "默认 core",
           freshness: "fresh",
-          terminals: [{ address: "t7", name: "probe", title: "", state: "live" }],
+          terminals: [{ terminalId: "t7", name: "probe", title: "", state: "live" }],
         },
       ],
     },

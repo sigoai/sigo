@@ -82,7 +82,7 @@ export function searchSidebar(
       })),
     ];
     for (const { reference, title, cwd } of listed)
-      if (matches(query, title, cwd, reference.address, computer.name))
+      if (matches(query, title, cwd, reference.terminalId, computer.name))
         terminals.push({
           reference,
           title,

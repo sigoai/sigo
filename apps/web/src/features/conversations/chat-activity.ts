@@ -33,7 +33,7 @@ export function useChatActivity(
   enabled: boolean,
 ): ChatActivity | undefined {
   // hc's `since` marks when the agent entered `working`; a message sent since, mid-turn, starts the round over.
-  const since = enabled && reported?.state === "working" ? reported.since : null;
+  const since = enabled && reported?.state === "in_progress" ? reported.since : null;
   // The label counts seconds, so it needs the per-second clock (the default wakes only at minute boundaries).
   const now = useNow(since != null, "second");
   if (since == null) return undefined;

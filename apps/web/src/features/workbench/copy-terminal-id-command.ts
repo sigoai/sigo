@@ -31,7 +31,7 @@ export function useCopyTerminalIdCommand(
   const peekCore = peek && directory?.cores.find(({ coreId }) => coreId === peek.coreId);
   const terminalId = enabled
     ? peek
-      ? formatTerminalId(peek.address, peekCore?.machine?.name)
+      ? formatTerminalId(peek.terminalId, peekCore?.machine?.name)
       : paneTerminalId
     : undefined;
   useShortcut(

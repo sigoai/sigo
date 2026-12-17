@@ -84,7 +84,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     ];
 
     const initialComputers = makeComputers(
-      [{ address: "t7", name: null, title: "probe", state: "live" }],
+      [{ terminalId: "t7", name: null, title: "probe", state: "live" }],
       { state: "connected", generation: 1, freshness: "fresh", lastSyncedAt: 100 },
     );
 
@@ -116,7 +116,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(
-                [{ address: "t7", name: null, title: "probe", state: "live" }],
+                [{ terminalId: "t7", name: null, title: "probe", state: "live" }],
                 { state: "reconnecting", generation: 1, freshness: "stale", lastSyncedAt: 100 },
               )}
               current={{ environmentId: "env-1", coreId: "core-1", spaceId: "sp-a" }}
@@ -146,8 +146,8 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
             <NewTerminalDialog
               computers={makeComputers(
                 [
-                  { address: "t7", name: null, title: "probe", state: "live" },
-                  { address: "t8", name: null, title: "新任务", state: "live" },
+                  { terminalId: "t7", name: null, title: "probe", state: "live" },
+                  { terminalId: "t8", name: null, title: "新任务", state: "live" },
                 ],
                 { state: "connected", generation: 2, freshness: "fresh", lastSyncedAt: 200 },
               )}
@@ -212,7 +212,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
           {
             coreId: "core-1",
             name: "default",
-            terminals: [{ address: "t7", name: null, title: "probe", state: "live" }],
+            terminals: [{ terminalId: "t7", name: null, title: "probe", state: "live" }],
           },
         ],
       },
@@ -312,7 +312,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(1, [
-                { address: "t7", name: null, title: "probe", state: "live" },
+                { terminalId: "t7", name: null, title: "probe", state: "live" },
               ])}
               current={{ environmentId: "env-race", coreId: "core-1", spaceId: "sp-a" }}
               focused={undefined}
@@ -337,8 +337,8 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(2, [
-                { address: "t7", name: null, title: "probe", state: "live" },
-                { address: "t8", name: null, title: "并发新建", state: "live" },
+                { terminalId: "t7", name: null, title: "probe", state: "live" },
+                { terminalId: "t8", name: null, title: "并发新建", state: "live" },
               ])}
               current={{ environmentId: "env-race", coreId: "core-1", spaceId: "sp-a" }}
               focused={undefined}
@@ -391,7 +391,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
                     {
                       coreId: "core-1",
                       name: "default",
-                      terminals: [{ address: "t7", name: null, title: "probe", state: "live" }],
+                      terminals: [{ terminalId: "t7", name: null, title: "probe", state: "live" }],
                     },
                   ],
                 },

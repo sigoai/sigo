@@ -488,13 +488,13 @@ describe("TerminalObserver per-terminal draft store (SIGO-613)", () => {
     const firstLink = {
       service: new URL("https://example.test"),
       environmentId: "env",
-      reference: { environmentId: "env", coreId: "core", address: "t1" },
+      reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
       href: "sigo://remote?environment=env&core=core&terminal=t1",
     };
     const secondLink = {
       service: new URL("https://example.test"),
       environmentId: "env",
-      reference: { environmentId: "env", coreId: "core", address: "t2" },
+      reference: { environmentId: "env", coreId: "core", terminalId: "t2" },
       href: "sigo://remote?environment=env&core=core&terminal=t2",
     };
 
@@ -618,7 +618,7 @@ describe("TerminalObserver message box draft and history on the device (SIGO-716
     const link = {
       service: new URL("https://example.test"),
       environmentId: "env",
-      reference: { environmentId: "env", coreId: "core", address: "t9" },
+      reference: { environmentId: "env", coreId: "core", terminalId: "t9" },
       href: "sigo://remote?environment=env&core=core&terminal=t9",
     };
     const target = terminalDraftTargetFromLink(link);

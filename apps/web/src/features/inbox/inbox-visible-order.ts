@@ -1,6 +1,10 @@
 import type { TerminalReference } from "@sigo/terminals/contract";
 
-export function inboxTerminalKey({ environmentId, coreId, address }: TerminalReference): string {
+export function inboxTerminalKey({
+  environmentId,
+  coreId,
+  terminalId: address,
+}: TerminalReference): string {
   return JSON.stringify([environmentId, coreId, address]);
 }
 

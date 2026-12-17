@@ -318,9 +318,6 @@ export const inboxEventSchema: z.ZodType<InboxEvent> = z.discriminatedUnion("kin
   z.object({ kind: z.literal("resumed"), cursor: inboxCursorSchema }),
 ]);
 
-/** Handshake operation that asks for the Inbox before the first RPC. */
-export const INBOX_SUBSCRIPTION_PATH = "/api/channel/topics/inbox";
-
 function referenceKey({ environmentId, coreId, terminalId }: TerminalReference): string {
   return JSON.stringify([environmentId, coreId, terminalId]);
 }

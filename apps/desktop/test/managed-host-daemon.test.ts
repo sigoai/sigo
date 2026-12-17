@@ -1,9 +1,8 @@
 import {
   DaemonRpcError,
+  DOMAIN_CODES,
   EnvironmentService,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
 } from "@sigo/daemon-protocol";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
@@ -190,8 +189,8 @@ test("Desktop waits for a live legacy holder, installs once, and detaches withou
 });
 
 test.each([
-  ["the Host daemon", UPDATE_DAEMON_DOMAIN_CODE, 1],
-  ["Desktop", UPDATE_CLIENT_DOMAIN_CODE, 0],
+  ["the Host daemon", DOMAIN_CODES.UPDATE_DAEMON, 1],
+  ["Desktop", DOMAIN_CODES.UPDATE_CLIENT, 0],
 ])(
   "an incompatible %s update installs the bundled service %3$i time(s)",
   async (_, code, times) => {
@@ -217,7 +216,7 @@ test("an incompatible service can be stopped", async () => {
     rpc.handleUnary(EnvironmentService.method.hello, () => {
       throw new DaemonRpcError(
         StatusCode.FAILED_PRECONDITION,
-        UPDATE_CLIENT_DOMAIN_CODE,
+        DOMAIN_CODES.UPDATE_CLIENT,
         "mismatch",
       );
     }),

@@ -3,11 +3,10 @@ import {
   createDaemonRpcServer,
   DaemonRpcError,
   DeviceAccessService,
+  DOMAIN_CODES,
   EnvironmentService,
   RedeemGrantOutcome,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired, listTrustedDevices } from "@sigo/environment/client";
@@ -134,13 +133,13 @@ describe("mobile Protobuf daemon protocol", () => {
   it("renders the matching update callout for update_client and update_daemon trailers", async () => {
     for (const { domainCode, action, expectedTitle, expectedBody } of [
       {
-        domainCode: UPDATE_CLIENT_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.UPDATE_CLIENT,
         action: "update_client",
         expectedTitle: "Update Sigo on this phone",
         expectedBody: "Install the latest Sigo app and reopen this computer.",
       },
       {
-        domainCode: UPDATE_DAEMON_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.UPDATE_DAEMON,
         action: "update_daemon",
         expectedTitle: "Update this computer",
         expectedBody: "sigo update",

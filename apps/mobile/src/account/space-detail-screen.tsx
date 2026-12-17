@@ -115,14 +115,14 @@ export function SpaceDetailScreen({
     const liveSet = new Set(
       (targetCore?.terminals ?? [])
         .filter(({ state: terminalState }) => terminalState === "live")
-        .map(({ address }) => address),
+        .map(({ terminalId: address }) => address),
     );
     for (const address of nodeTerminals(currentTab.root)) {
       if (liveSet.has(address)) {
         liveReferences.push({
           environmentId: target.environmentId,
           coreId: target.coreId,
-          address,
+          terminalId: address,
         });
       }
     }

@@ -206,7 +206,7 @@ export function createChannelHandlers(state: ChannelWorkerState): ChannelWorkerH
           {
             environmentId: message.environmentId,
             coreId: message.coreId,
-            address: message.address,
+            terminalId: message.address,
           },
           {
             send: (record) => state.send(key, record),

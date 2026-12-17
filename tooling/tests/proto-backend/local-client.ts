@@ -8,10 +8,11 @@ import {
 } from "../../../contexts/terminals/src/contract.ts";
 import {
   TerminalService,
+  WorkbenchService,
   type DiagnosticsResponse,
   type ExecProgramRequest,
   type ExecProgramResponse,
-  type ListCatalogResponse,
+  type GetCatalogResponse,
   type PrepareRestartResponse,
   type SendInputRequest,
   type SendInputResponse,
@@ -33,7 +34,7 @@ import { rustDaemonSocketPath } from "../host-daemon-fixture.ts";
 import { createUnixSocketCarrier } from "./unix-socket-carrier.ts";
 
 /** Canonical mux `OpenHeader.method` for raw binary terminal records streams (ADR-0072). */
-export const TERMINAL_RECORDS_MUX_METHOD = "/sigo.terminal.v1.TerminalService/Records";
+export const TERMINAL_RECORDS_MUX_METHOD = "/sigo.terminals.v1.TerminalService/Records";
 
 export const DEFAULT_PROTO_PROTOCOL_VERSIONS: readonly number[] = [1];
 
@@ -68,7 +69,7 @@ export interface ProtoLocalDaemonClient {
   hello(options?: ProtoHelloOptions): Promise<HelloResponse>;
   status(options?: RpcCallOptions): Promise<StatusResponse>;
   diagnostics(options?: RpcCallOptions): Promise<DiagnosticsResponse>;
-  listCatalog(options?: RpcCallOptions): Promise<ListCatalogResponse>;
+  listCatalog(options?: RpcCallOptions): Promise<GetCatalogResponse>;
   sendInput(
     request: MessageInit<SendInputRequest>,
     options?: RpcCallOptions,
@@ -207,7 +208,7 @@ export async function connectProtoLocalDaemon(
       return rpc.unary(EnvironmentService.method.diagnostics, {}, callOptions);
     },
     listCatalog(callOptions) {
-      return rpc.unary(TerminalService.method.listCatalog, {}, callOptions);
+      return rpc.unary(WorkbenchService.method.getCatalog, {}, callOptions);
     },
     sendInput(request, callOptions) {
       return rpc.unary(TerminalService.method.sendInput, request, callOptions);
@@ -216,7 +217,7 @@ export async function connectProtoLocalDaemon(
       return rpc.unary(TerminalService.method.execProgram, request, callOptions);
     },
     prepareRestart(nextExecutable = "", callOptions) {
-      return rpc.unary(TerminalService.method.prepareRestart, { nextExecutable }, callOptions);
+      return rpc.unary(EnvironmentService.method.prepareRestart, { nextExecutable }, callOptions);
     },
     async openTerminalRecords(streamOptions) {
       const metadata = encodeOpenHeader({

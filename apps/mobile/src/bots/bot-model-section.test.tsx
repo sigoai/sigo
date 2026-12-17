@@ -101,7 +101,7 @@ vi.mock("../environment/relay.ts", () => ({
       }
       if (method === "StartCodingPlanSignIn") {
         return {
-          terminal: { coreId: "core_1", address: "t-sign-in" },
+          terminal: { coreId: "core_1", terminalId: "t-sign-in" },
           command: "claude auth login",
         };
       }
@@ -252,7 +252,7 @@ describe("mobile Bot settings, Bot model section (IOSBotChat sheet=settings, ADR
       codingPlan: "claude-code",
     });
     expect(onOpenTerminal).toHaveBeenCalledWith(
-      { environmentId: "env_local", coreId: "core_1", address: "t-sign-in" },
+      { environmentId: "env_local", coreId: "core_1", terminalId: "t-sign-in" },
       "Sign in to Claude Code",
     );
 

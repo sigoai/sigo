@@ -1,5 +1,5 @@
 import { AddDeviceRefused } from "@sigo/access/client";
-import { type ChannelTicket } from "@sigo/access/contract";
+import { type AddDeviceCodeRedemption } from "@sigo/access/contract";
 import { environmentTopic } from "@sigo/environment/client";
 import {
   ChannelPendingTrust,
@@ -96,19 +96,19 @@ export async function reconnectMobileEnvironment(service: URL, environmentId: st
   return target.restoration;
 }
 
-/** Redeem one Add phone ticket, using only the environment identity verified from its QR code. */
-export async function redeemMobileTicket(
+/** Redeem one Add-device code, using only the environment identity verified from its QR code. */
+export async function redeemAddDeviceCode(
   service: URL,
   environmentId: string,
   pin: string,
-  ticket: ChannelTicket,
+  redemption: AddDeviceCodeRedemption,
   signal: AbortSignal,
 ) {
   const id = channelKey(service, environmentId);
   manager.disconnect(id);
   const target = makeTarget(service, environmentId, true, { targets, speculative, manager });
   target.pin = pin;
-  target.ticket = ticket;
+  target.addDeviceCode = redemption;
   targets.set(id, target);
   try {
     await verifyRestored(target, signal);

@@ -306,7 +306,7 @@ export function useMobileFollowUpResponderProbe(
           {
             operationId: randomUUID(),
             coreId: terminal.coreId,
-            terminalAddress: terminal.address,
+            terminalId: terminal.address,
             agent: conversation.agent,
             conversationId: conversation.id,
           },

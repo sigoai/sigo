@@ -98,3 +98,5 @@ export const OWNER_ACCESS_PATHS = {
   ticketStatus: "/api/access/tickets/status",
   cancelTicket: "/api/access/tickets/cancel",
 } as const;
+
+export const INBOX_DISPLAY_SUBSCRIPTION_PATH = "/api/channel/topics/inbox-display";

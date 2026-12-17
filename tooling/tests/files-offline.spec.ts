@@ -48,7 +48,7 @@ async function findTerminalReference(
       return {
         environmentId: directory.environmentId,
         coreId: core.coreId,
-        address: terminal.address,
+        terminalId: terminal.terminalId,
       };
     }
   }
@@ -146,7 +146,7 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
                       root: {
                         type: "block",
                         id: "pane-repo",
-                        content: { terminal: repoRef.address },
+                        content: { terminal: repoRef.terminalId },
                       },
                     },
                   ],
@@ -367,7 +367,7 @@ test.describe("Files rail offline last-known tree and auto-refresh", () => {
                       root: {
                         type: "block",
                         id: "pane-repo",
-                        content: { terminal: repoRef.address },
+                        content: { terminal: repoRef.terminalId },
                       },
                     },
                   ],

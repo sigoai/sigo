@@ -246,7 +246,7 @@ export function NewTerminalDialog({
     const startedGeneration = targetComputer?.coreStatus?.generation;
     const baselineSyncedAt = targetComputer?.coreStatus?.lastSyncedAt ?? undefined;
     const targetCore = targetComputer?.cores.find(({ coreId }) => coreId === target.coreId);
-    const knownAddresses = (targetCore?.terminals ?? []).map(({ address }) => address);
+    const knownAddresses = (targetCore?.terminals ?? []).map(({ terminalId: address }) => address);
     const { tabId, paneId } = layoutIds(intent);
     const pendingCandidate: PendingTerminalCreation = {
       requestSeq,

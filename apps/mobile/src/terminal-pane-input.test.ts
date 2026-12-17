@@ -30,7 +30,7 @@ function target(coreId: string, address: string): TerminalDraftTarget {
   return {
     serviceOrigin: scope.origin,
     environmentId: scope.environmentId,
-    reference: { environmentId: scope.environmentId, coreId, address },
+    reference: { environmentId: scope.environmentId, coreId, terminalId: address },
   };
 }
 
@@ -44,7 +44,12 @@ function directory(
       coreId,
       name: "",
       ...(freshness && { freshness }),
-      terminals: addresses.map((address) => ({ address, name: null, title: "", state: "live" })),
+      terminals: addresses.map((terminalId) => ({
+        terminalId,
+        name: null,
+        title: "",
+        state: "live",
+      })),
     })),
   };
 }
@@ -55,8 +60,8 @@ function setup() {
   const history = createTerminalHistoryStore(storage);
   const inputWays = createTerminalInputWayStore();
   for (const pane of [target("core-1", "t1"), target("core-1", "t2"), target("core-2", "t1")]) {
-    drafts.set(pane, "terminal", `draft ${pane.reference.address}`);
-    history.record(pane, `sent ${pane.reference.address}`);
+    drafts.set(pane, "terminal", `draft ${pane.reference.terminalId}`);
+    history.record(pane, `sent ${pane.reference.terminalId}`);
   }
   return { storage, drafts, history, inputWays, stores: { storage, drafts, history, inputWays } };
 }
@@ -118,7 +123,7 @@ describe("forgetClosedPanes", () => {
     const closed: TerminalDraftTarget = {
       serviceOrigin: written,
       environmentId: scope.environmentId,
-      reference: { environmentId: scope.environmentId, coreId: "core-1", address: "t3" },
+      reference: { environmentId: scope.environmentId, coreId: "core-1", terminalId: "t3" },
     };
     inputWays.choose(closed, "directTyping");
 

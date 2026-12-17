@@ -13,7 +13,6 @@ import {
   type UpstreamRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import {
-  openTestStream,
   type EnvironmentTarget,
   type TestDevice,
   type TestEnvironmentChannel,
@@ -126,41 +125,9 @@ export async function openDeviceRecords(
   target: EnvironmentTarget,
   device: TestDevice | null,
   session: TestEnvironmentChannel | null,
-  proof?: unknown,
+  _proof?: unknown,
 ): Promise<{ status: number; channel?: RecordsChannel }> {
-  if (isProtoTestBackend()) {
-    return openProtoDeviceRecords(target, device, session);
-  }
-  const stream = await openTestStream(
-    target,
-    device,
-    session,
-    TERMINAL_RECORDS_PATH,
-    "interactive-terminal",
-    proof,
-  );
-
-  if (stream.head.status !== 200) {
-    stream.close();
-    return { status: stream.head.status };
-  }
-  let sending = Promise.resolve();
-  const client = recordsClient({
-    send(bytes) {
-      sending = sending.then(() => stream.send(bytes)).catch(() => undefined);
-    },
-    close() {
-      stream.close();
-    },
-  });
-  const closed = (async () => {
-    try {
-      for await (const chunk of stream.body) client.receive(chunk);
-    } catch {
-      // Secure channel stream closed or disconnected.
-    }
-  })();
-  return { status: 200, channel: { ...client, closed } };
+  return openProtoDeviceRecords(target, device, session);
 }
 
 /** Page's BrowserContext cookies for the page origin (Local owner session). */
@@ -171,19 +138,19 @@ export async function pageCookie(page: Page): Promise<string> {
     .join("; ");
 }
 
-/** Resolve a terminal address to a full reference via the same-origin terminal directory. */
-export async function referenceFor(page: Page, address: string): Promise<TerminalReference> {
+/** Resolve a terminal ID to a full reference via the same-origin terminal directory. */
+export async function referenceFor(page: Page, terminalId: string): Promise<TerminalReference> {
   if (isProtoTestBackend()) {
     const origin = new URL(page.url()).origin;
     const cookie = await pageCookie(page);
     const client = await connectProtoLoopbackDaemon(origin, cookie);
     try {
-      const catalog = await client.listCatalog();
-      const target = catalog.targets.find((candidate) =>
-        candidate.terminals.some((item) => item.address === address),
+      const { catalog } = await client.listCatalog();
+      const target = catalog?.targets.find((candidate) =>
+        candidate.terminals.some((item) => item.terminalId === terminalId),
       );
-      if (!target) throw new Error("Target terminal not found in isolated core.");
-      return { environmentId: catalog.environmentId, coreId: target.id, address };
+      if (!catalog || !target) throw new Error("Target terminal not found in isolated core.");
+      return { environmentId: catalog.environmentId, coreId: target.id, terminalId };
     } finally {
       client.close();
     }
@@ -194,15 +161,15 @@ export async function referenceFor(page: Page, address: string): Promise<Termina
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
-    if (!response.ok) throw new Error("读取终端目录失败 " + response.status);
+    if (!response.ok) throw new Error("Failed to read terminal directory " + response.status);
     return response.json();
   });
   const directory = terminalDirectorySchema.parse(body);
   const core = directory.cores.find((candidate) =>
-    candidate.terminals.some((item) => item.address === address),
+    candidate.terminals.some((item) => item.terminalId === terminalId),
   );
-  if (!core) throw new Error("隔离 core 中找不到目标终端");
-  return { environmentId: directory.environmentId, coreId: core.coreId, address };
+  if (!core) throw new Error("Target terminal not found in isolated core.");
+  return { environmentId: directory.environmentId, coreId: core.coreId, terminalId };
 }
 
 /**

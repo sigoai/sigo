@@ -3,6 +3,7 @@ import {
   createDaemonRpcClient,
   createDaemonRpcServer,
   DaemonRpcError,
+  decodeProto,
   InboxControlHolderKind,
   InboxGroup,
   InboxMarkAction,
@@ -432,6 +433,26 @@ describe("proto-inbox client", () => {
       session.close();
       await endpoint.close();
     }
+  });
+
+  it("encodes Flight 1 earlyData as InboxService/StreamInbox with Protobuf StreamInboxRequest", () => {
+    const fresh = inboxChannelTopic.early?.intent(undefined);
+    expect(fresh?.operation).toBe("/sigo.terminals.v1.InboxService/StreamInbox");
+    const decodedFresh = decodeProto(InboxService.method.streamInbox.input, fresh!.payload);
+    expect(decodedFresh.enableResume).toBe(true);
+    expect(decodedFresh.resumeCursor).toBeUndefined();
+
+    const resumed = inboxChannelTopic.early?.intent({
+      generation: "11111111-1111-4111-8111-111111111111",
+      seq: 7,
+    });
+    expect(resumed?.operation).toBe("/sigo.terminals.v1.InboxService/StreamInbox");
+    const decodedResumed = decodeProto(InboxService.method.streamInbox.input, resumed!.payload);
+    expect(decodedResumed.enableResume).toBe(true);
+    expect(decodedResumed.resumeCursor).toMatchObject({
+      id: "11111111-1111-4111-8111-111111111111",
+      seq: 7,
+    });
   });
 
   it("decodes Inbox approvals and sends DecideOperationApproval", async () => {

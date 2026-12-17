@@ -10,6 +10,7 @@ import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stor
 
 const space = { environmentId: "computer", coreId: "core", spaceId: "space" };
 const terminal = { environmentId: "computer", coreId: "core", address: "%1", cwd: null };
+const terminalRef = { environmentId: "computer", coreId: "core", terminalId: "%1" };
 
 it("isolates concurrent Workbenches and leaves navigation rows idle during clock and drag updates", () => {
   vi.useFakeTimers();
@@ -27,7 +28,7 @@ it("isolates concurrent Workbenches and leaves navigation rows idle during clock
   function Presentation({ id }: { id: string }) {
     const now = useNow();
     const focus = useFocusedTerminal();
-    const highlighted = useIsSendTargetHighlighted(undefined, terminal);
+    const highlighted = useIsSendTargetHighlighted(undefined, terminalRef);
     return (
       <span data-testid={`${id}-presentation`}>
         {`${now}/${focus?.title ?? "idle"}/${String(highlighted)}`}
@@ -68,7 +69,7 @@ it("isolates concurrent Workbenches and leaves navigation rows idle during clock
     act(() => {
       vi.advanceTimersByTime(3_000);
       for (let pane = 0; pane < 10; pane += 1) {
-        highlightSendTarget(first, { reference: terminal, paneId: String(pane) });
+        highlightSendTarget(first, { reference: terminalRef, paneId: String(pane) });
       }
     });
     expect(rendered).not.toHaveBeenCalled();

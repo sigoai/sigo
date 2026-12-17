@@ -18,8 +18,8 @@ import { useDesktopBridge } from "./use-desktop-bridge.ts";
 
 let reported: { key: string; focus: HandoffFocus } | undefined;
 
-function keyOf({ coreId, address }: TerminalReference) {
-  return JSON.stringify([coreId, address]);
+function keyOf({ coreId, terminalId }: TerminalReference) {
+  return JSON.stringify([coreId, terminalId]);
 }
 
 function send(client: EnvironmentClient, focus: HandoffFocus) {
@@ -30,9 +30,10 @@ function send(client: EnvironmentClient, focus: HandoffFocus) {
 function focus(client: EnvironmentClient, reference: TerminalReference) {
   const key = keyOf(reference);
   if (key === reported?.key) return;
-  const terminal = { coreId: reference.coreId, address: reference.address };
-  reported = { key, focus: { terminal, since: Date.now() } };
-  send(client, reported.focus);
+  const terminal = { coreId: reference.coreId, terminalId: reference.terminalId };
+  const next = { key, focus: { terminal, since: Date.now() } };
+  reported = next;
+  send(client, next.focus);
 }
 
 function release(client: EnvironmentClient, reference: TerminalReference) {
@@ -62,17 +63,17 @@ export function useDesktopFocus(reference: TerminalReference, peek: boolean) {
   const desktop = useDesktopBridge();
   const { local, client } = useWorkbench();
   const bridge = local ? desktop : undefined;
-  const { environmentId, coreId, address } = reference;
+  const { environmentId, coreId, terminalId } = reference;
   useEffect(() => {
     if (!bridge) return;
-    const current = { environmentId, coreId, address };
+    const current = { environmentId, coreId, terminalId };
     if (peek) focus(client, current);
     const stopResending = resendAfterRestart(bridge, client, current);
     return () => {
       stopResending();
       release(client, current);
     };
-  }, [bridge, client, environmentId, coreId, address, peek]);
+  }, [bridge, client, environmentId, coreId, terminalId, peek]);
   if (!bridge) return {};
   return {
     onFocusCapture: () => focus(client, reference),

@@ -9,7 +9,7 @@ import type { FromChannel } from "./channel-protocol.ts";
 // Assertions only observe the mount's three external effects: upstream records sent to Host daemon, messages posted to main thread, and local engine grid.
 
 const other: ControlHolder = { kind: "device", name: "手机" };
-const REFERENCE = { environmentId: "env-1", coreId: "core-1", address: "t7" };
+const REFERENCE = { environmentId: "env-1", coreId: "core-1", terminalId: "t7" };
 
 function setup(options: { revision?: number | undefined } = { revision: 2 }) {
   const sent: UpstreamRecord[] = [];

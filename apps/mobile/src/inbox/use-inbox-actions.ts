@@ -84,7 +84,7 @@ export function useInboxActions({
     if (!isConnected(entry.reference)) return;
     // Mark read on tap; if saving fails, still open the terminal and retry on next tap.
     if (!entry.mark.read && entry.group !== "done") mark(entry, "read", true);
-    if (entry.state !== "blocked") {
+    if (entry.state !== "needs_you") {
       // User switched to another terminal: cancel in-flight verification so a late result cannot hijack navigation (SIGO-202 A5).
       verification.cancel();
       return openTerminal(entry.reference, entry.title, placeOf(entry));

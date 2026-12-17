@@ -266,7 +266,7 @@ test("SIGKILLing Runtime leaves live attached local terminal output byte-for-byt
       const reference = {
         environmentId: directory.environmentId,
         coreId: coreId!,
-        address: "t7",
+        terminalId: "t7",
       };
       channel.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
       await expect

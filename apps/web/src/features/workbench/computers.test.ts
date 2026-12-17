@@ -28,13 +28,13 @@ function computer(environmentId: string, extra: Partial<Computer> = {}): Compute
   };
 }
 
-function entry(environmentId: string, address: string): InboxEntry {
-  const reference = { environmentId, coreId: `core-${environmentId}`, address };
+function entry(environmentId: string, terminalId: string): InboxEntry {
+  const reference = { environmentId, coreId: `core-${environmentId}`, terminalId };
   return {
     reference,
     group: "attention",
-    state: "blocked",
-    title: address,
+    state: "needs_you",
+    title: terminalId,
     agent: null,
     kind: "question",
     message: null,
@@ -109,7 +109,7 @@ describe("mergeInboxes", () => {
   test("降级说明只在所有电脑都没有条目时出现；都还没读到时 Inbox 为空", () => {
     const computers = [computer("a", { current: true }), computer("b")];
     const fallback = [
-      { reference: { environmentId: "a", coreId: "core-a", address: "t7" }, title: "sh" },
+      { reference: { environmentId: "a", coreId: "core-a", terminalId: "t7" }, title: "sh" },
     ];
     expect(
       mergeInboxes(computers, [

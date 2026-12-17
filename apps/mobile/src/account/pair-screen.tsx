@@ -227,7 +227,7 @@ export function PairScreen({
       </View>
       {code && (
         <ScannedSheet
-          key={`${code.environmentId}:${code.ticket}`}
+          key={`${code.environmentId}:${code.code}`}
           code={code}
           onConfirm={onConfirm}
         />

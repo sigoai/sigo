@@ -25,14 +25,9 @@ import {
   updateRoutineRequestSchema,
 } from "../../../contexts/routines/src/contract.ts";
 import {
-  INVALID_REQUEST_DOMAIN_CODE,
-  INVALID_SCHEDULE_DOMAIN_CODE,
+  DOMAIN_CODES,
   isDaemonRpcError,
-  PROPOSAL_NOT_FOUND_DOMAIN_CODE,
-  ROUTINE_NOT_FOUND_DOMAIN_CODE,
-  RUNTIME_UNAVAILABLE_DOMAIN_CODE,
   StatusCode,
-  VERSION_CONFLICT_DOMAIN_CODE,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
 import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
@@ -40,36 +35,36 @@ import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
 function mapRoutineErrorToHttpResponse(error: unknown): Response {
   if (isDaemonRpcError(error)) {
     if (
-      error.domainCode === ROUTINE_NOT_FOUND_DOMAIN_CODE ||
-      error.domainCode === PROPOSAL_NOT_FOUND_DOMAIN_CODE ||
+      error.domainCode === DOMAIN_CODES.ROUTINE_NOT_FOUND ||
+      error.domainCode === DOMAIN_CODES.PROPOSAL_NOT_FOUND ||
       error.status === StatusCode.NOT_FOUND
     ) {
       return Response.json(
-        { error: error.domainCode || ROUTINE_NOT_FOUND_DOMAIN_CODE },
+        { error: error.domainCode || DOMAIN_CODES.ROUTINE_NOT_FOUND },
         { status: 404 },
       );
     }
     if (
-      error.domainCode === VERSION_CONFLICT_DOMAIN_CODE ||
+      error.domainCode === DOMAIN_CODES.VERSION_CONFLICT ||
       error.status === StatusCode.FAILED_PRECONDITION
     ) {
-      return Response.json({ error: VERSION_CONFLICT_DOMAIN_CODE }, { status: 409 });
+      return Response.json({ error: DOMAIN_CODES.VERSION_CONFLICT }, { status: 409 });
     }
     if (
-      error.domainCode === INVALID_SCHEDULE_DOMAIN_CODE ||
-      error.domainCode === INVALID_REQUEST_DOMAIN_CODE ||
+      error.domainCode === DOMAIN_CODES.INVALID_SCHEDULE ||
+      error.domainCode === DOMAIN_CODES.INVALID_REQUEST ||
       error.status === StatusCode.INVALID_ARGUMENT
     ) {
       return Response.json(
-        { error: error.domainCode || INVALID_REQUEST_DOMAIN_CODE },
+        { error: error.domainCode || DOMAIN_CODES.INVALID_REQUEST },
         { status: 400 },
       );
     }
     if (
-      error.domainCode === RUNTIME_UNAVAILABLE_DOMAIN_CODE ||
+      error.domainCode === DOMAIN_CODES.RUNTIME_UNAVAILABLE ||
       error.status === StatusCode.UNAVAILABLE
     ) {
-      return Response.json({ error: RUNTIME_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+      return Response.json({ error: DOMAIN_CODES.RUNTIME_UNAVAILABLE }, { status: 503 });
     }
     if (error.status === StatusCode.PERMISSION_DENIED) {
       return Response.json({ error: "permission_denied" }, { status: 403 });
@@ -77,7 +72,7 @@ function mapRoutineErrorToHttpResponse(error: unknown): Response {
     return Response.json({ error: error.domainCode || "rpc_error" }, { status: 500 });
   }
 
-  return Response.json({ error: RUNTIME_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+  return Response.json({ error: DOMAIN_CODES.RUNTIME_UNAVAILABLE }, { status: 503 });
 }
 
 const ROUTINE_ROUTES = {

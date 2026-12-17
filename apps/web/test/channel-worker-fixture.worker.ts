@@ -1,11 +1,14 @@
 import {
   createProto,
+  decodeOpenHeader,
   encodeMessageFrame,
   encodeOpenHeader,
+  encodeTrailerFrame,
+  EnvironmentService,
   InboxService,
   InboxSnapshotSchema,
+  StatusCode,
 } from "@sigo/daemon-protocol";
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import { createMemoryCarrierPair, openInitiator, acceptResponder } from "@sigo/secure-channel";
 
 import { createChannelWorkerHost } from "../src/features/environment/channel-worker-host.ts";
@@ -36,15 +39,24 @@ const attach = createChannelWorkerHost(() => async (environmentId, earlyData, si
       let released = 0;
       server.onStream((operation) => {
         void (async () => {
-          const text = new TextDecoder().decode(operation.options.metadata);
-          if (text.startsWith("{") && text.includes(CHANNEL_PING_PATH)) {
+          let isPing = false;
+          try {
+            isPing =
+              decodeOpenHeader(operation.options.metadata).method ===
+              EnvironmentService.method.ping.path;
+          } catch {
+            isPing = false;
+          }
+          if (isPing) {
             for await (const _ of operation.messages) {
-              /* Read the ping body. */
+              /* Read the empty PingRequest frame. */
             }
-            await operation.send(encode({ status: 204, headers: {} }));
+            await operation.send(encodeMessageFrame(EnvironmentService.method.ping.output, {}));
+            await operation.send(encodeTrailerFrame({ status: StatusCode.OK }));
             operation.close();
             return;
           }
+          const text = new TextDecoder().decode(operation.options.metadata);
           if (text === "watch") {
             await operation.send(encode({ watching: true }));
             await operation.finished;

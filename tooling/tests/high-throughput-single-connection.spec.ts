@@ -166,7 +166,7 @@ test("高吞吐多客户端并发：单共享控制连接、单事件订阅、�
       kind: "mount",
       mountId,
       visible: true,
-      reference: { environmentId: snapshot!.directory.environmentId, coreId, address: "t7" },
+      reference: { environmentId: snapshot!.directory.environmentId, coreId, terminalId: "t7" },
     });
     records.send({ kind: "take", mountId, takeId: 1, cols: 80, rows: 24 });
     const taken = await records.control(mountId, 1);

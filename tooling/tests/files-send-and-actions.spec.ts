@@ -181,7 +181,7 @@ async function observeRelayTerminal(
   coreId: string,
   address: string,
 ) {
-  const reference = { environmentId: target.environmentId, coreId, address };
+  const reference = { environmentId: target.environmentId, coreId, terminalId: address };
   const { status, channel } = await openDeviceRecords(target, device, session);
   expect(status).toBe(200);
   const records = channel!;
@@ -400,8 +400,8 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
         expect(reply.status).toBe(200);
         const directory = terminalDirectorySchema.parse(reply.body);
         coreId =
-          directory.cores.find((c) => c.terminals.some((t) => t.address === leftAddress))?.coreId ??
-          "";
+          directory.cores.find((c) => c.terminals.some((t) => t.terminalId === leftAddress))
+            ?.coreId ?? "";
         expect(coreId).not.toBe("");
       }).toPass({ timeout: 20_000 });
 

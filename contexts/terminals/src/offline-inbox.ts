@@ -13,7 +13,6 @@ export const OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION = 2 as const;
 export const MAX_INBOX_SNAPSHOT_ENTRIES = 50;
 export const MAX_INBOX_SNAPSHOT_BYTES: number = 32 * 1024;
 export const MAX_INBOX_SNAPSHOT_TITLE_LENGTH = 120;
-export const INBOX_DISPLAY_SUBSCRIPTION_PATH = "/api/channel/topics/inbox-display";
 const ENVELOPE_BYTES = 256;
 
 const encoder = new TextEncoder();

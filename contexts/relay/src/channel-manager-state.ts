@@ -57,6 +57,8 @@ export interface ConnectedChannel {
   readonly approval?: Promise<void>;
   /** False if the connector could not present the early subscription. */
   readonly earlyAccepted?: false;
+  /** False when the carrier detects disconnects synchronously (e.g. Desktop local Unix socket). */
+  readonly heartbeat?: false;
 }
 
 export interface ChannelManagerOptions {

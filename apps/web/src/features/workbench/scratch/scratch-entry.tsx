@@ -68,11 +68,11 @@ export function useScratchEntryRunning(
   const liveTerminal = useEnvironmentTerminal(
     client,
     match?.coreId,
-    match?.terminal.address,
+    match?.terminal.terminalId,
     match !== undefined,
   );
   const currentScratch = match
-    ? resolveProjectedTerminal(client, liveTerminal, match.coreTerminals, match.terminal.address)
+    ? resolveProjectedTerminal(client, liveTerminal, match.coreTerminals, match.terminal.terminalId)
     : undefined;
   return isScratchForegroundRunning(currentScratch);
 }

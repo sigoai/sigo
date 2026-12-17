@@ -4,7 +4,7 @@ import { resolveMobileLaunch } from "./mobile-launch.ts";
 import { terminalLink } from "./terminal-link.ts";
 
 const service = new URL("https://sigo.example");
-const reference = { environmentId: "computer", coreId: "core", address: "incoming" };
+const reference = { environmentId: "computer", coreId: "core", terminalId: "incoming" };
 const incoming = terminalLink(service, "computer", reference);
 const PAIR_TOKEN = "A".repeat(43);
 const PAIR_ENVIRONMENT = "3f1c9a2e-6b7d-4e5f-8a9b-0c1d2e3f4a5b";
@@ -59,7 +59,7 @@ it("resolves incoming terminal, Inbox, and pairing deep links", () => {
         service: "https://sigo.example",
         environmentId: PAIR_ENVIRONMENT,
         fingerprint: PAIR_TOKEN,
-        ticket: PAIR_TOKEN,
+        code: PAIR_TOKEN,
         login: PAIR_TOKEN,
         account: "alex-chen",
         provider: "github",

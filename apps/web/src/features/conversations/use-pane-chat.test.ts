@@ -14,7 +14,7 @@ vi.mock("./conversations-channel-registry.ts", () => ({ getConversationsClient: 
 test("new agent panes inherit the last view choice and existing panes keep their own", () => {
   const client = environmentClient({ via: "local", environmentId: "env" });
   const mount = (address: string, agent = "codex") => {
-    const reference = { environmentId: "env", coreId: "core", address };
+    const reference = { environmentId: "env", coreId: "core", terminalId: address };
     return renderHook(
       (app: string) => usePaneChat(client, reference, true, app, true, `${address}:view`),
       { initialProps: agent },
@@ -62,7 +62,7 @@ test("connecting only while a client opens the conversation, not while Chat cann
   });
   vi.mocked(getConversationsClient).mockReturnValue(createConversationsClient({ rpc }));
   const client = environmentClient({ via: "local", environmentId: "env" });
-  const reference = { environmentId: "env", coreId: "core", address: "c1" };
+  const reference = { environmentId: "env", coreId: "core", terminalId: "c1" };
   const pane = renderHook(
     (live: boolean) => usePaneChat(client, reference, live, "claude-code", false, "c1:view"),
     { initialProps: true },

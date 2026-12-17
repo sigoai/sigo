@@ -68,7 +68,7 @@ function makeSnapshotEvent(
           name: "默认 core",
           freshness: "fresh",
           terminals: terminals.map((t) => ({
-            address: t.address,
+            terminalId: t.address,
             name: t.name ?? null,
             title: t.title ?? "",
             state: t.state,
@@ -90,7 +90,7 @@ function Probe({ client, host = true }: { client: EnvironmentClient; host?: bool
       <span data-testid="freshness">{state.projection?.localCore.freshness ?? "none"}</span>
       <span data-testid="recoveries">{state.recoveries}</span>
       <span data-testid="terminals">
-        {terminals.map((t) => `${t.address}:${t.title}`).join(",")}
+        {terminals.map((t) => `${t.terminalId}:${t.title}`).join(",")}
       </span>
     </div>
   );
@@ -183,7 +183,8 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     function TopologyProbe() {
       const state = useEnvironmentTopology(client, true, true);
       const addresses =
-        state.projection?.directory.cores[0]?.terminals.map((item) => item.address).join(",") ?? "";
+        state.projection?.directory.cores[0]?.terminals.map((item) => item.terminalId).join(",") ??
+        "";
       return (
         <span data-testid="topology">
           {state.status}:{state.projection?.localCore.freshness ?? "none"}:{addresses}
@@ -295,14 +296,14 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
             freshness: "fresh",
             terminals: [
               {
-                address: "t1",
+                terminalId: "t1",
                 name: null,
                 title: "zsh",
                 state: "live",
                 cwd: "/repo/a",
               },
               {
-                address: "t2",
+                terminalId: "t2",
                 name: null,
                 title: "Initial task",
                 state: "finished",
@@ -348,7 +349,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         undefined,
         [
           {
-            address: "cold-1",
+            terminalId: "cold-1",
             name: null,
             title: "fallback",
             state: "live",
@@ -370,7 +371,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "zsh",
           state: "live",
@@ -390,7 +391,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "vim",
           state: "live",
@@ -418,7 +419,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t2",
+          terminalId: "t2",
           name: null,
           title: "Updated agent task",
           state: "finished",
@@ -451,7 +452,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t3",
+          terminalId: "t3",
           name: null,
           title: "bash",
           state: "live",
@@ -512,7 +513,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "zsh",
           state: "live",
@@ -533,7 +534,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "zsh",
           state: "live",
@@ -555,7 +556,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "zsh",
           state: "live",

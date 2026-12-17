@@ -170,7 +170,7 @@ export function choiceSelectsTab(
 interface TerminalKey {
   readonly environmentId: string;
   readonly coreId: string;
-  readonly address: string;
+  readonly terminalId: string;
 }
 
 /** Whether an Inbox terminal is the one that will take focus after in-place presentation; undefined when no hint exists (caller checks focused terminal). */
@@ -182,6 +182,6 @@ export function choiceSelectsTerminal(
   return (
     choice.environmentId === terminal.environmentId &&
     choice.coreId === terminal.coreId &&
-    choice.terminal === terminal.address
+    choice.terminal === terminal.terminalId
   );
 }

@@ -1,4 +1,4 @@
-import { CONTROL_DENIED_DOMAIN_CODE } from "@sigo/daemon-protocol";
+import { DOMAIN_CODES } from "@sigo/daemon-protocol";
 import { applyLayoutEdit, LayoutEditRefused } from "@sigo/layout/client";
 import {
   layoutIds,
@@ -24,7 +24,7 @@ export function spaceCreationFailure(
   if (
     !previouslyUnknown &&
     error instanceof LayoutEditRefused &&
-    error.code === CONTROL_DENIED_DOMAIN_CODE
+    error.code === DOMAIN_CODES.CONTROL_DENIED
   )
     return {
       message: `${label} was not created: this computer does not allow creating terminals.`,

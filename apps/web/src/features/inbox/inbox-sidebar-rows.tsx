@@ -114,7 +114,7 @@ interface RowProps {
 
 function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps) {
   const spaceName = spaceNames.get(
-    terminalSpaceKey(entry.reference.coreId, entry.reference.address),
+    terminalSpaceKey(entry.reference.coreId, entry.reference.terminalId),
   );
   const message = entry.group === "attention" ? entry.message : null;
   const unread = !entry.mark.read;

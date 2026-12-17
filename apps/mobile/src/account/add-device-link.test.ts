@@ -28,7 +28,7 @@ describe("添加设备二维码", () => {
       service: "https://sigo.example",
       environmentId: ENVIRONMENT,
       fingerprint: TOKEN,
-      ticket: TOKEN,
+      code: TOKEN,
       login: TOKEN,
       account: "alex-chen",
       provider: "github",

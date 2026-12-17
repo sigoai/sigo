@@ -46,7 +46,12 @@ export function workbenchTerminalPeekActions({
       focusedTerminal.paneId &&
       focusedTerminal.paneId === position.paneId
     ) {
-      terminalPeekFocus.rememberFocusTarget(focusedTerminal);
+      terminalPeekFocus.rememberFocusTarget({
+        environmentId: focusedTerminal.environmentId,
+        coreId: focusedTerminal.coreId,
+        terminalId: focusedTerminal.address,
+        paneId: focusedTerminal.paneId,
+      });
     }
     setPeekState({
       target: { kind: "terminal", reference },

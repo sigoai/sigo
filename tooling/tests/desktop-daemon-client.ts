@@ -30,33 +30,34 @@ export function readServingHolder(
   }).catch(() => undefined);
 }
 
-/** Finds a terminal by address in the Host daemon's catalog; undefined until its core is connected. */
+/** Finds a terminal by ID in the Host daemon's catalog; undefined until its core is connected. */
 export function findLocalTerminal(
   stateDirectory: string,
-  address = "t7",
+  terminalId = "t7",
 ): Promise<TerminalReference | undefined> {
   return withLocalDaemon(stateDirectory, async (client) => {
-    const { environmentId, targets } = await client.listCatalog({ deadlineMs: 5_000 });
-    const core = targets.find(({ terminals }) =>
-      terminals.some((terminal) => terminal.address === address),
+    const { catalog } = await client.listCatalog({ deadlineMs: 5_000 });
+    if (!catalog) return undefined;
+    const core = catalog.targets.find(({ terminals }) =>
+      terminals.some((terminal) => terminal.terminalId === terminalId),
     );
-    return core && { environmentId, coreId: core.id, address };
+    return core && { environmentId: catalog.environmentId, coreId: core.id, terminalId };
   });
 }
 
 /** Workbench page path of a terminal. */
-export function terminalPagePath({ environmentId, coreId, address }: TerminalReference): string {
-  return `/computers/${environmentId}/terminals/${coreId}/${address}`;
+export function terminalPagePath({ environmentId, coreId, terminalId }: TerminalReference): string {
+  return `/computers/${environmentId}/terminals/${coreId}/${terminalId}`;
 }
 
 /** Reads the Inbox entry of a terminal. */
 export function readLocalInboxEntry(
   stateDirectory: string,
-  address = "t7",
+  terminalId = "t7",
 ): Promise<InboxEntry | undefined> {
   return withLocalDaemon(stateDirectory, async ({ rpc }) => {
     const { entries } = await getProtoInbox(rpc, AbortSignal.timeout(5_000));
-    return entries.find(({ reference }) => reference.address === address);
+    return entries.find(({ reference }) => reference.terminalId === terminalId);
   });
 }
 

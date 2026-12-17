@@ -15,7 +15,7 @@ import {
   CoreHealthState,
   CoreSourceKind,
   RelayHealthState,
-  TerminalService,
+  WorkbenchService,
   createDaemonRpcServer,
   decodeOpenHeader,
   EnvironmentService,
@@ -192,19 +192,21 @@ describe("unix socket carrier and local proto daemon client", () => {
           degraded: [],
         }));
 
-        rpc.handleUnary(TerminalService.method.listCatalog, () => ({
-          environmentId: "local-test-env",
-          name: "This computer",
-          targets: [
-            {
-              id: "core-1",
-              name: "Local core",
-              socketPath: "/tmp/core.sock",
-              status: "ready",
-              terminals: [{ address: "t7", name: "probe", title: "probe", state: "running" }],
-              spaces: [],
-            },
-          ],
+        rpc.handleUnary(WorkbenchService.method.getCatalog, () => ({
+          catalog: {
+            environmentId: "local-test-env",
+            name: "This computer",
+            targets: [
+              {
+                id: "core-1",
+                name: "Local core",
+                socketPath: "/tmp/core.sock",
+                status: "ready",
+                terminals: [{ terminalId: "t7", name: "probe", title: "probe", state: "running" }],
+                spaces: [],
+              },
+            ],
+          },
         }));
 
         session.onStream((stream) => {
@@ -276,8 +278,8 @@ describe("unix socket carrier and local proto daemon client", () => {
       expect(diagnostics.core?.state).toBe(CoreHealthState.REACHABLE);
       expect(diagnostics.relay).toBe(RelayHealthState.UNCONFIGURED);
 
-      const catalog = await client.listCatalog();
-      expect(catalog.targets[0]?.id).toBe("core-1");
+      const { catalog } = await client.listCatalog();
+      expect(catalog?.targets[0]?.id).toBe("core-1");
 
       const channel = await client.openTerminalRecords();
       try {
@@ -286,7 +288,7 @@ describe("unix socket carrier and local proto daemon client", () => {
             kind: "mount",
             mountId: 1,
             visible: true,
-            reference: { environmentId: "local-test-env", coreId: "core-1", address: "t7" },
+            reference: { environmentId: "local-test-env", coreId: "core-1", terminalId: "t7" },
           },
           { kind: "take", mountId: 1, takeId: 1, cols: 80, rows: 24 },
         );
@@ -309,7 +311,7 @@ describe("unix socket carrier and local proto daemon client", () => {
       expect(terminalsRes.status).toBe(200);
       const directory = await terminalsRes.json();
       expect(directory.environmentId).toBe("local-test-env");
-      expect(directory.cores[0]?.terminals[0]?.address).toBe("t7");
+      expect(directory.cores[0]?.terminals[0]?.terminalId).toBe("t7");
 
       await assert.rejects(
         () =>

@@ -3,6 +3,7 @@ import {
   DaemonRpcError,
   decodeOpenHeader,
   decodeResponseFrame,
+  encodeProto,
   InboxService,
   StatusCode,
   type DaemonRpcClient,
@@ -20,7 +21,6 @@ import type { Session, Stream } from "@sigo/secure-channel";
 
 import {
   applyInboxEvent,
-  INBOX_SUBSCRIPTION_PATH,
   type InboxCursor,
   type InboxEvent,
   type TerminalInbox,
@@ -288,17 +288,17 @@ function acceptEarlyInbox(
   return publishInboxEvents(readEarlyInboxEvents(stream, signal), resumeCursor);
 }
 
-const encoder = new TextEncoder();
-
 /** The interactive Inbox, requested in the handshake so it arrives with the first server frames. */
 export const inboxChannelTopic: ChannelTopic<TerminalInbox> = {
   key: topicKey(InboxService.method.streamInbox),
   name: "inbox",
   early: {
-    // The Host daemon reads this handshake operation as JSON until its early intent moves to Protobuf.
     intent: (cursor) => ({
-      operation: INBOX_SUBSCRIPTION_PATH,
-      payload: encoder.encode(JSON.stringify({ cursor })),
+      operation: InboxService.method.streamInbox.path,
+      payload: encodeProto(InboxService.method.streamInbox.input, {
+        enableResume: true,
+        ...(cursor && { resumeCursor: { id: cursor.generation, seq: cursor.seq } }),
+      }),
     }),
     accept: acceptEarlyInbox,
   },

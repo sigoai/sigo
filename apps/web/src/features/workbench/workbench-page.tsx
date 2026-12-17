@@ -197,7 +197,8 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
     directory,
   );
   const pinnedPeek = Boolean(
-    terminalPeek && locateTerminal(peekLayout.data?.value ?? null, terminalPeek.address, undefined),
+    terminalPeek &&
+    locateTerminal(peekLayout.data?.value ?? null, terminalPeek.terminalId, undefined),
   );
   const terminalPeekFocus = usePeekFocusRestore(
     terminalPeekVisible,

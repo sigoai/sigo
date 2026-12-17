@@ -63,7 +63,7 @@ export function useQuickReply(
     onSuccess: (result, { token }) => {
       if (!result) return;
       if (result.status !== "sent") setStale(result);
-      else if (result.agent?.state === "blocked") {
+      else if (result.agent?.state === "needs_you") {
         if (connectionToken() === token) void preview.refetch();
       } else onAnswered();
     },

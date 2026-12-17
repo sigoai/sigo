@@ -41,7 +41,7 @@ async function probeCore(
     expect(reply.status).toBe(200);
     const { cores } = terminalDirectorySchema.parse(reply.body);
     coreId = cores.find(({ terminals }) =>
-      terminals.some(({ address }) => address === "t7"),
+      terminals.some(({ terminalId: address }) => address === "t7"),
     )?.coreId;
     expect(coreId).toBeDefined();
   }).toPass({ timeout: 20_000 });
@@ -55,7 +55,7 @@ async function observe(
   session: TestEnvironmentChannel,
   coreId: string,
 ) {
-  const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+  const reference = { environmentId: target.environmentId, coreId, terminalId: "t7" };
   const { status, channel } = await openDeviceRecords(target, device, session);
   expect(status).toBe(200);
   const records = channel!;

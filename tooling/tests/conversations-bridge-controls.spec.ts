@@ -156,11 +156,11 @@ test("Chat for a bridge terminal shows the agent's settings and commands, and st
     const again = bridge("agy-again");
     const owner = await local.owner();
     type Inbox = {
-      entries: { reference: { environmentId: string; coreId: string; address: string } }[];
+      entries: { reference: { environmentId: string; coreId: string; terminalId: string } }[];
     };
     const reference = async () =>
       ((await (await owner("/api/inbox")).json()) as Inbox).entries.find(
-        (entry) => entry.reference.address === again,
+        (entry) => entry.reference.terminalId === again,
       )?.reference;
     await expect.poll(reference, { timeout: 15_000 }).toBeTruthy();
     const channel = (await openLoopbackConversationsChannel(local.origin, owner.cookie)).channel!;

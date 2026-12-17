@@ -131,10 +131,10 @@ function makeEntry(
   over: Partial<InboxEntry> = {},
 ): InboxEntry {
   return {
-    reference: { environmentId, coreId: "core-1", address },
+    reference: { environmentId, coreId: "core-1", terminalId: address },
     createdAt: NOW - 600_000,
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title: "Metrics API",
     agent: "claude",
     kind: "permission",
@@ -145,7 +145,7 @@ function makeEntry(
     parent: null,
     cwd: "/srv/service-api",
     request: {
-      reference: { environmentId, coreId: "core-1", address },
+      reference: { environmentId, coreId: "core-1", terminalId: address },
       createdAt: NOW - 600_000,
       turn: 2,
       blockedAt: NOW - 240_000,
@@ -206,7 +206,7 @@ describe("InboxScreen offline state (IOSStateOffline)", () => {
         entries: [
           makeEntry("vps", "t2", {
             group: "attention",
-            state: "blocked",
+            state: "needs_you",
             kind: "permission",
             title: "Metrics API",
             message: "Should not appear while offline",

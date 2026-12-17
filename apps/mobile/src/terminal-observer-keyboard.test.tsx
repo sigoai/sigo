@@ -404,7 +404,7 @@ describe("automatic switching for full-screen programs and hardware keyboards (S
   const pane = terminalDraftTargetFromLink({
     service: new URL("https://example.test"),
     environmentId: "env",
-    reference: { environmentId: "env", coreId: "core", address: "t1" },
+    reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
     href: "sigo://remote?environment=env&core=core&terminal=t1",
   });
   const primary: TerminalModes = {

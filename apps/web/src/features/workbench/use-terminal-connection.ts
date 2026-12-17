@@ -83,7 +83,7 @@ export function useTerminalConnection(
     attachViewport,
     onConnectionEnd,
   } = options;
-  const { environmentId, coreId, address } = reference;
+  const { environmentId, coreId, terminalId: address } = reference;
   const stores = useOptionalWorkbenchStores();
   const windowScene = useContext(WindowSceneContext);
   const desktopBridge = useDesktopBridge();
@@ -122,12 +122,12 @@ export function useTerminalConnection(
     const current = startTerminalSession({
       client,
       windowScene,
-      reference: { environmentId, coreId, address },
+      reference: { environmentId, coreId, terminalId: address },
       fileLinks: createTerminalFileLinkAction({
         openPeek: (target) => requestOpenFilePeek(stores, target),
         client,
         desktopBridge,
-        reference: { environmentId, coreId, address },
+        reference: { environmentId, coreId, terminalId: address },
         computerName: () => computerNameNow(),
         terminalTitle: () => titleNow(),
       }),

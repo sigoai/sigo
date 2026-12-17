@@ -5,11 +5,10 @@ import { join } from "node:path";
 import {
   createDaemonRpcServer,
   DaemonRpcError,
+  DOMAIN_CODES,
   EnvironmentService,
   StatusCode,
   TerminalDirectoryService,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
@@ -109,8 +108,8 @@ describe("desktop Unix socket proto daemon protocol", () => {
 
   it("rejects typed calls with the update action when hello reports an incompatible client or daemon", async () => {
     for (const { domainCode, action, daemonVersion } of [
-      { domainCode: UPDATE_CLIENT_DOMAIN_CODE, action: "update_client", daemonVersion: "3.0.0" },
-      { domainCode: UPDATE_DAEMON_DOMAIN_CODE, action: "update_daemon", daemonVersion: "0.7.0" },
+      { domainCode: DOMAIN_CODES.UPDATE_CLIENT, action: "update_client", daemonVersion: "3.0.0" },
+      { domainCode: DOMAIN_CODES.UPDATE_DAEMON, action: "update_daemon", daemonVersion: "0.7.0" },
     ] as const) {
       const temp = makeTempStateDirectory();
       cleanups.push(() => temp.close());

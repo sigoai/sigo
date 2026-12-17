@@ -93,7 +93,7 @@ export function useChatRequest(
   const [answered, setAnswered] = useState<string>();
   const local = client.target.via === "local";
   const live: Card | undefined =
-    enabled && entry?.state === "blocked" && entry.request
+    enabled && entry?.state === "needs_you" && entry.request
       ? {
           key: requestKey(entry.request),
           request: entry.request,
@@ -101,7 +101,7 @@ export function useChatRequest(
           titled: !entry.message,
         }
       : askedCard(
-          enabled && entries ? chatAsked(entries, entry?.state === "working") : undefined,
+          enabled && entries ? chatAsked(entries, entry?.state === "in_progress") : undefined,
           answered,
         );
 

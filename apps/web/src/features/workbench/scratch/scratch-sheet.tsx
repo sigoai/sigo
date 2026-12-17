@@ -112,7 +112,7 @@ export function ScratchSheet({
   const liveTerminal = useEnvironmentTerminal(
     sessionClient,
     session?.reference.coreId,
-    session?.reference.address,
+    session?.reference.terminalId,
     Boolean(session && active && isPresent),
   );
   const terminal = session
@@ -120,7 +120,7 @@ export function ScratchSheet({
         sessionClient,
         liveTerminal,
         core?.terminals,
-        session.reference.address,
+        session.reference.terminalId,
       )
     : undefined;
   const finished = terminal?.state === "finished";
@@ -130,7 +130,7 @@ export function ScratchSheet({
   const recoveries =
     useMachineTargetRecovery(session?.reference.coreId ?? "", core?.machine) + coreLink.recoveries;
   const sessionKey = session
-    ? `${session.reference.coreId}:${session.reference.address}:${recoveries}`
+    ? `${session.reference.coreId}:${session.reference.terminalId}:${recoveries}`
     : undefined;
   const ready = sessionKey !== undefined && readyKey === sessionKey;
   const machineOffline = isMachineTargetOffline(core?.machine);
@@ -168,7 +168,7 @@ export function ScratchSheet({
     const bounds = sheetRef.current?.getBoundingClientRect();
     const reference = session.reference;
     setPinning(true);
-    const started = pinTarget.split(session.reference.address, {
+    const started = pinTarget.split(session.reference.terminalId, {
       direction: "right",
       onExisting() {
         setPinning(false);
@@ -259,7 +259,7 @@ export function ScratchSheet({
       ref={sheetRef}
       className="scratch-sheet"
       data-scratch-sheet=""
-      data-scratch-address={session?.reference.address}
+      data-scratch-address={session?.reference.terminalId}
       data-scratch-root={session?.root}
       data-scratch-zoomed={zoomed || undefined}
       data-core={coreLost && coreLink.showConnectionNotice ? "lost" : undefined}
@@ -328,7 +328,7 @@ export function ScratchSheet({
               <ScratchSheetFallback error={state.error} onRetry={actions.onRetry} />
             ) : (
               <SingleTerminalStage
-                terminal={session.reference.address}
+                terminal={session.reference.terminalId}
                 spaceId="scratch-terminal"
                 paneId="scratch-terminal"
               >
@@ -339,7 +339,7 @@ export function ScratchSheet({
                     sessionClient?.target.via === "local" &&
                     !!core &&
                     !core.machine &&
-                    !session.reference.address.includes("/")
+                    !session.reference.terminalId.includes("/")
                   }
                   title={session.name ? `Scratch · ${session.name}` : "Scratch"}
                   targetLoss={targetLoss}

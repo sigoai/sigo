@@ -97,7 +97,7 @@ test("kitty image printed in a real PTY draws on the canvas and moves with its t
     );
     await seedSinglePaneSpace(
       core.socketPath,
-      terminalRerunReceiptSchema.parse(JSON.parse(shell)).address,
+      terminalRerunReceiptSchema.parse(JSON.parse(shell)).terminalId,
     );
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const screen = await captureScreen(page);

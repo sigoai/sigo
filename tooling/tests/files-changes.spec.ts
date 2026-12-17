@@ -37,7 +37,7 @@ async function findTerminalReference(
       return {
         environmentId: directory.environmentId,
         coreId: core.coreId,
-        address: terminal.address,
+        terminalId: terminal.terminalId,
       };
     }
   }
@@ -386,7 +386,7 @@ test.describe("Files rail working-tree markers and Changes list E2E", () => {
                       root: {
                         type: "block",
                         id: "pane-repo",
-                        content: { terminal: repoRef.address },
+                        content: { terminal: repoRef.terminalId },
                       },
                     },
                   ],

@@ -33,8 +33,8 @@ function layout(...spaces: { id: string; name: string | null; terminal: string }
 }
 
 const cores = [
-  { coreId: "core-a", terminals: [{ address: "t7" }, { address: "t9" }] },
-  { coreId: "core-b", terminals: [{ address: "t7" }] },
+  { coreId: "core-a", terminals: [{ terminalId: "t7" }, { terminalId: "t9" }] },
+  { coreId: "core-b", terminals: [{ terminalId: "t7" }] },
 ];
 
 describe("terminalSpaceNames", () => {

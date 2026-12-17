@@ -116,7 +116,7 @@ function useTerminalInbox(
   return {
     entry: entries.find((entry) => sameTerminalReference(entry.reference, reference)),
     others: entries.filter(
-      (entry) => entry.state === "blocked" && !sameTerminalReference(entry.reference, reference),
+      (entry) => entry.state === "needs_you" && !sameTerminalReference(entry.reference, reference),
     ).length,
   };
 }
@@ -151,7 +151,7 @@ export function TerminalChat({
 }) {
   usePageHeader(pageHeader);
   const client = active ? conversationsClientFor(environment) : undefined;
-  const { address, coreId, environmentId } = reference;
+  const { terminalId: address, coreId, environmentId } = reference;
   const cache = useMemo(
     () =>
       mobileOfflineSnapshot(
@@ -184,15 +184,14 @@ export function TerminalChat({
     onNotice: setNotice,
   });
   const now = useNow();
-  const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
+  const request = entry?.state === "needs_you" && entry.request ? entry.request : undefined;
   // The question that was answered from here, which the conversation can still show open (decision 0131).
   const [answered, setAnswered] = useState<string>();
   // The question and its options as the agent's adapter reports them (decision 0131): an Inbox request's, else a
   // question the agent asked without stopping for it, while it works.
+  const inProgress = entry?.state === "in_progress";
   const asked =
-    !request && state.status === "open"
-      ? chatAsked(state.entries, entry?.state === "working")
-      : undefined;
+    !request && state.status === "open" ? chatAsked(state.entries, inProgress) : undefined;
   const prompt =
     request && entry
       ? chatPrompt(state.status === "open" ? state.entries : undefined, {
@@ -404,7 +403,7 @@ export function TerminalChat({
         offlineSnapshot={saved}
         onSend={send}
         // Stop shows while core reports the agent working (SIGO-511).
-        onStop={client && state.status === "open" && entry?.state === "working" ? stop : undefined}
+        onStop={client && state.status === "open" && inProgress ? stop : undefined}
         onKey={onKey}
         onAnswer={onAnswer}
         onTerminal={onTerminal}

@@ -10,7 +10,7 @@ import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
 import { replyNoticeAction, sendCardReply } from "./card-reply.ts";
 
 const REQUEST: InboxRequest = {
-  reference: { environmentId: "env", coreId: "core", address: "t1" },
+  reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
   createdAt: 1,
   turn: 1,
   blockedAt: 2,

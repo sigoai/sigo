@@ -101,7 +101,13 @@ export function FollowUpOutcome({
       {item.status === "active" && terminal && openTerminal && (
         <Button
           variant="ghost"
-          onPress={() => openTerminal({ environmentId: item.environmentId, ...terminal })}
+          onPress={() =>
+            openTerminal({
+              environmentId: item.environmentId,
+              coreId: terminal.coreId,
+              terminalId: terminal.address,
+            })
+          }
         >
           Open
         </Button>

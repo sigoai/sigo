@@ -14,9 +14,9 @@ vi.mock("@sigo/notifications/client", () => ({ openInboxFromPush: vi.fn() }));
 
 const SERVICE = new URL("http://127.0.0.1:8791");
 const TARGET: InboxTarget = {
-  terminal: { environmentId: "env", coreId: "core", address: "t1" },
+  terminal: { environmentId: "env", coreId: "core", terminalId: "t1" },
 };
-const REFERENCE = { environmentId: "env", coreId: "core", address: "t1" };
+const REFERENCE = { environmentId: "env", coreId: "core", terminalId: "t1" };
 
 let latest: ReturnType<typeof useVerification> | undefined;
 

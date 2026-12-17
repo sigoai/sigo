@@ -35,10 +35,12 @@ function apply(
               terminals: [
                 ...core.terminals.map(
                   (terminal) =>
-                    upserts.find(({ address }) => address === terminal.address) ?? terminal,
+                    upserts.find(({ terminalId: address }) => address === terminal.terminalId) ??
+                    terminal,
                 ),
                 ...upserts.filter(
-                  ({ address }) => !core.terminals.some((terminal) => terminal.address === address),
+                  ({ terminalId: address }) =>
+                    !core.terminals.some((terminal) => terminal.terminalId === address),
                 ),
               ],
             }

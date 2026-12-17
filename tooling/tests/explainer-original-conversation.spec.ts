@@ -128,7 +128,7 @@ test("Claude Code delivers to original conversation without interrupting or wipi
               {
                 operationId: crypto.randomUUID(),
                 coreId: coreId!,
-                terminalAddress: originalAddress,
+                terminalId: originalAddress,
                 agent: "claude-code",
                 conversationId: session1,
               },
@@ -481,7 +481,7 @@ test("Codex delivers sequentially to original conversation with busy/draft safet
             {
               operationId: crypto.randomUUID(),
               coreId: coreId!,
-              terminalAddress: originalAddress,
+              terminalId: originalAddress,
               agent: "codex",
               conversationId: sessionId,
             },

@@ -160,12 +160,12 @@ test("Relay Inbox display topic stays ordered and consistent with sigo inbox acr
             () =>
               cached?.value.entries
                 .filter((e) => e.group === "attention")
-                .map((e) => e.reference.address) ?? [],
+                .map((e) => e.reference.terminalId) ?? [],
             { timeout: 15_000 },
           )
           .toEqual(initialCliRows.map((a) => a.address));
 
-        expect(cached?.value.entries.map((e) => [e.group, e.reference.address])).toEqual(
+        expect(cached?.value.entries.map((e) => [e.group, e.reference.terminalId])).toEqual(
           expect.arrayContaining([
             ["attention", secondBlocked.address],
             ["attention", firstBlocked.address],
@@ -185,7 +185,7 @@ test("Relay Inbox display topic stays ordered and consistent with sigo inbox acr
         expect(
           cached?.value.entries
             .filter((e) => e.group === "attention")
-            .map((e) => e.reference.address),
+            .map((e) => e.reference.terminalId),
         ).toEqual(initialCliRows.map((a) => a.address));
 
         // Mutate agent state while Computer is offline: the working agent becomes the newest Needs-you row.
@@ -222,7 +222,7 @@ test("Relay Inbox display topic stays ordered and consistent with sigo inbox acr
             () =>
               cached?.value.entries
                 .filter((e) => e.group === "attention")
-                .map((e) => e.reference.address) ?? [],
+                .map((e) => e.reference.terminalId) ?? [],
             { timeout: 20_000 },
           )
           .toEqual(recoveredCliRows.map((a) => a.address));

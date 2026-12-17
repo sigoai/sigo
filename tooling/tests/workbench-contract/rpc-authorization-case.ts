@@ -5,7 +5,6 @@ import {
   AgentService,
   BotSnapshotsService,
   BotsService,
-  ComputerService,
   ConnectorsService,
   ConversationsService,
   CoreManagementService,
@@ -20,12 +19,13 @@ import {
   FilesService,
   InboxService,
   LayoutService,
+  LivePreviewService,
   ModelAccessService,
   NativeExplainerService,
   NotificationsService,
   OwnerAccessService,
-  RemoteComputerService,
-  RemoteComputerTargetService,
+  PeerEnvironmentService,
+  PeerEnvironmentTargetService,
   RoutinesService,
   SkillsService,
   SourceComparisonService,
@@ -71,6 +71,7 @@ const WORKBENCH: Policy = { "untrusted-device": SESSION_REQUIRED };
 const RUNTIME_SERVICES = [
   BotsService,
   BotSnapshotsService,
+  LivePreviewService,
   ModelAccessService,
   ConnectorsService,
   RoutinesService,
@@ -90,9 +91,8 @@ const MIGRATED_SERVICES = [
   ExplainerPublicationService,
   ExplainerService,
   WorkspaceReplicaService,
-  ComputerService,
-  RemoteComputerService,
-  RemoteComputerTargetService,
+  PeerEnvironmentService,
+  PeerEnvironmentTargetService,
   TerminalService,
   TerminalDirectoryService,
   LayoutService,
@@ -151,12 +151,16 @@ const HUMAN_WORKBENCH_ORIGIN_METHODS = new Set<ProtoMethodSpec>([
 /** Policy of every method of every public service (`device.logout` stays last). */
 const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [environment.hello, PUBLIC],
+  [environment.ping, PUBLIC],
   [environment.status, LOCAL_OWNER],
   [environment.diagnostics, LOCAL_OWNER],
+  [environment.prepareRestart, LOCAL_OWNER],
+  [environment.mutateEnvironment, LOCAL_OWNER],
+  [environment.refreshLink, LOCAL_OWNER],
   ...allMethods(EnvironmentStreamService, WORKBENCH),
   ...allMethods(CoreManagementService, LOCAL_OWNER),
   [device.redeemGrant, RELAY_DEVICE],
-  [device.redeemTicket, RELAY_DEVICE],
+  [device.redeemAddDeviceCode, RELAY_DEVICE],
   [device.getApprovalStatus, RELAY_DEVICE],
   [device.listDevices, TRUSTED_RELAY_DEVICE],
   [device.setPolicy, TRUSTED_RELAY_DEVICE],
@@ -178,13 +182,10 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [explainerPublication.decidePublicationConsent, WORKBENCH],
   ...allMethods(ExplainerService, LOCAL_OWNER),
   ...allMethods(WorkspaceReplicaService, LOCAL_OWNER),
-  ...allMethods(ComputerService, LOCAL_OWNER),
-  ...allMethods(RemoteComputerService, LOCAL_OWNER),
-  ...allMethods(RemoteComputerTargetService, TRUSTED_RELAY_DEVICE),
-  [terminal.listCatalog, WORKBENCH],
+  ...allMethods(PeerEnvironmentService, LOCAL_OWNER),
+  ...allMethods(PeerEnvironmentTargetService, TRUSTED_RELAY_DEVICE),
   [terminal.sendInput, LOCAL_OWNER],
   [terminal.execProgram, LOCAL_OWNER],
-  [terminal.prepareRestart, LOCAL_OWNER],
   [directory.listDirectory, WORKBENCH],
   [directory.rerunTerminal, WORKBENCH],
   [directory.readFinishedScreen, WORKBENCH],
@@ -210,7 +211,7 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
  * protobuf proves authorization and capability revalidation passed (decode fails with
  * `INVALID_ARGUMENT`) without restarting the test daemon.
  */
-const MALFORMED_ON_ALLOW = new Set<ProtoMethodSpec>([terminal.prepareRestart]);
+const MALFORMED_ON_ALLOW = new Set<ProtoMethodSpec>([environment.prepareRestart]);
 
 type RequestMode = "none" | "empty" | "malformed";
 

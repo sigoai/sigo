@@ -29,7 +29,7 @@ interface FrameMainProps {
   currentBot: { page: boolean; environmentId: string | undefined; botId: string | undefined };
   selectedSpace: { coreId: string; spaceId: string } | undefined;
   terminalPeekVisible: boolean;
-  terminalPeek: { environmentId: string; coreId: string; address: string } | null;
+  terminalPeek: { environmentId: string; coreId: string; terminalId: string } | null;
   pinnedPeek: boolean;
   directory: TerminalDirectory | undefined;
   sidebarOpen: boolean;
@@ -44,7 +44,7 @@ interface FrameMainProps {
   windowScene: ReturnType<typeof useWindowScene>;
   closeTerminalPeek: (
     restoreFocus?: boolean,
-    expected?: { environmentId: string; coreId: string; address: string },
+    expected?: { environmentId: string; coreId: string; terminalId: string },
   ) => void;
 }
 

@@ -54,7 +54,7 @@ export function spaceTabSections(source: SpaceTabsSource): PaletteSection[] {
     const rows = [...new Set(panes)].flatMap((address) => {
       const item = items.get(itemRefKey({ kind: "terminal", environmentId, coreId, address }));
       if (!item) return [];
-      const terminal = terminals.find((entry) => entry.address === address);
+      const terminal = terminals.find((entry) => entry.terminalId === address);
       const { subtitle: _omitted, subtitleTerms: _allPaneNames, ...rest } = item;
       const subtitle = insideSubtitle(item, terminal, source);
       const subtitleTerms = paneNames.get(address);

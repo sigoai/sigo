@@ -37,19 +37,39 @@ const BANNED_IDENTIFIERS = new Set([
   "protoMobileHandlers",
   "openRequest",
   "openUpgrade",
+  "CHANNEL_PING_PATH",
+  "INBOX_SUBSCRIPTION_PATH",
+  "INBOX_DISPLAY_SUBSCRIPTION_PATH",
+  "openChannelStream",
+  "readChannelStream",
+  "requestChannelSession",
+  "RemoteComputerService",
+  "RemoteComputerTargetService",
+  "redeemMobileTicket",
+  "redeemAddDeviceTicket",
+  "issueAddDeviceTicket",
+  "getAddDeviceTicketStatus",
+  "cancelAddDeviceTicket",
 ]);
 
 /** Identifier patterns removed with the pseudo-HTTP `/api/*` translation layer (ADR-0084). */
 const BANNED_IDENTIFIER_PATTERNS = [
   /^callProto[A-Za-z0-9]*Route$/,
   /^openProto[A-Za-z0-9]*ChannelRequest$/,
+  /^[A-Z0-9_]+_DOMAIN_CODE$/,
 ];
 
 /** Retired pseudo-HTTP route strings and shim module specifiers (ADR-0084). */
 const BANNED_STRING_PATTERNS = [
   /\/api\/explainers\/(?:compare-sources|read-source-diff|publication-consent(?:\/decide)?|authorize-follow-up|probe-follow-up-responder)\b/,
   /\/api\/files\/channel\b/,
+  /\/api\/channel\/ping\b/,
+  /\/api\/channel\/topics\/inbox\b/,
+  /\/api\/inbox\/stream\b/,
+  /\/sigo\.terminal\.v1\./,
+  /\/sigo\.environment\.v1\.(?:ComputerService|RemoteComputerService|RemoteComputerTargetService)\b/,
   /(?:^|\/)channel-worker-proto(?:\.ts)?$/,
+  /(?:^|\/)channel-stream(?:\.ts)?$/,
 ];
 
 /** Return a violation message when a production identifier re-introduces a deleted shim, or null. */

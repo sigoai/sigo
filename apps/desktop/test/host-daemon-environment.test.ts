@@ -4,9 +4,9 @@ import {
   CorePowerState,
   createDaemonRpcServer,
   DaemonRpcError,
+  DOMAIN_CODES,
   EnvironmentService,
   NotificationsService,
-  OWNER_ONLY_DOMAIN_CODE,
   StatusCode,
   TerminalDirectoryService,
   type DaemonRpcServer,
@@ -57,12 +57,12 @@ test("reads the local Environment once and retries after a refusal", async () =>
     daemon.handleUnary(CoreManagementService.method.getLocalEnvironment, () => {
       calls += 1;
       if (calls === 1)
-        throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, OWNER_ONLY_DOMAIN_CODE, "refused");
+        throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, DOMAIN_CODES.OWNER_ONLY, "refused");
       return { id: "env-1", name: "workstation" };
     });
   });
 
-  await expect(environment.local()).rejects.toMatchObject({ domainCode: OWNER_ONLY_DOMAIN_CODE });
+  await expect(environment.local()).rejects.toMatchObject({ domainCode: DOMAIN_CODES.OWNER_ONLY });
   expect(await environment.local()).toEqual({ id: "env-1", name: "workstation" });
   expect(await environment.local()).toEqual({ id: "env-1", name: "workstation" });
   expect(calls).toBe(2);
@@ -94,29 +94,29 @@ test("reads the Account link and links with the desktop Account session", async 
 
 test("stages screenshot bytes unchanged and reports a missing terminal", async () => {
   const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]);
-  const staged: { name: string; address: string | undefined; data: number[] }[] = [];
+  const staged: { name: string; terminalId: string | undefined; data: number[] }[] = [];
   const environment = environmentAgainst((daemon) => {
     daemon.handleUnary(TerminalDirectoryService.method.stageScreenshot, (request) => {
-      if (request.target?.address !== "t7")
+      if (request.target?.terminalId !== "t7")
         throw new DaemonRpcError(StatusCode.NOT_FOUND, "terminal_unavailable", "missing");
       staged.push({
         name: request.name,
-        address: request.target.address,
+        terminalId: request.target.terminalId,
         data: [...request.data],
       });
       return { path: "/core/files/t7/Screenshot.png" };
     });
   });
-  const target = { environmentId: "env-1", coreId: "core-1", address: "t7" };
+  const target = { environmentId: "env-1", coreId: "core-1", terminalId: "t7" };
 
   expect(await environment.stageScreenshot(target, "Screenshot.png", bytes, signal())).toBe(
     "/core/files/t7/Screenshot.png",
   );
   expect(staged).toEqual([
-    { name: "Screenshot.png", address: "t7", data: [0x89, 0x50, 0x4e, 0x47, 0x00, 0xff] },
+    { name: "Screenshot.png", terminalId: "t7", data: [0x89, 0x50, 0x4e, 0x47, 0x00, 0xff] },
   ]);
   await expect(
-    environment.stageScreenshot({ ...target, address: "t8" }, "Screenshot.png", bytes, signal()),
+    environment.stageScreenshot({ ...target, terminalId: "t8" }, "Screenshot.png", bytes, signal()),
   ).rejects.toMatchObject({ domainCode: "terminal_unavailable" });
 });
 

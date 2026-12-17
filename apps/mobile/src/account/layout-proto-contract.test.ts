@@ -1,9 +1,8 @@
 import {
-  CORE_UNAVAILABLE_DOMAIN_CODE,
   createDaemonRpcServer,
   DaemonRpcError,
+  DOMAIN_CODES,
   LayoutService,
-  PREVIEW_UNAVAILABLE_DOMAIN_CODE,
   StatusCode,
   TerminalDirectoryService,
   type DaemonRpcServer,
@@ -18,7 +17,7 @@ import { AccessRefused } from "../environment/join.ts";
 import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
 
 const generation = "0ac42c3c-6eb3-4346-98e4-31a73b3d5b55";
-const reference = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+const reference = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
 
 function layoutSnapshot(version: number, spaceName: string) {
   const root = { id: "p1", type: "block", content: { type: "terminal", address: "t1" } };
@@ -133,7 +132,7 @@ describe("Mobile LayoutService & TerminalDirectoryService Protobuf contract", ()
       server.handleServerStream(LayoutService.method.watchLayout, async function* () {
         throw new DaemonRpcError(
           StatusCode.UNAVAILABLE,
-          CORE_UNAVAILABLE_DOMAIN_CODE,
+          DOMAIN_CODES.CORE_UNAVAILABLE,
           "Core offline",
         );
       });
@@ -228,7 +227,7 @@ describe("Mobile LayoutService & TerminalDirectoryService Protobuf contract", ()
         async function* () {
           throw new DaemonRpcError(
             StatusCode.UNAVAILABLE,
-            PREVIEW_UNAVAILABLE_DOMAIN_CODE,
+            DOMAIN_CODES.PREVIEW_UNAVAILABLE,
             "Previews unavailable",
           );
         },

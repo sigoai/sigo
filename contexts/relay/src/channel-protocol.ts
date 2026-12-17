@@ -1,7 +1,5 @@
 import { z } from "zod";
 
-export const CHANNEL_PING_PATH = "/api/channel/ping";
-
 export const channelAccessReplySchema: z.ZodType<{
   status: "trusted" | "untrusted" | "revoked";
   challenge?: string | undefined;

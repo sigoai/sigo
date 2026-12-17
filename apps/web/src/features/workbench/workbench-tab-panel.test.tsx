@@ -249,18 +249,18 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
             name: "Default core",
             freshness: "fresh",
             terminals: [
-              { address: "t1", name: null, title: "shell-1", state: "live" },
+              { terminalId: "t1", name: null, title: "shell-1", state: "live" },
               {
-                address: "t2",
+                terminalId: "t2",
                 name: null,
                 title: "build-job",
                 state: "finished",
                 exitCode: 2,
                 finishedAt: Date.now() - 60_000,
               },
-              { address: "t3", name: null, title: "bg-agent", state: "live" },
+              { terminalId: "t3", name: null, title: "bg-agent", state: "live" },
               {
-                address: "t4",
+                terminalId: "t4",
                 name: null,
                 title: "done-script",
                 state: "finished",
@@ -311,7 +311,7 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
       generation: 1,
       coreId: "core-1",
       freshness: "fresh",
-      upserts: [{ address: "t1", name: null, title: "nvim-1", state: "live" }],
+      upserts: [{ terminalId: "t1", name: null, title: "nvim-1", state: "live" }],
     });
     streams[0]!.push({
       kind: "delta",
@@ -319,7 +319,7 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
       generation: 1,
       coreId: "core-1",
       freshness: "fresh",
-      upserts: [{ address: "t3", name: null, title: "bg-agent-updated", state: "live" }],
+      upserts: [{ terminalId: "t3", name: null, title: "bg-agent-updated", state: "live" }],
     });
 
     await waitFor(() => {
@@ -477,7 +477,7 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
               coreId: "core-m1",
               name: "devbox",
               freshness: "fresh",
-              terminals: [{ address: "tm1", name: null, title: "remote-shell", state: "live" }],
+              terminals: [{ terminalId: "tm1", name: null, title: "remote-shell", state: "live" }],
             },
           ],
         },

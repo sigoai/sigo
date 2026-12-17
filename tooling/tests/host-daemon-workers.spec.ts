@@ -134,7 +134,7 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
     const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
     const coreId = directory.cores[0]?.coreId;
     if (!coreId) throw new Error("Missing isolated core.");
-    const reference = { environmentId: target.environmentId, coreId, address: streamAddress };
+    const reference = { environmentId: target.environmentId, coreId, terminalId: streamAddress };
 
     const device = await createDevice();
     const session = await linked.trust(device, { name: "Continuous stream peer", kind: "browser" });
@@ -240,14 +240,14 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
         kind: "mount",
         mountId: 1,
         visible: true,
-        reference: { environmentId: target.environmentId, coreId, address: "t7" },
+        reference: { environmentId: target.environmentId, coreId, terminalId: "t7" },
       },
       { kind: "take", mountId: 1, rows: 24, cols: 80, takeId: 1 },
     );
     const control = await live.control(1, 1);
     expect(control).toMatchObject({ take: "taken", owner: "self" });
 
-    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const reference = { environmentId: target.environmentId, coreId, terminalId: "t7" };
     const archived = (await openDeviceRecords(target, device, session)).channel;
     if (!archived) throw new Error("Missing archival terminal stream.");
     archived.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
@@ -321,7 +321,7 @@ test("full Host daemon restart preserves the trusted Relay workbench terminal an
     const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
     const coreId = directory.cores[0]?.coreId;
     if (!coreId) throw new Error("Missing isolated core.");
-    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const reference = { environmentId: target.environmentId, coreId, terminalId: "t7" };
 
     const device = await createDevice();
     const session = await linked.trust(device);

@@ -9,10 +9,10 @@ import {
 } from "../../contexts/terminals/src/contract.ts";
 import {
   CoreHealthState,
+  DOMAIN_CODES,
   RelayHealthState,
   isDaemonRpcError,
   StatusCode,
-  UPDATE_DAEMON_DOMAIN_CODE,
 } from "../../packages/daemon-protocol/src/index.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
@@ -75,7 +75,7 @@ test("proto test-helper backend completes hello, status, diagnostics, and versio
       expect(isDaemonRpcError(rejected)).toBe(true);
       if (isDaemonRpcError(rejected)) {
         expect(rejected.status).toBe(StatusCode.FAILED_PRECONDITION);
-        expect(rejected.domainCode).toBe(UPDATE_DAEMON_DOMAIN_CODE);
+        expect(rejected.domainCode).toBe(DOMAIN_CODES.UPDATE_DAEMON);
       }
     } finally {
       client.close();
@@ -130,7 +130,7 @@ test("proto test-helper backend drives local terminal records rev 7 over Rust Un
       const reference = {
         environmentId: directory.environmentId,
         coreId: coreId!,
-        address: "t7",
+        terminalId: "t7",
       };
       channel.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
 

@@ -26,7 +26,7 @@ export function tabStatus(
     if (
       reference.environmentId !== core.environmentId ||
       reference.coreId !== core.coreId ||
-      !addresses.has(reference.address)
+      !addresses.has(reference.terminalId)
     )
       continue;
     rank = Math.min(rank, INBOX_GROUPS.indexOf(group));
@@ -48,7 +48,7 @@ export function tabAgent(
       ({ reference }) =>
         reference.environmentId === core.environmentId &&
         reference.coreId === core.coreId &&
-        reference.address === address,
+        reference.terminalId === address,
     );
     const agent = agentLabel(entry?.agent ?? null);
     if (agent) return agent;

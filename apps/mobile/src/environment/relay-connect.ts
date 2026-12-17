@@ -105,7 +105,7 @@ export function createMobileConnector(
       }
     }
 
-    const ticket = target.ticket;
+    const addDeviceCode = target.addDeviceCode;
     let attemptApproval: PendingApproval | undefined;
     const connector = createCertifiedChannelConnector({
       environmentId,
@@ -113,15 +113,15 @@ export function createMobileConnector(
       certificate,
       device,
       carrier: (attemptSignal) => carrier(attemptSignal).carrier,
-      ...(ticket && {
-        async redeemTicket(transport, attemptSignal) {
-          const { redeemAddDeviceTicket } = await import("@sigo/environment/device-enrollment");
-          await redeemAddDeviceTicket(transport, ticket, attemptSignal);
+      ...(addDeviceCode && {
+        async redeemAddDeviceCode(transport, attemptSignal) {
+          const { redeemAddDeviceCode } = await import("@sigo/environment/device-enrollment");
+          await redeemAddDeviceCode(transport, addDeviceCode, attemptSignal);
         },
       }),
       ...(target.enroll &&
         !warmOnly() &&
-        !ticket && {
+        !addDeviceCode && {
           enrollment: async (attemptSignal) => {
             const grantOptions = {
               key: device.key,
@@ -173,7 +173,7 @@ export function createMobileConnector(
       if (error instanceof ChannelPendingTrust) target.trusted = false;
       throw error;
     }
-    if (ticket) delete target.ticket;
+    if (addDeviceCode) delete target.addDeviceCode;
     if (!connected.approval) {
       target.trusted = true;
       target.enroll = false;
