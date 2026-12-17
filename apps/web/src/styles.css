@@ -178,6 +178,16 @@
     scrollbar-color: var(--fill-scrollbar) transparent;
   }
 }
+/* Radix hides the native scrollbar of its scroll viewports with an inline <style>, which the packaged desktop CSP
+   blocks; without these rules the native bar shows beside the custom one. */
+[data-radix-scroll-area-viewport],
+[data-radix-select-viewport] {
+  scrollbar-width: none;
+}
+[data-radix-scroll-area-viewport]::-webkit-scrollbar,
+[data-radix-select-viewport]::-webkit-scrollbar {
+  display: none;
+}
 /* Sidebar gutters stay reserved even when the rail scrollbar is hidden (Decision 0133). */
 .rail-scroll {
   --rail-scrollbar-gutter: calc(var(--spacing) * 2.5);
