@@ -170,6 +170,9 @@ test("a degraded module is listed in Settings while terminals keep working @desk
     .checks.find(({ id }) => id === "bots_store");
   expect(check?.code).toBe("store_degraded");
   await expect(bots).toContainText(check!.code);
-  await expect(bots).toContainText(check!.message);
+  // Doctor names the module in front of the message; Settings shows that name as the row's title.
+  const prefix = "Module 'bots_store' is degraded: ";
+  expect(check!.message).toContain(prefix);
+  await expect(bots).toContainText(check!.message.replace(prefix, ""));
   await expect(bots).toContainText(check!.next!);
 });
