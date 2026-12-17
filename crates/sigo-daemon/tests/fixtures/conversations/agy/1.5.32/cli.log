@@ -1,0 +1,4 @@
+I1218 02:38:42.211780       1 common.go:151] Launching CLI mode
+I1218 02:38:42.213879       1 cli_setting_manager.go:118] CLI settings initialized: permissions=<nil>, toolPermission=always-proceed
+I1218 02:38:42.213922       1 manager.go:2187] SetCycleMode called: accept-edits
+I1218 02:38:44.641884       1 model_config_manager.go:410] Propagating selected model override to backend: label="Gemini 4 Neon (High)"

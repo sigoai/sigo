@@ -528,7 +528,7 @@ async fn agy_channel_not_started_fixture_live_tail_clear_resume_and_pagination()
     holder.hold_lock(&presence_dir.join("conv-fixture.lock"));
     let opened = recv_response(&mut call).await.unwrap();
     assert_eq!(opened.id, 1);
-    match opened.payload {
+    let opened_config_follows = match opened.payload {
         Some(channel_response::Payload::Opened(ev)) => {
             assert_eq!(ev.conversation_id, "conv-fixture");
             assert_eq!(ev.entries.len(), 13);
@@ -556,8 +556,16 @@ async fn agy_channel_not_started_fixture_live_tail_clear_resume_and_pagination()
                         && tr.exit_code == Some(0)
                         && tr.text == "README.md\nsrc"
             ));
+            ev.config_follows
         }
         other => panic!("expected Opened for conv-fixture, got {other:?}"),
+    };
+    if opened_config_follows {
+        let cfg = recv_response(&mut call).await.unwrap();
+        assert!(matches!(
+            cfg.payload,
+            Some(channel_response::Payload::Config(_))
+        ));
     }
 
     // 3. Appending to `transcript_full.jsonl` streams live EntriesEvent via OS file watcher.
@@ -587,13 +595,21 @@ async fn agy_channel_not_started_fixture_live_tail_clear_resume_and_pagination()
     //    entries once `transcript_full.jsonl` is created.
     holder.hold_lock(&presence_dir.join("conv-cleared.lock"));
     let cleared = recv_response(&mut call).await.unwrap();
-    match cleared.payload {
+    let cleared_config_follows = match cleared.payload {
         Some(channel_response::Payload::Opened(ev)) => {
             assert_eq!(ev.conversation_id, "conv-cleared");
             assert!(ev.entries.is_empty());
             assert!(!ev.more);
+            ev.config_follows
         }
         other => panic!("expected Opened for conv-cleared, got {other:?}"),
+    };
+    if cleared_config_follows {
+        let cfg = recv_response(&mut call).await.unwrap();
+        assert!(matches!(
+            cfg.payload,
+            Some(channel_response::Payload::Config(_))
+        ));
     }
 
     let cleared_transcript = transcript_file_path(&agy_home, "conv-cleared");
@@ -619,13 +635,21 @@ async fn agy_channel_not_started_fixture_live_tail_clear_resume_and_pagination()
     // 5. `/resume` moves the SAME PID to `conv-resumed.lock` -> switches immediately and supports `LoadOlder`.
     holder.hold_lock(&presence_dir.join("conv-resumed.lock"));
     let resumed = recv_response(&mut call).await.unwrap();
-    match resumed.payload {
+    let resumed_config_follows = match resumed.payload {
         Some(channel_response::Payload::Opened(ev)) => {
             assert_eq!(ev.conversation_id, "conv-resumed");
             assert_eq!(ev.entries.len(), 200);
             assert!(ev.more);
+            ev.config_follows
         }
         other => panic!("expected Opened for conv-resumed, got {other:?}"),
+    };
+    if resumed_config_follows {
+        let cfg = recv_response(&mut call).await.unwrap();
+        assert!(matches!(
+            cfg.payload,
+            Some(channel_response::Payload::Config(_))
+        ));
     }
 
     call.send_request(&ChannelRequest {

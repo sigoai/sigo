@@ -14,6 +14,7 @@
 use std::collections::VecDeque;
 use std::io;
 use std::path::Path;
+use std::sync::{Arc, Mutex as StdMutex};
 
 use serde_json::{Map, Value};
 use sigo_protocol::conversations::v1::{
@@ -21,6 +22,7 @@ use sigo_protocol::conversations::v1::{
     ToolCallEntry, ToolKind, ToolResultEntry, ToolResultStatus, conversation_entry,
 };
 
+use crate::conversations::agy::settings::TranscriptSettingsState;
 use crate::conversations::budget::truncate_chars;
 use crate::conversations::claude::{cut_output, first_string_value, input_lines};
 use crate::conversations::tail::{TranscriptLineResult, TranscriptReader};
@@ -32,11 +34,19 @@ const SUMMARY_MAX_CHARS: usize = 512;
 pub struct AgyLineParser {
     pending_tool_use_ids: VecDeque<String>,
     fallback_step: u64,
+    settings_observer: Option<Arc<StdMutex<TranscriptSettingsState>>>,
 }
 
 impl AgyLineParser {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn with_settings_observer(observer: Arc<StdMutex<TranscriptSettingsState>>) -> Self {
+        Self {
+            settings_observer: Some(observer),
+            ..Self::default()
+        }
     }
 
     pub fn parse(&mut self, line: &str) -> TranscriptLineResult {
@@ -79,6 +89,12 @@ impl AgyLineParser {
     ) -> TranscriptLineResult {
         self.pending_tool_use_ids.clear();
         let raw = obj.get("content").and_then(Value::as_str).unwrap_or("");
+        if let Some(observer) = &self.settings_observer
+            && raw.contains("<USER_SETTINGS_CHANGE>")
+            && let Ok(mut guard) = observer.lock()
+        {
+            guard.record_user_settings_change(raw);
+        }
         let text = unwrap_user_request(raw);
         if text.is_empty() {
             return TranscriptLineResult::Ignored;
@@ -105,6 +121,12 @@ impl AgyLineParser {
         step_index: u64,
         at: Option<String>,
     ) -> TranscriptLineResult {
+        if let Some(observer) = &self.settings_observer
+            && let Some(model) = obj.get("model").and_then(Value::as_str)
+            && let Ok(mut guard) = observer.lock()
+        {
+            guard.record_model(model);
+        }
         let mut entries = Vec::new();
         let usage = obj
             .get("output_tokens")
@@ -485,6 +507,14 @@ pub fn clean_generic_output(raw: &str) -> String {
     rest.to_owned()
 }
 
+/// Initialized Antigravity transcript reader paired with its settings observer.
+pub struct OpenedAgyTranscript {
+    pub reader: TranscriptReader,
+    pub entries: Vec<ConversationEntry>,
+    pub unreadable: bool,
+    pub settings: Arc<StdMutex<TranscriptSettingsState>>,
+}
+
 /// Creates a fresh [`TranscriptReader`] for `path` and reads its initial entries.
 ///
 /// If `path` does not exist yet (for example immediately after `/clear` before the first prompt),
@@ -493,15 +523,33 @@ pub fn clean_generic_output(raw: &str) -> String {
 pub fn open_agy_transcript_reader(
     path: &Path,
 ) -> io::Result<(TranscriptReader, Vec<ConversationEntry>, bool)> {
-    let mut parser = AgyLineParser::new();
+    let opened = open_agy_transcript_reader_with_settings(path)?;
+    Ok((opened.reader, opened.entries, opened.unreadable))
+}
+
+/// Creates a fresh [`TranscriptReader`] paired with a shared [`TranscriptSettingsState`] observer
+/// that tracks model and mode metadata from `PLANNER_RESPONSE` and `<USER_SETTINGS_CHANGE>` entries.
+pub fn open_agy_transcript_reader_with_settings(path: &Path) -> io::Result<OpenedAgyTranscript> {
+    let settings = Arc::new(StdMutex::new(TranscriptSettingsState::default()));
+    let mut parser = AgyLineParser::with_settings_observer(Arc::clone(&settings));
     let mut reader =
         TranscriptReader::new(path.to_path_buf(), Box::new(move |line| parser.parse(line)));
     match reader.read_delta() {
         Ok(delta) => {
             let unreadable = reader.is_unreadable();
-            Ok((reader, delta.entries, unreadable))
+            Ok(OpenedAgyTranscript {
+                reader,
+                entries: delta.entries,
+                unreadable,
+                settings,
+            })
         }
-        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok((reader, Vec::new(), false)),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(OpenedAgyTranscript {
+            reader,
+            entries: Vec::new(),
+            unreadable: false,
+            settings,
+        }),
         Err(err) => Err(err),
     }
 }

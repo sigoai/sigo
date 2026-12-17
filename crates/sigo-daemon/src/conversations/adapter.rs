@@ -291,6 +291,7 @@ pub enum FeedEvent {
         conversation_id: String,
         history: Vec<ConversationEntry>,
         latest_count: usize,
+        initial_config: Vec<ConfigOption>,
     },
     Unreadable,
 }
@@ -301,6 +302,7 @@ pub struct OpenFeed {
     pub conversation_id: String,
     pub initial_entries: Vec<ConversationEntry>,
     pub initial_more: bool,
+    pub initial_config: Vec<ConfigOption>,
     pub unreadable: bool,
     pub(crate) history: Vec<ConversationEntry>,
     pub(crate) from: usize,
@@ -336,6 +338,7 @@ impl OpenFeed {
             conversation_id,
             initial_entries: latest,
             initial_more: from > 0,
+            initial_config: Vec::new(),
             unreadable: false,
             history,
             from,
@@ -609,6 +612,16 @@ pub trait ChatAdapter: Send + Sync + 'static {
     /// Whether this adapter supports Decision 0114 `SetConfig` operations.
     fn supports_config(&self) -> bool {
         false
+    }
+
+    /// Reads initial Decision 0114 agent settings before a conversation has started (`NotStarted`).
+    /// Returns an empty list when the adapter has no settings or cannot read them.
+    fn initial_config<'a>(
+        &'a self,
+        _terminal: &'a TerminalFacts,
+        _paths: &'a AdapterPaths,
+    ) -> BoxFuture<'a, Vec<ConfigOption>> {
+        Box::pin(async { Vec::new() })
     }
 
     /// Applies a Decision 0114 agent setting change (wired in SIGO-1038).
