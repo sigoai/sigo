@@ -1,32 +1,26 @@
-//! Protobuf RPC handlers for `sigo.files.v1.FilesService` with `SessionCaller` authorization,
-//! explicit + mux `RESET` cancellation, and immediate `AccessRevocationWatch` stream teardown.
+//! Protobuf RPC handlers for `sigo.files.v1.FilesService` with declarative `WorkbenchCtx`
+//! authorization, explicit + mux `RESET` cancellation, and immediate `AccessRevocationWatch`
+//! stream teardown.
 
-use std::collections::HashSet;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use prost::Message;
+use sigo_protocol::DOMAIN_CODE_DEVICE_REVOKED;
 use sigo_protocol::files::v1::{
     CancelOperationRequest, CancelOperationResponse, FilesDiffHunk, FilesFileReadPurpose,
-    FilesHelloRequest, FilesHelloResponse, FilesTerminalResolveMode, ListDirRequest,
+    FilesHelloRequest, FilesHelloResponse, FilesService, FilesTerminalResolveMode, ListDirRequest,
     ListDirResponse, OpenRootForFileRequest, OpenRootForFileResponse, OpenRootForSpaceRequest,
     OpenRootForSpaceResponse, OpenRootRequest, OpenRootResponse, ReadDiffHunksFrame,
     ReadDiffMetaFrame, ReadDiffRequest, ReadDiffResponse, ReadFileChunkFrame, ReadFileMetaFrame,
     ReadFileRequest, ReadFileResponse, ResolveTerminalPathRequest, ResolveTerminalPathResponse,
-    SearchRequest, SetOpenFilesRequest, SetOpenFilesResponse, SetVisibilityRequest,
+    SearchRequest, SearchResponse, SetOpenFilesRequest, SetOpenFilesResponse, SetVisibilityRequest,
     SetVisibilityResponse, WatchChangesEventFrame, WatchChangesReadyFrame, WatchChangesRequest,
     WatchChangesResponse, WatchEventFrame, WatchReadyFrame, WatchRequest, WatchResponse,
     read_diff_response, read_file_response, watch_changes_response, watch_response,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_DEVICE_REVOKED, METHOD_FILES_CANCEL_OPERATION, METHOD_FILES_HELLO,
-    METHOD_FILES_LIST_DIR, METHOD_FILES_OPEN_ROOT, METHOD_FILES_OPEN_ROOT_FOR_FILE,
-    METHOD_FILES_OPEN_ROOT_FOR_SPACE, METHOD_FILES_READ_DIFF, METHOD_FILES_READ_FILE,
-    METHOD_FILES_RESOLVE_TERMINAL_PATH, METHOD_FILES_SEARCH, METHOD_FILES_SET_OPEN_FILES,
-    METHOD_FILES_SET_VISIBILITY, METHOD_FILES_WATCH, METHOD_FILES_WATCH_CHANGES,
-};
-use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
+use sigo_rpc::{ResponseSink, RpcContext, RpcServer, StatusCode, Trailer};
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 
@@ -40,45 +34,66 @@ use crate::files::watch::FILES_MAX_ACTIVE_WATCHES;
 use crate::files::{
     FILES_CHANNEL_VERSION, FILES_DIR_LIST_DEADLINE, FILES_FILE_READ_DEADLINE,
     FILES_MAX_CONCURRENT_OPS, FILES_MAX_FRAME_BYTES, FILES_ROOT_OPEN_DEADLINE,
-    FILES_TERMINAL_RESOLVE_DEADLINE, FilesError, FilesManager,
+    FILES_TERMINAL_RESOLVE_DEADLINE, FilesError,
 };
+use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 
 mod source_comparison;
 
-/// Tracks session IDs used on one `RpcServer` connection and detaches them on drop.
-struct ConnectionSessions {
-    files: FilesManager,
-    default_id: String,
-    seen: Mutex<HashSet<String>>,
+/// Registers the still-unmigrated `SourceComparisonService` handlers on `server`.
+pub fn register_source_comparison_handlers(
+    server: &RpcServer,
+    state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+) {
+    source_comparison::register(server, state, caller);
 }
 
-impl ConnectionSessions {
-    fn new(files: FilesManager) -> Self {
-        Self {
-            files,
-            default_id: uuid::Uuid::new_v4().to_string(),
-            seen: Mutex::new(HashSet::new()),
+fn resolve_session_id(requested: &str, caller: &SessionCaller) -> String {
+    if !requested.is_empty() {
+        return requested.to_owned();
+    }
+    match caller {
+        SessionCaller::Relay(relay) => format!("relay:{}", relay.device_id),
+        SessionCaller::Local(_) => "local".to_owned(),
+    }
+}
+
+/// Tracks active watch/changes subscriptions per client `session_id` on the global `Files` service.
+#[derive(Default)]
+struct SessionSlots {
+    counts: Mutex<HashMap<String, usize>>,
+}
+
+struct SessionSlotGuard {
+    slots: Arc<SessionSlots>,
+    session_id: String,
+}
+
+impl SessionSlots {
+    fn acquire(self: &Arc<Self>, session_id: &str, max: usize) -> Option<SessionSlotGuard> {
+        let mut counts = self.counts.lock_unpoisoned();
+        let entry = counts.entry(session_id.to_owned()).or_insert(0);
+        if *entry >= max {
+            return None;
         }
-    }
-
-    fn resolve(&self, requested: &str) -> String {
-        let sid = if requested.is_empty() {
-            self.default_id.clone()
-        } else {
-            requested.to_owned()
-        };
-        self.seen.lock_unpoisoned().insert(sid.clone());
-        sid
+        *entry += 1;
+        Some(SessionSlotGuard {
+            slots: Arc::clone(self),
+            session_id: session_id.to_owned(),
+        })
     }
 }
 
-impl Drop for ConnectionSessions {
+impl Drop for SessionSlotGuard {
     fn drop(&mut self) {
-        self.files.detach_session(&self.default_id);
-        for sid in self.seen.lock_unpoisoned().iter() {
-            if sid != &self.default_id {
-                self.files.detach_session(sid);
+        let mut counts = self.slots.counts.lock_unpoisoned();
+        if let Some(count) = counts.get_mut(&self.session_id) {
+            if *count <= 1 {
+                counts.remove(&self.session_id);
+            } else {
+                *count -= 1;
             }
         }
     }
@@ -104,9 +119,10 @@ fn is_revoked_now(rx: &Option<watch::Receiver<bool>>) -> bool {
     rx.as_ref().is_some_and(|r| *r.borrow())
 }
 
-/// Runs a cancellable Files future with combined mux cancellation (`ctx`), explicit
-/// `CancelOperation` trigger, `AccessRevocationWatch` immediate teardown, and server deadline.
-async fn run_guarded<T, F>(
+/// Runs a cancellable Files future for an already-authorized `WorkbenchCtx` caller with combined
+/// mux cancellation (`ctx`), explicit `CancelOperation`, `AccessRevocationWatch` immediate
+/// teardown, and server deadline.
+async fn run_cancellable<T, F>(
     state: &DaemonRpcState,
     caller: &SessionCaller,
     ctx: &RpcContext,
@@ -120,7 +136,6 @@ where
     )
         -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, FilesError>> + Send>>,
 {
-    caller.require_workbench_access(&state.access)?;
     let mut revocation_rx = caller
         .relay_context()
         .and_then(|relay| relay.revocation_receiver());
@@ -135,7 +150,7 @@ where
     let fut = make_fut(op_rx);
     tokio::pin!(fut);
 
-    let outcome = tokio::select! {
+    tokio::select! {
         res = tokio::time::timeout(deadline, &mut fut) => match res {
             Ok(Ok(val)) => Ok(val),
             Ok(Err(err)) => Err(err.into_trailer()),
@@ -152,501 +167,362 @@ where
             let _ = op_tx.send(true);
             Err(revoked_trailer())
         }
-    };
-    outcome
+    }
 }
 
-/// Registers all `sigo.files.v1.FilesService` handlers on `server` for either Local owner
-/// or Trusted Relay device callers.
-pub fn register_files_handlers(
-    server: &RpcServer,
+/// Authorizes and runs a cancellable Files future for legacy unmigrated `SourceComparisonService`.
+async fn run_guarded<T, F>(
+    state: &DaemonRpcState,
+    caller: &SessionCaller,
+    ctx: &RpcContext,
+    operation_id: &str,
+    deadline: Duration,
+    make_fut: F,
+) -> Result<T, Trailer>
+where
+    F: FnOnce(
+        watch::Receiver<bool>,
+    )
+        -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, FilesError>> + Send>>,
+{
+    caller.require_workbench_access(&state.access)?;
+    run_cancellable(state, caller, ctx, operation_id, deadline, make_fut).await
+}
+
+/// Generated `sigo.files.v1.FilesService` implementation mounted on `DaemonRouter`.
+pub struct Files {
     state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    source_comparison::register(server, Arc::clone(&state), caller.clone());
-    // FilesService/FilesHello
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_FILES_HELLO, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let _req = FilesHelloRequest::decode(body.as_slice()).map_err(|err| {
-                    FilesError::invalid_request(format!("Invalid FilesHelloRequest: {err}"))
-                        .into_trailer()
-                })?;
-                if let Some(relay) = caller.relay_context() {
-                    relay.record_activity(&state.access);
-                }
-                Ok(FilesHelloResponse {
-                    version: FILES_CHANNEL_VERSION,
-                    max_frame_bytes: FILES_MAX_FRAME_BYTES,
-                    max_concurrent_ops: FILES_MAX_CONCURRENT_OPS,
-                }
-                .encode_to_vec())
-            }
-        });
+    active_watches: Arc<SessionSlots>,
+    active_changes: Arc<SessionSlots>,
+}
+
+impl Files {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self {
+            state,
+            active_watches: Arc::new(SessionSlots::default()),
+            active_changes: Arc::new(SessionSlots::default()),
+        }
+    }
+}
+
+impl FilesService<DaemonAuthorizer> for Files {
+    async fn files_hello(
+        &self,
+        caller: WorkbenchCtx,
+        _request: FilesHelloRequest,
+    ) -> Result<FilesHelloResponse, Trailer> {
+        if let Some(relay) = caller.caller().relay_context() {
+            relay.record_activity(&self.state.access);
+        }
+        Ok(FilesHelloResponse {
+            version: FILES_CHANNEL_VERSION,
+            max_frame_bytes: FILES_MAX_FRAME_BYTES,
+            max_concurrent_ops: FILES_MAX_CONCURRENT_OPS,
+        })
     }
 
-    // FilesService/OpenRoot
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_FILES_OPEN_ROOT, move |body, ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                let req = OpenRootRequest::decode(body.as_slice()).map_err(|err| {
-                    FilesError::invalid_request(format!("Invalid OpenRootRequest: {err}"))
-                        .into_trailer()
-                })?;
-                let Some(reference) = req.reference else {
-                    return Err(
-                        FilesError::invalid_request("Missing terminal reference.").into_trailer()
-                    );
-                };
-                let env_id = state.environment_id();
-                let files = state.files.clone();
-                let streams = state.streams.clone();
-                let root = run_guarded(
-                    &state,
-                    &caller,
-                    &ctx,
-                    &req.operation_id,
-                    FILES_ROOT_OPEN_DEADLINE,
-                    move |mut cancel| {
-                        Box::pin(async move {
-                            files
-                                .open_root(&streams, &env_id, &reference, &mut cancel)
-                                .await
-                        })
-                    },
-                )
-                .await?;
-                Ok(OpenRootResponse { root: Some(root) }.encode_to_vec())
-            }
-        });
-    }
-
-    // FilesService/OpenRootForFile
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_FILES_OPEN_ROOT_FOR_FILE, move |body, ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                let req = OpenRootForFileRequest::decode(body.as_slice()).map_err(|err| {
-                    FilesError::invalid_request(format!("Invalid OpenRootForFileRequest: {err}"))
-                        .into_trailer()
-                })?;
-                let env_id = state.environment_id();
-                if req.environment_id != env_id {
-                    return Err(
-                        FilesError::root_not_found("Target core could not be found.")
-                            .into_trailer(),
-                    );
-                }
-                let files = state.files.clone();
-                let streams = state.streams.clone();
-                let core_id = req.core_id;
-                let path = req.path;
-                let (root, relative_path) = run_guarded(
-                    &state,
-                    &caller,
-                    &ctx,
-                    &req.operation_id,
-                    FILES_ROOT_OPEN_DEADLINE,
-                    move |mut cancel| {
-                        Box::pin(async move {
-                            files
-                                .open_root_for_file(&streams, &env_id, &core_id, &path, &mut cancel)
-                                .await
-                        })
-                    },
-                )
-                .await?;
-                Ok(OpenRootForFileResponse {
-                    root: Some(root),
-                    relative_path,
-                }
-                .encode_to_vec())
-            }
-        });
-    }
-
-    // FilesService/OpenRootForSpace
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_FILES_OPEN_ROOT_FOR_SPACE, move |body, ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                let req = OpenRootForSpaceRequest::decode(body.as_slice()).map_err(|err| {
-                    FilesError::invalid_request(format!("Invalid OpenRootForSpaceRequest: {err}"))
-                        .into_trailer()
-                })?;
-                let env_id = state.environment_id();
-                if req.environment_id != env_id {
-                    return Err(
-                        FilesError::root_not_found("Space folder could not be found.")
-                            .into_trailer(),
-                    );
-                }
-                let files = state.files.clone();
-                let streams = state.streams.clone();
-                let core_id = req.core_id;
-                let space_id = req.space_id;
-                let root = run_guarded(
-                    &state,
-                    &caller,
-                    &ctx,
-                    &req.operation_id,
-                    FILES_ROOT_OPEN_DEADLINE,
-                    move |mut cancel| {
-                        Box::pin(async move {
-                            files
-                                .open_root_for_space(
-                                    &streams,
-                                    &env_id,
-                                    &core_id,
-                                    &space_id,
-                                    &mut cancel,
-                                )
-                                .await
-                        })
-                    },
-                )
-                .await?;
-                Ok(OpenRootForSpaceResponse { root: Some(root) }.encode_to_vec())
-            }
-        });
-    }
-
-    // FilesService/ResolveTerminalPath
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_FILES_RESOLVE_TERMINAL_PATH, move |body, ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                let req = ResolveTerminalPathRequest::decode(body.as_slice()).map_err(|err| {
-                    FilesError::invalid_request(format!(
-                        "Invalid ResolveTerminalPathRequest: {err}"
-                    ))
-                    .into_trailer()
-                })?;
-                let Some(reference) = req.reference else {
-                    return Err(
-                        FilesError::invalid_request("Missing terminal reference.").into_trailer()
-                    );
-                };
-                let Some(target) = req.target else {
-                    return Err(
-                        FilesError::invalid_request("Missing terminal path target.").into_trailer()
-                    );
-                };
-                let mode = match FilesTerminalResolveMode::try_from(req.mode) {
-                    Ok(FilesTerminalResolveMode::Check) => FilesTerminalResolveMode::Check,
-                    _ => FilesTerminalResolveMode::Open,
-                };
-                let env_id = state.environment_id();
-                let files = state.files.clone();
-                let streams = state.streams.clone();
-                let out = run_guarded(
-                    &state,
-                    &caller,
-                    &ctx,
-                    &req.operation_id,
-                    FILES_TERMINAL_RESOLVE_DEADLINE,
-                    move |mut cancel| {
-                        Box::pin(async move {
-                            files
-                                .resolve_terminal_path(
-                                    &streams,
-                                    &env_id,
-                                    &reference,
-                                    &target,
-                                    mode,
-                                    &mut cancel,
-                                )
-                                .await
-                        })
-                    },
-                )
-                .await?;
-                Ok(ResolveTerminalPathResponse {
-                    found: out.found,
-                    root: out.root,
-                    relative_path: out.relative_path.unwrap_or_default(),
-                    matched_literal: out.matched_literal,
-                }
-                .encode_to_vec())
-            }
-        });
-    }
-
-    // FilesService/ListDir
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_FILES_LIST_DIR, move |body, ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                let req = ListDirRequest::decode(body.as_slice()).map_err(|err| {
-                    FilesError::invalid_request(format!("Invalid ListDirRequest: {err}"))
-                        .into_trailer()
-                })?;
-                if req.root.is_empty() || req.root.len() > 128 {
-                    return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
-                }
-                let root_handle = req.root;
-                let req_path = req.path;
-                let files = state.files.clone();
-                let streams = state.streams.clone();
-                let root_for_resp = root_handle.clone();
-                let (normalized_path, listed) = run_guarded(
-                    &state,
-                    &caller,
-                    &ctx,
-                    &req.operation_id,
-                    FILES_DIR_LIST_DEADLINE,
-                    move |mut cancel| {
-                        Box::pin(async move {
-                            files
-                                .list_dir(&streams, &root_handle, &req_path, &mut cancel)
-                                .await
-                        })
-                    },
-                )
-                .await?;
-                Ok(ListDirResponse {
-                    root: root_for_resp,
-                    path: normalized_path,
-                    entries: listed.entries,
-                    truncated: listed.truncated,
-                }
-                .encode_to_vec())
-            }
-        });
-    }
-
-    // FilesService/ReadFile (chunked server-streaming RPC with live revocation & cancel teardown)
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle(
-            METHOD_FILES_READ_FILE,
-            Arc::new(move |req, resp, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                Box::pin(
-                    async move { handle_read_file_stream(req, resp, ctx, state, caller).await },
-                )
-            }),
-        );
-    }
-
-    // FilesService/CancelOperation
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_FILES_CANCEL_OPERATION, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = CancelOperationRequest::decode(body.as_slice()).map_err(|err| {
-                    FilesError::invalid_request(format!("Invalid CancelOperationRequest: {err}"))
-                        .into_trailer()
-                })?;
-                let cancelled = state.files.cancel_operation(&req.operation_id);
-                Ok(CancelOperationResponse { cancelled }.encode_to_vec())
-            }
-        });
-    }
-
-    let active_watches = Arc::new(AtomicUsize::new(0));
-    let active_changes = Arc::new(AtomicUsize::new(0));
-    let conn_sessions = Arc::new(ConnectionSessions::new(state.files.clone()));
-
-    // FilesService/Watch (server-streaming live filesystem + Git + agent write / remote poll events)
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        let active_watches = Arc::clone(&active_watches);
-        let conn_sessions = Arc::clone(&conn_sessions);
-        server.handle(
-            METHOD_FILES_WATCH,
-            Arc::new(move |req, resp, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                let active_watches = Arc::clone(&active_watches);
-                let conn_sessions = Arc::clone(&conn_sessions);
+    async fn open_root(
+        &self,
+        caller: WorkbenchCtx,
+        request: OpenRootRequest,
+    ) -> Result<OpenRootResponse, Trailer> {
+        let Some(reference) = request.reference else {
+            return Err(FilesError::invalid_request("Missing terminal reference.").into_trailer());
+        };
+        let env_id = self.state.environment_id();
+        let files = self.state.files.clone();
+        let streams = self.state.streams.clone();
+        let root = run_cancellable(
+            &self.state,
+            caller.caller(),
+            caller.call(),
+            &request.operation_id,
+            FILES_ROOT_OPEN_DEADLINE,
+            move |mut cancel| {
                 Box::pin(async move {
-                    handle_watch_stream(
-                        req,
-                        resp,
-                        ctx,
-                        state,
-                        caller,
-                        active_watches,
-                        conn_sessions,
-                    )
-                    .await
+                    files
+                        .open_root(&streams, &env_id, &reference, &mut cancel)
+                        .await
                 })
-            }),
-        );
+            },
+        )
+        .await?;
+        Ok(OpenRootResponse { root: Some(root) })
     }
 
-    // FilesService/WatchChanges (server-streaming demand-driven working-tree Git changes)
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        let active_changes = Arc::clone(&active_changes);
-        let conn_sessions = Arc::clone(&conn_sessions);
-        server.handle(
-            METHOD_FILES_WATCH_CHANGES,
-            Arc::new(move |req, resp, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                let active_changes = Arc::clone(&active_changes);
-                let conn_sessions = Arc::clone(&conn_sessions);
+    async fn open_root_for_file(
+        &self,
+        caller: WorkbenchCtx,
+        request: OpenRootForFileRequest,
+    ) -> Result<OpenRootForFileResponse, Trailer> {
+        let env_id = self.state.environment_id();
+        if request.environment_id != env_id {
+            return Err(
+                FilesError::root_not_found("Target core could not be found.").into_trailer(),
+            );
+        }
+        let files = self.state.files.clone();
+        let streams = self.state.streams.clone();
+        let core_id = request.core_id;
+        let path = request.path;
+        let (root, relative_path) = run_cancellable(
+            &self.state,
+            caller.caller(),
+            caller.call(),
+            &request.operation_id,
+            FILES_ROOT_OPEN_DEADLINE,
+            move |mut cancel| {
                 Box::pin(async move {
-                    handle_watch_changes_stream(
-                        req,
-                        resp,
-                        ctx,
-                        state,
-                        caller,
-                        active_changes,
-                        conn_sessions,
-                    )
-                    .await
+                    files
+                        .open_root_for_file(&streams, &env_id, &core_id, &path, &mut cancel)
+                        .await
                 })
-            }),
-        );
+            },
+        )
+        .await?;
+        Ok(OpenRootForFileResponse {
+            root: Some(root),
+            relative_path,
+        })
     }
 
-    // FilesService/ReadDiff (chunked server-streaming structured unified diff relative to HEAD)
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle(
-            METHOD_FILES_READ_DIFF,
-            Arc::new(move |req, resp, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                Box::pin(
-                    async move { handle_read_diff_stream(req, resp, ctx, state, caller).await },
-                )
-            }),
-        );
+    async fn open_root_for_space(
+        &self,
+        caller: WorkbenchCtx,
+        request: OpenRootForSpaceRequest,
+    ) -> Result<OpenRootForSpaceResponse, Trailer> {
+        let env_id = self.state.environment_id();
+        if request.environment_id != env_id {
+            return Err(
+                FilesError::root_not_found("Space folder could not be found.").into_trailer(),
+            );
+        }
+        let files = self.state.files.clone();
+        let streams = self.state.streams.clone();
+        let core_id = request.core_id;
+        let space_id = request.space_id;
+        let root = run_cancellable(
+            &self.state,
+            caller.caller(),
+            caller.call(),
+            &request.operation_id,
+            FILES_ROOT_OPEN_DEADLINE,
+            move |mut cancel| {
+                Box::pin(async move {
+                    files
+                        .open_root_for_space(&streams, &env_id, &core_id, &space_id, &mut cancel)
+                        .await
+                })
+            },
+        )
+        .await?;
+        Ok(OpenRootForSpaceResponse { root: Some(root) })
     }
 
-    // FilesService/Search (chunked server-streaming path-indexed search)
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle(
-            METHOD_FILES_SEARCH,
-            Arc::new(move |req, resp, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                Box::pin(async move { handle_search_stream(req, resp, ctx, state, caller).await })
-            }),
-        );
+    async fn resolve_terminal_path(
+        &self,
+        caller: WorkbenchCtx,
+        request: ResolveTerminalPathRequest,
+    ) -> Result<ResolveTerminalPathResponse, Trailer> {
+        let Some(reference) = request.reference else {
+            return Err(FilesError::invalid_request("Missing terminal reference.").into_trailer());
+        };
+        let Some(target) = request.target else {
+            return Err(FilesError::invalid_request("Missing terminal path target.").into_trailer());
+        };
+        let mode = match FilesTerminalResolveMode::try_from(request.mode) {
+            Ok(FilesTerminalResolveMode::Check) => FilesTerminalResolveMode::Check,
+            _ => FilesTerminalResolveMode::Open,
+        };
+        let env_id = self.state.environment_id();
+        let files = self.state.files.clone();
+        let streams = self.state.streams.clone();
+        let out = run_cancellable(
+            &self.state,
+            caller.caller(),
+            caller.call(),
+            &request.operation_id,
+            FILES_TERMINAL_RESOLVE_DEADLINE,
+            move |mut cancel| {
+                Box::pin(async move {
+                    files
+                        .resolve_terminal_path(
+                            &streams,
+                            &env_id,
+                            &reference,
+                            &target,
+                            mode,
+                            &mut cancel,
+                        )
+                        .await
+                })
+            },
+        )
+        .await?;
+        Ok(ResolveTerminalPathResponse {
+            found: out.found,
+            root: out.root,
+            relative_path: out.relative_path.unwrap_or_default(),
+            matched_literal: out.matched_literal,
+        })
     }
 
-    // FilesService/SetVisibility
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        let conn_sessions = Arc::clone(&conn_sessions);
-        server.handle_unary_bytes(METHOD_FILES_SET_VISIBILITY, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            let conn_sessions = Arc::clone(&conn_sessions);
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = SetVisibilityRequest::decode(body.as_slice()).map_err(|err| {
-                    FilesError::invalid_request(format!("Invalid SetVisibilityRequest: {err}"))
-                        .into_trailer()
-                })?;
-                if let Some(relay) = caller.relay_context() {
-                    relay.record_activity(&state.access);
-                }
-                let sid = conn_sessions.resolve(&req.session_id);
-                state.files.set_visibility(&sid, req.visible);
-                Ok(SetVisibilityResponse {}.encode_to_vec())
-            }
-        });
+    async fn list_dir(
+        &self,
+        caller: WorkbenchCtx,
+        request: ListDirRequest,
+    ) -> Result<ListDirResponse, Trailer> {
+        if request.root.is_empty() || request.root.len() > 128 {
+            return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
+        }
+        let root_handle = request.root;
+        let req_path = request.path;
+        let files = self.state.files.clone();
+        let streams = self.state.streams.clone();
+        let root_for_resp = root_handle.clone();
+        let (normalized_path, listed) = run_cancellable(
+            &self.state,
+            caller.caller(),
+            caller.call(),
+            &request.operation_id,
+            FILES_DIR_LIST_DEADLINE,
+            move |mut cancel| {
+                Box::pin(async move {
+                    files
+                        .list_dir(&streams, &root_handle, &req_path, &mut cancel)
+                        .await
+                })
+            },
+        )
+        .await?;
+        Ok(ListDirResponse {
+            root: root_for_resp,
+            path: normalized_path,
+            entries: listed.entries,
+            truncated: listed.truncated,
+        })
     }
 
-    // FilesService/SetOpenFiles
-    {
-        let state = Arc::clone(&state);
-        let conn_sessions = Arc::clone(&conn_sessions);
-        server.handle_unary_bytes(METHOD_FILES_SET_OPEN_FILES, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            let conn_sessions = Arc::clone(&conn_sessions);
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = SetOpenFilesRequest::decode(body.as_slice()).map_err(|err| {
-                    FilesError::invalid_request(format!("Invalid SetOpenFilesRequest: {err}"))
-                        .into_trailer()
-                })?;
-                if req.root.is_empty() || req.root.len() > 128 {
-                    return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
-                }
-                if let Some(relay) = caller.relay_context() {
-                    relay.record_activity(&state.access);
-                }
-                let sid = conn_sessions.resolve(&req.session_id);
-                state
-                    .files
-                    .set_open_files(&sid, &req.root, req.paths)
-                    .map_err(FilesError::into_trailer)?;
-                Ok(SetOpenFilesResponse {}.encode_to_vec())
-            }
-        });
+    async fn read_file(
+        &self,
+        caller: WorkbenchCtx,
+        request: ReadFileRequest,
+        responses: ResponseSink<ReadFileResponse>,
+    ) -> Result<(), Trailer> {
+        handle_read_file_stream(request, responses, &caller, &self.state).await
+    }
+
+    async fn cancel_operation(
+        &self,
+        _caller: WorkbenchCtx,
+        request: CancelOperationRequest,
+    ) -> Result<CancelOperationResponse, Trailer> {
+        let cancelled = self.state.files.cancel_operation(&request.operation_id);
+        Ok(CancelOperationResponse { cancelled })
+    }
+
+    async fn watch(
+        &self,
+        caller: WorkbenchCtx,
+        request: WatchRequest,
+        responses: ResponseSink<WatchResponse>,
+    ) -> Result<(), Trailer> {
+        handle_watch_stream(
+            request,
+            responses,
+            &caller,
+            &self.state,
+            &self.active_watches,
+        )
+        .await
+    }
+
+    async fn watch_changes(
+        &self,
+        caller: WorkbenchCtx,
+        request: WatchChangesRequest,
+        responses: ResponseSink<WatchChangesResponse>,
+    ) -> Result<(), Trailer> {
+        handle_watch_changes_stream(
+            request,
+            responses,
+            &caller,
+            &self.state,
+            &self.active_changes,
+        )
+        .await
+    }
+
+    async fn read_diff(
+        &self,
+        caller: WorkbenchCtx,
+        request: ReadDiffRequest,
+        responses: ResponseSink<ReadDiffResponse>,
+    ) -> Result<(), Trailer> {
+        handle_read_diff_stream(request, responses, &caller, &self.state).await
+    }
+
+    async fn set_visibility(
+        &self,
+        caller: WorkbenchCtx,
+        request: SetVisibilityRequest,
+    ) -> Result<SetVisibilityResponse, Trailer> {
+        if let Some(relay) = caller.caller().relay_context() {
+            relay.record_activity(&self.state.access);
+        }
+        let sid = resolve_session_id(&request.session_id, caller.caller());
+        self.state.files.set_visibility(&sid, request.visible);
+        Ok(SetVisibilityResponse {})
+    }
+
+    async fn set_open_files(
+        &self,
+        caller: WorkbenchCtx,
+        request: SetOpenFilesRequest,
+    ) -> Result<SetOpenFilesResponse, Trailer> {
+        if request.root.is_empty() || request.root.len() > 128 {
+            return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
+        }
+        if let Some(relay) = caller.caller().relay_context() {
+            relay.record_activity(&self.state.access);
+        }
+        let sid = resolve_session_id(&request.session_id, caller.caller());
+        self.state
+            .files
+            .set_open_files(&sid, &request.root, request.paths)
+            .map_err(FilesError::into_trailer)?;
+        Ok(SetOpenFilesResponse {})
+    }
+
+    async fn search(
+        &self,
+        caller: WorkbenchCtx,
+        request: SearchRequest,
+        responses: ResponseSink<SearchResponse>,
+    ) -> Result<(), Trailer> {
+        handle_search_stream(request, responses, &caller, &self.state).await
     }
 }
 
 async fn handle_read_file_stream(
-    req_reader: RpcRequestReader,
-    resp: RpcResponseWriter,
-    ctx: RpcContext,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
+    req: ReadFileRequest,
+    resp: ResponseSink<ReadFileResponse>,
+    caller: &WorkbenchCtx,
+    state: &DaemonRpcState,
 ) -> Result<(), Trailer> {
-    caller.require_workbench_access(&state.access)?;
+    let ctx = caller.call();
     let mut revocation_rx = caller
+        .caller()
         .relay_context()
         .and_then(|relay| relay.revocation_receiver());
     if is_revoked_now(&revocation_rx) {
         return Err(revoked_trailer());
     }
-    if let Some(relay) = caller.relay_context() {
+    if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
     }
 
-    let Some(first) = req_reader
-        .recv_bytes()
-        .await
-        .map_err(|err| FilesError::internal_error(err.to_string()).into_trailer())?
-    else {
-        return Err(FilesError::invalid_request("Missing ReadFileRequest message.").into_trailer());
-    };
-    let req = ReadFileRequest::decode(first.as_slice()).map_err(|err| {
-        FilesError::invalid_request(format!("Invalid ReadFileRequest: {err}")).into_trailer()
-    })?;
     if req.root.is_empty() || req.root.len() > 128 {
         return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
     }
@@ -707,10 +583,10 @@ async fn handle_read_file_stream(
     if send_guarded(
         &resp,
         &meta_frame,
-        &ctx,
+        ctx,
         &mut op_rx,
         &mut revocation_rx,
-        deadline_at,
+        Some(deadline_at),
     )
     .await?
     {
@@ -743,10 +619,10 @@ async fn handle_read_file_stream(
                 if send_guarded(
                     &resp,
                     &chunk_msg,
-                    &ctx,
+                    ctx,
                     &mut op_rx,
                     &mut revocation_rx,
-                    deadline_at,
+                    Some(deadline_at),
                 )
                 .await?
                 {
@@ -761,25 +637,20 @@ async fn handle_read_file_stream(
             // Peek one chunk ahead so we can accurately mark `done = true` on the final chunk.
             let mut seq = 0u64;
             let mut offset = 0u64;
-            let mut current = match recv_chunk_guarded(
-                &mut rx,
-                &ctx,
-                &mut op_rx,
-                &mut revocation_rx,
-                deadline_at,
-            )
-            .await
-            {
-                Ok(v) => v,
-                Err(err) => {
-                    let _ = cancel_tx.send(true);
-                    return Err(err);
-                }
-            };
+            let mut current =
+                match recv_chunk_guarded(&mut rx, ctx, &mut op_rx, &mut revocation_rx, deadline_at)
+                    .await
+                {
+                    Ok(v) => v,
+                    Err(err) => {
+                        let _ = cancel_tx.send(true);
+                        return Err(err);
+                    }
+                };
             while let Some(chunk_bytes) = current {
                 let next = match recv_chunk_guarded(
                     &mut rx,
-                    &ctx,
+                    ctx,
                     &mut op_rx,
                     &mut revocation_rx,
                     deadline_at,
@@ -805,10 +676,10 @@ async fn handle_read_file_stream(
                 if let Err(err) = send_guarded(
                     &resp,
                     &chunk_msg,
-                    &ctx,
+                    ctx,
                     &mut op_rx,
                     &mut revocation_rx,
-                    deadline_at,
+                    Some(deadline_at),
                 )
                 .await
                 {
@@ -853,13 +724,13 @@ async fn recv_chunk_guarded(
     }
 }
 
-/// Sends one encoded response payload after verifying revocation, cancellation, and optional deadline.
-/// Never drops `resp.send_bytes` mid-flight because `MuxStream` keeps `outgoing = Some(..)` until the
+/// Sends one typed response message after verifying revocation, cancellation, and optional deadline.
+/// Never drops `resp.send` mid-flight because `MuxStream` keeps `outgoing = Some(..)` until the
 /// frame drains (dropping mid-send would prevent the final error trailer from being written).
 /// Returns `Ok(true)` if the peer closed/cancelled cleanly on send.
-async fn send_bytes_guarded(
-    resp: &RpcResponseWriter,
-    encoded: &[u8],
+async fn send_guarded<T: Message>(
+    resp: &ResponseSink<T>,
+    msg: &T,
     ctx: &RpcContext,
     op_rx: &mut watch::Receiver<bool>,
     revocation_rx: &mut Option<watch::Receiver<bool>>,
@@ -874,7 +745,7 @@ async fn send_bytes_guarded(
     if deadline_at.is_some_and(|d| tokio::time::Instant::now() >= d) {
         return Err(FilesError::timeout("Operation timed out.").into_trailer());
     }
-    match resp.send_bytes(encoded).await {
+    match resp.send(msg).await {
         Ok(()) => Ok(false),
         Err(_) => {
             if is_revoked_now(revocation_rx) {
@@ -886,92 +757,36 @@ async fn send_bytes_guarded(
     }
 }
 
-async fn send_guarded(
-    resp: &RpcResponseWriter,
-    msg: &ReadFileResponse,
-    ctx: &RpcContext,
-    op_rx: &mut watch::Receiver<bool>,
-    revocation_rx: &mut Option<watch::Receiver<bool>>,
-    deadline_at: tokio::time::Instant,
-) -> Result<bool, Trailer> {
-    let encoded = msg.encode_to_vec();
-    send_bytes_guarded(resp, &encoded, ctx, op_rx, revocation_rx, Some(deadline_at)).await
-}
-
-struct SessionSlotGuard {
-    counter: Arc<AtomicUsize>,
-}
-
-impl SessionSlotGuard {
-    fn acquire(counter: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
-        let mut current = counter.load(Ordering::Relaxed);
-        loop {
-            if current >= max {
-                return None;
-            }
-            match counter.compare_exchange_weak(
-                current,
-                current + 1,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => {
-                    return Some(Self {
-                        counter: Arc::clone(counter),
-                    });
-                }
-                Err(actual) => current = actual,
-            }
-        }
-    }
-}
-
-impl Drop for SessionSlotGuard {
-    fn drop(&mut self) {
-        self.counter.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
 async fn handle_watch_stream(
-    req_reader: RpcRequestReader,
-    resp: RpcResponseWriter,
-    ctx: RpcContext,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-    active_watches: Arc<AtomicUsize>,
-    conn_sessions: Arc<ConnectionSessions>,
+    req: WatchRequest,
+    resp: ResponseSink<WatchResponse>,
+    caller: &WorkbenchCtx,
+    state: &DaemonRpcState,
+    active_watches: &Arc<SessionSlots>,
 ) -> Result<(), Trailer> {
-    caller.require_workbench_access(&state.access)?;
+    let ctx = caller.call();
     let mut revocation_rx = caller
+        .caller()
         .relay_context()
         .and_then(|relay| relay.revocation_receiver());
     if is_revoked_now(&revocation_rx) {
         return Err(revoked_trailer());
     }
-    if let Some(relay) = caller.relay_context() {
+    if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
     }
 
-    let Some(first) = req_reader
-        .recv_bytes()
-        .await
-        .map_err(|err| FilesError::internal_error(err.to_string()).into_trailer())?
-    else {
-        return Err(FilesError::invalid_request("Missing WatchRequest message.").into_trailer());
-    };
-    let req = WatchRequest::decode(first.as_slice()).map_err(|err| {
-        FilesError::invalid_request(format!("Invalid WatchRequest: {err}")).into_trailer()
-    })?;
     if req.root.is_empty() || req.root.len() > 128 {
         return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
     }
 
-    let _slot =
-        SessionSlotGuard::acquire(&active_watches, FILES_MAX_ACTIVE_WATCHES).ok_or_else(|| {
+    let session_id = resolve_session_id(&req.session_id, caller.caller());
+    let _slot = active_watches
+        .acquire(&session_id, FILES_MAX_ACTIVE_WATCHES)
+        .ok_or_else(|| {
             FilesError::limit_exceeded("Too many active Files watch subscriptions.").into_trailer()
         })?;
 
-    let session_id = conn_sessions.resolve(&req.session_id);
     let (op_tx, mut op_rx, _op_guard) = state.files.register_operation(&req.operation_id);
     let mut start_cancel = op_rx.clone();
     let (managed, mut watch_sub, mut agent_sub) = {
@@ -999,16 +814,15 @@ async fn handle_watch_stream(
     };
 
     // Acknowledge readiness before streaming events (matches TS `watch.ok`).
-    let ready_bytes = WatchResponse {
+    let ready_frame = WatchResponse {
         frame: Some(watch_response::Frame::Ready(WatchReadyFrame {
             root: req.root.clone(),
         })),
-    }
-    .encode_to_vec();
-    if send_bytes_guarded(
+    };
+    if send_guarded(
         &resp,
-        &ready_bytes,
-        &ctx,
+        &ready_frame,
+        ctx,
         &mut op_rx,
         &mut revocation_rx,
         None,
@@ -1032,7 +846,7 @@ async fn handle_watch_stream(
             .collect();
         if !initial_writes.is_empty() {
             seq += 1;
-            let frame_bytes = WatchResponse {
+            let frame = WatchResponse {
                 frame: Some(watch_response::Frame::Event(WatchEventFrame {
                     root: req.root.clone(),
                     seq,
@@ -1047,25 +861,15 @@ async fn handle_watch_stream(
                     agent_writes: initial_writes,
                     has_agent_writes: true,
                 })),
-            }
-            .encode_to_vec();
-            if send_bytes_guarded(
-                &resp,
-                &frame_bytes,
-                &ctx,
-                &mut op_rx,
-                &mut revocation_rx,
-                None,
-            )
-            .await?
-            {
+            };
+            if send_guarded(&resp, &frame, ctx, &mut op_rx, &mut revocation_rx, None).await? {
                 return Ok(());
             }
         }
     }
 
     loop {
-        let next_payload: Option<Vec<u8>> = tokio::select! {
+        let next_frame: Option<WatchResponse> = tokio::select! {
             biased;
             _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
                 return Err(revoked_trailer());
@@ -1100,25 +904,22 @@ async fn handle_watch_stream(
                     Some(None) => (true, false, String::new()),
                     None => (false, false, String::new()),
                 };
-                Some(
-                    WatchResponse {
-                        frame: Some(watch_response::Frame::Event(WatchEventFrame {
-                            root: req.root.clone(),
-                            seq,
-                            dirs,
-                            files,
-                            git_meta_changed,
-                            changes_changed,
-                            branch,
-                            has_branch,
-                            branch_present,
-                            overflow: notice.overflow,
-                            agent_writes: Vec::new(),
-                            has_agent_writes: false,
-                        })),
-                    }
-                    .encode_to_vec(),
-                )
+                Some(WatchResponse {
+                    frame: Some(watch_response::Frame::Event(WatchEventFrame {
+                        root: req.root.clone(),
+                        seq,
+                        dirs,
+                        files,
+                        git_meta_changed,
+                        changes_changed,
+                        branch,
+                        has_branch,
+                        branch_present,
+                        overflow: notice.overflow,
+                        agent_writes: Vec::new(),
+                        has_agent_writes: false,
+                    })),
+                })
             }
             maybe_writes = async {
                 match agent_sub.as_mut() {
@@ -1133,31 +934,27 @@ async fn handle_watch_stream(
                     writes
                 };
                 seq += 1;
-                Some(
-                    WatchResponse {
-                        frame: Some(watch_response::Frame::Event(WatchEventFrame {
-                            root: req.root.clone(),
-                            seq,
-                            dirs: Vec::new(),
-                            files: Vec::new(),
-                            git_meta_changed: false,
-                            changes_changed: false,
-                            branch: String::new(),
-                            has_branch: false,
-                            branch_present: false,
-                            overflow: false,
-                            agent_writes: filtered,
-                            has_agent_writes: true,
-                        })),
-                    }
-                    .encode_to_vec(),
-                )
+                Some(WatchResponse {
+                    frame: Some(watch_response::Frame::Event(WatchEventFrame {
+                        root: req.root.clone(),
+                        seq,
+                        dirs: Vec::new(),
+                        files: Vec::new(),
+                        git_meta_changed: false,
+                        changes_changed: false,
+                        branch: String::new(),
+                        has_branch: false,
+                        branch_present: false,
+                        overflow: false,
+                        agent_writes: filtered,
+                        has_agent_writes: true,
+                    })),
+                })
             }
         };
 
-        if let Some(payload) = next_payload
-            && send_bytes_guarded(&resp, &payload, &ctx, &mut op_rx, &mut revocation_rx, None)
-                .await?
+        if let Some(frame) = next_frame
+            && send_guarded(&resp, &frame, ctx, &mut op_rx, &mut revocation_rx, None).await?
         {
             return Ok(());
         }
@@ -1165,65 +962,52 @@ async fn handle_watch_stream(
 }
 
 async fn handle_watch_changes_stream(
-    req_reader: RpcRequestReader,
-    resp: RpcResponseWriter,
-    ctx: RpcContext,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-    active_changes: Arc<AtomicUsize>,
-    conn_sessions: Arc<ConnectionSessions>,
+    req: WatchChangesRequest,
+    resp: ResponseSink<WatchChangesResponse>,
+    caller: &WorkbenchCtx,
+    state: &DaemonRpcState,
+    active_changes: &Arc<SessionSlots>,
 ) -> Result<(), Trailer> {
-    caller.require_workbench_access(&state.access)?;
+    let ctx = caller.call();
     let mut revocation_rx = caller
+        .caller()
         .relay_context()
         .and_then(|relay| relay.revocation_receiver());
     if is_revoked_now(&revocation_rx) {
         return Err(revoked_trailer());
     }
-    if let Some(relay) = caller.relay_context() {
+    if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
     }
 
-    let Some(first) = req_reader
-        .recv_bytes()
-        .await
-        .map_err(|err| FilesError::internal_error(err.to_string()).into_trailer())?
-    else {
-        return Err(
-            FilesError::invalid_request("Missing WatchChangesRequest message.").into_trailer(),
-        );
-    };
-    let req = WatchChangesRequest::decode(first.as_slice()).map_err(|err| {
-        FilesError::invalid_request(format!("Invalid WatchChangesRequest: {err}")).into_trailer()
-    })?;
     if req.root.is_empty() || req.root.len() > 128 {
         return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
     }
 
-    let _slot =
-        SessionSlotGuard::acquire(&active_changes, FILES_MAX_ACTIVE_CHANGES).ok_or_else(|| {
+    let session_id = resolve_session_id(&req.session_id, caller.caller());
+    let _slot = active_changes
+        .acquire(&session_id, FILES_MAX_ACTIVE_CHANGES)
+        .ok_or_else(|| {
             FilesError::limit_exceeded("Too many active Files change subscriptions.").into_trailer()
         })?;
 
-    let session_id = conn_sessions.resolve(&req.session_id);
     let (_op_tx, mut op_rx, _op_guard) = state.files.register_operation(&req.operation_id);
     let (_managed, mut sub) = state
         .files
         .watch_changes(&req.root, session_id, &state.streams)
         .map_err(FilesError::into_trailer)?;
 
-    let ready_bytes = WatchChangesResponse {
+    let ready_frame = WatchChangesResponse {
         frame: Some(watch_changes_response::Frame::Ready(
             WatchChangesReadyFrame {
                 root: req.root.clone(),
             },
         )),
-    }
-    .encode_to_vec();
-    if send_bytes_guarded(
+    };
+    if send_guarded(
         &resp,
-        &ready_bytes,
-        &ctx,
+        &ready_frame,
+        ctx,
         &mut op_rx,
         &mut revocation_rx,
         None,
@@ -1248,7 +1032,7 @@ async fn handle_watch_changes_stream(
             }
         };
         seq += 1;
-        let frame_bytes = WatchChangesResponse {
+        let frame = WatchChangesResponse {
             frame: Some(watch_changes_response::Frame::Event(
                 WatchChangesEventFrame {
                     root: req.root.clone(),
@@ -1256,18 +1040,8 @@ async fn handle_watch_changes_stream(
                     snapshot: Some(snapshot),
                 },
             )),
-        }
-        .encode_to_vec();
-        if send_bytes_guarded(
-            &resp,
-            &frame_bytes,
-            &ctx,
-            &mut op_rx,
-            &mut revocation_rx,
-            None,
-        )
-        .await?
-        {
+        };
+        if send_guarded(&resp, &frame, ctx, &mut op_rx, &mut revocation_rx, None).await? {
             return Ok(());
         }
     }
@@ -1277,33 +1051,23 @@ async fn handle_watch_changes_stream(
 const DIFF_CHUNK_TARGET_BYTES: usize = 256 * 1024;
 
 async fn handle_read_diff_stream(
-    req_reader: RpcRequestReader,
-    resp: RpcResponseWriter,
-    ctx: RpcContext,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
+    req: ReadDiffRequest,
+    resp: ResponseSink<ReadDiffResponse>,
+    caller: &WorkbenchCtx,
+    state: &DaemonRpcState,
 ) -> Result<(), Trailer> {
-    caller.require_workbench_access(&state.access)?;
+    let ctx = caller.call();
     let mut revocation_rx = caller
+        .caller()
         .relay_context()
         .and_then(|relay| relay.revocation_receiver());
     if is_revoked_now(&revocation_rx) {
         return Err(revoked_trailer());
     }
-    if let Some(relay) = caller.relay_context() {
+    if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
     }
 
-    let Some(first) = req_reader
-        .recv_bytes()
-        .await
-        .map_err(|err| FilesError::internal_error(err.to_string()).into_trailer())?
-    else {
-        return Err(FilesError::invalid_request("Missing ReadDiffRequest message.").into_trailer());
-    };
-    let req = ReadDiffRequest::decode(first.as_slice()).map_err(|err| {
-        FilesError::invalid_request(format!("Invalid ReadDiffRequest: {err}")).into_trailer()
-    })?;
     if req.root.is_empty() || req.root.len() > 128 {
         return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
     }
@@ -1338,17 +1102,16 @@ async fn handle_read_diff_stream(
     };
 
     let done_with_meta = result.hunks.is_empty();
-    let meta_bytes = ReadDiffResponse {
+    let meta_frame = ReadDiffResponse {
         frame: Some(read_diff_response::Frame::Meta(ReadDiffMetaFrame {
             meta: Some(result.meta),
             done: done_with_meta,
         })),
-    }
-    .encode_to_vec();
-    if send_bytes_guarded(
+    };
+    if send_guarded(
         &resp,
-        &meta_bytes,
-        &ctx,
+        &meta_frame,
+        ctx,
         &mut op_rx,
         &mut revocation_rx,
         Some(deadline_at),
@@ -1382,18 +1145,17 @@ async fn handle_read_diff_stream(
     let total_batches = batches.len();
     for (idx, hunks) in batches.into_iter().enumerate() {
         let done = idx + 1 == total_batches;
-        let chunk_bytes = ReadDiffResponse {
+        let chunk_frame = ReadDiffResponse {
             frame: Some(read_diff_response::Frame::Hunks(ReadDiffHunksFrame {
                 seq: idx as u64,
                 hunks,
                 done,
             })),
-        }
-        .encode_to_vec();
-        if send_bytes_guarded(
+        };
+        if send_guarded(
             &resp,
-            &chunk_bytes,
-            &ctx,
+            &chunk_frame,
+            ctx,
             &mut op_rx,
             &mut revocation_rx,
             Some(deadline_at),
@@ -1408,33 +1170,23 @@ async fn handle_read_diff_stream(
 }
 
 async fn handle_search_stream(
-    req_reader: RpcRequestReader,
-    resp: RpcResponseWriter,
-    ctx: RpcContext,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
+    req: SearchRequest,
+    resp: ResponseSink<SearchResponse>,
+    caller: &WorkbenchCtx,
+    state: &DaemonRpcState,
 ) -> Result<(), Trailer> {
-    caller.require_workbench_access(&state.access)?;
+    let ctx = caller.call();
     let mut revocation_rx = caller
+        .caller()
         .relay_context()
         .and_then(|relay| relay.revocation_receiver());
     if is_revoked_now(&revocation_rx) {
         return Err(revoked_trailer());
     }
-    if let Some(relay) = caller.relay_context() {
+    if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
     }
 
-    let Some(first) = req_reader
-        .recv_bytes()
-        .await
-        .map_err(|err| FilesError::internal_error(err.to_string()).into_trailer())?
-    else {
-        return Err(FilesError::invalid_request("Missing SearchRequest message.").into_trailer());
-    };
-    let req = SearchRequest::decode(first.as_slice()).map_err(|err| {
-        FilesError::invalid_request(format!("Invalid SearchRequest: {err}")).into_trailer()
-    })?;
     if req.root.is_empty() || req.root.len() > 128 {
         return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
     }
@@ -1469,11 +1221,10 @@ async fn handle_search_stream(
     };
 
     for chunk in chunks {
-        let encoded = chunk.encode_to_vec();
-        if send_bytes_guarded(
+        if send_guarded(
             &resp,
-            &encoded,
-            &ctx,
+            &chunk,
+            ctx,
             &mut op_rx,
             &mut revocation_rx,
             Some(deadline_at),
@@ -1496,12 +1247,12 @@ pub(crate) mod tests {
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::environment::v1::CoreSourceKind;
     use sigo_protocol::files::v1::{
-        FilesFileKind, FilesRootKind, ListDirRequest, ListDirResponse, ReadFileRequest,
-        ReadFileResponse, read_file_response,
+        FilesFileKind, FilesRootKind, FilesServiceClient, ListDirRequest, ReadFileRequest,
+        read_file_response,
     };
     use sigo_protocol::{
         DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_FILES_INVALID_PATH, DOMAIN_CODE_FILES_OUTSIDE_ROOT,
-        DOMAIN_CODE_SESSION_REQUIRED, METHOD_FILES_LIST_DIR, METHOD_FILES_READ_FILE,
+        DOMAIN_CODE_SESSION_REQUIRED,
     };
     use sigo_rpc::{RpcClient, RpcError, RpcServer, StatusCode};
     use tokio::net::UnixStream;
@@ -1515,10 +1266,33 @@ pub(crate) mod tests {
     use crate::paths::ensure_private_socket_dir;
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
+    use crate::rpc_router::DaemonRouter;
     use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
     use crate::streams::TerminalStreamManager;
     use crate::supervisor::SupervisionRegistry;
     use crate::workspace_replica::WorkspaceReplicaManager;
+
+    fn spawn_router_dispatch(
+        session: MuxSession,
+        state: Arc<DaemonRpcState>,
+        caller: SessionCaller,
+    ) -> tokio::task::JoinHandle<()> {
+        let router = DaemonRouter::new(state);
+        let server = Arc::new(RpcServer::new(session.clone()));
+        let caller = Arc::new(caller);
+        tokio::spawn(async move {
+            while let Some(stream) = session.accept_stream().await {
+                let (router, caller, server) = (
+                    Arc::clone(&router),
+                    Arc::clone(&caller),
+                    Arc::clone(&server),
+                );
+                tokio::spawn(async move {
+                    router.dispatch_stream(stream, &caller, &server).await;
+                });
+            }
+        })
+    }
 
     pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         let core_config = CoreConfig {
@@ -1650,38 +1424,30 @@ pub(crate) mod tests {
         )
         .unwrap();
 
-        let server = RpcServer::new(server_session);
-        register_files_handlers(
-            &server,
+        let dispatch = spawn_router_dispatch(
+            server_session,
             Arc::clone(&state),
             SessionCaller::Relay(Arc::clone(&relay_ctx)),
         );
-        let dispatch = server.spawn_dispatch();
 
-        let client = RpcClient::new(client_session);
+        let client = FilesServiceClient::new(RpcClient::new(client_session));
         let mut stream = client
-            .server_stream_bytes(
-                METHOD_FILES_READ_FILE,
-                ReadFileRequest {
+            .read_file(
+                &ReadFileRequest {
                     root: root_info.handle.clone(),
                     path: "large.png".to_owned(),
                     max_bytes: 0,
                     has_max_bytes: false,
                     purpose: FilesFileReadPurpose::Open as i32,
                     operation_id: "op-revoke-1".to_owned(),
-                }
-                .encode_to_vec(),
+                },
                 Default::default(),
             )
             .await
             .unwrap();
 
         // Read the first meta frame to confirm streaming is actively in-flight.
-        let first = stream
-            .recv_response::<ReadFileResponse>()
-            .await
-            .unwrap()
-            .expect("meta frame");
+        let first = stream.recv().await.unwrap().expect("meta frame");
         match first.frame {
             Some(read_file_response::Frame::Meta(m)) => {
                 assert_eq!(m.meta.unwrap().kind, FilesFileKind::Image as i32);
@@ -1698,7 +1464,7 @@ pub(crate) mod tests {
         let mut saw_teardown = false;
         let mut chunks_after_revoke = 0usize;
         loop {
-            match stream.recv_response::<ReadFileResponse>().await {
+            match stream.recv().await {
                 Ok(Some(_)) => {
                     chunks_after_revoke += 1;
                     // At most already-buffered chunks within the initial credit window.
@@ -1732,8 +1498,7 @@ pub(crate) mod tests {
 
         // New RPCs on the revoked caller must immediately fail with session_required.
         let err = client
-            .unary::<ListDirRequest, ListDirResponse>(
-                METHOD_FILES_LIST_DIR,
+            .list_dir(
                 &ListDirRequest {
                     root: root_info.handle,
                     path: String::new(),
@@ -1792,9 +1557,8 @@ pub(crate) mod tests {
             SessionOptions::default(),
         )
         .unwrap();
-        let server = RpcServer::new(server_session);
-        register_files_handlers(
-            &server,
+        let dispatch = spawn_router_dispatch(
+            server_session,
             Arc::clone(&state),
             SessionCaller::Local(PeerCredentials {
                 uid: 1000,
@@ -1804,13 +1568,11 @@ pub(crate) mod tests {
                 origin: crate::peer::PeerOrigin::UnixSocket,
             }),
         );
-        let dispatch = server.spawn_dispatch();
-        let client = RpcClient::new(client_session);
+        let client = FilesServiceClient::new(RpcClient::new(client_session));
 
         // Traversal rejected with invalid_path.
         let err = client
-            .unary::<ListDirRequest, ListDirResponse>(
-                METHOD_FILES_LIST_DIR,
+            .list_dir(
                 &ListDirRequest {
                     root: root_info.handle.clone(),
                     path: "../outside".to_owned(),
@@ -1829,8 +1591,7 @@ pub(crate) mod tests {
         #[cfg(unix)]
         {
             let err = client
-                .unary::<ListDirRequest, ListDirResponse>(
-                    METHOD_FILES_LIST_DIR,
+                .list_dir(
                     &ListDirRequest {
                         root: root_info.handle,
                         path: "escape".to_owned(),
@@ -1915,89 +1676,62 @@ pub(crate) mod tests {
             SessionOptions::default(),
         )
         .unwrap();
-        let server = RpcServer::new(server_session);
-        register_files_handlers(
-            &server,
+        let dispatch = spawn_router_dispatch(
+            server_session,
             Arc::clone(&state),
             SessionCaller::Relay(Arc::clone(&relay_ctx)),
         );
-        let dispatch = server.spawn_dispatch();
-        let client = RpcClient::new(client_session);
+        let client = FilesServiceClient::new(RpcClient::new(client_session));
 
         // 1. ReadDiff on modified README.md returns meta + structured hunks.
         let mut diff_stream = client
-            .server_stream_bytes(
-                METHOD_FILES_READ_DIFF,
-                ReadDiffRequest {
+            .read_diff(
+                &ReadDiffRequest {
                     root: root_info.handle.clone(),
                     path: "README.md".to_owned(),
                     operation_id: String::new(),
-                }
-                .encode_to_vec(),
+                },
                 Default::default(),
             )
             .await
             .unwrap();
-        let first_diff = diff_stream
-            .recv_response::<ReadDiffResponse>()
-            .await
-            .unwrap()
-            .unwrap();
+        let first_diff = diff_stream.recv().await.unwrap().unwrap();
         let meta = match first_diff.frame {
             Some(read_diff_response::Frame::Meta(m)) => m.meta.unwrap(),
             other => panic!("expected diff meta, got {other:?}"),
         };
         assert_eq!(meta.added, 1);
         assert_eq!(meta.removed, 0);
-        let second_diff = diff_stream
-            .recv_response::<ReadDiffResponse>()
-            .await
-            .unwrap()
-            .unwrap();
+        let second_diff = diff_stream.recv().await.unwrap().unwrap();
         let hunks = match second_diff.frame {
             Some(read_diff_response::Frame::Hunks(h)) => h.hunks,
             other => panic!("expected diff hunks, got {other:?}"),
         };
         assert_eq!(hunks.len(), 1);
-        assert!(
-            diff_stream
-                .recv_response::<ReadDiffResponse>()
-                .await
-                .unwrap()
-                .is_none()
-        );
+        assert!(diff_stream.recv().await.unwrap().is_none());
 
         // 2. WatchChanges emits initial snapshot with README.md + new.txt and releases on drop.
         let mut chg_stream = client
-            .server_stream_bytes(
-                METHOD_FILES_WATCH_CHANGES,
-                WatchChangesRequest {
+            .watch_changes(
+                &WatchChangesRequest {
                     root: root_info.handle.clone(),
                     operation_id: String::new(),
                     session_id: String::new(),
-                }
-                .encode_to_vec(),
+                },
                 Default::default(),
             )
             .await
             .unwrap();
-        let chg_ready = chg_stream
-            .recv_response::<WatchChangesResponse>()
-            .await
-            .unwrap()
-            .unwrap();
+        let chg_ready = chg_stream.recv().await.unwrap().unwrap();
         assert!(matches!(
             chg_ready.frame,
             Some(watch_changes_response::Frame::Ready(_))
         ));
-        let chg_ev = tokio::time::timeout(
-            Duration::from_secs(5),
-            chg_stream.recv_response::<WatchChangesResponse>(),
-        )
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+        let chg_ev = tokio::time::timeout(Duration::from_secs(5), chg_stream.recv())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
         let snap = match chg_ev.frame {
             Some(watch_changes_response::Frame::Event(e)) => e.snapshot.unwrap(),
             other => panic!("expected changes event, got {other:?}"),
@@ -2008,23 +1742,17 @@ pub(crate) mod tests {
 
         // 3. Watch starts OS watcher, receives ready, and tears down immediately on device revocation.
         let mut watch_stream = client
-            .server_stream_bytes(
-                METHOD_FILES_WATCH,
-                WatchRequest {
+            .watch(
+                &WatchRequest {
                     root: root_info.handle.clone(),
                     operation_id: String::new(),
                     session_id: String::new(),
-                }
-                .encode_to_vec(),
+                },
                 Default::default(),
             )
             .await
             .unwrap();
-        let w_ready = watch_stream
-            .recv_response::<WatchResponse>()
-            .await
-            .unwrap()
-            .unwrap();
+        let w_ready = watch_stream.recv().await.unwrap().unwrap();
         assert!(matches!(
             w_ready.frame,
             Some(watch_response::Frame::Ready(_))
@@ -2033,35 +1761,23 @@ pub(crate) mod tests {
 
         // 3b. Search streams matching entries and warms cache while watched.
         let mut search_stream = client
-            .server_stream_bytes(
-                METHOD_FILES_SEARCH,
-                SearchRequest {
+            .search(
+                &SearchRequest {
                     root: root_info.handle.clone(),
                     query: "new".to_owned(),
                     limit: 0,
                     has_limit: false,
                     operation_id: String::new(),
-                }
-                .encode_to_vec(),
+                },
                 Default::default(),
             )
             .await
             .unwrap();
-        let search_chunk = search_stream
-            .recv_response::<sigo_protocol::files::v1::SearchResponse>()
-            .await
-            .unwrap()
-            .unwrap();
+        let search_chunk = search_stream.recv().await.unwrap().unwrap();
         assert!(search_chunk.done);
         assert_eq!(search_chunk.total_matches, 1);
         assert_eq!(search_chunk.entries[0].path, "new.txt");
-        assert!(
-            search_stream
-                .recv_response::<sigo_protocol::files::v1::SearchResponse>()
-                .await
-                .unwrap()
-                .is_none()
-        );
+        assert!(search_stream.recv().await.unwrap().is_none());
         assert!(
             state.files.path_index().has_cached_index(
                 &state
@@ -2075,13 +1791,10 @@ pub(crate) mod tests {
 
         // Revoke device -> stream fails immediately with device_revoked and watcher count drops to 0.
         assert!(state.access.revoke_device(device_id).unwrap());
-        let err = tokio::time::timeout(
-            Duration::from_secs(3),
-            watch_stream.recv_response::<WatchResponse>(),
-        )
-        .await
-        .unwrap()
-        .unwrap_err();
+        let err = tokio::time::timeout(Duration::from_secs(3), watch_stream.recv())
+            .await
+            .unwrap()
+            .unwrap_err();
         assert!(matches!(
             err,
             RpcError::Status { ref domain_code, .. } if domain_code == DOMAIN_CODE_DEVICE_REVOKED

@@ -2,20 +2,26 @@
 //! `RefreshLink` (wakes Relay supervisor), and `ListLocalDevices` (read-only `access.sqlite` snapshot).
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use rusqlite::{Connection, params};
+use sigo_protocol::DOMAIN_CODE_REMOTE_WRITE_DISABLED;
 use sigo_protocol::environment::v1::{
-    ComputerMutationAction, ComputerMutationOutcome, ListLocalDevicesResponse,
-    LocalPendingApproval, LocalRevokedDevice, LocalTrustedDevice, MutateComputerRequest,
-    MutateComputerResponse, RefreshLinkResponse,
+    ComputerMutationAction, ComputerMutationOutcome, ComputerService, ListLocalDevicesRequest,
+    ListLocalDevicesResponse, LocalPendingApproval, LocalRevokedDevice, LocalTrustedDevice,
+    MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest, RefreshLinkResponse,
 };
+use sigo_rpc::Trailer;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::open_query_only_existing;
+use sigo_types::time::{Clock, SystemClock};
 
 use crate::environment_store::{EnvironmentStoreError, acquire_account_link_lock};
+use crate::operation_approvals::{ApprovalExecutionOutcome, OperationApprovalFacts};
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use sigo_types::time::{Clock, SystemClock};
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
+use crate::rpc_server::DaemonRpcState;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
@@ -281,5 +287,126 @@ pub fn read_local_devices_snapshot(state_dir: &Path) -> ListLocalDevicesResponse
         devices,
         approvals,
         revoked,
+    }
+}
+
+/// Generated `sigo.environment.v1.ComputerService` implementation mounted on `DaemonRouter`.
+pub struct Computer {
+    state: Arc<DaemonRpcState>,
+}
+
+impl Computer {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
+}
+
+impl ComputerService<DaemonAuthorizer> for Computer {
+    async fn mutate_computer(
+        &self,
+        caller: LocalOwnerCtx,
+        request: MutateComputerRequest,
+    ) -> Result<MutateComputerResponse, Trailer> {
+        let state = &self.state;
+        let action = ComputerMutationAction::try_from(request.action)
+            .unwrap_or(ComputerMutationAction::Unspecified);
+        let is_local = request.computer_id == state.environment_id();
+        if is_local && action == ComputerMutationAction::Rename {
+            return Ok(handle_mutate_computer(
+                &state.state_dir,
+                state.allow_remote_writes,
+                &state.relay_state,
+                request,
+            )
+            .await);
+        }
+        if !is_local && !state.allow_remote_writes {
+            return Ok(MutateComputerResponse {
+                outcome: ComputerMutationOutcome::Error as i32,
+                error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
+            });
+        }
+        if matches!(
+            action,
+            ComputerMutationAction::Rename | ComputerMutationAction::Unlink
+        ) {
+            let action_label = if action == ComputerMutationAction::Rename {
+                format!("Rename Computer to {}", request.name)
+            } else {
+                "Unlink Computer".to_owned()
+            };
+            let facts = OperationApprovalFacts {
+                action: action_label,
+                target: request.computer_id.clone(),
+            };
+            let immediate_state = Arc::clone(state);
+            let immediate_req = request.clone();
+            let deferred_state = Arc::clone(state);
+            let deferred_req = request;
+            return state
+                .operation_approvals
+                .admit(
+                    caller.peer(),
+                    facts,
+                    move || async move {
+                        handle_mutate_computer(
+                            &immediate_state.state_dir,
+                            immediate_state.allow_remote_writes,
+                            &immediate_state.relay_state,
+                            immediate_req,
+                        )
+                        .await
+                    },
+                    move || async move {
+                        let res = handle_mutate_computer(
+                            &deferred_state.state_dir,
+                            deferred_state.allow_remote_writes,
+                            &deferred_state.relay_state,
+                            deferred_req,
+                        )
+                        .await;
+                        let outcome = ComputerMutationOutcome::try_from(res.outcome)
+                            .unwrap_or(ComputerMutationOutcome::Unspecified);
+                        if matches!(
+                            outcome,
+                            ComputerMutationOutcome::Renamed | ComputerMutationOutcome::Unlinked
+                        ) {
+                            ApprovalExecutionOutcome::Succeeded
+                        } else if res.error_code == "unconfirmed" {
+                            ApprovalExecutionOutcome::OutcomeUnknown
+                        } else {
+                            ApprovalExecutionOutcome::Unavailable
+                        }
+                    },
+                )
+                .await
+                .map_err(|err| err.into_trailer());
+        }
+        Ok(handle_mutate_computer(
+            &state.state_dir,
+            state.allow_remote_writes,
+            &state.relay_state,
+            request,
+        )
+        .await)
+    }
+
+    async fn refresh_link(
+        &self,
+        _caller: LocalOwnerCtx,
+        _request: RefreshLinkRequest,
+    ) -> Result<RefreshLinkResponse, Trailer> {
+        Ok(handle_refresh_link(
+            &self.state.state_dir,
+            &self.state.relay_state,
+        ))
+    }
+
+    async fn list_local_devices(
+        &self,
+        _caller: LocalOwnerCtx,
+        _request: ListLocalDevicesRequest,
+    ) -> Result<ListLocalDevicesResponse, Trailer> {
+        Ok(read_local_devices_snapshot(&self.state.state_dir))
     }
 }

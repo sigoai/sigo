@@ -1,13 +1,19 @@
 import { expect } from "@playwright/test";
 
 import {
+  ComputerService,
+  ConversationsService,
   decodeResponseFrame,
   DeviceAccessService,
   encodeOpenHeader,
   encodeProto,
   EnvironmentService,
+  FilesService,
   OwnerAccessService,
+  RemoteComputerService,
+  RemoteComputerTargetService,
   StatusCode,
+  WorkspaceReplicaService,
   type ProtoMethodSpec,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
@@ -39,11 +45,33 @@ const TRUSTED_RELAY_DEVICE: Policy = {
   "local-owner": DEVICE_ONLY,
   "untrusted-device": SESSION_REQUIRED,
 };
+const WORKBENCH: Policy = { "untrusted-device": SESSION_REQUIRED };
 
 const environment = EnvironmentService.method;
 const device = DeviceAccessService.method;
+const conversations = ConversationsService.method;
+const files = FilesService.method;
 
-/** Policy of every method whose service does not use one policy for all. */
+function allMethods(
+  service: { readonly method: Record<string, ProtoMethodSpec> },
+  policy: Policy,
+): [ProtoMethodSpec, Policy][] {
+  return Object.values(service.method).map((method) => [method, policy]);
+}
+
+const MIGRATED_SERVICES = [
+  EnvironmentService,
+  DeviceAccessService,
+  OwnerAccessService,
+  FilesService,
+  ConversationsService,
+  WorkspaceReplicaService,
+  ComputerService,
+  RemoteComputerService,
+  RemoteComputerTargetService,
+] as const;
+
+/** Policy of every method of every migrated service (`device.logout` stays last). */
 const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [environment.hello, PUBLIC],
   [environment.status, LOCAL_OWNER],
@@ -57,12 +85,16 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [device.denyDevice, TRUSTED_RELAY_DEVICE],
   [device.confirmDevice, TRUSTED_RELAY_DEVICE],
   [device.revokeDevice, TRUSTED_RELAY_DEVICE],
+  ...allMethods(OwnerAccessService, LOCAL_OWNER),
+  ...allMethods(FilesService, WORKBENCH),
+  [conversations.channel, WORKBENCH],
+  [conversations.getCallerContext, LOCAL_OWNER],
+  ...allMethods(WorkspaceReplicaService, LOCAL_OWNER),
+  ...allMethods(ComputerService, LOCAL_OWNER),
+  ...allMethods(RemoteComputerService, LOCAL_OWNER),
+  ...allMethods(RemoteComputerTargetService, TRUSTED_RELAY_DEVICE),
   // Last: it ends the session of a trusted device.
   [device.logout, RELAY_DEVICE],
-  ...Object.values(OwnerAccessService.method).map((method): [ProtoMethodSpec, Policy] => [
-    method,
-    LOCAL_OWNER,
-  ]),
 ]);
 
 /** Opens a call and returns its trailer. Without `sendRequest` the server never gets a request. */
@@ -91,8 +123,8 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
   id: "rpc-authorization",
   title: "生成的 RPC 服务：每个方法按声明的策略接受或拒绝每种调用方，拒绝时不等请求体",
   async run({ env }) {
-    const declared = [EnvironmentService, DeviceAccessService, OwnerAccessService].flatMap(
-      (service): ProtoMethodSpec[] => Object.values(service.method),
+    const declared = MIGRATED_SERVICES.flatMap((service): ProtoMethodSpec[] =>
+      Object.values(service.method),
     );
     expect(new Set(POLICIES.keys())).toEqual(new Set(declared));
 
@@ -109,6 +141,16 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
           // Logout itself requires a session or a pending request.
           if (method === device.logout && kind === "untrusted-device")
             expect({ status, domainCode }, label).toEqual(SESSION_REQUIRED);
+          // GetCallerContext passes LOCAL_OWNER auth, then requires a native Unix socket (not loopback).
+          else if (method === conversations.getCallerContext && kind === "local-owner") {
+            if (status === StatusCode.PERMISSION_DENIED)
+              expect(domainCode, label).toBe("permission_denied");
+            else expect(status, label).toBe(StatusCode.OK);
+          } else if (method === files.openRootForFile || method === files.openRootForSpace)
+            expect({ status, domainCode }, label).toEqual({
+              status: StatusCode.NOT_FOUND,
+              domainCode: "root_not_found",
+            });
           else
             expect(
               [StatusCode.OK, StatusCode.INVALID_ARGUMENT, StatusCode.FAILED_PRECONDITION],

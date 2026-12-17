@@ -11,7 +11,7 @@ pub mod images;
 pub mod rpc;
 pub mod tail;
 
-pub use rpc::{register_conversations_handlers, register_conversations_handlers_for_caller};
+pub use rpc::Conversations;
 
 /// `status.app` reported by Claude Code over OSC 7501.
 pub const CLAUDE_CODE_APP: &str = "claude-code";

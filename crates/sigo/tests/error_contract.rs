@@ -51,12 +51,12 @@ const FAKED_METHODS: &[&str] = &[
     proto::METHOD_OWNER_ACCESS_LIST_DEVICES,
     proto::METHOD_OWNER_ACCESS_SET_POLICY,
     proto::METHOD_OWNER_ACCESS_REVOKE_DEVICE,
-    proto::METHOD_COMPUTER_MUTATE,
-    proto::METHOD_REMOTE_COMPUTER_CONNECT,
-    proto::METHOD_REMOTE_COMPUTER_LIST_DEVICES,
-    proto::METHOD_REMOTE_COMPUTER_WORKBENCH,
-    proto::METHOD_WORKSPACES_CATALOG,
-    proto::METHOD_WORKSPACES_MUTATE,
+    env_v1::computer_service::methods::MUTATE_COMPUTER,
+    env_v1::remote_computer_service::methods::CONNECT_REMOTE_COMPUTER,
+    env_v1::remote_computer_service::methods::LIST_REMOTE_DEVICES,
+    env_v1::remote_computer_service::methods::CALL_REMOTE_WORKBENCH,
+    proto::workspaces::v1::workspace_replica_service::methods::CATALOG,
+    proto::workspaces::v1::workspace_replica_service::methods::MUTATE,
     proto::METHOD_NATIVE_EXPLAINER_EXECUTE,
     sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION,
 ];
@@ -830,7 +830,7 @@ async fn remote_computer_failures() {
                         &env_v1::HelloResponse::default(),
                     )
                     .ok(
-                        proto::METHOD_REMOTE_COMPUTER_CONNECT,
+                        env_v1::remote_computer_service::methods::CONNECT_REMOTE_COMPUTER,
                         &env_v1::ConnectRemoteComputerResponse {
                             outcome,
                             error_code: code.to_owned(),
@@ -839,7 +839,7 @@ async fn remote_computer_failures() {
                         },
                     )
                     .ok(
-                        proto::METHOD_REMOTE_COMPUTER_LIST_DEVICES,
+                        env_v1::remote_computer_service::methods::LIST_REMOTE_DEVICES,
                         &env_v1::ListRemoteDevicesResponse {
                             outcome,
                             error_code: code.to_owned(),
@@ -848,7 +848,7 @@ async fn remote_computer_failures() {
                         },
                     )
                     .ok(
-                        proto::METHOD_COMPUTER_MUTATE,
+                        env_v1::computer_service::methods::MUTATE_COMPUTER,
                         &env_v1::MutateComputerResponse {
                             outcome: env_v1::ComputerMutationOutcome::Error as i32,
                             error_code: code.to_owned(),

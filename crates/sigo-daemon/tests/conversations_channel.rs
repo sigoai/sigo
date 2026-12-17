@@ -19,12 +19,12 @@ use sigo_daemon::agents::projection::AgentProjectionManager;
 use sigo_daemon::chat_bridge::{
     ChatBridgeOptions, bridge_agent_at, lookup_bridge_agent, run_chat_bridge,
 };
-use sigo_daemon::conversations::register_conversations_handlers_for_caller;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::layout::LayoutManager;
 use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_daemon::peer::{PeerCredentials, identify_unix_peer, read_process_identity};
 use sigo_daemon::relay_link::RelayState;
+use sigo_daemon::rpc_router::DaemonRouter;
 use sigo_daemon::rpc_server::DaemonRpcState;
 use sigo_daemon::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use sigo_daemon::streams::TerminalStreamManager;
@@ -33,14 +33,13 @@ use sigo_daemon::workspace_replica::WorkspaceReplicaManager;
 use sigo_daemon::worktree::WorktreeManager;
 use sigo_protocol::conversations::v1::{
     ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConfigFailureReason,
-    ConversationTerminalRef, GetCallerContextRequest, GetCallerContextResponse, ImageCancel,
+    ConversationTerminalRef, ConversationsServiceClient, GetCallerContextRequest, ImageCancel,
     ImageSlice, ListCommands, LoadOlder, MessageKind, NoticeTone, OpenConversation, ReadSuggestion,
     SendMessage, SetConfig, StopTurn, UnavailableReason, channel_request, channel_response,
     conversation_entry,
 };
 use sigo_protocol::environment::v1::CoreSourceKind;
-use sigo_protocol::{METHOD_CONVERSATIONS_CHANNEL, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT};
-use sigo_rpc::{RpcCallOptions, RpcClient, RpcServer};
+use sigo_rpc::{BidiStream, RpcCallOptions, RpcClient, RpcServer};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Mutex;
@@ -322,14 +321,35 @@ fn build_rpc_state(
     })
 }
 
-async fn recv_response(stream: &mut sigo_rpc::RpcCallStream) -> Option<ChannelResponse> {
-    tokio::time::timeout(
-        Duration::from_secs(5),
-        stream.recv_response::<ChannelResponse>(),
-    )
-    .await
-    .expect("timed out waiting for ChannelResponse")
-    .expect("rpc stream error")
+fn spawn_router_dispatch(
+    session: MuxSession,
+    rpc_state: Arc<DaemonRpcState>,
+    caller: SessionCaller,
+) -> tokio::task::JoinHandle<()> {
+    let router = DaemonRouter::new(rpc_state);
+    let server = Arc::new(RpcServer::new(session.clone()));
+    let caller = Arc::new(caller);
+    tokio::spawn(async move {
+        while let Some(stream) = session.accept_stream().await {
+            let (router, caller, server) = (
+                Arc::clone(&router),
+                Arc::clone(&caller),
+                Arc::clone(&server),
+            );
+            tokio::spawn(async move {
+                router.dispatch_stream(stream, &caller, &server).await;
+            });
+        }
+    })
+}
+
+async fn recv_response(
+    stream: &mut BidiStream<ChannelRequest, ChannelResponse>,
+) -> Option<ChannelResponse> {
+    tokio::time::timeout(Duration::from_secs(5), stream.recv())
+        .await
+        .expect("timed out waiting for ChannelResponse")
+        .expect("rpc stream error")
 }
 
 #[tokio::test]
@@ -518,21 +538,15 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         SessionOptions::default(),
     )
     .unwrap();
-    let server = RpcServer::new(server_session);
-    register_conversations_handlers_for_caller(
-        &server,
+    let dispatch = spawn_router_dispatch(
+        server_session,
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer),
     );
-    let dispatch = server.spawn_dispatch();
-    let client = RpcClient::new(client_session);
+    let client = ConversationsServiceClient::new(RpcClient::new(client_session));
 
-    let context: GetCallerContextResponse = client
-        .unary(
-            METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-            &GetCallerContextRequest {},
-            RpcCallOptions::default(),
-        )
+    let context = client
+        .get_caller_context(&GetCallerContextRequest {}, RpcCallOptions::default())
         .await
         .unwrap();
     assert_eq!(context.environment_id, env_id);
@@ -548,12 +562,10 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     assert_eq!(conversation.agent, "codex");
     assert_eq!(conversation.id, codex_session);
 
-    let mut call = client
-        .open_call(METHOD_CONVERSATIONS_CHANNEL, RpcCallOptions::default())
-        .unwrap();
+    let mut call = client.channel(RpcCallOptions::default()).unwrap();
 
     // Open Claude subscription (id=1).
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Open(OpenConversation {
             reference: Some(ConversationTerminalRef {
@@ -579,7 +591,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     }
 
     // Request older page (remaining 10 entries).
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Older(LoadOlder { seq: 1 })),
     })
@@ -622,7 +634,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     }
 
     // Send message -> clears input + pastes text.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 2,
@@ -643,7 +655,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     assert_eq!(mock_core.sent_keys.lock().await[0].len(), 64);
 
     // Suggestion reads screen text.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Suggestion(ReadSuggestion {
             seq: 3,
@@ -661,7 +673,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     }
 
     // Stop calls terminal.interrupt.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Stop(StopTurn { seq: 4 })),
     })
@@ -675,7 +687,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
 
     // Image upload followed by `image_cancel`: no staged file, channel stays open!
     let png = BASE64_STANDARD.decode(TINY_PNG_B64).unwrap();
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Image(ImageSlice {
             seq: 5,
@@ -688,7 +700,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     })
     .await
     .unwrap();
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::ImageCancel(ImageCancel {
             seq: 5,
@@ -697,7 +709,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     .await
     .unwrap();
     // Send another valid image seq=6 to prove the channel remained open and healthy.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Image(ImageSlice {
             seq: 6,
@@ -722,7 +734,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     assert_eq!(fs::read_dir(&put_dir).unwrap().count(), 1);
 
     // Open Codex subscription (id=2): reads rollout + PermissionRequest hook report.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 2,
         payload: Some(channel_request::Payload::Open(OpenConversation {
             reference: Some(ConversationTerminalRef {
@@ -780,7 +792,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     }
 
     // Plain terminal is refused with NotAgentTerminal.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 3,
         payload: Some(channel_request::Payload::Open(OpenConversation {
             reference: Some(ConversationTerminalRef {
@@ -801,13 +813,13 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     ));
 
     // Close subscriptions cleanly.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Close(CloseConversation {})),
     })
     .await
     .unwrap();
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 2,
         payload: Some(channel_request::Payload::Close(CloseConversation {})),
     })
@@ -851,20 +863,16 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         SessionOptions::default(),
     )
     .unwrap();
-    let r_server = RpcServer::new(r_server_session);
-    register_conversations_handlers_for_caller(
-        &r_server,
+    let r_dispatch = spawn_router_dispatch(
+        r_server_session,
         Arc::clone(&rpc_state),
         SessionCaller::Relay(relay_ctx),
     );
-    let r_dispatch = r_server.spawn_dispatch();
-    let r_client = RpcClient::new(r_client_session);
+    let r_client = ConversationsServiceClient::new(RpcClient::new(r_client_session));
 
-    let mut r_call = r_client
-        .open_call(METHOD_CONVERSATIONS_CHANNEL, RpcCallOptions::default())
-        .unwrap();
+    let mut r_call = r_client.channel(RpcCallOptions::default()).unwrap();
     r_call
-        .send_request(&ChannelRequest {
+        .send(&ChannelRequest {
             id: 1,
             payload: Some(channel_request::Payload::Open(OpenConversation {
                 reference: Some(ConversationTerminalRef {
@@ -996,9 +1004,8 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
         SessionOptions::default(),
     )
     .unwrap();
-    let server = RpcServer::new(server_session);
-    register_conversations_handlers_for_caller(
-        &server,
+    let dispatch = spawn_router_dispatch(
+        server_session,
         Arc::clone(&rpc_state),
         SessionCaller::Local(PeerCredentials {
             uid: 501,
@@ -1008,14 +1015,11 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
             origin: sigo_daemon::peer::PeerOrigin::UnixSocket,
         }),
     );
-    let dispatch = server.spawn_dispatch();
-    let client = RpcClient::new(client_session);
-    let mut call = client
-        .open_call(METHOD_CONVERSATIONS_CHANNEL, RpcCallOptions::default())
-        .unwrap();
+    let client = ConversationsServiceClient::new(RpcClient::new(client_session));
+    let mut call = client.channel(RpcCallOptions::default()).unwrap();
 
     // Open bridge subscription.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Open(OpenConversation {
             reference: Some(ConversationTerminalRef {
@@ -1059,7 +1063,7 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
     );
 
     // Request slash commands -> deduplicated compact + review with hint.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Commands(ListCommands { seq: 1 })),
     })
@@ -1078,7 +1082,7 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
     }
 
     // SetConfig mode=plan -> receives updated ConfigEvent + ConfigSetEvent.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::SetConfig(SetConfig {
             seq: 2,
@@ -1114,7 +1118,7 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
     assert!(saw_plan && saw_set, "expected mode=plan Config + ConfigSet");
 
     // Invalid config value fails cleanly.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::SetConfig(SetConfig {
             seq: 3,
@@ -1132,7 +1136,7 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
     ));
 
     // Send slow prompt and Stop it through ACP `session/cancel`.
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 4,
@@ -1158,7 +1162,7 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
     }
     assert!(saw_working, "expected partial Working on it message");
 
-    call.send_request(&ChannelRequest {
+    call.send(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Stop(StopTurn { seq: 5 })),
     })

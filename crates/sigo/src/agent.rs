@@ -14,9 +14,7 @@ use sigo_daemon::agents::projection::{
 };
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_daemon::clock::now_ms_u64;
-use sigo_protocol::environment::v1::{
-    RemoteAgentWaitEventKind, RemoteComputerOutcome, WaitRemoteAgentResponse,
-};
+use sigo_protocol::environment::v1::{RemoteAgentWaitEventKind, RemoteComputerOutcome};
 use sigo_protocol::terminals::v1::{
     AgentRequest as ProtoAgentRequest, AgentTerminalRef, ReplyAgentRequest, ReplyInputKind,
     StopAgentRequest, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
@@ -1160,7 +1158,7 @@ pub fn run_wait(
         let mut final_exit: Option<ExitCode> = None;
         loop {
             let next = tokio::select! {
-                msg = remote_wait.stream.recv_response::<WaitRemoteAgentResponse>() => msg,
+                msg = remote_wait.stream.recv() => msg,
                 _ = tokio::signal::ctrl_c() => {
                     remote_wait.stream.cancel();
                     remote_wait.client.close();

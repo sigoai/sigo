@@ -22,7 +22,7 @@ use sigo_protocol::terminals::v1::{
     ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse, ReplyInputKind, StopAgentRequest,
     StopAgentResponse, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
-use sigo_rpc::{RpcContext, RpcResponseWriter, StatusCode, Trailer};
+use sigo_rpc::{ResponseSink, RpcContext, RpcResponseWriter, StatusCode, Trailer};
 use sigo_types::sync::{MutexExt, RwLockExt};
 use tokio::sync::{Mutex, Notify, broadcast, watch};
 
@@ -996,7 +996,7 @@ impl AgentProjectionManager {
         writer: RpcResponseWriter,
         ctx: RpcContext,
     ) -> Result<(), Trailer> {
-        self.wait_agent_with_revocation(req, writer, ctx, None, |resp| resp)
+        self.wait_agent_with_revocation(req, ResponseSink::new(writer), ctx, None, |resp| resp)
             .await
     }
 
@@ -1006,7 +1006,7 @@ impl AgentProjectionManager {
     pub async fn wait_agent_with_revocation<M, F>(
         &self,
         req: WaitAgentRequest,
-        writer: RpcResponseWriter,
+        writer: ResponseSink<M>,
         ctx: RpcContext,
         mut revocation_rx: Option<watch::Receiver<bool>>,
         map_response: F,

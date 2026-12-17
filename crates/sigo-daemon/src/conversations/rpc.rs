@@ -21,22 +21,18 @@ use herdr_client::types::{
     TerminalInterruptParams, TerminalKeysParams, TerminalReadParams, TerminalSendParams,
     TerminalState,
 };
-use prost::Message as _;
+use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
 use sigo_protocol::conversations::v1::{
     AnswerFailedEvent, AnswerFailureReason, AnsweredEvent, CallerConversation, ChannelEndReason,
     ChannelErrorCode, ChannelRequest, ChannelResponse, CommandsEvent, ConfigEvent,
     ConfigFailedEvent, ConfigFailureReason, ConfigSetEvent, ConversationEntry,
-    ConversationTerminalRef, EndEvent, EntriesEvent, ErrorEvent, GetCallerContextRequest,
-    GetCallerContextResponse, ImageFailureReason, MessageKind, NotStartedEvent, OlderEvent,
-    OpenedEvent, SendFailedEvent, SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason,
-    StoppedEvent, SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request,
-    channel_response, conversation_entry,
+    ConversationTerminalRef, ConversationsService, EndEvent, EntriesEvent, ErrorEvent,
+    GetCallerContextRequest, GetCallerContextResponse, ImageFailureReason, MessageKind,
+    NotStartedEvent, OlderEvent, OpenedEvent, SendFailedEvent, SendFailureReason, SentEvent,
+    StopFailedEvent, StopFailureReason, StoppedEvent, SuggestionEvent, UnavailableEvent,
+    UnavailableReason, channel_request, channel_response, conversation_entry,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_PERMISSION_DENIED, METHOD_CONVERSATIONS_CHANNEL,
-    METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-};
-use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
+use sigo_rpc::{RequestStream, ResponseSink, RpcContext, StatusCode, Trailer};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
 
@@ -67,6 +63,7 @@ use crate::conversations::{
 };
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 
 const NOT_STARTED_POLL_INTERVAL: Duration = Duration::from_millis(1000);
@@ -88,60 +85,51 @@ pub fn resolve_claude_home() -> PathBuf {
     PathBuf::from(".claude")
 }
 
-/// Registers `ConversationsService` handlers for a Local owner peer.
-pub fn register_conversations_handlers(
-    server: &RpcServer,
+/// Generated `sigo.conversations.v1.ConversationsService` implementation mounted on `DaemonRouter`.
+pub struct Conversations {
     state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    register_conversations_handlers_for_caller(server, state, SessionCaller::Local(peer));
 }
 
-/// Registers `ConversationsService` handlers for either a Local owner or a Relay device caller.
-pub fn register_conversations_handlers_for_caller(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    register_caller_context(server, Arc::clone(&state), caller.clone());
-    server.handle(
-        METHOD_CONVERSATIONS_CHANNEL,
-        Arc::new(move |req, resp, ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            Box::pin(
-                async move { handle_conversations_channel(req, resp, ctx, state, caller).await },
-            )
-        }),
-    );
+impl Conversations {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
 }
 
-fn register_caller_context(server: &RpcServer, state: Arc<DaemonRpcState>, caller: SessionCaller) {
-    server.handle_unary_bytes(
-        METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-        move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                let peer = caller.require_owner_peer()?;
-                if peer.origin != PeerOrigin::UnixSocket {
-                    return Err(Trailer::error(
-                        StatusCode::PermissionDenied,
-                        DOMAIN_CODE_PERMISSION_DENIED,
-                        "Caller context requires a native Unix socket.",
-                    ));
-                }
-                GetCallerContextRequest::decode(body.as_slice()).map_err(|_| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        "Invalid caller context request.",
-                    )
-                })?;
-                Ok(resolve_caller_context(&state, peer).await.encode_to_vec())
-            }
-        },
-    );
+impl ConversationsService<DaemonAuthorizer> for Conversations {
+    async fn channel(
+        &self,
+        caller: WorkbenchCtx,
+        requests: RequestStream<ChannelRequest>,
+        responses: ResponseSink<ChannelResponse>,
+    ) -> Result<(), Trailer> {
+        let ctx = caller.call().clone();
+        let session_caller = caller.caller().clone();
+        handle_conversations_channel(
+            requests,
+            responses,
+            ctx,
+            Arc::clone(&self.state),
+            session_caller,
+        )
+        .await
+    }
+
+    async fn get_caller_context(
+        &self,
+        caller: LocalOwnerCtx,
+        _request: GetCallerContextRequest,
+    ) -> Result<GetCallerContextResponse, Trailer> {
+        let peer = caller.peer();
+        if peer.origin != PeerOrigin::UnixSocket {
+            return Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                DOMAIN_CODE_PERMISSION_DENIED,
+                "Caller context requires a native Unix socket.",
+            ));
+        }
+        Ok(resolve_caller_context(&self.state, peer).await)
+    }
 }
 
 pub(crate) async fn resolve_caller_context(
@@ -762,13 +750,12 @@ impl OpeningHandle {
 
 /// Core bidirectional `ConversationsService/Channel` handler.
 pub async fn handle_conversations_channel(
-    req: RpcRequestReader,
-    resp: RpcResponseWriter,
+    mut req: RequestStream<ChannelRequest>,
+    resp: ResponseSink<ChannelResponse>,
     ctx: RpcContext,
     state: Arc<DaemonRpcState>,
     caller: SessionCaller,
 ) -> Result<(), Trailer> {
-    caller.require_workbench_access(&state.access)?;
     let revocation_rx = caller
         .relay_context()
         .and_then(|relay| relay.revocation_receiver());
@@ -782,7 +769,7 @@ pub async fn handle_conversations_channel(
 
     // Dedicated sequential reader task: `MuxStream::recv()` is not cancel-safe across `select!`.
     let reader = tokio::spawn(async move {
-        while let Ok(Some(msg)) = req.recv::<ChannelRequest>().await {
+        while let Ok(Some(msg)) = req.recv().await {
             if in_tx.send(msg).is_err() {
                 break;
             }

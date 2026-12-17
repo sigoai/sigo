@@ -17,14 +17,13 @@ use sigo_daemon::loopback::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, LOCAL_CREDENTIAL_FILE,
     LOCAL_OWNER_KEY_FILE, issue_local_owner_token, read_local_owner_info,
 };
-use sigo_protocol::conversations::v1::{GetCallerContextRequest, GetCallerContextResponse};
+use sigo_protocol::conversations::v1::{ConversationsServiceClient, GetCallerContextRequest};
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, StreamEnvironmentRequest,
     StreamEnvironmentResponse,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STREAM,
+    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STREAM,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -298,12 +297,8 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
         "feature names must use hyphens to match environmentHelloSchema"
     );
 
-    let browser_context = client
-        .unary::<_, GetCallerContextResponse>(
-            METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-            &GetCallerContextRequest {},
-            RpcCallOptions::default(),
-        )
+    let browser_context = ConversationsServiceClient::new(client.clone())
+        .get_caller_context(&GetCallerContextRequest {}, RpcCallOptions::default())
         .await
         .unwrap_err();
     assert!(matches!(

@@ -198,12 +198,6 @@ pub const METHOD_CONNECTORS_MCP_APPROVE_DRIFT: &str =
 pub const METHOD_CONNECTORS_MCP_REMOVE: &str =
     "/sigo.connectors.v1.ConnectorsService/RemoveMcpServer";
 
-/// Fully qualified RPC method paths for `sigo.conversations.v1.ConversationsService`.
-pub const METHOD_CONVERSATIONS_CHANNEL: &str =
-    "/sigo.conversations.v1.ConversationsService/Channel";
-pub const METHOD_CONVERSATIONS_GET_CALLER_CONTEXT: &str =
-    "/sigo.conversations.v1.ConversationsService/GetCallerContext";
-
 pub const METHOD_NATIVE_EXPLAINER_EXECUTE: &str =
     "/sigo.conversations.v1.NativeExplainerService/Execute";
 
@@ -333,79 +327,15 @@ pub const METHOD_CORE_REPORT_CORE_POWER: &str =
 pub const METHOD_CORE_GET_HOST_DAEMON_STATUS: &str =
     "/sigo.environment.v1.CoreManagementService/GetHostDaemonStatus";
 
-/// Fully qualified RPC method paths for `sigo.environment.v1.ComputerService`.
-pub const METHOD_COMPUTER_MUTATE: &str = "/sigo.environment.v1.ComputerService/MutateComputer";
-pub const METHOD_COMPUTER_REFRESH_LINK: &str = "/sigo.environment.v1.ComputerService/RefreshLink";
-pub const METHOD_COMPUTER_LIST_LOCAL_DEVICES: &str =
-    "/sigo.environment.v1.ComputerService/ListLocalDevices";
-
-/// Fully qualified RPC method paths for `sigo.environment.v1.RemoteComputerService` (Local owner only).
-pub const METHOD_REMOTE_COMPUTER_CONNECT: &str =
-    "/sigo.environment.v1.RemoteComputerService/ConnectRemoteComputer";
-pub const METHOD_REMOTE_COMPUTER_LIST_DEVICES: &str =
-    "/sigo.environment.v1.RemoteComputerService/ListRemoteDevices";
-pub const METHOD_REMOTE_COMPUTER_WORKBENCH: &str =
-    "/sigo.environment.v1.RemoteComputerService/CallRemoteWorkbench";
-pub const METHOD_REMOTE_COMPUTER_LIST_AGENTS: &str =
-    "/sigo.environment.v1.RemoteComputerService/ListRemoteAgents";
-pub const METHOD_REMOTE_COMPUTER_WAIT_AGENT: &str =
-    "/sigo.environment.v1.RemoteComputerService/WaitRemoteAgent";
-pub const METHOD_REMOTE_COMPUTER_REPLY_AGENT: &str =
-    "/sigo.environment.v1.RemoteComputerService/ReplyRemoteAgent";
-pub const METHOD_REMOTE_COMPUTER_STOP_AGENT: &str =
-    "/sigo.environment.v1.RemoteComputerService/StopRemoteAgent";
-pub const METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT: &str =
-    "/sigo.environment.v1.RemoteComputerService/SendRemoteTerminalInput";
-pub const METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM: &str =
-    "/sigo.environment.v1.RemoteComputerService/ExecRemoteTerminalProgram";
-pub const METHOD_REMOTE_COMPUTER_UPDATE: &str =
-    "/sigo.environment.v1.RemoteComputerService/UpdateRemoteComputer";
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
 pub const METHOD_REMOTE_COMPUTER_ATTACH: &str =
     "/sigo.environment.v1.RemoteComputerService/AttachTerminal";
 
-/// Fully qualified RPC method paths for `sigo.environment.v1.RemoteComputerTargetService`
-/// (Trusted Relay device only; refuses Local owners with `device_only`).
-pub const METHOD_REMOTE_COMPUTER_TARGET_STATUS: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/GetRemoteStatus";
-pub const METHOD_REMOTE_COMPUTER_TARGET_CATALOG: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/GetRemoteWorkbenchCatalog";
-pub const METHOD_REMOTE_COMPUTER_TARGET_SCREEN: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/ReadRemoteWorkbenchScreen";
-pub const METHOD_REMOTE_COMPUTER_TARGET_LIST_AGENTS: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/ListTargetAgents";
-pub const METHOD_REMOTE_COMPUTER_TARGET_WAIT_AGENT: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/WaitTargetAgent";
-pub const METHOD_REMOTE_COMPUTER_TARGET_REPLY_AGENT: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/ReplyTargetAgent";
-pub const METHOD_REMOTE_COMPUTER_TARGET_STOP_AGENT: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/StopTargetAgent";
-pub const METHOD_REMOTE_COMPUTER_TARGET_SEND_TERMINAL_INPUT: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/SendTargetTerminalInput";
-pub const METHOD_REMOTE_COMPUTER_TARGET_EXEC_TERMINAL_PROGRAM: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/ExecTargetTerminalProgram";
-pub const METHOD_REMOTE_COMPUTER_TARGET_APPLY_UPDATE: &str =
-    "/sigo.environment.v1.RemoteComputerTargetService/ApplyRemoteUpdate";
 /// Dedicated raw Relay mux stream for CLI-originated remote terminal attach (`device_only`, write-gated).
 pub const METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS: &str =
     "/sigo.environment.v1.RemoteComputerTargetService/TerminalRecords";
 
-/// Fully qualified RPC method paths for `sigo.files.v1.FilesService`.
-pub const METHOD_FILES_HELLO: &str = "/sigo.files.v1.FilesService/FilesHello";
-pub const METHOD_FILES_OPEN_ROOT: &str = "/sigo.files.v1.FilesService/OpenRoot";
-pub const METHOD_FILES_OPEN_ROOT_FOR_FILE: &str = "/sigo.files.v1.FilesService/OpenRootForFile";
-pub const METHOD_FILES_OPEN_ROOT_FOR_SPACE: &str = "/sigo.files.v1.FilesService/OpenRootForSpace";
-pub const METHOD_FILES_RESOLVE_TERMINAL_PATH: &str =
-    "/sigo.files.v1.FilesService/ResolveTerminalPath";
-pub const METHOD_FILES_LIST_DIR: &str = "/sigo.files.v1.FilesService/ListDir";
-pub const METHOD_FILES_READ_FILE: &str = "/sigo.files.v1.FilesService/ReadFile";
-pub const METHOD_FILES_CANCEL_OPERATION: &str = "/sigo.files.v1.FilesService/CancelOperation";
-pub const METHOD_FILES_WATCH: &str = "/sigo.files.v1.FilesService/Watch";
-pub const METHOD_FILES_WATCH_CHANGES: &str = "/sigo.files.v1.FilesService/WatchChanges";
-pub const METHOD_FILES_READ_DIFF: &str = "/sigo.files.v1.FilesService/ReadDiff";
-pub const METHOD_FILES_SET_VISIBILITY: &str = "/sigo.files.v1.FilesService/SetVisibility";
-pub const METHOD_FILES_SET_OPEN_FILES: &str = "/sigo.files.v1.FilesService/SetOpenFiles";
-pub const METHOD_FILES_SEARCH: &str = "/sigo.files.v1.FilesService/Search";
+/// Fully qualified RPC method paths for `sigo.files.v1.SourceComparisonService`.
 pub const METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP: &str =
     "/sigo.files.v1.SourceComparisonService/AuthorizeFollowUp";
 pub const METHOD_PROBE_EXPLAINER_FOLLOW_UP_RESPONDER: &str =
@@ -474,24 +404,6 @@ pub const METHOD_WORKTREE_GET_AGENT_LIMITS: &str =
     "/sigo.terminals.v1.WorktreeService/GetAgentLimits";
 pub const METHOD_WORKTREE_SUMMON_SCRATCH: &str = "/sigo.terminals.v1.WorktreeService/SummonScratch";
 pub const METHOD_WORKTREE_REMOVE_SCRATCH: &str = "/sigo.terminals.v1.WorktreeService/RemoveScratch";
-
-/// Fully qualified RPC method paths for `sigo.workspaces.v1.WorkspaceReplicaService`.
-pub const METHOD_WORKSPACES_CATALOG: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Catalog";
-pub const METHOD_WORKSPACES_SELECT: &str =
-    "/sigo.workspaces.v1.WorkspaceReplicaService/SelectWorkspace";
-pub const METHOD_WORKSPACES_LIST_TASKS: &str =
-    "/sigo.workspaces.v1.WorkspaceReplicaService/ListTasks";
-pub const METHOD_WORKSPACES_GET_TASK: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/GetTask";
-pub const METHOD_WORKSPACES_LIST_DOCUMENTS: &str =
-    "/sigo.workspaces.v1.WorkspaceReplicaService/ListDocuments";
-pub const METHOD_WORKSPACES_GET_DOCUMENT: &str =
-    "/sigo.workspaces.v1.WorkspaceReplicaService/GetDocument";
-pub const METHOD_WORKSPACES_LIST_PROJECTS: &str =
-    "/sigo.workspaces.v1.WorkspaceReplicaService/ListProjects";
-pub const METHOD_WORKSPACES_GET_PROJECT: &str =
-    "/sigo.workspaces.v1.WorkspaceReplicaService/GetProject";
-pub const METHOD_WORKSPACES_MUTATE: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Mutate";
-pub const METHOD_WORKSPACES_FORGET: &str = "/sigo.workspaces.v1.WorkspaceReplicaService/Forget";
 
 /// Stable domain error codes carried in `sigo.rpc.v1.Trailer.domain_code`.
 pub const DOMAIN_CODE_UPDATE_CLIENT: &str = "update_client";

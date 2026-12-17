@@ -26,7 +26,7 @@ use sigo_protocol::terminals::v1::{
     WorkbenchTarget, WorkbenchTerminal,
 };
 use sigo_records::records::TerminalReference;
-use sigo_rpc::RpcCallStream;
+use sigo_rpc::ServerResponseStream;
 
 use crate::codes::ErrorCode;
 use crate::computer::{CatalogEntry, ComputerCatalog, require_generation};
@@ -458,7 +458,7 @@ pub(crate) async fn open_remote_terminal_attach(
 /// Active remote agent wait RPC stream through the local Host daemon Unix socket.
 pub struct RemoteAgentWaitStream {
     pub client: LocalDaemonClient,
-    pub stream: RpcCallStream,
+    pub stream: ServerResponseStream<sigo_protocol::environment::v1::WaitRemoteAgentResponse>,
 }
 
 pub(crate) fn remote_agent_entry_to_proto(entry: RemoteAgentEntry) -> AgentEntry {

@@ -52,22 +52,17 @@ use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
 use crate::agents::inbox_service::{register_inbox_handlers, register_inbox_handlers_for_caller};
-use crate::conversations::register_conversations_handlers_for_caller;
 use crate::environment_store::EnvironmentStoreError;
-use crate::files::rpc::register_files_handlers;
+use crate::files::rpc::register_source_comparison_handlers;
 use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
 use crate::live_preview::register_live_preview_rpc_handlers;
 use crate::notifications::rpc::register_notifications_handlers;
 use crate::peer::PeerCredentials;
-use crate::remote_computer::{
-    register_remote_computer_handlers, register_remote_computer_target_handlers,
-};
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{
-    register_computer_handlers, register_environment_handlers,
-    register_environment_handlers_for_caller, register_terminal_handlers,
-    register_terminal_handlers_for_caller, register_workbench_handlers_for_caller,
-    register_workspace_replica_handlers_for_caller,
+    register_environment_handlers, register_environment_handlers_for_caller,
+    register_terminal_handlers, register_terminal_handlers_for_caller,
+    register_workbench_handlers_for_caller,
 };
 use crate::terminal_directory::{
     register_terminal_directory_handlers, register_terminal_directory_handlers_for_caller,
@@ -759,9 +754,8 @@ async fn serve_relay_mux_session(
     let rpc_state = Arc::clone(router.state());
     let caller = SessionCaller::Relay(Arc::clone(&relay_ctx));
     let dispatch_caller = Arc::new(caller.clone());
-    register_conversations_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
-    register_files_handlers(&server, Arc::clone(&rpc_state), caller.clone());
+    register_source_comparison_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_inbox_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     crate::explainer_outbox::register_explainer_outbox_handlers(
         &server,
@@ -776,18 +770,9 @@ async fn serve_relay_mux_session(
         caller.clone(),
     );
     register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
-    register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workbench_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
-    register_remote_computer_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    register_remote_computer_target_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_live_preview_rpc_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
-    // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
-    register_computer_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        PeerCredentials::non_owner(),
-    );
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
@@ -972,13 +957,8 @@ pub async fn serve_mux_session(
     let rpc_state = Arc::clone(router.state());
     let caller_kind = peer.origin.caller_kind();
     let server = Arc::new(RpcServer::new(session.clone()));
-    register_conversations_handlers_for_caller(
-        &server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(peer.clone()),
-    );
     register_environment_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_files_handlers(
+    register_source_comparison_handlers(
         &server,
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer.clone()),
@@ -988,17 +968,6 @@ pub async fn serve_mux_session(
     register_terminal_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_inbox_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_notifications_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(peer.clone()),
-    );
-    register_computer_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_remote_computer_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(peer.clone()),
-    );
-    register_remote_computer_target_handlers(
         &server,
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer.clone()),

@@ -307,3 +307,256 @@ async fn a_revoked_device_loses_the_capabilities_of_its_open_calls() {
         assert_eq!(rejection.domain_code, "session_required");
     }
 }
+
+#[tokio::test]
+async fn computer_and_workspace_replica_reject_non_owners_before_reading_request() {
+    use sigo_protocol::environment::v1::computer_service;
+    use sigo_protocol::workspaces::v1::workspace_replica_service;
+
+    let daemon = Daemon::start(true);
+    let paths = [
+        computer_service::methods::MUTATE_COMPUTER,
+        computer_service::methods::REFRESH_LINK,
+        computer_service::methods::LIST_LOCAL_DEVICES,
+        workspace_replica_service::methods::CATALOG,
+        workspace_replica_service::methods::SELECT_WORKSPACE,
+        workspace_replica_service::methods::LIST_TASKS,
+        workspace_replica_service::methods::GET_TASK,
+        workspace_replica_service::methods::LIST_DOCUMENTS,
+        workspace_replica_service::methods::GET_DOCUMENT,
+        workspace_replica_service::methods::LIST_PROJECTS,
+        workspace_replica_service::methods::GET_PROJECT,
+        workspace_replica_service::methods::MUTATE,
+        workspace_replica_service::methods::FORGET,
+    ];
+    for caller in [
+        Caller::UnixForeignUser,
+        Caller::TrustedDevice,
+        Caller::UntrustedDevice,
+    ] {
+        let client = daemon.connect(caller).await;
+        for path in paths {
+            let outcome = tokio::time::timeout(Duration::from_secs(2), call(&client, path))
+                .await
+                .unwrap_or_else(|_| panic!("{path} for {caller:?} waited for request body"));
+            assert_eq!(
+                outcome,
+                (StatusCode::PermissionDenied, "owner_only".to_owned()),
+                "{path} for {caller:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn conversations_enforces_policies_before_request_and_supports_split_bidi_client() {
+    use sigo_protocol::conversations::v1::{
+        ChannelEndReason, ChannelRequest, ConversationsServiceClient, channel_response,
+        conversations_service,
+    };
+
+    let daemon = Daemon::start(true);
+    let checks = [
+        (
+            Caller::UnixForeignUser,
+            conversations_service::methods::CHANNEL,
+            (StatusCode::PermissionDenied, "owner_only"),
+        ),
+        (
+            Caller::UntrustedDevice,
+            conversations_service::methods::CHANNEL,
+            (StatusCode::Unauthenticated, "session_required"),
+        ),
+        (
+            Caller::UnixForeignUser,
+            conversations_service::methods::GET_CALLER_CONTEXT,
+            (StatusCode::PermissionDenied, "owner_only"),
+        ),
+        (
+            Caller::TrustedDevice,
+            conversations_service::methods::GET_CALLER_CONTEXT,
+            (StatusCode::PermissionDenied, "owner_only"),
+        ),
+        (
+            Caller::UntrustedDevice,
+            conversations_service::methods::GET_CALLER_CONTEXT,
+            (StatusCode::PermissionDenied, "owner_only"),
+        ),
+    ];
+    for (caller, path, (status, code)) in checks {
+        let client = daemon.connect(caller).await;
+        let outcome = tokio::time::timeout(Duration::from_secs(2), call(&client, path))
+            .await
+            .unwrap_or_else(|_| panic!("{path} for {caller:?} waited for request body"));
+        assert_eq!(outcome, (status, code.to_owned()), "{path} for {caller:?}");
+    }
+
+    // Exercise typed `BidiStream::split()` on an allowed caller.
+    let client = ConversationsServiceClient::new(daemon.connect(Caller::UnixOwner).await);
+    let (sender, mut receiver) = client.channel(RpcCallOptions::default()).unwrap().split();
+    sender
+        .send(&ChannelRequest {
+            id: 0,
+            payload: None,
+        })
+        .await
+        .unwrap();
+    sender.close();
+    let reply = receiver.recv().await.unwrap().expect("end event");
+    assert!(matches!(
+        reply.payload,
+        Some(channel_response::Payload::End(end))
+            if end.reason == ChannelEndReason::ProtocolError as i32
+    ));
+    assert!(receiver.recv().await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn files_service_rejects_unauthorized_callers_before_reading_request() {
+    use sigo_protocol::files::v1::{FilesHelloRequest, FilesServiceClient, files_service};
+
+    let daemon = Daemon::start(true);
+    let paths = [
+        files_service::methods::FILES_HELLO,
+        files_service::methods::OPEN_ROOT,
+        files_service::methods::OPEN_ROOT_FOR_FILE,
+        files_service::methods::OPEN_ROOT_FOR_SPACE,
+        files_service::methods::RESOLVE_TERMINAL_PATH,
+        files_service::methods::LIST_DIR,
+        files_service::methods::READ_FILE,
+        files_service::methods::CANCEL_OPERATION,
+        files_service::methods::WATCH,
+        files_service::methods::WATCH_CHANGES,
+        files_service::methods::READ_DIFF,
+        files_service::methods::SET_VISIBILITY,
+        files_service::methods::SET_OPEN_FILES,
+        files_service::methods::SEARCH,
+    ];
+    for (caller, expected_outcome) in [
+        (
+            Caller::UnixForeignUser,
+            (StatusCode::PermissionDenied, "owner_only"),
+        ),
+        (
+            Caller::UntrustedDevice,
+            (StatusCode::Unauthenticated, "session_required"),
+        ),
+    ] {
+        let client = daemon.connect(caller).await;
+        for path in paths {
+            let outcome = tokio::time::timeout(Duration::from_secs(2), call(&client, path))
+                .await
+                .unwrap_or_else(|_| panic!("{path} for {caller:?} waited for request body"));
+            assert_eq!(
+                outcome,
+                (expected_outcome.0, expected_outcome.1.to_owned()),
+                "{path} for {caller:?}"
+            );
+        }
+    }
+
+    let owner = FilesServiceClient::new(daemon.connect(Caller::UnixOwner).await);
+    let hello = owner
+        .files_hello(&FilesHelloRequest {}, RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert!(hello.version > 0);
+}
+
+#[tokio::test]
+async fn remote_computer_services_enforce_auth_and_remote_write_before_reading_request() {
+    use sigo_protocol::environment::v1::{remote_computer_service, remote_computer_target_service};
+
+    let initiator_paths = [
+        remote_computer_service::methods::CONNECT_REMOTE_COMPUTER,
+        remote_computer_service::methods::LIST_REMOTE_DEVICES,
+        remote_computer_service::methods::CALL_REMOTE_WORKBENCH,
+        remote_computer_service::methods::LIST_REMOTE_AGENTS,
+        remote_computer_service::methods::WAIT_REMOTE_AGENT,
+        remote_computer_service::methods::REPLY_REMOTE_AGENT,
+        remote_computer_service::methods::STOP_REMOTE_AGENT,
+        remote_computer_service::methods::SEND_REMOTE_TERMINAL_INPUT,
+        remote_computer_service::methods::EXEC_REMOTE_TERMINAL_PROGRAM,
+        remote_computer_service::methods::UPDATE_REMOTE_COMPUTER,
+    ];
+    let target_read_paths = [
+        remote_computer_target_service::methods::GET_REMOTE_STATUS,
+        remote_computer_target_service::methods::GET_REMOTE_WORKBENCH_CATALOG,
+        remote_computer_target_service::methods::READ_REMOTE_WORKBENCH_SCREEN,
+        remote_computer_target_service::methods::LIST_TARGET_AGENTS,
+        remote_computer_target_service::methods::WAIT_TARGET_AGENT,
+    ];
+    let target_write_paths = [
+        remote_computer_target_service::methods::REPLY_TARGET_AGENT,
+        remote_computer_target_service::methods::STOP_TARGET_AGENT,
+        remote_computer_target_service::methods::SEND_TARGET_TERMINAL_INPUT,
+        remote_computer_target_service::methods::EXEC_TARGET_TERMINAL_PROGRAM,
+        remote_computer_target_service::methods::APPLY_REMOTE_UPDATE,
+    ];
+
+    let daemon = Daemon::start(false);
+    for caller in [
+        Caller::UnixForeignUser,
+        Caller::TrustedDevice,
+        Caller::UntrustedDevice,
+    ] {
+        let client = daemon.connect(caller).await;
+        for path in initiator_paths {
+            let outcome = tokio::time::timeout(Duration::from_secs(2), call(&client, path))
+                .await
+                .unwrap_or_else(|_| panic!("{path} for {caller:?} waited for request body"));
+            assert_eq!(
+                outcome,
+                (StatusCode::PermissionDenied, "owner_only".to_owned()),
+                "{path} for {caller:?}"
+            );
+        }
+    }
+
+    for caller in [
+        Caller::UnixOwner,
+        Caller::UnixForeignUser,
+        Caller::LoopbackOwner,
+        Caller::LocalChannelOwner,
+    ] {
+        let client = daemon.connect(caller).await;
+        for path in target_read_paths.into_iter().chain(target_write_paths) {
+            let outcome = tokio::time::timeout(Duration::from_secs(2), call(&client, path))
+                .await
+                .unwrap_or_else(|_| panic!("{path} for {caller:?} waited for request body"));
+            assert_eq!(
+                outcome,
+                (StatusCode::PermissionDenied, "device_only".to_owned()),
+                "{path} for {caller:?}"
+            );
+        }
+    }
+
+    let untrusted = daemon.connect(Caller::UntrustedDevice).await;
+    for path in target_read_paths.into_iter().chain(target_write_paths) {
+        let outcome = tokio::time::timeout(Duration::from_secs(2), call(&untrusted, path))
+            .await
+            .unwrap_or_else(|_| panic!("{path} for UntrustedDevice waited for request body"));
+        assert_eq!(
+            outcome,
+            (StatusCode::Unauthenticated, "session_required".to_owned()),
+            "{path} for UntrustedDevice"
+        );
+    }
+
+    // With allow_remote_writes = false, trusted Relay callers are rejected upfront on write methods.
+    let trusted = daemon.connect(Caller::TrustedDevice).await;
+    for path in target_write_paths {
+        let outcome = tokio::time::timeout(Duration::from_secs(2), call(&trusted, path))
+            .await
+            .unwrap_or_else(|_| panic!("{path} for TrustedDevice waited for request body"));
+        assert_eq!(
+            outcome,
+            (
+                StatusCode::PermissionDenied,
+                "remote_write_disabled".to_owned(),
+            ),
+            "{path} for TrustedDevice"
+        );
+    }
+}

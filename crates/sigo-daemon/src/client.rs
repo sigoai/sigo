@@ -13,18 +13,21 @@ use sigo_protocol::access::v1::{
     RestoreOwnerDeviceResponse, RevokeOwnerDeviceRequest, RevokeOwnerDeviceResponse,
     SetOwnerPolicyRequest, SetOwnerPolicyResponse,
 };
-use sigo_protocol::conversations::v1::{GetCallerContextRequest, GetCallerContextResponse};
+use sigo_protocol::conversations::v1::{
+    ConversationsServiceClient, GetCallerContextRequest, GetCallerContextResponse,
+};
 use sigo_protocol::environment::v1::{
-    CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ConnectRemoteComputerRequest,
-    ConnectRemoteComputerResponse, DiagnosticsRequest, DiagnosticsResponse,
-    ExecRemoteTerminalProgramRequest, ExecRemoteTerminalProgramResponse, HelloRequest,
-    HelloResponse, ListLocalDevicesRequest, ListLocalDevicesResponse, ListRemoteAgentsRequest,
-    ListRemoteAgentsResponse, ListRemoteDevicesRequest, ListRemoteDevicesResponse,
-    MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest, RefreshLinkResponse,
-    RemoteTerminalAttachInit, RemoteTerminalAttachReply, ReplyRemoteAgentRequest,
-    ReplyRemoteAgentResponse, SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse,
-    StatusRequest, StatusResponse, StopRemoteAgentRequest, StopRemoteAgentResponse,
-    UpdateRemoteComputerRequest, UpdateRemoteComputerResponse, WaitRemoteAgentRequest,
+    CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ComputerServiceClient,
+    ConnectRemoteComputerRequest, ConnectRemoteComputerResponse, DiagnosticsRequest,
+    DiagnosticsResponse, ExecRemoteTerminalProgramRequest, ExecRemoteTerminalProgramResponse,
+    HelloRequest, HelloResponse, ListLocalDevicesRequest, ListLocalDevicesResponse,
+    ListRemoteAgentsRequest, ListRemoteAgentsResponse, ListRemoteDevicesRequest,
+    ListRemoteDevicesResponse, MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest,
+    RefreshLinkResponse, RemoteComputerServiceClient, RemoteTerminalAttachInit,
+    RemoteTerminalAttachReply, ReplyRemoteAgentRequest, ReplyRemoteAgentResponse,
+    SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse, StatusRequest, StatusResponse,
+    StopRemoteAgentRequest, StopRemoteAgentResponse, UpdateRemoteComputerRequest,
+    UpdateRemoteComputerResponse, WaitRemoteAgentRequest, WaitRemoteAgentResponse,
 };
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
@@ -40,32 +43,22 @@ use sigo_protocol::workspaces::v1::{
     GetDocumentResponse, GetProjectRequest, GetProjectResponse, GetTaskRequest, GetTaskResponse,
     ListDocumentsRequest, ListDocumentsResponse, ListProjectsRequest, ListProjectsResponse,
     ListTasksRequest, ListTasksResponse, MutateRequest, MutateResponse, SelectWorkspaceRequest,
-    SelectWorkspaceResponse,
+    SelectWorkspaceResponse, WorkspaceReplicaServiceClient,
 };
 use sigo_protocol::{
     DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_AGENT_LIST, METHOD_AGENT_REPLY,
-    METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_COMPUTER_LIST_LOCAL_DEVICES,
-    METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-    METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
-    METHOD_OWNER_ACCESS_APPROVE_DEVICE, METHOD_OWNER_ACCESS_CONFIRM_DEVICE,
-    METHOD_OWNER_ACCESS_DENY_DEVICE, METHOD_OWNER_ACCESS_LIST_DEVICES,
-    METHOD_OWNER_ACCESS_RESTORE_DEVICE, METHOD_OWNER_ACCESS_REVOKE_DEVICE,
-    METHOD_OWNER_ACCESS_SET_POLICY, METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_CONNECT,
-    METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM, METHOD_REMOTE_COMPUTER_LIST_AGENTS,
-    METHOD_REMOTE_COMPUTER_LIST_DEVICES, METHOD_REMOTE_COMPUTER_REPLY_AGENT,
-    METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT, METHOD_REMOTE_COMPUTER_STOP_AGENT,
-    METHOD_REMOTE_COMPUTER_UPDATE, METHOD_REMOTE_COMPUTER_WAIT_AGENT,
-    METHOD_REMOTE_COMPUTER_WORKBENCH, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
+    METHOD_AGENT_STOP, METHOD_AGENT_WAIT, METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO,
+    METHOD_ENVIRONMENT_STATUS, METHOD_OWNER_ACCESS_APPROVE_DEVICE,
+    METHOD_OWNER_ACCESS_CONFIRM_DEVICE, METHOD_OWNER_ACCESS_DENY_DEVICE,
+    METHOD_OWNER_ACCESS_LIST_DEVICES, METHOD_OWNER_ACCESS_RESTORE_DEVICE,
+    METHOD_OWNER_ACCESS_REVOKE_DEVICE, METHOD_OWNER_ACCESS_SET_POLICY,
+    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
     METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT,
-    METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG,
-    METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT,
-    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
-    METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
-    SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use sigo_rpc::{
-    OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, encode_open_header,
-    new_trace_id,
+    OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, ServerResponseStream,
+    encode_open_header, new_trace_id,
 };
 use thiserror::Error;
 use tokio::net::UnixStream;
@@ -166,12 +159,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(
-                METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-                &GetCallerContextRequest {},
-                options,
-            )
+        ConversationsServiceClient::new(self.rpc.clone())
+            .get_caller_context(&GetCallerContextRequest {}, options)
             .await
             .map_err(map_rpc_error)
     }
@@ -395,8 +384,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_COMPUTER_MUTATE, req, opts)
+        ComputerServiceClient::new(self.rpc.clone())
+            .mutate_computer(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -410,8 +399,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_COMPUTER_REFRESH_LINK, &RefreshLinkRequest {}, opts)
+        ComputerServiceClient::new(self.rpc.clone())
+            .refresh_link(&RefreshLinkRequest {}, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -425,12 +414,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(
-                METHOD_COMPUTER_LIST_LOCAL_DEVICES,
-                &ListLocalDevicesRequest {},
-                opts,
-            )
+        ComputerServiceClient::new(self.rpc.clone())
+            .list_local_devices(&ListLocalDevicesRequest {}, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -506,8 +491,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_CATALOG, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .catalog(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -522,8 +507,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_SELECT, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .select_workspace(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -538,8 +523,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_LIST_TASKS, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .list_tasks(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -554,8 +539,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_GET_TASK, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .get_task(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -570,8 +555,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_LIST_DOCUMENTS, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .list_documents(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -586,8 +571,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_GET_DOCUMENT, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .get_document(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -602,8 +587,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_LIST_PROJECTS, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .list_projects(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -618,8 +603,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_GET_PROJECT, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .get_project(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -634,8 +619,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_MUTATE, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .mutate(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -650,8 +635,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_WORKSPACES_FORGET, req, opts)
+        WorkspaceReplicaServiceClient::new(self.rpc.clone())
+            .forget(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -811,8 +796,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_REMOTE_COMPUTER_CONNECT, req, opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .connect_remote_computer(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -827,8 +812,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_REMOTE_COMPUTER_LIST_DEVICES, req, opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .list_remote_devices(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -843,8 +828,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_REMOTE_COMPUTER_WORKBENCH, req, opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .call_remote_workbench(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -859,8 +844,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_REMOTE_COMPUTER_LIST_AGENTS, req, opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .list_remote_agents(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -870,13 +855,13 @@ impl LocalDaemonClient {
         &self,
         req: &WaitRemoteAgentRequest,
         timeout: Duration,
-    ) -> Result<RpcCallStream, LocalClientError> {
+    ) -> Result<ServerResponseStream<WaitRemoteAgentResponse>, LocalClientError> {
         let opts = RpcCallOptions {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .server_stream_bytes(METHOD_REMOTE_COMPUTER_WAIT_AGENT, req.encode_to_vec(), opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .wait_remote_agent(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -891,8 +876,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_REMOTE_COMPUTER_REPLY_AGENT, req, opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .reply_remote_agent(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -907,8 +892,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_REMOTE_COMPUTER_STOP_AGENT, req, opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .stop_remote_agent(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -923,8 +908,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_REMOTE_COMPUTER_SEND_TERMINAL_INPUT, req, opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .send_remote_terminal_input(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -939,8 +924,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_REMOTE_COMPUTER_EXEC_TERMINAL_PROGRAM, req, opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .exec_remote_terminal_program(req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -955,8 +940,8 @@ impl LocalDaemonClient {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
-        self.rpc
-            .unary(METHOD_REMOTE_COMPUTER_UPDATE, req, opts)
+        RemoteComputerServiceClient::new(self.rpc.clone())
+            .update_remote_computer(req, opts)
             .await
             .map_err(map_rpc_error)
     }

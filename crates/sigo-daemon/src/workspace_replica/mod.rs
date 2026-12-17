@@ -5,6 +5,7 @@
 //! (`SIGO_WORKSPACE_REPLICA_IDLE_MS`), and persistent HTTP outbox replay.
 
 pub mod projects;
+pub mod rpc;
 pub mod sender;
 pub mod sort_key;
 pub mod store;

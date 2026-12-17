@@ -17,9 +17,7 @@ use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, PendingApproval, RevokedDevice, TrustedDevice,
 };
 use sigo_protocol::descriptor::{DescriptorRegistry, ResolveMethodError};
-use sigo_protocol::environment::v1::{
-    RemoteAgentWaitEventKind, RemoteComputerOutcome, WaitRemoteAgentResponse,
-};
+use sigo_protocol::environment::v1::{RemoteAgentWaitEventKind, RemoteComputerOutcome};
 use sigo_protocol::terminal::v1::{ExecProgramRequest, SendInputRequest, TerminalRef};
 use sigo_protocol::terminals::v1::{
     AgentRequest as ProtoAgentRequest, AgentTerminalRef, ReplyAgentRequest, ReplyInputKind,
@@ -758,11 +756,7 @@ fn run_scoped_agent_command(
                                 .await
                                 .map_err(|err| err.into_cli_error())?;
                         let mut finished = false;
-                        while let Ok(Some(resp)) = remote_wait
-                            .stream
-                            .recv_response::<WaitRemoteAgentResponse>()
-                            .await
-                        {
+                        while let Ok(Some(resp)) = remote_wait.stream.recv().await {
                             match RemoteComputerOutcome::try_from(resp.outcome) {
                                 Ok(RemoteComputerOutcome::AgentEvent) => {
                                     match RemoteAgentWaitEventKind::try_from(resp.event_kind)

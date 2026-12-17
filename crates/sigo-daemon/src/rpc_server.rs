@@ -16,9 +16,7 @@ use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 #[cfg(unix)]
 use sigo_platform::fd::adopt_inherited_fd;
 use sigo_protocol::environment::v1::{
-    ComputerMutationAction, ComputerMutationOutcome, DaemonDescriptor, EnvironmentHeartbeat,
-    EnvironmentSnapshotReason, ListLocalDevicesRequest, MutateComputerRequest,
-    MutateComputerResponse, RefreshLinkRequest, StreamEnvironmentRequest,
+    DaemonDescriptor, EnvironmentHeartbeat, EnvironmentSnapshotReason, StreamEnvironmentRequest,
     StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::terminal::v1::{
@@ -29,24 +27,14 @@ use sigo_protocol::terminals::v1::{
     GetCatalogRequest, ListAgentsRequest, ReadScreenRequest, ReplyAgentRequest, ReplyAgentResponse,
     StopAgentRequest, StopAgentResponse, WaitAgentRequest,
 };
-use sigo_protocol::workspaces::v1::{
-    CatalogRequest, ForgetRequest, GetDocumentRequest, GetProjectRequest, GetTaskRequest,
-    ListDocumentsRequest, ListProjectsRequest, ListTasksRequest, MutateRequest,
-    SelectWorkspaceRequest,
-};
 use sigo_protocol::{
-    DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED,
-    DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING,
-    DOMAIN_CODE_USAGE, METHOD_AGENT_LIST, METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT,
-    METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW,
-    METHOD_COMPUTER_LIST_LOCAL_DEVICES, METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK,
-    METHOD_ENVIRONMENT_STREAM, METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM,
-    METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
-    METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN,
-    METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT,
-    METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
-    METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
-    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method,
+    DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+    METHOD_AGENT_LIST, METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT,
+    METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW, METHOD_ENVIRONMENT_STREAM,
+    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
+    METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS, METHOD_TERMINAL_SEND_INPUT,
+    METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN, SUPPORTED_PROTOCOL_VERSIONS,
+    is_runtime_method,
 };
 use sigo_rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
@@ -60,13 +48,11 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use crate::access::{AccessManager, SessionCaller};
 use crate::agents::inbox_service::{InboxService, register_inbox_handlers};
 use crate::agents::projection::AgentProjectionManager;
-use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
-use crate::conversations::register_conversations_handlers;
 use crate::core_manage::register_core_management_handlers;
 use crate::core_probe::CoreConfig;
 use crate::daemon::RestartError;
 use crate::files::FilesManager;
-use crate::files::rpc::register_files_handlers;
+use crate::files::rpc::register_source_comparison_handlers;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::layout::{LayoutManager, register_layout_handlers};
@@ -79,17 +65,14 @@ use crate::operation_approvals::{
 use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
-use crate::remote_computer::{
-    handle_remote_attach_stream, register_remote_computer_handlers,
-    register_remote_computer_target_handlers,
-};
+use crate::remote_computer::handle_remote_attach_stream;
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
 use crate::terminal_directory::{TerminalDirectoryManager, register_terminal_directory_handlers};
 use crate::workbench::{handle_get_catalog, handle_read_screen};
-use crate::workspace_replica::{ReplicaError, WorkspaceReplicaManager};
+use crate::workspace_replica::WorkspaceReplicaManager;
 use crate::worktree::{WorktreeManager, register_worktree_handlers};
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
@@ -352,7 +335,7 @@ pub async fn serve_authenticated_mux_session_with_options(
     let state = Arc::clone(router.state());
     let server = Arc::new(RpcServer::new(session.clone()));
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
-    register_files_handlers(
+    register_source_comparison_handlers(
         &server,
         Arc::clone(&state),
         SessionCaller::Local(peer.clone()),
@@ -374,25 +357,12 @@ pub async fn serve_authenticated_mux_session_with_options(
     );
     register_workbench_handlers(&server, Arc::clone(&state), peer.clone());
     register_worktree_handlers(&server, Arc::clone(&state), peer.clone());
-    register_computer_handlers(&server, Arc::clone(&state), peer.clone());
-    register_remote_computer_handlers(
-        &server,
-        Arc::clone(&state),
-        SessionCaller::Local(peer.clone()),
-    );
-    register_remote_computer_target_handlers(
-        &server,
-        Arc::clone(&state),
-        SessionCaller::Local(peer.clone()),
-    );
-    register_conversations_handlers(&server, Arc::clone(&state), peer.clone());
     crate::explainer_native::register(
         &server,
         Arc::clone(&state),
         SessionCaller::Local(peer.clone()),
     );
     crate::explainer_follow_ups::register(&server, Arc::clone(&state), peer.clone());
-    register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
     register_live_preview_rpc_handlers(
         &server,
         Arc::clone(&state),
@@ -959,284 +929,6 @@ pub fn register_terminal_handlers_for_caller(
     }
 }
 
-fn replica_error_to_trailer(err: ReplicaError) -> Trailer {
-    let status = match err.domain_code {
-        DOMAIN_CODE_SIGN_IN_REQUIRED => StatusCode::Unauthenticated,
-        DOMAIN_CODE_ACCOUNT_MISMATCH | DOMAIN_CODE_SYNC_PENDING => StatusCode::FailedPrecondition,
-        DOMAIN_CODE_USAGE => StatusCode::InvalidArgument,
-        _ => StatusCode::Internal,
-    };
-    Trailer::error(status, err.domain_code, err.message)
-}
-
-/// Registers `WorkspaceReplicaService` handlers (`Catalog`, `SelectWorkspace`, `ListTasks`,
-/// `GetTask`, `ListDocuments`, `GetDocument`, `ListProjects`, `GetProject`, `Mutate`, `Forget`)
-/// on an `RpcServer` with local-owner peer-credential authorization.
-pub fn register_workspace_replica_handlers(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    register_workspace_replica_handlers_for_caller(server, state, SessionCaller::Local(peer));
-}
-
-/// Registers `WorkspaceReplicaService` handlers with strict `SessionCaller::require_owner_access`
-/// enforcement (rejecting Relay devices with `owner_only`).
-pub fn register_workspace_replica_handlers_for_caller(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKSPACES_CATALOG, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = CatalogRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid CatalogRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_catalog(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKSPACES_SELECT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = SelectWorkspaceRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid SelectWorkspaceRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_select_workspace(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKSPACES_LIST_TASKS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = ListTasksRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid ListTasksRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_list_tasks(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKSPACES_GET_TASK, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = GetTaskRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid GetTaskRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_get_task(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKSPACES_LIST_DOCUMENTS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = ListDocumentsRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid ListDocumentsRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_list_documents(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKSPACES_GET_DOCUMENT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = GetDocumentRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid GetDocumentRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_get_document(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKSPACES_LIST_PROJECTS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = ListProjectsRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid ListProjectsRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_list_projects(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKSPACES_GET_PROJECT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = GetProjectRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid GetProjectRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_get_project(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKSPACES_MUTATE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = MutateRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid MutateRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_mutate(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_WORKSPACES_FORGET, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = ForgetRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_USAGE,
-                        format!("Invalid ForgetRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .workspace_replica
-                    .handle_forget(req)
-                    .await
-                    .map_err(replica_error_to_trailer)?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-}
-
 /// Registers `AgentService` handlers (`ListAgents`, `WaitAgent`, `ReplyAgent`, `StopAgent`).
 pub fn register_agent_handlers(
     server: &RpcServer,
@@ -1443,155 +1135,6 @@ pub fn register_agent_handlers(
                 } else {
                     state.agents.stop_agent(req).await
                 };
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-}
-
-/// Registers `ComputerService` handlers (`MutateComputer`, `RefreshLink`, `ListLocalDevices`).
-pub fn register_computer_handlers(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    {
-        let state = Arc::clone(&state);
-        let peer = peer.clone();
-        server.handle_unary_bytes_to_completion(METHOD_COMPUTER_MUTATE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let peer = peer.clone();
-            async move {
-                require_local_owner(&peer)?;
-                let req = MutateComputerRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid MutateComputerRequest: {err}"),
-                    )
-                })?;
-                let action = ComputerMutationAction::try_from(req.action)
-                    .unwrap_or(ComputerMutationAction::Unspecified);
-                let is_local = req.computer_id == state.environment_id();
-                let resp = if is_local && action == ComputerMutationAction::Rename {
-                    handle_mutate_computer(
-                        &state.state_dir,
-                        state.allow_remote_writes,
-                        &state.relay_state,
-                        req,
-                    )
-                    .await
-                } else if !is_local && !state.allow_remote_writes {
-                    MutateComputerResponse {
-                        outcome: ComputerMutationOutcome::Error as i32,
-                        error_code: DOMAIN_CODE_REMOTE_WRITE_DISABLED.to_owned(),
-                    }
-                } else if matches!(
-                    action,
-                    ComputerMutationAction::Rename | ComputerMutationAction::Unlink
-                ) {
-                    let action_label = if action == ComputerMutationAction::Rename {
-                        format!("Rename Computer to {}", req.name)
-                    } else {
-                        "Unlink Computer".to_owned()
-                    };
-                    let facts = OperationApprovalFacts {
-                        action: action_label,
-                        target: req.computer_id.clone(),
-                    };
-                    let immediate_state = Arc::clone(&state);
-                    let immediate_req = req.clone();
-                    let deferred_state = Arc::clone(&state);
-                    let deferred_req = req;
-                    state
-                        .operation_approvals
-                        .admit(
-                            &peer,
-                            facts,
-                            move || async move {
-                                handle_mutate_computer(
-                                    &immediate_state.state_dir,
-                                    immediate_state.allow_remote_writes,
-                                    &immediate_state.relay_state,
-                                    immediate_req,
-                                )
-                                .await
-                            },
-                            move || async move {
-                                let res = handle_mutate_computer(
-                                    &deferred_state.state_dir,
-                                    deferred_state.allow_remote_writes,
-                                    &deferred_state.relay_state,
-                                    deferred_req,
-                                )
-                                .await;
-                                let outcome = ComputerMutationOutcome::try_from(res.outcome)
-                                    .unwrap_or(ComputerMutationOutcome::Unspecified);
-                                if matches!(
-                                    outcome,
-                                    ComputerMutationOutcome::Renamed
-                                        | ComputerMutationOutcome::Unlinked
-                                ) {
-                                    ApprovalExecutionOutcome::Succeeded
-                                } else if res.error_code == "unconfirmed" {
-                                    ApprovalExecutionOutcome::OutcomeUnknown
-                                } else {
-                                    ApprovalExecutionOutcome::Unavailable
-                                }
-                            },
-                        )
-                        .await
-                        .map_err(|err| err.into_trailer())?
-                } else {
-                    handle_mutate_computer(
-                        &state.state_dir,
-                        state.allow_remote_writes,
-                        &state.relay_state,
-                        req,
-                    )
-                    .await
-                };
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let peer = peer.clone();
-        server.handle_unary_bytes(METHOD_COMPUTER_REFRESH_LINK, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let peer = peer.clone();
-            async move {
-                require_local_owner(&peer)?;
-                let _req = RefreshLinkRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid RefreshLinkRequest: {err}"),
-                    )
-                })?;
-                let resp = handle_refresh_link(&state.state_dir, &state.relay_state);
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_COMPUTER_LIST_LOCAL_DEVICES, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let peer = peer.clone();
-            async move {
-                require_local_owner(&peer)?;
-                let _req = ListLocalDevicesRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid ListLocalDevicesRequest: {err}"),
-                    )
-                })?;
-                let resp = read_local_devices_snapshot(&state.state_dir);
                 Ok(resp.encode_to_vec())
             }
         });
