@@ -1,6 +1,6 @@
 // System probes for Sigo harness verification capabilities (SIGO-559).
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -23,12 +23,17 @@ export const CAPABILITY_NAMES = [
   "canvasSync",
   "designRender",
   "remoteCache",
+  "agentDevice",
 ];
 
 // Canvas sync and design render data come from `design status --json` (tooling/design/src/status.ts), not from probes here.
 const DESIGN_CLI = fileURLToPath(new URL("../design/src/cli.ts", import.meta.url));
+const PACKAGE_JSON = fileURLToPath(new URL("../../package.json", import.meta.url));
 const BROWSER_REMEDY = "pnpm exec playwright install chromium";
 const FONTS_REMEDY = "git checkout -- tooling/design/fonts";
+const AGENT_DEVICE_INSTALL_REMEDY = "pnpm install --frozen-lockfile";
+const AGENT_DEVICE_STATE_REMEDY =
+  "Confirm a private shared AGENT_DEVICE_STATE_DIR that you own or fix the state-directory parent permissions (do not change permissions from a verification run)";
 /** The shared `design status` run has its own deadline, so one probe's abort cannot cancel it for the other. */
 const DESIGN_STATUS_TIMEOUT_MS = 3000;
 
@@ -56,6 +61,7 @@ export const FALLBACK_REMEDIES = {
   designRender: `${BROWSER_REMEDY} && ${FONTS_REMEDY}`,
   remoteCache:
     "Configure read-only Turbo and sccache R2 cache env vars (see docs/agents/remote-cache.md)",
+  agentDevice: AGENT_DEVICE_STATE_REMEDY,
 };
 
 const devCoreStatusSchema = z.object({
@@ -73,6 +79,14 @@ const multicaWorkspaceListSchema = z.array(
 export function errorMessage(error) {
   if (error instanceof Error && error.message) return error.message;
   return String(error);
+}
+
+function commandFailureDetail(error) {
+  if (error && typeof error === "object" && typeof error.stderr === "string") {
+    const stderr = error.stderr.trim();
+    if (stderr) return stderr;
+  }
+  return errorMessage(error);
 }
 
 export function createDefaultSystem() {
@@ -498,6 +512,77 @@ function probeRemoteCache(system) {
   };
 }
 
+async function probeAgentDevice(system, signal) {
+  let pin;
+  try {
+    const packageJson = JSON.parse(readFileSync(PACKAGE_JSON, "utf8"));
+    pin =
+      packageJson.devDependencies?.["agent-device"] ?? packageJson.dependencies?.["agent-device"];
+  } catch (error) {
+    return {
+      available: false,
+      detail: `Could not read package.json agent-device pin: ${errorMessage(error)}`,
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+  if (typeof pin !== "string" || !pin.trim()) {
+    return {
+      available: false,
+      detail: "package.json does not declare an agent-device pin",
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+  const expectedVersion = pin.trim();
+
+  let version;
+  try {
+    const { stdout } = await system.run("pnpm", ["exec", "agent-device", "--version"], {
+      env: system.env,
+      signal,
+    });
+    version = stdout.trim().split(/\r?\n/)[0]?.trim() || "";
+  } catch (error) {
+    return {
+      available: false,
+      detail: `agent-device --version failed: ${commandFailureDetail(error)}`,
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+  if (!version) {
+    return {
+      available: false,
+      detail: "agent-device --version produced empty output",
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+  if (version !== expectedVersion) {
+    return {
+      available: false,
+      detail: `agent-device ${version} does not match package.json pin ${expectedVersion}`,
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+
+  try {
+    await system.run("pnpm", ["exec", "agent-device", "device", "status"], {
+      env: system.env,
+      signal,
+    });
+  } catch (error) {
+    return {
+      available: false,
+      detail: `agent-device ${version} matches package.json pin, but device status failed: ${commandFailureDetail(error)}`,
+      remedy: AGENT_DEVICE_STATE_REMEDY,
+    };
+  }
+
+  return {
+    available: true,
+    detail: `agent-device ${version} matches package.json pin; device status ok`,
+    remedy: null,
+  };
+}
+
 export function createBuiltInProbes(system) {
   // Both design probes read one `design status --json` run, started lazily by whichever probe runs first. It runs under
   // its own deadline rather than the first probe's signal, so aborting that probe leaves the other one its result.
@@ -515,5 +600,6 @@ export function createBuiltInProbes(system) {
     multica: (signal) => probeMultica(system, signal),
     playwright: (signal) => probePlaywright(system, signal),
     remoteCache: () => probeRemoteCache(system),
+    agentDevice: (signal) => probeAgentDevice(system, signal),
   };
 }

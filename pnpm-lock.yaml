@@ -38,8 +38,8 @@ importers:
         specifier: ^26.0.0
         version: 26.6.11
       agent-device:
-        specifier: 0.21.37
-        version: 0.21.37
+        specifier: 0.22.5
+        version: 0.22.5
       axe-core:
         specifier: 4.14.0
         version: 4.14.0
@@ -7078,8 +7078,8 @@ packages:
     engines: {node: '>=18.18'}
     hasBin: true
 
-  agent-device@0.21.37:
-    resolution: {integrity: sha512-IepPH4OtF3rrf51bxAACGCCaHX4Uj7xt5vlbG3sQyNAVzYnSJpOXpn3INQ1gZhZV/tiCIxI3Z+KAIGeiULKc1A==}
+  agent-device@0.22.5:
+    resolution: {integrity: sha512-wMBZrYL4l1NnwdGCRg8WcahdJhRApn4cWeBKfHcJqK13hCGsvwmgcmjQSi2hMTBOAEdHmR9tXNNzoisSkNCa8A==}
     engines: {node: '>=22.12'}
     hasBin: true
     peerDependencies:
@@ -17479,7 +17479,7 @@ snapshots:
 
   agent-cli-detector@0.1.7: {}
 
-  agent-device@0.21.37: {}
+  agent-device@0.22.5: {}
 
   ajv@6.15.0:
     dependencies:

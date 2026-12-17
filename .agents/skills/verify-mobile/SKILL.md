@@ -19,7 +19,7 @@ Verify shared mobile changes on both platforms; focus platform-specific changes 
 
 ### Device Automation Options
 
-- **Pinned `agent-device` CLI** (`pnpm exec agent-device`, installed in root `devDependencies`; see [command docs](https://github.com/callstack/agent-device/blob/main/website/docs/docs/commands.md)): provides accessibility snapshots, structured taps/fills, screenshots, logs, and screen recording across iOS and Android.
+- **Pinned `agent-device` CLI** (`pnpm exec agent-device`, installed in root `devDependencies`; see [command docs](https://agent-device.dev/docs/commands) or `pnpm exec agent-device help <topic>`): provides accessibility snapshots, structured taps/fills, screenshots, logs, and screen recording across iOS and Android.
 - **Standard open-source / platform-native alternatives**: if `agent-device` is unavailable or you prefer platform tools directly, drive simulators/devices interactively with Xcode Simulator + `xcrun simctl` (`boot`, `openurl`, `io screenshot`, `launch`) on iOS, or Android Emulator + `adb` (`reverse`, `shell input`, `exec-out screencap -p`, `logcat`) on Android, paired with the same real-core PTY probe (`$ROOT/probe.sock`).
 
 ## 1. Check Ownership & Prepare Environments
@@ -29,7 +29,7 @@ Use **two shells**:
 1. **Device/Metro shell** (original `HOME`): runs device commands, builds, and Metro so `agent-device` / Xcode / `adb` daemons stay unified under your normal `HOME`.
 2. **Isolated-core shell**: runs `isolated-core.sh up` and `mobile-account-site.ts` with temporary `HOME`/XDG.
 
-Before installing, verify no other session owns the target device (`pnpm exec agent-device session list`, `adb devices`, or `xcrun simctl list devices booted`) because installing `sh.sigo.app` overwrites any existing install regardless of Metro port.
+Device ownership: follow [docs/agents/acceptance.md#code--device-ownership](../../../docs/agents/acceptance.md#code--device-ownership) for device preflight, the per-device lock via `tooling/accept/device-lock.sh`, `agent-device` claims, stale recovery, and cleanup. Before installing, check active sessions/claims because installing `sh.sigo.app` overwrites an existing install regardless of Metro port. If `open` reports `DEVICE_IN_USE` or a foreign claim, stop and follow its recovery command.
 
 ```sh
 # In device/Metro shell
@@ -62,13 +62,23 @@ With `agent-device`:
 
 ```sh
 pnpm exec agent-device open sh.sigo.app --platform ios --udid <UDID> \
-  --metro-port 8083 --foreground --session "$DEVICE_SESSION"
-# Android (pass --no-test-ime when verifying real soft keyboard / IME layout):
+  --metro-port 8083 --session "$DEVICE_SESSION"
+# Android (add --no-test-ime only when verifying real soft keyboard / IME layout):
 pnpm exec agent-device open sh.sigo.app --platform android --serial <serial> \
-  --metro-port 8083 --no-test-ime --foreground --session "$DEVICE_SESSION"
+  --metro-port 8083 --session "$DEVICE_SESSION"
 ```
 
-Drive actions using refs/IDs/labels from fresh `snapshot -i` output (for example `press`, `fill`, `wait text`), or drive interactively via Simulator/Emulator UI. Sign in via `Continue with GitHub` (local stub), open the online computer under `My computers`, and open `acceptance-probe`.
+`open` returns the initial interactive snapshot with refs, so act on it directly. Add `--settle` to `press`, `fill`, `scroll`, and `back`, then continue from the UI diff it prints. Run `snapshot -i` only when `open` reports `initialSnapshotError`, or when the diff did not settle or lacks the next target. Copy refs exactly as printed, including any `-sN` suffix (for example `@e12-s4`); they go stale after mutations. Assert with `wait text`, or drive interactively via Simulator/Emulator UI. Sign in via `Continue with GitHub` (local stub), open the online computer under `My computers`, and open `acceptance-probe`.
+
+`open` takes the inner `agent-device` device claim after the per-device directory lock. If a manual `pnpm dev:mobile` session owns the device, its owner must run the printed `pnpm exec agent-device close --session <session>` command before retrying; never close another agent's session or rely on default idle expiry.
+
+At the **start of the scenario, before baseline actions or takeover** (never mid-scenario), initialize app-log capture for the short evidence window:
+
+```sh
+pnpm exec agent-device logs clear --restart --session "$DEVICE_SESSION" --json
+```
+
+On physical iOS, `logs start` and `logs clear --restart` relaunch the app, and `logs stop` ends it: after the restart, wait and re-snapshot before capturing the baseline. Never run `logs start`, `logs stop`, or `logs clear --restart` during takeover or key assertions.
 
 ## 3. Targeted Verification Scenarios
 
@@ -111,12 +121,18 @@ Capture screenshots, logs, and probe snapshots into `$EVIDENCE` (primary checkou
 
 ```sh
 pnpm exec agent-device screenshot "$EVIDENCE/01-terminal.png" --session "$DEVICE_SESSION"
-pnpm exec agent-device logs start --session "$DEVICE_SESSION"
-pnpm exec agent-device logs path --session "$DEVICE_SESSION"
+pnpm exec agent-device logs mark "after implicit takeover" --session "$DEVICE_SESSION"
+# Cursor is the value returned by the previous logs read/clear response, when present.
+pnpm exec agent-device logs read 100 <cursor> --session "$DEVICE_SESSION" --json \
+  > "$EVIDENCE/logs.json"
+# On physical iOS, stop only in cleanup after evidence is captured; otherwise rely on `close --session`.
 pnpm exec agent-device logs stop --session "$DEVICE_SESSION"
 pnpm exec agent-device close --session "$DEVICE_SESSION"
+# Then release your per-device lock token per docs/agents/acceptance.md#code--device-ownership.
 ```
 
-(Or capture with `xcrun simctl io <UDID> screenshot` / `adb exec-out screencap -p` and `adb logcat -d` when using native platform tools.)
+(Or capture with `xcrun simctl io <UDID> screenshot` / `adb exec-out screencap -p` and `adb logcat -d` when using native platform tools, under the same per-device lock.)
+
+Cleanup order and stale-claim rules are in [docs/agents/acceptance.md#code--device-ownership](../../../docs/agents/acceptance.md#code--device-ownership): close only your own session first, then release your lock token; if `close` cannot confirm cleanup, the session keeps its claim, so retry cleanup rather than forcing a stale release.
 
 Copy `site.log`, `probe-run.json`, and probe JSON snapshots to `$EVIDENCE`, restore any modified device settings and `adb reverse` mappings, stop only your Metro and simulator instances, then tear down `$SITE_PID` and run `bash tooling/accept/isolated-core.sh down "$ROOT"`. Do not uninstall the app or wipe unrelated device data.

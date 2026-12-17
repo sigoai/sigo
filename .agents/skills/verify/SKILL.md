@@ -31,7 +31,7 @@ Use [e2e](../e2e/SKILL.md) for repeatable automated regression tests, [dogfood](
 
 ## 3. Execute & Summarize
 
-Prepare isolated environments per platform skill, execute each checkpoint, save evidence under the primary checkout's `.scratch/`, and clean up all resources created by this run. Check device locks and Metro/build ownership before touching shared simulators or physical devices.
+Prepare isolated environments per platform skill, execute each checkpoint, save evidence under the primary checkout's `.scratch/`, and clean up all resources created by this run. Check the per-device/display lock (`tooling/accept/device-lock.sh`) and Metro/build ownership before touching shared simulators or devices; full ownership and cleanup rules live in [docs/agents/acceptance.md#code--device-ownership](../../../docs/agents/acceptance.md#code--device-ownership).
 
 Report results using the format in [docs/agents/acceptance.md](../../../docs/agents/acceptance.md): platform, checkpoint, expected vs. actual, verdict, and absolute evidence paths. Distinguish real core, protocol fixtures, simulators, and physical devices. Mark skipped or missing-prerequisite items `Unverified`—never report an overall "all passed" when any checkpoint is unverified.
 
