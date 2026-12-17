@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicI32, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(unix)]
+use sigo_platform::net::{InterfaceAddress, NetworkMonitor, SystemNetworkMonitor};
 use sigo_protocol::environment::v1::{DegradedCapabilityCode, RelayHealthState};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::relay::{
@@ -694,7 +696,7 @@ async fn connect_and_hold(
 
     let mut last_mono = Instant::now();
     let mut last_wall = SystemTime::now();
-    let mut last_ifaces = snapshot_network_interfaces();
+    let mut last_ifaces = network_addresses();
     let mut pending_ping: Option<(Instant, tokio::time::Instant)> = None;
 
     let mut loop_shutdown = shutdown.clone();
@@ -862,7 +864,7 @@ async fn connect_and_hold(
                 last_mono = now_mono;
                 last_wall = now_wall;
 
-                let current_ifaces = snapshot_network_interfaces();
+                let current_ifaces = network_addresses();
                 let network_changed = current_ifaces != last_ifaces;
                 last_ifaces = current_ifaces;
 
@@ -957,61 +959,13 @@ fn spawn_relay_data_tunnel(
     });
 }
 
-/// Pure-Rust Unix snapshot of active non-loopback IPv4/IPv6 interface addresses via `getifaddrs`.
-/// Used solely to detect network switches (Wi-Fi <-> Ethernet / VPN / hotspot) without extra crates
-/// or platform frameworks (keeps `otool -L` clean).
+/// Snapshot that changes when the computer switches networks (Wi-Fi, Ethernet, VPN, or hotspot).
 #[cfg(unix)]
-fn snapshot_network_interfaces() -> Vec<(String, Vec<u8>)> {
-    let mut out = Vec::new();
-    let mut addrs: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: `getifaddrs` initializes `addrs` on return 0 and requires matching `freeifaddrs`.
-    let rc = unsafe { libc::getifaddrs(&mut addrs) };
-    if rc != 0 || addrs.is_null() {
-        return out;
-    }
-
-    let mut cur = addrs;
-    while !cur.is_null() {
-        // SAFETY: `cur` walks the valid linked list returned by `getifaddrs`.
-        let ifa = unsafe { &*cur };
-        let flags = ifa.ifa_flags as i32;
-        let is_up = (flags & libc::IFF_UP) != 0;
-        let is_running = (flags & libc::IFF_RUNNING) != 0;
-        let is_loopback = (flags & libc::IFF_LOOPBACK) != 0;
-        if is_up && is_running && !is_loopback && !ifa.ifa_addr.is_null() && !ifa.ifa_name.is_null()
-        {
-            // SAFETY: `ifa_addr` is non-null and initialized by `getifaddrs`.
-            let family = i32::from(unsafe { (*ifa.ifa_addr).sa_family });
-            let addr_bytes: Option<Vec<u8>> = if family == libc::AF_INET {
-                // SAFETY: `sa_family == AF_INET` guarantees `sockaddr_in` layout.
-                let sin = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
-                Some(sin.sin_addr.s_addr.to_ne_bytes().to_vec())
-            } else if family == libc::AF_INET6 {
-                // SAFETY: `sa_family == AF_INET6` guarantees `sockaddr_in6` layout.
-                let sin6 = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in6) };
-                Some(sin6.sin6_addr.s6_addr.to_vec())
-            } else {
-                None
-            };
-            if let Some(bytes) = addr_bytes {
-                // SAFETY: `ifa_name` is a valid NUL-terminated C string from `getifaddrs`.
-                let name = unsafe { std::ffi::CStr::from_ptr(ifa.ifa_name) }
-                    .to_string_lossy()
-                    .into_owned();
-                out.push((name, bytes));
-            }
-        }
-        cur = ifa.ifa_next;
-    }
-
-    // SAFETY: `addrs` came directly from `getifaddrs` above.
-    unsafe { libc::freeifaddrs(addrs) };
-    out.sort();
-    out.dedup();
-    out
+fn network_addresses() -> Vec<InterfaceAddress> {
+    SystemNetworkMonitor.active_addresses().unwrap_or_default()
 }
 
 #[cfg(not(unix))]
-fn snapshot_network_interfaces() -> Vec<(String, Vec<u8>)> {
+fn network_addresses() -> Vec<String> {
     Vec::new()
 }

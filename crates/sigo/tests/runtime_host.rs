@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use prost::Message;
 use sigo_daemon::client::LocalDaemonClient;
+use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotImports, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
     DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
@@ -125,11 +126,7 @@ impl SpawnedDaemon {
     }
 
     fn stop(mut self) {
-        #[cfg(unix)]
-        // SAFETY: `self.pid` is a child process spawned by this test and still owned by `self.child`.
-        unsafe {
-            libc::kill(self.pid as libc::pid_t, libc::SIGTERM);
-        }
+        let _ = signal_process(self.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             if let Ok(Some(_)) = self.child.try_wait() {
@@ -662,10 +659,7 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
     let killed_pid = rt_pids[0];
 
     // SIGKILL the Runtime child process mid-stream!
-    // SAFETY: `killed_pid` is the direct `--internal-runtime` child PID spawned by our test daemon.
-    unsafe {
-        libc::kill(killed_pid as libc::pid_t, libc::SIGKILL);
-    }
+    let _ = signal_process(killed_pid, Signal::Kill);
 
     // Wait for daemon's reaper to notice the SIGKILL and record runtime_host degraded.
     let wait_degraded = Instant::now() + Duration::from_secs(3);

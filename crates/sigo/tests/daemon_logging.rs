@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use sigo_platform::process::{Signal, signal_process};
+
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
@@ -104,11 +106,8 @@ fn daemon_run_writes_owner_only_redacted_tracing_logs_readable_by_daemon_logs() 
     assert!(!secret_token.is_empty());
 
     // Send SIGTERM for clean graceful shutdown.
-    let pid = child.id() as libc::pid_t;
-    // SAFETY: `pid` is the live child process spawned above.
-    unsafe {
-        libc::kill(pid, libc::SIGTERM);
-    }
+    let pid = child.id();
+    let _ = signal_process(pid, Signal::Terminate);
     let status = child.wait().unwrap();
     assert_eq!(status.code(), Some(0));
 

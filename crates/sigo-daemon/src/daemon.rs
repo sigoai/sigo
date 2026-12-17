@@ -6,8 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 #[cfg(unix)]
-use std::os::fd::AsRawFd;
-
+use sigo_platform::fd::InheritableFd;
 use sigo_protocol::environment::v1::{CoreDiagnostics, DegradedCapabilityCode};
 use sigo_protocol::terminal::v1::PrepareRestartResponse;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
@@ -19,6 +18,7 @@ use crate::agents::inbox_service::InboxService;
 use crate::agents::inbox_store::InboxMarksStore;
 use crate::agents::projection::AgentProjectionManager;
 use crate::cloud_host::CloudHostReporter;
+use crate::conversations::rpc::resolve_claude_home;
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
 use crate::handoff::{
@@ -79,6 +79,8 @@ pub struct DaemonOptions {
     pub core_config: CoreConfig,
     /// Optional handoff state file (`handoff.pb`) passed across a planned daemon restart.
     pub handoff_path: Option<PathBuf>,
+    /// How long "Remind later" hides an Inbox entry.
+    pub inbox_snooze_ms: u64,
     /// Optional callback reading stored account credentials for Workspace replica requests.
     pub replica_credential_reader: Option<ReplicaCredentialProvider>,
 }
@@ -155,20 +157,12 @@ impl RunningDaemon {
         let transferred_streams = streams.len() as u32;
 
         // 3. Prepare inheritable listener fd (or `-1` if unavailable, triggering atomic swap fallback).
-        let (listener_fd, _dup_listener_guard) = if let Some(ref l) = std_listener {
-            match crate::handoff::dup_inheritable_fd(l.as_raw_fd()) {
-                Ok(fd) => {
-                    // SAFETY: `fd` is uniquely owned by this guard until child spawn completes.
-                    let owned = unsafe {
-                        <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(fd)
-                    };
-                    (fd, Some(owned))
-                }
-                Err(_) => (-1, None),
-            }
-        } else {
-            (-1, None)
-        };
+        let inheritable_listener = std_listener
+            .as_ref()
+            .and_then(|listener| InheritableFd::duplicate(listener).ok());
+        let listener_fd = inheritable_listener
+            .as_ref()
+            .map_or(-1, |fd| fd.number().cast_signed());
         let listener_inherited = listener_fd >= 0;
 
         // 4. Write owner-only Protobuf handoff file (`0600`).
@@ -374,10 +368,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         options.core_config.clone(),
         streams.clone(),
     );
-    let inbox_marks = InboxMarksStore::new(
+    let inbox_marks = InboxMarksStore::with_snooze_ms(
         &options.state_dir,
         streams.local_environment_id(),
         supervision.clone(),
+        options.inbox_snooze_ms,
     );
     let inbox = InboxService::new(agents.clone(), inbox_marks.clone());
     if let Ok(outbox) = crate::explainer_outbox::ExplainerOutbox::start(
@@ -441,13 +436,12 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     #[cfg(unix)]
     let listener_mode = if let Some(ref env) = handoff {
         let _adopted = streams.adopt_handoff(env).await;
-        if env.listener_fd >= 0 {
-            ListenerStartMode::InheritedFd {
-                fd: env.listener_fd,
+        match u32::try_from(env.listener_fd) {
+            Ok(fd) => ListenerStartMode::InheritedFd {
+                fd,
                 socket_path: PathBuf::from(&env.socket_path),
-            }
-        } else {
-            ListenerStartMode::AtomicGenerationSwap
+            },
+            Err(_) => ListenerStartMode::AtomicGenerationSwap,
         }
     } else {
         ListenerStartMode::Fresh
@@ -535,6 +529,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         runtime: runtime.clone(),
         restart_tx: Some(restart_tx),
         allow_remote_writes,
+        claude_home: resolve_claude_home(),
     });
     let router = DaemonRouter::new(Arc::clone(&rpc_state));
 

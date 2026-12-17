@@ -323,7 +323,7 @@ async fn a_rejection_does_not_wait_for_the_request() {
         let outcome = tokio::time::timeout(Duration::from_secs(5), call.recv_response_bytes())
             .await
             .expect("the rejection must not depend on the request");
-        assert!(domain_code(outcome.unwrap_err()) != "", "{path}");
+        assert!(!domain_code(outcome.unwrap_err()).is_empty(), "{path}");
     }
     assert!(connection.service.log().is_empty());
 }

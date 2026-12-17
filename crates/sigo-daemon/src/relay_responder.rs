@@ -1655,6 +1655,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
+            claude_home: crate::conversations::rpc::resolve_claude_home(),
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
@@ -1833,6 +1834,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
+            claude_home: crate::conversations::rpc::resolve_claude_home(),
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
@@ -1985,6 +1987,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
+            claude_home: crate::conversations::rpc::resolve_claude_home(),
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(LOCAL_CHANNEL_FRAME_BYTES);
@@ -2172,6 +2175,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
+            claude_home: crate::conversations::rpc::resolve_claude_home(),
         });
 
         // 1. Trusted device sends Flight 1 early inbox subscribe -> immediately receives even stream ID 2.

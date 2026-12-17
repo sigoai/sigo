@@ -8,9 +8,6 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-#[cfg(unix)]
-use std::os::fd::{FromRawFd, IntoRawFd, OwnedFd};
-
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD as BASE64_URL};
 use herdr_client::framing::Grid as CoreGrid;
@@ -26,6 +23,8 @@ use herdr_client::types::{
 };
 use serde::{Deserialize, Serialize};
 use sigo_channel::session::MuxStream;
+#[cfg(unix)]
+use sigo_platform::fd::{InheritableFd, adopt_inherited_fd};
 use sigo_protocol::terminal::v1::{
     CatalogPane, CatalogSpace, CatalogTab, CatalogTarget, ExecProgramRequest, ExecProgramResponse,
     ListCatalogResponse, SendInputRequest, SendInputResponse, TerminalSummary,
@@ -705,13 +704,10 @@ impl TerminalStreamManager {
 
         let mut adopted_count = 0usize;
         for core in &envelope.cores {
-            if core.fd < 0 {
+            // `-1` means that the previous daemon could not pass this connection on.
+            let Ok(Ok(owned_fd)) = u32::try_from(core.fd).map(adopt_inherited_fd) else {
                 continue;
-            }
-            let _ = crate::handoff::set_cloexec(core.fd);
-            // SAFETY: `core.fd` is an inherited live Unix socket fd transferred from the previous
-            // daemon via `HandoffEnvelope`. Each fd appears at most once in `envelope.cores`.
-            let owned_fd = unsafe { OwnedFd::from_raw_fd(core.fd) };
+            };
             let mut outstanding_credit = BTreeMap::new();
             for credit in &core.outstanding_credit {
                 outstanding_credit.insert(credit.channel, credit.owed_bytes);
@@ -831,7 +827,9 @@ impl TerminalStreamManager {
     /// `ResumeRing`s, exports live `herdr-core` socket fds (with `FD_CLOEXEC` cleared), and builds
     /// the serializable `HandoffCore` + `HandoffStream` tables for `handoff.pb`.
     #[cfg(unix)]
-    pub async fn export_for_handoff(&self) -> (Vec<HandoffCore>, Vec<HandoffStream>, Vec<OwnedFd>) {
+    pub async fn export_for_handoff(
+        &self,
+    ) -> (Vec<HandoffCore>, Vec<HandoffStream>, Vec<InheritableFd>) {
         // 1. Freeze every stream's core reader task and close active control channels (leaving
         //    only the lossless observing channels alive on the core sockets).
         let streams: Vec<Arc<SharedTerminalStream>> = {
@@ -888,15 +886,9 @@ impl TerminalStreamManager {
                 continue;
             };
             let (fd, meta) = exported.into_fd_and_metadata();
-            let raw_fd = fd.into_raw_fd();
-            if crate::handoff::clear_cloexec(raw_fd).is_err() {
-                // SAFETY: `raw_fd` is owned here; drop it on error.
-                drop(unsafe { OwnedFd::from_raw_fd(raw_fd) });
+            let Ok(fd) = InheritableFd::duplicate(&fd) else {
                 continue;
-            }
-            // Keep ownership of `raw_fd` in `owned_fds` until the child process has spawned.
-            // SAFETY: `raw_fd` is a valid uniquely owned file descriptor.
-            owned_fds.push(unsafe { OwnedFd::from_raw_fd(raw_fd) });
+            };
             exported_core_ids.insert(core_id.clone());
 
             handoff_cores.push(HandoffCore {
@@ -920,8 +912,10 @@ impl TerminalStreamManager {
                         owed_bytes,
                     })
                     .collect(),
-                fd: raw_fd,
+                fd: fd.number().cast_signed(),
             });
+            // The child process inherits the descriptor only while this guard is alive.
+            owned_fds.push(fd);
         }
 
         // 3. Drain any frames that `run_driver` pushed into `channel.rx` BEFORE `export_handoff`

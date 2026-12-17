@@ -4,6 +4,8 @@
 //! Hosts Bots CRUD and Materials (`SOUL.md`, `MEMORY.md`) over `sigo-store` SQLite WAL and
 //! provides the wake / active-lease substrate for Model access, Routines, Connectors, and Skills.
 
+#![forbid(unsafe_code)]
+
 pub mod bots_service;
 pub mod connectors;
 pub mod files;

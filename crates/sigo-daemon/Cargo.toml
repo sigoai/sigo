@@ -45,6 +45,20 @@ zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+sigo-platform = { workspace = true, features = [
+  "fd",
+  "fs-watch",
+  "host",
+  "local-time",
+  "net",
+  "peer-auth",
+  "process",
+  "service",
+  "tty",
+] }
+
+[target.'cfg(unix)'.dev-dependencies]
+sigo-platform = { workspace = true, features = ["test-support"] }
 
 # Not on the workspace lints yet: production panics remain. SIGO-988 restores `workspace = true`.
 [lints.clippy]

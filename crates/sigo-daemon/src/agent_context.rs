@@ -46,8 +46,7 @@ pub enum AgentContext {
 
 #[cfg(unix)]
 fn current_euid() -> u32 {
-    // SAFETY: `geteuid` has no preconditions and always succeeds.
-    unsafe { libc::geteuid() }
+    sigo_platform::host::effective_user_id()
 }
 
 /// Walks the process ancestry from `caller` up to init (`ppid <= 1`), guarding against UID

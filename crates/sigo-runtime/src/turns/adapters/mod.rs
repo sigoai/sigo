@@ -14,6 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
+#[cfg(unix)]
+use sigo_platform::process::{Signal, signal_process_group};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::{mpsc, watch};
@@ -888,15 +890,13 @@ pub async fn invoke_coding_plan_cli(
 fn signal_child(pid: Option<u32>, adapter: &str) {
     #[cfg(unix)]
     if let Some(pid) = pid {
-        let sig = if adapter == "claude-agent-sdk" || adapter == "codex-app-server" {
-            libc::SIGINT
+        let signal = if adapter == "claude-agent-sdk" || adapter == "codex-app-server" {
+            Signal::Interrupt
         } else {
-            libc::SIGTERM
+            Signal::Terminate
         };
-        // SAFETY: `pid` is the process-group leader spawned with `process_group(0)`.
-        unsafe {
-            libc::kill(-(pid as libc::pid_t), sig);
-        }
+        // The child leads its own process group. It may have exited already.
+        let _ = signal_process_group(pid, signal);
     }
     #[cfg(not(unix))]
     {
@@ -907,10 +907,7 @@ fn signal_child(pid: Option<u32>, adapter: &str) {
 fn kill_child_group(pid: Option<u32>) {
     #[cfg(unix)]
     if let Some(pid) = pid {
-        // SAFETY: `pid` is the process-group leader spawned with `process_group(0)`.
-        unsafe {
-            libc::kill(-(pid as libc::pid_t), libc::SIGKILL);
-        }
+        let _ = signal_process_group(pid, Signal::Kill);
     }
     #[cfg(not(unix))]
     {

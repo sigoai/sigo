@@ -14,6 +14,8 @@ use sigo_daemon::workspace_replica::types::{
     CREATE_DOCUMENT_MUTATION, CacheInfo, ReplicaMutation, WorkspaceDocument,
     WorkspaceDocumentListItem, validate_replica_mutation,
 };
+#[cfg(unix)]
+use sigo_platform::tty::{RawMode, RawTerminalGuard};
 use sigo_service_client::documents::{
     ConflictChoice, DocumentBlockConflict, DocumentConflictDecision, DocumentEditErrorCode,
     SaveDocumentEditInput, SaveDocumentEditResult,
@@ -27,8 +29,6 @@ use crate::child_env::{EditorError, MAX_DOCUMENT_MARKDOWN_BYTES, launch_editor};
 use crate::codes::{ErrorCode, ExitCode};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
-#[cfg(unix)]
-use crate::workspace::RawModeGuard;
 use crate::workspace::{
     DocumentListData, MutationData, PickerOption, WorkspaceOperation, WorkspaceReply,
     build_runtime, cache_text, can_choose_reference, choose_reference, open_workspace_web,
@@ -216,10 +216,8 @@ fn prompt_conflict_choice(conflict: &DocumentBlockConflict) -> Result<ConflictCh
     let theirs_hint = truncate_chars(&sanitize_display(&conflict.theirs), 120);
 
     #[cfg(unix)]
-    let _raw_guard = {
-        use std::os::fd::AsRawFd;
-        RawModeGuard::enter(std::io::stdin().as_raw_fd()).map_err(|_| document_conflict_error())?
-    };
+    let _raw_guard = RawTerminalGuard::enter(std::io::stdin(), RawMode::KeysWithSignals)
+        .map_err(|_| document_conflict_error())?;
 
     let mut stderr = std::io::stderr();
     let mut stdin = std::io::stdin();

@@ -241,7 +241,11 @@ async fn spawn_mock_core(
     })
 }
 
-fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcState> {
+fn build_rpc_state(
+    state_dir: PathBuf,
+    core_socket: PathBuf,
+    claude_home: PathBuf,
+) -> Arc<DaemonRpcState> {
     let core_config = CoreConfig {
         source: CoreSourceKind::Explicit,
         sockets: vec![core_socket],
@@ -314,6 +318,7 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
         ),
         restart_tx: None,
         allow_remote_writes: true,
+        claude_home,
     })
 }
 
@@ -338,12 +343,6 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     fs::create_dir_all(claude_home.join("projects/-work-app")).unwrap();
     fs::create_dir_all(&codex_reports).unwrap();
     fs::create_dir_all(&put_dir).unwrap();
-
-    // Point `SIGO_CLAUDE_HOME` to our isolated test directory.
-    // SAFETY: Single integration test binary owns its process environment.
-    unsafe {
-        std::env::set_var("SIGO_CLAUDE_HOME", &claude_home);
-    }
 
     // Seed Claude session (210 entries so `older` pagination is exercised) + PID file.
     let claude_session = "00000000-0000-4000-8000-000000000042";
@@ -501,7 +500,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         )
         .unwrap();
     drop(environment_db);
-    let rpc_state = build_rpc_state(state_dir.clone(), core_socket);
+    let rpc_state = build_rpc_state(state_dir.clone(), core_socket, claude_home.clone());
     let env_id = rpc_state.environment_id();
 
     // 1. Local owner channel test: open, append, older, send, suggestion, stop, image_cancel, image, codex hooks.
@@ -981,7 +980,7 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
     let core_handle = spawn_mock_core(core_socket.clone(), Arc::clone(&mock_core)).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let rpc_state = build_rpc_state(state_dir.clone(), core_socket);
+    let rpc_state = build_rpc_state(state_dir.clone(), core_socket, root.join(".claude"));
     let env_id = rpc_state.environment_id();
 
     let (server_sock, client_sock) = UnixStream::pair().unwrap();

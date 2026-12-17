@@ -1,5 +1,7 @@
 //! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072).
 
+#![forbid(unsafe_code)]
+
 pub mod access;
 pub mod account_link;
 pub mod agent_context;
@@ -101,6 +103,7 @@ mod tests {
                 sockets: vec![state.join("missing-core.sock")],
             },
             handoff_path: None,
+            inbox_snooze_ms: crate::agents::inbox_store::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
         })
         .await;
@@ -179,6 +182,7 @@ mod tests {
                 sockets: vec![state.join("missing.sock")],
             },
             handoff_path: None,
+            inbox_snooze_ms: crate::agents::inbox_store::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
         })
         .await
@@ -315,6 +319,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
+            claude_home: crate::conversations::rpc::resolve_claude_home(),
         });
 
         let foreign_peer = PeerCredentials {

@@ -383,18 +383,10 @@ pub fn resolve_computer_name() -> String {
 
 fn read_hostname() -> Option<String> {
     #[cfg(unix)]
+    if let Ok(name) = sigo_platform::host::hostname()
+        && !name.is_empty()
     {
-        let mut buf = [0u8; 256];
-        // SAFETY: `buf` is a valid writable buffer of `buf.len()` bytes.
-        let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
-        if rc == 0 {
-            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-            if let Ok(s) = std::str::from_utf8(&buf[..end])
-                && !s.is_empty()
-            {
-                return Some(s.to_owned());
-            }
-        }
+        return Some(name);
     }
     std::env::var("HOSTNAME").ok().filter(|s| !s.is_empty())
 }
