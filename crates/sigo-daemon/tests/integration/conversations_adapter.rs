@@ -718,3 +718,315 @@ async fn custom_adapter_works_end_to_end_and_enforces_version_range() {
     core_handle.abort();
     let _ = fs::remove_dir_all(&root);
 }
+
+/// Verifies that every built-in adapter (`claude/2.1.345`, `codex/0.177.4`, `agy/1.5.32`) has a
+/// versioned recorded transcript fixture executed through the real `ConversationsService/Channel`
+/// RPC seam in CI (ADR-0086, SIGO-1039).
+#[tokio::test]
+async fn versioned_transcript_fixtures_parse_through_channel_for_all_three_adapters() {
+    use sigo_daemon::conversations::agy::AgyAdapter;
+    use sigo_daemon::conversations::claude::ClaudeAdapter;
+    use sigo_daemon::conversations::codex::CodexAdapter;
+
+    let fixtures_root =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/conversations");
+    let root = temp_dir("sigo-conv-versioned-fixtures");
+    let state_dir = root.join("state");
+    let claude_home = root.join("claude-home");
+    let codex_home = root.join("codex-home");
+    let agy_home = root.join("agy-home");
+
+    let claude_session = "00000000-0000-4000-8000-000000002134";
+    let codex_session = "019b0000-0000-7000-8000-000000001774";
+    let agy_session = "22223333-4444-4555-8666-777788889999";
+
+    fs::create_dir_all(&state_dir).unwrap();
+    fs::create_dir_all(claude_home.join("sessions")).unwrap();
+    fs::create_dir_all(claude_home.join("projects/-work-app")).unwrap();
+    fs::create_dir_all(codex_home.join("sessions/2026/12/17")).unwrap();
+    fs::create_dir_all(agy_home.join("presence")).unwrap();
+    fs::create_dir_all(
+        agy_home
+            .join("brain")
+            .join(agy_session)
+            .join(".system_generated/logs"),
+    )
+    .unwrap();
+
+    // 1. Seed Claude 2.1.345 transcript fixture + PID file.
+    fs::copy(
+        fixtures_root.join("claude/2.1.345/transcript.jsonl"),
+        claude_home
+            .join("projects/-work-app")
+            .join(format!("{claude_session}.jsonl")),
+    )
+    .unwrap();
+    fs::write(
+        claude_home.join("sessions/5101.json"),
+        serde_json::to_string(&json!({
+            "pid": 5101,
+            "sessionId": claude_session,
+            "cwd": "/work/app",
+            "version": "2.1.345"
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+
+    // 2. Seed Codex 0.177.4 rollout fixture held open by a live process (`--no-daemon`).
+    let codex_rollout = codex_home
+        .join("sessions/2026/12/17")
+        .join(format!("rollout-2026-12-17T09-00-00-{codex_session}.jsonl"));
+    fs::copy(
+        fixtures_root.join("codex/0.177.4/rollout.jsonl"),
+        &codex_rollout,
+    )
+    .unwrap();
+    let codex_fd = fs::File::open(&codex_rollout).unwrap();
+    let mut codex_child = std::process::Command::new("/bin/sleep")
+        .arg("60")
+        .stdin(std::process::Stdio::from(codex_fd))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn codex rollout holder");
+    let codex_pid = codex_child.id();
+
+    // 3. Seed Antigravity 1.5.32 transcript fixture + presence lock held open by a live process.
+    fs::copy(
+        fixtures_root.join("agy/1.5.32/transcript_full.jsonl"),
+        agy_home
+            .join("brain")
+            .join(agy_session)
+            .join(".system_generated/logs/transcript_full.jsonl"),
+    )
+    .unwrap();
+    let agy_lock = agy_home
+        .join("presence")
+        .join(format!("{agy_session}.lock"));
+    fs::write(&agy_lock, b"").unwrap();
+    let agy_fd = fs::File::open(&agy_lock).unwrap();
+    let mut agy_child = std::process::Command::new("/bin/sleep")
+        .arg("60")
+        .stdin(std::process::Stdio::from(agy_fd))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn agy lock holder");
+    let agy_pid = agy_child.id();
+
+    let registry = ChatAdapterRegistry::default()
+        .with_adapter(Arc::new(ClaudeAdapter::with_claude_home(claude_home)))
+        .with_adapter(Arc::new(CodexAdapter::with_codex_home(codex_home)))
+        .with_adapter(Arc::new(AgyAdapter::for_test(agy_home, Some("1.5.32"))));
+
+    let core_socket = root.join("mock-core.sock");
+    let mock_core = Arc::new(MockCoreState {
+        core_id: "core-fixtures-1".to_owned(),
+        terminals: Mutex::new(vec![
+            json!({
+                "address": "t-claude-21345",
+                "state": "live",
+                "pid": 5101,
+                "created_ms": 1700000000100u64,
+                "cwd": "/work/app",
+                "cols": 80,
+                "rows": 24,
+                "screen": "exact",
+                "argv": ["claude"],
+                "labels": {},
+                "foreground": { "pid": 5101, "name": "claude", "argv": ["claude"], "cwd": "/work/app" },
+                "status": { "state": "idle", "app": "claude-code" }
+            }),
+            json!({
+                "address": "t-codex-01774",
+                "state": "live",
+                "pid": codex_pid,
+                "created_ms": 1700000000101u64,
+                "cwd": "/work/app",
+                "cols": 80,
+                "rows": 24,
+                "screen": "exact",
+                "argv": ["codex", "--no-daemon"],
+                "labels": {},
+                "foreground": { "pid": codex_pid, "name": "codex", "argv": ["codex", "--no-daemon"], "cwd": "/work/app" },
+                "status": { "state": "idle", "app": "codex" }
+            }),
+            json!({
+                "address": "t-agy-1532",
+                "state": "live",
+                "pid": agy_pid,
+                "created_ms": 1700000000102u64,
+                "cwd": "/work/demo",
+                "cols": 80,
+                "rows": 24,
+                "screen": "exact",
+                "argv": ["agy"],
+                "labels": {},
+                "foreground": { "pid": agy_pid, "name": "agy", "argv": ["agy"], "cwd": "/work/demo" },
+                "status": { "state": "idle", "app": "antigravity" }
+            }),
+        ]),
+        sent_texts: Mutex::new(Vec::new()),
+        sent_keys: Mutex::new(Vec::new()),
+        screen_text: Mutex::new("".to_owned()),
+    });
+    let core_handle = spawn_mock_core(core_socket.clone(), Arc::clone(&mock_core)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let rpc_state = build_rpc_state(state_dir, core_socket, registry);
+    let env_id = rpc_state.environment_id();
+
+    let (server_sock, client_sock) = UnixStream::pair().unwrap();
+    let server_session = MuxSession::open_local_unix(
+        server_sock,
+        SessionRole::Responder,
+        SessionOptions::default(),
+    )
+    .unwrap();
+    let client_session = MuxSession::open_local_unix(
+        client_sock,
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    )
+    .unwrap();
+    let server = RpcServer::new(server_session);
+    register_conversations_handlers_for_caller(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(PeerCredentials {
+            uid: 501,
+            pid: 1,
+            start_time_us: 1,
+            is_local_owner: true,
+            origin: PeerOrigin::UnixSocket,
+        }),
+    );
+    let dispatch = server.spawn_dispatch();
+    let client = RpcClient::new(client_session);
+    let mut call = client
+        .open_call(METHOD_CONVERSATIONS_CHANNEL, RpcCallOptions::default())
+        .unwrap();
+
+    let open_ref = |address: &str| ConversationTerminalRef {
+        environment_id: env_id.clone(),
+        core_id: "core-fixtures-1".to_owned(),
+        address: address.to_owned(),
+    };
+
+    // Helper: read responses for `sub_id` until `Opened` (ignoring concurrent screen/config events).
+    async fn wait_opened(
+        call: &mut sigo_channel::rpc::RpcCallStream,
+        sub_id: u64,
+        label: &str,
+    ) -> (String, Vec<ConversationEntry>) {
+        for _ in 0..10 {
+            let ev = recv_response(call).await.unwrap();
+            if ev.id != sub_id {
+                continue;
+            }
+            match ev.payload {
+                Some(channel_response::Payload::Opened(opened)) => {
+                    return (opened.conversation_id, opened.entries);
+                }
+                Some(channel_response::Payload::NeedsTerminal(_))
+                | Some(channel_response::Payload::Config(_)) => continue,
+                other => panic!("expected Opened for {label}, got {other:?}"),
+            }
+        }
+        panic!("timed out waiting for Opened for {label}");
+    }
+
+    // Claude 2.1.345
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Open(OpenConversation {
+            reference: Some(open_ref("t-claude-21345")),
+            resume: None,
+        })),
+    })
+    .await
+    .unwrap();
+    let (claude_id, claude_entries) = wait_opened(&mut call, 1, "claude/2.1.345").await;
+    assert_eq!(claude_id, claude_session);
+    assert!(claude_entries.iter().any(|e| matches!(
+        e.kind,
+        Some(conversation_entry::Kind::Message(ref m))
+            if m.text.contains("README.md looks good and tests are ready.")
+    )));
+    assert!(
+        claude_entries
+            .iter()
+            .any(|e| matches!(e.kind, Some(conversation_entry::Kind::ToolCall(_))))
+    );
+
+    // Codex 0.177.4
+    call.send_request(&ChannelRequest {
+        id: 2,
+        payload: Some(channel_request::Payload::Open(OpenConversation {
+            reference: Some(open_ref("t-codex-01774")),
+            resume: None,
+        })),
+    })
+    .await
+    .unwrap();
+    let (codex_id, codex_entries) = wait_opened(&mut call, 2, "codex/0.177.4").await;
+    assert_eq!(codex_id, codex_session);
+    assert!(codex_entries.iter().any(|e| matches!(
+        e.kind,
+        Some(conversation_entry::Kind::Message(ref m))
+            if m.text.contains("Fixed: the parser reads `ordinal` now.")
+    )));
+    assert!(
+        codex_entries
+            .iter()
+            .any(|e| matches!(e.kind, Some(conversation_entry::Kind::ToolCall(_))))
+    );
+
+    // Antigravity 1.5.32
+    call.send_request(&ChannelRequest {
+        id: 3,
+        payload: Some(channel_request::Payload::Open(OpenConversation {
+            reference: Some(open_ref("t-agy-1532")),
+            resume: None,
+        })),
+    })
+    .await
+    .unwrap();
+    let (agy_id, agy_entries) = wait_opened(&mut call, 3, "agy/1.5.32").await;
+    assert_eq!(agy_id, agy_session);
+    assert!(agy_entries.iter().any(|e| matches!(
+        e.kind,
+        Some(conversation_entry::Kind::Message(ref m))
+            if m.text.contains("The directory contains `README.md` and `src/`.")
+    )));
+    assert!(
+        agy_entries
+            .iter()
+            .any(|e| matches!(e.kind, Some(conversation_entry::Kind::ToolCall(_))))
+    );
+    assert!(
+        !agy_entries
+            .iter()
+            .any(|e| matches!(e.kind, Some(conversation_entry::Kind::Thinking(_)))),
+        "agy transcript fixture must emit zero thinking blocks"
+    );
+
+    for sub_id in [1, 2, 3] {
+        call.send_request(&ChannelRequest {
+            id: sub_id,
+            payload: Some(channel_request::Payload::Close(CloseConversation {})),
+        })
+        .await
+        .unwrap();
+    }
+    call.close_requests();
+    let _ = recv_response(&mut call).await;
+    dispatch.abort();
+    core_handle.abort();
+    let _ = codex_child.kill();
+    let _ = codex_child.wait();
+    let _ = agy_child.kill();
+    let _ = agy_child.wait();
+    let _ = fs::remove_dir_all(&root);
+}
