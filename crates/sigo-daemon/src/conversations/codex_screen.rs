@@ -15,8 +15,12 @@
 use sigo_protocol::conversations::v1::NeedsTerminalReason;
 
 use crate::conversations::adapter::ScreenState;
+use crate::conversations::screen_common::{
+    ACTIVE_WINDOW_LINES, is_blocking_interactive_footer, is_box_border_line, is_dim_ansi_prefix,
+    is_horizontal_rule, is_input_prompt_line, strip_box_sides, trailing_non_empty_window,
+};
 
-const ACTIVE_WINDOW_LINES: usize = 28;
+const CODEX_PROMPT_PREFIXES: &[char] = &['›', '❯', '>'];
 
 /// Inspects a Codex terminal screen snapshot and classifies its input readiness.
 pub fn detect_codex_screen(screen_text: &str) -> ScreenState {
@@ -64,15 +68,6 @@ pub fn detect_codex_screen(screen_text: &str) -> ScreenState {
     }
 }
 
-fn trailing_non_empty_window(screen_text: &str, max_lines: usize) -> String {
-    let non_empty: Vec<&str> = screen_text
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    let start = non_empty.len().saturating_sub(max_lines);
-    non_empty[start..].join("\n")
-}
-
 fn is_codex_trust_dialog(window: &str) -> bool {
     window.contains("Do you trust the contents of this directory?")
         || window.contains("Do you trust this directory?")
@@ -111,61 +106,12 @@ fn is_codex_picker(window: &str) -> bool {
         || (window.contains("↑/↓ to navigate") && window.contains("esc to cancel"))
 }
 
-fn is_blocking_interactive_footer(window: &str) -> bool {
-    window.contains("esc to cancel")
-        || window.contains("Esc to cancel")
-        || window.contains("Press enter to continue")
-        || window.contains("Enter to confirm")
-}
-
 fn has_normal_input_prompt(window: &str) -> bool {
     window.lines().any(is_codex_prompt_line)
 }
 
 fn is_codex_prompt_line(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    let inner = trimmed
-        .strip_prefix('│')
-        .or_else(|| trimmed.strip_prefix('┃'))
-        .map(str::trim_start)
-        .unwrap_or(trimmed);
-
-    let after = if let Some(rest) = inner.strip_prefix('›') {
-        rest
-    } else if let Some(rest) = inner.strip_prefix('❯') {
-        rest
-    } else if let Some(rest) = inner.strip_prefix('>') {
-        rest
-    } else {
-        return false;
-    };
-
-    // Reject `>_ OpenAI Codex` banner headers (`>` followed immediately by `_`).
-    if !after.is_empty() && !after.starts_with(char::is_whitespace) {
-        return false;
-    }
-
-    let body = after.trim();
-    if is_numbered_menu_choice(body) {
-        return false;
-    }
-    if body.starts_with("Yes,") || body.starts_with("No,") || body == "Yes" || body == "No" {
-        return false;
-    }
-    true
-}
-
-fn is_numbered_menu_choice(body: &str) -> bool {
-    let bytes = body.as_bytes();
-    let digit_end = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-    digit_end > 0 && bytes.get(digit_end) == Some(&b'.')
-}
-
-fn is_dim_ansi_prefix(text: &str) -> bool {
-    let trimmed = text.trim_start_matches(' ');
-    trimmed.starts_with("\x1b[2m")
-        || trimmed.starts_with("\x1b[90m")
-        || trimmed.starts_with("\x1b[38;5;24")
+    is_input_prompt_line(line, CODEX_PROMPT_PREFIXES)
 }
 
 fn is_codex_placeholder(body: &str) -> bool {
@@ -190,21 +136,22 @@ fn is_codex_placeholder(body: &str) -> bool {
     )
 }
 
-fn strip_box_sides(line: &str) -> &str {
+fn is_codex_status_line(line: &str) -> bool {
     let trimmed = line.trim();
-    let stripped = trimmed
-        .strip_prefix('│')
-        .or_else(|| trimmed.strip_prefix('┃'))
-        .unwrap_or(trimmed);
-    let stripped = stripped
-        .strip_suffix('│')
-        .or_else(|| stripped.strip_suffix('┃'))
-        .unwrap_or(stripped);
-    stripped.trim()
+    trimmed.contains("? for shortcuts")
+        || trimmed.contains("context left")
+        || trimmed.contains("% left")
+        || trimmed.contains("tab to queue")
+        || trimmed.contains("esc to interrupt")
 }
 
-/// Extracts real user-typed draft text from Codex's input line, returning `None` when the screen
-/// is not at a normal input prompt or holds only empty/placeholder/dim text (ADR-0086, SIGO-1037).
+fn is_codex_horizontal_border(line: &str) -> bool {
+    is_horizontal_rule(line) || is_box_border_line(line)
+}
+
+/// Extracts real user-typed draft text from Codex's input line (including multiline drafts),
+/// returning `None` when the screen is not at a normal input prompt or holds only
+/// empty/placeholder/dim text (ADR-0086, SIGO-1037).
 pub fn read_codex_input_draft(screen_text: &str) -> Option<String> {
     if detect_codex_screen(screen_text) != ScreenState::Ready {
         return None;
@@ -226,11 +173,44 @@ pub fn read_codex_input_draft(screen_text: &str) -> Option<String> {
         return None;
     }
 
-    let body = after.trim();
-    if is_codex_placeholder(body) {
-        return None;
+    let first = after.trim();
+    let mut parts = Vec::new();
+    if !first.is_empty() {
+        if is_codex_placeholder(first) {
+            return None;
+        }
+        parts.push(first);
     }
-    Some(body.to_owned())
+
+    let has_top_border = prompt_idx > 0 && is_codex_horizontal_border(lines[prompt_idx - 1]);
+    if has_top_border {
+        for &next_line in &lines[prompt_idx + 1..] {
+            if is_codex_horizontal_border(next_line) {
+                break;
+            }
+            let cont = strip_box_sides(next_line);
+            if !cont.is_empty() && !is_codex_status_line(cont) {
+                parts.push(cont);
+            }
+        }
+    } else if !parts.is_empty() {
+        for &next_line in &lines[prompt_idx + 1..] {
+            if next_line.trim().is_empty() || is_codex_horizontal_border(next_line) {
+                break;
+            }
+            let cont = strip_box_sides(next_line);
+            if cont.is_empty() || is_codex_status_line(cont) {
+                break;
+            }
+            parts.push(cont);
+        }
+    }
+
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n"))
+    }
 }
 
 #[cfg(test)]
@@ -310,5 +290,42 @@ mod tests {
 
         let dim = "› \x1b[2mWrite tests for @filename\x1b[0m\n";
         assert_eq!(read_codex_input_draft(dim), None);
+
+        let multiline_unboxed = "\
+╭──────────────────────────────────────────╮
+│ >_ OpenAI Codex (v0.177.4)               │
+╰──────────────────────────────────────────╯
+
+› first line of draft
+  second line of draft
+  third line of draft
+
+  gpt-5.4 · ? for shortcuts
+";
+        assert_eq!(
+            read_codex_input_draft(multiline_unboxed).as_deref(),
+            Some("first line of draft\nsecond line of draft\nthird line of draft")
+        );
+
+        let multiline_adjacent_status = "\
+› line one
+  line two
+  gpt-5.4 · ? for shortcuts
+";
+        assert_eq!(
+            read_codex_input_draft(multiline_adjacent_status).as_deref(),
+            Some("line one\nline two")
+        );
+
+        let multiline_boxed = "\
+────────────────────────────────────────
+› boxed line one
+  boxed line two
+────────────────────────────────────────
+";
+        assert_eq!(
+            read_codex_input_draft(multiline_boxed).as_deref(),
+            Some("boxed line one\nboxed line two")
+        );
     }
 }

@@ -116,7 +116,12 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
   const spaceName = spaceNames.get(
     terminalSpaceKey(entry.reference.coreId, entry.reference.address),
   );
-  const message = entry.group === "attention" ? entry.message : null;
+  const permissionSummary = entry.permission
+    ? entry.permission.command
+      ? `${entry.permission.question} ${entry.permission.command}`
+      : entry.permission.question
+    : null;
+  const message = entry.group === "attention" ? (permissionSummary ?? entry.message) : null;
   const unread = !entry.mark.read;
   const selection = useRowCurrent(current, entry.reference);
   const tip = message ? `${entry.title}: ${message}` : entry.title;

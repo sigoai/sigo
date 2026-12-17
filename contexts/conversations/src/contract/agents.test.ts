@@ -5,22 +5,20 @@ import { chatAgent, chatLaunch, missingChatSource } from "./agents.ts";
 describe("Chat source", () => {
   test("matches the raw `claude-code` app core reports, not the `claude` display label", () => {
     // Regression: comparing against "claude" kept Chat disabled for real Claude panes.
-    expect(missingChatSource("claude-code", false)).toBeUndefined();
-    expect(missingChatSource("claude", false)).toBe("unsupported_agent");
-    expect(missingChatSource(null, false)).toBe("not_agent_terminal");
-    expect(missingChatSource(undefined, false)).toBe("not_agent_terminal");
+    expect(missingChatSource("claude-code")).toBeUndefined();
+    expect(missingChatSource("claude")).toBe("unsupported_agent");
+    expect(missingChatSource(null)).toBe("not_agent_terminal");
+    expect(missingChatSource(undefined)).toBe("not_agent_terminal");
   });
 
-  test("Codex always has a Chat source regardless of whether Sigo launched it", () => {
-    expect(missingChatSource("codex", true)).toBeUndefined();
-    expect(missingChatSource("codex", false)).toBeUndefined();
+  test("Codex always has a Chat source regardless of how it was started", () => {
+    expect(missingChatSource("codex")).toBeUndefined();
   });
 
   test("Antigravity uses its native transcript adapter whether hand-typed or launched from Create menu", () => {
-    expect(missingChatSource("antigravity", true)).toBeUndefined();
-    expect(missingChatSource("antigravity", false)).toBeUndefined();
-    expect(missingChatSource("agy", true)).toBe("unsupported_agent");
-    expect(missingChatSource("opencode", true)).toBe("unsupported_agent");
+    expect(missingChatSource("antigravity")).toBeUndefined();
+    expect(missingChatSource("agy")).toBe("unsupported_agent");
+    expect(missingChatSource("opencode")).toBe("unsupported_agent");
   });
 });
 

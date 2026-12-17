@@ -15,8 +15,12 @@ use sigo_protocol::conversations::v1::{NeedsTerminalReason, PermissionEntry, Per
 
 use crate::conversations::adapter::ScreenState;
 use crate::conversations::budget::truncate_chars;
+use crate::conversations::screen_common::{
+    ACTIVE_WINDOW_LINES, is_blocking_interactive_footer, is_box_border_line, is_dim_ansi_prefix,
+    is_horizontal_rule, is_input_prompt_line, strip_box_sides, trailing_non_empty_lines,
+};
 
-const ACTIVE_WINDOW_LINES: usize = 28;
+const AGY_PROMPT_PREFIXES: &[char] = &['❯', '>'];
 const PERMISSION_HEADER: &str = "Requesting permission for:";
 const PERMISSION_QUESTION_MAX_CHARS: usize = 1024;
 const PERMISSION_COMMAND_MAX_CHARS: usize = 4096;
@@ -89,15 +93,6 @@ enum PermissionBoxOutcome {
     Absent,
 }
 
-fn trailing_non_empty_lines(screen_text: &str, max_lines: usize) -> Vec<&str> {
-    let non_empty: Vec<&str> = screen_text
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    let start = non_empty.len().saturating_sub(max_lines);
-    non_empty[start..].to_vec()
-}
-
 fn strip_box_borders_preserve_indent(line: &str) -> &str {
     let mut s = line.trim_end();
     if let Some(rest) = s.trim_start().strip_prefix('│') {
@@ -109,28 +104,6 @@ fn strip_box_borders_preserve_indent(line: &str) -> &str {
         s = rest.trim_end();
     }
     s
-}
-
-fn is_box_border_line(line: &str) -> bool {
-    let trimmed = line.trim();
-    !trimmed.is_empty()
-        && trimmed.chars().all(|ch| {
-            matches!(
-                ch,
-                '╭' | '╮'
-                    | '╰'
-                    | '╯'
-                    | '─'
-                    | '━'
-                    | '│'
-                    | '┃'
-                    | '┌'
-                    | '┐'
-                    | '└'
-                    | '┘'
-                    | ' '
-            )
-        })
 }
 
 fn is_permission_footer_line(line: &str) -> bool {
@@ -331,54 +304,85 @@ fn is_agy_picker(window: &str) -> bool {
         || (window.contains("Conversation history") && window.contains("esc to cancel"))
 }
 
-fn is_blocking_interactive_footer(window: &str) -> bool {
-    window.contains("esc to cancel")
-        || window.contains("Esc to cancel")
-        || window.contains("Enter to confirm")
-        || window.contains("Press enter to continue")
-}
-
 fn has_normal_input_prompt(window: &str) -> bool {
     window.lines().any(is_prompt_line)
 }
 
 fn is_prompt_line(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    // Strip optional box-drawing left border (`│` or `┃`) used by Ink input frames.
-    let inner = trimmed
-        .strip_prefix('│')
-        .or_else(|| trimmed.strip_prefix('┃'))
-        .map(str::trim_start)
-        .unwrap_or(trimmed);
-
-    let after = if let Some(rest) = inner.strip_prefix('❯') {
-        rest
-    } else if let Some(rest) = inner.strip_prefix('>') {
-        rest
-    } else {
-        return false;
-    };
-
-    // Prompt glyph must be either end-of-line or followed by whitespace (not `>>` or `>foo`).
-    if !after.is_empty() && !after.starts_with(char::is_whitespace) {
-        return false;
-    }
-
-    let body = after.trim();
-    // Reject numbered menu selections like `> 1. Yes, run command` or dialog choices.
-    if is_numbered_menu_choice(body) {
-        return false;
-    }
-    if body.starts_with("Yes,") || body.starts_with("No,") || body == "Yes" || body == "No" {
-        return false;
-    }
-    true
+    is_input_prompt_line(line, AGY_PROMPT_PREFIXES)
 }
 
-fn is_numbered_menu_choice(body: &str) -> bool {
-    let bytes = body.as_bytes();
-    let digit_end = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-    digit_end > 0 && bytes.get(digit_end) == Some(&b'.')
+fn is_agy_placeholder(body: &str) -> bool {
+    if body.is_empty() {
+        return true;
+    }
+    if body.starts_with("Try \"") && body.ends_with('"') {
+        return true;
+    }
+    if body.starts_with("Type / for commands") {
+        return true;
+    }
+    matches!(
+        body,
+        "Type a message..."
+            | "Type a message…"
+            | "Ask anything..."
+            | "Ask anything…"
+            | "Message Antigravity..."
+            | "Message Antigravity…"
+    )
+}
+
+/// Extracts real user-typed draft text from Antigravity's input line, returning `None` when the
+/// screen is not at a normal input prompt or holds only empty/placeholder/dim text
+/// (ADR-0086, SIGO-1037).
+pub fn read_agy_input_draft(screen_text: &str) -> Option<String> {
+    if detect_agy_screen(screen_text) != ScreenState::Ready {
+        return None;
+    }
+    let lines: Vec<&str> = screen_text.lines().collect();
+    let window_start = lines.len().saturating_sub(ACTIVE_WINDOW_LINES * 2);
+    let prompt_rel = lines[window_start..]
+        .iter()
+        .rposition(|line| is_prompt_line(line))?;
+    let prompt_idx = window_start + prompt_rel;
+
+    let raw_line = strip_box_sides(lines[prompt_idx]);
+    let after = raw_line
+        .strip_prefix('❯')
+        .or_else(|| raw_line.strip_prefix('>'))?;
+
+    if after.starts_with('\u{00a0}') || is_dim_ansi_prefix(after) {
+        return None;
+    }
+
+    let first = after.trim();
+    let mut parts = Vec::new();
+    if !first.is_empty() {
+        if is_agy_placeholder(first) {
+            return None;
+        }
+        parts.push(first);
+    }
+
+    let has_top_rule = prompt_idx > 0 && is_horizontal_rule(lines[prompt_idx - 1]);
+    if has_top_rule {
+        for &next_line in &lines[prompt_idx + 1..] {
+            if is_horizontal_rule(next_line) {
+                break;
+            }
+            let cont = strip_box_sides(next_line);
+            if !cont.is_empty() {
+                parts.push(cont);
+            }
+        }
+    }
+
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n"))
+    }
 }
 
 #[cfg(test)]
@@ -545,117 +549,6 @@ User declined the tool call
                 reason: NeedsTerminalReason::UnrecognizedPrompt,
             }
         );
-    }
-}
-
-fn is_agy_horizontal_rule(line: &str) -> bool {
-    let trimmed = line.trim();
-    trimmed.chars().count() >= 8 && trimmed.chars().all(|c| c == '─' || c == '━')
-}
-
-fn is_agy_dim_ansi_prefix(text: &str) -> bool {
-    let trimmed = text.trim_start_matches(' ');
-    trimmed.starts_with("\x1b[2m")
-        || trimmed.starts_with("\x1b[90m")
-        || trimmed.starts_with("\x1b[38;5;24")
-}
-
-fn is_agy_placeholder(body: &str) -> bool {
-    if body.is_empty() {
-        return true;
-    }
-    if body.starts_with("Try \"") && body.ends_with('"') {
-        return true;
-    }
-    if body.starts_with("Type / for commands") {
-        return true;
-    }
-    matches!(
-        body,
-        "Type a message..."
-            | "Type a message…"
-            | "Ask anything..."
-            | "Ask anything…"
-            | "Message Antigravity..."
-            | "Message Antigravity…"
-    )
-}
-
-fn strip_agy_box_sides(line: &str) -> &str {
-    let trimmed = line.trim();
-    let stripped = trimmed
-        .strip_prefix('│')
-        .or_else(|| trimmed.strip_prefix('┃'))
-        .unwrap_or(trimmed);
-    let stripped = stripped
-        .strip_suffix('│')
-        .or_else(|| stripped.strip_suffix('┃'))
-        .unwrap_or(stripped);
-    stripped.trim()
-}
-
-/// Extracts real user-typed draft text from Antigravity's input line, returning `None` when the
-/// screen is not at a normal input prompt or holds only empty/placeholder/dim text
-/// (ADR-0086, SIGO-1037).
-pub fn read_agy_input_draft(screen_text: &str) -> Option<String> {
-    if detect_agy_screen(screen_text) != ScreenState::Ready {
-        return None;
-    }
-    let lines: Vec<&str> = screen_text.lines().collect();
-    let window_start = lines.len().saturating_sub(ACTIVE_WINDOW_LINES * 2);
-    let prompt_rel = lines[window_start..]
-        .iter()
-        .rposition(|line| is_prompt_line(line))?;
-    let prompt_idx = window_start + prompt_rel;
-
-    let raw_line = strip_agy_box_sides(lines[prompt_idx]);
-    let after = raw_line
-        .strip_prefix('❯')
-        .or_else(|| raw_line.strip_prefix('>'))?;
-
-    if after.starts_with('\u{00a0}') || is_agy_dim_ansi_prefix(after) {
-        return None;
-    }
-
-    let first = after.trim();
-    let mut parts = Vec::new();
-    if !first.is_empty() {
-        if is_agy_placeholder(first) {
-            return None;
-        }
-        parts.push(first);
-    }
-
-    let has_top_rule = prompt_idx > 0 && is_agy_horizontal_rule(lines[prompt_idx - 1]);
-    if has_top_rule {
-        for &next_line in &lines[prompt_idx + 1..] {
-            if is_agy_horizontal_rule(next_line) {
-                break;
-            }
-            let cont = strip_agy_box_sides(next_line);
-            if !cont.is_empty() {
-                parts.push(cont);
-            }
-        }
-    }
-
-    if parts.is_empty() {
-        None
-    } else {
-        Some(parts.join("\n"))
-    }
-}
-
-#[cfg(test)]
-mod draft_tests {
-    use super::*;
-
-    fn fixture(name: &str) -> String {
-        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/conversations/agy/1.5.32/screens")
-            .join(name);
-        std::fs::read_to_string(&path)
-            .unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()))
     }
 
     #[test]

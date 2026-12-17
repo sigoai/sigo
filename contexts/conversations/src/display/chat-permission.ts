@@ -13,6 +13,45 @@ export interface ChatPermission {
   readonly tool?: ChatTool | undefined;
 }
 
+/** Structured permission prompt shape shared by Chat and Inbox request cards (ADR-0086, SIGO-1036). */
+export interface PermissionPromptInput {
+  readonly question: string;
+  readonly command?: string | undefined;
+  readonly options: readonly { readonly key: string; readonly text: string }[];
+  readonly escape?: string | undefined;
+}
+
+/**
+ * Formats a command-only permission prompt (from a hook or screen detector) into the canonical
+ * `ChatPermission` shape used by both Chat and Inbox `RequestCard` views (decision 0131, SIGO-1036).
+ */
+export function permissionPromptCard(
+  id: string,
+  permission: PermissionPromptInput,
+): ChatPermission {
+  const options = [
+    ...permission.options,
+    ...(permission.escape === undefined ? [] : [{ key: "esc", text: permission.escape }]),
+  ];
+  if (permission.command === undefined) return { question: permission.question, options };
+  // A hook or screen detector names no call, only the command: every line of it, open, so nothing
+  // that would run is out of sight.
+  const lines = permission.command.split("\n");
+  const tool: ChatTool = {
+    id: `${id}:command`,
+    kind: "command",
+    label: lines[0] ?? "",
+    block: {
+      label: "Command",
+      lines: lines.map((text, index) => ({
+        parts: [{ text: index === 0 ? "$ " : "  ", tone: "comment" as const }, { text }],
+      })),
+    },
+    defaultExpanded: true,
+  };
+  return { question: permission.question, options, tool };
+}
+
 /** How far a hook's permission report and core's blocked time may lie apart and still be the same request. */
 const ASKED_NEAR_MS = 30_000;
 
@@ -47,22 +86,7 @@ export function chatPermission(
   if (call?.kind !== "tool_call") {
     if (asked.files)
       return { question: asked.question, options, tool: filesTool(asked.id, asked.files) };
-    if (asked.command === undefined) return { question: asked.question, options };
-    // A hook names no call, only the command: every line of it, open, so nothing that would run is out of sight.
-    const lines = asked.command.split("\n");
-    const tool: ChatTool = {
-      id: `${asked.id}:command`,
-      kind: "command",
-      label: lines[0] ?? "",
-      block: {
-        label: "Command",
-        lines: lines.map((text, index) => ({
-          parts: [{ text: index === 0 ? "$ " : "  ", tone: "comment" as const }, { text }],
-        })),
-      },
-      defaultExpanded: true,
-    };
-    return { question: asked.question, options, tool };
+    return permissionPromptCard(asked.id, asked);
   }
   // The change is shown as if made: the row's diff body, without a status (the card is the status) or a way to open
   // the file, which does not have the change yet.
@@ -239,11 +263,15 @@ export function chatPrompt(
     readonly message?: string | null | undefined;
     readonly title: string;
     readonly blockedAt?: number | undefined;
+    readonly permission?: PermissionPromptInput | undefined;
   },
 ): ChatPrompt {
   const said = inbox.message ?? inbox.title;
   const permission = entries && chatPermission(entries, inbox.message, inbox.blockedAt);
   if (permission) return permission;
+  if (inbox.permission) {
+    return permissionPromptCard(`inbox-permission-${inbox.blockedAt ?? 0}`, inbox.permission);
+  }
   const ask = entries && chatQuestion(entries);
   return ask ? questionPrompt(ask) : { question: said };
 }

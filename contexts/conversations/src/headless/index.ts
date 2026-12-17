@@ -92,9 +92,12 @@ export {
   chatAsked,
   chatPrompt,
   chatPromptKeys,
+  permissionPromptCard,
+  type ChatPermission,
   type ChatPrompt,
   type ChatPromptOption,
   type ChatPromptQuestion,
+  type PermissionPromptInput,
 } from "../display/chat-permission.ts";
 export type * from "../display/chat-view-types.ts";
 export {
@@ -116,6 +119,12 @@ export {
 } from "./chat-status.ts";
 export { SETTING_CONFIRM_MS, useAgentSettings } from "./use-agent-settings.ts";
 export { SUGGESTION_READS_MS, useAgentSuggestion } from "./use-agent-suggestion.ts";
+export {
+  useDraftGuard,
+  type DraftGuardSend,
+  type DraftGuardState,
+  type UseDraftGuardOptions,
+} from "./use-draft-guard.ts";
 export { useNeedsTerminalDetour } from "./use-needs-terminal-detour.ts";
 export { useOfflineConversation } from "./use-offline-conversation.ts";
 export { useQuestionSteps } from "./use-question-steps.ts";

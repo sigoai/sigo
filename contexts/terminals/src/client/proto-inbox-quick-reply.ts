@@ -26,7 +26,11 @@ import {
   type QuickReplySend,
   type StaleRequestStatus,
 } from "../quick-reply.ts";
-import { mapAgentStateFromProto, mapInboxRpcError } from "./proto-inbox-codec.ts";
+import {
+  mapAgentStateFromProto,
+  mapInboxRpcError,
+  mapPermissionPromptFromProto,
+} from "./proto-inbox-codec.ts";
 
 function isQuickReplyKey(value: string): value is QuickReplyKey {
   return (QUICK_REPLY_KEYS as readonly string[]).includes(value);
@@ -105,10 +109,12 @@ function decodeStaleStatus(status: InboxRequestStatus): StaleRequestStatus {
 
 export function decodeProtoInboxPreview(response: ProtoPreviewInboxResponse): InboxPreview {
   if (response.status === InboxRequestStatus.CURRENT) {
+    const permission = mapPermissionPromptFromProto(response.permission);
     return inboxPreviewSchema.parse({
       status: "current",
       tail: [...response.tail],
       agent: decodeProtoAgentSummary(response.agent),
+      ...(permission && { permission }),
     });
   }
   return inboxPreviewSchema.parse({

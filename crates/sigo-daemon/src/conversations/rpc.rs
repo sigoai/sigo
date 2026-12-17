@@ -1274,7 +1274,7 @@ async fn run_channel_coordinator(
                                             next_screen_permission_id =
                                                 next_screen_permission_id.saturating_add(1);
                                             let entry_id = format!(
-                                                "agy-permission-{next_screen_permission_id}"
+                                                "screen-permission-{next_screen_permission_id}"
                                             );
                                             let now_ms = u64::try_from(now_unix_ms()).unwrap_or(0);
                                             let at_ms = blocked_at_ms
@@ -1801,7 +1801,16 @@ async fn run_channel_coordinator(
                                                                 blocked_at_ms: None,
                                                             },
                                                         );
-                                                        Ok(())
+                                                        if adapter
+                                                            .read_input_draft(&read.text)
+                                                            .is_some_and(|draft| {
+                                                                !draft.trim().is_empty()
+                                                            })
+                                                        {
+                                                            Err(ConfigFailureReason::Unavailable)
+                                                        } else {
+                                                            Ok(())
+                                                        }
                                                     }
                                                     ScreenState::NeedsTerminal { reason } => {
                                                         let _ = int_tx.send(
@@ -2204,16 +2213,37 @@ async fn answer_open_question(
                 return Err(AnswerFailureReason::Unavailable);
             }
         };
-        if let ScreenState::NeedsTerminal { reason } = adapter.detect_screen(&read.text) {
-            let _ = internal_tx.send(InternalEvent::ScreenState {
-                id: sub_id,
-                state: ScreenState::NeedsTerminal { reason },
-                blocked_at_ms: None,
-            });
-            state
-                .inbox
-                .restore_handler(&reference.core_id, &reference.address, previous);
-            return Err(AnswerFailureReason::Stale);
+        match adapter.detect_screen(&read.text) {
+            ScreenState::PendingPermission(live_entry)
+                if adapter.screen_only_permissions()
+                    && keys
+                        .iter()
+                        .all(|key| permission_entry_allows_key(&live_entry, key)) => {}
+            other if adapter.screen_only_permissions() => {
+                let _ = internal_tx.send(InternalEvent::ScreenState {
+                    id: sub_id,
+                    state: other,
+                    blocked_at_ms: None,
+                });
+                state
+                    .inbox
+                    .restore_handler(&reference.core_id, &reference.address, previous);
+                return Err(AnswerFailureReason::Stale);
+            }
+            ScreenState::NeedsTerminal { reason } => {
+                let _ = internal_tx.send(InternalEvent::ScreenState {
+                    id: sub_id,
+                    state: ScreenState::NeedsTerminal { reason },
+                    blocked_at_ms: None,
+                });
+                state
+                    .inbox
+                    .restore_handler(&reference.core_id, &reference.address, previous);
+                return Err(AnswerFailureReason::Stale);
+            }
+            ScreenState::Ready
+            | ScreenState::RecognizedPrompt
+            | ScreenState::PendingPermission(_) => {}
         }
     }
 

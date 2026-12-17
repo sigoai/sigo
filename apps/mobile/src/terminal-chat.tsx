@@ -65,14 +65,10 @@ const CLIPBOARD_READ_MS = 15_000;
  * (`claude-code`, `codex`) to its key, so any agent under that key counts; `agent` says the agent reported it, as
  * Web's `status.app` check does.
  */
-export function hasChatSource(
-  program: ProjectedTerminalProgram | undefined,
-  chatHook: boolean,
-): boolean {
+export function hasChatSource(program: ProjectedTerminalProgram | undefined): boolean {
   if (program?.agent !== true) return false;
   return CHAT_AGENTS.some(
-    (agent) =>
-      agent.program === program.key && missingChatSource(agent.app, chatHook) === undefined,
+    (agent) => agent.program === program.key && missingChatSource(agent.app) === undefined,
   );
 }
 

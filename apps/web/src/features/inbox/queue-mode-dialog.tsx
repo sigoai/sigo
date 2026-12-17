@@ -19,16 +19,15 @@ import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useNow } from "../workbench/use-now.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import {
+  answerQueuedTerminal,
+  buildWebQueueItems,
   QueueDonePanel,
   QueueFooter,
   QueueProgressHeader,
   QueueTerminalPanel,
+  type QueueItem,
 } from "./queue-mode-chrome.tsx";
 import { useOpenWorkbenchTerminal } from "./use-inbox-navigation.ts";
-
-type QueueItem =
-  | { readonly kind: "bot_task"; readonly id: string; readonly entry: BotTaskInboxEntry }
-  | { readonly kind: "terminal"; readonly id: string; readonly entry: InboxEntry };
 
 /**
  * Full-screen "Handle one by one" Queue mode overlay (DeskQueue board, Decision 0050 / 0053).
@@ -93,22 +92,7 @@ function QueueModeDialogContent({
     | undefined
   >(undefined);
 
-  const allItems: QueueItem[] = [
-    ...botTasks
-      .filter((entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined)
-      .map((entry) => ({
-        kind: "bot_task" as const,
-        id: `bot:${entry.taskId}:${entry.pendingCard?.id ?? ""}`,
-        entry,
-      })),
-    ...terminalEntries
-      .filter((entry) => entry.group === "attention" && !entry.mark.muted)
-      .map((entry) => ({
-        kind: "terminal" as const,
-        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.address}`,
-        entry,
-      })),
-  ];
+  const allItems = buildWebQueueItems(botTasks, terminalEntries);
 
   const remaining = allItems.filter((item) => !handledIds.has(item.id));
   const orderedRemaining = [
@@ -214,6 +198,16 @@ function QueueModeDialogContent({
           toast.error("Could not send reply.");
         },
       },
+    );
+  }
+
+  function handleAnswerTerminal(item: Extract<QueueItem, { kind: "terminal" }>, key: string) {
+    answerQueuedTerminal(
+      workbench,
+      item.entry,
+      key,
+      () => markHandled(item.id),
+      () => openTerminalTarget(item.entry.reference),
     );
   }
 
@@ -386,6 +380,8 @@ function QueueModeDialogContent({
           ) : currentItem?.kind === "terminal" ? (
             <QueueTerminalPanel
               entry={currentItem.entry}
+              now={now}
+              onKey={(key) => handleAnswerTerminal(currentItem, key)}
               onOpen={() => openTerminalTarget(currentItem.entry.reference)}
             />
           ) : null}

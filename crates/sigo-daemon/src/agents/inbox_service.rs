@@ -30,9 +30,10 @@ use sigo_protocol::terminals::v1::{
     InboxDisplaySnapshot, InboxEntry as ProtoInboxEntry,
     InboxEntryIdentity as ProtoInboxEntryIdentity, InboxFallbackTerminal, InboxHandlerInfo,
     InboxHandoff as ProtoInboxHandoff, InboxMark as ProtoInboxMark,
-    InboxMarkAction as ProtoInboxMarkAction, InboxQuickReplyInput, InboxQuickReplyInputKind,
-    InboxRemoved, InboxRequestStatus, InboxResumed, InboxSnapshot, MarkInboxRequest,
-    MarkInboxResponse, OperationApproval as ProtoOperationApproval,
+    InboxMarkAction as ProtoInboxMarkAction, InboxPermissionOption as ProtoInboxPermissionOption,
+    InboxPermissionPrompt as ProtoInboxPermissionPrompt, InboxQuickReplyInput,
+    InboxQuickReplyInputKind, InboxRemoved, InboxRequestStatus, InboxResumed, InboxSnapshot,
+    MarkInboxRequest, MarkInboxResponse, OperationApproval as ProtoOperationApproval,
     OperationApprovalDecision as ProtoOperationApprovalDecision, PreviewInboxRequest,
     PreviewInboxResponse, ReplyInboxRequest, ReplyInboxResponse, StreamInboxDisplayRequest,
     StreamInboxDisplayResponse, StreamInboxRequest, StreamInboxResponse,
@@ -51,8 +52,8 @@ use uuid::Uuid;
 
 use crate::access::{AccessManager, SessionCaller};
 use crate::agents::inbox::{
-    AgentState, InboxEntry, InboxGroup, InboxRequest, InboxResolution, ProjectedInbox,
-    TerminalInbox, TerminalReference, inbox_group_of,
+    AgentState, InboxEntry, InboxGroup, InboxPermissionOption, InboxPermissionPrompt, InboxRequest,
+    InboxResolution, ProjectedInbox, TerminalInbox, TerminalReference, inbox_group_of,
 };
 use crate::agents::inbox_store::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
 use crate::agents::projection::{
@@ -76,6 +77,8 @@ const MAX_INBOX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 const CORE_LABEL_TIMEOUT: Duration = Duration::from_secs(15);
 const QUICK_REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(10);
+const SCREEN_PERMISSION_READ_TIMEOUT: Duration = Duration::from_secs(2);
+const SCREEN_PERMISSION_RETRY_INTERVAL: Duration = Duration::from_millis(300);
 const QUICK_REPLY_TAIL_LINES: usize = 12;
 const MAX_HANDLER_RECORDS: usize = 512;
 const MAX_DISPLAY_ENTRIES: usize = 50;
@@ -197,6 +200,40 @@ pub fn diff_inbox(previous: &TerminalInbox, next: &TerminalInbox) -> Vec<InboxDi
     events
 }
 
+fn permission_prompt_to_proto(prompt: &InboxPermissionPrompt) -> ProtoInboxPermissionPrompt {
+    ProtoInboxPermissionPrompt {
+        question: prompt.question.clone(),
+        command: prompt.command.clone(),
+        options: prompt
+            .options
+            .iter()
+            .map(|opt| ProtoInboxPermissionOption {
+                key: opt.key.clone(),
+                text: opt.text.clone(),
+            })
+            .collect(),
+        escape: prompt.escape.clone(),
+    }
+}
+
+fn screen_permission_to_inbox_prompt(
+    perm: &sigo_protocol::conversations::v1::PermissionEntry,
+) -> InboxPermissionPrompt {
+    InboxPermissionPrompt {
+        question: perm.question.clone(),
+        command: perm.command.clone(),
+        options: perm
+            .options
+            .iter()
+            .map(|opt| InboxPermissionOption {
+                key: opt.key.clone(),
+                text: opt.text.clone(),
+            })
+            .collect(),
+        escape: perm.escape.clone(),
+    }
+}
+
 /// Converts a domain `InboxEntry` to `sigo.terminals.v1.InboxEntry`.
 pub fn inbox_entry_to_proto(entry: &InboxEntry) -> ProtoInboxEntry {
     ProtoInboxEntry {
@@ -233,6 +270,7 @@ pub fn inbox_entry_to_proto(entry: &InboxEntry) -> ProtoInboxEntry {
             muted: entry.mark.muted,
             pinned: entry.mark.pinned,
         }),
+        permission: entry.permission.as_ref().map(permission_prompt_to_proto),
     }
 }
 
@@ -720,6 +758,7 @@ pub(crate) fn resolve_caller_holder(
 pub struct InboxService {
     agents: AgentProjectionManager,
     marks: InboxMarksStore,
+    chat_adapters: Arc<StdMutex<Arc<ChatAdapterRegistry>>>,
     handoff: Arc<StdMutex<Option<DesktopHandoffTracker>>>,
     notifications: Arc<StdMutex<Option<NotificationsManager>>>,
     approvals: Arc<StdMutex<Option<OperationApprovals>>>,
@@ -736,6 +775,7 @@ impl InboxService {
         Self {
             agents,
             marks,
+            chat_adapters: Arc::new(StdMutex::new(Arc::new(ChatAdapterRegistry::default()))),
             handoff: Arc::new(StdMutex::new(None)),
             notifications: Arc::new(StdMutex::new(None)),
             approvals: Arc::new(StdMutex::new(None)),
@@ -745,6 +785,77 @@ impl InboxService {
             handlers: Arc::new(StdMutex::new(HashMap::new())),
             answered_requests: Arc::new(StdMutex::new(HashMap::new())),
             seen_locks: Arc::new(StdMutex::new(HashMap::new())),
+        }
+    }
+
+    /// Replaces the Chat adapter registry used for screen-only permission detection in Inbox
+    /// projections and previews (ADR-0086, SIGO-1036).
+    pub fn attach_chat_adapters(&self, adapters: Arc<ChatAdapterRegistry>) {
+        *self.chat_adapters.lock().expect("inbox chat_adapters lock") = adapters;
+    }
+
+    fn chat_adapters(&self) -> Arc<ChatAdapterRegistry> {
+        Arc::clone(&self.chat_adapters.lock().expect("inbox chat_adapters lock"))
+    }
+
+    fn has_unresolved_screen_permission(&self, inbox: &TerminalInbox) -> bool {
+        let adapters = self.chat_adapters();
+        inbox.entries.iter().any(|entry| {
+            entry.state == Some(AgentState::Blocked)
+                && entry.permission.is_none()
+                && !entry.reference.address.contains('/')
+                && entry
+                    .agent
+                    .as_deref()
+                    .and_then(|app| adapters.get(app))
+                    .is_some_and(|adapter| adapter.screen_only_permissions())
+        })
+    }
+
+    /// Enriches blocked entries for screen-only permission adapters (ADR-0086, e.g. `agy`) with
+    /// the parsed permission command and numbered options from the live terminal screen.
+    async fn enrich_screen_permissions(&self, inbox: &mut TerminalInbox) {
+        let adapters = self.chat_adapters();
+        for entry in &mut inbox.entries {
+            if entry.state != Some(AgentState::Blocked)
+                || entry.permission.is_some()
+                || entry.reference.address.contains('/')
+            {
+                continue;
+            }
+            let Some(adapter) = entry
+                .agent
+                .as_deref()
+                .and_then(|app| adapters.get(app))
+                .filter(|adapter| adapter.screen_only_permissions())
+            else {
+                continue;
+            };
+            let Ok(session) = self.find_core_session(&entry.reference.core_id).await else {
+                continue;
+            };
+            let Ok(Ok(read)) = tokio::time::timeout(
+                SCREEN_PERMISSION_READ_TIMEOUT,
+                session.terminal_read(TerminalReadParams {
+                    caller: None,
+                    lines: Some(0),
+                    terminal: entry.reference.address.clone(),
+                }),
+            )
+            .await
+            else {
+                continue;
+            };
+            if let ScreenState::PendingPermission(perm) = adapter.detect_screen(&read.text) {
+                let prompt = screen_permission_to_inbox_prompt(&perm);
+                if entry.kind.is_none() {
+                    entry.kind = Some("permission".to_owned());
+                }
+                if entry.message.is_none() {
+                    entry.message = Some(prompt.question.clone());
+                }
+                entry.permission = Some(prompt);
+            }
         }
     }
 
@@ -861,13 +972,14 @@ impl InboxService {
 
     /// Handles `InboxService/GetInbox`.
     pub async fn get_inbox(&self) -> Result<GetInboxResponse, Trailer> {
-        let Some(inbox) = self.ensure_decorated().await else {
+        let Some(mut inbox) = self.ensure_decorated().await else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
                 DOMAIN_CODE_CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };
+        self.enrich_screen_permissions(&mut inbox).await;
         Ok(GetInboxResponse {
             inbox: Some(inbox_to_proto(&inbox)),
         })
@@ -1307,6 +1419,7 @@ impl InboxService {
                 "No reachable herdr-core instance.",
             ));
         };
+        self.enrich_screen_permissions(&mut previous).await;
 
         if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
             return Ok(());
@@ -1328,6 +1441,7 @@ impl InboxService {
 
         let mut saw_outage = false;
         loop {
+            let retry_screen = self.has_unresolved_screen_permission(&previous);
             tokio::select! {
                 _ = ctx.cancelled() => return Ok(()),
                 _ = async {
@@ -1337,6 +1451,7 @@ impl InboxService {
                         std::future::pending::<()>().await;
                     }
                 }, if revocation_rx.is_some() => return Ok(()),
+                _ = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => {}
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -1371,12 +1486,13 @@ impl InboxService {
                 }
             }
 
-            let Some(next) = self.current_decorated() else {
+            let Some(mut next) = self.current_decorated() else {
                 // Keep stream open across transient core restarts / stop-start outages;
                 // emit a full resync snapshot once core reconnects.
                 saw_outage = true;
                 continue;
             };
+            self.enrich_screen_permissions(&mut next).await;
             let before = if saw_outage {
                 saw_outage = false;
                 None
@@ -1582,6 +1698,7 @@ impl InboxService {
                 tail: Vec::new(),
                 agent: None,
                 handler: None,
+                permission: None,
             });
         }
 
@@ -1621,10 +1738,21 @@ impl InboxService {
                     &request.reference.address,
                     request.blocked_at,
                 ),
+                permission: None,
             });
         }
 
-        let tail = if let Some(session) = sessions.get(&request.reference.core_id) {
+        let adapters = self.chat_adapters();
+        let screen_only_adapter = projected
+            .inbox
+            .entries
+            .iter()
+            .find(|entry| entry.reference == request.reference)
+            .and_then(|entry| entry.agent.as_deref())
+            .and_then(|app| adapters.get(app))
+            .filter(|adapter| adapter.screen_only_permissions());
+
+        let (tail, permission) = if let Some(session) = sessions.get(&request.reference.core_id) {
             match tokio::time::timeout(
                 QUICK_REPLY_TIMEOUT,
                 session.terminal_read(TerminalReadParams {
@@ -1636,6 +1764,16 @@ impl InboxService {
             .await
             {
                 Ok(Ok(res)) => {
+                    let parsed_permission = screen_only_adapter.as_ref().and_then(|adapter| {
+                        match adapter.detect_screen(&res.text) {
+                            ScreenState::PendingPermission(perm) => {
+                                Some(permission_prompt_to_proto(
+                                    &screen_permission_to_inbox_prompt(&perm),
+                                ))
+                            }
+                            _ => None,
+                        }
+                    });
                     let mut lines: Vec<String> = res
                         .text
                         .split('\n')
@@ -1645,12 +1783,12 @@ impl InboxService {
                     if lines.len() > QUICK_REPLY_TAIL_LINES {
                         lines.drain(0..lines.len() - QUICK_REPLY_TAIL_LINES);
                     }
-                    lines
+                    (lines, parsed_permission)
                 }
-                _ => Vec::new(),
+                _ => (Vec::new(), None),
             }
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
 
         Ok(PreviewInboxResponse {
@@ -1658,6 +1796,7 @@ impl InboxService {
             tail,
             agent: agent_summary_of(&projected, &request.reference),
             handler: None,
+            permission,
         })
     }
 
@@ -1835,9 +1974,9 @@ impl InboxService {
             ));
         };
 
-        // For screen-only permission adapters (ADR-0086, e.g. `agy`), re-read the terminal screen
-        // right before sending keys to confirm a recognized permission prompt is still open and
-        // accepts the chosen key; reject cleanly with zero keys if it already closed or changed.
+        // Blind-typing screen guard for ALL registered Chat adapters (ADR-0086, SIGO-1035, SIGO-1036):
+        // re-read the terminal screen immediately before sending input so keys never land on an
+        // update prompt, trust dialog, picker, sign-in flow, or closed screen-only permission box.
         let screen_adapter = projected
             .inbox
             .entries
@@ -1845,7 +1984,7 @@ impl InboxService {
             .find(|entry| entry.reference == request.reference)
             .and_then(|entry| entry.agent.as_deref())
             .and_then(|app| chat_adapters.get(app))
-            .filter(|adapter| adapter.screen_only_permissions());
+            .filter(|adapter| adapter.checks_screen_before_send());
         if let Some(adapter) = screen_adapter {
             let screen_text = match tokio::time::timeout(
                 QUICK_REPLY_TIMEOUT,
@@ -1866,24 +2005,42 @@ impl InboxService {
                     ));
                 }
             };
-            let screen_matches = match adapter.detect_screen(&screen_text) {
-                ScreenState::PendingPermission(live_perm) => match input_kind {
-                    InboxQuickReplyInputKind::Key => {
-                        permission_entry_allows_key(&live_perm, &input.value)
+            let reject_status = if adapter.screen_only_permissions() {
+                match adapter.detect_screen(&screen_text) {
+                    ScreenState::PendingPermission(live_perm) => {
+                        let key_ok = match input_kind {
+                            InboxQuickReplyInputKind::Key => {
+                                permission_entry_allows_key(&live_perm, &input.value)
+                            }
+                            InboxQuickReplyInputKind::Keys => input
+                                .keys
+                                .iter()
+                                .all(|key| permission_entry_allows_key(&live_perm, key)),
+                            InboxQuickReplyInputKind::Text
+                            | InboxQuickReplyInputKind::Unspecified => false,
+                        };
+                        if key_ok {
+                            None
+                        } else {
+                            Some(InboxRequestStatus::Unverifiable)
+                        }
                     }
-                    InboxQuickReplyInputKind::Keys => input
-                        .keys
-                        .iter()
-                        .all(|key| permission_entry_allows_key(&live_perm, key)),
-                    InboxQuickReplyInputKind::Text | InboxQuickReplyInputKind::Unspecified => false,
-                },
-                ScreenState::Ready
-                | ScreenState::RecognizedPrompt
-                | ScreenState::NeedsTerminal { .. } => false,
+                    ScreenState::Ready => Some(InboxRequestStatus::Handled),
+                    ScreenState::RecognizedPrompt | ScreenState::NeedsTerminal { .. } => {
+                        Some(InboxRequestStatus::Unverifiable)
+                    }
+                }
+            } else if matches!(
+                adapter.detect_screen(&screen_text),
+                ScreenState::NeedsTerminal { .. }
+            ) {
+                Some(InboxRequestStatus::Unverifiable)
+            } else {
+                None
             };
-            if !screen_matches {
+            if let Some(status) = reject_status {
                 return Ok(ReplyInboxResponse {
-                    status: InboxRequestStatus::Handled as i32,
+                    status: status as i32,
                     agent: agent_summary_of(&projected, &request.reference),
                     handler: self.handler_since(
                         &request.reference.core_id,
@@ -2261,6 +2418,8 @@ impl InboxService {
             }
         };
 
+        self.enrich_screen_permissions(&mut previous).await;
+
         if *close_rx.borrow() {
             push.reset();
             return;
@@ -2276,9 +2435,11 @@ impl InboxService {
 
         let mut saw_outage = false;
         loop {
+            let retry_screen = self.has_unresolved_screen_permission(&previous);
             let wait_outcome = tokio::select! {
                 _ = push.cancelled() => 0u8,
                 _ = close_rx.wait_for(|&v| v) => 1u8,
+                _ = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => 2u8,
                 res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = marks_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = async {
@@ -2305,10 +2466,11 @@ impl InboxService {
                 _ => {}
             }
 
-            let Some(next) = self.current_decorated() else {
+            let Some(mut next) = self.current_decorated() else {
                 saw_outage = true;
                 continue;
             };
+            self.enrich_screen_permissions(&mut next).await;
             let before = if saw_outage {
                 saw_outage = false;
                 None
@@ -2633,6 +2795,7 @@ mod tests {
                 muted: false,
                 pinned: false,
             },
+            permission: None,
         }
     }
 

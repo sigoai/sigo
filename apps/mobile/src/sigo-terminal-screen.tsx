@@ -100,8 +100,7 @@ export function TerminalScreen({
     link.reference,
   );
   const chatAvailable =
-    projection.terminal?.state === "live" &&
-    hasChatSource(projection.terminal.program, projection.terminal.chatHook === true);
+    projection.terminal?.state === "live" && hasChatSource(projection.terminal.program);
   const detour = useNeedsTerminalDetour(
     active && chatAvailable ? conversationsClientFor(environment) : undefined,
     link.reference,

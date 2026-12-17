@@ -17,7 +17,7 @@ test("new agent panes default to terminal on Web and Desktop, and each pane reme
   const mount = (address: string, agent = "codex") => {
     const reference = { environmentId: "env", coreId: "core", address };
     return renderHook(
-      (app: string) => usePaneChat(client, reference, true, app, true, `${address}:view`),
+      (app: string) => usePaneChat(client, reference, true, app, `${address}:view`),
       { initialProps: agent },
     );
   };
@@ -59,7 +59,7 @@ test("hand-typed Codex without a Sigo launch hook still offers the Chat switcher
   const client = environmentClient({ via: "local", environmentId: "env" });
   const reference = { environmentId: "env", coreId: "core", address: "t-codex-manual" };
   const pane = renderHook(() =>
-    usePaneChat(client, reference, true, "codex", false, "t-codex-manual:view"),
+    usePaneChat(client, reference, true, "codex", "t-codex-manual:view"),
   );
   expect(pane.result.current.available).toBe(true);
   expect(pane.result.current.view).toBe("terminal");
@@ -71,9 +71,7 @@ test("Antigravity exposes the Chat switcher for hand-typed terminals and default
   );
   const client = environmentClient({ via: "local", environmentId: "env" });
   const reference = { environmentId: "env", coreId: "core", address: "t-agy" };
-  const pane = renderHook(() =>
-    usePaneChat(client, reference, true, "antigravity", false, "t-agy:view"),
-  );
+  const pane = renderHook(() => usePaneChat(client, reference, true, "antigravity", "t-agy:view"));
   expect(pane.result.current.available).toBe(true);
   expect(pane.result.current.view).toBe("terminal");
   act(() => pane.result.current.setView("chat"));
@@ -89,7 +87,7 @@ test("connecting only while a client opens the conversation, not while Chat cann
   const client = environmentClient({ via: "local", environmentId: "env" });
   const reference = { environmentId: "env", coreId: "core", address: "c1" };
   const pane = renderHook(
-    (live: boolean) => usePaneChat(client, reference, live, "claude-code", false, "c1:view"),
+    (live: boolean) => usePaneChat(client, reference, live, "claude-code", "c1:view"),
     { initialProps: true },
   );
   act(() => pane.result.current.setView("chat"));
@@ -131,9 +129,7 @@ test("Needs-the-terminal detour returns to Chat when cleared, while manual switc
   vi.mocked(getConversationsClient).mockReturnValue(convClient);
   const client = environmentClient({ via: "local", environmentId: "env" });
   const reference = { environmentId: "env", coreId: "core", address: "t-detour" };
-  const pane = renderHook(() =>
-    usePaneChat(client, reference, true, "codex", false, "t-detour:view"),
-  );
+  const pane = renderHook(() => usePaneChat(client, reference, true, "codex", "t-detour:view"));
 
   // Switch into Chat view and open the conversation.
   act(() => pane.result.current.setView("chat"));

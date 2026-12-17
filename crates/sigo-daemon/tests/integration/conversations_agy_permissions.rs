@@ -56,10 +56,12 @@ use sigo_protocol::conversations::v1::{
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
     AgentRequest, AgentTerminalRef, GetInboxRequest, GetInboxResponse, InboxQuickReplyInput,
-    InboxQuickReplyInputKind, InboxRequestStatus, ReplyInboxRequest, ReplyInboxResponse,
+    InboxQuickReplyInputKind, InboxRequestStatus, PreviewInboxRequest, PreviewInboxResponse,
+    ReplyInboxRequest, ReplyInboxResponse,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_CONTROL_DENIED, METHOD_CONVERSATIONS_CHANNEL, METHOD_INBOX_GET, METHOD_INBOX_REPLY,
+    DOMAIN_CODE_CONTROL_DENIED, METHOD_CONVERSATIONS_CHANNEL, METHOD_INBOX_GET,
+    METHOD_INBOX_PREVIEW, METHOD_INBOX_REPLY,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -988,7 +990,8 @@ async fn agy_inbox_reply_verifies_screen_enforces_first_answer_wins_and_rejects_
     let env_id = rpc_state.environment_id();
     let (client, dispatch) = spawn_rpc_pair(Arc::clone(&rpc_state), local_owner_caller());
 
-    // 1. GetInbox projects the blocked agy terminal with an active InboxRequest.
+    // 1. GetInbox projects the blocked agy terminal with its screen-parsed permission command,
+    //    numbered options, and active InboxRequest (SIGO-1036).
     let raw_inbox = client
         .unary_bytes(
             METHOD_INBOX_GET,
@@ -1005,9 +1008,60 @@ async fn agy_inbox_reply_verifies_screen_enforces_first_answer_wins_and_rejects_
         .find(|e| e.reference.as_ref().is_some_and(|r| r.address == "t-agy"))
         .expect("agy inbox entry");
     assert_eq!(agy_entry.agent, "antigravity");
+    assert_eq!(agy_entry.kind, "permission");
+    assert!(agy_entry.has_message);
+    assert_eq!(agy_entry.message, "Run this command?");
+    let inbox_perm = agy_entry
+        .permission
+        .as_ref()
+        .expect("agy inbox entry must include parsed permission prompt");
+    assert_eq!(inbox_perm.question, "Run this command?");
+    assert_eq!(inbox_perm.command.as_deref(), Some("touch probe.txt"));
+    assert_eq!(inbox_perm.escape.as_deref(), Some("Cancel"));
+    let inbox_opts: Vec<(&str, &str)> = inbox_perm
+        .options
+        .iter()
+        .map(|o| (o.key.as_str(), o.text.as_str()))
+        .collect();
+    assert_eq!(
+        inbox_opts,
+        vec![
+            ("1", "Yes, run command"),
+            (
+                "2",
+                "Yes, and always allow in this conversation for commands that start with 'touch'"
+            ),
+            (
+                "3",
+                "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)"
+            ),
+            ("4", "No, cancel"),
+        ]
+    );
     let req = agy_entry.request.clone().expect("blocked request");
     assert_eq!(req.turn, 2);
     assert_eq!(req.blocked_at, 1700000001000);
+
+    // 1b. PreviewInbox also returns the parsed permission command and options.
+    let raw_preview = client
+        .unary_bytes(
+            METHOD_INBOX_PREVIEW,
+            PreviewInboxRequest {
+                request: Some(req.clone()),
+            }
+            .encode_to_vec(),
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let preview_resp = PreviewInboxResponse::decode(raw_preview.as_slice()).unwrap();
+    assert_eq!(preview_resp.status, InboxRequestStatus::Current as i32);
+    let preview_perm = preview_resp
+        .permission
+        .as_ref()
+        .expect("PreviewInbox must include parsed agy permission prompt");
+    assert_eq!(preview_perm.command.as_deref(), Some("touch probe.txt"));
+    assert_eq!(preview_perm.options.len(), 4);
 
     // 2. ReplyInbox sends exact digit key `"4"` while the permission box is open on screen.
     let reply_bytes = client

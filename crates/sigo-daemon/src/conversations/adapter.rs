@@ -93,6 +93,16 @@ impl VersionRange {
         }
         Ok(())
     }
+
+    /// Validates a required version string, failing closed with
+    /// `UnavailableReason::UnsupportedAgentVersion` when missing, unparseable, or outside
+    /// `[from, below)` (ADR-0086).
+    pub fn check_required(self, version: Option<&str>) -> Result<(), UnavailableReason> {
+        match version {
+            Some(v) if self.contains(v) => Ok(()),
+            _ => Err(UnavailableReason::UnsupportedAgentVersion),
+        }
+    }
 }
 
 /// Resolves the Claude home directory (`SIGO_CLAUDE_HOME` override or `$HOME/.claude`).

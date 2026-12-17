@@ -1,7 +1,14 @@
 import { z } from "zod";
 
 import { controlHolderSchema, type ControlHolder } from "./control-holder.ts";
-import { AGENT_STATES, inboxRequestSchema, type AgentState, type InboxRequest } from "./inbox.ts";
+import {
+  AGENT_STATES,
+  inboxPermissionPromptSchema,
+  inboxRequestSchema,
+  type AgentState,
+  type InboxPermissionPrompt,
+  type InboxRequest,
+} from "./inbox.ts";
 
 // Quick reply (ADR-0007): `inbox/preview` reads the last few lines, and `inbox/reply` verifies the request is still current before taking control and sending.
 // Allowed inputs are limited to an allowlisted key or a single-line text snippet; both endpoints return the same stale-request payload when expired.
@@ -120,7 +127,12 @@ export interface StaleRequest {
 }
 
 export type InboxPreview =
-  | { status: "current"; tail: string[]; agent: InboxAgent | null }
+  | {
+      status: "current";
+      tail: string[];
+      agent: InboxAgent | null;
+      permission?: InboxPermissionPrompt | undefined;
+    }
   | StaleRequest;
 
 export type InboxReplyResult = { status: "sent"; agent: InboxAgent | null } | StaleRequest;
@@ -151,6 +163,7 @@ export const inboxPreviewSchema: z.ZodType<InboxPreview> = z.union([
     status: z.literal("current"),
     tail: z.array(text).max(64),
     agent: inboxAgentSchema.nullable(),
+    permission: inboxPermissionPromptSchema.optional(),
   }),
   staleRequestSchema,
 ]);

@@ -5,19 +5,12 @@ import {
   CHAT_DRAFT_GUARD_REPLACE,
   CHAT_DRAFT_GUARD_TITLE,
   CHAT_SEND_FAILURE_COPY,
+  useDraftGuard,
 } from "@sigo/conversations/headless";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useEffect, useRef, useState } from "react";
 import { Modal, ScrollView, Text, View } from "react-native";
 
 import { Button } from "./ui/index.ts";
-
-interface PendingDraftConflict {
-  readonly draft: string;
-  readonly message: string;
-  readonly readyImageIds: readonly string[];
-  readonly resolve: (sent: boolean) => void;
-}
 
 interface ReadyAttachment {
   readonly id: string;
@@ -43,89 +36,37 @@ export function useTerminalChatDraftGuard({
   readonly onNotice: (text: string) => void;
   readonly onTerminal: () => void;
 }) {
-  const [draftConflict, setDraftConflict] = useState<PendingDraftConflict>();
-  const [replacingDraft, setReplacingDraft] = useState(false);
-  const conflictRef = useRef<PendingDraftConflict | undefined>(undefined);
-  useEffect(
-    () => () => {
-      conflictRef.current?.resolve(false);
+  const guard = useDraftGuard<readonly string[]>({
+    send: (message, options) =>
+      client
+        ? options
+          ? client.send(reference, message, options)
+          : client.send(reference, message)
+        : Promise.resolve("not_open"),
+    onTerminal,
+    onFailure: (reason) => onNotice(CHAT_SEND_FAILURE_COPY[reason]),
+    onSent: (readyImageIds) => {
+      if (readyImageIds?.length) onClearImages([...readyImageIds]);
     },
-    [],
-  );
+  });
 
-  async function send(text: string): Promise<boolean> {
+  function send(text: string): Promise<boolean> {
     onNotice("");
     const ready = images.filter((image) => image.status === "ready");
     const message = [...ready.map((image) => image.reference), text].filter(Boolean).join(" ");
-    const outcome = client ? await client.send(reference, message) : "not_open";
-    if (outcome === "sent") {
-      if (ready.length) onClearImages(ready.map(({ id }) => id));
-      return true;
-    }
-    if (typeof outcome !== "string") {
-      return new Promise<boolean>((resolve) => {
-        conflictRef.current?.resolve(false);
-        const next: PendingDraftConflict = {
-          draft: outcome.draft,
-          message,
-          readyImageIds: ready.map(({ id }) => id),
-          resolve,
-        };
-        conflictRef.current = next;
-        setDraftConflict(next);
-      });
-    }
-    onNotice(CHAT_SEND_FAILURE_COPY[outcome]);
-    return false;
-  }
-
-  async function replace() {
-    const conflict = draftConflict;
-    if (!conflict || replacingDraft) return;
-    setReplacingDraft(true);
-    try {
-      const outcome = client
-        ? await client.send(reference, conflict.message, { replaceDraft: true })
-        : "not_open";
-      conflictRef.current = undefined;
-      setDraftConflict(undefined);
-      if (outcome === "sent") {
-        if (conflict.readyImageIds.length) onClearImages([...conflict.readyImageIds]);
-        conflict.resolve(true);
-        return;
-      }
-      const reason = typeof outcome === "string" ? outcome : outcome.reason;
-      onNotice(CHAT_SEND_FAILURE_COPY[reason]);
-      conflict.resolve(false);
-    } finally {
-      setReplacingDraft(false);
-    }
-  }
-
-  function openTerminal() {
-    const conflict = draftConflict;
-    if (!conflict || replacingDraft) return;
-    conflictRef.current = undefined;
-    setDraftConflict(undefined);
-    conflict.resolve(false);
-    onTerminal();
-  }
-
-  function cancel() {
-    const conflict = draftConflict;
-    if (!conflict || replacingDraft) return;
-    conflictRef.current = undefined;
-    setDraftConflict(undefined);
-    conflict.resolve(false);
+    return guard.send(
+      message,
+      ready.map(({ id }) => id),
+    );
   }
 
   return {
-    draft: draftConflict?.draft,
-    replacing: replacingDraft,
+    draft: guard.draft,
+    replacing: guard.replacing,
     send,
-    replace,
-    openTerminal,
-    cancel,
+    replace: guard.replace,
+    openTerminal: guard.openTerminal,
+    cancel: guard.cancel,
   };
 }
 

@@ -80,7 +80,6 @@ export function chatLaunch(runtime: string): ChatAgent | undefined {
  */
 export function missingChatSource(
   app: string | null | undefined,
-  _launched = false,
 ): ConversationUnavailableReason | undefined {
   const source = chatAgent(app)?.source;
   if (source !== undefined) return undefined;

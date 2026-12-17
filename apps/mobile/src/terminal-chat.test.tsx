@@ -174,19 +174,17 @@ test("declares the Terminal native bar description to the stack host while mount
   expect(published.at(-1)).toBeUndefined();
 });
 
-test("agent-reported Claude Code and Codex always have a Chat source regardless of launch hook", () => {
-  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true }, false)).toBe(true);
-  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: false }, false)).toBe(false);
-  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, true)).toBe(true);
-  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, false)).toBe(true);
-  expect(hasChatSource(undefined, true)).toBe(false);
+test("agent-reported Claude Code and Codex always have a Chat source", () => {
+  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true })).toBe(true);
+  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: false })).toBe(false);
+  expect(hasChatSource({ key: "codex", name: "Codex", agent: true })).toBe(true);
+  expect(hasChatSource(undefined)).toBe(false);
 });
 
 test("Antigravity has a Chat source whether hand-typed or launched from Create menu", () => {
   const antigravity = { key: "antigravity", name: "Antigravity", agent: true };
-  expect(hasChatSource(antigravity, true)).toBe(true);
-  expect(hasChatSource(antigravity, false)).toBe(true);
-  expect(hasChatSource({ ...antigravity, agent: false }, false)).toBe(false);
+  expect(hasChatSource(antigravity)).toBe(true);
+  expect(hasChatSource({ ...antigravity, agent: false })).toBe(false);
 });
 
 test("draws the conversation, its request card from the Inbox, and answers through Quick reply", async () => {

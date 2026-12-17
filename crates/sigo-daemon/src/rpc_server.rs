@@ -132,6 +132,7 @@ pub struct DaemonRpcState {
 impl DaemonRpcState {
     /// Replaces the Chat adapter registry (intended for tests registering custom adapters).
     pub fn with_chat_adapters(mut self, chat_adapters: Arc<ChatAdapterRegistry>) -> Self {
+        self.inbox.attach_chat_adapters(Arc::clone(&chat_adapters));
         self.chat_adapters = chat_adapters;
         self
     }

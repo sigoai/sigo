@@ -1,8 +1,10 @@
 import {
+  QUICK_REPLY_KEYS,
   sameTerminalReference,
   type InboxEntry,
   type InboxMarkAction,
   type InboxSection,
+  type QuickReplyKey,
   type TerminalReference,
 } from "@sigo/terminals/contract";
 import { useState, type ReactNode } from "react";
@@ -167,6 +169,28 @@ function ReplyNotice({
   );
 }
 
+function isQuickReplyKey(value: string): value is QuickReplyKey {
+  return (QUICK_REPLY_KEYS as readonly string[]).includes(value);
+}
+
+function rowReplyKeys(entry: InboxEntry): readonly QuickReplyKey[] {
+  const permission = entry.permission;
+  if (!permission || permission.options.length === 0) return CARD_REPLY_KEYS;
+  const keys = permission.options.map((opt) => opt.key).filter(isQuickReplyKey);
+  if (keys.length === 0) return CARD_REPLY_KEYS;
+  if (permission.escape !== undefined && !keys.includes("esc")) keys.push("esc");
+  return keys;
+}
+
+function rowAskSummary(entry: InboxEntry): string | null {
+  if (entry.permission) {
+    return entry.permission.command
+      ? `${entry.permission.question} · ${entry.permission.command}`
+      : entry.permission.question;
+  }
+  return entry.message;
+}
+
 function EntryRow({
   entry,
   helpers,
@@ -180,7 +204,7 @@ function EntryRow({
   const offline = computer?.offline === true;
   const unread = !offline && !entry.mark.read;
   const kind = offline ? undefined : kindLabel(entry);
-  const ask = !offline && entry.group === "attention" ? entry.message : null;
+  const ask = !offline && entry.group === "attention" ? rowAskSummary(entry) : null;
   const meta = offline
     ? offlineEntryMeta(entry, helpers, computer?.name, STATUS_LABEL[entry.group])
     : entryMeta(entry, helpers, computer);
@@ -253,7 +277,7 @@ function EntryRow({
         onPress={() => context.onOpen(entry)}
         {...(canReply && { onLongPress: () => context.onQuickReply(entry) })}
         {...(canReply && {
-          replyKeys: CARD_REPLY_KEYS.map((key) => ({
+          replyKeys: rowReplyKeys(entry).map((key) => ({
             glyph: keyGlyph(key),
             label: cardKeyLabel(key),
             testID: `${entryTestId(entry)}-key-${key}`,

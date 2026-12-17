@@ -89,6 +89,20 @@ export const NO_INBOX_MARK: InboxMark = Object.freeze({
   muted: false,
 });
 
+/** Single numbered choice on a screen-parsed Inbox permission prompt (ADR-0086, SIGO-1036). */
+export interface InboxPermissionOption {
+  key: string;
+  text: string;
+}
+
+/** Screen-parsed permission prompt attached to a blocked Inbox entry (ADR-0086, SIGO-1036). */
+export interface InboxPermissionPrompt {
+  question: string;
+  command?: string | undefined;
+  options: InboxPermissionOption[];
+  escape?: string | undefined;
+}
+
 /** Inbox entry for a reporting terminal; fields come directly from core `terminal.get`. */
 export interface InboxEntry {
   reference: TerminalReference;
@@ -119,6 +133,8 @@ export interface InboxEntry {
   /** Verifiable request identity, populated only on blocked entries with complete identity fields; null otherwise. */
   request: InboxRequest | null;
   mark: InboxMark;
+  /** Structured permission command and numbered options parsed from the terminal screen (ADR-0086, SIGO-1036). */
+  permission?: InboxPermissionPrompt | undefined;
 }
 
 /** Live terminal that can be opened directly during fallback mode. */
@@ -148,6 +164,18 @@ export const inboxMarkSchema: z.ZodType<InboxMark> = z.object({
   pinned: z.literal(true).optional(),
 });
 
+export const inboxPermissionOptionSchema: z.ZodType<InboxPermissionOption> = z.object({
+  key: z.string().min(1).max(16),
+  text: text,
+});
+
+export const inboxPermissionPromptSchema: z.ZodType<InboxPermissionPrompt> = z.object({
+  question: text,
+  command: text.optional(),
+  options: z.array(inboxPermissionOptionSchema).max(16),
+  escape: text.optional(),
+});
+
 export const inboxEntrySchema: z.ZodType<InboxEntry> = z.object({
   reference: terminalReferenceSchema,
   createdAt: timestamp.nullable(),
@@ -166,6 +194,7 @@ export const inboxEntrySchema: z.ZodType<InboxEntry> = z.object({
   cwd: text.nullable(),
   request: inboxRequestSchema.nullable(),
   mark: inboxMarkSchema,
+  permission: inboxPermissionPromptSchema.optional(),
 });
 
 /**

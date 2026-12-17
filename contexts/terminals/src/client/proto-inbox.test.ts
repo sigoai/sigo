@@ -684,4 +684,69 @@ describe("proto-inbox client", () => {
       await endpoint.close();
     }
   });
+
+  it("decodes screen-parsed permission command and options on GetInbox and PreviewInbox (SIGO-1036)", async () => {
+    const permission = {
+      question: "Run this command?",
+      command: "touch probe.txt",
+      options: [
+        { key: "1", text: "Yes, run command" },
+        { key: "2", text: "No, cancel" },
+      ],
+      escape: "Cancel",
+    };
+    const endpoint = createTestProtoEndpoint((server) => {
+      server.handleUnary(InboxService.method.getInbox, () => ({
+        inbox: {
+          entries: [
+            {
+              ...sampleProtoEntry,
+              agent: "antigravity",
+              kind: "permission",
+              message: "Run this command?",
+              permission,
+            },
+          ],
+          hasFallback: false,
+          fallback: [],
+          approvals: [],
+        },
+      }));
+      server.handleUnary(InboxService.method.previewInbox, () => ({
+        status: InboxRequestStatus.CURRENT,
+        tail: ["Requesting permission for:", "  touch probe.txt"],
+        agent: {
+          state: AgentState.BLOCKED,
+          title: "Antigravity",
+          hasSince: true,
+          since: 2000,
+        },
+        permission,
+      }));
+    });
+
+    const session = await openLocalSession(endpoint.carrier, "initiator");
+    try {
+      const inbox = await getProtoInbox(session, AbortSignal.timeout(5_000));
+      expect(inbox.entries[0]?.permission).toEqual(permission);
+
+      const preview = await previewProtoInbox(
+        session,
+        {
+          reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+          createdAt: 1000,
+          turn: 3,
+          blockedAt: 2000,
+        },
+        AbortSignal.timeout(5_000),
+      );
+      expect(preview).toMatchObject({
+        status: "current",
+        permission,
+      });
+    } finally {
+      session.close();
+      await endpoint.close();
+    }
+  });
 });

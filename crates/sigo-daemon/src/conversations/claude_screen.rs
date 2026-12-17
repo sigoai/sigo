@@ -13,10 +13,12 @@
 use sigo_protocol::conversations::v1::NeedsTerminalReason;
 
 use crate::conversations::adapter::ScreenState;
+use crate::conversations::screen_common::{
+    ACTIVE_WINDOW_LINES, is_blocking_interactive_footer, is_dim_ansi_prefix, is_horizontal_rule,
+    is_input_prompt_line, strip_box_sides, trailing_non_empty_window,
+};
 
-/// Number of trailing non-empty viewport lines inspected for active overlays/dialogs so earlier
-/// conversation prose scrolled above the prompt does not trigger false positives.
-const ACTIVE_WINDOW_LINES: usize = 28;
+const CLAUDE_PROMPT_PREFIXES: &[char] = &['❯', '>'];
 
 /// Inspects a Claude Code terminal screen snapshot and classifies its input readiness.
 pub fn detect_claude_screen(screen_text: &str) -> ScreenState {
@@ -64,15 +66,6 @@ pub fn detect_claude_screen(screen_text: &str) -> ScreenState {
     }
 }
 
-fn trailing_non_empty_window(screen_text: &str, max_lines: usize) -> String {
-    let non_empty: Vec<&str> = screen_text
-        .lines()
-        .filter(|line| !line.trim().is_empty())
-        .collect();
-    let start = non_empty.len().saturating_sub(max_lines);
-    non_empty[start..].join("\n")
-}
-
 fn is_claude_trust_dialog(window: &str) -> bool {
     window.contains("Do you trust the files in this folder?")
         || window.contains("Quick safety check: Is this a project you created or one you trust?")
@@ -116,63 +109,12 @@ fn is_claude_picker(window: &str) -> bool {
         || (window.contains("Enter to select") && window.contains("Esc to cancel"))
 }
 
-fn is_blocking_interactive_footer(window: &str) -> bool {
-    window.contains("Esc to cancel")
-        || window.contains("esc to cancel")
-        || window.contains("Enter to confirm")
-        || window.contains("Press enter to continue")
-}
-
 fn has_normal_input_prompt(window: &str) -> bool {
     window.lines().any(is_claude_prompt_line)
 }
 
 fn is_claude_prompt_line(line: &str) -> bool {
-    let trimmed = line.trim_start();
-    let inner = trimmed
-        .strip_prefix('│')
-        .or_else(|| trimmed.strip_prefix('┃'))
-        .map(str::trim_start)
-        .unwrap_or(trimmed);
-
-    let after = if let Some(rest) = inner.strip_prefix('❯') {
-        rest
-    } else if let Some(rest) = inner.strip_prefix('>') {
-        rest
-    } else {
-        return false;
-    };
-
-    if !after.is_empty() && !after.starts_with(char::is_whitespace) {
-        return false;
-    }
-
-    let body = after.trim();
-    if is_numbered_menu_choice(body) {
-        return false;
-    }
-    if body.starts_with("Yes,") || body.starts_with("No,") || body == "Yes" || body == "No" {
-        return false;
-    }
-    true
-}
-
-fn is_numbered_menu_choice(body: &str) -> bool {
-    let bytes = body.as_bytes();
-    let digit_end = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
-    digit_end > 0 && bytes.get(digit_end) == Some(&b'.')
-}
-
-fn is_horizontal_rule(line: &str) -> bool {
-    let trimmed = line.trim();
-    trimmed.chars().count() >= 8 && trimmed.chars().all(|c| c == '─' || c == '━')
-}
-
-fn is_dim_ansi_prefix(text: &str) -> bool {
-    let trimmed = text.trim_start_matches(' ');
-    trimmed.starts_with("\x1b[2m")
-        || trimmed.starts_with("\x1b[90m")
-        || trimmed.starts_with("\x1b[38;5;24")
+    is_input_prompt_line(line, CLAUDE_PROMPT_PREFIXES)
 }
 
 fn is_claude_placeholder(body: &str) -> bool {
@@ -191,19 +133,6 @@ fn is_claude_placeholder(body: &str) -> bool {
             | "Ask anything..."
             | "Ask anything…"
     )
-}
-
-fn strip_box_sides(line: &str) -> &str {
-    let trimmed = line.trim();
-    let stripped = trimmed
-        .strip_prefix('│')
-        .or_else(|| trimmed.strip_prefix('┃'))
-        .unwrap_or(trimmed);
-    let stripped = stripped
-        .strip_suffix('│')
-        .or_else(|| stripped.strip_suffix('┃'))
-        .unwrap_or(stripped);
-    stripped.trim()
 }
 
 /// Extracts real user-typed draft text from Claude Code's input line, returning `None` when the

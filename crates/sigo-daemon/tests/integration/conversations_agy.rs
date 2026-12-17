@@ -970,8 +970,8 @@ async fn agy_channel_send_screen_guard_attachment_and_esc_stop() {
 }
 
 #[tokio::test]
-async fn agy_channel_rejects_out_of_range_versions() {
-    for bad_version in ["1.5.31", "1.6.0"] {
+async fn agy_channel_rejects_out_of_range_and_missing_versions() {
+    for bad_version in [Some("1.5.31"), Some("1.6.0"), None] {
         let root = temp_dir("sigo-agy-bad-ver");
         let state_dir = root.join("state");
         let agy_home = root.join("agy-home");
@@ -996,7 +996,7 @@ async fn agy_channel_rejects_out_of_range_versions() {
         tokio::time::sleep(Duration::from_millis(50)).await;
 
         let registry = ChatAdapterRegistry::with_builtin_adapters().with_adapter(Arc::new(
-            AgyAdapter::for_test(agy_home.clone(), Some(bad_version)),
+            AgyAdapter::for_test(agy_home.clone(), bad_version),
         ));
         let rpc_state = build_rpc_state(state_dir, core_socket, registry);
         let env_id = rpc_state.environment_id();
@@ -1023,7 +1023,7 @@ async fn agy_channel_rejects_out_of_range_versions() {
                 Some(channel_response::Payload::Unavailable(ev))
                     if ev.reason == UnavailableReason::UnsupportedAgentVersion as i32
             ),
-            "expected UnsupportedAgentVersion for {bad_version}, got {:?}",
+            "expected UnsupportedAgentVersion for {bad_version:?}, got {:?}",
             resp.payload
         );
 

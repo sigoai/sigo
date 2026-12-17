@@ -124,13 +124,11 @@ export function usePaneChat(
   reference: TerminalReference,
   live: boolean,
   app: string | null | undefined,
-  /** Sigo launched this agent with the Codex Chat hook (the directory's `chatHook`). */
-  chatHook: boolean,
   viewKey?: string,
 ): PaneChat {
   const [stored, setStored] = useState(() => readViewportPreference(viewKey, 0));
   const [tasksFolded, setTasksFolded] = useState<string>();
-  const missing = missingChatSource(app, chatHook);
+  const missing = missingChatSource(app);
   const canFollow = live && missing === undefined;
   const desktop = Boolean(readDesktopBridge());
   const lease =

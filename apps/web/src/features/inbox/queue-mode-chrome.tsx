@@ -1,8 +1,63 @@
 import type { BotTaskInboxEntry } from "@sigo/bots/contract";
-import type { InboxEntry } from "@sigo/terminals/contract";
+import { permissionPromptCard } from "@sigo/conversations/headless";
+import { QUICK_REPLY_KEYS, type InboxEntry, type QuickReplyKey } from "@sigo/terminals/contract";
 import { Check, Terminal } from "lucide-react";
 
-import { Button, StatusDot, cn } from "../../ui/index.ts";
+import { Button, RequestCard, StatusDot, cn, toast } from "../../ui/index.ts";
+import { computerClient, type ComputerScope } from "../environment/environment-api.ts";
+import { replyToRequest } from "./inbox-api.ts";
+
+export type QueueItem =
+  | { readonly kind: "bot_task"; readonly id: string; readonly entry: BotTaskInboxEntry }
+  | { readonly kind: "terminal"; readonly id: string; readonly entry: InboxEntry };
+
+/** Builds the sequential "Handle one by one" queue of pending Bot decisions and terminal attention entries. */
+export function buildWebQueueItems(
+  botTasks: readonly BotTaskInboxEntry[],
+  terminalEntries: readonly InboxEntry[],
+): QueueItem[] {
+  return [
+    ...botTasks
+      .filter((entry) => entry.inboxGroup === "attention" && entry.pendingCard !== undefined)
+      .map((entry) => ({
+        kind: "bot_task" as const,
+        id: `bot:${entry.taskId}:${entry.pendingCard?.id ?? ""}`,
+        entry,
+      })),
+    ...terminalEntries
+      .filter((entry) => entry.group === "attention" && !entry.mark.muted)
+      .map((entry) => ({
+        kind: "terminal" as const,
+        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.address}`,
+        entry,
+      })),
+  ];
+}
+
+/** Sends a quick-reply key for a queued terminal permission request, or opens the terminal if unavailable. */
+export function answerQueuedTerminal(
+  scope: ComputerScope,
+  entry: InboxEntry,
+  key: string,
+  onHandled: () => void,
+  onOpenTerminal: () => void,
+): void {
+  const request = entry.request;
+  if (!request || !(QUICK_REPLY_KEYS as readonly string[]).includes(key)) {
+    onOpenTerminal();
+    return;
+  }
+  const client = computerClient(scope, entry.reference.environmentId);
+  void replyToRequest(client, request, { kind: "key", key: key as QuickReplyKey }).then(
+    (res) => {
+      if (res.status !== "sent") toast.info("This request is no longer active.");
+      onHandled();
+    },
+    () => {
+      toast.error("Could not confirm the key reached the terminal. Check the terminal first.");
+    },
+  );
+}
 
 export function QueueProgressHeader({
   progressSlots,
@@ -102,24 +157,51 @@ export function QueueDonePanel({
 
 export function QueueTerminalPanel({
   entry,
+  now = 0,
+  onKey,
   onOpen,
 }: {
   readonly entry: InboxEntry;
+  readonly now?: number | undefined;
+  readonly onKey?: ((key: string) => void) | undefined;
   readonly onOpen: () => void;
 }) {
+  const permissionCard = entry.permission
+    ? permissionPromptCard(
+        `queue:${entry.reference.coreId}:${entry.reference.address}:${entry.turn}`,
+        entry.permission,
+      )
+    : undefined;
   return (
-    <div className="flex w-full max-w-160 flex-col gap-3 rounded-card bg-surface-card p-5 shadow-modal ring-1 ring-line-hair">
+    <div
+      data-slot="queue-terminal-panel"
+      className="flex w-full max-w-160 flex-col gap-3 rounded-card bg-surface-card p-5 shadow-modal ring-1 ring-line-hair"
+    >
       <div className="flex items-center gap-2">
         <StatusDot status="attention" variant="dot" />
         <h2 className="m-0 text-body-lg font-semibold text-fg">{entry.title}</h2>
       </div>
-      {entry.message && <p className="m-0 text-body text-fg-muted">{entry.message}</p>}
-      <div className="flex justify-end gap-2 pt-2">
-        <Button type="button" variant="primary" onClick={onOpen}>
-          <Terminal aria-hidden="true" className="size-3.5" />
-          <span>Open terminal</span>
-        </Button>
-      </div>
+      {permissionCard && onKey ? (
+        <RequestCard
+          waitedSince={entry.since}
+          now={now}
+          question={permissionCard.question}
+          options={permissionCard.options}
+          {...(permissionCard.tool && { tool: permissionCard.tool })}
+          onKey={onKey}
+          onTerminal={onOpen}
+        />
+      ) : (
+        <>
+          {entry.message && <p className="m-0 text-body text-fg-muted">{entry.message}</p>}
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="primary" onClick={onOpen}>
+              <Terminal aria-hidden="true" className="size-3.5" />
+              <span>Open terminal</span>
+            </Button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

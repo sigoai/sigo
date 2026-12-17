@@ -16,10 +16,12 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
+use prost::Message as _;
 use serde_json::{Value, json};
 use sigo_channel::rpc::{RpcCallOptions, RpcClient, RpcServer};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::access::{AccessManager, SessionCaller};
+use sigo_daemon::agents::inbox_service::register_inbox_handlers_for_caller;
 use sigo_daemon::agents::projection::AgentProjectionManager;
 use sigo_daemon::conversations::adapter::ChatAdapterRegistry;
 use sigo_daemon::conversations::agy::AgyAdapter;
@@ -37,13 +39,17 @@ use sigo_daemon::streams::TerminalStreamManager;
 use sigo_daemon::supervisor::SupervisionRegistry;
 use sigo_daemon::workspace_replica::WorkspaceReplicaManager;
 use sigo_daemon::worktree::WorktreeManager;
-use sigo_protocol::METHOD_CONVERSATIONS_CHANNEL;
 use sigo_protocol::conversations::v1::{
     AnswerFailureReason, AnswerQuestion, ChannelRequest, ChannelResponse, CloseConversation,
     ConversationTerminalRef, NeedsTerminalEvent, NeedsTerminalReason, OpenConversation,
     SendFailureReason, SendMessage, channel_request, channel_response,
 };
 use sigo_protocol::environment::v1::CoreSourceKind;
+use sigo_protocol::terminals::v1::{
+    AgentRequest, AgentTerminalRef, InboxQuickReplyInput, InboxQuickReplyInputKind,
+    InboxRequestStatus, ReplyInboxRequest, ReplyInboxResponse,
+};
+use sigo_protocol::{METHOD_CONVERSATIONS_CHANNEL, METHOD_INBOX_REPLY};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Mutex;
@@ -203,6 +209,13 @@ async fn spawn_mock_core(
                         }
                         "machine.list" => {
                             json!({ "jsonrpc": "2.0", "id": id, "result": { "machines": [] } })
+                        }
+                        "doc.get" => {
+                            json!({
+                                "jsonrpc": "2.0",
+                                "id": id,
+                                "error": { "code": -32004, "message": "not found", "data": { "kind": "not_found" } }
+                            })
                         }
                         "terminal.keys" => {
                             let addr = params
@@ -1180,6 +1193,196 @@ async fn never_blind_types_and_emits_needs_terminal_for_claude_codex_and_agy() {
     .unwrap();
 
     drop(call);
+    dispatch.abort();
+    core_handle.abort();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn reply_inbox_blocks_claude_and_codex_on_update_and_trust_dialogs() {
+    let root = temp_dir("sigo-reply-inbox-guard");
+    let state_dir = root.join("state");
+    let claude_home = root.join("claude-home");
+    let codex_home = root.join("codex-home");
+    let agy_home = root.join("agy-home");
+    fs::create_dir_all(&state_dir).unwrap();
+    fs::create_dir_all(&claude_home).unwrap();
+    fs::create_dir_all(&codex_home).unwrap();
+    fs::create_dir_all(&agy_home).unwrap();
+
+    let mut screens = std::collections::HashMap::new();
+    screens.insert(
+        "t-claude".to_owned(),
+        screen_fixture("claude/2.1.345", "update_prompt.txt"),
+    );
+    screens.insert(
+        "t-codex".to_owned(),
+        screen_fixture("codex/0.177.4", "update_prompt.txt"),
+    );
+
+    let core_socket = root.join("mock-core.sock");
+    let mock_core = Arc::new(MockCoreState {
+        core_id: "core-reply-guard".to_owned(),
+        terminals: Mutex::new(vec![
+            json!({
+                "address": "t-claude",
+                "state": "live",
+                "pid": 1001,
+                "created_ms": 1700000000001u64,
+                "cwd": "/work/app",
+                "cols": 80,
+                "rows": 24,
+                "screen": "exact",
+                "argv": ["claude"],
+                "reported": true,
+                "foreground": { "pid": 1001, "name": "claude", "cwd": "/work/app" },
+                "status": { "state": "blocked", "app": "claude-code", "kind": "permission", "msg": "Run command?" },
+                "status_ms": 1700000001000u64,
+                "turn": 2
+            }),
+            json!({
+                "address": "t-codex",
+                "state": "live",
+                "pid": 1002,
+                "created_ms": 1700000000002u64,
+                "cwd": "/work/app",
+                "cols": 80,
+                "rows": 24,
+                "screen": "exact",
+                "argv": ["codex", "--no-daemon"],
+                "reported": true,
+                "foreground": { "pid": 1002, "name": "codex", "cwd": "/work/app" },
+                "status": { "state": "blocked", "app": "codex", "kind": "permission", "msg": "Run command?" },
+                "status_ms": 1700000001000u64,
+                "turn": 2
+            }),
+        ]),
+        screens: Mutex::new(screens),
+        sent_texts: Mutex::new(Vec::new()),
+        sent_keys: Mutex::new(Vec::new()),
+    });
+    let core_handle = spawn_mock_core(core_socket.clone(), Arc::clone(&mock_core)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let rpc_state = build_rpc_state(state_dir, core_socket, claude_home, codex_home, agy_home);
+    let env_id = rpc_state.environment_id();
+
+    let (server_sock, client_sock) = UnixStream::pair().unwrap();
+    let server_session = MuxSession::open_local_unix(
+        server_sock,
+        SessionRole::Responder,
+        SessionOptions::default(),
+    )
+    .unwrap();
+    let client_session = MuxSession::open_local_unix(
+        client_sock,
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    )
+    .unwrap();
+    let server = RpcServer::new(server_session);
+    register_inbox_handlers_for_caller(
+        &server,
+        Arc::clone(&rpc_state),
+        SessionCaller::Local(PeerCredentials {
+            uid: 501,
+            pid: 1,
+            start_time_us: 1,
+            is_local_owner: true,
+            origin: PeerOrigin::UnixSocket,
+        }),
+    );
+    let dispatch = server.spawn_dispatch();
+    let client = RpcClient::new(client_session);
+
+    // 1. Update prompt and trust dialog on BOTH Claude Code and Codex must block ReplyInbox with ZERO keys!
+    for (addr, created_at, agent_dir) in [
+        ("t-claude", 1700000000001u64, "claude/2.1.345"),
+        ("t-codex", 1700000000002u64, "codex/0.177.4"),
+    ] {
+        for fixture_name in ["update_prompt.txt", "trust_dialog.txt"] {
+            mock_core
+                .screens
+                .lock()
+                .await
+                .insert(addr.to_owned(), screen_fixture(agent_dir, fixture_name));
+
+            let raw = client
+                .unary_bytes(
+                    METHOD_INBOX_REPLY,
+                    ReplyInboxRequest {
+                        request: Some(AgentRequest {
+                            reference: Some(AgentTerminalRef {
+                                environment_id: env_id.clone(),
+                                core_id: "core-reply-guard".to_owned(),
+                                address: addr.to_owned(),
+                            }),
+                            created_at,
+                            turn: 2,
+                            blocked_at: 1700000001000,
+                        }),
+                        input: Some(InboxQuickReplyInput {
+                            kind: InboxQuickReplyInputKind::Key as i32,
+                            value: "1".to_owned(),
+                            keys: Vec::new(),
+                        }),
+                    }
+                    .encode_to_vec(),
+                    RpcCallOptions::default(),
+                )
+                .await
+                .unwrap();
+            let resp = ReplyInboxResponse::decode(raw.as_slice()).unwrap();
+            assert_eq!(
+                resp.status,
+                InboxRequestStatus::Unverifiable as i32,
+                "ReplyInbox must block {addr} on {fixture_name} with Unverifiable"
+            );
+        }
+    }
+    assert!(
+        mock_core.sent_keys.lock().await.is_empty(),
+        "zero keys may reach herdr-core when Claude/Codex is on an update prompt or trust dialog"
+    );
+    assert!(mock_core.sent_texts.lock().await.is_empty());
+
+    // 2. Once screen shows a recognized permission prompt, ReplyInbox succeeds and delivers the key.
+    mock_core.screens.lock().await.insert(
+        "t-codex".to_owned(),
+        screen_fixture("codex/0.177.4", "permission_prompt.txt"),
+    );
+    let ok_raw = client
+        .unary_bytes(
+            METHOD_INBOX_REPLY,
+            ReplyInboxRequest {
+                request: Some(AgentRequest {
+                    reference: Some(AgentTerminalRef {
+                        environment_id: env_id,
+                        core_id: "core-reply-guard".to_owned(),
+                        address: "t-codex".to_owned(),
+                    }),
+                    created_at: 1700000000002,
+                    turn: 2,
+                    blocked_at: 1700000001000,
+                }),
+                input: Some(InboxQuickReplyInput {
+                    kind: InboxQuickReplyInputKind::Key as i32,
+                    value: "1".to_owned(),
+                    keys: Vec::new(),
+                }),
+            }
+            .encode_to_vec(),
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let ok_resp = ReplyInboxResponse::decode(ok_raw.as_slice()).unwrap();
+    assert_eq!(ok_resp.status, InboxRequestStatus::Sent as i32);
+    assert_eq!(
+        mock_core.sent_keys.lock().await.as_slice(),
+        [("t-codex".to_owned(), vec!["1".to_owned()])]
+    );
+
     dispatch.abort();
     core_handle.abort();
     let _ = fs::remove_dir_all(&root);

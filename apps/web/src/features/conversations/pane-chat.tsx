@@ -17,12 +17,13 @@ import {
   toChatEntries,
   useAgentSettings,
   useAgentSuggestion,
+  useDraftGuard,
 } from "@sigo/conversations/headless";
 import type { ReadChatImage } from "@sigo/files/client";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
 import { SquareTerminal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import {
   Button,
@@ -63,25 +64,6 @@ async function attachImage(
   // The user removed it: nothing to explain.
   if (!signal.aborted) toast.error(CHAT_IMAGE_FAILURE_COPY[outcome]);
   return undefined;
-}
-
-interface PendingDraftConflict {
-  readonly pendingText: string;
-  readonly draft: string;
-  readonly resolve: (sent: boolean) => void;
-}
-
-/** Sends a composer message; `has_draft` prompts the user to replace or open the terminal (SIGO-1037). */
-async function sendMessage(
-  send: PaneChatAgent["send"],
-  text: string,
-  onDraftConflict: (draft: string, pendingText: string) => Promise<boolean>,
-): Promise<boolean> {
-  const outcome = await send(text);
-  if (outcome === "sent") return true;
-  if (typeof outcome !== "string") return onDraftConflict(outcome.draft, text);
-  toast.error(CHAT_SEND_FAILURE_COPY[outcome]);
-  return false;
 }
 
 /**
@@ -255,62 +237,14 @@ export function PaneChatBody({
   readonly onRetry: () => void;
 }) {
   const desktopBridge = useDesktopBridge();
-  const [draftConflict, setDraftConflict] = useState<PendingDraftConflict>();
-  const [replacingDraft, setReplacingDraft] = useState(false);
-  const conflictRef = useRef<PendingDraftConflict | undefined>(undefined);
-  useEffect(
-    () => () => {
-      conflictRef.current?.resolve(false);
-    },
-    [],
-  );
-
-  function askDraftConflict(draft: string, pendingText: string): Promise<boolean> {
-    return new Promise<boolean>((resolve) => {
-      conflictRef.current?.resolve(false);
-      const next: PendingDraftConflict = { pendingText, draft, resolve };
-      conflictRef.current = next;
-      setDraftConflict(next);
-    });
-  }
-
-  async function replaceDraftAndSend() {
-    const conflict = draftConflict;
-    if (!conflict || replacingDraft) return;
-    setReplacingDraft(true);
-    try {
-      const outcome = await agent.send(conflict.pendingText, { replaceDraft: true });
-      conflictRef.current = undefined;
-      setDraftConflict(undefined);
-      if (outcome === "sent") {
-        conflict.resolve(true);
-        return;
-      }
-      const reason = typeof outcome === "string" ? outcome : outcome.reason;
+  const draftGuard = useDraftGuard({
+    send: agent.send,
+    onTerminal,
+    onFailure: (reason) => {
       toast.error(CHAT_SEND_FAILURE_COPY[reason]);
-      conflict.resolve(false);
-    } finally {
-      setReplacingDraft(false);
-    }
-  }
-
-  function openTerminalForDraft() {
-    const conflict = draftConflict;
-    if (!conflict || replacingDraft) return;
-    conflictRef.current = undefined;
-    setDraftConflict(undefined);
-    conflict.resolve(false);
-    // Let ChatComposer restore and persist the pending message before switching away from Chat.
-    setTimeout(onTerminal, 0);
-  }
-
-  function cancelDraftConflict() {
-    const conflict = draftConflict;
-    if (!conflict || replacingDraft) return;
-    conflictRef.current = undefined;
-    setDraftConflict(undefined);
-    conflict.resolve(false);
-  }
+    },
+    deferOpenTerminal: true,
+  });
 
   const images = files?.images;
   const config = "config" in state ? state.config : undefined;
@@ -389,7 +323,7 @@ export function PaneChatBody({
       tasksFolded={agent.tasksFolded}
       onTasksFolded={agent.setTasksFolded}
       // A snapshot is read-only: no composer until the live conversation opens.
-      onSend={snapshot ? undefined : (text) => sendMessage(agent.send, text, askDraftConflict)}
+      onSend={snapshot ? undefined : (text) => draftGuard.send(text)}
       onKey={request.onKey}
       onAnswer={request.onAnswer}
       onTerminal={onTerminal}
@@ -397,11 +331,11 @@ export function PaneChatBody({
   );
   const draftDialog = (
     <ChatDraftGuardDialog
-      draft={draftConflict?.draft}
-      replacing={replacingDraft}
-      onReplace={() => void replaceDraftAndSend()}
-      onOpenTerminal={openTerminalForDraft}
-      onCancel={cancelDraftConflict}
+      draft={draftGuard.draft}
+      replacing={draftGuard.replacing}
+      onReplace={() => void draftGuard.replace()}
+      onOpenTerminal={draftGuard.openTerminal}
+      onCancel={draftGuard.cancel}
     />
   );
   const needsTerminal =

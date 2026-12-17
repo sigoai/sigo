@@ -13,6 +13,7 @@ pub mod hooks;
 pub mod images;
 pub mod proc_files;
 pub mod rpc;
+pub mod screen_common;
 pub mod tail;
 
 pub use rpc::{register_conversations_handlers, register_conversations_handlers_for_caller};

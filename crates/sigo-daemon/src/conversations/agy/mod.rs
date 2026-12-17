@@ -112,7 +112,7 @@ impl ChatAdapter for AgyAdapter {
                     Some(v) => v,
                     None => detect_agy_version(&argv),
                 };
-                if let Err(reason) = range.check_optional(version.as_deref()) {
+                if let Err(reason) = range.check_required(version.as_deref()) {
                     return ResolvedConversation::Unavailable(reason);
                 }
                 match find_agy_lock_for_pid(pid, &agy_home) {

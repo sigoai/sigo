@@ -113,7 +113,6 @@ export const WorkbenchPane = memo(function WorkbenchPane({
     reference,
     live && computerActive,
     reported?.agent,
-    entry?.chatHook === true,
     `${viewportKey}:view`,
   );
   const chatView = usePaneChatView(`${viewportKey}:chat-view`);

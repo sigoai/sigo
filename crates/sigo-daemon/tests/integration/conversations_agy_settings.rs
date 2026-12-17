@@ -1069,3 +1069,95 @@ async fn agy_settings_missing_or_malformed_files_emit_empty_config_without_error
         let _ = fs::remove_dir_all(&root);
     }
 }
+
+#[tokio::test]
+async fn agy_settings_set_config_refuses_when_terminal_has_active_draft() {
+    let root = temp_dir("sigo-agy-settings-draft");
+    let state_dir = root.join("state");
+    let agy_home = root.join("agy-home");
+    let presence_dir = agy_home.join("presence");
+    fs::create_dir_all(&state_dir).unwrap();
+    fs::create_dir_all(&presence_dir).unwrap();
+    fs::copy(
+        fixture_dir().join("settings.json"),
+        agy_home.join("settings.json"),
+    )
+    .unwrap();
+
+    let mut holder = AgyProcHolder::spawn();
+    holder.hold_lock(&presence_dir.join("conv-draft.lock"));
+
+    let core_socket = root.join("mock-core.sock");
+    let mock_core = Arc::new(MockCoreState {
+        core_id: "core-agy-cfg-draft".to_owned(),
+        terminals: Mutex::new(vec![agy_terminal_json("t-agy-draft", holder.pid())]),
+        sent_texts: Mutex::new(Vec::new()),
+        sent_keys: Mutex::new(Vec::new()),
+        screen_text: Mutex::new(screen_fixture("draft.txt")),
+    });
+    let core_handle = spawn_mock_core(core_socket.clone(), Arc::clone(&mock_core)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let registry = ChatAdapterRegistry::with_builtin_adapters().with_adapter(Arc::new(
+        AgyAdapter::for_test(agy_home.clone(), Some("1.5.32")),
+    ));
+    let rpc_state = build_rpc_state(state_dir, core_socket, registry);
+    let env_id = rpc_state.environment_id();
+    let (mut call, dispatch) = open_local_channel(rpc_state).await;
+
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Open(OpenConversation {
+            reference: Some(ConversationTerminalRef {
+                environment_id: env_id,
+                core_id: "core-agy-cfg-draft".to_owned(),
+                address: "t-agy-draft".to_owned(),
+            }),
+            resume: None,
+        })),
+    })
+    .await
+    .unwrap();
+
+    let opened = recv_response(&mut call).await.unwrap();
+    assert!(matches!(
+        opened.payload,
+        Some(channel_response::Payload::Opened(_))
+    ));
+    let _cfg = recv_response(&mut call).await.unwrap();
+
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::SetConfig(SetConfig {
+            seq: 20,
+            config_id: "model".to_owned(),
+            value: "claude-sonnet-5-5-high".to_owned(),
+        })),
+    })
+    .await
+    .unwrap();
+
+    let failed = recv_response(&mut call).await.unwrap();
+    assert!(
+        matches!(
+            failed.payload,
+            Some(channel_response::Payload::ConfigFailed(cf))
+                if cf.seq == 20 && cf.reason == ConfigFailureReason::Unavailable as i32
+        ),
+        "expected ConfigFailed(Unavailable) when terminal has active draft, got {:?}",
+        failed.payload
+    );
+    assert!(
+        mock_core.sent_texts.lock().await.is_empty(),
+        "SetConfig must not send slash commands on top of an active user draft"
+    );
+    assert!(
+        mock_core.sent_keys.lock().await.is_empty(),
+        "SetConfig must not send any keys when terminal has an active draft"
+    );
+
+    call.close_requests();
+    dispatch.abort();
+    core_handle.abort();
+    let _ = fs::remove_dir_all(&root);
+}
