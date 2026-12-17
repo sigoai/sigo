@@ -11,6 +11,7 @@
 
 use sigo_types::secret::SecretKey32;
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -19,7 +20,7 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 #[cfg(unix)]
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::AsFd;
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use base64::Engine;
@@ -28,6 +29,8 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sigo_channel::mux_frames::StreamOptions;
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
+#[cfg(unix)]
+use sigo_platform::fd::InheritableFd;
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_protocol::{
     DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_RUNTIME_INTERNAL_BOT_EVENTS,
@@ -37,15 +40,14 @@ use sigo_protocol::{
     METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
 };
 use sigo_rpc::{
-    FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, StatusCode, Trailer, encode_trailer_frame,
+    FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, StatusCode, Trailer, encode_open_header,
+    encode_trailer_frame, in_rpc_span, new_trace_id,
 };
 use sigo_store::open_query_only_existing;
 use tokio::net::UnixStream;
 use tokio::process::Command as TokioCommand;
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
-#[cfg(unix)]
-use crate::handoff::dup_inheritable_fd;
 use crate::health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, now_unix_ms, startup_retry_delay_ms_with_bounds,
 };
@@ -1038,7 +1040,24 @@ impl RuntimeSupervisor {
     /// Transparently forwards any Runtime-owned Protobuf RPC stream (unary or streaming) over the
     /// daemon <-> runtime mux, waking Runtime on demand and returning structured
     /// `Trailer(Unavailable, "runtime_unavailable")` if Runtime cannot serve the call.
-    pub async fn forward_rpc_stream(&self, incoming: MuxStream, header: OpenHeader) {
+    ///
+    /// Runtime enforces the deadline. The call keeps its trace ID, or gets one here if it has none.
+    pub async fn forward_rpc_stream(
+        &self,
+        incoming: MuxStream,
+        mut header: OpenHeader,
+        caller_kind: &'static str,
+    ) {
+        if header.trace_id.is_empty() {
+            header.trace_id = new_trace_id();
+        }
+        let (method, trace_id) = (header.method.clone(), header.trace_id.clone());
+        let stream_id = incoming.id();
+        let call = self.forward_call(incoming, header);
+        in_rpc_span(&method, stream_id, &trace_id, caller_kind, call).await;
+    }
+
+    async fn forward_call(&self, incoming: MuxStream, header: OpenHeader) {
         let _guard = self.enter_in_flight();
         let active = match self.ensure_active(RuntimeWakeSource::Request).await {
             Ok(active) => active,
@@ -1052,7 +1071,7 @@ impl RuntimeSupervisor {
         let upstream = match active.session.open_stream(
             StreamOptions::new(opts.priority)
                 .with_compressible(opts.compressible)
-                .with_metadata(opts.metadata.clone()),
+                .with_metadata(encode_open_header(&header)),
         ) {
             Ok(stream) => Arc::new(stream),
             Err(err) => {
@@ -1100,7 +1119,15 @@ impl RuntimeSupervisor {
         let r2c = tokio::spawn(async move {
             let mut saw_trailer = false;
             loop {
-                match r2c_up.recv().await {
+                let received = tokio::select! {
+                    received = r2c_up.recv() => received,
+                    // A unary caller half-closes at once, so the other task no longer sees a reset.
+                    () = r2c_in.cancelled() => {
+                        r2c_up.reset();
+                        return;
+                    }
+                };
+                match received {
                     Ok(Some(frame)) => {
                         if frame.first() == Some(&FRAME_TRAILER) {
                             saw_trailer = true;
@@ -1370,14 +1397,12 @@ impl RuntimeSupervisor {
             self.record_failure(format!("Could not configure Runtime socket: {err}"), false)
         })?;
 
-        let inherited_fd = dup_inheritable_fd(child_std.as_raw_fd()).map_err(|err| {
+        let inherited_fd = InheritableFd::duplicate(&child_std).map_err(|err| {
             self.record_failure(
                 format!("Could not prepare Runtime channel fd: {err}"),
                 false,
             )
         })?;
-        // SAFETY: `inherited_fd` is uniquely owned by this guard and dropped right after spawn.
-        let inherited_guard = unsafe { OwnedFd::from_raw_fd(inherited_fd) };
         drop(child_std);
 
         let environment_id = read_environment_snapshot(&self.inner.config.state_dir)
@@ -1394,14 +1419,14 @@ impl RuntimeSupervisor {
             .arg("--environment-id")
             .arg(&environment_id)
             .arg("--fd")
-            .arg(inherited_fd.to_string())
+            .arg(inherited_fd.number().to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
 
         let spawn_res = cmd.spawn();
         // Close parent's copy of the child socket end immediately so child exit produces EOF.
-        drop(inherited_guard);
+        drop(inherited_fd);
 
         let mut child = spawn_res.map_err(|err| {
             self.record_failure(
@@ -1651,17 +1676,9 @@ fn emit_runtime_lifecycle_notice(line: &str) {
     if is_daemon_run && !is_json {
         #[cfg(unix)]
         {
-            let mut msg = String::with_capacity(line.len() + 1);
-            msg.push_str(line);
-            msg.push('\n');
-            let bytes = msg.as_bytes();
-            // SAFETY: writing a short (< PIPE_BUF) valid UTF-8 byte slice to `STDOUT_FILENO`.
-            unsafe {
-                let _ = libc::write(
-                    libc::STDOUT_FILENO,
-                    bytes.as_ptr().cast::<libc::c_void>(),
-                    bytes.len(),
-                );
+            // A duplicate descriptor writes without the lock that `std::io::stdout` takes.
+            if let Ok(stdout) = std::io::stdout().as_fd().try_clone_to_owned() {
+                let _ = std::fs::File::from(stdout).write_all(format!("{line}\n").as_bytes());
             }
         }
     }

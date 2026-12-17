@@ -42,6 +42,8 @@ const scope = scoped ? packages.flatMap((name) => ["-p", name]) : ["--workspace"
  * - `workspaceOnly` drops the check from a `-p` run.
  */
 const CHECKS = [
+  // Reads source text only, so it fails before anything compiles.
+  { tool: "cargo", command: process.execPath, args: ["tooling/check/rust-invariants.mjs"] },
   { tool: "rustfmt", args: ["fmt", ...(scoped ? scope : ["--all"]), "--check"] },
   // Production code, including build scripts, must not panic.
   {

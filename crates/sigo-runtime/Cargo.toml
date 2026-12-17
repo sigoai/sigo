@@ -41,7 +41,7 @@ webpki-roots.workspace = true
 zeroize.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-libc.workspace = true
+sigo-platform = { workspace = true, features = ["fd", "process"] }
 
 # Not on the workspace lints yet: production panics remain. SIGO-987 restores `workspace = true`.
 [lints.clippy]

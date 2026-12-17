@@ -8,14 +8,14 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
-use std::os::fd::FromRawFd;
-#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use prost::Message;
 use serde::Deserialize;
 use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
+#[cfg(unix)]
+use sigo_platform::fd::adopt_inherited_fd;
 use sigo_protocol::environment::v1::{
     ComputerMutationAction, ComputerMutationOutcome, DaemonDescriptor, DiagnosticsRequest,
     DiagnosticsResponse, EnvironmentHeartbeat, EnvironmentSnapshotReason, HelloRequest,
@@ -69,7 +69,7 @@ use crate::core_probe::CoreConfig;
 use crate::files::FilesManager;
 use crate::files::rpc::register_files_handlers;
 #[cfg(unix)]
-use crate::handoff::{bind_atomic_generation_socket, set_cloexec};
+use crate::handoff::bind_atomic_generation_socket;
 use crate::layout::{LayoutManager, register_layout_handlers};
 use crate::live_preview::register_live_preview_rpc_handlers;
 use crate::notifications::NotificationsManager;
@@ -125,6 +125,8 @@ pub struct DaemonRpcState {
     pub runtime: RuntimeSupervisor,
     pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
     pub allow_remote_writes: bool,
+    /// Directory where Claude Code keeps its sessions and transcripts.
+    pub claude_home: PathBuf,
 }
 
 impl DaemonRpcState {
@@ -204,7 +206,7 @@ pub enum ListenerStartMode {
     Fresh,
     /// Adopt an inherited listening socket fd from a planned restart handoff.
     #[cfg(unix)]
-    InheritedFd { fd: i32, socket_path: PathBuf },
+    InheritedFd { fd: u32, socket_path: PathBuf },
     /// Bind a new generation socket and atomically swap a symlink over the stable socket path.
     #[cfg(unix)]
     AtomicGenerationSwap,
@@ -233,10 +235,7 @@ pub fn start_local_rpc_listener_with_mode(
     let (listener, socket_path, generation_socket_path) = match mode {
         #[cfg(unix)]
         ListenerStartMode::InheritedFd { fd, socket_path } => {
-            let _ = set_cloexec(fd);
-            // SAFETY: `fd` is a uniquely inherited listening Unix domain socket transferred across
-            // planned daemon restart via `HandoffEnvelope`.
-            let std_listener = unsafe { std::os::unix::net::UnixListener::from_raw_fd(fd) };
+            let std_listener = std::os::unix::net::UnixListener::from(adopt_inherited_fd(fd)?);
             std_listener.set_nonblocking(true)?;
             let tokio_listener = UnixListener::from_std(std_listener)?;
             let resolved = if socket_path.as_os_str().is_empty() {
@@ -349,7 +348,8 @@ pub async fn serve_authenticated_mux_session_with_options(
     close_clients_rx: &mut watch::Receiver<bool>,
     early_inbox: bool,
 ) {
-    let server = Arc::new(RpcServer::new(session.clone()));
+    let caller_kind = peer.origin.caller_kind();
+    let server = Arc::new(RpcServer::new(session.clone()).with_caller_kind(caller_kind));
     register_access_handlers(
         &server,
         Arc::clone(&state),
@@ -468,7 +468,9 @@ pub async fn serve_authenticated_mux_session_with_options(
                 }
                 let runtime = dispatch_state.runtime.clone();
                 tokio::spawn(async move {
-                    runtime.forward_rpc_stream(mux_stream, hdr).await;
+                    runtime
+                        .forward_rpc_stream(mux_stream, hdr, caller_kind)
+                        .await;
                 });
             } else {
                 let srv = Arc::clone(&dispatch_server);
@@ -882,7 +884,7 @@ pub fn register_terminal_handlers_for_caller(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_TERMINAL_SEND_INPUT, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_TERMINAL_SEND_INPUT, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
@@ -1420,7 +1422,7 @@ pub fn register_agent_handlers(
     {
         let state = Arc::clone(&state);
         let peer = peer.clone();
-        server.handle_unary_bytes(METHOD_AGENT_REPLY, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_AGENT_REPLY, move |body, _ctx| {
             let state = Arc::clone(&state);
             let peer = peer.clone();
             async move {
@@ -1577,7 +1579,7 @@ pub fn register_computer_handlers(
     {
         let state = Arc::clone(&state);
         let peer = peer.clone();
-        server.handle_unary_bytes(METHOD_COMPUTER_MUTATE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_COMPUTER_MUTATE, move |body, _ctx| {
             let state = Arc::clone(&state);
             let peer = peer.clone();
             async move {

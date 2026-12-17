@@ -1,12 +1,11 @@
-//! Planned daemon restart handoff: owner-only `handoff.pb` persistence, Unix FD inheritance /
-//! `SCM_RIGHTS` passing, and atomic socket-generation symlink swap fallback (ADR-0072 / SIGO-819).
+//! Planned daemon restart handoff: owner-only `handoff.pb` persistence and atomic
+//! socket-generation symlink swap fallback (ADR-0072 / SIGO-819). The descriptors named in the file
+//! are inherited through `sigo_platform::fd`.
 
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
-#[cfg(unix)]
-use std::os::fd::RawFd;
 #[cfg(unix)]
 use std::os::unix::fs::{PermissionsExt, symlink};
 
@@ -202,141 +201,6 @@ pub fn take_handoff_file(path: &Path) -> io::Result<HandoffEnvelope> {
     Ok(env)
 }
 
-/// Duplicates `fd` with `FD_CLOEXEC` cleared so a spawned child daemon process inherits it.
-#[cfg(unix)]
-pub fn dup_inheritable_fd(fd: RawFd) -> io::Result<RawFd> {
-    // SAFETY: `dup` duplicates a valid open file descriptor and returns a new fd without FD_CLOEXEC.
-    let new_fd = unsafe { libc::dup(fd) };
-    if new_fd < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    clear_cloexec(new_fd)?;
-    Ok(new_fd)
-}
-
-/// Clears `FD_CLOEXEC` on an open file descriptor so it survives `exec`.
-#[cfg(unix)]
-pub fn clear_cloexec(fd: RawFd) -> io::Result<()> {
-    // SAFETY: `fcntl(F_GETFD)` / `fcntl(F_SETFD)` operate on an open file descriptor.
-    unsafe {
-        let flags = libc::fcntl(fd, libc::F_GETFD);
-        if flags < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC) < 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
-}
-
-/// Restores `FD_CLOEXEC` on an inherited file descriptor inside the new process.
-#[cfg(unix)]
-pub fn set_cloexec(fd: RawFd) -> io::Result<()> {
-    // SAFETY: `fcntl(F_GETFD)` / `fcntl(F_SETFD)` operate on an open file descriptor.
-    unsafe {
-        let flags = libc::fcntl(fd, libc::F_GETFD);
-        if flags < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) < 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
-}
-
-/// Sends file descriptors over a connected Unix stream socket using `SCM_RIGHTS`.
-#[cfg(unix)]
-pub fn send_fds_scm_rights(sock_fd: RawFd, fds: &[RawFd]) -> io::Result<()> {
-    if fds.is_empty() {
-        return Ok(());
-    }
-    let mut dummy = [1u8; 1];
-    let mut iov = libc::iovec {
-        iov_base: dummy.as_mut_ptr().cast(),
-        iov_len: dummy.len(),
-    };
-    let data_len = std::mem::size_of_val(fds);
-    // SAFETY: `CMSG_SPACE` computes aligned ancillary buffer size for `data_len`.
-    let cmsg_space = unsafe { libc::CMSG_SPACE(data_len as u32) as usize };
-    let mut ctrl = vec![0u8; cmsg_space];
-
-    // SAFETY: zeroed msghdr populated with valid iov and ancillary buffer pointers.
-    unsafe {
-        let mut msg: libc::msghdr = std::mem::zeroed();
-        msg.msg_iov = &mut iov;
-        msg.msg_iovlen = 1;
-        msg.msg_control = ctrl.as_mut_ptr().cast();
-        msg.msg_controllen = cmsg_space as _;
-
-        let cmsg = libc::CMSG_FIRSTHDR(&msg);
-        if cmsg.is_null() {
-            return Err(io::Error::other("CMSG_FIRSTHDR returned null"));
-        }
-        (*cmsg).cmsg_level = libc::SOL_SOCKET;
-        (*cmsg).cmsg_type = libc::SCM_RIGHTS;
-        (*cmsg).cmsg_len = libc::CMSG_LEN(data_len as u32) as _;
-        std::ptr::copy_nonoverlapping(fds.as_ptr().cast::<u8>(), libc::CMSG_DATA(cmsg), data_len);
-
-        let sent = libc::sendmsg(sock_fd, &msg, 0);
-        if sent < 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
-}
-
-/// Receives up to `max_fds` file descriptors over a Unix stream socket using `SCM_RIGHTS`.
-#[cfg(unix)]
-pub fn recv_fds_scm_rights(sock_fd: RawFd, max_fds: usize) -> io::Result<Vec<RawFd>> {
-    if max_fds == 0 {
-        return Ok(Vec::new());
-    }
-    let mut dummy = [0u8; 1];
-    let mut iov = libc::iovec {
-        iov_base: dummy.as_mut_ptr().cast(),
-        iov_len: dummy.len(),
-    };
-    let data_len = max_fds * std::mem::size_of::<RawFd>();
-    // SAFETY: `CMSG_SPACE` computes aligned ancillary buffer size.
-    let cmsg_space = unsafe { libc::CMSG_SPACE(data_len as u32) as usize };
-    let mut ctrl = vec![0u8; cmsg_space];
-
-    let mut received = Vec::new();
-    // SAFETY: `recvmsg` reads into properly sized `iov` and `ctrl` buffers.
-    unsafe {
-        let mut msg: libc::msghdr = std::mem::zeroed();
-        msg.msg_iov = &mut iov;
-        msg.msg_iovlen = 1;
-        msg.msg_control = ctrl.as_mut_ptr().cast();
-        msg.msg_controllen = cmsg_space as _;
-
-        let n = libc::recvmsg(sock_fd, &mut msg, 0);
-        if n < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let mut cmsg = libc::CMSG_FIRSTHDR(&msg);
-        while !cmsg.is_null() {
-            if (*cmsg).cmsg_level == libc::SOL_SOCKET && (*cmsg).cmsg_type == libc::SCM_RIGHTS {
-                let header_len = libc::CMSG_LEN(0) as usize;
-                let total_len = (*cmsg).cmsg_len as usize;
-                if total_len > header_len {
-                    let count = (total_len - header_len) / std::mem::size_of::<RawFd>();
-                    let ptr = libc::CMSG_DATA(cmsg).cast::<RawFd>();
-                    for i in 0..count {
-                        let fd = std::ptr::read_unaligned(ptr.add(i));
-                        let _ = set_cloexec(fd);
-                        received.push(fd);
-                    }
-                }
-            }
-            cmsg = libc::CMSG_NXTHDR(&msg, cmsg);
-        }
-    }
-    Ok(received)
-}
-
 /// Fallback when listener fd inheritance is unavailable: binds a new generation Unix socket
 /// (`<stem>-<16hex>.sock`, `0600`) in the same `0700` directory and atomically `rename`s a symlink
 /// onto `stable_socket_path` (ADR-0062).
@@ -368,8 +232,6 @@ pub fn bind_atomic_generation_socket(
 
 #[cfg(test)]
 mod tests {
-    use std::os::fd::AsRawFd;
-    use std::os::unix::net::UnixStream;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     use super::*;
@@ -450,23 +312,6 @@ mod tests {
         assert!(!path.exists(), "handoff file must be unlinked after take");
 
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn scm_rights_transfers_live_unix_socket_fd() {
-        let (tx_sock, rx_sock) = UnixStream::pair().unwrap();
-        let (mut payload_a, payload_b) = UnixStream::pair().unwrap();
-
-        send_fds_scm_rights(tx_sock.as_raw_fd(), &[payload_b.as_raw_fd()]).unwrap();
-        let received = recv_fds_scm_rights(rx_sock.as_raw_fd(), 4).unwrap();
-        assert_eq!(received.len(), 1);
-
-        // SAFETY: `received[0]` is a newly received valid UnixStream fd.
-        let mut adopted: UnixStream = unsafe { std::os::fd::FromRawFd::from_raw_fd(received[0]) };
-        payload_a.write_all(b"ping").unwrap();
-        let mut buf = [0u8; 4];
-        std::io::Read::read_exact(&mut adopted, &mut buf).unwrap();
-        assert_eq!(&buf, b"ping");
     }
 
     #[test]

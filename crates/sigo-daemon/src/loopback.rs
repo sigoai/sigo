@@ -1938,8 +1938,7 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 fn current_uid() -> u32 {
     #[cfg(unix)]
     {
-        // SAFETY: `geteuid()` is a standard, thread-safe POSIX syscall with no preconditions.
-        unsafe { libc::geteuid() }
+        sigo_platform::host::effective_user_id()
     }
     #[cfg(not(unix))]
     {

@@ -586,7 +586,7 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_DELETE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_BOTS_DELETE, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -633,7 +633,7 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_SEND_MESSAGE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_BOTS_SEND_MESSAGE, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -646,7 +646,7 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_STOP_TURN, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_BOTS_STOP_TURN, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -674,7 +674,7 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_ANSWER_DECISION, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_BOTS_ANSWER_DECISION, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -687,7 +687,7 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_REPLY_DECISION, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_BOTS_REPLY_DECISION, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -700,7 +700,7 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_COMPACT, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_BOTS_COMPACT, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -728,7 +728,7 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_CREATE_TASK, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_BOTS_CREATE_TASK, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -741,7 +741,7 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_UPDATE_TASK, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_BOTS_UPDATE_TASK, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -754,16 +754,19 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_CORRECT_DELEGATED, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req =
-                    CorrectDelegatedAnswerRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.tasks.correct_delegated_answer(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_BOTS_CORRECT_DELEGATED,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.activity.acquire_lease();
+                    let req = CorrectDelegatedAnswerRequest::decode(body.as_slice())
+                        .map_err(decode_err)?;
+                    let resp = state.tasks.correct_delegated_answer(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 
     {
@@ -798,19 +801,23 @@ pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) 
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_SUBMIT_DELIVERY_PROOF, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req =
-                    SubmitDeliveryProofRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp =
-                    tokio::task::spawn_blocking(move || state.proofs.submit_delivery_proof(req))
-                        .await
-                        .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_BOTS_SUBMIT_DELIVERY_PROOF,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let _lease = state.activity.acquire_lease();
+                    let req =
+                        SubmitDeliveryProofRequest::decode(body.as_slice()).map_err(decode_err)?;
+                    let resp = tokio::task::spawn_blocking(move || {
+                        state.proofs.submit_delivery_proof(req)
+                    })
+                    .await
+                    .map_err(internal_err)??;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 
     {

@@ -5,17 +5,16 @@
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-#[cfg(target_os = "macos")]
-use std::process::Stdio;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
+use sigo_platform::service::{
+    Launchd, OsServiceManager, ServiceControlError, ServiceUnit, Systemd, UnitState,
+};
 use sigo_service_client::ServiceOrigin;
 use thiserror::Error;
 use uuid::Uuid;
@@ -32,11 +31,25 @@ pub const LEGACY_TS_SERVICE_PREFIX: &str = "sh.sigo.daemon.";
 /// Desktop bundle attribution preserved on macOS LaunchAgents (ADR-0062).
 pub const ASSOCIATED_BUNDLE_ID: &str = "sh.sigo.desktop";
 
+/// Code signature that a macOS runtime executable must carry.
+const RUNTIME_CODE_REQUIREMENT: &str = r#"identifier "sh.sigo.cli" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ServiceManagerKind {
     Launchd,
     Systemd,
+}
+
+impl ServiceManagerKind {
+    fn control(self) -> &'static dyn OsServiceManager {
+        static LAUNCHD: Launchd = Launchd::new();
+        static SYSTEMD: Systemd = Systemd::new();
+        match self {
+            Self::Launchd => &LAUNCHD,
+            Self::Systemd => &SYSTEMD,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -76,6 +89,15 @@ pub struct ServiceRegistration {
     pub service_origin: String,
 }
 
+impl ServiceRegistration {
+    fn unit(&self) -> ServiceUnit {
+        ServiceUnit {
+            label: self.label.clone(),
+            definition: self.definition.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServiceStatus {
     pub installed: bool,
@@ -107,6 +129,37 @@ impl ServiceError {
 
     pub fn is_usage(&self) -> bool {
         matches!(self, Self::Usage { .. })
+    }
+}
+
+fn control_error(kind: ServiceManagerKind, error: ServiceControlError) -> ServiceError {
+    let (message, next) = match (error, kind) {
+        (ServiceControlError::ToolUnavailable, _) => (
+            "Could not reach the system service manager.".to_owned(),
+            "sigo daemon status",
+        ),
+        (ServiceControlError::NoUserSession, ServiceManagerKind::Launchd) => (
+            "Could not reach launchd for this user. Sign in to the macOS desktop and try again."
+                .to_owned(),
+            "sigo daemon status",
+        ),
+        (ServiceControlError::NoUserSession, ServiceManagerKind::Systemd) => (
+            "Could not reach systemd for this user. Sign in to a session with a systemd user manager."
+                .to_owned(),
+            "systemctl --user status",
+        ),
+        (ServiceControlError::Refused(action), _) => (
+            format!("Could not {action} the Host daemon service."),
+            "sigo daemon status",
+        ),
+        (ServiceControlError::StopTimeout, _) => (
+            "Could not stop the Host daemon service.".to_owned(),
+            "sigo daemon status",
+        ),
+    };
+    ServiceError::Failed {
+        message,
+        next: next.to_owned(),
     }
 }
 
@@ -343,26 +396,7 @@ pub fn resolve_current_runtime(
 pub fn verify_runtime_signature(executable: &Path) -> Result<(), ServiceError> {
     #[cfg(target_os = "macos")]
     {
-        let requirement = r#"identifier "sh.sigo.cli" and anchor apple generic and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"#;
-        let output = Command::new("/usr/bin/codesign")
-            .args([
-                "--verify",
-                "--strict",
-                "--check-notarization",
-                &format!("-R={requirement}"),
-            ])
-            .arg(executable)
-            .env("LC_ALL", "C")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        match output {
-            Ok(status) if status.success() => Ok(()),
-            _ => Err(ServiceError::Failed {
-                message: "The Sigo runtime must be signed and notarized.".to_owned(),
-                next: "sigo update".to_owned(),
-            }),
-        }
+        verify_signature(&Launchd::new(), executable)
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -371,10 +405,28 @@ pub fn verify_runtime_signature(executable: &Path) -> Result<(), ServiceError> {
     }
 }
 
+fn verify_signature(control: &dyn OsServiceManager, executable: &Path) -> Result<(), ServiceError> {
+    if control.verifies_signature(executable, RUNTIME_CODE_REQUIREMENT) {
+        return Ok(());
+    }
+    Err(ServiceError::Failed {
+        message: "The Sigo runtime must be signed and notarized.".to_owned(),
+        next: "sigo update".to_owned(),
+    })
+}
+
 /// Idempotently unregisters and removes any legacy TypeScript `sh.sigo.daemon.*` LaunchAgents
 /// (macOS) or `systemd --user` units (Linux) so the legacy daemon cannot stay resident beside
 /// the Rust daemon (ADR-0072). Returns the labels removed.
 pub fn unregister_legacy_ts_services(home: &Path, manager: ServiceManagerKind) -> Vec<String> {
+    unregister_legacy_units(home, manager, manager.control())
+}
+
+fn unregister_legacy_units(
+    home: &Path,
+    manager: ServiceManagerKind,
+    control: &dyn OsServiceManager,
+) -> Vec<String> {
     let mut removed = Vec::new();
     let (dir, ext) = match manager {
         ServiceManagerKind::Launchd => (home.join("Library").join("LaunchAgents"), ".plist"),
@@ -384,7 +436,6 @@ pub fn unregister_legacy_ts_services(home: &Path, manager: ServiceManagerKind) -
         return removed;
     };
 
-    let mut did_remove_systemd = false;
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name_str) = name.to_str() else {
@@ -393,41 +444,20 @@ pub fn unregister_legacy_ts_services(home: &Path, manager: ServiceManagerKind) -
         if !name_str.starts_with(LEGACY_TS_SERVICE_PREFIX) || !name_str.ends_with(ext) {
             continue;
         }
-        let label = name_str.trim_end_matches(ext).to_owned();
-        let path = entry.path();
-        match manager {
-            ServiceManagerKind::Launchd => {
-                #[cfg(unix)]
-                {
-                    let domain = format!("gui/{}", crate::paths::current_euid());
-                    let target = format!("{domain}/{label}");
-                    let running_pid = run_cmd("/bin/launchctl", &["print", &target])
-                        .ok()
-                        .filter(|out| out.code == 0)
-                        .and_then(|out| launchd_parse_pid(&out.stdout));
-                    let _ = run_cmd("/bin/launchctl", &["bootout", &target]);
-                    if let Some(pid) = running_pid {
-                        let _ = wait_for_pid_exit(pid);
-                    }
-                }
-                let _ = fs::remove_file(&path);
-                removed.push(label);
-            }
-            ServiceManagerKind::Systemd => {
-                let _ = run_cmd(
-                    "/usr/bin/systemctl",
-                    &["--user", "disable", "--now", name_str],
-                );
-                let _ = fs::remove_file(&path);
-                let wants_link = dir.join("default.target.wants").join(name_str);
-                let _ = fs::remove_file(&wants_link);
-                did_remove_systemd = true;
-                removed.push(label);
-            }
+        let unit = ServiceUnit {
+            label: name_str.trim_end_matches(ext).to_owned(),
+            definition: entry.path(),
+        };
+        // The files go away even when the manager does not know the unit.
+        let _ = control.unregister(&unit);
+        let _ = fs::remove_file(&unit.definition);
+        if manager == ServiceManagerKind::Systemd {
+            let _ = fs::remove_file(dir.join("default.target.wants").join(name_str));
         }
+        removed.push(unit.label);
     }
-    if did_remove_systemd {
-        let _ = run_cmd("/usr/bin/systemctl", &["--user", "daemon-reload"]);
+    if !removed.is_empty() {
+        let _ = control.reload();
     }
     removed.sort();
     removed
@@ -572,137 +602,131 @@ fn acquire_registration_lock(home: &Path) -> Result<Connection, ServiceError> {
     Ok(conn)
 }
 
+/// Runs service operations for one registration under the Sigo registration lock.
+struct ServiceController<'a> {
+    reg: &'a ServiceRegistration,
+    control: &'a dyn OsServiceManager,
+}
+
+impl<'a> ServiceController<'a> {
+    fn new(reg: &'a ServiceRegistration) -> Self {
+        Self {
+            reg,
+            control: reg.manager.control(),
+        }
+    }
+
+    fn check<T>(&self, result: Result<T, ServiceControlError>) -> Result<T, ServiceError> {
+        result.map_err(|error| control_error(self.reg.manager, error))
+    }
+
+    fn status(&self) -> Result<ServiceStatus, ServiceError> {
+        let installed = has_service_definition(self.reg)?;
+        let unit = self.check(self.control.status(&self.reg.unit()))?;
+        let state = match unit.state {
+            UnitState::NotLoaded if !installed => ServiceState::NotInstalled,
+            UnitState::NotLoaded | UnitState::Stopped => ServiceState::Stopped,
+            UnitState::Starting => ServiceState::Starting,
+            UnitState::Running => ServiceState::Running,
+            UnitState::Stopping => ServiceState::Stopping,
+            UnitState::Failed => ServiceState::Failed,
+        };
+        Ok(ServiceStatus {
+            installed,
+            state,
+            pid: unit.pid,
+        })
+    }
+
+    fn install(&self) -> Result<InstallServiceOutcome, ServiceError> {
+        let reg = self.reg;
+        let _lock = acquire_registration_lock(&reg.home)?;
+        let remove_legacy = || unregister_legacy_units(&reg.home, reg.manager, self.control);
+        let removed_legacy_services = if has_service_definition(reg)? {
+            let removed = remove_legacy();
+            let _ = ensure_interactive_definition(reg);
+            removed
+        } else {
+            let (executable, _version) = resolve_current_runtime(&reg.home)?;
+            verify_signature(self.control, &executable)?;
+            let removed = remove_legacy();
+            write_service_definition(reg, &executable)?;
+            removed
+        };
+        self.check(self.control.register(&reg.unit(), is_backing_off(reg)))?;
+        Ok(InstallServiceOutcome {
+            status: self.status()?,
+            removed_legacy_services,
+        })
+    }
+
+    fn uninstall(&self) -> Result<ServiceStatus, ServiceError> {
+        let _lock = acquire_registration_lock(&self.reg.home)?;
+        if self.status()?.state != ServiceState::NotInstalled {
+            self.check(self.control.unregister(&self.reg.unit()))?;
+            let _ = fs::remove_file(&self.reg.definition);
+            self.check(self.control.reload())?;
+        }
+        self.status()
+    }
+
+    fn start(&self) -> Result<ServiceStatus, ServiceError> {
+        let _lock = self.lock_installed()?;
+        let _ = ensure_interactive_definition(self.reg);
+        let retry_now = is_backing_off(self.reg);
+        self.check(self.control.start(&self.reg.unit(), retry_now))?;
+        self.status()
+    }
+
+    fn stop(&self) -> Result<ServiceStatus, ServiceError> {
+        let _lock = self.lock_installed()?;
+        self.check(self.control.stop(&self.reg.unit()))?;
+        self.status()
+    }
+
+    fn restart(&self) -> Result<ServiceStatus, ServiceError> {
+        let _lock = self.lock_installed()?;
+        let _ = ensure_interactive_definition(self.reg);
+        self.check(self.control.restart(&self.reg.unit()))?;
+        self.status()
+    }
+
+    fn lock_installed(&self) -> Result<Connection, ServiceError> {
+        let lock = acquire_registration_lock(&self.reg.home)?;
+        if has_service_definition(self.reg)? {
+            return Ok(lock);
+        }
+        Err(ServiceError::Failed {
+            message: "The Host daemon service is not installed.".to_owned(),
+            next: "sigo daemon install".to_owned(),
+        })
+    }
+}
+
 /// Queries the current OS service manager status without modifying anything on disk.
 pub fn query_service_status(reg: &ServiceRegistration) -> Result<ServiceStatus, ServiceError> {
-    let installed = has_service_definition(reg)?;
-    match reg.manager {
-        ServiceManagerKind::Launchd => launchd_status(reg, installed),
-        ServiceManagerKind::Systemd => systemd_status(reg, installed),
-    }
+    ServiceController::new(reg).status()
 }
 
 /// Installs and starts the Host daemon OS user service, idempotently removing legacy `sh.sigo.daemon.*`.
 pub fn install_service(reg: &ServiceRegistration) -> Result<InstallServiceOutcome, ServiceError> {
-    let _lock = acquire_registration_lock(&reg.home)?;
-    let installed = has_service_definition(reg)?;
-    let removed_legacy_services = if !installed {
-        let (executable, _version) = resolve_current_runtime(&reg.home)?;
-        verify_runtime_signature(&executable)?;
-        let removed = unregister_legacy_ts_services(&reg.home, reg.manager);
-        write_service_definition(reg, &executable)?;
-        removed
-    } else {
-        let removed = unregister_legacy_ts_services(&reg.home, reg.manager);
-        let _ = ensure_interactive_definition(reg);
-        removed
-    };
-
-    match reg.manager {
-        ServiceManagerKind::Launchd => launchd_start(reg)?,
-        ServiceManagerKind::Systemd => systemd_enable_now(reg)?,
-    }
-    Ok(InstallServiceOutcome {
-        status: query_service_status(reg)?,
-        removed_legacy_services,
-    })
+    ServiceController::new(reg).install()
 }
 
 pub fn uninstall_service(reg: &ServiceRegistration) -> Result<ServiceStatus, ServiceError> {
-    let _lock = acquire_registration_lock(&reg.home)?;
-    let current = query_service_status(reg)?;
-    if current.state != ServiceState::NotInstalled {
-        match reg.manager {
-            ServiceManagerKind::Launchd => {
-                launchd_bootout(reg)?;
-                let _ = fs::remove_file(&reg.definition);
-            }
-            ServiceManagerKind::Systemd => {
-                let unit = reg
-                    .definition
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("");
-                require_ok(
-                    "/usr/bin/systemctl",
-                    &["--user", "disable", "--now", unit],
-                    "unregister",
-                )?;
-                let _ = fs::remove_file(&reg.definition);
-                require_ok("/usr/bin/systemctl", &["--user", "daemon-reload"], "reload")?;
-            }
-        }
-    }
-    query_service_status(reg)
+    ServiceController::new(reg).uninstall()
 }
 
 pub fn start_service(reg: &ServiceRegistration) -> Result<ServiceStatus, ServiceError> {
-    let _lock = acquire_registration_lock(&reg.home)?;
-    if !has_service_definition(reg)? {
-        return Err(ServiceError::Failed {
-            message: "The Host daemon service is not installed.".to_owned(),
-            next: "sigo daemon install".to_owned(),
-        });
-    }
-    let _ = ensure_interactive_definition(reg);
-    match reg.manager {
-        ServiceManagerKind::Launchd => launchd_start(reg)?,
-        ServiceManagerKind::Systemd => {
-            systemd_reload_if_needed(reg)?;
-            let unit = unit_name(reg);
-            let action = if is_backing_off(reg) {
-                "restart"
-            } else {
-                "start"
-            };
-            require_ok("/usr/bin/systemctl", &["--user", action, unit], "start")?;
-        }
-    }
-    query_service_status(reg)
+    ServiceController::new(reg).start()
 }
 
 pub fn stop_service(reg: &ServiceRegistration) -> Result<ServiceStatus, ServiceError> {
-    let _lock = acquire_registration_lock(&reg.home)?;
-    if !has_service_definition(reg)? {
-        return Err(ServiceError::Failed {
-            message: "The Host daemon service is not installed.".to_owned(),
-            next: "sigo daemon install".to_owned(),
-        });
-    }
-    match reg.manager {
-        ServiceManagerKind::Launchd => launchd_bootout(reg)?,
-        ServiceManagerKind::Systemd => {
-            let unit = unit_name(reg);
-            require_ok("/usr/bin/systemctl", &["--user", "stop", unit], "stop")?;
-        }
-    }
-    query_service_status(reg)
+    ServiceController::new(reg).stop()
 }
 
 pub fn restart_service(reg: &ServiceRegistration) -> Result<ServiceStatus, ServiceError> {
-    let _lock = acquire_registration_lock(&reg.home)?;
-    if !has_service_definition(reg)? {
-        return Err(ServiceError::Failed {
-            message: "The Host daemon service is not installed.".to_owned(),
-            next: "sigo daemon install".to_owned(),
-        });
-    }
-    let _ = ensure_interactive_definition(reg);
-    match reg.manager {
-        ServiceManagerKind::Launchd => {
-            launchd_bootout(reg)?;
-            launchd_start(reg)?;
-        }
-        ServiceManagerKind::Systemd => {
-            systemd_reload_if_needed(reg)?;
-            let unit = unit_name(reg);
-            require_ok(
-                "/usr/bin/systemctl",
-                &["--user", "restart", unit],
-                "restart",
-            )?;
-        }
-    }
-    query_service_status(reg)
+    ServiceController::new(reg).restart()
 }
 
 /// Reads the last 100 lines of the Host daemon logs (preferring bounded `tracing` logs in
@@ -732,24 +756,11 @@ pub fn read_service_logs(reg: &ServiceRegistration) -> Result<String, ServiceErr
     Ok(out)
 }
 
-/// Queries Linux `loginctl show-user <uid> --property=Linger --value`.
+/// Reports whether systemd keeps this user's services running after logout (`loginctl` Linger).
 pub fn query_systemd_linger() -> Option<bool> {
     #[cfg(target_os = "linux")]
     {
-        let uid = crate::paths::current_euid().to_string();
-        let out = run_cmd(
-            "/usr/bin/loginctl",
-            &["show-user", &uid, "--property=Linger", "--value"],
-        )
-        .ok()?;
-        if out.code == 0 {
-            match out.stdout.trim() {
-                "yes" => return Some(true),
-                "no" => return Some(false),
-                _ => {}
-            }
-        }
-        None
+        Systemd::new().lingers()
     }
     #[cfg(not(target_os = "linux"))]
     {
@@ -762,241 +773,6 @@ fn is_backing_off(reg: &ServiceRegistration) -> bool {
         read_startup_health(&reg.state_directory).ok().flatten(),
         Some(StartupHealth::Failed { .. })
     )
-}
-
-fn unit_name(reg: &ServiceRegistration) -> &str {
-    reg.definition
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("")
-}
-
-struct CmdOutput {
-    code: i32,
-    stdout: String,
-    stderr: String,
-}
-
-fn run_cmd(program: &str, args: &[&str]) -> Result<CmdOutput, ServiceError> {
-    let output = Command::new(program)
-        .args(args)
-        .env("LC_ALL", "C")
-        .output()
-        .map_err(|_| ServiceError::Failed {
-            message: "Could not reach the system service manager.".to_owned(),
-            next: "sigo daemon status".to_owned(),
-        })?;
-    Ok(CmdOutput {
-        code: output.status.code().unwrap_or(-1),
-        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
-        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
-    })
-}
-
-fn require_ok(program: &str, args: &[&str], action: &str) -> Result<(), ServiceError> {
-    let out = run_cmd(program, args)?;
-    if out.code != 0 {
-        return Err(ServiceError::Failed {
-            message: format!("Could not {action} the Host daemon service."),
-            next: "sigo daemon status".to_owned(),
-        });
-    }
-    Ok(())
-}
-
-fn launchd_domain_and_target(reg: &ServiceRegistration) -> (String, String) {
-    #[cfg(unix)]
-    let uid = crate::paths::current_euid();
-    #[cfg(not(unix))]
-    let uid = 0u32;
-    let domain = format!("gui/{uid}");
-    let target = format!("{domain}/{}", reg.label);
-    (domain, target)
-}
-
-fn launchd_query(reg: &ServiceRegistration) -> Result<Option<String>, ServiceError> {
-    let (domain, target) = launchd_domain_and_target(reg);
-    let res = run_cmd("/bin/launchctl", &["print", &target])?;
-    if res.code == 0 {
-        return Ok(Some(res.stdout));
-    }
-    if res.code == 113 || res.stderr.contains("Could not find service") {
-        let dom = run_cmd("/bin/launchctl", &["print", &domain])?;
-        if dom.code == 0 {
-            return Ok(None);
-        }
-    }
-    Err(ServiceError::Failed {
-        message:
-            "Could not reach launchd for this user. Sign in to the macOS desktop and try again."
-                .to_owned(),
-        next: "sigo daemon status".to_owned(),
-    })
-}
-
-fn launchd_parse_pid(output: &str) -> Option<u32> {
-    for line in output.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("pid = ")
-            && let Ok(pid) = rest.trim().parse::<u32>()
-            && pid > 0
-        {
-            return Some(pid);
-        }
-    }
-    None
-}
-
-fn launchd_status(
-    reg: &ServiceRegistration,
-    installed: bool,
-) -> Result<ServiceStatus, ServiceError> {
-    let loaded = launchd_query(reg)?;
-    let pid = loaded.as_deref().and_then(launchd_parse_pid);
-    let state = if pid.is_some() {
-        ServiceState::Running
-    } else if loaded.is_some() {
-        ServiceState::Starting
-    } else if installed {
-        ServiceState::Stopped
-    } else {
-        ServiceState::NotInstalled
-    };
-    Ok(ServiceStatus {
-        installed,
-        state,
-        pid,
-    })
-}
-
-fn launchd_start(reg: &ServiceRegistration) -> Result<(), ServiceError> {
-    let (domain, target) = launchd_domain_and_target(reg);
-    let loaded = launchd_query(reg)?;
-    require_ok("/bin/launchctl", &["enable", &target], "enable")?;
-    let def_str = reg.definition.to_string_lossy().into_owned();
-    if loaded.is_none() {
-        require_ok(
-            "/bin/launchctl",
-            &["bootstrap", &domain, &def_str],
-            "register",
-        )?;
-    } else if loaded.as_deref().and_then(launchd_parse_pid).is_none() {
-        require_ok("/bin/launchctl", &["kickstart", &target], "start")?;
-    } else if is_backing_off(reg) {
-        require_ok("/bin/launchctl", &["kickstart", "-k", &target], "start")?;
-    }
-    Ok(())
-}
-
-fn launchd_bootout(reg: &ServiceRegistration) -> Result<(), ServiceError> {
-    let (_, target) = launchd_domain_and_target(reg);
-    if let Some(loaded) = launchd_query(reg)? {
-        let pid = launchd_parse_pid(&loaded);
-        require_ok("/bin/launchctl", &["bootout", &target], "stop")?;
-        if let Some(pid) = pid {
-            wait_for_pid_exit(pid)?;
-        }
-    }
-    Ok(())
-}
-
-fn wait_for_pid_exit(pid: u32) -> Result<(), ServiceError> {
-    let deadline = Instant::now() + Duration::from_secs(12);
-    while Instant::now() < deadline {
-        if !sigo_store::is_process_alive(pid) {
-            return Ok(());
-        }
-        thread::sleep(Duration::from_millis(100));
-    }
-    Err(ServiceError::Failed {
-        message: "Could not stop the Host daemon service.".to_owned(),
-        next: "sigo daemon status".to_owned(),
-    })
-}
-
-fn systemd_enable_now(reg: &ServiceRegistration) -> Result<(), ServiceError> {
-    let def = reg.definition.to_string_lossy().into_owned();
-    require_ok(
-        "/usr/bin/systemctl",
-        &["--user", "enable", "--now", &def],
-        "register",
-    )
-}
-
-fn systemd_reload_if_needed(reg: &ServiceRegistration) -> Result<(), ServiceError> {
-    let unit = unit_name(reg);
-    let out = run_cmd(
-        "/usr/bin/systemctl",
-        &[
-            "--user",
-            "show",
-            "--property=NeedDaemonReload",
-            "--value",
-            unit,
-        ],
-    )?;
-    if out.code == 0 && out.stdout.trim() == "yes" {
-        require_ok("/usr/bin/systemctl", &["--user", "daemon-reload"], "reload")?;
-    }
-    Ok(())
-}
-
-fn systemd_status(
-    reg: &ServiceRegistration,
-    installed: bool,
-) -> Result<ServiceStatus, ServiceError> {
-    let unit = unit_name(reg);
-    let out = run_cmd(
-        "/usr/bin/systemctl",
-        &[
-            "--user",
-            "show",
-            "--property=LoadState,ActiveState,MainPID",
-            unit,
-        ],
-    )?;
-    if out.stdout.contains("LoadState=not-found\n") {
-        return Ok(ServiceStatus {
-            installed,
-            state: if installed {
-                ServiceState::Stopped
-            } else {
-                ServiceState::NotInstalled
-            },
-            pid: None,
-        });
-    }
-    if out.code != 0 {
-        return Err(ServiceError::Failed {
-            message: "Could not reach systemd for this user. Sign in to a session with a systemd user manager."
-                .to_owned(),
-            next: "systemctl --user status".to_owned(),
-        });
-    }
-    let mut active = "";
-    let mut pid: Option<u32> = None;
-    for line in out.stdout.lines() {
-        if let Some(val) = line.strip_prefix("ActiveState=") {
-            active = val.trim();
-        } else if let Some(val) = line.strip_prefix("MainPID=")
-            && let Ok(parsed) = val.trim().parse::<u32>()
-            && parsed > 0
-        {
-            pid = Some(parsed);
-        }
-    }
-    let state = match active {
-        "active" | "reloading" => ServiceState::Running,
-        "activating" => ServiceState::Starting,
-        "deactivating" => ServiceState::Stopping,
-        "failed" => ServiceState::Failed,
-        _ => ServiceState::Stopped,
-    };
-    Ok(ServiceStatus {
-        installed,
-        state,
-        pid,
-    })
 }
 
 fn create_private_dir(path: &Path) -> Result<(), ServiceError> {
@@ -1015,6 +791,8 @@ fn create_private_dir(path: &Path) -> Result<(), ServiceError> {
 
 #[cfg(test)]
 mod tests {
+    use sigo_platform::service::{FakeServiceManager, ServiceAction};
+
     use super::*;
 
     #[test]
@@ -1065,14 +843,17 @@ mod tests {
         fs::write(&legacy, "legacy").unwrap();
         fs::write(&rust_svc, "rust").unwrap();
 
-        let removed = unregister_legacy_ts_services(&root, ServiceManagerKind::Launchd);
+        let control = FakeServiceManager::default();
+        let removed = unregister_legacy_units(&root, ServiceManagerKind::Launchd, &control);
         assert_eq!(removed, vec!["sh.sigo.daemon.abc123.def456"]);
         assert!(!legacy.exists());
         assert!(rust_svc.exists());
 
         // Second invocation is idempotent.
-        let removed_again = unregister_legacy_ts_services(&root, ServiceManagerKind::Launchd);
+        let removed_again = unregister_legacy_units(&root, ServiceManagerKind::Launchd, &control);
         assert!(removed_again.is_empty());
+        let calls = ["unregister sh.sigo.daemon.abc123.def456", "reload"];
+        assert_eq!(control.calls(), calls);
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -1096,14 +877,17 @@ mod tests {
         std::os::unix::fs::symlink(&legacy_unit, &legacy_link).unwrap();
         fs::write(&rust_unit, "[Unit]\nDescription=Rust\n").unwrap();
 
-        let removed = unregister_legacy_ts_services(&root, ServiceManagerKind::Systemd);
+        let control = FakeServiceManager::default();
+        let removed = unregister_legacy_units(&root, ServiceManagerKind::Systemd, &control);
         assert_eq!(removed, vec!["sh.sigo.daemon.abc123.def456"]);
         assert!(!legacy_unit.exists());
         assert!(!legacy_link.exists());
         assert!(rust_unit.exists());
 
-        let removed_again = unregister_legacy_ts_services(&root, ServiceManagerKind::Systemd);
+        let removed_again = unregister_legacy_units(&root, ServiceManagerKind::Systemd, &control);
         assert!(removed_again.is_empty());
+        let calls = ["unregister sh.sigo.daemon.abc123.def456", "reload"];
+        assert_eq!(control.calls(), calls);
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -1139,6 +923,114 @@ mod tests {
         assert!(!ensure_interactive_definition(&reg).unwrap());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    /// Temporary home with a selected runtime, and a registration inside it.
+    struct TestHome(ServiceRegistration);
+
+    impl TestHome {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!("sigo-service-{}", Uuid::new_v4()));
+            let release = runtime_store_dir(&root).join("versions/1.0.0");
+            fs::create_dir_all(&release).unwrap();
+            let executable = release.join("sigo");
+            fs::write(&executable, "").unwrap();
+            fs::set_permissions(&executable, fs::Permissions::from_mode(0o755)).unwrap();
+            let current = runtime_store_dir(&root).join("current");
+            std::os::unix::fs::symlink("versions/1.0.0", current).unwrap();
+            let state_directory = root.join("state");
+            Self(ServiceRegistration {
+                label: "sh.sigo.host.test".to_owned(),
+                definition: root.join("Library/LaunchAgents/sh.sigo.host.test.plist"),
+                log_file: state_directory.join("logs/service.log"),
+                state_directory,
+                manager: ServiceManagerKind::Launchd,
+                service_origin: "https://api.sigo.sh".to_owned(),
+                home: root,
+            })
+        }
+
+        fn controller<'a>(&'a self, control: &'a FakeServiceManager) -> ServiceController<'a> {
+            ServiceController {
+                reg: &self.0,
+                control,
+            }
+        }
+    }
+
+    impl Drop for TestHome {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0.home);
+        }
+    }
+
+    #[test]
+    fn service_lifecycle_tracks_the_definition_and_the_manager() {
+        let home = TestHome::new();
+        let control = FakeServiceManager::default();
+        let service = home.controller(&control);
+        let state = || service.status().unwrap().state;
+
+        assert_eq!(state(), ServiceState::NotInstalled);
+        let error = service.start().unwrap_err();
+        assert_eq!(error.next(), "sigo daemon install");
+
+        assert_eq!(
+            service.install().unwrap().status.state,
+            ServiceState::Running
+        );
+        assert!(home.0.definition.exists());
+        assert_eq!(service.stop().unwrap().state, ServiceState::Stopped);
+        assert_eq!(service.start().unwrap().state, ServiceState::Running);
+        assert_eq!(service.restart().unwrap().state, ServiceState::Running);
+        let removed = service.uninstall().unwrap();
+        assert_eq!(removed.state, ServiceState::NotInstalled);
+        assert!(!home.0.definition.exists());
+
+        let calls = ["register", "stop", "start", "restart", "unregister"]
+            .map(|call| format!("{call} sh.sigo.host.test"));
+        assert_eq!(
+            control.calls(),
+            [&calls[..], &["reload".to_owned()]].concat()
+        );
+    }
+
+    #[test]
+    fn unsigned_runtime_is_never_registered() {
+        let home = TestHome::new();
+        let control = FakeServiceManager::rejecting_signatures();
+        let error = home.controller(&control).install().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "The Sigo runtime must be signed and notarized."
+        );
+        assert!(!home.0.definition.exists());
+        assert!(control.calls().is_empty());
+    }
+
+    #[test]
+    fn failed_unregistration_keeps_the_definition() {
+        let home = TestHome::new();
+        let control = FakeServiceManager::default();
+        let service = home.controller(&control);
+        service.install().unwrap();
+        control.refuse(ServiceAction::Unregister);
+        let error = service.uninstall().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "Could not unregister the Host daemon service."
+        );
+        assert!(home.0.definition.exists());
+    }
+
+    #[test]
+    fn manager_errors_name_the_next_step() {
+        let next = |kind| {
+            let error = control_error(kind, ServiceControlError::NoUserSession);
+            error.next().to_owned()
+        };
+        assert_eq!(next(ServiceManagerKind::Launchd), "sigo daemon status");
+        assert_eq!(next(ServiceManagerKind::Systemd), "systemctl --user status");
     }
 
     #[test]

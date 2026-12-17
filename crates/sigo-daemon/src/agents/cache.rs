@@ -160,8 +160,7 @@ fn open_no_follow(path: &Path) -> Option<File> {
 
 #[cfg(unix)]
 fn current_uid() -> u32 {
-    // SAFETY: `getuid` has no preconditions and always returns the process real UID.
-    unsafe { libc::getuid() }
+    sigo_platform::host::real_user_id()
 }
 
 fn is_owned_by_current_uid(meta: &Metadata) -> bool {

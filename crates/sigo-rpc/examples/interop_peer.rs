@@ -627,6 +627,9 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
             )
             .with_details(details))
         });
+        server.handle_unary_bytes("/sigo.interop.v1.Test/Hang", |_req, _ctx| {
+            std::future::pending()
+        });
         server.handle(
             "/sigo.interop.v1.Test/Stream",
             Arc::new(|req, resp, _ctx| {
@@ -691,6 +694,20 @@ async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), St
             .map_err(|e| format!("rpc unary echo failed: {e}"))?;
         if reply.app_version != "hello-ts" || reply.features != ["rust-trace"] {
             return Err(format!("rpc echo mismatch: {reply:?}"));
+        }
+
+        // Without a chosen trace ID, the client generates one.
+        let reply: HelloResponse = client
+            .unary(
+                "/sigo.interop.v1.Test/Echo",
+                &hello_request("default-trace"),
+                RpcCallOptions::default(),
+            )
+            .await
+            .map_err(|e| format!("rpc untraced echo failed: {e}"))?;
+        let generated = reply.features.first().map_or("", String::as_str);
+        if generated.len() != 16 || !generated.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(format!("rpc generated trace ID mismatch: {reply:?}"));
         }
 
         // 2. Structured error trailer.

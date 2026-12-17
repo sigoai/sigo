@@ -11,6 +11,7 @@ use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::handoff::{
     HANDOFF_FORMAT_VERSION, HandoffCore, HandoffEnvelope, write_handoff_file,
 };
+use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder, TakeResult,
     TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
@@ -198,6 +199,7 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         managed: false,
         core_config: CoreConfig::from_env(Some(Vec::new())),
         handoff_path: Some(handoff_path.clone()),
+        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
@@ -267,6 +269,7 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
+        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
@@ -489,6 +492,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
+        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
@@ -579,7 +583,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
 
     // Extract emitter PID before sleeping.
     let text1 = String::from_utf8_lossy(&collected).into_owned();
-    let pid: i32 = text1
+    let pid: u32 = text1
         .split("PID=")
         .nth(1)
         .and_then(|s| s.split_whitespace().next())
@@ -660,10 +664,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
     }
 
     // Now overflow the 256 KiB ring while disconnected and verify snapshot=true fallback!
-    // SAFETY: `pid` is the isolated Python emitter spawned by this test.
-    unsafe {
-        libc::kill(pid, libc::SIGUSR1);
-    }
+    signal_process(pid, Signal::User1).unwrap();
     tokio::time::sleep(Duration::from_millis(600)).await;
 
     let stream = client.open_terminal_records_stream().unwrap();

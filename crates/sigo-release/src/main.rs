@@ -1,6 +1,8 @@
 //! CLI tool for packing, Ed25519-signing, verifying, and safely extracting Sigo Rust release
 //! archives in CI and local verification (ADR-0072).
 
+#![forbid(unsafe_code)]
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};

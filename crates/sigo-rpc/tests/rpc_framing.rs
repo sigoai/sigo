@@ -299,7 +299,7 @@ async fn one_router_serves_streams_from_independent_sessions() {
         let router = router.clone();
         let serving = tokio::spawn(async move {
             let stream = server_session.accept_stream().await.unwrap();
-            router.dispatch_stream(stream).await;
+            router.dispatch_stream(stream, "test").await;
             server_session
         });
         let reply = client

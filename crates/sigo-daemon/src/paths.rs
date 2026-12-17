@@ -295,8 +295,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 #[cfg(unix)]
 pub fn current_euid() -> u32 {
-    // SAFETY: `geteuid` has no preconditions and always succeeds.
-    unsafe { libc::geteuid() }
+    sigo_platform::host::effective_user_id()
 }
 
 #[cfg(test)]

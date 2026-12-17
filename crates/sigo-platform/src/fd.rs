@@ -96,7 +96,7 @@ fn descriptor_flags(fd: BorrowedFd<'_>) -> io::Result<libc::c_int> {
     Ok(flags)
 }
 
-fn set_close_on_exec(fd: BorrowedFd<'_>, enabled: bool) -> io::Result<()> {
+pub(crate) fn set_close_on_exec(fd: BorrowedFd<'_>, enabled: bool) -> io::Result<()> {
     let flags = descriptor_flags(fd)?;
     let flags = if enabled {
         flags | libc::FD_CLOEXEC

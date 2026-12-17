@@ -203,8 +203,9 @@ pub(crate) async fn caller_conversation(
     let id = match agent.as_str() {
         CLAUDE_CODE_APP => {
             let pid = facts.pid?;
+            let claude_home = state.claude_home.clone();
             tokio::task::spawn_blocking(move || {
-                resolve_claude_conversation(&resolve_claude_home(), Some(pid))
+                resolve_claude_conversation(&claude_home, Some(pid))
             })
             .await
             .ok()?
@@ -770,7 +771,7 @@ pub async fn handle_conversations_channel(
     let revocation_rx = caller
         .relay_context()
         .and_then(|relay| relay.revocation_receiver());
-    let claude_home = resolve_claude_home();
+    let claude_home = state.claude_home.clone();
     let codex_reports = state.state_dir.join("codex-chat");
     let bridges_dir = state.state_dir.join("chat-bridges");
 

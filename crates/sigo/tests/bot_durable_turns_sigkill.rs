@@ -2,7 +2,7 @@
 //! machine (ADR-0072, SIGO-864, `docs/bot-durable-turn-state-machine.md`).
 //!
 //! Spawns the real compiled `sigo` executable (`sigo daemon run` + on-demand `sigo --internal-runtime`),
-//! injects real `libc::SIGKILL` (`kill -9`) into the `sigo --internal-runtime` child PID at all 4
+//! injects real `SIGKILL` (`kill -9`) into the `sigo --internal-runtime` child PID at all 4
 //! critical boundaries:
 //! 1. Right BEFORE executing a side-effecting tool call (after write-ahead `in_flight` WAL commit)
 //! 2. Right AFTER executing a side-effecting tool call, BEFORE durable result commit
@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 use serde_json::Value;
 use sigo_daemon::client::LocalDaemonClient;
+use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CompactBotContextRequest,
     CompactBotContextResponse, CreateBotRequest, CreateBotResponse, GetBotRequest, GetBotResponse,
@@ -81,10 +82,7 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
 }
 
 fn sigkill_pid(pid: u32) {
-    // SAFETY: `pid` is a child Runtime process spawned by this test's daemon.
-    unsafe {
-        libc::kill(pid as libc::pid_t, libc::SIGKILL);
-    }
+    let _ = signal_process(pid, Signal::Kill);
 }
 
 async fn wait_for_runtime_exit(parent_pid: u32, dead_pid: u32) {
@@ -173,10 +171,7 @@ impl SpawnedDaemon {
     }
 
     fn stop(mut self) {
-        // SAFETY: `self.pid` is owned by this test.
-        unsafe {
-            libc::kill(self.pid as libc::pid_t, libc::SIGTERM);
-        }
+        let _ = signal_process(self.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             if let Ok(Some(_)) = self.child.try_wait() {

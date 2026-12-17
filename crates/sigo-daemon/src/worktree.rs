@@ -1283,7 +1283,7 @@ pub fn register_worktree_handlers_for_caller(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKTREE_ENTER, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_WORKTREE_ENTER, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
@@ -1337,42 +1337,50 @@ pub fn register_worktree_handlers_for_caller(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKTREE_SUMMON_SCRATCH, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = SummonScratchRequest::decode(body.as_slice())
-                    .map_err(|err| invalid_req(format!("Invalid SummonScratchRequest: {err}")))?;
-                let may_control = caller.is_local_owner() || state.allow_remote_writes;
-                let env_id = state.environment_id();
-                let resp = state
-                    .worktree
-                    .summon_scratch(req, &env_id, may_control)
-                    .await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_WORKTREE_SUMMON_SCRATCH,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_workbench_access(&state.access)?;
+                    let req = SummonScratchRequest::decode(body.as_slice()).map_err(|err| {
+                        invalid_req(format!("Invalid SummonScratchRequest: {err}"))
+                    })?;
+                    let may_control = caller.is_local_owner() || state.allow_remote_writes;
+                    let env_id = state.environment_id();
+                    let resp = state
+                        .worktree
+                        .summon_scratch(req, &env_id, may_control)
+                        .await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_WORKTREE_REMOVE_SCRATCH, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = RemoveScratchRequest::decode(body.as_slice())
-                    .map_err(|err| invalid_req(format!("Invalid RemoveScratchRequest: {err}")))?;
-                let may_control = caller.is_local_owner() || state.allow_remote_writes;
-                let env_id = state.environment_id();
-                let resp = state
-                    .worktree
-                    .remove_scratch(req, &env_id, may_control)
-                    .await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_WORKTREE_REMOVE_SCRATCH,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_workbench_access(&state.access)?;
+                    let req = RemoveScratchRequest::decode(body.as_slice()).map_err(|err| {
+                        invalid_req(format!("Invalid RemoveScratchRequest: {err}"))
+                    })?;
+                    let may_control = caller.is_local_owner() || state.allow_remote_writes;
+                    let env_id = state.environment_id();
+                    let resp = state
+                        .worktree
+                        .remove_scratch(req, &env_id, may_control)
+                        .await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 }
 
@@ -3476,18 +3484,11 @@ fn parent_directory_of_file(file_path: &str) -> String {
 
 fn login_shell() -> String {
     #[cfg(unix)]
+    if let Ok(Some(user)) = sigo_platform::host::current_user()
+        && let Some(shell) = user.shell.to_str()
+        && !shell.is_empty()
     {
-        // SAFETY: `getuid` and `getpwuid` return a process-owned static passwd entry pointer.
-        unsafe {
-            let pw = libc::getpwuid(libc::getuid());
-            if !pw.is_null()
-                && !(*pw).pw_shell.is_null()
-                && let Ok(s) = std::ffi::CStr::from_ptr((*pw).pw_shell).to_str()
-                && !s.is_empty()
-            {
-                return s.to_owned();
-            }
-        }
+        return shell.to_owned();
     }
     if let Ok(shell) = std::env::var("SHELL")
         && !shell.is_empty()

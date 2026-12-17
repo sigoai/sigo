@@ -984,7 +984,7 @@ pub fn register_core_management_handlers(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_CORE_LINK_ACCOUNT, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_CORE_LINK_ACCOUNT, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
@@ -1041,7 +1041,7 @@ pub fn register_core_management_handlers(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_CORE_SELECT_CORE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_CORE_SELECT_CORE, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
@@ -1568,6 +1568,7 @@ mod tests {
             runtime,
             restart_tx: None,
             allow_remote_writes: false,
+            claude_home: crate::conversations::rpc::resolve_claude_home(),
         });
 
         let all_methods: &[(&str, Vec<u8>)] = &[

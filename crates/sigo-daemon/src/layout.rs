@@ -1199,10 +1199,11 @@ impl LayoutManager {
         }
 
         let (tx, mut rx) = mpsc::channel::<(String, VersionedSnapshot)>(32);
-        let mut forwarders = Vec::with_capacity(subs.len());
+        // Aborts the forwarders when this future is dropped, for example at the call deadline.
+        let mut forwarders = tokio::task::JoinSet::new();
         for (core_id, mut sub) in subs {
             let tx = tx.clone();
-            forwarders.push(tokio::spawn(async move {
+            forwarders.spawn(async move {
                 // Keep `sub` alive for the full watch lifetime so Drop decrements subscribers.
                 while sub.rx.changed().await.is_ok() {
                     let snap = sub.rx.borrow_and_update().clone();
@@ -1211,7 +1212,7 @@ impl LayoutManager {
                     }
                 }
                 drop(sub);
-            }));
+            });
         }
         drop(tx);
 
@@ -1350,9 +1351,6 @@ impl LayoutManager {
             }
         }
 
-        for task in forwarders {
-            task.abort();
-        }
         Ok(())
     }
 }
@@ -1421,7 +1419,7 @@ pub fn register_layout_handlers_for_caller(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_LAYOUT_EDIT, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_LAYOUT_EDIT, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
@@ -1790,36 +1788,22 @@ fn home_dir() -> Option<String> {
         return Some(home);
     }
     #[cfg(unix)]
+    if let Ok(Some(user)) = sigo_platform::host::current_user()
+        && let Some(home) = user.home_dir.to_str()
+        && !home.is_empty()
     {
-        // SAFETY: `getuid` and `getpwuid` return a process-owned static passwd entry pointer.
-        unsafe {
-            let pw = libc::getpwuid(libc::getuid());
-            if !pw.is_null()
-                && !(*pw).pw_dir.is_null()
-                && let Ok(s) = std::ffi::CStr::from_ptr((*pw).pw_dir).to_str()
-                && !s.is_empty()
-            {
-                return Some(s.to_owned());
-            }
-        }
+        return Some(home.to_owned());
     }
     None
 }
 
 fn login_shell() -> String {
     #[cfg(unix)]
+    if let Ok(Some(user)) = sigo_platform::host::current_user()
+        && let Some(shell) = user.shell.to_str()
+        && !shell.is_empty()
     {
-        // SAFETY: `getuid` and `getpwuid` return a process-owned static passwd entry pointer.
-        unsafe {
-            let pw = libc::getpwuid(libc::getuid());
-            if !pw.is_null()
-                && !(*pw).pw_shell.is_null()
-                && let Ok(s) = std::ffi::CStr::from_ptr((*pw).pw_shell).to_str()
-                && !s.is_empty()
-            {
-                return s.to_owned();
-            }
-        }
+        return shell.to_owned();
     }
     if let Ok(shell) = std::env::var("SHELL")
         && !shell.is_empty()
