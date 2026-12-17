@@ -100,6 +100,10 @@ impl WorkbenchCtx {
 }
 
 impl sigo_rpc::WorkbenchCall for WorkbenchCtx {
+    fn is_local_owner(&self) -> bool {
+        self.caller.is_local_owner()
+    }
+
     fn rpc_context(&self) -> &RpcContext {
         &self.call
     }

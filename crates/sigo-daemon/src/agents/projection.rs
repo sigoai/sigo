@@ -35,8 +35,8 @@ use crate::agents::inbox::{
 };
 use crate::clock::now_ms_u64;
 use crate::core_probe::CoreConfig;
-use crate::environment_projection::{SharedCoreFeedEvent, SharedFeedOrigin};
 use crate::streams::TerminalStreamManager;
+use sigo_workbench::{SharedCoreFeedEvent, SharedFeedOrigin};
 
 /// Maximum wait timeout allowed for `AgentService/WaitAgent` (1 hour, matching TS `MAX_AGENT_WAIT_MS`).
 pub const MAX_AGENT_WAIT_MS: u64 = 60 * 60 * 1000;
@@ -130,13 +130,7 @@ struct TrackedTerminal {
     seq: u64,
 }
 
-/// Reason a shared core document was invalidated on the `events.subscribe` stream.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DocInvalidationReason {
-    Event,
-    Missed,
-    Reconnect,
-}
+pub use sigo_workbench::{DocInvalidatedEvent, DocInvalidationReason};
 
 /// Origin of an Agent projection publication (SIGO-261): initial/reconnect/missed snapshots
 /// establish known history that must never be pushed as new alerts, while live `Event` updates
@@ -149,15 +143,6 @@ pub enum ProjectionOrigin {
 }
 
 type PublishListener = Arc<dyn Fn(&ProjectedInbox, ProjectionOrigin) + Send + Sync>;
-
-/// Document invalidation event fanned out from the shared per-core `events.subscribe` stream.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DocInvalidatedEvent {
-    pub core_id: String,
-    pub doc_name: String,
-    pub version: Option<u64>,
-    pub reason: DocInvalidationReason,
-}
 
 struct HostCoreState {
     core_id: String,
@@ -368,7 +353,7 @@ impl AgentProjectionManager {
             .streams
             .environment_projection()
             .subscribe_core_feed(
-                &self.inner.streams,
+                &self.inner.streams.stream_handle(),
                 self.local_environment_id(),
                 shutdown.clone(),
             )
