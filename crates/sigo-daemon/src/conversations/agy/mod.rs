@@ -155,6 +155,10 @@ impl ChatAdapter for AgyAdapter {
         true
     }
 
+    fn screen_only_permissions(&self) -> bool {
+        true
+    }
+
     fn detect_screen(&self, screen_text: &str) -> ScreenState {
         detect_agy_screen(screen_text)
     }

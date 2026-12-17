@@ -1,5 +1,6 @@
 import {
   AgentState as ProtoAgentState,
+  CONTROL_DENIED_DOMAIN_CODE,
   InboxGroup as ProtoInboxGroup,
   InboxMarkAction as ProtoInboxMarkAction,
   INVALID_REQUEST_DOMAIN_CODE,
@@ -49,6 +50,13 @@ export class ProtoInboxCoreUnavailableError extends Error {
   constructor(message = "Local core is unavailable.") {
     super(message);
     this.name = "ProtoInboxCoreUnavailableError";
+  }
+}
+
+export class ProtoInboxControlDeniedError extends Error {
+  constructor(message = "This device can view this terminal but not type into it.") {
+    super(message);
+    this.name = "ProtoInboxControlDeniedError";
   }
 }
 
@@ -365,6 +373,11 @@ export function mapInboxRpcError(error: unknown): never {
       (error.status === StatusCode.UNAVAILABLE && error.domainCode === "")
     ) {
       throw new ProtoInboxCoreUnavailableError(error.message || "Local core is unavailable.");
+    }
+    if (error.domainCode === CONTROL_DENIED_DOMAIN_CODE) {
+      throw new ProtoInboxControlDeniedError(
+        error.message || "This device can view this terminal but not type into it.",
+      );
     }
     if (
       error.status === StatusCode.PERMISSION_DENIED ||

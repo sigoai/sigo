@@ -1,8 +1,10 @@
 import type { ConversationAsk, ConversationEntry } from "@sigo/conversations/contract";
 import { NO_INBOX_MARK, type InboxEntry, type InboxRequest } from "@sigo/terminals/contract";
 import { act, renderHook, waitFor } from "@testing-library/react";
+import { HTTPError } from "ky";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { toast } from "../../ui/index.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { previewRequest, replyToRequest } from "../inbox/inbox-api.ts";
 import { SETTLED_MS, TAIL_REFRESH_MS, useChatRequest } from "./use-chat-request.ts";
@@ -318,5 +320,55 @@ describe("useChatRequest", () => {
     const idle = { ...entry("working"), state: "done" as const };
     const hook = renderHook(() => useChatRequest(client, idle, undefined, true, asked, vi.fn()));
     expect(hook.result.current.request).toBeUndefined();
+  });
+
+  test("explains clearly when a view-only device is refused (HTTP 403) on an agy permission card (SIGO-1036)", async () => {
+    const toastError = vi.spyOn(toast, "error").mockImplementation(() => "");
+    const forbidden = new HTTPError(
+      new Response(JSON.stringify({ error: "control_denied" }), { status: 403 }),
+      new Request("https://sigo.test/api/inbox/reply"),
+      {} as never,
+    );
+    vi.mocked(replyToRequest).mockRejectedValueOnce(forbidden);
+    const agyEntry: InboxEntry = {
+      ...entry("blocked"),
+      agent: "antigravity",
+      title: "agy",
+      message: null,
+      request: { ...request, blockedAt: Date.parse("2026-12-17T10:00:00Z") },
+    };
+    const agyEntries: ConversationEntry[] = [
+      {
+        id: "agy-permission-1",
+        kind: "permission",
+        toolUseId: "agy-permission-1",
+        question: "Run this command?",
+        command: "touch probe.txt",
+        options: [
+          { key: "1", text: "Yes, run command" },
+          { key: "4", text: "No, cancel" },
+        ],
+        escape: "Cancel",
+        at: "2026-12-17T10:00:00Z",
+      },
+    ];
+    const hook = renderHook(() => useChatRequest(client, agyEntry, attention, true, agyEntries));
+    expect(hook.result.current.request).toMatchObject({
+      question: "Run this command?",
+      tool: { kind: "command", label: "touch probe.txt", defaultExpanded: true },
+      options: [
+        { key: "1", text: "Yes, run command" },
+        { key: "4", text: "No, cancel" },
+        { key: "esc", text: "Cancel" },
+      ],
+    });
+
+    act(() => hook.result.current.onKey("4"));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "This device can view this terminal but not type into it.",
+      ),
+    );
+    toastError.mockRestore();
   });
 });

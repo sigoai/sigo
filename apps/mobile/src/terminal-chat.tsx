@@ -348,6 +348,7 @@ export function TerminalChat({
         setNotice("Could not confirm the key reached the terminal. Check the terminal first.");
       else if (outcome.kind === "failed")
         setNotice("Could not reach the computer. Nothing was sent.");
+      else if (outcome.kind === "forbidden") setNotice(CHAT_ANSWER_FAILURE_COPY.forbidden);
       else if (outcome.kind === "refused")
         setNotice("This device can no longer reach this computer. Nothing was sent.");
     });

@@ -1,35 +1,49 @@
-//! Antigravity (`agy`) terminal screen state recognition (ADR-0086, SIGO-1033, SIGO-1035).
+//! Antigravity (`agy`) terminal screen state recognition (ADR-0086, SIGO-1033, SIGO-1035, SIGO-1036).
 //!
 //! Classifies a terminal viewport snapshot (`terminal.read(lines=0)`) into:
 //! - [`ScreenState::Ready`]: normal input prompt (`❯` / `>` prompt line without a blocking dialog).
+//! - [`ScreenState::PendingPermission`]: recognized `agy` permission confirmation box
+//!   (`"Requesting permission for:"`, indented command block, question line, and numbered options
+//!   `1. ...`, `2. ...`, ...) converted into a canonical [`PermissionEntry`] (decision 0131).
 //! - [`ScreenState::NeedsTerminal`]: update prompt, folder trust dialog, `/resume` or model picker,
-//!   sign-in flow, `Conversation already open`, permission prompt (upgraded to
-//!   [`ScreenState::PendingPermission`] in SIGO-1036), or any unrecognized non-input screen.
+//!   sign-in flow, `Conversation already open`, unrecognized confirmation box, or any other
+//!   non-input screen.
 //!
-//! Permission request parsing (SIGO-1036) and input-line draft extraction (SIGO-1037) extend this
-//! module cleanly.
+//! Input-line draft extraction (SIGO-1037) extends this module cleanly.
 
-use sigo_protocol::conversations::v1::NeedsTerminalReason;
+use sigo_protocol::conversations::v1::{NeedsTerminalReason, PermissionEntry, PermissionOption};
 
 use crate::conversations::adapter::ScreenState;
+use crate::conversations::budget::truncate_chars;
 
 const ACTIVE_WINDOW_LINES: usize = 28;
+const PERMISSION_HEADER: &str = "Requesting permission for:";
+const PERMISSION_QUESTION_MAX_CHARS: usize = 1024;
+const PERMISSION_COMMAND_MAX_CHARS: usize = 4096;
+const MAX_NUMBERED_OPTIONS: usize = 9;
 
 /// Inspects a snapshot of an `agy` terminal screen and classifies its input readiness.
 pub fn detect_agy_screen(screen_text: &str) -> ScreenState {
-    let window = trailing_non_empty_window(screen_text, ACTIVE_WINDOW_LINES);
-    if window.is_empty() {
+    let lines = trailing_non_empty_lines(screen_text, ACTIVE_WINDOW_LINES);
+    if lines.is_empty() {
         return ScreenState::NeedsTerminal {
             reason: NeedsTerminalReason::UnrecognizedPrompt,
         };
     }
 
-    // SIGO-1036 upgrades recognized permission prompts here to `ScreenState::PendingPermission`.
-    if window.contains("Requesting permission for:") || window.contains("Run this command?") {
-        return ScreenState::NeedsTerminal {
-            reason: NeedsTerminalReason::UnrecognizedPrompt,
-        };
+    match inspect_agy_permission_box(&lines) {
+        PermissionBoxOutcome::Recognized(entry) => {
+            return ScreenState::PendingPermission(entry);
+        }
+        PermissionBoxOutcome::Unrecognized => {
+            return ScreenState::NeedsTerminal {
+                reason: NeedsTerminalReason::UnrecognizedPrompt,
+            };
+        }
+        PermissionBoxOutcome::Absent => {}
     }
+
+    let window = lines.join("\n");
     if is_agy_trust_dialog(&window) {
         return ScreenState::NeedsTerminal {
             reason: NeedsTerminalReason::TrustDialog,
@@ -69,13 +83,228 @@ pub fn detect_agy_screen(screen_text: &str) -> ScreenState {
     }
 }
 
-fn trailing_non_empty_window(screen_text: &str, max_lines: usize) -> String {
+enum PermissionBoxOutcome {
+    Recognized(Box<PermissionEntry>),
+    Unrecognized,
+    Absent,
+}
+
+fn trailing_non_empty_lines(screen_text: &str, max_lines: usize) -> Vec<&str> {
     let non_empty: Vec<&str> = screen_text
         .lines()
         .filter(|line| !line.trim().is_empty())
         .collect();
     let start = non_empty.len().saturating_sub(max_lines);
-    non_empty[start..].join("\n")
+    non_empty[start..].to_vec()
+}
+
+fn strip_box_borders_preserve_indent(line: &str) -> &str {
+    let mut s = line.trim_end();
+    if let Some(rest) = s.trim_start().strip_prefix('│') {
+        s = rest;
+    } else if let Some(rest) = s.trim_start().strip_prefix('┃') {
+        s = rest;
+    }
+    if let Some(rest) = s.strip_suffix('│').or_else(|| s.strip_suffix('┃')) {
+        s = rest.trim_end();
+    }
+    s
+}
+
+fn is_box_border_line(line: &str) -> bool {
+    let trimmed = line.trim();
+    !trimmed.is_empty()
+        && trimmed.chars().all(|ch| {
+            matches!(
+                ch,
+                '╭' | '╮'
+                    | '╰'
+                    | '╯'
+                    | '─'
+                    | '━'
+                    | '│'
+                    | '┃'
+                    | '┌'
+                    | '┐'
+                    | '└'
+                    | '┘'
+                    | ' '
+            )
+        })
+}
+
+fn is_permission_footer_line(line: &str) -> bool {
+    if is_box_border_line(line) {
+        return true;
+    }
+    let trimmed = strip_box_borders_preserve_indent(line).trim();
+    let lower = trimmed.to_ascii_lowercase();
+    lower.contains("esc to cancel")
+        || trimmed.contains("↑/↓")
+        || lower.contains("tab amend")
+        || lower.contains("ctrl+g")
+}
+
+fn parse_numbered_option(line: &str) -> Option<(usize, String)> {
+    let mut inner = strip_box_borders_preserve_indent(line).trim_start();
+    // Strip optional cursor marker (`>`, `›`, or `❯`) followed by whitespace.
+    for marker in ['>', '›', '❯'] {
+        if let Some(rest) = inner.strip_prefix(marker)
+            && rest.starts_with(char::is_whitespace)
+        {
+            inner = rest.trim_start();
+            break;
+        }
+    }
+    let digit_end = inner
+        .as_bytes()
+        .iter()
+        .take_while(|b| b.is_ascii_digit())
+        .count();
+    if digit_end == 0 {
+        return None;
+    }
+    let after_digits = &inner[digit_end..];
+    let after_dot = after_digits.strip_prefix('.')?;
+    if !after_dot.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let num = inner[..digit_end].parse::<usize>().ok()?;
+    let text = after_dot.trim();
+    if text.is_empty() {
+        return None;
+    }
+    Some((num, text.to_owned()))
+}
+
+fn dedent_command_lines(raw_lines: &[&str]) -> String {
+    let stripped: Vec<&str> = raw_lines
+        .iter()
+        .map(|line| strip_box_borders_preserve_indent(line))
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    if stripped.is_empty() {
+        return String::new();
+    }
+    let min_indent = stripped
+        .iter()
+        .map(|line| line.len() - line.trim_start_matches([' ', '\t']).len())
+        .min()
+        .unwrap_or(0);
+    stripped
+        .into_iter()
+        .map(|line| line[min_indent.min(line.len())..].trim_end())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
+    let header_idx = lines.iter().rposition(|line| {
+        strip_box_borders_preserve_indent(line)
+            .trim()
+            .starts_with(PERMISSION_HEADER)
+    });
+    let fallback_question_idx = lines.iter().rposition(|line| {
+        strip_box_borders_preserve_indent(line)
+            .trim()
+            .contains("Run this command?")
+    });
+
+    let Some(start_idx) = header_idx.or(fallback_question_idx) else {
+        return PermissionBoxOutcome::Absent;
+    };
+
+    let tail = &lines[start_idx..];
+
+    // If a normal input prompt appears after an earlier permission header, the prompt has already
+    // closed and scrolled up; let normal classification handle the active prompt below it.
+    if tail.iter().skip(1).any(|line| is_prompt_line(line)) {
+        return PermissionBoxOutcome::Absent;
+    }
+
+    let Some(header_idx) = header_idx else {
+        // Saw "Run this command?" without the expected "Requesting permission for:" header.
+        return PermissionBoxOutcome::Unrecognized;
+    };
+    let tail = &lines[header_idx..];
+
+    // Find the first numbered option (`1. ...`) after the header.
+    let Some(first_opt_idx) =
+        tail.iter().enumerate().skip(1).find_map(|(idx, line)| {
+            matches!(parse_numbered_option(line), Some((1, _))).then_some(idx)
+        })
+    else {
+        return PermissionBoxOutcome::Unrecognized;
+    };
+
+    // Collect strictly sequential numbered options 1..=k (2 <= k <= 9).
+    let mut options = Vec::new();
+    let mut cursor = first_opt_idx;
+    while cursor < tail.len() {
+        let Some((num, text)) = parse_numbered_option(tail[cursor]) else {
+            break;
+        };
+        let expected = options.len() + 1;
+        if num != expected || expected > MAX_NUMBERED_OPTIONS {
+            return PermissionBoxOutcome::Unrecognized;
+        }
+        options.push(PermissionOption {
+            key: num.to_string(),
+            text,
+        });
+        cursor += 1;
+    }
+    if options.len() < 2 {
+        return PermissionBoxOutcome::Unrecognized;
+    }
+
+    // All remaining lines after the numbered options must be recognized footer/border lines.
+    let trailing = &tail[cursor..];
+    if trailing.iter().any(|line| !is_permission_footer_line(line)) {
+        return PermissionBoxOutcome::Unrecognized;
+    }
+
+    // Immediately preceding non-empty line before `1. ...` is the question (must end with `?`).
+    if first_opt_idx < 2 {
+        return PermissionBoxOutcome::Unrecognized;
+    }
+    let question = strip_box_borders_preserve_indent(tail[first_opt_idx - 1]).trim();
+    if question.is_empty() || !question.ends_with('?') {
+        return PermissionBoxOutcome::Unrecognized;
+    }
+
+    let mut command = dedent_command_lines(&tail[1..first_opt_idx - 1]);
+    if command.is_empty() {
+        let inline = strip_box_borders_preserve_indent(tail[0])
+            .trim()
+            .strip_prefix(PERMISSION_HEADER)
+            .map(str::trim)
+            .unwrap_or("");
+        command = inline.to_owned();
+    }
+    if command.is_empty() {
+        return PermissionBoxOutcome::Unrecognized;
+    }
+
+    let has_esc_cancel = trailing
+        .iter()
+        .any(|line| line.to_ascii_lowercase().contains("esc to cancel"));
+
+    PermissionBoxOutcome::Recognized(Box::new(PermissionEntry {
+        id: String::new(),
+        tool_use_id: String::new(),
+        question: truncate_chars(question, PERMISSION_QUESTION_MAX_CHARS),
+        options,
+        escape: has_esc_cancel.then(|| "Cancel".to_owned()),
+        command: Some(truncate_chars(&command, PERMISSION_COMMAND_MAX_CHARS)),
+        hunks: Vec::new(),
+        has_hunks: false,
+        added: None,
+        removed: None,
+        at: None,
+        files: Vec::new(),
+        has_files: false,
+    }))
 }
 
 fn is_agy_trust_dialog(window: &str) -> bool {
@@ -195,7 +424,7 @@ mod tests {
             }
         );
         assert_eq!(
-            detect_agy_screen(&fixture("permission_prompt.txt")),
+            detect_agy_screen(&fixture("permission_unrecognized.txt")),
             ScreenState::NeedsTerminal {
                 reason: NeedsTerminalReason::UnrecognizedPrompt,
             }
@@ -206,6 +435,102 @@ mod tests {
                 reason: NeedsTerminalReason::UnrecognizedPrompt,
             }
         );
+    }
+
+    #[test]
+    fn parses_recorded_agy_1_5_32_permission_command_box() {
+        for name in ["permission_command.txt", "permission_prompt.txt"] {
+            match detect_agy_screen(&fixture(name)) {
+                ScreenState::PendingPermission(entry) => {
+                    assert_eq!(entry.question, "Run this command?");
+                    assert_eq!(entry.command.as_deref(), Some("touch probe.txt"));
+                    assert_eq!(entry.escape.as_deref(), Some("Cancel"));
+                    let pairs: Vec<(&str, &str)> = entry
+                        .options
+                        .iter()
+                        .map(|o| (o.key.as_str(), o.text.as_str()))
+                        .collect();
+                    assert_eq!(
+                        pairs,
+                        vec![
+                            ("1", "Yes, run command"),
+                            (
+                                "2",
+                                "Yes, and always allow in this conversation for commands that start with 'touch'"
+                            ),
+                            (
+                                "3",
+                                "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)"
+                            ),
+                            ("4", "No, cancel"),
+                        ]
+                    );
+                }
+                other => panic!("expected PendingPermission for {name}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn parses_multiline_command_and_moved_cursor_and_rejects_stale_scrollback() {
+        let multiline = "\
+Requesting permission for:
+   curl 'https://example.com?a=1' \\
+     && echo done
+
+Run this command?
+  1. Yes, run command
+  2. Yes, and always allow in this conversation
+> 3. No, cancel
+
+  ↑/↓ Navigate · tab Amend
+";
+        match detect_agy_screen(multiline) {
+            ScreenState::PendingPermission(entry) => {
+                assert_eq!(entry.question, "Run this command?");
+                assert_eq!(
+                    entry.command.as_deref(),
+                    Some("curl 'https://example.com?a=1' \\\n  && echo done")
+                );
+                assert_eq!(entry.escape, None);
+                assert_eq!(entry.options.len(), 3);
+                assert_eq!(entry.options[2].key, "3");
+                assert_eq!(entry.options[2].text, "No, cancel");
+            }
+            other => panic!("expected PendingPermission for multiline command, got {other:?}"),
+        }
+
+        // Non-sequential option numbers must fall back to NeedsTerminal.
+        let broken_numbering = "\
+Requesting permission for:
+   ls -la
+
+Run this command?
+> 1. Yes
+  3. No
+esc to cancel
+";
+        assert_eq!(
+            detect_agy_screen(broken_numbering),
+            ScreenState::NeedsTerminal {
+                reason: NeedsTerminalReason::UnrecognizedPrompt,
+            }
+        );
+
+        // Previous permission prompt scrolled up above a live normal prompt must be Ready.
+        let scrolled_up = "\
+Requesting permission for:
+   touch probe.txt
+
+Run this command?
+> 1. Yes, run command
+  2. No, cancel
+User declined the tool call
+╭──────────────────────────────╮
+│ >                            │
+╰──────────────────────────────╯
+";
+        assert_eq!(detect_agy_screen(scrolled_up), ScreenState::Ready);
     }
 
     #[test]
