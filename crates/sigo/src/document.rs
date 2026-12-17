@@ -27,6 +27,7 @@ use uuid::Uuid;
 use crate::account::resolve_account;
 use crate::child_env::{EditorError, MAX_DOCUMENT_MARKDOWN_BYTES, launch_editor};
 use crate::codes::{ErrorCode, ExitCode};
+use crate::failure::{FailureContext, service_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::{
@@ -813,41 +814,13 @@ async fn edit_async(
 }
 
 fn map_document_edit_service_error(err: ServiceError, id: &str, saving: bool) -> CliError {
-    match err {
-        ServiceError::Unauthorized => CliError::new(
-            ErrorCode::SignInRequired,
-            "Sign in to your Sigo account.",
-            "sigo login",
-        ),
-        ServiceError::Forbidden { .. } => CliError::new(
-            ErrorCode::Usage,
-            "You do not have permission to edit this Document.",
-            format!("sigo document view {id}"),
-        ),
-        ServiceError::NotFound => CliError::new(
-            ErrorCode::Usage,
-            "The Document is no longer available.",
-            "sigo document list",
-        ),
-        ServiceError::InvalidResponse(_) => CliError::new(
-            ErrorCode::Failed,
-            if saving {
-                "The Service could not save the Document."
-            } else {
-                "The Service did not return a Document editor base."
-            },
-            format!("sigo document view {id}"),
-        ),
-        _ => CliError::new(
-            ErrorCode::Failed,
-            if saving {
-                "Could not confirm the Document save."
-            } else {
-                "Could not open the Document editor."
-            },
-            format!("sigo document view {id}"),
-        ),
-    }
+    CliError::from_domain(
+        service_failure(err),
+        FailureContext::DocumentEditor {
+            document_id: id,
+            saving,
+        },
+    )
 }
 
 #[cfg(test)]

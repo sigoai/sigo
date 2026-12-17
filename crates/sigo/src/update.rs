@@ -20,22 +20,26 @@ use sigo_daemon::service::{
 };
 use sigo_daemon::updater::{
     CutoverOptions, MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES, RuntimeInstallResult,
-    default_platform_verifier, install_bundled_runtime, install_verified_archive_release,
-    installed_runtime_version, noop_platform_verifier,
+    UpdateError, default_platform_verifier, install_bundled_runtime,
+    install_verified_archive_release, installed_runtime_version, noop_platform_verifier,
     run_internal_runtime_cutover as execute_internal_cutover, spawn_detached_runtime_cutover,
     stage_and_rehearse_verified_archive,
 };
 use sigo_daemon::workspace_replica::store::REPLICA_SCHEMA_PLAN;
 use sigo_release::{
-    ReleaseArtifact, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform, VerifyOptions,
-    verify_manifest,
+    ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
+    VerifyOptions, verify_manifest,
 };
 use sigo_runtime::store::BOTS_SCHEMA_PLAN;
-use sigo_store::{SqliteStore, StoreConfig, read_instance_holder, verify_existing_wal_database};
+use sigo_store::{
+    SqliteStore, StoreConfig, StoreError, read_instance_holder, verify_existing_wal_database,
+};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use url::Url;
 use uuid::Uuid;
 
 use crate::codes::{ErrorCode, ExitCode};
+use crate::failure::FailureContext;
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 
@@ -183,6 +187,129 @@ fn is_loopback_http_origin(url: &Url) -> bool {
     url.scheme() == "http" && url.host_str() == Some("127.0.0.1") && url.port().is_some()
 }
 
+/// A failure to fetch, verify, or stage a signed Sigo release.
+#[derive(Debug, thiserror::Error)]
+pub enum SignedUpdateError {
+    #[error("HOME is not set.")]
+    HomeUnset,
+    #[error("This Sigo build has no release signing key.")]
+    SigningKeyMissing,
+    #[error("Could not initialize HTTP client: {0}")]
+    Tls(rustls::Error),
+    #[error("Could not initialize HTTP client: {0}")]
+    HttpClient(reqwest::Error),
+    #[error("Invalid manifest URL: {0}")]
+    ManifestUrl(url::ParseError),
+    #[error("The Sigo release manifest could not be downloaded.")]
+    ManifestUnavailable,
+    #[error("The Sigo release manifest could not be downloaded (HTTP {0}).")]
+    ManifestStatus(u16),
+    #[error("The Sigo release manifest could not be read.")]
+    ManifestInterrupted,
+    #[error("The Sigo release manifest exceeds its expected size.")]
+    ManifestTooLarge,
+    #[error("The Sigo release manifest is invalid: {0}")]
+    ManifestInvalid(serde_json::Error),
+    #[error("Invalid release archive URL: {0}")]
+    ArchiveUrl(url::ParseError),
+    #[error("The Sigo release archive could not be downloaded.")]
+    ArchiveUnavailable,
+    #[error("The Sigo release archive could not be downloaded (HTTP {0}).")]
+    ArchiveStatus(u16),
+    #[error("Could not create download file: {0}")]
+    ArchiveCreate(std::io::Error),
+    #[error("The Sigo release archive download was interrupted.")]
+    ArchiveInterrupted,
+    #[error("The Sigo release archive exceeds its expected size.")]
+    ArchiveTooLarge,
+    #[error("Failed writing downloaded release archive: {0}")]
+    ArchiveWrite(std::io::Error),
+    #[error("Failed syncing downloaded release archive: {0}")]
+    ArchiveSync(std::io::Error),
+    #[error("Remote update staging task panicked: {0}")]
+    StagingTask(tokio::task::JoinError),
+    #[error("Could not locate the running Sigo executable: {0}")]
+    CurrentExecutable(std::io::Error),
+    #[error(transparent)]
+    Release(#[from] ReleaseError),
+    #[error(transparent)]
+    Runtime(#[from] UpdateError),
+}
+
+impl IntoDomainError for SignedUpdateError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match self {
+            Self::Release(err) => return err.into(),
+            Self::ManifestUnavailable
+            | Self::ManifestStatus(_)
+            | Self::ManifestInterrupted
+            | Self::ArchiveUnavailable
+            | Self::ArchiveStatus(_)
+            | Self::ArchiveInterrupted => (ErrorKind::Unavailable, "update_download_failed"),
+            Self::ManifestTooLarge | Self::ManifestInvalid(_) | Self::ArchiveTooLarge => {
+                (ErrorKind::FailedPrecondition, "update_release_invalid")
+            }
+            Self::HomeUnset
+            | Self::SigningKeyMissing
+            | Self::ManifestUrl(_)
+            | Self::ArchiveUrl(_) => (ErrorKind::FailedPrecondition, "update_not_configured"),
+            Self::Tls(_)
+            | Self::HttpClient(_)
+            | Self::ArchiveCreate(_)
+            | Self::ArchiveWrite(_)
+            | Self::ArchiveSync(_)
+            | Self::StagingTask(_)
+            | Self::CurrentExecutable(_)
+            | Self::Runtime(_) => (ErrorKind::Internal, "update_failed"),
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
+}
+
+fn update_failure(err: SignedUpdateError) -> CliError {
+    CliError::from_domain(err.into(), FailureContext::Verbatim { next: UPDATE_NEXT })
+}
+
+/// A failure to install the `sigo` command into a directory.
+#[derive(Debug, thiserror::Error)]
+pub enum CommandShimError {
+    #[error("Choose an absolute path for the Sigo command.")]
+    PathNotAbsolute,
+    #[error("A different command already exists at the selected path.")]
+    Occupied,
+    #[error("Could not create command directory: {0}")]
+    CreateDirectory(std::io::Error),
+    #[error("Could not inspect target command path: {0}")]
+    Inspect(std::io::Error),
+    #[error("Could not prepare command installation directory: {0}")]
+    Prepare(std::io::Error),
+    #[error("Could not write command shim: {0}")]
+    Write(std::io::Error),
+    #[error("Could not set command shim permissions: {0}")]
+    SetPermissions(std::io::Error),
+    #[error("Could not sync command shim: {0}")]
+    Sync(std::io::Error),
+    #[error("Could not publish command shim: {0}")]
+    Publish(std::io::Error),
+}
+
+impl IntoDomainError for CommandShimError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match self {
+            Self::PathNotAbsolute => (ErrorKind::InvalidArgument, "command_path_invalid"),
+            Self::Occupied => (ErrorKind::AlreadyExists, "command_path_occupied"),
+            Self::CreateDirectory(_)
+            | Self::Inspect(_)
+            | Self::Prepare(_)
+            | Self::Write(_)
+            | Self::SetPermissions(_)
+            | Self::Sync(_)
+            | Self::Publish(_) => (ErrorKind::Internal, "command_install_failed"),
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
+}
+
 fn home_dir() -> Result<PathBuf, CliError> {
     std::env::var("HOME")
         .ok()
@@ -191,46 +318,44 @@ fn home_dir() -> Result<PathBuf, CliError> {
         .ok_or_else(|| CliError::new(ErrorCode::Failed, "HOME is not set.", UPDATE_NEXT))
 }
 
-fn rustls_client_config() -> Arc<rustls::ClientConfig> {
-    static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
-    Arc::clone(CONFIG.get_or_init(|| {
+fn rustls_client_config() -> Result<rustls::ClientConfig, rustls::Error> {
+    static CONFIG: OnceLock<Result<rustls::ClientConfig, rustls::Error>> = OnceLock::new();
+    let config = CONFIG.get_or_init(|| {
         let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         let mut root_store = rustls::RootCertStore::empty();
         root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("valid default TLS protocol versions")
+        Ok(rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()?
             .with_root_certificates(root_store)
-            .with_no_client_auth();
-        Arc::new(config)
-    }))
+            .with_no_client_auth())
+    });
+    config.clone()
 }
 
-fn build_http_client(timeout: Duration) -> Result<reqwest::Client, String> {
-    let tls_config = (*rustls_client_config()).clone();
+fn build_http_client(timeout: Duration) -> Result<reqwest::Client, SignedUpdateError> {
+    let tls_config = rustls_client_config().map_err(SignedUpdateError::Tls)?;
     reqwest::Client::builder()
         .redirect(Policy::none())
         .timeout(timeout)
         .use_preconfigured_tls(tls_config)
         .build()
-        .map_err(|err| format!("Could not initialize HTTP client: {err}"))
+        .map_err(SignedUpdateError::HttpClient)
 }
 
-async fn fetch_signed_manifest(origin: &Url) -> Result<SignedManifestEnvelope, String> {
+async fn fetch_signed_manifest(origin: &Url) -> Result<SignedManifestEnvelope, SignedUpdateError> {
     let client = build_http_client(MANIFEST_FETCH_TIMEOUT)?;
     let manifest_url = origin
         .join("/cli/latest.json")
-        .map_err(|err| format!("Invalid manifest URL: {err}"))?;
+        .map_err(SignedUpdateError::ManifestUrl)?;
     let mut response = client
         .get(manifest_url)
         .send()
         .await
-        .map_err(|_| "The Sigo release manifest could not be downloaded.".to_owned())?;
+        .map_err(|_| SignedUpdateError::ManifestUnavailable)?;
     if !response.status().is_success() {
-        return Err(format!(
-            "The Sigo release manifest could not be downloaded (HTTP {}).",
-            response.status().as_u16()
+        return Err(SignedUpdateError::ManifestStatus(
+            response.status().as_u16(),
         ));
     }
 
@@ -238,16 +363,15 @@ async fn fetch_signed_manifest(origin: &Url) -> Result<SignedManifestEnvelope, S
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|_| "The Sigo release manifest could not be read.".to_owned())?
+        .map_err(|_| SignedUpdateError::ManifestInterrupted)?
     {
         if body.len().saturating_add(chunk.len()) > MAX_MANIFEST_ENVELOPE_BYTES {
-            return Err("The Sigo release manifest exceeds its expected size.".to_owned());
+            return Err(SignedUpdateError::ManifestTooLarge);
         }
         body.extend_from_slice(&chunk);
     }
 
-    serde_json::from_slice(&body)
-        .map_err(|err| format!("The Sigo release manifest is invalid: {err}"))
+    serde_json::from_slice(&body).map_err(SignedUpdateError::ManifestInvalid)
 }
 
 async fn download_archive_bounded(
@@ -255,21 +379,18 @@ async fn download_archive_bounded(
     download_path: &str,
     dest_path: &Path,
     expected_bytes: u64,
-) -> Result<(), String> {
+) -> Result<(), SignedUpdateError> {
     let client = build_http_client(ARCHIVE_DOWNLOAD_TIMEOUT)?;
     let url = origin
         .join(download_path)
-        .map_err(|err| format!("Invalid release archive URL: {err}"))?;
+        .map_err(SignedUpdateError::ArchiveUrl)?;
     let mut response = client
         .get(url)
         .send()
         .await
-        .map_err(|_| "The Sigo release archive could not be downloaded.".to_owned())?;
+        .map_err(|_| SignedUpdateError::ArchiveUnavailable)?;
     if !response.status().is_success() {
-        return Err(format!(
-            "The Sigo release archive could not be downloaded (HTTP {}).",
-            response.status().as_u16()
-        ));
+        return Err(SignedUpdateError::ArchiveStatus(response.status().as_u16()));
     }
 
     let mut opts = OpenOptions::new();
@@ -278,25 +399,24 @@ async fn download_archive_bounded(
     opts.mode(0o600);
     let mut file = opts
         .open(dest_path)
-        .map_err(|err| format!("Could not create download file: {err}"))?;
+        .map_err(SignedUpdateError::ArchiveCreate)?;
 
     let mut received: u64 = 0;
     let write_res = async {
         while let Some(chunk) = response
             .chunk()
             .await
-            .map_err(|_| "The Sigo release archive download was interrupted.".to_owned())?
+            .map_err(|_| SignedUpdateError::ArchiveInterrupted)?
         {
             received = received.saturating_add(chunk.len() as u64);
             if received > expected_bytes {
-                return Err("The Sigo release archive exceeds its expected size.".to_owned());
+                return Err(SignedUpdateError::ArchiveTooLarge);
             }
             file.write_all(&chunk)
-                .map_err(|err| format!("Failed writing downloaded release archive: {err}"))?;
+                .map_err(SignedUpdateError::ArchiveWrite)?;
         }
-        file.sync_all()
-            .map_err(|err| format!("Failed syncing downloaded release archive: {err}"))?;
-        Ok::<(), String>(())
+        file.sync_all().map_err(SignedUpdateError::ArchiveSync)?;
+        Ok::<(), SignedUpdateError>(())
     }
     .await;
 
@@ -308,9 +428,9 @@ async fn download_archive_bounded(
 }
 
 /// Installs the Sigo command shim into `directory` without clobbering any unrelated command.
-pub fn install_command_shim(directory: &Path) -> Result<PathBuf, String> {
+pub fn install_command_shim(directory: &Path) -> Result<PathBuf, CommandShimError> {
     if !directory.is_absolute() || directory.to_string_lossy().chars().any(|c| c.is_control()) {
-        return Err("Choose an absolute path for the Sigo command.".to_owned());
+        return Err(CommandShimError::PathNotAbsolute);
     }
     let mut builder = fs::DirBuilder::new();
     builder.recursive(true);
@@ -318,7 +438,7 @@ pub fn install_command_shim(directory: &Path) -> Result<PathBuf, String> {
     builder.mode(0o755);
     builder
         .create(directory)
-        .map_err(|err| format!("Could not create command directory: {err}"))?;
+        .map_err(CommandShimError::CreateDirectory)?;
 
     let target = directory.join("sigo");
     match fs::symlink_metadata(&target) {
@@ -328,42 +448,38 @@ pub fn install_command_shim(directory: &Path) -> Result<PathBuf, String> {
             {
                 return Ok(target);
             }
-            return Err("A different command already exists at the selected path.".to_owned());
+            return Err(CommandShimError::Occupied);
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => return Err(format!("Could not inspect target command path: {err}")),
+        Err(err) => return Err(CommandShimError::Inspect(err)),
     }
 
     let tmp_dir = directory.join(format!(
         ".sigo-install-{}",
         &Uuid::new_v4().simple().to_string()[..12]
     ));
-    fs::create_dir(&tmp_dir)
-        .map_err(|err| format!("Could not prepare command installation directory: {err}"))?;
+    fs::create_dir(&tmp_dir).map_err(CommandShimError::Prepare)?;
     let staging = tmp_dir.join("sigo");
 
-    let install_res = (|| -> Result<(), String> {
+    let install_res = (|| -> Result<(), CommandShimError> {
         let mut opts = OpenOptions::new();
         opts.write(true).create_new(true);
         #[cfg(unix)]
         opts.mode(0o755);
-        let mut file = opts
-            .open(&staging)
-            .map_err(|err| format!("Could not write command shim: {err}"))?;
+        let mut file = opts.open(&staging).map_err(CommandShimError::Write)?;
         file.write_all(COMMAND_SHIM_CONTENTS.as_bytes())
-            .map_err(|err| format!("Could not write command shim: {err}"))?;
+            .map_err(CommandShimError::Write)?;
         #[cfg(unix)]
         file.set_permissions(fs::Permissions::from_mode(0o755))
-            .map_err(|err| format!("Could not set command shim permissions: {err}"))?;
-        file.sync_all()
-            .map_err(|err| format!("Could not sync command shim: {err}"))?;
+            .map_err(CommandShimError::SetPermissions)?;
+        file.sync_all().map_err(CommandShimError::Sync)?;
         drop(file);
         // Publish via hard_link so we never overwrite an entry created concurrently by another installer.
         fs::hard_link(&staging, &target).map_err(|err| {
             if err.kind() == std::io::ErrorKind::AlreadyExists {
-                "A different command already exists at the selected path.".to_owned()
+                CommandShimError::Occupied
             } else {
-                format!("Could not publish command shim: {err}")
+                CommandShimError::Publish(err)
             }
         })?;
         Ok(())
@@ -391,7 +507,7 @@ async fn perform_signed_update(
     state_dir: &Path,
     cfg: &ReleaseFeedConfig,
     mut on_progress: impl FnMut(&str),
-) -> Result<RuntimeInstallResult, String> {
+) -> Result<RuntimeInstallResult, SignedUpdateError> {
     let installed = installed_runtime_version(home);
     let minimum = SemVer::parse(&cfg.version).ok();
 
@@ -403,18 +519,13 @@ async fn perform_signed_update(
             now_unix_secs: None,
             installed_version: installed,
         },
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
 
-    let platform = TargetPlatform::current().map_err(|err| err.to_string())?;
-    let arch = TargetArch::current().map_err(|err| err.to_string())?;
-    let artifact: &ReleaseArtifact = manifest
-        .artifact_for(platform, arch)
-        .map_err(|err| err.to_string())?;
+    let platform = TargetPlatform::current()?;
+    let arch = TargetArch::current()?;
+    let artifact: &ReleaseArtifact = manifest.artifact_for(platform, arch)?;
 
-    let download_path = artifact
-        .download_path(&manifest.version)
-        .map_err(|err| err.to_string())?;
+    let download_path = artifact.download_path(&manifest.version)?;
 
     let temp_archive = std::env::temp_dir().join(format!(
         "sigo-release-dl-{}.tar.gz",
@@ -442,7 +553,7 @@ async fn perform_signed_update(
     .await;
 
     let _ = fs::remove_file(&temp_archive);
-    install_res.map_err(|err| err.to_string())
+    Ok(install_res?)
 }
 
 /// Executes a remote-triggered signed runtime update on the target Host daemon:
@@ -452,14 +563,13 @@ async fn perform_signed_update(
 pub async fn trigger_remote_signed_update(
     state_dir: PathBuf,
     listening_port: Option<u16>,
-) -> Result<(), String> {
+) -> Result<(), SignedUpdateError> {
     let home = std::env::var("HOME")
         .ok()
         .filter(|h| !h.is_empty())
         .map(PathBuf::from)
-        .ok_or_else(|| "HOME is not set.".to_owned())?;
-    let cfg = resolve_release_feed_config()
-        .ok_or_else(|| "This Sigo build has no release signing key.".to_owned())?;
+        .ok_or(SignedUpdateError::HomeUnset)?;
+    let cfg = resolve_release_feed_config().ok_or(SignedUpdateError::SigningKeyMissing)?;
 
     let installed = installed_runtime_version(&home);
     let minimum = SemVer::parse(&cfg.version).ok();
@@ -472,18 +582,13 @@ pub async fn trigger_remote_signed_update(
             now_unix_secs: None,
             installed_version: installed,
         },
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
 
-    let platform = TargetPlatform::current().map_err(|err| err.to_string())?;
-    let arch = TargetArch::current().map_err(|err| err.to_string())?;
-    let artifact: &ReleaseArtifact = manifest
-        .artifact_for(platform, arch)
-        .map_err(|err| err.to_string())?;
+    let platform = TargetPlatform::current()?;
+    let arch = TargetArch::current()?;
+    let artifact: &ReleaseArtifact = manifest.artifact_for(platform, arch)?;
 
-    let download_path = artifact
-        .download_path(&manifest.version)
-        .map_err(|err| err.to_string())?;
+    let download_path = artifact.download_path(&manifest.version)?;
 
     let temp_archive = std::env::temp_dir().join(format!(
         "sigo-remote-release-dl-{}.tar.gz",
@@ -517,9 +622,9 @@ pub async fn trigger_remote_signed_update(
         res
     })
     .await
-    .map_err(|err| format!("Remote update staging task panicked: {err}"))?;
+    .map_err(SignedUpdateError::StagingTask)?;
 
-    let staged = staged_res.map_err(|err| err.to_string())?;
+    let staged = staged_res?;
     let running_older = match (
         SemVer::parse(&cfg.version).ok(),
         SemVer::parse(&staged.version).ok(),
@@ -531,17 +636,15 @@ pub async fn trigger_remote_signed_update(
         return Ok(());
     }
 
-    let helper_exe = std::env::current_exe()
-        .map_err(|err| format!("Could not locate the running Sigo executable: {err}"))?;
-    spawn_detached_runtime_cutover(
+    let helper_exe = std::env::current_exe().map_err(SignedUpdateError::CurrentExecutable)?;
+    Ok(spawn_detached_runtime_cutover(
         &helper_exe,
         &staged.version,
         staged.previous_rel.as_deref(),
         &state_dir,
         listening_port,
         Some(&helper_exe),
-    )
-    .map_err(|err| err.to_string())
+    )?)
 }
 
 fn refresh_inactive_service_definition_best_effort(state_dir: &Path, home: &Path) {
@@ -637,11 +740,7 @@ pub fn run_update(
         match res {
             Ok(installed) => installed,
             Err(err) => {
-                return output.failure(&CliError::new(
-                    ErrorCode::Failed,
-                    err.to_string(),
-                    UPDATE_NEXT,
-                ));
+                return output.failure(&update_failure(err.into()));
             }
         }
     } else {
@@ -665,7 +764,7 @@ pub fn run_update(
         match res {
             Ok(installed) => installed,
             Err(err) => {
-                return output.failure(&CliError::new(ErrorCode::Failed, err, UPDATE_NEXT));
+                return output.failure(&update_failure(err));
             }
         }
     };
@@ -689,10 +788,11 @@ pub fn run_update(
         match install_command_shim(&target_dir) {
             Ok(path) => Some(path.to_string_lossy().into_owned()),
             Err(err) => {
-                return output.failure(&CliError::new(
-                    ErrorCode::Failed,
-                    err,
-                    "Choose an unused directory with sigo update --install-command --bin-dir.",
+                return output.failure(&CliError::from_domain(
+                    err.into(),
+                    FailureContext::Verbatim {
+                        next: "Choose an unused directory with sigo update --install-command --bin-dir.",
+                    },
                 ));
             }
         }
@@ -768,8 +868,7 @@ pub fn maybe_update_older_local_daemon(
     for msg in progress_msgs {
         output.progress(&msg);
     }
-    res.map(|_| true)
-        .map_err(|err| CliError::new(ErrorCode::Failed, err, UPDATE_NEXT))
+    res.map(|_| true).map_err(update_failure)
 }
 
 /// Probes a running local CLI-hosted daemon over its Unix socket and automatically triggers a
@@ -845,8 +944,7 @@ pub fn maybe_update_older_local_daemon_if_running(
     for msg in progress_msgs {
         output.progress(&msg);
     }
-    res.map(|_| true)
-        .map_err(|err| CliError::new(ErrorCode::Failed, err, UPDATE_NEXT))
+    res.map(|_| true).map_err(update_failure)
 }
 
 /// Hidden internal command: `sigo --internal-rehearse-migrations <copyDir>`.
@@ -879,18 +977,16 @@ pub fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
     for (idx, store_name) in present.iter().enumerate() {
         let path = copy_dir.join(store_name);
         let namespace = store_name.trim_end_matches(".sqlite");
-        let step_result: Result<(), String> = match *store_name {
+        let step_result: Result<(), StoreError> = match *store_name {
             "bots.sqlite" => {
                 SqliteStore::open(&path, Some(&BOTS_SCHEMA_PLAN), StoreConfig::default())
                     .map(|store| store.close())
-                    .map_err(|err| err.to_string())
             }
             "workspace-replica.sqlite" => {
                 SqliteStore::open(&path, Some(&REPLICA_SCHEMA_PLAN), StoreConfig::default())
                     .map(|store| store.close())
-                    .map_err(|err| err.to_string())
             }
-            _ => verify_existing_wal_database(&path).map_err(|err| err.to_string()),
+            _ => verify_existing_wal_database(&path),
         };
 
         if let Err(err) = step_result {

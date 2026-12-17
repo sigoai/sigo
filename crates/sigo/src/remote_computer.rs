@@ -30,6 +30,9 @@ use sigo_rpc::RpcCallStream;
 
 use crate::codes::ErrorCode;
 use crate::computer::{CatalogEntry, ComputerCatalog, require_generation};
+use crate::failure::{
+    FailureContext, local_client_failure, local_service_unconfirmed, reported_failure,
+};
 use crate::output::CliError;
 
 const LOCAL_DAEMON_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
@@ -77,14 +80,6 @@ pub struct RemoteAttachStream {
     pub writable: bool,
 }
 
-fn local_daemon_unavailable_error() -> CliError {
-    CliError::new(
-        ErrorCode::ComputerOffline,
-        "Could not confirm the request with the local Computer service.",
-        "sigo status",
-    )
-}
-
 fn pending_approval_error(code: &str, computer_id: &str) -> RemoteConnectError {
     RemoteConnectError::Other(CliError::new(
         ErrorCode::ApprovalRequired,
@@ -96,95 +91,38 @@ fn pending_approval_error(code: &str, computer_id: &str) -> RemoteConnectError {
 }
 
 pub(crate) fn report_remote_failure(code: &str, computer_id: &str) -> RemoteConnectError {
+    let error = CliError::from_domain(
+        reported_failure(code),
+        FailureContext::RemoteComputer { computer_id },
+    );
     match code {
-        "account_mismatch" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::AccountMismatch,
-            "Both Computers must be linked to the same Sigo account and Service.",
-            "sigo computer link",
-        )),
-        "sign_in_required" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::SignInRequired,
-            "Sign in to your Sigo account.",
-            "sigo login",
-        )),
-        "link_changed" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::Failed,
-            "The Computer's account link changed before the operation completed.",
-            "Run sigo computer list and confirm the current link.",
-        )),
-        "computer_offline" => RemoteConnectError::ComputerOffline(CliError::new(
-            ErrorCode::ComputerOffline,
-            "The selected Computer is offline.",
-            "sigo computer list",
-        )),
-        "device_revoked" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::Failed,
-            "This Computer's access was revoked or denied by the selected Computer.",
-            "Restore this device on the selected Computer before reconnecting.",
-        )),
-        "remote_write_disabled" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::RemoteWriteDisabled,
-            "Cross-Computer writes are disabled by a Computer service.",
-            "Run sigo update on the selected Computer.",
-        )),
-        "update_client" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::Failed,
-            "This Sigo CLI is too old for the selected Computer service.",
-            "sigo update",
-        )),
-        "update_daemon" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::Failed,
-            "Update this computer. The selected Computer service is too old to connect.",
-            "Run sigo update on that Computer and restart its Host daemon. If it still runs the old version, install the latest signed Sigo package locally and start the service again.",
-        )),
-        "computer_version_unknown" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::Failed,
-            "Could not verify the selected Computer's channel identity or version.",
-            format!(
-                "Wait for the Computer to finish connecting, then retry sigo computer connect {computer_id}."
-            ),
-        )),
-        "update_unavailable" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::Failed,
-            "The selected Computer service has no compatible signed remote updater.",
-            "Run sigo update on the selected Computer.",
-        )),
-        "unconfirmed" => RemoteConnectError::Other(CliError::new(
-            ErrorCode::Failed,
-            "Could not confirm whether the selected Computer started its signed update.",
-            format!("Run sigo computer connect {computer_id} to check its version."),
-        )),
-        _ => RemoteConnectError::Unconfirmed(CliError::new(
-            ErrorCode::Failed,
-            "Could not confirm access to the selected Computer.",
-            "sigo computer list",
-        )),
+        "computer_offline" => RemoteConnectError::ComputerOffline(error),
+        "account_mismatch"
+        | "sign_in_required"
+        | "link_changed"
+        | "device_revoked"
+        | "remote_write_disabled"
+        | "update_client"
+        | "update_daemon"
+        | "computer_version_unknown"
+        | "update_unavailable"
+        | "unconfirmed" => RemoteConnectError::Other(error),
+        _ => RemoteConnectError::Unconfirmed(error),
     }
 }
 
 fn map_local_client_error(err: LocalClientError) -> RemoteConnectError {
-    match err {
-        LocalClientError::Domain {
-            code,
-            message,
-            request_id,
-        } => {
-            if let Some(mapped) = CliError::operation_approval_error(&code, request_id) {
-                return RemoteConnectError::Other(mapped);
-            }
-            RemoteConnectError::Other(CliError::new(ErrorCode::Failed, message, "sigo status"))
-        }
-        LocalClientError::UpdateClient { .. } => RemoteConnectError::Other(CliError::new(
-            ErrorCode::Failed,
-            "The local Computer service and this Sigo CLI could not negotiate remote Computer access.",
-            "sigo update",
-        )),
-        LocalClientError::UpdateDaemon { .. } => RemoteConnectError::Other(CliError::new(
-            ErrorCode::Failed,
-            "The local Computer service and this Sigo CLI could not negotiate remote Computer access.",
-            "Update Sigo and restart the local Computer service.",
-        )),
-        _ => RemoteConnectError::LocalUnavailable(local_daemon_unavailable_error()),
+    let answered = matches!(
+        err,
+        LocalClientError::Domain { .. }
+            | LocalClientError::UpdateClient { .. }
+            | LocalClientError::UpdateDaemon { .. }
+    );
+    let error = CliError::from_domain(local_client_failure(err), FailureContext::RemotePath);
+    if answered {
+        RemoteConnectError::Other(error)
+    } else {
+        RemoteConnectError::LocalUnavailable(error)
     }
 }
 
@@ -225,7 +163,7 @@ pub async fn ensure_local_daemon_running(state_dir: &Path) -> Result<(), RemoteC
             Ok(())
         }
         Err(_) => Err(RemoteConnectError::LocalUnavailable(
-            local_daemon_unavailable_error(),
+            local_service_unconfirmed(),
         )),
     }
 }

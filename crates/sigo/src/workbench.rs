@@ -9,8 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sigo_daemon::client::LocalDaemonClient;
-use sigo_daemon::loopback::{issue_local_owner_token, now_unix_ms, read_local_owner_info};
-use sigo_daemon::workbench::{DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_TERMINAL_UNAVAILABLE};
+use sigo_daemon::loopback::{issue_local_owner_token, read_local_owner_info};
 use sigo_protocol::terminals::v1::{GetCatalogResponse, ReadScreenRequest, WorkbenchTerminalRef};
 use sigo_records::reference::{
     ReferenceComputer, ReferenceContext, ReferenceLocation, ReferencePane, ReferenceResolution,
@@ -20,10 +19,12 @@ use sigo_records::reference::{
 use sigo_rpc::RpcError;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::read_instance_holder;
+use sigo_types::time::{Clock, SystemClock};
 use url::Url;
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::computer::{CatalogEntry, ComputerCatalog, load_computer_catalog};
+use crate::failure::{FailureContext, rpc_failure};
 use crate::local_state::{cli_state_dir, read_active_account_link, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{get_remote_workbench_catalog, read_remote_workbench_screen};
@@ -438,42 +439,7 @@ fn subject_label(kind: ResourceKind) -> &'static str {
 }
 
 fn map_screen_rpc_error(err: RpcError) -> CliError {
-    match err {
-        RpcError::Status {
-            domain_code,
-            status,
-            ..
-        } => {
-            if domain_code == DOMAIN_CODE_CORE_UNAVAILABLE
-                || status == sigo_rpc::StatusCode::Unavailable as i32
-            {
-                CliError::new(
-                    ErrorCode::ComputerOffline,
-                    "The selected core is unavailable.",
-                    "sigo status",
-                )
-            } else if domain_code == DOMAIN_CODE_TERMINAL_UNAVAILABLE
-                || status == sigo_rpc::StatusCode::NotFound as i32
-            {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "The selected Terminal is unavailable.",
-                    "sigo terminal list",
-                )
-            } else {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "Could not read the selected Terminal screen.",
-                    "sigo terminal list",
-                )
-            }
-        }
-        _ => CliError::new(
-            ErrorCode::ComputerOffline,
-            "Could not reach the Computer service.",
-            "sigo daemon run",
-        ),
-    }
+    CliError::from_domain(rpc_failure(err), FailureContext::TerminalScreen)
 }
 
 pub(crate) fn encode_path_segment(segment: &str) -> String {
@@ -545,8 +511,9 @@ fn build_local_owner_urls(
         ));
     };
 
+    let now_ms = u64::try_from(SystemClock.now().0).unwrap_or(0);
     let signed_token = (!info.secret.expose_secret().is_empty())
-        .then(|| issue_local_owner_token(info.secret.expose_secret(), now_unix_ms()));
+        .then(|| issue_local_owner_token(info.secret.expose_secret(), now_ms));
 
     let mut base = Url::parse(&info.origin).map_err(|_| {
         CliError::new(
@@ -569,12 +536,10 @@ fn build_local_owner_urls(
 
     let mut launch = base;
     if !include_query_token && let Some(ref token) = signed_token {
-        let mut frag = Url::parse("http://localhost/").expect("static base URL");
-        frag.query_pairs_mut()
-            .append_pair(LOCAL_OWNER_FRAGMENT_PARAM, token.expose_secret());
-        if let Some(encoded) = frag.query() {
-            launch.set_fragment(Some(encoded));
-        }
+        let fragment = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair(LOCAL_OWNER_FRAGMENT_PARAM, token.expose_secret())
+            .finish();
+        launch.set_fragment(Some(&fragment));
     }
     Ok((printed, launch.to_string()))
 }

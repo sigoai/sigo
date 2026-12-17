@@ -24,10 +24,13 @@ const CALLBACK_TIMEOUT: Duration = Duration::from_secs(300);
 const MAX_REQUEST_BYTES: usize = 8192;
 const MAX_CALLBACK_BODY_BYTES: usize = 2048;
 
-const CALLBACK_PAGE: &str = r#"<!doctype html>
+const CALLBACK_PAGE_HEAD: &str = r#"<!doctype html>
 <html lang="en"><meta charset="utf-8"><title>Sigo CLI sign-in</title>
 <p id="status">Returning to Sigo CLI...</p>
-<script>
+"#;
+
+/// The exact text between the script tags. The page's CSP allows only its hash.
+const CALLBACK_SCRIPT: &str = r#"
 const body = location.hash.slice(1);
 history.replaceState(null, "", location.pathname);
 const status = document.getElementById("status");
@@ -37,13 +40,14 @@ fetch(location.pathname, { method: "POST", body: new URLSearchParams(body) }).th
     : "This sign-in callback is invalid. Try again from your terminal."; },
   () => { status.textContent = "Sigo CLI is no longer waiting. Try again from your terminal."; }
 );
-</script></html>"#;
+"#;
+
+fn callback_page() -> String {
+    format!("{CALLBACK_PAGE_HEAD}<script>{CALLBACK_SCRIPT}</script></html>")
+}
 
 fn callback_script_csp_hash() -> String {
-    let start = CALLBACK_PAGE.find("<script>").expect("script open") + "<script>".len();
-    let end = CALLBACK_PAGE.find("</script>").expect("script close");
-    let digest = Sha256::digest(&CALLBACK_PAGE.as_bytes()[start..end]);
-    STANDARD.encode(digest)
+    STANDARD.encode(Sha256::digest(CALLBACK_SCRIPT.as_bytes()))
 }
 
 fn random_b64u_32() -> Result<SecretString, CliError> {
@@ -261,7 +265,7 @@ async fn handle_connection(
                 ("Content-Type", "text/html; charset=utf-8"),
                 ("Content-Security-Policy", &csp),
             ],
-            CALLBACK_PAGE.as_bytes(),
+            callback_page().as_bytes(),
         )
         .await;
         return None;

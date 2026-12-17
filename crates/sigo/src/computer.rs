@@ -23,6 +23,7 @@ use sigo_service_client::pat::{
 use sigo_service_client::signing::environment_link_message;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::{AcquireOutcome, InstanceLock};
+use sigo_types::time::{Clock, SystemClock};
 
 use crate::account::{
     AccountSummary, ActiveCredential, CredentialSource, build_runtime, check_local_account,
@@ -31,12 +32,13 @@ use crate::account::{
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion::{CachedComputer, CompletionScope, save_completion_computers};
 use crate::credential_store::CredentialKind;
+use crate::failure::{FailureContext, local_client_failure, reported_failure, service_failure};
 use crate::local_state::{
     LocalAccountLink, acquire_account_link_lock, cli_state_dir, format_iso_utc_ms,
     load_or_create_channel_key_certificate, load_or_create_environment_id,
-    load_or_create_relay_identity, mark_local_account_link_unlinked, now_unix_ms,
-    read_active_account_link, read_environment_id_if_exists, read_local_account_link,
-    resolve_computer_name, save_local_account_link,
+    load_or_create_relay_identity, mark_local_account_link_unlinked, read_active_account_link,
+    read_environment_id_if_exists, read_local_account_link, resolve_computer_name,
+    save_local_account_link,
 };
 use crate::output::{CliError, OutputWriter};
 use crate::table::format_table;
@@ -366,18 +368,7 @@ fn format_connection(computer: &ComputerView) -> String {
 }
 
 fn map_account_api_error(err: ServiceError) -> CliError {
-    match err {
-        ServiceError::Unauthorized => CliError::new(
-            ErrorCode::SignInRequired,
-            "Sign in to your Sigo account.",
-            "sigo login",
-        ),
-        _ => CliError::new(
-            ErrorCode::Failed,
-            "The Service could not complete the Computer request.",
-            "sigo computer list",
-        ),
-    }
+    CliError::from_domain(service_failure(err), FailureContext::ComputerCatalog)
 }
 
 fn convert_environment(env: AccountEnvironment, local_id: Option<&str>) -> CatalogEntry {
@@ -413,7 +404,7 @@ fn write_catalog_completion_cache(
             local: entry.computer.local,
         })
         .collect();
-    save_completion_computers(state_dir, scope, &cached, now_unix_ms().max(0) as u64);
+    save_completion_computers(state_dir, scope, &cached, SystemClock.now().0.max(0) as u64);
 }
 
 pub(crate) async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCatalog, CliError> {
@@ -637,53 +628,11 @@ pub(crate) fn require_generation(generation: Option<&str>) -> Result<&str, CliEr
     })
 }
 
-fn link_changed_error() -> CliError {
-    CliError::new(
-        ErrorCode::Failed,
-        "The Computer's account link changed before the operation completed.",
-        "Run sigo computer list and confirm the current link.",
-    )
-}
-
 fn report_remote_mutation_error(code: &str, id: &str) -> CliError {
-    match code {
-        "account_mismatch" => CliError::new(
-            ErrorCode::AccountMismatch,
-            "Both Computers must be linked to the same Sigo account and Service.",
-            "sigo computer link",
-        ),
-        "sign_in_required" => CliError::new(
-            ErrorCode::SignInRequired,
-            "Sign in to your Sigo account.",
-            "sigo login",
-        ),
-        "link_changed" => link_changed_error(),
-        "computer_offline" => CliError::new(
-            ErrorCode::ComputerOffline,
-            "The selected Computer is offline.",
-            "sigo computer list",
-        ),
-        "remote_write_disabled" => CliError::new(
-            ErrorCode::RemoteWriteDisabled,
-            "Cross-Computer writes are disabled by a Computer service.",
-            "Run sigo update on the selected Computer.",
-        ),
-        "unlink_pending" => CliError::new(
-            ErrorCode::Failed,
-            "The Service is still disconnecting this Computer from the Relay.",
-            format!("sigo computer unlink {id} --yes"),
-        ),
-        "unconfirmed" => CliError::new(
-            ErrorCode::Failed,
-            "Could not confirm the change to the selected Computer.",
-            "Run sigo computer list to check the current account link.",
-        ),
-        _ => CliError::new(
-            ErrorCode::Failed,
-            "Could not confirm access to the selected Computer.",
-            "sigo computer list",
-        ),
-    }
+    CliError::from_domain(
+        reported_failure(code),
+        FailureContext::RemoteMutation { computer_id: id },
+    )
 }
 
 async fn notify_daemon_refresh_link_best_effort(state_dir: &Path) {
@@ -977,14 +926,9 @@ async fn mutate_computer(
                 )
                 .await;
             lock.release();
-            match result {
-                Ok(()) => Ok(()),
-                Err(ServiceError::PreconditionFailed) => Err(link_changed_error()),
-                Err(ServiceError::Status {
-                    code: Some(code), ..
-                }) if code == "link_changed" => Err(link_changed_error()),
-                Err(err) => Err(map_account_api_error(err)),
-            }
+            result.map_err(|err| {
+                CliError::from_domain(service_failure(err), FailureContext::ComputerRename)
+            })
         }
         AcquireOutcome::Held(_) => {
             if catalog.link.is_none() {
@@ -1035,33 +979,7 @@ async fn mutate_computer(
 }
 
 fn map_local_rpc_err(err: LocalClientError) -> CliError {
-    match err {
-        LocalClientError::Domain {
-            code,
-            message,
-            request_id,
-        } => {
-            if let Some(mapped) = CliError::operation_approval_error(&code, request_id) {
-                return mapped;
-            }
-            CliError::new(ErrorCode::Failed, message, "sigo computer list")
-        }
-        LocalClientError::UpdateClient { .. } => CliError::new(
-            ErrorCode::Failed,
-            "The local Computer service and this Sigo CLI could not negotiate remote Computer access.",
-            "sigo update",
-        ),
-        LocalClientError::UpdateDaemon { .. } => CliError::new(
-            ErrorCode::Failed,
-            "The local Computer service and this Sigo CLI could not negotiate remote Computer access.",
-            "Update Sigo and restart the local Computer service.",
-        ),
-        _ => CliError::new(
-            ErrorCode::ComputerOffline,
-            "Could not confirm the request with the local Computer service.",
-            "sigo status",
-        ),
-    }
+    CliError::from_domain(local_client_failure(err), FailureContext::LocalComputer)
 }
 
 async fn rename_async(
@@ -1372,30 +1290,18 @@ async fn link_async(
                 "sigo computer link",
             )
         })?;
-        let session = match client.get_session(cred.bearer.expose_secret()).await {
-            Ok(Some(session)) => session,
-            Ok(None) | Err(ServiceError::Unauthorized) => {
-                return Err(CliError::new(
-                    ErrorCode::SignInRequired,
-                    "This personal access token is expired, revoked, or was not issued by this service. Create a new token in Settings > Personal access tokens.",
-                    "sigo computer link --token",
-                ));
-            }
-            Err(ServiceError::RateLimited) => {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "The service is rate limiting sign-in attempts from this address after too many invalid tokens; retry in a minute.",
-                    "sigo computer link",
-                ));
-            }
-            Err(_) => {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "Could not link this computer. Check that the Service is reachable.",
-                    "sigo computer link",
-                ));
-            }
-        };
+        let session = client
+            .get_session(cred.bearer.expose_secret())
+            .await
+            .and_then(|session| session.ok_or(ServiceError::Unauthorized))
+            .map_err(|err| {
+                CliError::from_domain(
+                    service_failure(err),
+                    FailureContext::ComputerLink {
+                        computer: "computer",
+                    },
+                )
+            })?;
         let expires_at = session
             .personal_access_token
             .as_ref()
@@ -1494,22 +1400,13 @@ async fn register_environment_link(
             },
         )
         .await
-        .map_err(|err| match err {
-            ServiceError::RateLimited => CliError::new(
-                ErrorCode::Failed,
-                "The service is rate limiting sign-in attempts from this address after too many invalid tokens; retry in a minute.",
-                "sigo computer link",
-            ),
-            ServiceError::Unauthorized => CliError::new(
-                ErrorCode::SignInRequired,
-                "This personal access token is expired, revoked, or was not issued by this service. Create a new token in Settings > Personal access tokens.",
-                "sigo computer link --token",
-            ),
-            _ => CliError::new(
-                ErrorCode::Failed,
-                "Could not link this Computer. Check that the Service is reachable.",
-                "sigo computer link",
-            ),
+        .map_err(|err| {
+            CliError::from_domain(
+                service_failure(err),
+                FailureContext::ComputerLink {
+                    computer: "Computer",
+                },
+            )
         })?;
 
     match outcome {
@@ -1586,7 +1483,8 @@ async fn finish_computer_link_output(
 ) -> Result<(), CliError> {
     notify_daemon_refresh_link_best_effort(state_dir).await;
 
-    if let Some(days) = personal_access_token_expiry_warning(token_expires_at, now_unix_ms()) {
+    if let Some(days) = personal_access_token_expiry_warning(token_expires_at, SystemClock.now().0)
+    {
         let unit = if days == 1 { "day" } else { "days" };
         let date_suffix = token_expires_at
             .map(|ms| format!(" ({})", &format_iso_utc_ms(ms)[..10]))
@@ -1683,7 +1581,7 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                 "sigo unlink",
             ));
         }
-        let _ = mark_local_account_link_unlinked(&state_dir, &link, now_unix_ms());
+        let _ = mark_local_account_link_unlinked(&state_dir, &link, SystemClock.now().0);
         notify_daemon_refresh_link_best_effort(&state_dir).await;
         output.result(
             &UnlinkRecord {
@@ -1755,7 +1653,8 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
                 .await
             {
                 Ok(()) => {
-                    let _ = mark_local_account_link_unlinked(&state_dir, &current, now_unix_ms());
+                    let _ =
+                        mark_local_account_link_unlinked(&state_dir, &current, SystemClock.now().0);
                     Ok(LocalUnlinkStep::Unlinked)
                 }
                 Err(ServiceError::PreconditionFailed) => Ok(LocalUnlinkStep::LinkChanged),

@@ -2,7 +2,7 @@
 
 use std::io::IsTerminal;
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::Serialize;
 use sigo_daemon::access::store::{AccessStore, StoredDevice, StoredPendingApproval};
@@ -11,13 +11,16 @@ use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, ListOwnerDevicesResponse, PendingApproval, RevokedDevice,
     TrustedDevice,
 };
+use sigo_types::time::{Clock, SystemClock, UnixMs, format_rfc3339_secs};
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::computer::{load_computer_catalog, select_computer, validate_local_device_computer};
+use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::list_remote_devices;
 use crate::table::format_table;
+use crate::terminal::build_current_thread_runtime;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 const LOCAL_RPC_TIMEOUT: Duration = Duration::from_secs(5);
@@ -81,19 +84,6 @@ struct DeviceActionRecord<'a> {
     device_id: &'a str,
 }
 
-fn build_rt() -> tokio::runtime::Runtime {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .expect("tokio current_thread runtime")
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
-
 fn sanitize_device_name(name: Option<&str>) -> String {
     match name {
         Some(raw) if !raw.is_empty() => raw
@@ -105,26 +95,24 @@ fn sanitize_device_name(name: Option<&str>) -> String {
 }
 
 fn short_id(id: &str) -> &str {
-    let end = id.len().min(SHORT_ID_LEN);
-    &id[..end]
+    id.get(..SHORT_ID_LEN).unwrap_or(id)
 }
 
 fn format_month_day(epoch_ms: i64) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
-    let days = epoch_ms.div_euclid(86_400_000);
-    // Howard Hinnant's civil_from_days algorithm (UTC, zero dependencies).
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    // The date part is always `YYYY-MM-DD`.
+    let date = format_rfc3339_secs(UnixMs(epoch_ms));
+    let field = |range: std::ops::Range<usize>| {
+        date.get(range)
+            .and_then(|text| text.parse::<usize>().ok())
+            .unwrap_or(1)
+    };
+    let month = field(5..7);
+    let day = field(8..10);
     let month_label = MONTHS
-        .get(month.saturating_sub(1) as usize)
+        .get(month.saturating_sub(1))
         .copied()
         .unwrap_or("Jan");
     format!("{month_label} {day}")
@@ -239,7 +227,10 @@ async fn query_owner_devices(state_dir: &Path) -> ListOwnerDevicesResponse {
 }
 
 pub fn run_device_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = build_rt();
+    let rt = match build_current_thread_runtime() {
+        Ok(rt) => rt,
+        Err(err) => return output.failure(&err),
+    };
     match rt.block_on(device_list_async(computer.as_deref(), output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
@@ -310,7 +301,7 @@ async fn device_list_async(
         })
         .collect();
 
-    let now = now_unix_ms();
+    let now = SystemClock.now().0;
     let policy_label = if policy == "approve" { "on" } else { "off" };
     let mut lines = vec![format!(
         "New-device approval: {policy_label} (sigo device approval on|off)"
@@ -410,7 +401,10 @@ async fn device_list_async(
 }
 
 pub fn run_device_approval(setting: &str, yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
-    let rt = build_rt();
+    let rt = match build_current_thread_runtime() {
+        Ok(rt) => rt,
+        Err(err) => return output.failure(&err),
+    };
     match rt.block_on(device_approval_async(setting, yes, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
@@ -476,7 +470,10 @@ pub fn run_device_change(
     computer: Option<String>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
-    let rt = build_rt();
+    let rt = match build_current_thread_runtime() {
+        Ok(rt) => rt,
+        Err(err) => return output.failure(&err),
+    };
     match rt.block_on(device_change_async(
         action,
         target.as_deref(),
@@ -753,24 +750,7 @@ fn missing_device_error(action: &str, name: Option<&str>) -> CliError {
 }
 
 fn map_client_error(err: LocalClientError) -> CliError {
-    match err {
-        LocalClientError::Domain {
-            code,
-            message,
-            request_id,
-        } => {
-            if let Some(mapped) = CliError::operation_approval_error(&code, request_id) {
-                return mapped;
-            }
-            CliError::new(ErrorCode::Failed, message, "sigo device list")
-        }
-        LocalClientError::PermissionDenied => CliError::new(
-            ErrorCode::Failed,
-            "Permission denied by local Computer service.",
-            "sigo status",
-        ),
-        other => CliError::new(ErrorCode::Failed, other.to_string(), "sigo device list"),
-    }
+    CliError::from_domain(local_client_failure(err), FailureContext::LocalDevices)
 }
 
 #[cfg(test)]

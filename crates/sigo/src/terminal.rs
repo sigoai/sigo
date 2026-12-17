@@ -19,6 +19,7 @@ use sigo_records::reference::{
 };
 
 use crate::codes::{ErrorCode, ExitCode};
+use crate::failure::{FailureContext, local_client_failure, reported_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{exec_remote_terminal_program, send_remote_terminal_input};
@@ -105,38 +106,7 @@ pub fn build_current_thread_runtime() -> Result<tokio::runtime::Runtime, CliErro
 }
 
 pub fn map_daemon_connect_error(err: LocalClientError) -> CliError {
-    match err {
-        LocalClientError::Domain {
-            code,
-            message,
-            request_id,
-        } => {
-            if let Some(mapped) = CliError::operation_approval_error(&code, request_id) {
-                return mapped;
-            }
-            CliError::new(ErrorCode::Failed, message, "sigo status")
-        }
-        LocalClientError::UpdateClient { .. } => CliError::new(
-            ErrorCode::Failed,
-            "The local Computer service requires a newer Sigo CLI.",
-            "sigo update",
-        ),
-        LocalClientError::UpdateDaemon { .. } => CliError::new(
-            ErrorCode::Failed,
-            "The local Computer service and this Sigo CLI could not negotiate Terminal access.",
-            "Update Sigo and restart the local Computer service.",
-        ),
-        LocalClientError::PermissionDenied => CliError::new(
-            ErrorCode::Failed,
-            "Permission denied by the local Computer service.",
-            "sigo doctor",
-        ),
-        _ => CliError::new(
-            ErrorCode::ComputerOffline,
-            "Could not reach the Computer service.",
-            "sigo daemon run",
-        ),
-    }
+    CliError::from_domain(local_client_failure(err), FailureContext::LocalDaemon)
 }
 
 pub fn read_reference_context() -> ReferenceContext {
@@ -449,43 +419,7 @@ fn resolve_pane_in_catalog<'a>(
 }
 
 pub fn terminal_write_error(code: &str) -> CliError {
-    match code {
-        "core_unavailable" => CliError::new(
-            ErrorCode::ComputerOffline,
-            "The selected core is unavailable.",
-            "sigo status",
-        ),
-        "terminal_unavailable" => CliError::new(
-            ErrorCode::Failed,
-            "The selected Terminal is unavailable.",
-            "sigo terminal list",
-        ),
-        "unsupported" => CliError::new(
-            ErrorCode::Failed,
-            "The selected Terminal does not support this operation.",
-            "sigo terminal list",
-        ),
-        "control_conflict" => CliError::new(
-            ErrorCode::Failed,
-            "The selected Terminal's input control changed.",
-            "Inspect the selected Terminal before sending input.",
-        ),
-        "outcome_unknown" => CliError::new(
-            ErrorCode::Failed,
-            "The Terminal write could not be confirmed.",
-            "Inspect the selected Terminal before issuing another write.",
-        ),
-        "exec_failed" => CliError::new(
-            ErrorCode::Failed,
-            "The selected Computer could not start the program.",
-            "Check the executable and the Terminal's working directory.",
-        ),
-        _ => CliError::new(
-            ErrorCode::Failed,
-            "Could not complete the Terminal write.",
-            "sigo terminal list",
-        ),
-    }
+    CliError::from_domain(reported_failure(code), FailureContext::TerminalWrite)
 }
 
 /// Runs `sigo terminal list [--computer <c>]`.

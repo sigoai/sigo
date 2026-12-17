@@ -40,6 +40,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::computer::{
     CatalogEntry, ComputerCatalog, load_computer_catalog, require_generation, select_computer,
 };
+use crate::failure::{DETAIL_REQUEST_ID, FailureContext, reported_failure, service_failure};
 use crate::local_state::{cli_state_dir, read_environment_id_if_exists};
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{
@@ -498,14 +499,13 @@ async fn prepare_attach_target(
                 status = st;
             }
             Ok(CloudWakeOutcome::QuotaExhausted) => return Err(cloud_quota_error()),
-            Err(ServiceError::PreconditionFailed) => {
-                return Err(CliError::new(
-                    ErrorCode::CloudWakeFailed,
-                    "The selected Cloud Computer link changed before it could wake.",
-                    "Check the current link with sigo computer list, then retry attach.",
+            Err(err) => {
+                return Err(CliError::from_domain(
+                    service_failure(err),
+                    FailureContext::CloudWake,
                 ));
             }
-            _ => {
+            Ok(CloudWakeOutcome::Awake(_)) => {
                 return Err(CliError::new(
                     ErrorCode::CloudWakeFailed,
                     "The Service could not wake the selected Cloud Computer.",
@@ -1178,14 +1178,12 @@ async fn run_single_connection(
                         }
                         "error" => {
                             let code = notice.code.as_deref().unwrap_or("");
-                            let err = CliError::operation_approval_error(code, notice.request_id)
-                                .unwrap_or_else(|| {
-                                    CliError::new(
-                                        ErrorCode::Failed,
-                                        "Could not take control of the Terminal.",
-                                        "sigo status",
-                                    )
-                                });
+                            let mut failure = reported_failure(code);
+                            if let Some(id) = notice.request_id {
+                                failure = failure.with_detail(DETAIL_REQUEST_ID, id);
+                            }
+                            let err =
+                                CliError::from_domain(failure, FailureContext::TerminalControl);
                             break AttemptOutcome::Fatal(err);
                         }
                         _ => {}

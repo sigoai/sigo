@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{self, IsTerminal, Write};
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::Serialize;
 use sigo_daemon::agents::inbox::{
@@ -25,9 +25,11 @@ use sigo_records::reference::{
     ReferenceTab, ReferenceTarget, ResourceKind, is_reference_control_char, parse_reference,
     resolve_reference,
 };
+use sigo_types::time::{Clock, SystemClock};
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion::{CachedRemoteAgent, save_remote_agent_names};
+use crate::failure::{FailureContext, local_client_failure, reported_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{
@@ -135,48 +137,12 @@ pub fn sanitize_display(value: &str) -> String {
 
 /// Maps daemon `AgentService` error codes to ADR-0063 `CliError`s (`apps/cli/src/agent-transport.ts`).
 pub fn agent_failure(code: &str) -> CliError {
-    match code {
-        "core_unavailable" => CliError::new(
-            ErrorCode::ComputerOffline,
-            "The agent's core is unavailable.",
-            "sigo status",
-        ),
-        "agent_gone" => CliError::new(
-            ErrorCode::Failed,
-            "The selected agent is no longer available.",
-            "sigo agent list",
-        ),
-        "agent_changed" => CliError::new(
-            ErrorCode::Failed,
-            "The selected agent changed before it could be stopped.",
-            "sigo agent list",
-        ),
-        "not_stopped" => CliError::new(
-            ErrorCode::Failed,
-            "The agent did not confirm that its turn stopped.",
-            "sigo agent view",
-        ),
-        "outcome_unknown" => CliError::new(
-            ErrorCode::Failed,
-            "The Computer could not confirm the outcome.",
-            "Check the agent before attempting another reply or stop.",
-        ),
-        "wait_timeout" => CliError::new(
-            ErrorCode::WaitTimeout,
-            "Timed out waiting for the agent to finish.",
-            "sigo agent view",
-        ),
-        "invalid_input" => CliError::new(
-            ErrorCode::Usage,
-            "Provide one line of reply text or one supported key.",
-            "sigo agent reply --help",
-        ),
-        _ => CliError::new(
-            ErrorCode::Failed,
-            "Could not complete the agent operation.",
-            "sigo status",
-        ),
-    }
+    CliError::from_domain(reported_failure(code), FailureContext::Agent)
+}
+
+/// Maps a failed reply or stop call. Only the daemon's approval answers prove that nothing was sent.
+pub(crate) fn agent_write_failure(err: LocalClientError) -> CliError {
+    CliError::from_domain(local_client_failure(err), FailureContext::AgentWrite)
 }
 
 fn entry_key(computer_id: &str, target_id: &str, address: &str) -> String {
@@ -238,13 +204,6 @@ fn build_agent_catalog(
                 .collect(),
         })
         .collect()
-}
-
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
 }
 
 async fn load_agents(
@@ -409,7 +368,7 @@ async fn load_agents(
     if let Some(ref acct) = workbench.account
         && let Some(ref scope) = acct.completion_scope
     {
-        let observed = now_unix_ms();
+        let observed = u64::try_from(SystemClock.now().0).unwrap_or(0);
         for comp in &workbench.computers {
             if comp.local || !completed_computers.contains(&comp.id) {
                 continue;
@@ -823,13 +782,7 @@ pub fn run_reply(
             let r = client
                 .reply_agent(&reply_req, AGENT_REQUEST_TIMEOUT)
                 .await
-                .map_err(|err| match err {
-                    LocalClientError::Domain {
-                        code, request_id, ..
-                    } => CliError::operation_approval_error(&code, request_id)
-                        .unwrap_or_else(|| agent_failure("outcome_unknown")),
-                    _ => agent_failure("outcome_unknown"),
-                });
+                .map_err(agent_write_failure);
             client.close();
             r?
         } else {
@@ -969,13 +922,7 @@ pub fn run_stop(
             let r = client
                 .stop_agent(&stop_req, AGENT_REQUEST_TIMEOUT)
                 .await
-                .map_err(|err| match err {
-                    LocalClientError::Domain {
-                        code, request_id, ..
-                    } => CliError::operation_approval_error(&code, request_id)
-                        .unwrap_or_else(|| agent_failure("outcome_unknown")),
-                    _ => agent_failure("outcome_unknown"),
-                });
+                .map_err(agent_write_failure);
             client.close();
             r?
         } else {

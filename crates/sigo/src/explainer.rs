@@ -25,11 +25,12 @@ use uuid::Uuid;
 use crate::account::{build_runtime, read_service_origin};
 use crate::child_env::sanitize_tokio_command;
 use crate::codes::{ErrorCode, ExitCode};
+use crate::failure::{FailureContext, rpc_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::resolve_service_web_origin;
 
-const HELP: &str = "sigo explainer publish --help";
+pub(crate) const HELP: &str = "sigo explainer publish --help";
 const SOURCE_NOTE_HELP: &str = "Add --source-note describing what you relied on, what you ruled out, and what you were unsure about.";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -177,9 +178,14 @@ async fn publish(
             .map_err(|_| usage("Open the source checkout to publish its files."))?;
         let requested = sources.commit.map(str::to_ascii_lowercase);
         let (_cancel, mut receiver) = tokio::sync::watch::channel(false);
-        let listed = read_source_origin(&cwd, requested.as_deref(), sources.files, &mut receiver)
-            .await
-            .map_err(|error| usage(&error.to_string()))?;
+        let listed = Box::pin(read_source_origin(
+            &cwd,
+            requested.as_deref(),
+            sources.files,
+            &mut receiver,
+        ))
+        .await
+        .map_err(|error| usage(&error.to_string()))?;
         Some(ExplainerRepository {
             root: listed.root,
             commit: listed.commit,
@@ -351,31 +357,10 @@ async fn git_repository(cwd: &Path) -> Option<ExplainerRepository> {
 }
 
 fn publish_error(error: RpcError) -> CliError {
-    match error {
-        RpcError::Status {
-            domain_code,
-            message,
-            ..
-        } if domain_code == "source_manifest_invalid" => usage(&message),
-        RpcError::Status { domain_code, .. } if domain_code == "computer_link_required" => {
-            CliError::new(
-                ErrorCode::SignInRequired,
-                "Link this Computer before publishing Explainers.",
-                "sigo computer link",
-            )
-        }
-        RpcError::Status {
-            domain_code,
-            message,
-            ..
-        } if domain_code == "explainer_publication_failed" => {
-            CliError::new(ErrorCode::Failed, message, HELP)
-        }
-        _ => unconfirmed(),
-    }
+    CliError::from_domain(rpc_failure(error), FailureContext::ExplainerPublication)
 }
 
-fn unconfirmed() -> CliError {
+pub(crate) fn unconfirmed() -> CliError {
     CliError::new(
         ErrorCode::Failed,
         "Could not confirm the publication request.",

@@ -19,6 +19,7 @@ pub mod document;
 mod explainer;
 mod explainer_access;
 mod explainer_answer;
+pub mod failure;
 pub mod inbox;
 pub mod local_state;
 pub mod output;

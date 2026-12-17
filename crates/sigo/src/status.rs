@@ -9,12 +9,14 @@ use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::{HolderRecord, read_instance_holder};
+use sigo_types::time::{Clock, SystemClock};
 
 use crate::agent::sanitize_display;
 use crate::codes::{ErrorCode, ExitCode};
 use crate::daemon::format_holder_detail;
+use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::{
-    LocalAccountLink, cli_state_dir, mark_local_account_link_unlinked, now_unix_ms,
+    LocalAccountLink, cli_state_dir, format_iso_utc_ms, mark_local_account_link_unlinked,
     read_environment_id_if_exists, read_local_account_link,
 };
 use crate::output::{CliError, OutputWriter};
@@ -66,32 +68,6 @@ struct DaemonCachedStatus {
     service_origin: Option<String>,
     trusted_devices: usize,
     needs_you: Vec<String>,
-}
-
-/// Formats a Unix millisecond timestamp into ISO-8601 UTC (`YYYY-MM-DDTHH:MM:SS.sssZ`),
-/// matching `new Date(ms).toISOString()`.
-pub fn format_iso_utc_ms(epoch_ms: u64) -> String {
-    let secs = epoch_ms / 1_000;
-    let millis = epoch_ms % 1_000;
-    let days = (secs / 86_400) as i64;
-    let sod = secs % 86_400;
-    let hour = sod / 3_600;
-    let minute = (sod % 3_600) / 60;
-    let second = sod % 60;
-
-    // Howard Hinnant's civil-from-days algorithm (exact for all proleptic Gregorian dates).
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = y + if month <= 2 { 1 } else { 0 };
-
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
 }
 
 fn format_needs_you_lines(needs_you: &[String]) -> Vec<String> {
@@ -197,30 +173,7 @@ fn query_daemon_status(state_dir: &std::path::Path) -> Result<DaemonCachedStatus
 }
 
 fn map_local_client_error(err: LocalClientError) -> CliError {
-    match err {
-        LocalClientError::UpdateClient { .. } => CliError::new(
-            ErrorCode::Failed,
-            "Update the CLI to negotiate with the Host daemon.",
-            "Install the latest Sigo CLI.",
-        ),
-        LocalClientError::UpdateDaemon { .. } => CliError::new(
-            ErrorCode::Failed,
-            "Update the Host daemon to negotiate with the CLI.",
-            "Update Sigo on this computer and restart the Computer service.",
-        ),
-        LocalClientError::Permissions(sigo_daemon::paths::SocketPermissionError::Missing) => {
-            CliError::new(
-                ErrorCode::Failed,
-                "The running Computer service does not support this Sigo CLI. Update the Computer service.",
-                "Update Sigo on this computer and restart the Computer service.",
-            )
-        }
-        _ => CliError::new(
-            ErrorCode::ComputerOffline,
-            "Could not reach the Computer service.",
-            "Check the Computer service and retry sigo status.",
-        ),
-    }
+    CliError::from_domain(local_client_failure(err), FailureContext::LocalStatus)
 }
 
 fn check_live_link(state_dir: &std::path::Path) -> LinkState {
@@ -257,7 +210,7 @@ fn check_live_link(state_dir: &std::path::Path) -> LinkState {
     match status {
         Some(res) if res.linked => LinkState::Linked(link),
         Some(_) => {
-            let now = now_unix_ms();
+            let now = SystemClock.now().0;
             let _ = mark_local_account_link_unlinked(state_dir, &link, now);
             let mut updated = link;
             updated.unlinked_at = Some(now);
@@ -433,8 +386,9 @@ pub fn run_overview(output: &mut OutputWriter<'_>) {
 
     let snapshot = read_local_agents_cache(&state_dir);
     let timestamp = snapshot.as_ref().map(|s| s.observed_at).or(link_time);
-    let cache_updated_at = timestamp.map(format_iso_utc_ms);
-    let now_ms = u64::try_from(now_unix_ms()).unwrap_or(0);
+    let cache_updated_at =
+        timestamp.map(|ts| format_iso_utc_ms(i64::try_from(ts).unwrap_or(i64::MAX)));
+    let now_ms = u64::try_from(SystemClock.now().0).unwrap_or(0);
     let cache_age_ms = timestamp.map(|ts| now_ms.saturating_sub(ts));
     let needs_you: Option<Vec<String>> = snapshot.as_ref().map(|s| {
         s.agents

@@ -1,7 +1,6 @@
 //! Descriptor-driven `sigo api <procedure> [--yes]` calling any daemon Protobuf RPC
 //! dynamically using the compiled `FileDescriptorSet` from `proto/` (ADR-0063, ADR-0072).
 
-use std::collections::HashMap;
 use std::io::{self, IsTerminal, Read, Write};
 use std::time::Duration;
 
@@ -27,11 +26,12 @@ use sigo_protocol::terminals::v1::{
     StopAgentRequest, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
 use sigo_records::records::MAX_TERMINAL_INPUT_CHUNK_BYTES;
-use sigo_rpc::{RpcError, StatusCode};
+use sigo_rpc::RpcError;
 
-use crate::agent::agent_failure;
+use crate::agent::{agent_failure, agent_write_failure};
 use crate::codes::{ErrorCode, ExitCode};
 use crate::computer::{CatalogEntry, ComputerCatalog, load_computer_catalog, select_computer};
+use crate::failure::{FailureContext, local_client_failure, rpc_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::remote_computer::{
@@ -39,12 +39,10 @@ use crate::remote_computer::{
     pending_remote_approval_error, remote_agent_entry_to_proto, reply_remote_agent,
     report_remote_failure, send_remote_terminal_input, stop_remote_agent,
 };
-use crate::terminal::{
-    build_current_thread_runtime, map_daemon_connect_error, terminal_write_error,
-};
+use crate::terminal::{build_current_thread_runtime, terminal_write_error};
 
 const MAX_INPUT_BYTES: usize = 64 * 1024;
-const API_HELP: &str = "sigo api --help";
+pub(crate) const API_HELP: &str = "sigo api --help";
 const LOCAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const UNARY_CALL_TIMEOUT: Duration = Duration::from_secs(20);
 const STREAM_CALL_TIMEOUT: Duration = Duration::from_secs(300);
@@ -140,182 +138,12 @@ fn confirm_mutating(
     }
 }
 
-/// Maps a structured Protobuf `sigo.rpc.v1.Trailer` error to a stable ADR-0063 `CliError` and exit code.
-pub fn map_trailer_error(
-    status: i32,
-    domain_code: &str,
-    message: &str,
-    details: &HashMap<String, String>,
-) -> CliError {
-    let status_enum = StatusCode::try_from(status).unwrap_or(StatusCode::Unspecified);
-    let request_id = details
-        .get("request_id")
-        .or_else(|| details.get("requestId"))
-        .filter(|v| !v.is_empty())
-        .cloned();
-
-    let (code, default_message, default_next) = match domain_code {
-        "approval_required" => (
-            ErrorCode::ApprovalRequired,
-            "The operation requires approval in Inbox.",
-            "Open Inbox to review the Request.",
-        ),
-        "caller_identity_unavailable" => (
-            ErrorCode::Failed,
-            "The Computer service could not verify the calling process.",
-            "Check the local core and try again from an ordinary shell.",
-        ),
-        "approval_unavailable" => (
-            ErrorCode::Failed,
-            "The Computer service could not create an approval Request.",
-            "Resolve pending Requests in Inbox and try again.",
-        ),
-        "sign_in_required" | "unauthenticated" => (
-            ErrorCode::SignInRequired,
-            "Sign in to call this procedure.",
-            "sigo login",
-        ),
-        "account_mismatch" => (
-            ErrorCode::AccountMismatch,
-            "This computer is linked to a different account.",
-            "sigo status",
-        ),
-        "computer_offline" | "core_unavailable" | "runtime_unavailable" => (
-            ErrorCode::ComputerOffline,
-            "The selected Computer or service is unavailable.",
-            "sigo status",
-        ),
-        "remote_write_disabled" => (
-            ErrorCode::RemoteWriteDisabled,
-            "Remote writes are disabled on this Computer.",
-            "Enable remote writes and retry.",
-        ),
-        "document_conflict" => (
-            ErrorCode::DocumentConflict,
-            "The resource changed concurrently.",
-            "Refresh and retry.",
-        ),
-        "wait_timeout" => (
-            ErrorCode::WaitTimeout,
-            "Timed out waiting for the procedure.",
-            "Retry the command.",
-        ),
-        "cloud_wake_failed" => (
-            ErrorCode::CloudWakeFailed,
-            "Could not wake the cloud Computer.",
-            "sigo status",
-        ),
-        "usage" | "invalid_argument" | "invalid_input" => (
-            ErrorCode::Usage,
-            "JSON input does not match the procedure contract.",
-            API_HELP,
-        ),
-        "update_client" => (
-            ErrorCode::Failed,
-            "The local Computer service requires a newer Sigo CLI.",
-            "sigo update",
-        ),
-        "update_daemon" => (
-            ErrorCode::Failed,
-            "The CLI and Computer service could not negotiate the procedure.",
-            "Update Sigo and restart the Computer service.",
-        ),
-        "permission_denied" => (
-            ErrorCode::Failed,
-            "Permission denied by the local Computer service.",
-            "sigo doctor",
-        ),
-        _ => match status_enum {
-            StatusCode::InvalidArgument => (
-                ErrorCode::Usage,
-                "JSON input does not match the procedure contract.",
-                API_HELP,
-            ),
-            StatusCode::Unauthenticated => (
-                ErrorCode::SignInRequired,
-                "Sign in to call this procedure.",
-                "sigo login",
-            ),
-            StatusCode::Unavailable => (
-                ErrorCode::ComputerOffline,
-                "The Computer service or backing core is unavailable.",
-                "sigo status",
-            ),
-            StatusCode::DeadlineExceeded => (
-                ErrorCode::WaitTimeout,
-                "Timed out waiting for the procedure.",
-                "Retry the command.",
-            ),
-            StatusCode::Conflict | StatusCode::AlreadyExists => (
-                ErrorCode::DocumentConflict,
-                "The resource changed concurrently.",
-                "Refresh and retry.",
-            ),
-            StatusCode::Unimplemented => (
-                ErrorCode::Failed,
-                "The CLI and Computer service could not negotiate the procedure.",
-                "Update Sigo and restart the Computer service.",
-            ),
-            StatusCode::PermissionDenied => (
-                ErrorCode::Failed,
-                "Permission denied by the local Computer service.",
-                "sigo doctor",
-            ),
-            _ => (
-                ErrorCode::Failed,
-                "The procedure call failed.",
-                "Check the Computer service with sigo status.",
-            ),
-        },
-    };
-
-    let final_message = if message.trim().is_empty() {
-        default_message.to_owned()
-    } else {
-        message.to_owned()
-    };
-    let final_next = details
-        .get("next")
-        .filter(|v| !v.is_empty())
-        .cloned()
-        .unwrap_or_else(|| default_next.to_owned());
-
-    let mut err = CliError::new(code, final_message, final_next);
-    err.request_id = request_id;
-    err
-}
-
 fn map_api_rpc_error(err: RpcError) -> CliError {
-    match err {
-        RpcError::Status {
-            status,
-            domain_code,
-            message,
-            details,
-        } => map_trailer_error(status, &domain_code, &message, &details),
-        RpcError::DeadlineExceeded => CliError::new(
-            ErrorCode::WaitTimeout,
-            "Timed out waiting for the procedure.",
-            "Check the Computer service with sigo status.",
-        ),
-        _ => CliError::new(
-            ErrorCode::Failed,
-            "Could not confirm a valid procedure reply.",
-            "Check the Computer service with sigo status.",
-        ),
-    }
+    CliError::from_domain(rpc_failure(err), FailureContext::ApiCall)
 }
 
 fn map_api_connect_error(err: LocalClientError) -> CliError {
-    match err {
-        LocalClientError::Permissions(sigo_daemon::paths::SocketPermissionError::Missing)
-        | LocalClientError::Connect(_) => CliError::new(
-            ErrorCode::ComputerOffline,
-            "The Computer service is not running.",
-            "sigo daemon run",
-        ),
-        other => map_daemon_connect_error(other),
-    }
+    CliError::from_domain(local_client_failure(err), FailureContext::ApiConnection)
 }
 
 #[derive(Debug, Deserialize)]
@@ -1045,13 +873,7 @@ fn run_scoped_agent_command(
                         let r = client
                             .reply_agent(&req, UNARY_CALL_TIMEOUT)
                             .await
-                            .map_err(|err| match err {
-                                LocalClientError::Domain {
-                                    code, request_id, ..
-                                } => CliError::operation_approval_error(&code, request_id)
-                                    .unwrap_or_else(|| agent_failure("outcome_unknown")),
-                                _ => agent_failure("outcome_unknown"),
-                            });
+                            .map_err(agent_write_failure);
                         client.close();
                         r?
                     }
@@ -1107,13 +929,7 @@ fn run_scoped_agent_command(
                         let r = client
                             .stop_agent(&req, UNARY_CALL_TIMEOUT)
                             .await
-                            .map_err(|err| match err {
-                                LocalClientError::Domain {
-                                    code, request_id, ..
-                                } => CliError::operation_approval_error(&code, request_id)
-                                    .unwrap_or_else(|| agent_failure("outcome_unknown")),
-                                _ => agent_failure("outcome_unknown"),
-                            });
+                            .map_err(agent_write_failure);
                         client.close();
                         r?
                     }
@@ -1568,54 +1384,6 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn maps_structured_trailers_to_stable_adr0063_exit_codes() {
-        let mut details = HashMap::new();
-        details.insert("request_id".to_owned(), "req-123".to_owned());
-
-        let approval = map_trailer_error(
-            StatusCode::PermissionDenied as i32,
-            "approval_required",
-            "Approval needed",
-            &details,
-        );
-        assert_eq!(approval.code, ErrorCode::ApprovalRequired);
-        assert_eq!(approval.code.exit_code(), ExitCode::ApprovalRequired);
-        assert_eq!(approval.request_id.as_deref(), Some("req-123"));
-
-        let offline = map_trailer_error(
-            StatusCode::Unavailable as i32,
-            "core_unavailable",
-            "",
-            &HashMap::new(),
-        );
-        assert_eq!(offline.code, ErrorCode::ComputerOffline);
-        assert_eq!(offline.code.exit_code(), ExitCode::ComputerOffline);
-
-        let usage = map_trailer_error(
-            StatusCode::InvalidArgument as i32,
-            "",
-            "Bad arg",
-            &HashMap::new(),
-        );
-        assert_eq!(usage.code, ErrorCode::Usage);
-        assert_eq!(usage.code.exit_code(), ExitCode::Usage);
-
-        let timeout =
-            map_trailer_error(StatusCode::DeadlineExceeded as i32, "", "", &HashMap::new());
-        assert_eq!(timeout.code, ErrorCode::WaitTimeout);
-        assert_eq!(timeout.code.exit_code(), ExitCode::WaitTimeout);
-
-        let conflict = map_trailer_error(StatusCode::Conflict as i32, "", "", &HashMap::new());
-        assert_eq!(conflict.code, ErrorCode::DocumentConflict);
-        assert_eq!(conflict.code.exit_code(), ExitCode::DocumentConflict);
-
-        let sign_in =
-            map_trailer_error(StatusCode::Unauthenticated as i32, "", "", &HashMap::new());
-        assert_eq!(sign_in.code, ErrorCode::SignInRequired);
-        assert_eq!(sign_in.code.exit_code(), ExitCode::SignInRequired);
-    }
 
     #[test]
     fn stdin_validation_enforces_size_limit_and_does_not_leak_values() {

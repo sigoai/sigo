@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::account::{build_runtime, resolve_account};
 use crate::codes::{ErrorCode, ExitCode};
+use crate::failure::{FailureContext, local_client_failure};
 use crate::local_state::cli_state_dir;
 use crate::output::{CliError, OutputWriter};
 use crate::workspace::resolve_service_web_origin;
@@ -218,25 +219,7 @@ fn inert(text: &str) -> String {
 }
 
 fn cli_error(error: LocalClientError) -> CliError {
-    if let LocalClientError::Domain {
-        code,
-        message,
-        request_id,
-    } = error
-    {
-        return CliError::operation_approval_error(&code, request_id).unwrap_or_else(|| {
-            CliError::new(
-                ErrorCode::Failed,
-                message,
-                "Check the Explainer and try again.",
-            )
-        });
-    }
-    CliError::new(
-        ErrorCode::Failed,
-        "Could not reach the Computer service.",
-        "sigo status",
-    )
+    CliError::from_domain(local_client_failure(error), FailureContext::Explainer)
 }
 
 #[cfg(test)]

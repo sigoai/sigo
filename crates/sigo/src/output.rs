@@ -25,36 +25,6 @@ impl CliError {
             request_id: None,
         }
     }
-
-    pub fn operation_approval_error(code: &str, request_id: Option<String>) -> Option<Self> {
-        match code {
-            "approval_required" => {
-                let mut err = Self::new(
-                    ErrorCode::ApprovalRequired,
-                    "The operation requires approval in Inbox.",
-                    "Open Inbox to review the Request.",
-                );
-                err.request_id = request_id;
-                Some(err)
-            }
-            "caller_identity_unavailable" => Some(Self::new(
-                ErrorCode::Failed,
-                "The Computer service could not verify the calling process.",
-                "Check the local core and try again from an ordinary shell.",
-            )),
-            "approval_unavailable" => Some(Self::new(
-                ErrorCode::Failed,
-                "The Computer service could not create an approval Request.",
-                "Resolve pending Requests in Inbox and try again.",
-            )),
-            "remote_write_disabled" => Some(Self::new(
-                ErrorCode::RemoteWriteDisabled,
-                "Cross-Computer writes are disabled by a Computer service.",
-                "Run sigo update on the selected Computer.",
-            )),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Serialize)]

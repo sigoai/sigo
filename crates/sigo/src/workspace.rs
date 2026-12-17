@@ -48,6 +48,9 @@ use uuid::Uuid;
 use crate::account::{ResolvedAccount, read_service_origin, resolve_account};
 use crate::child_env::launch_browser;
 use crate::codes::{ErrorCode, ExitCode};
+use crate::failure::{
+    FailureContext, local_client_failure, service_failure, unconfirmed_service_write,
+};
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter};
 
@@ -370,42 +373,25 @@ pub async fn workspace_request(
             client.close();
             match result {
                 Ok(reply) => Ok(reply),
-                Err(LocalClientError::Domain { code, message, .. }) => {
-                    let cli_code = match code.as_str() {
-                        "sign_in_required" => ErrorCode::SignInRequired,
-                        "account_mismatch" => ErrorCode::AccountMismatch,
-                        "usage" => ErrorCode::Usage,
-                        _ => ErrorCode::Failed,
-                    };
-                    let project_write = matches!(
-                        &action,
-                        WorkspaceOperation::Mutate { mutation, .. }
-                            if mutation.mutation_type.starts_with("projects.")
-                    );
-                    let next = match cli_code {
-                        ErrorCode::AccountMismatch => "sigo unlink",
-                        ErrorCode::SignInRequired => "sigo login",
-                        ErrorCode::Usage if project_write => "sigo project list",
-                        _ => "sigo workspace list",
-                    };
-                    Err(CliError::new(cli_code, sanitize_display(&message), next))
-                }
                 Err(err) if is_replica_offline(&err) => {
                     handle_offline_fallback(state_dir, action).await
                 }
-                Err(_) => match action {
-                    WorkspaceOperation::Mutate { mutation, .. } => Err(CliError {
-                        code: ErrorCode::Failed,
-                        message: "Could not confirm the local Workspace write. Check current data before retrying.".to_owned(),
-                        next: "sigo task list".to_owned(),
-                        request_id: Some(mutation.mutation_id),
-                    }),
-                    _ => Err(CliError::new(
-                        ErrorCode::Failed,
-                        "Could not read the local Workspace replica.",
-                        "sigo status",
-                    )),
-                },
+                Err(err) => {
+                    let (project_write, mutation_id) = match &action {
+                        WorkspaceOperation::Mutate { mutation, .. } => (
+                            mutation.mutation_type.starts_with("projects."),
+                            Some(mutation.mutation_id.as_str()),
+                        ),
+                        _ => (false, None),
+                    };
+                    Err(CliError::from_domain(
+                        local_client_failure(err),
+                        FailureContext::WorkspaceReplica {
+                            project_write,
+                            mutation_id,
+                        },
+                    ))
+                }
             }
         }
         Err(err) if is_replica_offline(&err) => handle_offline_fallback(state_dir, action).await,
@@ -692,6 +678,23 @@ async fn handle_offline_fallback(
     read_workspace_http(state_dir, action).await
 }
 
+fn find_live_workspace(workspaces: Vec<Workspace>, id: &str) -> Result<Workspace, CliError> {
+    workspaces
+        .into_iter()
+        .find(|workspace| workspace.id == id)
+        .ok_or_else(|| {
+            CliError::new(
+                ErrorCode::Usage,
+                "That Workspace is unavailable.",
+                "sigo workspace list",
+            )
+        })
+}
+
+fn workspace_read_error(err: ServiceError) -> CliError {
+    CliError::from_domain(service_failure(err), FailureContext::WorkspaceRead)
+}
+
 async fn read_workspace_http(
     state_dir: &Path,
     action: WorkspaceOperation,
@@ -706,60 +709,24 @@ async fn read_workspace_http(
             )
         })?;
 
-    let workspaces = match client
+    let workspaces = client
         .list_workspaces(account.credential.bearer.expose_secret())
         .await
-    {
-        Ok(list) => list,
-        Err(ServiceError::Unauthorized) => {
-            return Err(CliError::new(
-                ErrorCode::SignInRequired,
-                "Sign in to your Sigo account.",
-                "sigo login",
-            ));
-        }
-        Err(_) => {
-            return Err(CliError::new(
-                ErrorCode::Failed,
-                "Could not read your Workspace from the Service.",
-                "sigo workspace list",
-            ));
-        }
-    };
-
-    if matches!(action, WorkspaceOperation::Catalog) {
-        let saved =
-            read_workspace_default(state_dir, account.service.as_str(), &account.account.id);
-        let default_id = saved.filter(|id| workspaces.iter().any(|w| &w.id == id));
-        return Ok(WorkspaceReply::Catalog(CatalogData {
-            workspaces,
-            default_id,
-            cache: None,
-        }));
-    }
-
-    let target_ws_id = match &action {
-        WorkspaceOperation::Select { workspace_id }
-        | WorkspaceOperation::TaskList { workspace_id, .. }
-        | WorkspaceOperation::TaskView { workspace_id, .. }
-        | WorkspaceOperation::DocumentList { workspace_id }
-        | WorkspaceOperation::DocumentView { workspace_id, .. }
-        | WorkspaceOperation::ProjectList { workspace_id }
-        | WorkspaceOperation::ProjectView { workspace_id, .. }
-        | WorkspaceOperation::Mutate { workspace_id, .. } => workspace_id.as_str(),
-        WorkspaceOperation::Catalog => unreachable!(),
-    };
-
-    let Some(workspace) = workspaces.into_iter().find(|w| w.id == target_ws_id) else {
-        return Err(CliError::new(
-            ErrorCode::Usage,
-            "That Workspace is unavailable.",
-            "sigo workspace list",
-        ));
-    };
+        .map_err(workspace_read_error)?;
 
     match action {
-        WorkspaceOperation::Select { .. } => {
+        WorkspaceOperation::Catalog => {
+            let saved =
+                read_workspace_default(state_dir, account.service.as_str(), &account.account.id);
+            let default_id = saved.filter(|id| workspaces.iter().any(|w| &w.id == id));
+            Ok(WorkspaceReply::Catalog(CatalogData {
+                workspaces,
+                default_id,
+                cache: None,
+            }))
+        }
+        WorkspaceOperation::Select { workspace_id } => {
+            let workspace = find_live_workspace(workspaces, &workspace_id)?;
             save_workspace_default(
                 state_dir,
                 account.service.as_str(),
@@ -768,7 +735,12 @@ async fn read_workspace_http(
             )?;
             Ok(WorkspaceReply::Ok)
         }
-        WorkspaceOperation::Mutate { mutation, wait, .. } => {
+        WorkspaceOperation::Mutate {
+            workspace_id,
+            mutation,
+            wait,
+        } => {
+            let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let project_write = mutation.mutation_type.starts_with("projects.");
             let next_cmd = if project_write {
                 "sigo project list"
@@ -808,91 +780,22 @@ async fn read_workspace_http(
                         result: ack.result,
                     }))
                 }
-                Ok(_) => Err(CliError {
-                    code: ErrorCode::Failed,
-                    message:
-                        "Could not confirm the Workspace write. Check current data before retrying."
-                            .to_owned(),
-                    next: "sigo task list".to_owned(),
-                    request_id: Some(mutation.mutation_id),
-                }),
-                Err(ServiceError::Unauthorized) => Err(CliError::new(
-                    ErrorCode::SignInRequired,
-                    "Sign in to your Sigo account.",
-                    "sigo login",
+                Ok(_) => Err(unconfirmed_service_write(&mutation.mutation_id)),
+                Err(err) => Err(CliError::from_domain(
+                    service_failure(err),
+                    FailureContext::WorkspaceWrite {
+                        project_write,
+                        mutation_id: &mutation.mutation_id,
+                    },
                 )),
-                Err(ServiceError::Forbidden { code }) => {
-                    if code.as_deref() == Some("GUEST_READ_ONLY") {
-                        Err(CliError::new(
-                            ErrorCode::Usage,
-                            "Guests can only view this Workspace.",
-                            next_cmd,
-                        ))
-                    } else {
-                        Err(CliError::new(
-                            ErrorCode::Usage,
-                            "The Service rejected the Workspace write. Check the inputs and current data.",
-                            next_cmd,
-                        ))
-                    }
-                }
-                Err(ServiceError::NotFound) => Err(CliError::new(
-                    ErrorCode::Usage,
-                    "The Service rejected the Workspace write. Check the inputs and current data.",
-                    next_cmd,
-                )),
-                Err(ServiceError::Status {
-                    status,
-                    code,
-                    message,
-                }) if matches!(
-                    code.as_deref(),
-                    Some(
-                        "GUEST_READ_ONLY"
-                            | "INVALID_MUTATION"
-                            | "CONFLICT"
-                            | "NOT_FOUND"
-                            | "FORBIDDEN"
-                            | "BAD_REQUEST"
-                    )
-                ) || matches!(status, 400 | 403 | 404 | 409) =>
-                {
-                    if code.as_deref() == Some("GUEST_READ_ONLY") {
-                        Err(CliError::new(
-                            ErrorCode::Usage,
-                            "Guests can only view this Workspace.",
-                            next_cmd,
-                        ))
-                    } else {
-                        let detail = if project_write {
-                            message
-                                .as_deref()
-                                .map(sanitize_display)
-                                .filter(|m| !m.trim().is_empty())
-                                .unwrap_or_else(|| {
-                                    "The Service rejected the Workspace write. Check the inputs and current data."
-                                        .to_owned()
-                                })
-                        } else {
-                            "The Service rejected the Workspace write. Check the inputs and current data."
-                                .to_owned()
-                        };
-                        Err(CliError::new(ErrorCode::Usage, detail, next_cmd))
-                    }
-                }
-                Err(_) => Err(CliError {
-                    code: ErrorCode::Failed,
-                    message:
-                        "Could not confirm the Workspace write. Check current data before retrying."
-                            .to_owned(),
-                    next: "sigo task list".to_owned(),
-                    request_id: Some(mutation.mutation_id),
-                }),
             }
         }
         WorkspaceOperation::TaskView {
-            number, task_id, ..
+            workspace_id,
+            number,
+            task_id,
         } => {
+            let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let payload = match (task_id, number) {
                 (Some(id), _) => json!({ "taskId": id }),
                 (None, Some(num)) => json!({ "number": num }),
@@ -914,18 +817,7 @@ async fn read_workspace_http(
                     },
                 )
                 .await
-                .map_err(|err| match err {
-                    ServiceError::Unauthorized => CliError::new(
-                        ErrorCode::SignInRequired,
-                        "Sign in to your Sigo account.",
-                        "sigo login",
-                    ),
-                    _ => CliError::new(
-                        ErrorCode::Failed,
-                        "Could not read your Workspace from the Service.",
-                        "sigo workspace list",
-                    ),
-                })?;
+                .map_err(workspace_read_error)?;
             if output.result.is_null() {
                 return Err(CliError::new(
                     ErrorCode::Usage,
@@ -965,22 +857,15 @@ async fn read_workspace_http(
                 cache: None,
             })))
         }
-        WorkspaceOperation::TaskList { filters, .. } => {
+        WorkspaceOperation::TaskList {
+            workspace_id,
+            filters,
+        } => {
+            let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let pulled = client
                 .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                 .await
-                .map_err(|err| match err {
-                    ServiceError::Unauthorized => CliError::new(
-                        ErrorCode::SignInRequired,
-                        "Sign in to your Sigo account.",
-                        "sigo login",
-                    ),
-                    _ => CliError::new(
-                        ErrorCode::Failed,
-                        "Could not read your Workspace from the Service.",
-                        "sigo workspace list",
-                    ),
-                })?;
+                .map_err(workspace_read_error)?;
             let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
                 return Err(CliError::new(
                     ErrorCode::Failed,
@@ -1016,7 +901,8 @@ async fn read_workspace_http(
                 cache: None,
             }))
         }
-        WorkspaceOperation::DocumentList { .. } => {
+        WorkspaceOperation::DocumentList { workspace_id } => {
+            let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let output = client
                 .query_workspace(
                     account.credential.bearer.expose_secret(),
@@ -1027,18 +913,7 @@ async fn read_workspace_http(
                     },
                 )
                 .await
-                .map_err(|err| match err {
-                    ServiceError::Unauthorized => CliError::new(
-                        ErrorCode::SignInRequired,
-                        "Sign in to your Sigo account.",
-                        "sigo login",
-                    ),
-                    _ => CliError::new(
-                        ErrorCode::Failed,
-                        "Could not read your Workspace from the Service.",
-                        "sigo workspace list",
-                    ),
-                })?;
+                .map_err(workspace_read_error)?;
             let documents: Vec<WorkspaceDocumentListItem> = serde_json::from_value(output.result)
                 .map_err(|_| {
                 CliError::new(
@@ -1053,7 +928,11 @@ async fn read_workspace_http(
                 cache: None,
             }))
         }
-        WorkspaceOperation::DocumentView { document_id, .. } => {
+        WorkspaceOperation::DocumentView {
+            workspace_id,
+            document_id,
+        } => {
+            let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let output = client
                 .query_workspace(
                     account.credential.bearer.expose_secret(),
@@ -1064,18 +943,7 @@ async fn read_workspace_http(
                     },
                 )
                 .await
-                .map_err(|err| match err {
-                    ServiceError::Unauthorized => CliError::new(
-                        ErrorCode::SignInRequired,
-                        "Sign in to your Sigo account.",
-                        "sigo login",
-                    ),
-                    _ => CliError::new(
-                        ErrorCode::Failed,
-                        "Could not read your Workspace from the Service.",
-                        "sigo workspace list",
-                    ),
-                })?;
+                .map_err(workspace_read_error)?;
             if output.result.is_null() {
                 return Err(CliError::new(
                     ErrorCode::Usage,
@@ -1097,22 +965,12 @@ async fn read_workspace_http(
                 cache: None,
             })))
         }
-        WorkspaceOperation::ProjectList { .. } => {
+        WorkspaceOperation::ProjectList { workspace_id } => {
+            let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let pulled = client
                 .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                 .await
-                .map_err(|err| match err {
-                    ServiceError::Unauthorized => CliError::new(
-                        ErrorCode::SignInRequired,
-                        "Sign in to your Sigo account.",
-                        "sigo login",
-                    ),
-                    _ => CliError::new(
-                        ErrorCode::Failed,
-                        "Could not read your Workspace from the Service.",
-                        "sigo workspace list",
-                    ),
-                })?;
+                .map_err(workspace_read_error)?;
             let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
                 return Err(CliError::new(
                     ErrorCode::Failed,
@@ -1140,22 +998,15 @@ async fn read_workspace_http(
                 cache: None,
             }))
         }
-        WorkspaceOperation::ProjectView { reference, .. } => {
+        WorkspaceOperation::ProjectView {
+            workspace_id,
+            reference,
+        } => {
+            let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let pulled = client
                 .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
                 .await
-                .map_err(|err| match err {
-                    ServiceError::Unauthorized => CliError::new(
-                        ErrorCode::SignInRequired,
-                        "Sign in to your Sigo account.",
-                        "sigo login",
-                    ),
-                    _ => CliError::new(
-                        ErrorCode::Failed,
-                        "Could not read your Workspace from the Service.",
-                        "sigo workspace list",
-                    ),
-                })?;
+                .map_err(workspace_read_error)?;
             let WorkspacePullOutput::Snapshot { collections, .. } = pulled else {
                 return Err(CliError::new(
                     ErrorCode::Failed,
@@ -1219,7 +1070,6 @@ async fn read_workspace_http(
                 cache: None,
             })))
         }
-        WorkspaceOperation::Catalog => unreachable!(),
     }
 }
 

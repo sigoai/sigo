@@ -19,6 +19,7 @@ use crate::credential_store::{
     AccountCredentialStore, CredentialKind, FALLBACK_WARNING, KeychainError,
     StoredAccountCredential, WriteStorageMode,
 };
+use crate::failure::{FailureContext, keychain_failure, service_failure};
 use crate::local_state::{
     LocalAccountLink, cli_state_dir, forget_local_replica_best_effort, read_active_account_link,
 };
@@ -162,15 +163,7 @@ fn read_first_line_stdin() -> SecretString {
 }
 
 fn map_store_error(err: KeychainError) -> CliError {
-    let message = match err {
-        KeychainError::AccessDenied(detail) => format!(
-            "Could not access the account credential store ({detail}). Check your keychain and state directory permissions."
-        ),
-        KeychainError::Unavailable(_) | KeychainError::Other(_) => {
-            "Could not access the account credential store. Check your keychain and state directory permissions.".to_owned()
-        }
-    };
-    CliError::new(ErrorCode::Failed, message, "sigo whoami")
+    CliError::from_domain(keychain_failure(err), FailureContext::CredentialStore)
 }
 
 pub(crate) fn check_local_account(
@@ -195,28 +188,18 @@ async fn fetch_account_identity(
     client: &ServiceClient,
     credential: &ActiveCredential,
 ) -> Result<AccountSession, CliError> {
-    match client.get_session(credential.bearer.expose_secret()).await {
-        Ok(Some(session)) => Ok(session),
-        Ok(None) | Err(ServiceError::Unauthorized) => {
-            let msg = match credential.kind {
-                CredentialKind::PersonalAccessToken => {
-                    "This personal access token is expired, revoked, or was not issued by this Service. Create a new token in Settings."
-                }
-                CredentialKind::Session => "Your account session expired. Sign in again.",
-            };
-            Err(CliError::new(ErrorCode::SignInRequired, msg, "sigo login"))
-        }
-        Err(ServiceError::RateLimited) => Err(CliError::new(
-            ErrorCode::Failed,
-            "The Service is rate limiting sign-in attempts. Retry in a minute.",
-            "sigo whoami",
-        )),
-        Err(_) => Err(CliError::new(
-            ErrorCode::Failed,
-            "Could not verify the account. Check that the Service is reachable.",
-            "sigo whoami",
-        )),
-    }
+    client
+        .get_session(credential.bearer.expose_secret())
+        .await
+        .and_then(|session| session.ok_or(ServiceError::Unauthorized))
+        .map_err(|err| {
+            CliError::from_domain(
+                service_failure(err),
+                FailureContext::AccountIdentity {
+                    credential: credential.kind,
+                },
+            )
+        })
 }
 
 pub(crate) async fn release_session_best_effort(service: &ServiceOrigin, bearer: &str) {

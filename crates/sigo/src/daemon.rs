@@ -15,20 +15,20 @@ use sigo_daemon::daemon::{
     start_daemon,
 };
 use sigo_daemon::handoff::ENV_HANDOFF_PATH;
-use sigo_daemon::loopback::{
-    issue_local_owner_token, local_workbench_url, now_unix_ms, read_local_owner_info,
-};
+use sigo_daemon::loopback::{issue_local_owner_token, local_workbench_url, read_local_owner_info};
 use sigo_daemon::service::{
-    ServiceError, ServiceManagerKind, ServiceState, daemon_registration, install_service,
-    query_service_status, read_service_logs, restart_service, start_service, stop_service,
-    uninstall_service,
+    ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState, daemon_registration,
+    install_service, query_service_status, read_service_logs, restart_service, start_service,
+    stop_service, uninstall_service,
 };
 use sigo_daemon::workspace_replica::StoredReplicaCredential;
 use sigo_store::{HolderRecord, read_instance_holder};
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::credential_store::AccountCredentialStore;
+use crate::failure::{FailureContext, daemon_service_failure};
 use crate::local_state::{cli_state_dir, format_iso_utc_ms};
 use crate::output::{CliError, OutputWriter};
 
@@ -261,7 +261,9 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                 Arc::new(move |listening_port| {
                     let dir = update_state_dir.clone();
                     Box::pin(async move {
-                        crate::update::trigger_remote_signed_update(dir, listening_port).await
+                        crate::update::trigger_remote_signed_update(dir, listening_port)
+                            .await
+                            .map_err(|err| err.to_string())
                     })
                 }),
             ))
@@ -436,31 +438,8 @@ pub fn run_service_action(action: DaemonServiceAction, output: &mut OutputWriter
     let state_dir = cli_state_dir();
     let reg = match daemon_registration(&state_dir) {
         Ok(reg) => reg,
-        Err(err) => return emit_service_error(err, output),
+        Err(err) => return emit_service_error(&err, output),
     };
-
-    if action == DaemonServiceAction::Logs {
-        return match read_service_logs(&reg) {
-            Ok(text) => {
-                let human = if text.is_empty() {
-                    "No recent logs.\n"
-                } else {
-                    &text
-                };
-                output.exact(
-                    &DaemonLogsRecord {
-                        record_type: "daemon_logs",
-                        manager: reg.manager,
-                        label: &reg.label,
-                        text: &text,
-                    },
-                    human,
-                );
-                ExitCode::Success
-            }
-            Err(err) => emit_service_error(err, output),
-        };
-    }
 
     let (status, removed_legacy) = match action {
         DaemonServiceAction::Install => match install_service(&reg) {
@@ -472,7 +451,7 @@ pub fn run_service_action(action: DaemonServiceAction, output: &mut OutputWriter
         DaemonServiceAction::Stop => (stop_service(&reg), Vec::new()),
         DaemonServiceAction::Restart => (restart_service(&reg), Vec::new()),
         DaemonServiceAction::Status => (query_service_status(&reg), Vec::new()),
-        DaemonServiceAction::Logs => unreachable!(),
+        DaemonServiceAction::Logs => return print_service_logs(&reg, output),
     };
 
     match status {
@@ -506,17 +485,38 @@ pub fn run_service_action(action: DaemonServiceAction, output: &mut OutputWriter
             );
             ExitCode::Success
         }
-        Err(err) => emit_service_error(err, output),
+        Err(err) => emit_service_error(&err, output),
     }
 }
 
-fn emit_service_error(err: ServiceError, output: &mut OutputWriter<'_>) -> ExitCode {
-    let code = if err.is_usage() {
-        ErrorCode::Usage
-    } else {
-        ErrorCode::Failed
-    };
-    output.failure(&CliError::new(code, err.to_string(), err.next()))
+fn print_service_logs(reg: &ServiceRegistration, output: &mut OutputWriter<'_>) -> ExitCode {
+    match read_service_logs(reg) {
+        Ok(text) => {
+            let human = if text.is_empty() {
+                "No recent logs.\n"
+            } else {
+                &text
+            };
+            output.exact(
+                &DaemonLogsRecord {
+                    record_type: "daemon_logs",
+                    manager: reg.manager,
+                    label: &reg.label,
+                    text: &text,
+                },
+                human,
+            );
+            ExitCode::Success
+        }
+        Err(err) => emit_service_error(&err, output),
+    }
+}
+
+fn emit_service_error(err: &ServiceError, output: &mut OutputWriter<'_>) -> ExitCode {
+    output.failure(&CliError::from_domain(
+        daemon_service_failure(err),
+        FailureContext::DaemonService,
+    ))
 }
 
 /// Runs `sigo open [--print]`.
@@ -532,7 +532,8 @@ pub fn run_open(print_only: bool, output: &mut OutputWriter<'_>) -> ExitCode {
         ));
     };
 
-    let token = issue_local_owner_token(info.secret.expose_secret(), now_unix_ms());
+    let now_ms = u64::try_from(SystemClock.now().0).unwrap_or(0);
+    let token = issue_local_owner_token(info.secret.expose_secret(), now_ms);
     let url = local_workbench_url(&info.origin, token.expose_secret());
     let human = format!("Local workbench (single-use link):\n{url}");
     output.result(
