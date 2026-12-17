@@ -18,8 +18,8 @@ use std::time::{Duration, Instant};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
-use sigo_daemon::remote_computer::ATTACH_NOTICE_SENTINEL;
 use sigo_host_core::LocalDaemonClient;
+use sigo_peer_environment::ATTACH_NOTICE_SENTINEL;
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard, read_timeout, terminal_size};
 use sigo_protocol::terminals::v1::EnvironmentCatalog;

@@ -69,6 +69,30 @@ impl sigo_rpc::TerminalOwnerCall for LocalOwnerCtx {
     }
 }
 
+impl sigo_rpc::LocalOwnerCall for LocalOwnerCtx {
+    fn rpc_context(&self) -> &RpcContext {
+        &self.call
+    }
+
+    fn local_peer(&self) -> Arc<dyn Any + Send + Sync> {
+        Arc::new(self.peer.clone())
+    }
+}
+
+impl sigo_rpc::TrustedRelayCall for TrustedRelayCtx {
+    fn rpc_context(&self) -> &RpcContext {
+        &self.call
+    }
+
+    fn relay_device_id(&self) -> &str {
+        self.device.device_id.as_str()
+    }
+
+    fn relay_device_public_key(&self) -> [u8; sigo_channel::limits::POINT_SIZE] {
+        self.device.public_key
+    }
+}
+
 impl RelayDeviceCtx {
     pub fn call(&self) -> &RpcContext {
         &self.call

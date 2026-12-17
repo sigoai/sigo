@@ -22,6 +22,7 @@ sigo-conversations.workspace = true
 sigo-explainer-capture.workspace = true
 sigo-files.workspace = true
 sigo-host-core.workspace = true
+sigo-peer-environment.workspace = true
 sigo-protocol.workspace = true
 sigo-records.workspace = true
 sigo-rpc.workspace = true

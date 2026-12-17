@@ -41,26 +41,42 @@ use crate::layout::LayoutRpcService;
 use crate::live_preview::LivePreview;
 use crate::notifications::rpc::NotificationsRpcService;
 use crate::peer::PeerCredentials;
-use crate::remote_computer::{
-    PeerEnvironment, PeerEnvironmentTargetRpc, handle_remote_attach_stream,
-};
+use crate::peer_environment_wiring::new_peer_environment;
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::{AgentRpcService, DaemonRpcState};
 use crate::source_comparison_rpc::SourceComparison;
 use crate::terminal_directory::TerminalDirectoryRpcService;
 use crate::workbench::Workbench;
 use crate::worktree::WorktreeRpcService;
+use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};
+use tokio_util::task::TaskTracker;
 
 /// Daemon state together with the services that run on it. Build it once at startup.
 pub struct DaemonRouter {
     state: Arc<DaemonRpcState>,
     services: RpcRouter<DaemonAuthorizer>,
+    peer_environment_pool: PeerEnvironmentPool,
 }
 
 impl DaemonRouter {
     pub fn new(state: Arc<DaemonRpcState>) -> Arc<Self> {
-        let services = Self::services(&state);
-        Arc::new(Self { state, services })
+        Self::with_tasks(state, TaskTracker::new(), CancellationToken::new())
+    }
+
+    /// Builds a router whose PeerEnvironment pool runs inside the daemon task tracker.
+    pub fn with_tasks(
+        state: Arc<DaemonRpcState>,
+        tasks: TaskTracker,
+        shutdown: CancellationToken,
+    ) -> Arc<Self> {
+        let (pool, peer_environment, peer_environment_target) =
+            new_peer_environment(&state, tasks, shutdown);
+        let services = Self::services(&state, &peer_environment, &peer_environment_target);
+        Arc::new(Self {
+            state,
+            services,
+            peer_environment_pool: pool,
+        })
     }
 
     /// A router that also serves `service`.
@@ -69,11 +85,27 @@ impl DaemonRouter {
         state: Arc<DaemonRpcState>,
         service: impl sigo_rpc::ServiceDispatcher<DaemonAuthorizer>,
     ) -> Arc<Self> {
-        let services = Self::services(&state).with_service(service);
-        Arc::new(Self { state, services })
+        let (pool, peer_environment, peer_environment_target) =
+            new_peer_environment(&state, TaskTracker::new(), CancellationToken::new());
+        let services = Self::services(&state, &peer_environment, &peer_environment_target)
+            .with_service(service);
+        Arc::new(Self {
+            state,
+            services,
+            peer_environment_pool: pool,
+        })
     }
 
-    fn services(state: &Arc<DaemonRpcState>) -> RpcRouter<DaemonAuthorizer> {
+    /// Closes cached outbound peer sessions and waits for the pool actor to finish.
+    pub async fn close_peer_environment(&self) {
+        self.peer_environment_pool.close().await;
+    }
+
+    fn services(
+        state: &Arc<DaemonRpcState>,
+        peer_environment: &PeerEnvironmentRpc,
+        peer_environment_target: &PeerEnvironmentTargetRpc,
+    ) -> RpcRouter<DaemonAuthorizer> {
         let conversations_port = Arc::new(ConversationsPort::new(state));
         let authorizer = DaemonAuthorizer::new(state.access.clone(), state.allow_remote_writes);
         let conversations_terminal: Arc<dyn sigo_conversations::TerminalInputPort> =
@@ -127,11 +159,9 @@ impl DaemonRouter {
             .with_service(ExplainerServiceServer::new(ExplainerFollowUps::new(
                 Arc::clone(state),
             )))
-            .with_service(PeerEnvironmentServiceServer::new(PeerEnvironment::new(
-                Arc::clone(state),
-            )))
+            .with_service(PeerEnvironmentServiceServer::new(peer_environment.clone()))
             .with_service(PeerEnvironmentTargetServiceServer::new(
-                PeerEnvironmentTargetRpc::new(Arc::clone(state)),
+                peer_environment_target.clone(),
             ))
             .with_service(WorkspaceReplicaServiceServer::new(
                 sigo_workspace_replica::WorkspaceReplicaRpc::new(state.workspace_replica.clone()),
@@ -169,11 +199,21 @@ impl DaemonRouter {
             .with_service(LivePreviewServiceServer::new(LivePreview::new(Arc::clone(
                 state,
             ))));
-        Self::register_raw_streams(&mut router, state);
+        Self::register_raw_streams(
+            &mut router,
+            state,
+            peer_environment,
+            peer_environment_target,
+        );
         router
     }
 
-    fn register_raw_streams(router: &mut RpcRouter<DaemonAuthorizer>, state: &Arc<DaemonRpcState>) {
+    fn register_raw_streams(
+        router: &mut RpcRouter<DaemonAuthorizer>,
+        state: &Arc<DaemonRpcState>,
+        peer_environment: &PeerEnvironmentRpc,
+        peer_environment_target: &PeerEnvironmentTargetRpc,
+    ) {
         let records_state = Arc::clone(state);
         router.register_raw_stream(
             METHOD_TERMINAL_RECORDS,
@@ -217,52 +257,34 @@ impl DaemonRouter {
             },
         );
 
-        let attach_state = Arc::clone(state);
+        let attach_rpc = peer_environment.clone();
         router.register_raw_stream(
             METHOD_PEER_ENVIRONMENT_ATTACH,
             AuthPolicy::LocalOwner,
             move |stream, caller, ctx| {
-                let state = Arc::clone(&attach_state);
+                let rpc = attach_rpc.clone();
                 let peer = match caller {
                     SessionCaller::Local(peer) => peer.clone(),
                     SessionCaller::Relay(_) => PeerCredentials::non_owner(),
                 };
                 async move {
-                    handle_remote_attach_stream(stream, state, peer, ctx).await;
+                    rpc.handle_attach_stream(stream, Arc::new(peer), ctx).await;
                 }
             },
         );
 
-        let target_state = Arc::clone(state);
+        let target_rpc = peer_environment_target.clone();
         router.register_raw_stream(
             METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS,
             AuthPolicy::TrustedRelayDevice,
             move |stream, caller, ctx| {
-                let state = Arc::clone(&target_state);
-                let caller = caller.clone();
+                let rpc = target_rpc.clone();
+                let device_id = match caller {
+                    SessionCaller::Relay(relay) => Some(relay.device_id.as_str().to_owned()),
+                    SessionCaller::Local(_) => None,
+                };
                 async move {
-                    let resume_scope = match &caller {
-                        SessionCaller::Relay(relay) => {
-                            let enrollment = state
-                                .access
-                                .device_enrollment(&relay.device_id)
-                                .flatten()
-                                .map(|time| time.0)
-                                .unwrap_or(0);
-                            format!("device:{}:{enrollment}", relay.device_id)
-                        }
-                        SessionCaller::Local(_) => "local".to_owned(),
-                    };
-                    let allow_control = state.allow_remote_writes;
-                    state
-                        .streams
-                        .handle_records_stream_scoped_with_control(
-                            stream,
-                            ControlHolder::Computer,
-                            resume_scope,
-                            ctx,
-                            allow_control,
-                        )
+                    rpc.handle_target_terminal_records(stream, device_id, ctx)
                         .await;
                 }
             },

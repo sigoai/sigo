@@ -15,7 +15,10 @@ mod stream;
 mod trace;
 pub mod wire;
 
-pub use authorize::{RpcAuthorizer, RpcCapability, TerminalOwnerCall, WorkbenchCall};
+pub use authorize::{
+    LocalOwnerCall, RpcAuthorizer, RpcCapability, TerminalOwnerCall, TrustedRelayCall,
+    WorkbenchCall,
+};
 pub use client::{RpcCallOptions, RpcCallStream, RpcClient};
 pub use error::RpcError;
 pub use framing::{

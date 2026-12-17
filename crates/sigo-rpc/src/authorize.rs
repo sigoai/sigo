@@ -32,6 +32,20 @@ pub trait TerminalOwnerCall {
     fn terminal_peer(&self) -> Arc<dyn Any + Send + Sync>;
 }
 
+/// Capability context for `AUTH_POLICY_LOCAL_OWNER` handlers that need the call context or peer.
+pub trait LocalOwnerCall: RpcCapability + Sync {
+    fn rpc_context(&self) -> &RpcContext;
+    fn local_peer(&self) -> Arc<dyn Any + Send + Sync>;
+}
+
+/// Capability context for `AUTH_POLICY_TRUSTED_RELAY_DEVICE` handlers that need their own context
+/// and authenticated device identity.
+pub trait TrustedRelayCall: RpcCapability + Sync {
+    fn rpc_context(&self) -> &RpcContext;
+    fn relay_device_id(&self) -> &str;
+    fn relay_device_public_key(&self) -> [u8; sigo_channel::limits::POINT_SIZE];
+}
+
 /// Turns a caller into the capability that the policy of a method requires, or rejects the call.
 ///
 /// Every policy has its own context type, and a generated handler takes that type as its first

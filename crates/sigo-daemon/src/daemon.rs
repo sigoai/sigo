@@ -223,6 +223,7 @@ impl RunningDaemon {
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
         self.notifications.shutdown().await;
+        self.router.close_peer_environment().await;
         self.inbox.marks().close();
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
@@ -325,7 +326,7 @@ impl RunningDaemon {
             listener.stop().await;
         }
         self.streams.close_all().await;
-        crate::remote_computer::close_for_state_dir(&self.state_dir).await;
+        self.router.close_peer_environment().await;
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
         self.notifications.shutdown().await;
@@ -617,8 +618,12 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         allow_remote_writes,
         claude_home: resolve_claude_home(),
     });
-    let router = DaemonRouter::new(Arc::clone(&rpc_state));
     let daemon_token = CancellationToken::new();
+    let router = DaemonRouter::with_tasks(
+        Arc::clone(&rpc_state),
+        tracker.clone(),
+        daemon_token.child_token(),
+    );
     let unix_listener_token = daemon_token.child_token();
     let loopback_token = daemon_token.child_token();
     let relay_token = daemon_token.child_token();

@@ -22,6 +22,7 @@ sigo-explainer-capture = { version = "0.1.0", path = "crates/sigo-explainer-capt
 sigo-files = { version = "0.1.0", path = "crates/sigo-files" }
 sigo-host-core = { version = "0.1.0", path = "crates/sigo-host-core" }
 sigo-model-access = { version = "0.1.0", path = "crates/sigo-model-access" }
+sigo-peer-environment = { version = "0.1.0", path = "crates/sigo-peer-environment" }
 sigo-platform = { version = "0.1.0", path = "crates/sigo-platform" }
 sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }
 sigo-records = { version = "0.1.0", path = "crates/sigo-records" }
