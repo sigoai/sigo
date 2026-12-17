@@ -5,7 +5,7 @@ import {
   isAccountToken,
   topicCursorSchema,
 } from "@sigo/relay/contract";
-import { terminalInboxSchema } from "@sigo/terminals/contract";
+import { terminalInboxSchema, terminalPreviewsRequestSchema } from "@sigo/terminals/contract";
 import { z } from "zod";
 
 export const channelScopeSchema = z.object({
@@ -111,11 +111,24 @@ const credentialSchema = z.object({
 });
 export type CarrierCredential = z.infer<typeof credentialSchema>;
 
-const valueTopicTarget = z.discriminatedUnion("path", [
-  z.object({ path: z.literal("/api/environment/stream") }),
+/**
+ * Protobuf method of each subscription that tabs share, besides the Inbox that every tab follows.
+ * Literals, so a target's method selects the type of its parameters; a test compares them to the descriptors.
+ */
+export const ENVIRONMENT_TOPIC = "/sigo.environment.v1.EnvironmentStreamService/StreamEnvironment";
+export const LAYOUTS_TOPIC = "/sigo.layout.v1.LayoutService/WatchLayout";
+export const TERMINAL_PREVIEWS_TOPIC =
+  "/sigo.terminals.v1.TerminalDirectoryService/StreamTerminalPreviews";
+
+const valueTopicTarget = z.discriminatedUnion("method", [
+  z.object({ method: z.literal(ENVIRONMENT_TOPIC) }),
   z.object({
-    path: z.literal("/api/layout/watch"),
-    coreIds: z.array(z.string().min(1).max(256)).min(1).max(64),
+    method: z.literal(LAYOUTS_TOPIC),
+    params: z.object({ coreIds: z.array(z.string().min(1).max(256)).min(1).max(64) }),
+  }),
+  z.object({
+    method: z.literal(TERMINAL_PREVIEWS_TOPIC),
+    params: terminalPreviewsRequestSchema,
   }),
 ]);
 export type ValueTopicTarget = z.infer<typeof valueTopicTarget>;

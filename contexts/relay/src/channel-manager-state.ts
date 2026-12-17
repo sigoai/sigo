@@ -1,9 +1,10 @@
 import type { EarlyIntent, Session, Stream, StreamOptions } from "@sigo/secure-channel";
 
 import { type ChannelRead, type ChannelResponseHead } from "./channel-stream.ts";
+import type { ChannelTopic } from "./channel-topic.ts";
 import { type TopicCursor } from "./contract.ts";
 import type { RelayPhase } from "./timing.ts";
-import type { ChannelTopic, TopicPublication, TopicState } from "./topic.ts";
+import type { TopicPublication, TopicState } from "./topic.ts";
 
 export const CHANNEL_RETRY_MIN_MS = 150;
 
@@ -80,20 +81,6 @@ export interface ChannelManagerOptions {
     body: unknown,
     options: ChannelRequestOptions,
   ): Promise<ChannelRead> | undefined;
-  /** Optional Protobuf topic stream handler running on the active mux `Session`. */
-  openProtoTopic?(
-    session: Session,
-    topic: ChannelTopic<unknown>,
-    cursor: TopicCursor | undefined,
-    signal: AbortSignal,
-  ): AsyncIterable<TopicPublication<unknown>> | undefined;
-  /** Optional Protobuf handler for server-initiated early topic streams (even stream ID, ADR-0066). */
-  acceptProtoEarlyTopic?(
-    stream: Stream,
-    topic: ChannelTopic<unknown>,
-    cursor: TopicCursor | undefined,
-    signal: AbortSignal,
-  ): AsyncIterable<TopicPublication<unknown>> | undefined;
   /** Optional Protobuf/raw mux stream opener running on the active mux `Session` (e.g. rev-7 terminal records). */
   openProtoStream?(
     session: Session,
@@ -168,7 +155,8 @@ export class TopicBinding<Value> {
   readonly definition: ChannelTopic<Value>;
   state: TopicState<Value>;
   staged: TopicState<Value> | undefined;
-  stream?: Stream | undefined;
+  /** Aborted to end the stream being read. */
+  reading?: AbortController | undefined;
   retry?: ReturnType<typeof setTimeout> | undefined;
   delay: number = CHANNEL_RETRY_MIN_MS;
 

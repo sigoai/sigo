@@ -9,33 +9,19 @@ import {
   grantPendingSchema,
   type ChannelTicket,
 } from "@sigo/access/contract";
-import {
-  TopicUnavailable,
-  type ChannelEnrollment,
-  type ChannelManagerOptions,
-  type ChannelRead,
-  type TopicPublication,
+import type {
+  ChannelEnrollment,
+  ChannelManagerOptions,
+  ChannelRead,
 } from "@sigo/relay/channel-client";
-import { CHANNEL_PING_PATH, type TopicCursor } from "@sigo/relay/contract";
+import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import type { Session } from "@sigo/secure-channel";
 
-import {
-  ENVIRONMENT_STREAM_PATH,
-  type EnvironmentStreamEvent,
-} from "../environment-stream-contract.ts";
-
-type EnvironmentSnapshotEvent = Extract<EnvironmentStreamEvent, { kind: "snapshot" }>;
-import {
-  callProtoAccessOrCatalogRoute,
-  isProtoAccessOrCatalogPath,
-  type ProtoHttpReply,
-} from "./proto-access.ts";
-import { callProtoCoreManagementRoute, isProtoCoreManagementPath } from "./proto-core.ts";
-import { ProtoCoreUnavailableError, streamProtoEnvironmentFrames } from "./proto-stream.ts";
+import { callProtoAccessRoute, isProtoAccessPath, type ProtoHttpReply } from "./proto-access.ts";
 
 export {
-  callProtoAccessOrCatalogRoute,
-  isProtoAccessOrCatalogPath,
+  callProtoAccessRoute,
+  isProtoAccessPath,
   mapPendingApproval,
   mapProtoAccessError,
   mapTicketState,
@@ -80,7 +66,7 @@ export async function beginProtoChannelGrant(
     },
     async complete(session, challenge, active) {
       const proof = challengeResponseSchema.parse({ challenge });
-      const reply = await callProtoAccessOrCatalogRoute(
+      const reply = await callProtoAccessRoute(
         session,
         DEVICE_ACCESS_PATHS.grant,
         {
@@ -114,7 +100,7 @@ export async function beginProtoChannelGrant(
         options.sha256,
       );
       options.pending?.({ code, expiresAt }, async (cancelSignal) => {
-        const canceled = await callProtoAccessOrCatalogRoute(
+        const canceled = await callProtoAccessRoute(
           session,
           DEVICE_ACCESS_PATHS.logout,
           {},
@@ -138,12 +124,7 @@ async function awaitProtoApproval(
   onStatus: ChannelGrantOptions["approvalChanged"],
 ): Promise<void> {
   while (Date.now() < expiresAt) {
-    const reply = await callProtoAccessOrCatalogRoute(
-      session,
-      DEVICE_ACCESS_PATHS.approval,
-      {},
-      signal,
-    );
+    const reply = await callProtoAccessRoute(session, DEVICE_ACCESS_PATHS.approval, {}, signal);
     if (!reply || reply.status !== 200) throw new EnvironmentError(reply?.status ?? 500);
     const approval = approvalStatusSchema.parse(reply.body);
     onStatus?.(approval);
@@ -171,12 +152,7 @@ export async function redeemProtoChannelTicket(
   ticket: ChannelTicket,
   signal: AbortSignal,
 ): Promise<void> {
-  const reply = await callProtoAccessOrCatalogRoute(
-    session,
-    DEVICE_ACCESS_PATHS.ticket,
-    ticket,
-    signal,
-  );
+  const reply = await callProtoAccessRoute(session, DEVICE_ACCESS_PATHS.ticket, ticket, signal);
   if (!reply) throw new EnvironmentError(500);
   if (reply.status === 403) {
     const code =
@@ -197,170 +173,22 @@ export async function redeemProtoChannelTicket(
 }
 
 /**
- * Create a `ChannelManagerOptions["openProtoRequest"]` adapter dispatching supported Access and
- * Terminal catalog routes over Protobuf RPC on the live mux `Session`.
+ * Create a `ChannelManagerOptions["openProtoRequest"]` adapter dispatching device and owner Access
+ * routes over Protobuf RPC on the live mux `Session` (removed by SIGO-993).
  */
 export function createProtoChannelRequestHandler(): NonNullable<
   ChannelManagerOptions["openProtoRequest"]
 > {
   return (session, path, body, options) => {
     if (path === CHANNEL_PING_PATH) return undefined;
-    if (isProtoCoreManagementPath(path)) {
-      return callProtoCoreManagementRoute(session, path, body, options.signal).then((reply) => {
-        if (!reply) {
-          return jsonChannelRead({ status: 404, body: { error: "not_found" } });
-        }
-        return jsonChannelRead(reply);
-      });
-    }
-    if (!isProtoAccessOrCatalogPath(path)) {
+    if (!isProtoAccessPath(path)) {
       return undefined;
     }
-    return callProtoAccessOrCatalogRoute(session, path, body, options.signal).then((reply) => {
+    return callProtoAccessRoute(session, path, body, options.signal).then((reply) => {
       if (!reply) {
         return jsonChannelRead({ status: 404, body: { error: "not_found" } });
       }
       return jsonChannelRead(reply);
     });
-  };
-}
-
-function applyEnvironmentEvent(
-  current: EnvironmentSnapshotEvent,
-  event: EnvironmentStreamEvent,
-): EnvironmentSnapshotEvent {
-  if (event.kind === "snapshot") return event;
-  if (event.kind === "status") {
-    return {
-      ...current,
-      revision: event.revision,
-      generation: event.generation,
-      localCore: event.localCore,
-      directory: {
-        ...current.directory,
-        freshness: event.freshness,
-        coreStatus: event.localCore,
-      },
-      ...(event.machines !== undefined && { machines: event.machines }),
-    };
-  }
-  if (event.kind === "delta") {
-    let cores = current.directory.cores;
-    if (event.removeCore) {
-      cores = cores.filter((core) => core.coreId !== event.coreId);
-    } else if (event.core) {
-      const exists = cores.some((core) => core.coreId === event.coreId);
-      cores = exists
-        ? cores.map((core) => (core.coreId === event.coreId ? event.core! : core))
-        : [...cores, event.core];
-    } else if (event.upserts || event.removes) {
-      const removed = new Set(event.removes ?? []);
-      const upserted = new Map((event.upserts ?? []).map((t) => [t.address, t]));
-      cores = cores.map((core) => {
-        if (core.coreId !== event.coreId) return core;
-        const kept = core.terminals
-          .filter((t) => !removed.has(t.address))
-          .map((t) => {
-            const replacement = upserted.get(t.address);
-            if (replacement) {
-              upserted.delete(t.address);
-              return replacement;
-            }
-            return t;
-          });
-        return {
-          ...core,
-          ...(event.freshness !== undefined && { freshness: event.freshness }),
-          terminals: [...kept, ...upserted.values()],
-        };
-      });
-    }
-    return {
-      ...current,
-      revision: event.revision,
-      generation: event.generation,
-      directory: {
-        ...current.directory,
-        ...(event.freshness !== undefined && { freshness: event.freshness }),
-        cores,
-      },
-    };
-  }
-  return current;
-}
-
-function isEnvironmentSnapshotEvent(value: unknown): value is EnvironmentSnapshotEvent {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "kind" in value &&
-    value.kind === "snapshot" &&
-    "directory" in value
-  );
-}
-
-async function* streamProtoEnvironmentTopic(
-  session: Session,
-  resumeCursor: TopicCursor | undefined,
-  signal: AbortSignal,
-): AsyncGenerator<TopicPublication<unknown>, void, undefined> {
-  let lastCursor: TopicCursor | undefined = resumeCursor;
-  let caughtUp = false;
-  try {
-    for await (const frame of streamProtoEnvironmentFrames(session, signal, resumeCursor)) {
-      if (frame.kind === "caught-up") {
-        lastCursor = frame.cursor;
-        if (!caughtUp) {
-          caughtUp = true;
-          yield { kind: "caught-up", cursor: frame.cursor };
-        }
-        continue;
-      }
-      const event = frame.event;
-      if (event.kind === "heartbeat") continue;
-      if (event.kind === "snapshot") {
-        const generation = event.incarnation ?? lastCursor?.generation ?? crypto.randomUUID();
-        const cursor: TopicCursor = { generation, seq: Math.max(event.revision, 1) };
-        lastCursor = cursor;
-        yield { kind: "snapshot", cursor, apply: () => event };
-        continue;
-      }
-      if (!lastCursor) continue;
-      const from = lastCursor;
-      const cursor: TopicCursor = {
-        generation: from.generation,
-        seq: Math.max(event.revision, from.seq + 1),
-      };
-      lastCursor = cursor;
-      yield {
-        kind: "changes",
-        from,
-        cursor,
-        apply(previous) {
-          if (!isEnvironmentSnapshotEvent(previous)) return previous;
-          return applyEnvironmentEvent(previous, event);
-        },
-      };
-    }
-  } catch (error) {
-    if (error instanceof ProtoCoreUnavailableError) {
-      throw new TopicUnavailable();
-    }
-    throw error;
-  }
-}
-
-/**
- * Create a `ChannelManagerOptions["openProtoTopic"]` adapter serving `/api/environment/stream`
- * over Protobuf `EnvironmentStreamService/StreamEnvironment` on the live mux `Session`.
- */
-export function createProtoChannelTopicHandler(): NonNullable<
-  ChannelManagerOptions["openProtoTopic"]
-> {
-  return (session, topic, cursor, signal) => {
-    if (topic.path === ENVIRONMENT_STREAM_PATH) {
-      return streamProtoEnvironmentTopic(session, cursor, signal);
-    }
-    return undefined;
   };
 }

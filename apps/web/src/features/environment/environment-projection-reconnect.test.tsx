@@ -1,11 +1,11 @@
 import { createDaemonRpcSession } from "@sigo/daemon-protocol";
-import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
+import type { EnvironmentStreamEvent } from "@sigo/environment/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import ky from "ky";
 import { Profiler } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
 import { type WebChannelAttachment } from "./channel-worker-bridge.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
@@ -21,6 +21,7 @@ import {
   useEnvironmentTabLabels,
   useEnvironmentTerminal,
 } from "./environment-terminal-store.ts";
+import { environmentFeed } from "./testing/environment-feed.ts";
 
 /** Client for fixtures whose subject never issues a typed RPC. */
 const noRpc = createDaemonRpcSession({
@@ -78,25 +79,6 @@ function makeSnapshotEvent(
     },
   };
 }
-function makeStreamResponse(
-  onStart: (push: (event: EnvironmentStreamEvent) => void, close: () => void) => void,
-) {
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      onStart(
-        (event) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\n")),
-        () => controller.close(),
-      );
-    },
-  });
-  return new Response(stream, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/x-ndjson",
-    },
-  });
-}
 function Probe({ client, host = true }: { client: EnvironmentClient; host?: boolean }) {
   const state = useEnvironmentProjection(client, host, true);
   const terminals = state.projection?.directory.cores[0]?.terminals ?? [];
@@ -114,17 +96,6 @@ function Probe({ client, host = true }: { client: EnvironmentClient; host?: bool
     </div>
   );
 }
-function stubRelativeRequest() {
-  const NodeRequest = Request;
-  vi.stubGlobal(
-    "Request",
-    class extends NodeRequest {
-      constructor(input: RequestInfo | URL, init?: RequestInit) {
-        super(typeof input === "string" ? new URL(input, window.location.href) : input, init);
-      }
-    },
-  );
-}
 async function noChannel(): Promise<WebChannelAttachment> {
   throw new Error("Unexpected channel request.");
 }
@@ -136,66 +107,32 @@ async function idle(ms: number) {
 }
 afterEach(() => {
   resetEnvironmentProjectionStores();
-  vi.unstubAllGlobals();
 });
 describe("Web/Desktop EnvironmentProjectionStore", () => {
   test("断联后建连进行中时，probeEnvironmentProjection 不打断在途建连请求", async () => {
-    stubRelativeRequest();
-    let streamCalls = 0;
     let secondDialAborted = false;
     let resolveSecondDial: (() => void) | undefined;
-    const mockFetch: typeof fetch = async (input, init) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname === ENVIRONMENT_STREAM_PATH) {
-        streamCalls += 1;
-        if (streamCalls === 1) {
-          throw new TypeError("Failed to fetch");
-        }
-        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-        await new Promise<void>((resolve, reject) => {
-          resolveSecondDial = resolve;
-          signal?.addEventListener(
-            "abort",
-            () => {
-              secondDialAborted = true;
-              reject(signal.reason ?? new Error("aborted"));
-            },
-            {
-              once: true,
-            },
-          );
-        });
-        return makeStreamResponse((push) => {
-          push(
-            makeSnapshotEvent(1, 1, [
-              {
-                address: "t1",
-                title: "ok",
-                state: "live",
-              },
-            ]),
-          );
-        });
-      }
-      return new Response(
-        JSON.stringify({
-          error: "unexpected",
-        }),
-        {
-          status: 500,
-        },
-      );
-    };
+    const { topic, streams, targets } = environmentFeed(async (signal) => {
+      if (targets.length === 1) throw new Error("The Environment channel closed.");
+      await new Promise<void>((resolve, reject) => {
+        resolveSecondDial = resolve;
+        signal.addEventListener(
+          "abort",
+          () => {
+            secondDialAborted = true;
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      });
+    });
     const client: EnvironmentClient = {
       target: {
         via: "local",
         environmentId: "env-probe-inflight",
       },
-      api: ky.create({
-        retry: 0,
-        fetch: mockFetch,
-      }),
+      api: ky,
+      topic,
       rpc: noRpc,
       connection: undefined,
       channel: noChannel,
@@ -210,56 +147,31 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     await waitFor(() =>
       expect(screen.getByTestId("transport")).toHaveTextContent("host_daemon_unavailable"),
     );
-    expect(streamCalls).toBe(1);
+    expect(targets).toHaveLength(1);
     act(() => probeEnvironmentProjection(client));
     await waitFor(() => expect(resolveSecondDial).toBeDefined());
-    expect(streamCalls).toBe(2);
+    expect(targets).toHaveLength(2);
 
     // Probe again while the 2nd dial is in-flight: must not abort this dial.
     act(() => probeEnvironmentProjection(client));
     await idle(30);
     expect(secondDialAborted).toBe(false);
-    expect(streamCalls).toBe(2);
+    expect(targets).toHaveLength(2);
     act(() => resolveSecondDial?.());
+    await waitFor(() => expect(streams).toHaveLength(1));
+    streams[0]!.push(makeSnapshotEvent(1, 1, [{ address: "t1", title: "ok", state: "live" }]));
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("ready"));
     expect(screen.getByTestId("transport")).toHaveTextContent("connected");
   });
   test("isolates single-terminal updates from topology and sibling terminal subscribers while reading initial state synchronously on frame 0", async () => {
-    stubRelativeRequest();
-    const streams: {
-      push: (event: EnvironmentStreamEvent) => void;
-      close: () => void;
-    }[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname !== ENVIRONMENT_STREAM_PATH) {
-        return new Response(
-          JSON.stringify({
-            error: "unexpected",
-          }),
-          {
-            status: 500,
-          },
-        );
-      }
-      return makeStreamResponse((push, close) => {
-        streams.push({
-          push,
-          close,
-        });
-      });
-    };
+    const { topic, streams } = environmentFeed();
     const client: EnvironmentClient = {
       target: {
         via: "local",
         environmentId: "env-fine-grained",
       },
-      api: ky.create({
-        retry: 0,
-        timeout: false,
-        fetch: mockFetch,
-      }),
+      api: ky,
+      topic,
       rpc: noRpc,
       connection: undefined,
       channel: noChannel,
@@ -556,41 +468,14 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     expect(commits.t2).toBe(afterT2.t2);
   });
   test("propagates scratch metadata transitions through structural sharing when sigo.scratch is added or cleared", async () => {
-    stubRelativeRequest();
-    const streams: {
-      push: (event: EnvironmentStreamEvent) => void;
-      close: () => void;
-    }[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname !== ENVIRONMENT_STREAM_PATH) {
-        return new Response(
-          JSON.stringify({
-            error: "unexpected",
-          }),
-          {
-            status: 500,
-          },
-        );
-      }
-      return makeStreamResponse((push, close) => {
-        streams.push({
-          push,
-          close,
-        });
-      });
-    };
+    const { topic, streams } = environmentFeed();
     const client: EnvironmentClient = {
       target: {
         via: "local",
         environmentId: "env-scratch-share",
       },
-      api: ky.create({
-        retry: 0,
-        timeout: false,
-        fetch: mockFetch,
-      }),
+      api: ky,
+      topic,
       rpc: noRpc,
       connection: undefined,
       channel: noChannel,

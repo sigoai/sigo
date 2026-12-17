@@ -11,14 +11,13 @@ import {
 } from "@playwright/test";
 import { z } from "zod";
 
-import {
-  FINISHED_TERMINAL_SCREEN_PATH,
-  terminalDirectorySchema,
-} from "#test-fixtures/terminals-contract";
+import { terminalDirectorySchema } from "#test-fixtures/terminals-contract";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { localMounts, localTakes } from "./local-environment.ts";
+import { FINISHED_TERMINAL_SCREEN_PATH } from "./proto-backend/test-paths.ts";
 import {
   addPeekTab,
   capture,
@@ -610,7 +609,7 @@ test("focuses the winning pane when another client pins the Peek during a split"
   await peekFixture(page, "grid", async ({ helper, peek, socketPath }) => {
     await openObserving(helper, peek);
     const api = await installApiProbe(page);
-    await api.hold("/api/layout/edit");
+    await api.hold(LayoutService.method.editLayout.path);
     try {
       await peek.getByRole("button", { name: "Open as pane" }).click();
       await expect.poll(() => api.held()).toBe(1);

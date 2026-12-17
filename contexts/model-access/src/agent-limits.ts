@@ -3,9 +3,6 @@ import { z } from "zod";
 import { CLAUDE_LIMITS_DIRECTORY, shellQuote } from "./claude-status-line.ts";
 import type { CliSubscriptionKind } from "./contract.ts";
 
-/** Workbench API path that reads one core's Agent limits (ADR-0053). */
-export const AGENT_LIMITS_PATH = "/api/agents/limits" as const;
-
 /** Agents with an agent-reported source of Agent limits (ADR-0053). */
 export const AGENT_LIMIT_AGENTS: readonly ["claude-code", "codex", "antigravity"] = [
   "claude-code",
@@ -72,11 +69,6 @@ export const agentLimitsRequestSchema: z.ZodType<AgentLimitsRequest> = z.object(
 
 /** Readings for the requested agents; an agent is missing when its source could not be read. */
 export type AgentLimitsResponse = Partial<Record<AgentLimitAgent, AgentLimitReading>>;
-
-export const agentLimitsResponseSchema: z.ZodType<AgentLimitsResponse> = z.partialRecord(
-  agentLimitAgentSchema,
-  agentLimitReadingSchema,
-);
 
 const NONE: AgentLimitReading = { state: "none" };
 const MARKER = "sigo-agent-limits:";

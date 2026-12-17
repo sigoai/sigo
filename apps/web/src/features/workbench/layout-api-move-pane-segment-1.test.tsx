@@ -1,34 +1,14 @@
+import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import type { LayoutNode, MovePaneIntent } from "@sigo/layout/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import ky from "ky";
 import { useState, type ReactNode } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 
-import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useLayout, useLayoutLive, useMovePaneUnsupported } from "./layout-api.ts";
+import { conflict as conflictReply, layoutComputer, settled } from "./testing/layout-computer.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
-const requests = vi.hoisted(
-  () =>
-    [] as {
-      coreId: unknown;
-    }[],
-);
-vi.mock("../environment/environment-api.ts", async (original) => ({
-  ...(await original<typeof import("../environment/environment-api.ts")>()),
-  workbenchProof: async (client: { api: unknown }) => ({
-    proof: {},
-    lease: {
-      client,
-      api: client.api,
-      session: undefined,
-    },
-  }),
-}));
-afterEach(() => {
-  requests.length = 0;
-});
 function WorkbenchFixture({ children }: { children: ReactNode }) {
   const [stores] = useState(createWorkbenchStores);
   return <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>;
@@ -42,27 +22,6 @@ function wrapper({ children }: { children: ReactNode }) {
   );
 }
 
-function layoutTopicFrames(layouts: Record<string, unknown>): string {
-  const cursor = {
-    generation: crypto.randomUUID(),
-    seq: 1,
-  };
-  return (
-    [
-      {
-        kind: "snapshot",
-        cursor,
-        value: layouts,
-      },
-      {
-        kind: "caught-up",
-        cursor,
-      },
-    ]
-      .map((frame) => JSON.stringify(frame))
-      .join("\n") + "\n"
-  );
-}
 function rowSnapshot(version: number, children: LayoutNode[]) {
   return {
     version,
@@ -153,28 +112,12 @@ test("move-pane presents an isolated prediction before the authoritative respons
     blockNode("p-c", "t-c", 2),
   ]);
   let serverCurrent = initial;
-  const editReply = deferred<{
-    snapshot: typeof serverAuthoritative;
-    obsolete: boolean;
-  }>();
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-predict-ok",
-    },
-    api: {
-      post: (path: string) => {
-        if (path === "/api/layout/edit") {
-          return {
-            json: () => editReply.promise,
-          };
-        }
-        return {
-          json: async () => serverCurrent,
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  const editReply = deferred<ReturnType<typeof settled>>();
+  const { client: target } = layoutComputer({
+    environmentId: "env-predict-ok",
+    read: () => serverCurrent,
+    edit: () => editReply.promise,
+  });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -227,10 +170,7 @@ test("move-pane presents an isolated prediction before the authoritative respons
   serverCurrent = serverAuthoritative;
   let outcome: Awaited<typeof movePromise> | undefined;
   await act(async () => {
-    editReply.resolve({
-      snapshot: serverAuthoritative,
-      obsolete: false,
-    });
+    editReply.resolve(settled(serverAuthoritative));
     outcome = await movePromise;
   });
   expect(outcome).toEqual({
@@ -244,43 +184,13 @@ test("watch event overwrites predicted move-pane layout and subsequent error rol
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 1)]);
   const watchSnapshot = rowSnapshot(2, [blockNode("p-c", "t-c", 1), blockNode("p-a", "t-a", 1)]);
   let serverCurrent = initial;
-  const editReply = deferred<Response>();
-  const encoder = new TextEncoder();
-  let pushEvent!: (line: string) => void;
-  const target = {
-    target: {
-      via: "relay",
-      service: new URL("https://layout.test"),
-      environmentId: "env-watch-race",
-    },
-    api: {
-      post: (path: string) => {
-        if (path === "/api/layout/watch") {
-          return Promise.resolve(
-            new Response(
-              new ReadableStream<Uint8Array>({
-                start(controller) {
-                  pushEvent = (line) => controller.enqueue(encoder.encode(`${line}\n`));
-                },
-              }),
-              {
-                status: 200,
-              },
-            ),
-          );
-        }
-        if (path === "/api/layout/edit") {
-          return ky.post("http://localhost/edit", {
-            retry: 0,
-            fetch: () => editReply.promise,
-          });
-        }
-        return {
-          json: async () => serverCurrent,
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  const editReply = deferred<ReturnType<typeof settled>>();
+  const { client: target, push } = layoutComputer({
+    environmentId: "env-watch-race",
+    via: "relay",
+    read: () => serverCurrent,
+    edit: () => editReply.promise,
+  });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -297,7 +207,6 @@ test("watch event overwrites predicted move-pane layout and subsequent error rol
     },
   );
   await waitFor(() => expect(result.current.layout.data?.version).toBe(1));
-  await waitFor(() => expect(pushEvent).toBeTypeOf("function"));
   const rollbackReasons: string[] = [];
   let movePromise!: ReturnType<typeof result.current.movePane>;
   act(() => {
@@ -310,99 +219,50 @@ test("watch event overwrites predicted move-pane layout and subsequent error rol
   // Authoritative watch event arrives while the move-pane request is still in flight.
   serverCurrent = watchSnapshot;
   act(() => {
-    pushEvent(
-      layoutTopicFrames({
-        "core-1": watchSnapshot,
-      }).trimEnd(),
-    );
+    push({ "core-1": watchSnapshot });
   });
   await waitFor(() => expect(result.current.layout.data?.version).toBe(2));
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-c", "p-a"]);
 
-  // Now the in-flight mutation fails with 500: rollback must NOT revert version 2 back to version 1.
+  // Now the in-flight mutation fails: rollback must NOT revert version 2 back to version 1.
   let outcome: Awaited<typeof movePromise> | undefined;
   await act(async () => {
-    editReply.resolve(
-      new Response(
-        JSON.stringify({
-          error: "internal_error",
-        }),
-        {
-          status: 500,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        },
-      ),
-    );
+    editReply.reject(new DaemonRpcError(StatusCode.INTERNAL, "", "Failed."));
     outcome = await movePromise;
   });
   expect(outcome).toMatchObject({
     kind: "error",
     rolledBack: false,
   });
-  // Conflicting watch event triggered a single FLIP rollback to the incoming authoritative layout; the later 500 error did not roll back again.
+  // Conflicting watch event triggered a single FLIP rollback to the incoming authoritative layout; the later error did not roll back again.
   expect(rollbackReasons).toEqual(["obsolete"]);
   expect(result.current.layout.data?.version).toBe(2);
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-c", "p-a"]);
   unmount();
 });
-test("move-pane replays on 409 conflict without rolling back when retry succeeds (SIGO-438)", async () => {
+test("move-pane replays on a version conflict without rolling back when retry succeeds (SIGO-438)", async () => {
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 1)]);
   const conflict = rowSnapshot(2, [
     blockNode("p-a", "t-a", 1),
     blockNode("p-b", "t-b", 1),
     blockNode("p-c", "t-c", 1),
   ]);
-  const settled = rowSnapshot(3, [
+  const afterMove = rowSnapshot(3, [
     blockNode("p-b", "t-b", 1),
     blockNode("p-a", "t-a", 1),
     blockNode("p-c", "t-c", 1),
   ]);
   let serverCurrent = initial;
   const sentVersions: number[] = [];
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-move-409",
+  const { client: target } = layoutComputer({
+    environmentId: "env-move-409",
+    read: () => serverCurrent,
+    edit({ version }) {
+      sentVersions.push(version);
+      serverCurrent = sentVersions.length === 1 ? conflict : afterMove;
+      return sentVersions.length === 1 ? conflictReply(conflict) : settled(afterMove);
     },
-    api: {
-      post: (
-        path: string,
-        options: {
-          json: {
-            version?: number;
-          };
-        },
-      ) => {
-        if (path !== "/api/layout/edit")
-          return {
-            json: async () => serverCurrent,
-          };
-        sentVersions.push(options.json.version ?? -1);
-        if (sentVersions.length === 1) {
-          serverCurrent = conflict;
-          return ky.post("http://localhost/conflict", {
-            retry: 0,
-            fetch: async () =>
-              new Response(JSON.stringify(conflict), {
-                status: 409,
-                headers: {
-                  "Content-Type": "application/json",
-                },
-              }),
-          });
-        }
-        serverCurrent = settled;
-        return {
-          json: async () => ({
-            snapshot: settled,
-            obsolete: false,
-          }),
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  });
   const { result } = renderHook(() => useLayout(target, "core-1"), {
     wrapper,
   });
@@ -418,7 +278,7 @@ test("move-pane replays on 409 conflict without rolling back when retry succeeds
   expect(rollbackReasons).toEqual([]);
   expect(outcome).toEqual({
     kind: "settled",
-    snapshot: settled,
+    snapshot: afterMove,
   });
   await waitFor(() => expect(result.current.layout.data?.version).toBe(3));
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a", "p-c"]);
@@ -427,27 +287,12 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 1)]);
   const obsoleteSnapshot = rowSnapshot(1, [blockNode("p-a", "t-a", 1)]);
   let serverCurrent = initial;
-  const editReply = deferred<{
-    snapshot: typeof obsoleteSnapshot;
-    obsolete: boolean;
-  }>();
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-move-obsolete",
-    },
-    api: {
-      post: (path: string) => {
-        if (path === "/api/layout/edit")
-          return {
-            json: () => editReply.promise,
-          };
-        return {
-          json: async () => serverCurrent,
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  const editReply = deferred<ReturnType<typeof settled>>();
+  const { client: target } = layoutComputer({
+    environmentId: "env-move-obsolete",
+    read: () => serverCurrent,
+    edit: () => editReply.promise,
+  });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -486,10 +331,7 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
   serverCurrent = obsoleteSnapshot;
   let outcome: Awaited<typeof movePromise> | undefined;
   await act(async () => {
-    editReply.resolve({
-      snapshot: obsoleteSnapshot,
-      obsolete: true,
-    });
+    editReply.resolve(settled(obsoleteSnapshot, true));
     outcome = await movePromise;
   });
   expect(rollbackEvents).toEqual([
@@ -505,36 +347,17 @@ test("move-pane rolls back to authoritative snapshot and signals obsolete when s
   });
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-a"]));
 });
-test("move-pane HTTP 400 rolls back, marks computer unsupported for the session, and emits upgrade notice only once (SIGO-438)", async () => {
+test("a refused move-pane rolls back, marks computer unsupported for the session, and emits upgrade notice only once (SIGO-438)", async () => {
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 1)]);
-  let responseBody: Record<string, string> = {
-    error: "unsupported_intent",
-  };
-  const target = {
-    target: {
-      via: "relay",
-      service: new URL("https://layout.test"),
-      environmentId: "env-legacy-400",
+  let refusal = new DaemonRpcError(StatusCode.INVALID_ARGUMENT, "unsupported_intent", "Refused.");
+  const { client: target } = layoutComputer({
+    environmentId: "env-legacy-400",
+    via: "relay",
+    read: () => initial,
+    edit() {
+      throw refusal;
     },
-    api: {
-      post: (path: string) => {
-        if (path !== "/api/layout/edit")
-          return {
-            json: async () => initial,
-          };
-        return ky.post("http://localhost/unsupported", {
-          retry: 0,
-          fetch: async () =>
-            new Response(JSON.stringify(responseBody), {
-              status: 400,
-              headers: {
-                "Content-Type": "application/json",
-              },
-            }),
-        });
-      },
-    },
-  } as unknown as EnvironmentClient;
+  });
   const { result } = renderHook(
     () => ({
       layoutApi: useLayout(target, "core-1"),
@@ -567,10 +390,8 @@ test("move-pane HTTP 400 rolls back, marks computer unsupported for the session,
     expect(rowChildIds(result.current.layoutApi.layout.data!)).toEqual(["p-a", "p-b"]),
   );
 
-  // A subsequent 400 (even legacy invalid_request) for the same computer still rolls back but does not repeat the upgrade notice.
-  responseBody = {
-    error: "invalid_request",
-  };
+  // A later refusal (even invalid_request) for the same computer still rolls back but does not repeat the upgrade notice.
+  refusal = new DaemonRpcError(StatusCode.INVALID_ARGUMENT, "invalid_request", "Refused.");
   let secondOutcome: Awaited<ReturnType<typeof result.current.layoutApi.movePane>> | undefined;
   await act(async () => {
     secondOutcome = await result.current.layoutApi.movePane(swapIntent);
@@ -582,45 +403,16 @@ test("move-pane HTTP 400 rolls back, marks computer unsupported for the session,
   });
   expect(result.current.unsupportedThis).toBe(true);
 });
-test("move-pane rolls back on 500 and network errors without marking computer unsupported (SIGO-438)", async () => {
+test("move-pane rolls back on server and network errors without marking computer unsupported (SIGO-438)", async () => {
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 1)]);
-  let mode: "server_error" | "network_error" = "server_error";
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-move-err",
+  let failure: Error = new DaemonRpcError(StatusCode.INTERNAL, "", "Failed.");
+  const { client: target } = layoutComputer({
+    environmentId: "env-move-err",
+    read: () => initial,
+    edit() {
+      throw failure;
     },
-    api: {
-      post: (path: string) => {
-        if (path !== "/api/layout/edit")
-          return {
-            json: async () => initial,
-          };
-        if (mode === "server_error") {
-          return ky.post("http://localhost/error", {
-            retry: 0,
-            fetch: async () =>
-              new Response(
-                JSON.stringify({
-                  error: "server_error",
-                }),
-                {
-                  status: 500,
-                  headers: {
-                    "Content-Type": "application/json",
-                  },
-                },
-              ),
-          });
-        }
-        return {
-          json: async () => {
-            throw new TypeError("Failed to fetch");
-          },
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  });
   const { result } = renderHook(
     () => ({
       layoutApi: useLayout(target, "core-1"),
@@ -632,13 +424,13 @@ test("move-pane rolls back on 500 and network errors without marking computer un
   );
   await waitFor(() => expect(result.current.layoutApi.layout.data?.version).toBe(1));
   const rollbackReasons: string[] = [];
-  let error500: Awaited<ReturnType<typeof result.current.layoutApi.movePane>> | undefined;
+  let serverError: Awaited<ReturnType<typeof result.current.layoutApi.movePane>> | undefined;
   await act(async () => {
-    error500 = await result.current.layoutApi.movePane(swapIntent, {
+    serverError = await result.current.layoutApi.movePane(swapIntent, {
       onBeforeRollback: (reason) => rollbackReasons.push(reason),
     });
   });
-  expect(error500).toMatchObject({
+  expect(serverError).toMatchObject({
     kind: "error",
     rolledBack: true,
   });
@@ -647,7 +439,7 @@ test("move-pane rolls back on 500 and network errors without marking computer un
   await waitFor(() =>
     expect(rowChildIds(result.current.layoutApi.layout.data!)).toEqual(["p-a", "p-b"]),
   );
-  mode = "network_error";
+  failure = new Error("Stream reset.");
   let networkErr: Awaited<ReturnType<typeof result.current.layoutApi.movePane>> | undefined;
   await act(async () => {
     networkErr = await result.current.layoutApi.movePane(swapIntent, {
@@ -664,7 +456,7 @@ test("move-pane rolls back on 500 and network errors without marking computer un
     expect(rowChildIds(result.current.layoutApi.layout.data!)).toEqual(["p-a", "p-b"]),
   );
 });
-test("move-pane rolls back to latest 409 conflict snapshot rather than stale pre-drag snapshot when retry fails (SIGO-438)", async () => {
+test("move-pane rolls back to latest conflict snapshot rather than stale pre-drag snapshot when retry fails (SIGO-438)", async () => {
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 1)]);
   const conflict = rowSnapshot(2, [
     blockNode("p-a", "t-a", 1),
@@ -673,49 +465,16 @@ test("move-pane rolls back to latest 409 conflict snapshot rather than stale pre
   ]);
   let serverCurrent = initial;
   let attempts = 0;
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-409-then-500",
+  const { client: target } = layoutComputer({
+    environmentId: "env-409-then-500",
+    read: () => serverCurrent,
+    edit() {
+      attempts += 1;
+      if (attempts > 1) throw new DaemonRpcError(StatusCode.INTERNAL, "", "Failed.");
+      serverCurrent = conflict;
+      return conflictReply(conflict);
     },
-    api: {
-      post: (path: string) => {
-        if (path !== "/api/layout/edit")
-          return {
-            json: async () => serverCurrent,
-          };
-        attempts += 1;
-        if (attempts === 1) {
-          serverCurrent = conflict;
-          return ky.post("http://localhost/conflict", {
-            retry: 0,
-            fetch: async () =>
-              new Response(JSON.stringify(conflict), {
-                status: 409,
-                headers: {
-                  "Content-Type": "application/json",
-                },
-              }),
-          });
-        }
-        return ky.post("http://localhost/error", {
-          retry: 0,
-          fetch: async () =>
-            new Response(
-              JSON.stringify({
-                error: "server_error",
-              }),
-              {
-                status: 500,
-                headers: {
-                  "Content-Type": "application/json",
-                },
-              },
-            ),
-        });
-      },
-    },
-  } as unknown as EnvironmentClient;
+  });
   const { result } = renderHook(() => useLayout(target, "core-1"), {
     wrapper,
   });

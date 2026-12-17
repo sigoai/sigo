@@ -1,10 +1,5 @@
-import {
-  layoutReceiptSchema,
-  versionedLayoutSchema,
-  type VersionedLayout,
-} from "@sigo/layout/contract";
+import { applyLayoutEdit, LayoutEditRefused } from "@sigo/layout/client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { HTTPError } from "ky";
 import { useEffect, useRef, useState } from "react";
 
 import { type EnvironmentClient } from "../environment/environment-api.ts";
@@ -33,15 +28,9 @@ export interface SpaceOrderTarget {
 const RETRY_MS = 2000;
 /** Max retries per version: avoid infinite 2s loops on persistent 5xx/429 responses (SIGO-195 review A6). */
 const MAX_RETRIES = 5;
-/** Non-retryable request failures: 401/403/404/400 are permanent version/permission errors, so mark the version abandoned. */
+/** Refusals that stay the same on retry: the target order is abandoned. */
 function permanentFailure(error: unknown): boolean {
-  return (
-    error instanceof HTTPError &&
-    error.response.status >= 400 &&
-    error.response.status < 500 &&
-    error.response.status !== 408 &&
-    error.response.status !== 429
-  );
+  return error instanceof LayoutEditRefused && error.reason !== "unavailable";
 }
 
 function orderKey(order: readonly string[]): string {
@@ -56,7 +45,7 @@ function sameOrder(current: readonly string[], order: readonly string[]): boolea
  * Observe each core's layout: when document order differs from grouped order and this target grouped order has not been written yet, write the full order once.
  * Keying `tried` by target grouped order (without document version) prevents infinite cross-client ping-pong if another client (e.g. Herdr.app) reverts to a different order on newer versions;
  * adding/removing a Space or changing a Space's repository grouping changes `target.order`, triggering a fresh single writeback.
- * On 409 conflict, replay the same order against the latest snapshot; if another client just added/removed a Space, the server rejects as obsolete and we wait for the next read.
+ * On a version conflict, replay the same order against the latest snapshot; if another client just added/removed a Space, the server rejects as obsolete and we wait for the next read.
  * On transient failure, clear the "tried" record and back off so coming back online writes without waiting for an order change.
  */
 export function useSpaceOrdering(
@@ -91,28 +80,12 @@ export function useSpaceOrdering(
       order: readonly string[];
     }) => {
       if (!client) throw new Error("Missing computer.");
-      let expected = version;
-      for (let attempt = 0; attempt < 5; attempt++) {
-        try {
-          const reply = await client.api
-            .post("/api/layout/edit", {
-              json: {
-                coreId,
-                version: expected,
-                intent: { kind: "reorder-spaces", order },
-              },
-            })
-            .json();
-          return { coreId, receipt: layoutReceiptSchema.parse(reply) };
-        } catch (error) {
-          if (!(error instanceof HTTPError) || error.response.status !== 409) throw error;
-          const snapshot: VersionedLayout = versionedLayoutSchema.parse(
-            await error.response.json(),
-          );
-          expected = snapshot.version;
-        }
-      }
-      throw new Error("Layout kept changing.");
+      const receipt = await applyLayoutEdit(client.rpc, {
+        coreId,
+        version,
+        intent: { kind: "reorder-spaces", order: [...order] },
+      });
+      return { coreId, receipt };
     },
     onSuccess: ({ coreId, receipt }) => {
       retryAt.current.delete(coreId);
@@ -125,7 +98,7 @@ export function useSpaceOrdering(
     onError: (error, { coreId, order }) => {
       if (client?.access?.signal.aborted) return;
       const key = orderKey(order);
-      // Permanent 4xx (401/403, unsupported_intent, etc.) will not change on retry: mark this target order abandoned until target order changes.
+      // A permanent refusal (no permission, unsupported intent) will not change on retry: mark this target order abandoned until target order changes.
       if (permanentFailure(error)) {
         tried.current.set(coreId, key);
         retries.current.delete(coreId);

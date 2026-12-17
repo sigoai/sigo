@@ -1,9 +1,5 @@
-import {
-  CORE_LOG_PATH,
-  CORE_STATE_PATH,
-  type CoreLogEntry,
-  type CoreState,
-} from "@sigo/environment/contract";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
+import type { CoreLogEntry, CoreState } from "@sigo/environment/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -61,13 +57,12 @@ function renderCoreLost({
   const environmentId = "01234567-89ab-4def-8123-456789abcdef";
   const client = {
     target: { via: "local", environmentId },
-    api: {
-      post: (path: string) => {
-        if (path === CORE_STATE_PATH) return { json: async () => core };
-        if (path === CORE_LOG_PATH) return { json: async () => ({ entries: logEntries }) };
-        throw new Error(`Unexpected path: ${path}`);
-      },
-    },
+    rpc: createFakeRpcClient(({ method }) => {
+      if (method === "GetCoreState") return core;
+      if (method === "GetCoreLog")
+        return { entries: logEntries.map(({ at, ...entry }) => ({ ...entry, atMs: at })) };
+      throw new Error(`Unexpected method: ${method}`);
+    }),
   } as unknown as EnvironmentClient;
   const workbench: Workbench = {
     host: true,

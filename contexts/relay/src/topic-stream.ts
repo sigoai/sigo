@@ -1,13 +1,9 @@
 import { z } from "zod";
 
-import { readChannelEvents } from "./channel-stream.ts";
+import { openChannelStream, readChannelEvents, readChannelStream } from "./channel-stream.ts";
+import type { ChannelTopic } from "./channel-topic.ts";
 import { applyTopicPatch } from "./topic-patch.ts";
-import {
-  topicCursorSchema,
-  type ChannelTopic,
-  type TopicCursor,
-  type TopicState,
-} from "./topic.ts";
+import { topicCursorSchema, topicKey, type TopicCursor, type TopicState } from "./topic.ts";
 
 const topicFrame = z.discriminatedUnion("kind", [
   z.looseObject({ kind: z.literal("snapshot"), cursor: topicCursorSchema }),
@@ -154,23 +150,36 @@ export async function* topicBody(body: ReadableStream<Uint8Array>): AsyncGenerat
   }
 }
 
-/** The snapshot/delta feeds share one decoder and key convention over the channel manager. */
+/** JSON route topic for Mobile feeds that do not call Protobuf yet (removed by SIGO-994). */
 export function valueTopic(
   path: string,
   parameters: Readonly<Record<string, unknown>> = {},
 ): ChannelTopic<unknown> {
   return {
-    path,
-    key: JSON.stringify([path, parameters]),
-    request: (cursor) => ({ ...parameters, subscription: true, cursor }),
-    parse(raw) {
-      const frame = parseTopicFrame(raw);
-      if (frame.kind === "caught-up") return frame;
-      if (frame.kind === "snapshot") {
-        if (frame.value === undefined) throw new Error("Missing topic snapshot value.");
-        return { ...frame, apply: () => frame.value };
+    key: topicKey({ path }, parameters),
+    name: path.slice(path.lastIndexOf("/") + 1),
+    async *open(session, cursor, signal) {
+      const stream = await openChannelStream(
+        session,
+        path,
+        { priority: "metadata", compressible: true },
+        { method: "POST", body: { ...parameters, subscription: true, cursor } },
+        signal,
+      );
+      try {
+        const { head, body } = await readChannelStream(stream);
+        if (head.status === 503) throw new TopicUnavailable();
+        if (head.status !== 200) throw new Error("Topic subscription refused.");
+        for await (const frame of readTopicFrames(body)) {
+          if (frame.kind === "caught-up") yield frame;
+          else if (frame.kind === "snapshot") {
+            if (frame.value === undefined) throw new Error("Missing topic snapshot value.");
+            yield { ...frame, apply: () => frame.value };
+          } else yield { ...frame, apply: (before) => applyTopicPatch(before, frame.changes) };
+        }
+      } finally {
+        stream.reset();
       }
-      return { ...frame, apply: (before) => applyTopicPatch(before, frame.changes) };
     },
   };
 }

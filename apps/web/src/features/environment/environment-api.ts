@@ -3,11 +3,13 @@ import {
   type DaemonRpcClient,
   type DaemonRpcSession,
 } from "@sigo/daemon-protocol";
-import { assertEnvironmentCurrent, EnvironmentUpdateRequired } from "@sigo/environment/client";
-import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import {
+  assertEnvironmentCurrent,
+  EnvironmentUpdateRequired,
+  readEnvironmentDirectory,
+} from "@sigo/environment/client";
 import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
-import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
 import ky, { type KyInstance } from "ky";
 
 import { pageHrefOr, pageOrigin } from "../account/page-location.ts";
@@ -59,7 +61,7 @@ export interface EnvironmentClient {
   backgroundChannel?(signal: AbortSignal): Promise<WebChannelAttachment>;
   prewarm?(intent: PrewarmIntent): void;
   retainRoute?(): () => void;
-  readonly topic?: WebChannelAttachment["topic"];
+  readonly topic: WebChannelAttachment["topic"];
 }
 
 export function environmentKey(target: EnvironmentTarget): string {
@@ -70,12 +72,7 @@ export function environmentKey(target: EnvironmentTarget): string {
   });
 }
 
-const METADATA_PATHS: ReadonlySet<string> = new Set([
-  ENVIRONMENT_STREAM_PATH,
-  INBOX_DISPLAY_SUBSCRIPTION_PATH,
-  "/api/layout/watch",
-  "/api/bots/stream",
-]);
+const METADATA_PATHS: ReadonlySet<string> = new Set(["/api/bots/stream"]);
 
 function createClient(target: EnvironmentTarget, verification?: AbortSignal): EnvironmentClient {
   const access =
@@ -376,7 +373,7 @@ export async function reconnectRemoteEnvironment(
   let reusable = false;
   try {
     try {
-      await verification.api.post("/api/terminals", { signal, timeout: false }).json();
+      await readEnvironmentDirectory(verification.rpc, {}, signal);
     } catch (error) {
       // The pinned Host can return a fresh pending request after the owner restores this device.
       // The next attachment joins the same pending channel and presents its verification code.

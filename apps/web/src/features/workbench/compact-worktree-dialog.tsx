@@ -99,8 +99,8 @@ export function CompactWorktreeDialog({
       void cache.invalidateQueries({ queryKey });
       onEntered(receipt);
     },
-    async onError(failure) {
-      setError(await worktreeEntryProblem(failure));
+    onError(failure) {
+      setError(worktreeEntryProblem(failure));
       // The checkout may now exist even though its shell could not start.
       if (filtering) void listing.refetch();
       else void preview.refetch();

@@ -42,21 +42,21 @@ test("desktop and browser resolve the same Local owner client and route Environm
     if (!desktop || !browser) throw new Error("Missing Local owner client.");
     for (const workbench of [desktop, browser]) {
       await workbench.client.api
-        .post(new URL("/api/terminals", window.location.href), { json: {} })
+        .post(new URL("/api/devices", window.location.href), { json: {} })
         .json();
     }
     expect(hello).toHaveBeenCalledTimes(1);
     expect(attach).toHaveBeenCalledTimes(1);
     expect(request).toHaveBeenNthCalledWith(
       1,
-      "/api/terminals",
+      "/api/devices",
       {},
       "control",
       expect.any(AbortSignal),
     );
     expect(request).toHaveBeenNthCalledWith(
       2,
-      "/api/terminals",
+      "/api/devices",
       {},
       "control",
       expect.any(AbortSignal),

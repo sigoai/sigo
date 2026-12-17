@@ -67,9 +67,6 @@ export const repositoryProjectionSchema: RepositoryProjectionSchema = z.object({
 });
 export type RepositoryProjection = z.infer<typeof repositoryProjectionSchema>;
 
-export const WORKTREE_CATALOG_PATH = "/api/worktrees/catalog";
-export const WORKTREE_ENTER_PATH = "/api/worktrees/enter";
-
 const checkoutScopeSchema: z.ZodObject<{
   commonDir: z.ZodString;
   checkout: z.ZodString;
@@ -136,28 +133,12 @@ const worktreeIntentSchema: z.ZodType<
 ]);
 export type WorktreeIntent = z.infer<typeof worktreeIntentSchema>;
 
-const catalogCheckoutSchema: z.ZodType<
-  RepositoryWorktree & { space?: { id: string; name: string } | undefined }
-> = repositoryWorktreeSchema.extend({
-  space: z.object({ id: z.string(), name: z.string() }).optional(),
-});
 export type WorktreeCatalog =
   | { kind: "not-git" }
   | {
       kind: "repository";
       source: WorktreeSource;
       main: string;
-      checkouts: z.infer<typeof catalogCheckoutSchema>[];
+      checkouts: (RepositoryWorktree & { space?: { id: string; name: string } | undefined })[];
       intent?: WorktreeIntent | undefined;
     };
-
-export const worktreeCatalogSchema: z.ZodType<WorktreeCatalog> = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("not-git") }),
-  z.object({
-    kind: z.literal("repository"),
-    source: checkoutScopeSchema,
-    main: repositoryPath,
-    checkouts: z.array(catalogCheckoutSchema),
-    intent: worktreeIntentSchema.optional(),
-  }),
-]);
