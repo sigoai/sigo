@@ -63,6 +63,9 @@ jobs:
     env:
       DOCS_CHECK: ${{ needs.plan.outputs.docs-only == 'true' && needs.plan.outputs.force != 'true' }}
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -94,6 +97,9 @@ jobs:
     timeout-minutes: 30
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -112,6 +118,9 @@ jobs:
     timeout-minutes: 20
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     strategy:
       fail-fast: false
       matrix:
@@ -141,6 +150,9 @@ jobs:
     env:
       # Shrink dev/test DWARF payloads and rust-cache archives while keeping panic line numbers.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -186,6 +198,9 @@ jobs:
     timeout-minutes: 30
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -194,28 +209,7 @@ jobs:
         with:
           rust: "false"
           playwright-cache: "false"
-      - name: Restore Turbo task cache (experiment)
-        id: turbo-cache
-        if: >-
-          vars.SIGO_CI_TASK_CACHE == 'true' && needs.plan.outputs.force != 'true' &&
-          (github.event_name == 'pull_request' ||
-          (github.event_name == 'push' && github.ref == 'refs/heads/main'))
-        continue-on-error: true
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: .turbo/ci-test-cache
-          key: sigo-ci-test-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
-          restore-keys: ${{ github.event_name == 'pull_request' && format('sigo-ci-test-v1-{0}-{1}-{2}', runner.os, runner.arch, github.event.pull_request.base.sha) || '' }}
       - run: pnpm test:unit:run --lane=ordinary
-        env:
-          TURBO_CACHE_DIR: .turbo/ci-test-cache
-      - name: Save Turbo task cache (experiment)
-        if: steps.turbo-cache.outcome == 'success' && steps.turbo-cache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: .turbo/ci-test-cache
-          key: ${{ steps.turbo-cache.outputs.cache-primary-key }}
   test-discovery:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test-discovery')
@@ -225,6 +219,9 @@ jobs:
       coverage: ${{ steps.discovery.outputs.coverage }}
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -260,6 +257,9 @@ jobs:
         shard: ${{ fromJSON(needs.plan.outputs.test-web-shards) }}
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
       CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
     steps:
       - uses: actions/checkout@v4
@@ -288,6 +288,9 @@ jobs:
     timeout-minutes: 30
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -307,6 +310,9 @@ jobs:
     timeout-minutes: 25
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
       CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
@@ -333,6 +339,9 @@ jobs:
     timeout-minutes: 25
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -443,6 +452,9 @@ jobs:
     timeout-minutes: 20
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
       CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
     strategy:
       fail-fast: false
@@ -487,6 +499,9 @@ jobs:
     timeout-minutes: 15
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
       CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
@@ -518,6 +533,9 @@ jobs:
     timeout-minutes: 20
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     # Same pinned image as gallery-linux, so Gallery captures use the same fonts as its baselines.
     container:
       image: mcr.microsoft.com/playwright:v1.65.1-noble
@@ -557,6 +575,9 @@ jobs:
     timeout-minutes: 20
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
       CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
     steps:
       - uses: actions/checkout@v4
@@ -579,6 +600,9 @@ jobs:
     timeout-minutes: 40
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
+      TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
       CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
       CI_TEST_JOBS: ${{ needs.plan.outputs.jobs }}
     strategy:
@@ -620,6 +644,8 @@ jobs:
     with:
       coverage: ${{ needs.test-discovery.outputs.coverage || '{}' }}
       force: ${{ needs.plan.outputs.force == 'true' }}
+    secrets:
+      TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
   clean-build:
     # Fresh checkout and production build with Turbo task-result caching disabled.
     needs: plan

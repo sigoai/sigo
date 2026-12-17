@@ -24,13 +24,14 @@ permissions:
 env:
   CI_TEST_COVERAGE: ${{ inputs.coverage }}
   TURBO_FORCE: ${{ inputs.force }}
-  TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
-  TURBO_TEAM: sigo
-  TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 jobs:
   desktop:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      TURBO_API: ${{ secrets.TURBO_TOKEN != '' && 'https://turbo-cache.sigo.sh' || '' }}
+      TURBO_TEAM: sigo
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
     steps:
       - uses: actions/checkout@v4
         with:

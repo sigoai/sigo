@@ -3,6 +3,12 @@
   "extends": ["//"],
   "tasks": {
     "build": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/Cargo.toml",
+        "$TURBO_ROOT$/Cargo.lock",
+        "$TURBO_ROOT$/rust-toolchain.toml"
+      ],
       "outputs": ["dist/**", "wasm/**"],
       "passThroughEnv": ["XDG_CACHE_HOME", "CARGO_HOME", "RUSTUP_HOME"],
       "env": ["$TURBO_EXTENDS$", "CI", "WASM_BINDGEN", "SIGO_CI_RUST"]
