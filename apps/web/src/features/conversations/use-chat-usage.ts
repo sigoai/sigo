@@ -1,10 +1,6 @@
 import { chatAgent } from "@sigo/conversations/contract";
-import {
-  AGENT_LIMITS_PATH,
-  agentLimitsResponseSchema,
-  type AgentLimitAgent,
-  type AgentLimitReading,
-} from "@sigo/model-access/contract";
+import { getAgentLimits } from "@sigo/model-access/client";
+import type { AgentLimitAgent, AgentLimitReading } from "@sigo/model-access/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useQuery } from "@tanstack/react-query";
 
@@ -80,12 +76,8 @@ export function useChatUsage(
     networkMode: "always",
     queryFn: async ({ signal }) => {
       if (!agent) throw new Error("No agent limits for this terminal.");
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(40_000)]);
-
-      const reply = await client.api
-        .post(AGENT_LIMITS_PATH, { json: { coreId, agents: [agent] }, signal: deadline })
-        .json();
-      return agentLimitsResponseSchema.parse(reply)[agent] ?? null;
+      const limits = await getAgentLimits(client.rpc, { coreId, agents: [agent] }, signal);
+      return limits[agent] ?? null;
     },
   });
   // No reading, or a failed read, shows no ring (decision 0119).

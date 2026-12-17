@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { WorktreeService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -772,7 +773,7 @@ test("Header worktree entry rejects replaced checkouts and converges across clie
     const branch = create.getByRole("textbox", { name: "Branch name" });
     await branch.fill("idle");
     await expect(create.getByRole("button", { name: "Open worktree" })).toBeEnabled();
-    await probe.holdReply("/api/worktrees/enter");
+    await probe.holdReply(WorktreeService.method.enterWorktree.path);
     await Promise.all([branch.press("Enter"), openFilter.press("Enter")]);
     await expect.poll(probe.held).toBe(1);
     await expect(open).toHaveCount(0);

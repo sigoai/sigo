@@ -1,9 +1,8 @@
+import { LayoutEditRefused, LayoutEditUnconfirmed } from "@sigo/layout/client";
 import type { VersionedLayout } from "@sigo/layout/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
-import { HTTPError } from "ky";
 import { describe, expect, test } from "vitest";
 
-import type { EnvironmentClient } from "../environment/environment-api.ts";
 import {
   creationIdFor,
   createSpaceInLayout,
@@ -13,52 +12,30 @@ import {
 } from "./create-space.ts";
 import { focusedTerminalCwd, publishFocusedTerminal } from "./focused-terminal.ts";
 import { layoutQuery } from "./layout-api.ts";
+import { layoutComputer, settled } from "./testing/layout-computer.ts";
 import { createWorkbenchStores } from "./workbench-stores.tsx";
 
 // One-step Space creation (SIGO-197): intent omits name and carries the focused terminal's cwd on the target computer; locates the first pane in the response to focus.
 
 const ID = "0b9f3c1e-2a4d-4e8f-9a6b-1c2d3e4f5a6b";
 
-test("spaceCreationFailure reports definite rejection only on control_denied, otherwise uncertain", async () => {
-  const http = (status: number, body: string) =>
-    new HTTPError(
-      new Response(body, { status, headers: { "Content-Type": "application/json" } }),
-      new Request("http://localhost/api/layout/edit"),
-      {} as never,
-    );
-  expect(await spaceCreationFailure(http(403, '{"error":"control_denied"}'))).toEqual({
+test("spaceCreationFailure reports definite rejection only on control_denied, otherwise uncertain", () => {
+  const denied = new LayoutEditRefused("denied", "control_denied");
+  expect(spaceCreationFailure(denied)).toEqual({
     message: "Space was not created: this computer does not allow creating terminals.",
     uncertain: false,
   });
+  const uncertain = {
+    message: "Could not confirm whether the Space was created. Check the sidebar first.",
+    uncertain: true,
+  };
   for (const error of [
-    new TypeError("network lost"),
-    http(503, '{"error":"layout_unavailable"}'),
-    http(403, "not-json"),
-    http(401, '{"error":"session_required"}'),
-  ]) {
-    expect(await spaceCreationFailure(error)).toEqual({
-      message: "Could not confirm whether the Space was created. Check the sidebar first.",
-      uncertain: true,
-    });
-  }
-  expect(await spaceCreationFailure(http(403, '{"error":"control_denied"}'), true)).toEqual({
-    message: "Could not confirm whether the Space was created. Check the sidebar first.",
-    uncertain: true,
-  });
-});
-
-test("spaceCreationFailure reports uncertain when rejection response body was already consumed", async () => {
-  const response = new Response('{"error":"control_denied"}', { status: 403 });
-  await response.text();
-  const error = new HTTPError(
-    response,
-    new Request("http://localhost/api/layout/edit"),
-    {} as never,
-  );
-  expect(await spaceCreationFailure(error)).toEqual({
-    message: "Could not confirm whether the Space was created. Check the sidebar first.",
-    uncertain: true,
-  });
+    new LayoutEditUnconfirmed(new Error("Stream reset.")),
+    new LayoutEditRefused("unavailable", "layout_unavailable"),
+    new LayoutEditRefused("denied", "owner_only"),
+  ])
+    expect(spaceCreationFailure(error)).toEqual(uncertain);
+  expect(spaceCreationFailure(denied, true)).toEqual(uncertain);
 });
 
 test("新建 intent：空名称（自动命名）、登录 shell、只带 cwd，不给 worktree", () => {
@@ -149,30 +126,15 @@ describe("一次手势的 id（SIGO-197 review H4）", () => {
   });
 
   test("第一次请求超时后重发：同一个 id 的 intent 再次发出，环境按 id 去重", async () => {
-    const intents: string[] = [];
-    let edits = 0;
-    const client = {
-      target: { via: "local", environmentId: "env-1" },
-      connection: undefined,
-      keyScope: "local",
-      api: {
-        post: (url: string, options: { json: { intent?: { id: string } } }) => {
-          if (url === "/api/layout") {
-            return { json: async () => ({ version: 1, value: { spaces: [] } }) };
-          }
-          const id = options.json.intent?.id ?? "";
-          intents.push(id);
-          edits += 1;
-          if (edits === 1) throw new Error("network lost after send");
-          return {
-            json: async () => ({
-              snapshot: { version: 2, value: { spaces: [] } },
-              obsolete: false,
-            }),
-          };
-        },
+    const intents: unknown[] = [];
+    const { client, edits } = layoutComputer({
+      environmentId: "env-1",
+      edit({ intent }) {
+        intents.push(intent.value.id);
+        if (edits.length === 1) throw new Error("network lost after send");
+        return settled({ version: 2, value: { spaces: [] } });
       },
-    } as unknown as EnvironmentClient;
+    });
     const queryClient = createTestQueryClient();
     const request = {
       client,
@@ -182,7 +144,9 @@ describe("一次手势的 id（SIGO-197 review H4）", () => {
       cwd: "/repos/sigo",
     };
 
-    await expect(createSpaceInLayout(queryClient, request)).rejects.toThrow("network lost");
+    await expect(createSpaceInLayout(queryClient, request)).rejects.toBeInstanceOf(
+      LayoutEditUnconfirmed,
+    );
     await createSpaceInLayout(queryClient, request);
     expect(intents).toEqual([request.id, request.id]);
     expect(queryClient.getQueryData(layoutQuery(client, "core-1").queryKey)).toEqual({

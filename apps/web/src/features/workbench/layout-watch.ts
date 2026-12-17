@@ -1,11 +1,10 @@
 import { parseLayoutViews, type LayoutView } from "@sigo/layout/client";
-import { TopicReader, topicBody } from "@sigo/relay/channel-client";
-import { applyTopicPatch, type TopicCursor } from "@sigo/relay/contract";
+import type { TopicCursor } from "@sigo/relay/contract";
 import { offlineSnapshotMatches } from "@sigo/state";
 import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
-import { HTTPError } from "ky";
 import { useEffect } from "react";
 
+import { LAYOUTS_TOPIC } from "../environment/channel-port.ts";
 import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { webOfflineSnapshot } from "../security/offline-snapshot.ts";
 import { layoutKey, layoutLiveKey, layoutSnapshotTopic } from "./layout-keys.ts";
@@ -58,7 +57,6 @@ export function useLayoutLiveBatch(
     const firstTarget = targets[0];
     if (!client || !streaming || !firstTarget || client.access?.signal.aborted) return;
     const activeClient = client;
-    const reader = new TopicReader<Record<string, LayoutView>>();
     const snapshot = webOfflineSnapshot(client.access, "layout:" + coreKey, 512 * 1024);
     let seed: { cursor: TopicCursor; value: unknown } | undefined;
     const setLive = (targetCoreId: string, value: boolean) => {
@@ -79,58 +77,28 @@ export function useLayoutLiveBatch(
 
     async function connect() {
       try {
-        let unsupported = false;
         if (!seed && snapshot) {
           const cached = await snapshot.read();
           if (cached?.cursor) seed = { cursor: cached.cursor, value: cached.value };
         }
         controller.signal.throwIfAborted();
-        async function* updates() {
-          if (activeClient.topic) {
-            for await (const state of activeClient.topic(
-              { path: "/api/layout/watch", coreIds: targets },
-              controller.signal,
-              seed,
-            )) {
-              if (!state.live) {
-                setAllLive(false);
-                continue;
-              }
-              const layouts = parseLayoutViews(state.value);
-              if (state.cursor) {
-                seed = { cursor: state.cursor, value: state.value };
-                snapshot?.save(
-                  layouts,
-                  offlineSnapshotMatches(layouts, state.value) ? state.cursor : undefined,
-                );
-              }
-              yield layouts;
-            }
-            return;
+        for await (const state of activeClient.topic(
+          { method: LAYOUTS_TOPIC, params: { coreIds: targets } },
+          controller.signal,
+          seed,
+        )) {
+          if (!state.live) {
+            setAllLive(false);
+            continue;
           }
-
-          yield* reader.read(
-            async function* (request) {
-              const response = await activeClient.api.post("/api/layout/watch", {
-                json: { ...request, coreIds: targets },
-                signal: controller.signal,
-                timeout: false,
-              });
-              if (response.status === 404 || response.status === 501) {
-                unsupported = true;
-                return;
-              }
-              if (!response.body) throw new Error("Layout watch unavailable.");
-              yield* topicBody(response.body);
-            },
-            {
-              snapshot: (frame) => parseLayoutViews(frame.value),
-              changes: (before, changes) => parseLayoutViews(applyTopicPatch(before, changes)),
-            },
-            controller.signal,
-          );
-        }
-        for await (const layouts of updates()) {
+          const layouts = parseLayoutViews(state.value);
+          if (state.cursor) {
+            seed = { cursor: state.cursor, value: state.value };
+            snapshot?.save(
+              layouts,
+              offlineSnapshotMatches(layouts, state.value) ? state.cursor : undefined,
+            );
+          }
           if (controller.signal.aborted) return;
           attempt = 0;
           for (const target of targets) {
@@ -142,19 +110,11 @@ export function useLayoutLiveBatch(
               );
           }
         }
-        if (unsupported) return;
         throw new Error("Layout stream ended.");
-      } catch (error) {
+      } catch {
+        // A closed subscription and a refused one both retry with backoff.
         if (controller.signal.aborted) return;
         setAllLive(false);
-        if (
-          error instanceof HTTPError &&
-          (error.response.status === 404 ||
-            error.response.status === 501 ||
-            (targets.length > 1 && error.response.status === 400))
-        ) {
-          return;
-        }
       }
       const delay = Math.min(LIVE_RETRY_MIN_MS * 2 ** attempt, LIVE_RETRY_MAX_MS);
       attempt += 1;

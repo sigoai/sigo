@@ -1,16 +1,16 @@
-import { EnvironmentRequestUnsent } from "@sigo/daemon-protocol";
-import { parseLayoutView, type LayoutView } from "@sigo/layout/client";
+import { EnvironmentRequestUnsent, UNSUPPORTED_INTENT_DOMAIN_CODE } from "@sigo/daemon-protocol";
 import {
-  layoutReceiptSchema,
-  versionedLayoutSchema,
-  unsupportedLayoutIntentErrorSchema,
-  type LayoutIntent,
-  type VersionedLayout,
-  type MovePaneIntent,
-} from "@sigo/layout/contract";
+  applyLayoutEdit,
+  LayoutEditRefused,
+  LayoutEditUnconfirmed,
+  parseLayoutView,
+  readLayout,
+  type LayoutReceipt,
+  type LayoutView,
+} from "@sigo/layout/client";
+import type { LayoutIntent, MovePaneIntent, VersionedLayout } from "@sigo/layout/contract";
 import { useStore } from "@sigo/state/react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { HTTPError } from "ky";
 
 import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { layoutKey } from "./layout-keys.ts";
@@ -119,26 +119,15 @@ export function directCreateErrorMessage(
   if (error instanceof LayoutWriteUnsent) {
     return { message: copy.unsent, outcomeUnknown: false };
   }
-  const status = error instanceof HTTPError ? error.response.status : undefined;
-  if (status === 400) return { message: copy.unsupported, outcomeUnknown: false };
-  if (status === 403) {
+  const reason = error instanceof LayoutEditRefused ? error.reason : undefined;
+  if (reason === "invalid") return { message: copy.unsupported, outcomeUnknown: false };
+  if (reason === "denied") {
     return {
       message: "This computer does not allow this device to create terminals.",
       outcomeUnknown: false,
     };
   }
   return { message: copy.fallback, outcomeUnknown: false };
-}
-
-async function isServerOutcomeUnknown(error: HTTPError): Promise<boolean> {
-  if (error.response.status === 504 || error.response.status === 502) return true;
-  const body: unknown = await error.response
-    .clone()
-    .json()
-    .catch(() => undefined);
-  if (typeof body !== "object" || body === null) return false;
-  if ("outcomeUnknown" in body && body.outcomeUnknown === true) return true;
-  return "error" in body && body.error === "outcome_unknown";
 }
 
 /**
@@ -155,17 +144,11 @@ export function layoutQuery(
   return queryOptions({
     queryKey: layoutKey(client, coreId),
     enabled: Boolean(client && coreId && !client.access?.signal.aborted) && enabled,
-    ...(client?.topic && { staleTime: Infinity }),
+    staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
       if (!client) throw new Error("Missing computer.");
-      const reply = await client.api
-        .post("/api/layout", {
-          json: { coreId },
-          signal,
-        })
-        .json();
-      return parseLayoutView(reply);
+      return readLayout(client.rpc, coreId, signal);
     },
     // A snapshot request may finish after a newer live update.
     structuralSharing: (current, next) =>
@@ -179,44 +162,22 @@ async function sendLayoutEdit(
   version: number,
   intent: LayoutIntent,
   onConflict?: (snapshot: VersionedLayout) => Promise<void> | void,
-) {
-  let expected = version;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    if (!computer) {
-      throw new LayoutWriteUnsent("Not connected to the target computer; request was not sent.");
-    }
-    try {
-      const reply = await computer.api
-        .post("/api/layout/edit", {
-          json: { coreId, version: expected, intent },
-        })
-        .json();
-      return layoutReceiptSchema.parse(reply);
-    } catch (error) {
-      if (error instanceof HTTPError) {
-        if (error.response.status === 409) {
-          const snapshot = versionedLayoutSchema.parse(await error.response.json());
-          await onConflict?.(snapshot);
-          expected = snapshot.version;
-          continue;
-        }
-        if (intent.kind === "rename-pane" && error.response.status === 400) {
-          const body: unknown = await error.response
-            .clone()
-            .json()
-            .catch(() => undefined);
-          if (unsupportedLayoutIntentErrorSchema.safeParse(body).success)
-            throw new LayoutIntentUnsupported();
-        }
-        if (await isServerOutcomeUnknown(error)) throw new LayoutWriteOutcomeUnknown();
-        throw error;
-      }
-      if (error instanceof EnvironmentRequestUnsent) throw new LayoutWriteUnsent(undefined, error);
-      // Request was sent but no HTTP receipt arrived (disconnect, timeout, connection reset): classify as outcome unknown, never auto-replay.
-      throw new LayoutWriteOutcomeUnknown();
-    }
+): Promise<LayoutReceipt> {
+  if (!computer)
+    throw new LayoutWriteUnsent("Not connected to the target computer; request was not sent.");
+  try {
+    return await applyLayoutEdit(computer.rpc, { coreId, version, intent }, onConflict);
+  } catch (error) {
+    if (error instanceof EnvironmentRequestUnsent) throw new LayoutWriteUnsent(undefined, error);
+    if (error instanceof LayoutEditUnconfirmed) throw new LayoutWriteOutcomeUnknown();
+    if (
+      intent.kind === "rename-pane" &&
+      error instanceof LayoutEditRefused &&
+      error.code === UNSUPPORTED_INTENT_DOMAIN_CODE
+    )
+      throw new LayoutIntentUnsupported();
+    throw error;
   }
-  throw new Error("Layout kept changing.");
 }
 
 /** Sends a single layout edit intent with proof and CAS version retry, returning the updated layout receipt. */

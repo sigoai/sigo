@@ -14,6 +14,6 @@ export default defineConfig({
   test: {
     name: "layout",
     environment: "node",
-    include: ["test/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "test/**/*.test.ts"],
   },
 });

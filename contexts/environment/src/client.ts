@@ -39,3 +39,15 @@ export {
   requestEnvironmentHello,
   type EnvironmentProtocolSession,
 } from "./client/protocol-session.ts";
+export {
+  getAccountLinkStatus,
+  getCoreLog,
+  getCoreState,
+  getHostDaemonStatus,
+  getLocalEnvironment,
+  linkAccount,
+  reportCorePower,
+  selectCore,
+} from "./client/core-management.ts";
+export { readEnvironmentDirectory } from "./client/directory.ts";
+export { environmentTopic, type EnvironmentSnapshotEvent } from "./client/environment-topic.ts";

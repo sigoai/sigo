@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import {
   isolatedCore,
@@ -178,7 +179,7 @@ test("browser: opens command palette from toolbar, searches terminals and Spaces
     const createdTab = page.getByRole("tab", { name: "网页任务" });
     await expect(createdTab).toBeVisible();
 
-    await layoutProbe.holdReply("/api/layout/edit", '"close-tab"');
+    await layoutProbe.holdReply(LayoutService.method.editLayout.path, '"close-tab"');
     try {
       palette = await searchPalette(page, "Close tab");
       await palette.getByRole("option", { name: /^Close tab/ }).click();

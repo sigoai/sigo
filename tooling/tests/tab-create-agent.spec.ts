@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
+import { WorktreeService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { cleanUp, coreRpc, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
@@ -270,7 +271,7 @@ test("Create menu keeps keyboard focus during checks and keeps the last known ag
 }) => {
   test.skip(Boolean(process.env.SIGO_TEST_HC), "Uses controlled core probe replies.");
   const root = mkdtempSync("/tmp/s442-fixture-");
-  const availabilityPath = "/api/layout/agent-availability";
+  const availabilityPath = WorktreeService.method.getAgentAvailability.path;
   let timedOut = false;
   function space(id: string, name: string, cwd: string) {
     return {
@@ -336,17 +337,6 @@ test("Create menu keeps keyboard focus during checks and keeps the last known ag
         })
       ).result,
     ).toEqual({ version: 1 });
-    await page.route(`**${availabilityPath}`, (route) => {
-      if (route.request().postDataJSON().coreId !== "local-probe") return route.fallback();
-      return route.fulfill({
-        json: {
-          claude: "available",
-          codex: "missing",
-          opencode: "available",
-          antigravity: "missing",
-        },
-      });
-    });
     const api = await installApiProbe(page);
     workbench = await startLocalEnvironment({ root, coreSocket: socket });
     await workbench.signIn(page);

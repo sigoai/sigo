@@ -10,10 +10,7 @@ import {
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
-import {
-  beginProtoChannelGrant,
-  callProtoAccessOrCatalogRoute,
-} from "@sigo/environment/proto-relay";
+import { beginProtoChannelGrant, callProtoAccessRoute } from "@sigo/environment/proto-relay";
 import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
@@ -237,7 +234,7 @@ describe("mobile Protobuf daemon protocol", () => {
         enrollment.complete(pair.clientSession, "c".repeat(43), AbortSignal.timeout(5_000)),
       ).resolves.toEqual({});
 
-      const listed = await callProtoAccessOrCatalogRoute(
+      const listed = await callProtoAccessRoute(
         pair.clientSession,
         "/api/devices",
         {},

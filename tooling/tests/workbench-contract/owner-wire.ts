@@ -1,16 +1,15 @@
 import {
-  callProtoAccessOrCatalogRoute,
-  isProtoAccessOrCatalogPath,
+  callProtoAccessRoute,
+  isProtoAccessPath,
 } from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
 import {
+  callProtoInboxUnaryAsResponse,
   callProtoLayoutHttpRoute,
   callProtoNotificationsAsResponse,
   callProtoTerminalDirectoryHttpRoute,
-  getProtoInboxAsResponse,
   isProtoNotificationsPath,
   isProtoTerminalDirectoryPath,
-  markProtoInboxAsResponse,
   streamProtoEnvironmentAsNdjsonResponse,
   streamProtoInboxAsNdjsonResponse,
   streamProtoLayoutWatchAsNdjsonResponse,
@@ -45,16 +44,16 @@ async function callUnary(
   body: unknown,
   signal: AbortSignal,
 ): Promise<Response | undefined> {
-  if (path === "/api/inbox") return getProtoInboxAsResponse(session, signal);
-  if (path === "/api/inbox/mark") return markProtoInboxAsResponse(session, body, signal);
+  if (path === "/api/inbox" || path === "/api/inbox/mark")
+    return callProtoInboxUnaryAsResponse(session, path, body, signal);
   if (path === "/api/layout" || path === "/api/layout/edit")
     return callProtoLayoutHttpRoute(rpc, path, body, signal);
   if (isProtoNotificationsPath(path))
     return callProtoNotificationsAsResponse(session, path, body, signal);
   if (isProtoTerminalDirectoryPath(path))
     return callProtoTerminalDirectoryHttpRoute(rpc, path, body, signal);
-  if (isProtoAccessOrCatalogPath(path)) {
-    const reply = await callProtoAccessOrCatalogRoute(session, path, body, signal);
+  if (isProtoAccessPath(path)) {
+    const reply = await callProtoAccessRoute(session, path, body, signal);
     if (reply) return Response.json(reply.body ?? {}, { status: reply.status });
   }
   return undefined;

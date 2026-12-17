@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { EnvironmentStreamService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { localMounts, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, tab, writeSpaces } from "./workbench-route-fixture.ts";
@@ -144,15 +145,14 @@ test("local workbench uses /computers/<id>, reload keeps Space, history preserve
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
     const shellFrame = page.locator(".workbench-shell");
     await expect(shellFrame).toHaveAttribute("data-sidebar", "collapsed");
-    // Silent reconnects in the same document also count as drops: record Computer attach calls (connect/grant, which local pages should never make), Inbox stream resubscribes, and Account session/grant requests;
+    // Silent reconnects in the same document also count as drops: record Computer attach calls (connect/grant, which local pages should never make), Environment resubscribes, and Account session/grant requests;
     // none of them may increase across forward/back navigation.
     const reconnects = async () =>
       (await page.evaluate(
         () => (Reflect.get(window, "__mainSockets") as string[] | undefined)?.length ?? 0,
       )) +
-      (await tunnel.requests()).filter(({ path }) =>
-        ["/api/grant", "/api/inbox/stream"].includes(path),
-      ).length;
+      (await tunnel.requests("/api/grant")).length +
+      (await tunnel.topicOpens(EnvironmentStreamService.method.streamEnvironment.path)).length;
     const accountCalls: string[] = [];
     const onRequest = (request: { url(): string }) => {
       const { pathname } = new URL(request.url());

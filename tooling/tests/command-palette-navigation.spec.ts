@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import {
   CMD_DOWN,
@@ -300,7 +301,7 @@ test("真实 core：新建 Space 的同源回复丢失后显示错误且不自�
     const create = sidebar.getByRole("button", { name: "New Space on this computer" });
     await expect(create).toBeVisible();
     const createRecords = async () =>
-      (await apiProbe.requests("/api/layout/edit")).filter(({ body }) => {
+      (await apiProbe.requests(LayoutService.method.editLayout.path)).filter(({ body }) => {
         if (!body || typeof body !== "object" || !("intent" in body)) return false;
         const intent = (body as { intent?: unknown }).intent;
         return (
@@ -311,7 +312,7 @@ test("真实 core：新建 Space 的同源回复丢失后显示错误且不自�
         );
       });
     // Drop only the reply delivered to the page after the server actually completes the request.
-    await apiProbe.lose("/api/layout/edit", '"create-terminal"');
+    await apiProbe.lose(LayoutService.method.editLayout.path, '"create-terminal"');
     await create.click();
     await expect.poll(async () => (await createRecords()).length).toBe(1);
     await expect.poll(async () => (await createRecords())[0]?.status).toBe(200);
@@ -347,7 +348,7 @@ test("真实 core：新建 Space 的同源回复丢失后显示错误且不自�
       page.getByText("Could not confirm whether the Space was created. Check the sidebar first."),
     ).toHaveCount(0);
     await apiProbe.reject(
-      "/api/layout/edit",
+      LayoutService.method.editLayout.path,
       403,
       { error: "control_denied" },
       '"create-terminal"',
@@ -399,7 +400,7 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
     const apiProbe = await installApiProbe(page, {
       rejectResponses: [
         {
-          path: "/api/layout/edit",
+          path: LayoutService.method.editLayout.path,
           match: '"create-terminal"',
           status: 403,
           value: { error: "control_denied" },
@@ -411,7 +412,7 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
     await local.signIn(page);
     await page.goto(local.href);
     const createRequests = async () =>
-      (await apiProbe.requests("/api/layout/edit")).filter(({ body }) =>
+      (await apiProbe.requests(LayoutService.method.editLayout.path)).filter(({ body }) =>
         JSON.stringify(body).includes('"create-terminal"'),
       ).length;
     await page
@@ -420,27 +421,7 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
       .click();
     await expect.poll(createRequests).toBe(1);
     await expect.poll(() => apiProbe.held()).toBe(1);
-    await page.evaluate(() => {
-      const original = Response.prototype.clone;
-      Response.prototype.clone = function () {
-        const copy = original.call(this);
-        if (this.status === 403) {
-          const read = copy.json.bind(copy);
-          copy.json = async () => {
-            Reflect.set(window, "spaceFailureWaiting", true);
-            await new Promise<void>((resolve) =>
-              Reflect.set(window, "releaseSpaceFailure", resolve),
-            );
-            return read();
-          };
-        }
-        return copy;
-      };
-    });
-    await apiProbe.release();
-    await expect
-      .poll(() => page.evaluate(() => Reflect.get(window, "spaceFailureWaiting")))
-      .toBe(true);
+    // The refusal stays held while the user clicks again and opens another dialog.
     await page
       .getByRole("complementary", { name: "Sidebar" })
       .getByRole("button", { name: "New Space on this computer" })
@@ -451,10 +432,7 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
     await page.getByRole("button", { name: "New terminal" }).click();
     const dialog = page.getByRole("dialog", { name: "New terminal" });
     await expect(dialog).toBeVisible();
-    await page.evaluate(() => {
-      const done: unknown = Reflect.get(window, "releaseSpaceFailure");
-      if (typeof done === "function") done();
-    });
+    await apiProbe.release();
     await expect(
       page.getByText("Space was not created: this computer does not allow creating terminals."),
     ).toBeVisible();
@@ -463,12 +441,6 @@ test("本机页面：明确拒绝新建 Space 时提示未创建且不启动终�
     expect(await createRequests()).toBe(1);
     expect(list()).toEqual(before);
   } finally {
-    await page
-      .evaluate(() => {
-        const done: unknown = Reflect.get(window, "releaseSpaceFailure");
-        if (typeof done === "function") done();
-      })
-      .catch(() => undefined);
     try {
       await local?.dispose();
     } finally {

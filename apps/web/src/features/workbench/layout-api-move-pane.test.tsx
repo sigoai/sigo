@@ -3,31 +3,11 @@ import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 
-import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useLayout } from "./layout-api.ts";
+import { layoutComputer, settled } from "./testing/layout-computer.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
-const requests = vi.hoisted(
-  () =>
-    [] as {
-      coreId: unknown;
-    }[],
-);
-vi.mock("../environment/environment-api.ts", async (original) => ({
-  ...(await original<typeof import("../environment/environment-api.ts")>()),
-  workbenchProof: async (client: { api: unknown }) => ({
-    proof: {},
-    lease: {
-      client,
-      api: client.api,
-      session: undefined,
-    },
-  }),
-}));
-afterEach(() => {
-  requests.length = 0;
-});
 function WorkbenchFixture({ children }: { children: ReactNode }) {
   const [stores] = useState(createWorkbenchStores);
   return <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>;
@@ -97,27 +77,12 @@ test("non-move-pane intents do not apply speculative predictions while in flight
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 1)]);
   const afterClose = rowSnapshot(2, [blockNode("p-b", "t-b", 1)]);
   let serverCurrent = initial;
-  const editReply = deferred<{
-    snapshot: typeof afterClose;
-    obsolete: boolean;
-  }>();
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-other-intent",
-    },
-    api: {
-      post: (path: string) => {
-        if (path === "/api/layout/edit")
-          return {
-            json: () => editReply.promise,
-          };
-        return {
-          json: async () => serverCurrent,
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  const editReply = deferred<ReturnType<typeof settled>>();
+  const { client: target } = layoutComputer({
+    environmentId: "env-other-intent",
+    read: () => serverCurrent,
+    edit: () => editReply.promise,
+  });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -157,10 +122,7 @@ test("non-move-pane intents do not apply speculative predictions while in flight
   expect(rowChildIds(cachedPending ?? {})).toEqual(["p-a", "p-b"]);
   serverCurrent = afterClose;
   await act(async () => {
-    editReply.resolve({
-      snapshot: afterClose,
-      obsolete: false,
-    });
+    editReply.resolve(settled(afterClose));
     await closePromise;
   });
   await waitFor(() => expect(result.current.layout.data?.version).toBe(2));

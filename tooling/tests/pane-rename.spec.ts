@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { versionedLayoutSchema } from "../../contexts/layout/src/contract.ts";
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
@@ -98,20 +99,20 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
     const api = await installApiProbe(page, {
       rejectResponses: [
         {
-          path: "/api/layout/edit",
+          path: LayoutService.method.editLayout.path,
           match: "Unsupported",
           status: 400,
           value: { error: "unsupported_intent" },
         },
         {
-          path: "/api/layout/edit",
+          path: LayoutService.method.editLayout.path,
           match: "Rejected title",
           status: 503,
           value: { error: "unavailable" },
           hold: true,
         },
         {
-          path: "/api/layout/edit",
+          path: LayoutService.method.editLayout.path,
           match: "Unconfirmed title",
           status: 504,
           value: { error: "outcome_unknown" },
@@ -233,7 +234,7 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
     await expect(paneTitle(page)).toHaveText("live-pane-title");
     expect(await read()).toEqual(after.document);
 
-    const editPath = "/api/layout/edit";
+    const editPath = LayoutService.method.editLayout.path;
     const rightTitle = (target: Page) =>
       target.locator('[data-layout-pane="p-right"] [data-slot="pane-title"]');
     async function submitName(name: string, target = paneTitle(page)) {
@@ -349,7 +350,7 @@ test("renames a terminal pane without changing PTY size, input, or the automatic
       ],
     });
 
-    await api.hold("/api/layout/edit", "Disappearing pane");
+    await api.hold(LayoutService.method.editLayout.path, "Disappearing pane");
     await openRename(page);
     await editor(page).fill("Disappearing pane");
     await page.keyboard.press("Enter");

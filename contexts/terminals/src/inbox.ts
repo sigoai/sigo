@@ -1,5 +1,4 @@
 import { SCRATCH_TERMINAL_LABEL } from "@sigo/environment/contract";
-import { topicCursorSchema, type TopicCursor } from "@sigo/relay/contract";
 import { z } from "zod";
 
 import { handoffSchema, type Handoff } from "./handoff.ts";
@@ -319,44 +318,8 @@ export const inboxEventSchema: z.ZodType<InboxEvent> = z.discriminatedUnion("kin
   z.object({ kind: z.literal("resumed"), cursor: inboxCursorSchema }),
 ]);
 
+/** Handshake operation that asks for the Inbox before the first RPC. */
 export const INBOX_SUBSCRIPTION_PATH = "/api/channel/topics/inbox";
-
-export const inboxSubscriptionRequestSchema: z.ZodObject<{
-  cursor: z.ZodOptional<typeof topicCursorSchema>;
-}> = z.object({ cursor: topicCursorSchema.optional() });
-
-type InboxPatch = Exclude<InboxChange, { kind: "snapshot" }>;
-
-export type InboxSubscriptionFrame =
-  | { kind: "snapshot"; cursor: TopicCursor; inbox: TerminalInbox }
-  | { kind: "changes"; from: TopicCursor; cursor: TopicCursor; changes: InboxPatch[] }
-  | { kind: "caught-up"; cursor: TopicCursor };
-
-/** Changes atomically advance from one cursor through a possibly coalesced publication. */
-export const inboxSubscriptionFrameSchema: z.ZodType<InboxSubscriptionFrame> = z.discriminatedUnion(
-  "kind",
-  [
-    z.object({
-      kind: z.literal("snapshot"),
-      cursor: topicCursorSchema,
-      inbox: terminalInboxSchema,
-    }),
-    z.object({
-      kind: z.literal("changes"),
-      from: topicCursorSchema,
-      cursor: topicCursorSchema,
-      changes: z
-        .array(
-          z.discriminatedUnion("kind", [
-            z.object({ kind: z.literal("entry"), entry: inboxEntrySchema }),
-            z.object({ kind: z.literal("removed"), reference: terminalReferenceSchema }),
-          ]),
-        )
-        .min(1),
-    }),
-    z.object({ kind: z.literal("caught-up"), cursor: topicCursorSchema }),
-  ],
-);
 
 function referenceKey({ environmentId, coreId, address }: TerminalReference): string {
   return JSON.stringify([environmentId, coreId, address]);
