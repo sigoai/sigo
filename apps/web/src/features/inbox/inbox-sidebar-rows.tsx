@@ -20,7 +20,6 @@ import {
   StatusDot,
   statusLabel,
   UnreadTitle,
-  type Status,
 } from "../../ui/index.ts";
 import { botLink } from "../bots/bot-links.ts";
 import { terminalLink } from "../terminals/terminal-links.ts";
@@ -39,11 +38,6 @@ import { inboxTerminalKey } from "./inbox-visible-order.ts";
 
 /** Metadata color: fg-subtle, fg-muted on the selected fill. */
 const META = "text-caption text-fg-subtle group-data-selected/row:text-fg-muted";
-
-/** In the sidebar the In progress spinner is fg-subtle (decision 0149); tabs and pane headers keep the status colors. */
-function sidebarStatus(status: Status) {
-  return status === "active" ? "text-fg-subtle" : undefined;
-}
 
 export function entryKey({ reference }: { reference: TerminalReference }) {
   return inboxTerminalKey(reference);
@@ -165,10 +159,7 @@ function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps)
           status={entry.group}
           pingKey={entryKey(entry)}
           spin
-          className={cn(
-            "ml-0.5 transition-opacity group-focus-within:opacity-0 group-hover:opacity-0",
-            sidebarStatus(entry.group),
-          )}
+          className="ml-0.5 transition-opacity group-focus-within:opacity-0 group-hover:opacity-0"
         />
       </Link>
       <div className="pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 group-focus-within:pointer-events-auto group-hover:pointer-events-auto">
@@ -213,12 +204,7 @@ function HelperRow({
         {entry.title}
       </UnreadTitle>
       <span className={cn("flex-none", META)}>{elapsed(entry.since, now)}</span>
-      <StatusDot
-        status={entry.group}
-        pingKey={entryKey(entry)}
-        spin
-        className={cn("ml-0.5", sidebarStatus(entry.group))}
-      />
+      <StatusDot status={entry.group} pingKey={entryKey(entry)} spin className="ml-0.5" />
     </Link>
   );
 }
@@ -261,11 +247,7 @@ function BotTaskInboxRow({
         </UnreadTitle>
       </span>
       <span className={cn("flex-none", META, "leading-4.5")}>{elapsed(entry.since, now)}</span>
-      <StatusDot
-        status={entry.inboxGroup}
-        spin
-        className={cn("ml-0.5", sidebarStatus(entry.inboxGroup))}
-      />
+      <StatusDot status={entry.inboxGroup} spin className="ml-0.5" />
     </Link>
   );
 }

@@ -193,7 +193,7 @@ body{margin:0}
                   </sc-if>
                   <sc-if value="{{a.isWork}}" hint-placeholder-val="{{ false }}">
                     <!-- In progress: 3 FPS braille spinner (decision 0008); the board shows frame U+2839 -->
-<span aria-hidden="true" data-slot="status-spinner" style="display: grid; place-items: center; flex: none; width: 8px; height: 8px; color: var(--fg-subtle)"><svg viewBox="0 0 5 8" width="5" height="8" style="display: block; fill: currentColor"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></span>
+<span aria-hidden="true" data-slot="status-spinner" style="display: grid; place-items: center; flex: none; width: 8px; height: 8px; color: var(--status-active)"><svg viewBox="0 0 5 8" width="5" height="8" style="display: block; fill: currentColor"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></span>
                   </sc-if>
                   <sc-if value="{{a.isDone}}" hint-placeholder-val="{{ false }}">
                     <span aria-hidden="true" style="width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-done)"></span>
@@ -228,7 +228,7 @@ body{margin:0}
                     </sc-if>
                     <sc-if value="{{h.isWork}}" hint-placeholder-val="{{ true }}">
                       <!-- In progress: 3 FPS braille spinner (decision 0008); the board shows frame U+2839 -->
-<span aria-hidden="true" data-slot="status-spinner" style="display: grid; place-items: center; flex: none; width: 8px; height: 8px; color: var(--fg-subtle)"><svg viewBox="0 0 5 8" width="5" height="8" style="display: block; fill: currentColor"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></span>
+<span aria-hidden="true" data-slot="status-spinner" style="display: grid; place-items: center; flex: none; width: 8px; height: 8px; color: var(--status-active)"><svg viewBox="0 0 5 8" width="5" height="8" style="display: block; fill: currentColor"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></span>
                     </sc-if>
                     <sc-if value="{{h.isDone}}" hint-placeholder-val="{{ false }}">
                       <span aria-hidden="true" style="width: 6px; height: 6px; border-radius: var(--radius-capsule); background: var(--status-done)"></span>

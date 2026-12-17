@@ -7,7 +7,7 @@ date: 2026-12-16
 
 # 0149 Workbench sidebar: two type sizes, one row rhythm, one left edge, and red only for what needs you
 
-> 2026-12-16. Revises the Space tile colors of [Decision 0055](./0055-desktop-macos-native-style.md), the sidebar spinner color of [Decision 0008](./0008-agent-status-colors.md), and the helper row guide of [Decision 0083](./0083-terminal-peek.md) (Inbox tree). Keeps the sidebar structure of [Decision 0010](./0010-sidebar-inbox-spaces.md) (Bots, Spaces, Inbox grouped by status) and the trailing status dot of [Decision 0062](./0062-inbox-agent-icon-and-trailing-status.md). Web and Desktop.
+> 2026-12-16. Revises the Space tile colors of [Decision 0055](./0055-desktop-macos-native-style.md), the sidebar spinner color of [Decision 0008](./0008-agent-status-colors.md) (reverted to `status-active` on 2026-12-17), and the helper row guide of [Decision 0083](./0083-terminal-peek.md) (Inbox tree). Keeps the sidebar structure of [Decision 0010](./0010-sidebar-inbox-spaces.md) (Bots, Spaces, Inbox grouped by status) and the trailing status dot of [Decision 0062](./0062-inbox-agent-icon-and-trailing-status.md). Web and Desktop.
 
 ## Background
 
@@ -47,7 +47,7 @@ The owner reviewed renders of the options listed under Rejected alternatives and
 - **Search field.** It uses `radius-row` (10px), the shape of the selected row below it, instead of a capsule.
 - **Color.**
   - Red marks only what needs you.
-  - In the sidebar, the In progress braille spinner and the behind-remote count use `fg-subtle`. Tabs and pane headers keep the status colors of 0008.
+  - In the sidebar, the behind-remote count uses `fg-subtle`. The In progress braille spinner returns to `status-active` (amber-yellow) as in 0008, revised 2026-12-17 at the owner's request; tabs and pane headers keep the status colors of 0008.
   - Metadata is `fg-subtle`. On a selected row it steps up to `fg-muted`. In light mode on the selected fill, `fg-subtle` measures 4.56:1 and `fg-muted` 7.43:1. Every other pairing is at least 5.2:1.
 - **Space rows.**
   - The letter tile is neutral: 18px, `fill-regular` with an `fg-muted` letter, instead of a color per Space. An offline computer's tiles use `fill-faint`.

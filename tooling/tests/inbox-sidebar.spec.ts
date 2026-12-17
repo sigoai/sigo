@@ -364,11 +364,10 @@ test("侧栏 Inbox 按四色分组、独立折叠、未读加粗、helper 嵌套
     // Terminals that have not reported do not enter Inbox.
     await expect(sidebar.locator(`[data-inbox-entry*='"${plain}"']`)).toHaveCount(0);
 
-    // Attention and done colors map to design-tokens status-* slots; in the sidebar the In progress spinner is
-    // fg-subtle (decision 0149, tabs and pane headers keep status-active); Idle renders no status indicator.
+    // Attention, In progress and Done colors map to design-tokens status-* slots (decision 0008); Idle renders no status indicator.
     for (const [region, group, token] of [
       [attention, "attention", "status-attention"],
-      [active, "active", "fg-subtle"],
+      [active, "active", "status-active"],
       [done, "done", "status-done"],
     ] as const) {
       const icon = region.locator(`[data-tone=${group}]`).first();
@@ -376,7 +375,7 @@ test("侧栏 Inbox 按四色分组、独立折叠、未读加粗、helper 嵌套
     }
     await expect(idle.locator("[data-slot=status-dot]")).toHaveCount(0);
     expect(await style(helpers.locator("[data-tone=active]"), "color")).toBe(
-      await tokenColor(page, "fg-subtle"),
+      await tokenColor(page, "status-active"),
     );
     expect(await tokenColor(page, "status-active")).not.toBe(await tokenColor(page, "accent"));
 
