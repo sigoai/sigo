@@ -9,6 +9,7 @@ use std::time::Duration;
 use sigo_protocol::terminals::v1::{
     ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
 };
+pub use sigo_rpc::TerminalOwnerCall;
 use sigo_rpc::Trailer;
 use tokio::sync::watch;
 
@@ -53,14 +54,6 @@ pub trait CoreHostPort: Send + Sync {
         elapsed_ms: Option<u32>,
     );
     fn notify_core_lost(&self, stage: &str, code: &str);
-}
-
-/// A `LocalOwnerCtx` capability that can hand its peer identity to the approval port.
-///
-/// The concrete peer type stays in the host daemon; the terminal streams service passes it back
-/// unchanged to [`TerminalApprovalPort`].
-pub trait TerminalOwnerCall {
-    fn terminal_peer(&self) -> Arc<dyn Any + Send + Sync>;
 }
 
 /// Narrow port for cross-Computer write approval (`OperationApprovals` in the host daemon).

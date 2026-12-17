@@ -7,9 +7,8 @@
 #![forbid(unsafe_code)]
 
 pub mod bots_service;
-pub mod connectors;
+mod domain_ports;
 pub mod files;
-pub mod model_access;
 pub mod presets;
 pub mod proofs;
 pub mod routines;
@@ -23,14 +22,7 @@ pub mod turns;
 pub mod wake;
 
 pub use bots_service::{BotsRpc, BotsServiceState};
-pub use connectors::{
-    CONNECTORS_SCHEMA_PLAN, ConnectorHttpClient, ConnectorStore, ConnectorsRpc,
-    ConnectorsServiceState,
-};
 pub use files::BotFileStore;
-pub use model_access::{
-    MODEL_ACCESS_SCHEMA_PLAN, ModelAccessRpc, ModelAccessServiceState, ModelAccessStore,
-};
 pub use proofs::{
     BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, ProofCoordinator,
 };
@@ -49,6 +41,17 @@ pub use store::{BOTS_SCHEMA_PLAN, BOTS_SQLITE_FILE, BotStore};
 pub use tasks::TaskCoordinator;
 pub use turns::{StreamEventEnvelope, TurnEngine};
 pub use wake::{ActiveLeaseGuard, RuntimeActivityTracker, RuntimeWakeSource};
+
+/// Aggregated copy-rehearsed schema plans for the tables owned inside `bots.sqlite`.
+pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
+    vec![
+        BOTS_SCHEMA_PLAN,
+        sigo_model_access::schema_plan(),
+        sigo_connectors::schema_plan(),
+        ROUTINES_SCHEMA_PLAN,
+        SKILLS_SCHEMA_PLAN,
+    ]
+}
 
 #[cfg(test)]
 mod tests {

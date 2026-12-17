@@ -38,10 +38,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
-use crate::access::store::StoredDeviceTrust;
-use crate::access::{AccessManager, SessionCaller};
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_access::{AccessManager, DeviceTrust, SessionCaller};
 
 /// Relay control-frame prefix for incoming Remote Live Preview requests (matches `@sigo/cloud-environments/contract`).
 pub const RELAY_PREVIEW_REQUEST: &str = "preview:req ";
@@ -496,7 +495,8 @@ impl LivePreviewBroker {
             return None;
         }
         if let (Some(dev_id), Some(acc)) = (record.device_id.as_deref(), access)
-            && acc.check_device_trust(dev_id) != StoredDeviceTrust::Trusted
+            && !sigo_types::id::DeviceId::try_from(dev_id.to_owned())
+                .is_ok_and(|id| acc.check_device_trust(&id) == DeviceTrust::Trusted)
         {
             self.revoke_device(dev_id);
             return None;
@@ -558,7 +558,8 @@ impl LivePreviewBroker {
             return None;
         }
         if let (Some(dev_id), Some(acc)) = (session.device_id.as_deref(), access)
-            && acc.check_device_trust(dev_id) != StoredDeviceTrust::Trusted
+            && !sigo_types::id::DeviceId::try_from(dev_id.to_owned())
+                .is_ok_and(|id| acc.check_device_trust(&id) == DeviceTrust::Trusted)
         {
             self.revoke_device(dev_id);
             return None;
@@ -690,7 +691,7 @@ async fn execute_open_or_wake_preview(
         }
         SessionCaller::Relay(ctx) => (
             format!("device:{}", ctx.device_id),
-            Some(ctx.device_id.clone()),
+            Some(ctx.device_id.to_string()),
         ),
     };
 

@@ -29,12 +29,11 @@ use sigo_protocol::bots::v1::{
     SendBotMessageRequest, SendBotMessageResponse, StopBotTurnRequest, StopBotTurnResponse,
 };
 use sigo_protocol::connectors::v1::ExecuteConnectorToolRequest;
-use sigo_protocol::model_access::v1::{ModelReadiness, ModelSlotTarget};
+use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
-use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
@@ -66,17 +65,12 @@ use self::taint::{
 use self::tools::{
     builtin_tool_specs, execute_builtin_tool, tool_effect_for_name, wait_at_barrier,
 };
-use crate::connectors::ConnectorsServiceState;
-use crate::connectors::catalog::get_connector_manifest;
-use crate::connectors::mcp_manifest::format_untrusted_mcp_description;
-use crate::connectors::vault::VaultError;
+use sigo_connectors::{BotConnectorToolRoute, ConnectorsError, ConnectorsServiceState};
+use sigo_model_access::{ModelAccessServiceState, ModelTargetError, ResolvedModelTarget};
+use sigo_types::id::BotId;
+use sigo_types::time::UnixMs;
+
 use crate::files::BotFileStore;
-use crate::model_access::catalog::{
-    CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, brain_adapter_for_cli_kind,
-    coding_plan_model_id, get_provider_endpoint, subscription_key_for_cli,
-};
-use crate::model_access::readiness::bot_model_readiness;
-use crate::model_access::{ModelAccessServiceState, ModelStoreError};
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
 use crate::proofs::ProofCoordinator;
 use crate::routines::RoutinesServiceState;
@@ -92,22 +86,8 @@ use crate::wake::RuntimeActivityTracker;
 enum BrainTargetError {
     #[error("Model access is not configured on this Runtime.")]
     ModelAccessUnavailable,
-    #[error("No model is configured for this Bot.")]
-    NoModel,
-    #[error("No brain model slot is configured for this Bot.")]
-    NoBrainSlot,
-    #[error("Coding plan '{0}' is not detected.")]
-    PlanNotDetected(String),
-    #[error("Executable path for '{0}' is missing.")]
-    ExecutableMissing(String),
-    #[error("Model credential was not found.")]
-    CredentialNotFound,
-    #[error("Model API key could not be decrypted.")]
-    KeyUnreadable,
-    #[error("Unsupported model mode: {0}")]
-    UnsupportedMode(String),
     #[error(transparent)]
-    Store(#[from] ModelStoreError),
+    Target(#[from] ModelTargetError),
 }
 
 /// Failure while reading or compacting the context a turn sends to its model.
@@ -450,50 +430,17 @@ impl TurnEngine {
         let Some(ref ma) = self.model_access else {
             return;
         };
-        let Ok(discovery) = ma.store.list_cli_detections() else {
+        let Ok(bot_id) = BotId::try_from(bot_id.to_owned()) else {
             return;
         };
-        let Ok(credentials) = ma.store.list_credentials() else {
-            return;
-        };
-        let Ok(quota_windows) = ma.store.list_quota_windows() else {
-            return;
-        };
-        for &cli_kind in CLI_SUBSCRIPTION_KINDS {
-            let brain = ModelSlotTarget {
-                mode: "subscription_cli".to_owned(),
-                provider: brain_adapter_for_cli_kind(cli_kind).to_owned(),
-                model_id: default_model_id_for_cli(cli_kind).to_owned(),
-                credential_id: String::new(),
-                cli_kind: cli_kind.to_owned(),
-                effort: String::new(),
-            };
-            let synthetic = sigo_protocol::model_access::v1::ModelSlotConfig {
-                bot_id: bot_id.to_owned(),
-                brain: Some(brain.clone()),
-                routine_cheap: None,
-                updated_at: 0,
-            };
-            let readiness =
-                bot_model_readiness(Some(&synthetic), &discovery, &credentials, &quota_windows);
-            if readiness.state == "ready" {
-                let _ = ma
-                    .store
-                    .upsert_bot_model(bot_id, &brain, None, SystemClock.now().0);
-                return;
-            }
-        }
+        ma.auto_assign_ready_coding_plan(&bot_id);
     }
 
     /// Computes JSON `BotModelReadiness` for `bot_id`, or `None` if ModelAccess is absent.
     pub fn model_readiness_value(&self, bot_id: &str) -> Option<Value> {
         let ma = self.model_access.as_ref()?;
-        let selection = ma.store.get_bot_model(bot_id).ok().flatten();
-        let discovery = ma.store.list_cli_detections().ok().unwrap_or_default();
-        let credentials = ma.store.list_credentials().ok().unwrap_or_default();
-        let quota_windows = ma.store.list_quota_windows().ok().unwrap_or_default();
-        let readiness =
-            bot_model_readiness(selection.as_ref(), &discovery, &credentials, &quota_windows);
+        let bot_id = BotId::try_from(bot_id.to_owned()).ok()?;
+        let readiness = ma.model_readiness(&bot_id);
         Some(model_readiness_to_json(&readiness))
     }
 
@@ -791,88 +738,39 @@ impl TurnEngine {
         let Some(ref ma) = self.model_access else {
             return Err(BrainTargetError::ModelAccessUnavailable);
         };
-        let selection = ma
-            .store
-            .get_bot_model(bot_id)?
-            .ok_or(BrainTargetError::NoModel)?;
-        let brain = selection.brain.ok_or(BrainTargetError::NoBrainSlot)?;
-
-        match brain.mode.as_str() {
-            "subscription_cli" => {
-                let cli_kind = if brain.cli_kind.is_empty() {
-                    "claude-code".to_owned()
-                } else {
-                    brain.cli_kind.clone()
-                };
-                let adapter = if brain.provider.is_empty() {
-                    brain_adapter_for_cli_kind(&cli_kind).to_owned()
-                } else {
-                    brain.provider.clone()
-                };
-                let discovery = ma.store.list_cli_detections()?;
-                let agent = discovery
-                    .iter()
-                    .find(|a| a.id == cli_kind)
-                    .ok_or_else(|| BrainTargetError::PlanNotDetected(cli_kind.clone()))?;
-                if agent.executable_path.is_empty() {
-                    return Err(BrainTargetError::ExecutableMissing(cli_kind));
-                }
-                Ok(ResolvedBrainTarget::SubscriptionCli {
-                    adapter,
-                    cli_kind,
-                    executable_path: agent.executable_path.clone(),
-                    model_id: coding_plan_model_id(&brain.model_id).to_owned(),
-                    effort: (!brain.effort.is_empty()).then(|| brain.effort.clone()),
-                })
-            }
-            "byok_api" | "custom_https" => {
-                let cred = if !brain.credential_id.is_empty() {
-                    ma.store.get_credential(&brain.credential_id)?
-                } else {
-                    ma.store
-                        .list_credentials()?
-                        .into_iter()
-                        .find(|c| c.mode == brain.mode && c.provider == brain.provider)
-                }
-                .ok_or(BrainTargetError::CredentialNotFound)?;
-                let api_key = match ma.store.read_decrypted_secret(&cred.id)? {
-                    Some(secret) => secret,
-                    None if cred.mode == "custom_https" && cred.key_last4.is_empty() => {
-                        SecretString::new(String::new())
-                    }
-                    None => return Err(BrainTargetError::KeyUnreadable),
-                };
-                let base_url = if let Some(override_url) = ma.provider_override(&cred.provider) {
-                    override_url.to_owned()
-                } else if !cred.base_url.is_empty() {
-                    cred.base_url.clone()
-                } else {
-                    get_provider_endpoint(
-                        &cred.provider,
-                        (!cred.region.is_empty()).then_some(cred.region.as_str()),
-                    )
-                    .map(|ep| ep.base_url)
-                    .unwrap_or("https://api.openai.com/v1")
-                    .to_owned()
-                };
-                let protocol = if !cred.protocol.is_empty() {
-                    cred.protocol.clone()
-                } else if cred.provider == "anthropic" {
-                    "anthropic-messages".to_owned()
-                } else {
-                    "openai-completions".to_owned()
-                };
-                Ok(ResolvedBrainTarget::HttpApi {
-                    credential_id: cred.id,
-                    provider: cred.provider,
-                    protocol,
-                    base_url,
-                    api_key,
-                    model_id: brain.model_id,
-                })
-            }
-            other => Err(BrainTargetError::UnsupportedMode(other.to_owned())),
-        }
+        let bot_id = BotId::try_from(bot_id.to_owned())
+            .map_err(|_| BrainTargetError::Target(ModelTargetError::NoModel))?;
+        let target = ma.resolve_model_target(&bot_id)?;
+        Ok(match target {
+            ResolvedModelTarget::SubscriptionCli {
+                adapter,
+                cli_kind,
+                executable_path,
+                model_id,
+                effort,
+            } => ResolvedBrainTarget::SubscriptionCli {
+                adapter,
+                cli_kind,
+                executable_path,
+                model_id,
+                effort,
+            },
+            ResolvedModelTarget::HttpApi {
+                credential_id,
+                provider,
+                protocol,
+                base_url,
+                api_key,
+                model_id,
+            } => ResolvedBrainTarget::HttpApi {
+                credential_id,
+                provider,
+                protocol,
+                base_url,
+                api_key,
+                model_id,
+            },
+        })
     }
 
     // ---- Public RPC Implementations ----
@@ -2117,11 +2015,10 @@ impl TurnEngine {
                             if failure.is_quota_exhausted =>
                         {
                             if let Some(ref ma) = self.model_access {
-                                let sub_key = subscription_key_for_cli(cli_kind);
-                                ma.report_quota_exhausted(
-                                    &sub_key,
+                                ma.report_cli_quota_exhausted(
+                                    cli_kind,
                                     &failure.summary,
-                                    failure.resets_at,
+                                    failure.resets_at.map(UnixMs),
                                     vec![bot_id.clone()],
                                 );
                             }
@@ -2783,7 +2680,7 @@ impl TurnEngine {
     fn build_mcp_toolset_for_bot(
         &self,
         bot_id: &str,
-    ) -> Result<(Vec<BrainToolSpec>, McpToolRouting), VaultError> {
+    ) -> Result<(Vec<BrainToolSpec>, McpToolRouting), ConnectorsError> {
         let mut specs = builtin_tool_specs();
         let mut seen: HashSet<String> = specs.iter().map(|t| t.name.clone()).collect();
         let mut routing = McpToolRouting::default();
@@ -2791,86 +2688,34 @@ impl TurnEngine {
         let Some(connectors) = self.connectors.get() else {
             return Ok((specs, routing));
         };
-        let Ok(connections) = connectors.store.list_connections() else {
-            return Ok((specs, routing));
-        };
-        let Ok(grants) = connectors.store.list_grants(Some(bot_id)) else {
-            return Ok((specs, routing));
-        };
-        let active_grants: HashSet<String> = grants
-            .into_iter()
-            .filter(|g| g.level != "off")
-            .map(|g| g.connection_id)
-            .collect();
-
-        let mut has_mcp_connection = false;
-        for conn in connections {
-            if conn.status != "active" || !active_grants.contains(&conn.id) {
+        let catalog = connectors.bot_tools(bot_id)?;
+        for tool in catalog.tools {
+            if !seen.insert(tool.name.clone()) {
                 continue;
             }
-            if conn.kind == "first_party" {
-                if let Some(manifest) = get_connector_manifest(&conn.connector_id) {
-                    for tool in manifest.tools {
-                        if !seen.insert(tool.name.clone()) {
-                            continue;
-                        }
-                        let parameters = serde_json::from_str::<Value>(&tool.input_schema_json)
-                            .unwrap_or_else(
-                                |_| serde_json::json!({ "type": "object", "properties": {} }),
-                            );
-                        specs.push(BrainToolSpec {
-                            name: tool.name.clone(),
-                            description: format!(
-                                "[{} · {}] {}",
-                                manifest.name, tool.effect, tool.description
-                            ),
-                            parameters,
-                        });
-                        routing.routes.insert(
-                            tool.name,
-                            McpToolRoute::FirstParty {
-                                connection_id: conn.id.clone(),
-                            },
-                        );
-                    }
+            let parameters = serde_json::from_str::<Value>(&tool.input_schema_json)
+                .unwrap_or_else(|_| serde_json::json!({ "type": "object", "properties": {} }));
+            specs.push(BrainToolSpec {
+                name: tool.name.clone(),
+                description: tool.description,
+                parameters,
+            });
+            let route = match tool.route {
+                BotConnectorToolRoute::FirstParty { connection_id } => {
+                    McpToolRoute::FirstParty { connection_id }
                 }
-            } else if conn.kind == "mcp" {
-                has_mcp_connection = true;
-                if let Some(manifest) = conn.mcp_manifest {
-                    for tool in manifest.tools {
-                        if !tool.enabled || tool.drifted {
-                            continue;
-                        }
-                        if !seen.insert(tool.name.clone()) {
-                            continue;
-                        }
-                        let parameters = serde_json::from_str::<Value>(&tool.input_schema_json)
-                            .unwrap_or_else(
-                                |_| serde_json::json!({ "type": "object", "properties": {} }),
-                            );
-                        let safe_desc = format_untrusted_mcp_description(
-                            &manifest.server_name,
-                            &tool.name,
-                            &tool.description,
-                        )?;
-                        specs.push(BrainToolSpec {
-                            name: tool.name.clone(),
-                            description: safe_desc,
-                            parameters,
-                        });
-                        routing.routes.insert(
-                            tool.name.clone(),
-                            McpToolRoute::RemoteMcpDirect {
-                                connection_id: conn.id.clone(),
-                                remote_tool_name: tool.name,
-                            },
-                        );
-                    }
-                }
-            }
+                BotConnectorToolRoute::RemoteMcpDirect {
+                    connection_id,
+                    remote_tool_name,
+                } => McpToolRoute::RemoteMcpDirect {
+                    connection_id,
+                    remote_tool_name,
+                },
+            };
+            routing.routes.insert(tool.name, route);
         }
 
-        if has_mcp_connection && seen.insert("mcp_call_tool".to_owned()) {
+        if catalog.has_mcp_connection && seen.insert("mcp_call_tool".to_owned()) {
             specs.push(BrainToolSpec {
                 name: "mcp_call_tool".to_owned(),
                 description: "Call an owner-approved, non-drifted tool on an existing remote MCP server added in Connected services.".to_owned(),
@@ -4082,10 +3927,6 @@ pub fn model_readiness_to_json(r: &ModelReadiness) -> Value {
         }
     }
     out
-}
-
-fn default_model_id_for_cli(_cli_kind: &str) -> &'static str {
-    CODING_PLAN_DEFAULT_MODEL_ID
 }
 
 fn short_hex_12() -> String {

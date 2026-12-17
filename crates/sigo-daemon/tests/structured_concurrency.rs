@@ -255,13 +255,17 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
 
     let access = &router.state().access;
     let device_a = AwsLcDeviceSigner::generate().unwrap();
-    let device_a_id = identify_channel_device(&device_a.public_key());
-    let (ticket_a, _) = access.store().issue_ticket().unwrap();
+    let device_a_id: sigo_types::id::DeviceId = identify_channel_device(&device_a.public_key())
+        .parse()
+        .unwrap();
+    let ticket_a = access.issue_add_device_code().unwrap().code;
     access.redeem_channel_ticket(&device_a_id, &ticket_a, None);
 
     let device_b = AwsLcDeviceSigner::generate().unwrap();
-    let device_b_id = identify_channel_device(&device_b.public_key());
-    let (ticket_b, _) = access.store().issue_ticket().unwrap();
+    let device_b_id: sigo_types::id::DeviceId = identify_channel_device(&device_b.public_key())
+        .parse()
+        .unwrap();
+    let ticket_b = access.issue_add_device_code().unwrap().code;
     access.redeem_channel_ticket(&device_b_id, &ticket_b, None);
 
     let relay_subsystem_token = daemon.daemon_token().child_token();
@@ -319,6 +323,7 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
 
     // Revoke ONLY device A.
     assert!(access.revoke_known_device(&device_a_id).unwrap());
+    let _ = &device_b_id;
 
     // Device A's session_token must cancel and its tracker must drain to empty.
     tokio::time::timeout(Duration::from_secs(3), session_a_token.cancelled())

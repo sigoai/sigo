@@ -25,9 +25,9 @@ use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
     VerifyOptions, verify_manifest,
 };
-use sigo_runtime::store::BOTS_SCHEMA_PLAN;
 use sigo_store::{
-    SqliteStore, StoreConfig, StoreError, read_instance_holder, verify_existing_wal_database,
+    SqliteStore, StoreConfig, StoreError, read_instance_holder, rehearse_and_apply,
+    verify_existing_wal_database,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_workspace_replica::schema_plan;
@@ -980,14 +980,31 @@ pub fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
                 StoreConfig::default(),
             )
             .map(|store| store.close()),
-            "bots.sqlite" => {
-                SqliteStore::open(&path, Some(&BOTS_SCHEMA_PLAN), StoreConfig::default())
-                    .map(|store| store.close())
-            }
+            "bots.sqlite" => (|| -> Result<(), StoreError> {
+                let store = SqliteStore::open(&path, None, StoreConfig::default())?;
+                let result: Result<(), StoreError> = (|| {
+                    for plan in sigo_runtime::schema_plans() {
+                        let db_path = path.clone();
+                        store.write(move |conn| {
+                            rehearse_and_apply(&db_path, conn, &plan)?;
+                            Ok(())
+                        })?;
+                    }
+                    Ok(())
+                })();
+                store.close();
+                result
+            })(),
             "workspace-replica.sqlite" => {
                 SqliteStore::open(&path, Some(schema_plan()), StoreConfig::default())
                     .map(|store| store.close())
             }
+            "access.sqlite" => SqliteStore::open(
+                &path,
+                Some(sigo_access::schema_plan()),
+                StoreConfig::default(),
+            )
+            .map(|store| store.close()),
             _ => verify_existing_wal_database(&path),
         };
 

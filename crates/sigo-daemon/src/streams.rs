@@ -383,9 +383,3 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
         })
     }
 }
-
-impl sigo_terminal_streams::TerminalOwnerCall for crate::rpc_auth::LocalOwnerCtx {
-    fn terminal_peer(&self) -> Arc<dyn std::any::Any + Send + Sync> {
-        Arc::new(self.peer().clone())
-    }
-}

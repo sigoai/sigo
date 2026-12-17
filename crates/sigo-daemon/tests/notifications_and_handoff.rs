@@ -13,9 +13,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
+use sigo_access::SessionCaller;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::access::AccessManager;
-use sigo_daemon::access::SessionCaller;
 use sigo_daemon::agents::inbox_service::InboxService;
 use sigo_daemon::agents::inbox_store::InboxMarksStore;
 use sigo_daemon::agents::projection::AgentProjectionManager;
@@ -369,7 +368,7 @@ fn build_rpc_state(
         sockets: vec![core_socket],
     };
     let supervision = SupervisionRegistry::new();
-    let access = AccessManager::new(state_dir.to_path_buf());
+    let access = sigo_daemon::access_ports::daemon_access(state_dir);
     let streams = TerminalStreamManager::new(state_dir.to_path_buf(), core_config.clone());
     let env_id = streams.local_environment_id();
     let agents = AgentProjectionManager::new(
@@ -477,7 +476,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o700)).unwrap();
     }
-    let device_id = "dev-phone-1";
+    let device_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     seed_trusted_device(&state_dir, device_id);
 
     let created_ms = now_ms().saturating_sub(60_000);
@@ -991,7 +990,7 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
         fs::set_permissions(&state_dir, fs::Permissions::from_mode(0o700)).unwrap();
     }
     let env_id = "env-gw-1";
-    let device_id = "dev-gw-1";
+    let device_id = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
     seed_trusted_device(&state_dir, device_id);
 
     let (service_origin, recorded, http_task) = start_mock_http_server(Arc::new(|req| {
@@ -1135,7 +1134,12 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     }
 
     // Revoking the device must immediately wake push loop and send DELETE registration to gateway!
-    assert!(rpc_state.access.revoke_device(device_id).unwrap());
+    assert!(
+        rpc_state
+            .access
+            .revoke_device(&device_id.parse().unwrap())
+            .unwrap()
+    );
     wait_for(Duration::from_secs(5), || {
         recorded.lock().unwrap().iter().any(|r| {
             r.method == "DELETE"

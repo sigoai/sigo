@@ -2287,7 +2287,9 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-access",
  "sigo-channel",
+ "sigo-connectors",
  "sigo-daemon",
  "sigo-host-core",
  "sigo-platform",
@@ -2311,6 +2313,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-access"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "proptest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "sigo-channel"
 version = "0.1.0"
 dependencies = [
@@ -2323,6 +2346,31 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "tokio",
+ "zeroize",
+]
+
+[[package]]
+name = "sigo-connectors"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "url",
+ "uuid",
+ "webpki-roots",
  "zeroize",
 ]
 
@@ -2340,6 +2388,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "sigo-access",
  "sigo-channel",
  "sigo-explainer-capture",
  "sigo-files",
@@ -2425,6 +2474,32 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
+ "zeroize",
+]
+
+[[package]]
+name = "sigo-model-access"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "herdr-client",
+ "reqwest",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "webpki-roots",
  "zeroize",
 ]
 
@@ -2517,7 +2592,9 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
+ "sigo-connectors",
  "sigo-host-core",
+ "sigo-model-access",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",
@@ -2530,7 +2607,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "webpki-roots",
  "zeroize",
 ]
 

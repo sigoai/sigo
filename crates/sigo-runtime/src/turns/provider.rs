@@ -176,7 +176,7 @@ async fn invoke_http_provider(
     let trimmed_base = base_url.trim_end_matches('/');
     let is_anthropic = protocol == "anthropic-messages" || provider == "anthropic";
 
-    let client = match crate::model_access::probe::build_http_client() {
+    let client = match sigo_model_access::ModelAccessServiceState::http_client() {
         Ok(client) => client,
         Err(err) => {
             return ProviderStepOutcome::Failed(ProviderFailure {

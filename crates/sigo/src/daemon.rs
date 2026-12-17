@@ -20,6 +20,7 @@ use sigo_host_core::{
     query_service_status, read_local_owner_info, read_service_logs, restart_service, start_service,
     stop_service, uninstall_service,
 };
+use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_store::{HolderRecord, read_instance_holder};
 use sigo_workspace_replica::StoredReplicaCredential;
 use tokio::sync::watch;
@@ -318,6 +319,20 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                 ))
             }
             StartOutcome::Started(mut daemon) => {
+                let probe_state_dir = state_dir.clone();
+                daemon.supervision.register_probe(move || {
+                    sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(
+                        &probe_state_dir,
+                    )
+                    .into_iter()
+                    .map(|item| DegradedCapability {
+                        module: format!("connector:{}", item.connection_id),
+                        code: DegradedCapabilityCode::CredentialUnavailable as i32,
+                        message: item.message,
+                        recovery_action: item.recovery_action,
+                    })
+                    .collect()
+                });
                 if !json_mode {
                     let mut out = std::io::stdout().lock();
                     let _ = writeln!(out, "Listening at {}", daemon.origin);

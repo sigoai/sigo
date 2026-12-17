@@ -29,8 +29,6 @@
     "crates/sigo-daemon/src/worktree.rs": 1,
     "crates/sigo-rpc/src/client.rs": 1,
     "crates/sigo-rpc/src/trace.rs": 1,
-    "crates/sigo-runtime/src/model_access/service.rs": 1,
-    "crates/sigo-runtime/src/model_access/sign_in.rs": 1,
     "crates/sigo-runtime/src/turns/adapters/mcp_bridge.rs": 2,
     "crates/sigo-runtime/src/turns/adapters/mod.rs": 1,
     "crates/sigo-service-client/src/relay.rs": 1,
