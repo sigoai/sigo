@@ -16,13 +16,12 @@ use sigo_protocol::files::v1::{
 };
 use tokio::sync::watch;
 
-use crate::files::FilesError;
-use crate::files::classification::{FILES_TEXT_MAX_BYTES, classify_file_bytes};
-use crate::files::git_changes::{
-    GIT_EMPTY_TREE_HASH, is_unborn_head_stderr, parse_porcelain_v2_status,
-};
-use crate::files::local_source::{GitRunOutcome, ResolvedLocalRoot, run_readonly_git_full};
-use crate::files::paths::{is_inside_root, is_sensitive_file_path, validate_relative_path};
+use crate::classification::{FILES_TEXT_MAX_BYTES, classify_file_bytes};
+use crate::error::FilesError;
+use crate::git_changes::{GIT_EMPTY_TREE_HASH, is_unborn_head_stderr, parse_porcelain_v2_status};
+use crate::git_run::{GitRunOutcome, run_readonly_git_full};
+use crate::local_source::ResolvedLocalRoot;
+use crate::paths::{is_inside_root, is_sensitive_file_path, validate_relative_path};
 
 /// Files over 512 KiB do not provide a diff (ADR-0038, Decision 0038, Decision 0081).
 pub const FILES_DIFF_MAX_BYTES: u64 = FILES_TEXT_MAX_BYTES;

@@ -568,6 +568,13 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     if sigo_host_core::has_remote_updater(&options.state_dir) {
         features.push(sigo_host_core::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
     }
+    let tracker = TaskTracker::new();
+    let files = crate::files_wiring::new_files_manager(
+        &streams,
+        &agents,
+        crate::files_wiring::resolve_environment_id(&options.state_dir, &streams),
+        tracker.clone(),
+    );
     let rpc_state = Arc::new(DaemonRpcState {
         state_dir: options.state_dir.clone(),
         app_version: options.app_version.clone(),
@@ -580,7 +587,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
         access,
-        files: crate::files::FilesManager::new(),
+        files,
         streams: streams.clone(),
         agents: agents.clone(),
         inbox: inbox.clone(),
@@ -600,7 +607,6 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     let unix_listener_token = daemon_token.child_token();
     let loopback_token = daemon_token.child_token();
     let relay_token = daemon_token.child_token();
-    let tracker = TaskTracker::new();
 
     let rpc_listener = match start_local_rpc_listener_with_token(
         Arc::clone(&router),

@@ -15,7 +15,7 @@ use sigo_protocol::files::v1::{
     ReadSourceDiffResponse, SourceChange as ProtoSourceChange,
     SourceChangeKind as ProtoSourceChangeKind, SourceComparisonOrigin, SourceComparisonService,
 };
-use sigo_rpc::{StatusCode, Trailer};
+use sigo_rpc::Trailer;
 use sigo_service_client::explainer_delivery::FollowUpResponder;
 use sigo_types::error::codes;
 use tokio::sync::{Semaphore, watch};
@@ -26,13 +26,102 @@ use crate::explainer_sources::{
     SourceChangeKind, SourceError, SourceOrigin, compare_sources, read_source_diff,
     registered_checkout, registered_checkouts, validate_origin, verify_repository_checkout,
 };
-use crate::files::paths::is_sensitive_file_path;
-use crate::files::{FILES_MAX_FRAME_BYTES, FilesError, FilesManager, terminal_effective_cwd};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, TrustedRelayCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_files::FilesError;
+use sigo_types::error::ErrorKind;
 
-use super::run_cancellable;
+const FILES_MAX_FRAME_BYTES: u32 = 1024 * 1024;
+
+fn is_sensitive_file_path(relative_path: &str) -> bool {
+    let base = match relative_path.rfind('/') {
+        Some(idx) => &relative_path[idx + 1..],
+        None => relative_path,
+    };
+    if base.is_empty() {
+        return false;
+    }
+    base == ".npmrc"
+        || base == ".netrc"
+        || base.starts_with(".env")
+        || base.starts_with("id_")
+        || base.ends_with(".pem")
+        || base.ends_with(".key")
+        || base.ends_with(".p12")
+}
+
+fn terminal_effective_cwd(term: &herdr_client::types::Terminal) -> Option<String> {
+    if let Some(ref fg) = term.foreground
+        && !fg.cwd.is_empty()
+    {
+        return Some(fg.cwd.clone());
+    }
+    if !term.cwd.is_empty() {
+        return Some(term.cwd.clone());
+    }
+    None
+}
+
+async fn read_layout_value(
+    session: &herdr_client::session::CoreSession,
+    machine_name: Option<&str>,
+) -> Option<serde_json::Value> {
+    use herdr_client::session::CoreRpcCallOptions;
+    use herdr_client::types::{DocGetParams, DocGetResult, METHOD_DOC_GET};
+    for doc_name in ["herdr-app", "herdr.layout"] {
+        let params = DocGetParams {
+            name: doc_name.to_owned(),
+            on: machine_name.map(ToOwned::to_owned),
+        };
+        let res: Result<DocGetResult, _> = session
+            .call_typed(METHOD_DOC_GET, &params, CoreRpcCallOptions::default())
+            .await;
+        if let Ok(doc) = res {
+            return Some(doc.value);
+        }
+    }
+    None
+}
+
+async fn run_cancellable<T, F>(
+    state: &DaemonRpcState,
+    caller: &SessionCaller,
+    ctx: &sigo_rpc::RpcContext,
+    operation_id: &str,
+    deadline: Duration,
+    make_fut: F,
+) -> Result<T, Trailer>
+where
+    F: FnOnce(
+        watch::Receiver<bool>,
+    )
+        -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, FilesError>> + Send>>,
+{
+    if ctx.is_cancelled() {
+        return Err(FilesError::cancelled().into_trailer());
+    }
+    if let Some(relay) = caller.relay_context() {
+        relay.record_activity(&state.access);
+    }
+    let (op_tx, op_rx, _guard) = state.files.register_operation(operation_id);
+    let fut = make_fut(op_rx);
+    tokio::pin!(fut);
+    tokio::select! {
+        res = tokio::time::timeout(deadline, &mut fut) => match res {
+            Ok(Ok(val)) => Ok(val),
+            Ok(Err(err)) => Err(err.into_trailer()),
+            Err(_) => {
+                let _ = op_tx.send(true);
+                Err(FilesError::timeout("Operation timed out.").into_trailer())
+            }
+        },
+        _ = ctx.cancelled() => {
+            let _ = op_tx.send(true);
+            Err(FilesError::cancelled().into_trailer())
+        }
+    }
+}
 
 const MAX_CORES: usize = 4;
 const MAX_ROOTS: usize = 8;
@@ -82,11 +171,11 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                         .flatten()
                         .filter(|link| link.unlinked_at.is_none());
                     if !linked.is_some_and(|link| link.account_id == request.account_id) {
-                        return Err(FilesError {
-                            status: StatusCode::PermissionDenied,
-                            code: codes::PERMISSION_DENIED,
-                            message: "This Computer is not linked to that Account.".into(),
-                        });
+                        return Err(FilesError::new(
+                            ErrorKind::PermissionDenied,
+                            codes::PERMISSION_DENIED,
+                            "This Computer is not linked to that Account.",
+                        ));
                     }
                     let candidates = authorization_checkouts(&machine, &mut cancel).await?;
                     let mut unavailable = SourceError::RepositoryUnavailable;
@@ -101,11 +190,11 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                         {
                             Ok(canonical_root) => {
                                 if !relay.is_active_trusted(&machine.access) {
-                                    return Err(FilesError {
-                                        status: StatusCode::Unauthenticated,
-                                        code: codes::DEVICE_REVOKED,
-                                        message: "Device was revoked.".into(),
-                                    });
+                                    return Err(FilesError::new(
+                                        ErrorKind::Unauthenticated,
+                                        codes::DEVICE_REVOKED,
+                                        "Device was revoked.",
+                                    ));
                                 }
                                 let capability = save_authorization(
                                     &machine.state_dir,
@@ -123,10 +212,12 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                         "Could not persist follow-up authorization.",
                                     )
                                 })?
-                                .ok_or_else(|| FilesError {
-                                    status: StatusCode::PermissionDenied,
-                                    code: codes::PERMISSION_DENIED,
-                                    message: "This Computer is not linked to that Account.".into(),
+                                .ok_or_else(|| {
+                                    FilesError::new(
+                                        ErrorKind::PermissionDenied,
+                                        codes::PERMISSION_DENIED,
+                                        "This Computer is not linked to that Account.",
+                                    )
                                 })?;
                                 return Ok(AuthorizeFollowUpResponse { capability });
                             }
@@ -432,7 +523,7 @@ async fn authorization_checkouts(
                 Some((terminal.address.clone(), terminal_effective_cwd(terminal)?))
             })
             .collect();
-        let layout = FilesManager::read_layout_value(&session, None).await;
+        let layout = read_layout_value(&session, None).await;
         let space_cwds: Vec<_> = space_places(layout.as_ref(), &cwds).into_values().collect();
         let paths: BTreeSet<PathBuf> = space_cwds
             .into_iter()
@@ -469,10 +560,11 @@ fn files_error(err: SourceError) -> FilesError {
         SourceError::TooLarge => FilesError::limit_exceeded(err.to_string()),
         SourceError::RepositoryUnavailable => FilesError::root_not_found(err.to_string()),
         SourceError::BaselineUnavailable => FilesError::not_found(err.to_string()),
-        SourceError::DefaultBranchUnavailable => FilesError {
-            code: "source_default_branch_unavailable",
-            ..FilesError::unavailable(err.to_string())
-        },
+        SourceError::DefaultBranchUnavailable => FilesError::new(
+            ErrorKind::Unavailable,
+            "source_default_branch_unavailable",
+            err.to_string(),
+        ),
         SourceError::Unavailable => FilesError::unavailable(err.to_string()),
     }
 }
@@ -510,7 +602,7 @@ async fn checkouts(
                 Some((terminal.address.clone(), terminal_effective_cwd(terminal)?))
             })
             .collect();
-        let layout = FilesManager::read_layout_value(&session, None).await;
+        let layout = read_layout_value(&session, None).await;
         let space_cwds: Vec<_> = space_places(layout.as_ref(), &cwds).into_values().collect();
         roots.extend(
             space_cwds
@@ -598,7 +690,7 @@ mod tests {
             PathBuf::from("/tmp").join(format!("sigo-auth-followup-{}", uuid::Uuid::new_v4()));
         let state_dir = base.join("state");
         ensure_private_socket_dir(&state_dir).unwrap();
-        let state = super::super::tests::make_test_rpc_state(&state_dir);
+        let state = crate::test_support::make_test_rpc_state(&state_dir);
         assert!(!state.allow_remote_writes);
 
         let router = DaemonRouter::new(Arc::clone(&state));
@@ -658,7 +750,7 @@ mod tests {
         assert!(matches!(
             err,
             RpcError::Status { status, ref domain_code, .. }
-                if status == StatusCode::Unauthenticated as i32
+                if status == sigo_rpc::StatusCode::Unauthenticated as i32
                     && domain_code == codes::SESSION_REQUIRED
         ));
         drop(client);
@@ -717,7 +809,7 @@ mod tests {
         assert!(matches!(
             err,
             RpcError::Status { status, ref domain_code, .. }
-                if status == StatusCode::PermissionDenied as i32
+                if status == sigo_rpc::StatusCode::PermissionDenied as i32
                     && domain_code == codes::REMOTE_WRITE_DISABLED
         ));
 
@@ -734,7 +826,7 @@ mod tests {
         assert!(matches!(
             err,
             RpcError::Status { status, ref domain_code, .. }
-                if status == StatusCode::Unauthenticated as i32
+                if status == sigo_rpc::StatusCode::Unauthenticated as i32
                     && domain_code == codes::SESSION_REQUIRED
         ));
 

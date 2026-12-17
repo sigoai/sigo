@@ -37,7 +37,6 @@ use crate::environment_service::{Environment, EnvironmentStream};
 use crate::explainer_follow_ups::ExplainerFollowUps;
 use crate::explainer_native::NativeExplainer;
 use crate::explainer_outbox::ExplainerPublicationRpc;
-use crate::files::rpc::{Files, SourceComparison};
 use crate::layout::LayoutRpcService;
 use crate::live_preview::LivePreview;
 use crate::notifications::rpc::NotificationsRpcService;
@@ -47,6 +46,7 @@ use crate::remote_computer::{
 };
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::{AgentRpcService, DaemonRpcState, TerminalRpcService};
+use crate::source_comparison_rpc::SourceComparison;
 use crate::terminal_directory::TerminalDirectoryRpcService;
 use crate::workbench::Workbench;
 use crate::workspace_replica::rpc::WorkspaceReplica;
@@ -95,7 +95,9 @@ impl DaemonRouter {
             .with_service(ConversationsServiceServer::new(Conversations::new(
                 Arc::clone(state),
             )))
-            .with_service(FilesServiceServer::new(Files::new(Arc::clone(state))))
+            .with_service(FilesServiceServer::new(sigo_files::FilesRpc::new(
+                state.files.clone(),
+            )))
             .with_service(SourceComparisonServiceServer::new(SourceComparison::new(
                 Arc::clone(state),
             )))

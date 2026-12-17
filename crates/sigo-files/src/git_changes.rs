@@ -21,10 +21,12 @@ use sigo_protocol::files::v1::{
 };
 use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::task::TaskTracker;
 
-use crate::files::local_source::{GitRunOutcome, ResolvedLocalRoot, run_readonly_git_full};
-use crate::files::paths::{is_inside_root, validate_relative_path};
-use crate::files::watch::LocalFilesWatcher;
+use crate::git_run::{GitRunOutcome, run_readonly_git_full};
+use crate::local_source::ResolvedLocalRoot;
+use crate::paths::{is_inside_root, validate_relative_path};
+use crate::watch::LocalFilesWatcher;
 
 /// Server-side deadline for computing working-tree status + numstat (ADR-0038).
 pub const FILES_CHANGES_DEADLINE: Duration = Duration::from_secs(10);
@@ -573,6 +575,7 @@ struct ActiveChangesEntry {
 struct ChangesTrackerInner {
     entries: Mutex<HashMap<PathBuf, ActiveChangesEntry>>,
     next_id: AtomicU64,
+    tasks: TaskTracker,
 }
 
 /// Demand-driven shared working-tree changes tracker (zero idle work when no clients subscribe).
@@ -612,11 +615,12 @@ impl Drop for ChangesSubscription {
 }
 
 impl FilesChangesTracker {
-    pub fn new(watcher: LocalFilesWatcher) -> Self {
+    pub fn new(watcher: LocalFilesWatcher, tasks: TaskTracker) -> Self {
         Self {
             inner: Arc::new(ChangesTrackerInner {
                 entries: Mutex::new(HashMap::new()),
                 next_id: AtomicU64::new(1),
+                tasks,
             }),
             watcher,
         }
@@ -675,7 +679,8 @@ impl FilesChangesTracker {
         if let Some((handle, stop_rx)) = should_spawn {
             let inner = Arc::clone(&self.inner);
             let watcher = self.watcher.clone();
-            tokio::spawn(async move {
+            let tasks = self.inner.tasks.clone();
+            tasks.spawn(async move {
                 run_changes_root_loop(inner, watcher, handle, resolved, stop_rx).await;
             });
         }
@@ -715,6 +720,7 @@ async fn run_changes_root_loop(
     let mut rate_limit_deadline: Option<tokio::time::Instant> = None;
     let mut last_run_started: Option<Instant> = None;
     let mut latest_snapshot: Option<FilesChangesSnapshot> = None;
+    let tasks = inner.tasks.clone();
 
     let start_run = |in_flight: &mut bool,
                      rerun_after_flight: &mut bool,
@@ -726,7 +732,7 @@ async fn run_changes_root_loop(
         let path = resolved.root_path.clone();
         let mut run_cancel = cancel_rx.clone();
         let tx = done_tx.clone();
-        tokio::spawn(async move {
+        tasks.spawn(async move {
             let outcome = compute_working_tree_changes(
                 &handle,
                 &path,

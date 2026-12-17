@@ -21,11 +21,13 @@ use sigo_protocol::files::v1::{
 };
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, watch};
+use tokio_util::task::TaskTracker;
 
-use crate::files::FilesError;
-use crate::files::local_source::{GitRunOutcome, ResolvedLocalRoot, run_readonly_git_full};
-use crate::files::paths::{is_inside_root, validate_relative_path};
-use crate::files::watch::{LocalFilesWatcher, WatchNotification};
+use crate::error::FilesError;
+use crate::git_run::{GitRunOutcome, run_readonly_git_full};
+use crate::local_source::ResolvedLocalRoot;
+use crate::paths::{is_inside_root, validate_relative_path};
+use crate::watch::{LocalFilesWatcher, WatchNotification};
 
 /// Maximum matching entries streamed per `Search` RPC (ADR-0038).
 pub const FILES_SEARCH_MAX_RESULTS: usize = 2_000;
@@ -519,12 +521,13 @@ impl IndexState {
 pub struct FilesPathIndex {
     state: Arc<Mutex<IndexState>>,
     watcher: LocalFilesWatcher,
+    tasks: TaskTracker,
     non_repo_max_files: usize,
     non_repo_max_depth: usize,
 }
 
 impl FilesPathIndex {
-    pub fn new(watcher: LocalFilesWatcher) -> Self {
+    pub fn new(watcher: LocalFilesWatcher, tasks: TaskTracker) -> Self {
         let state = Arc::new(Mutex::new(IndexState::default()));
 
         {
@@ -552,6 +555,7 @@ impl FilesPathIndex {
         Self {
             state,
             watcher,
+            tasks,
             non_repo_max_files: FILES_SEARCH_NON_REPO_MAX_FILES,
             non_repo_max_depth: FILES_SEARCH_NON_REPO_MAX_DEPTH,
         }
@@ -622,8 +626,9 @@ impl FilesPathIndex {
                 let kind_bg = resolved.kind;
                 let max_files = self.non_repo_max_files;
                 let max_depth = self.non_repo_max_depth;
+                let tasks = self.tasks.clone();
 
-                tokio::spawn(async move {
+                tasks.spawn(async move {
                     let built = if kind_bg == FilesRootKind::Git {
                         build_git_path_index(&root_bg, deadline, &mut build_cancel_rx).await
                     } else {
@@ -949,8 +954,11 @@ mod tests {
 
         fs::write(plain.join("nested/sub/plain-needle.txt"), "hi\n").unwrap();
 
-        let watcher = LocalFilesWatcher::new();
-        let index = FilesPathIndex::new(watcher);
+        let watcher = LocalFilesWatcher::with_backend(
+            sigo_platform::fs_watch::SystemFsWatcher,
+            TaskTracker::new(),
+        );
+        let index = FilesPathIndex::new(watcher, TaskTracker::new());
         let (_tx, mut cancel) = watch::channel(false);
 
         let repo_real = fs::canonicalize(&repo).unwrap();

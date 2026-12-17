@@ -30,7 +30,6 @@ use crate::agents::inbox_service::InboxService;
 use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::CoreConfig;
 use crate::daemon::RestartError;
-use crate::files::FilesManager;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::layout::LayoutManager;
@@ -47,6 +46,7 @@ use crate::streams::TerminalStreamManager;
 use crate::terminal_directory::TerminalDirectoryManager;
 use crate::workspace_replica::WorkspaceReplicaManager;
 use crate::worktree::WorktreeManager;
+use sigo_files::FilesManager;
 use sigo_host_core::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };

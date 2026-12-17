@@ -1,69 +1,35 @@
 //! Server-side agent write attribution tracker (ADR-0038, SIGO-430, SIGO-858).
 //!
 //! - Correlates local `LocalFilesWatcher` file mutations with live `In progress` (`working`)
-//!   agent terminals whose working directory lies inside that root.
-//! - Uses authoritative `herdr-core` terminal status (`AgentProjectionManager` + fallback
-//!   `TerminalStreamManager`), never reading agent transcripts.
+//!   agent terminals reported by the narrow `AgentActivityPort`.
 //! - Holds each file mark for 4 s (`FILES_AGENT_WRITE_TTL_MS`), refreshes on subsequent writes,
 //!   names the agent ONLY when exactly one qualifying agent is working in that root, and clears
 //!   on expiry, file deletion, or when the last watcher disconnects.
 //! - Zero idle wakeups: per-root expiry task runs only while active marks exist.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use herdr_client::types::{AgentStatusState, TerminalListParams, TerminalState};
 use sigo_protocol::files::v1::{FilesAgentWrite, FilesWatchEventKind};
 use sigo_types::sync::MutexExt;
+use sigo_types::time::Clock;
 use tokio::sync::{Notify, mpsc};
+use tokio_util::task::TaskTracker;
 
-use crate::agents::inbox::AgentState;
-use crate::agents::projection::AgentProjectionManager;
-use crate::clock::now_ms_u64;
-use crate::files::paths::is_inside_root;
-use crate::files::watch::{LocalFilesWatcher, WatchNotification};
-use crate::streams::TerminalStreamManager;
+use crate::config::{ActiveAgentTerminal, AgentActivityPort};
+use crate::paths::is_inside_root;
+use crate::watch::{LocalFilesWatcher, WatchNotification};
 
 /// Duration in milliseconds an agent-write mark stays active after the last change to a file.
 pub const FILES_AGENT_WRITE_TTL_MS: u64 = 4_000;
 /// Maximum active agent-write marks carried in a single watch event.
 pub const FILES_WATCH_MAX_AGENT_WRITES: usize = 256;
-const MAX_AGENT_NAME_LENGTH: usize = 128;
-
-fn sanitize_agent_name(raw: Option<&str>) -> Option<String> {
-    let trimmed = raw?.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if trimmed.len() > MAX_AGENT_NAME_LENGTH {
-        let mut end = MAX_AGENT_NAME_LENGTH;
-        while !trimmed.is_char_boundary(end) && end > 0 {
-            end -= 1;
-        }
-        Some(trimmed[..end].to_owned())
-    } else {
-        Some(trimmed.to_owned())
-    }
-}
 
 fn normalize_local_path(raw: &str) -> PathBuf {
     std::fs::canonicalize(raw).unwrap_or_else(|_| PathBuf::from(raw))
-}
-
-#[derive(Debug, Clone)]
-pub struct ActiveAgentTerminal {
-    pub id: String,
-    pub cwd: String,
-    pub name: Option<String>,
-}
-
-#[derive(Clone)]
-struct AgentRuntimeContext {
-    streams: TerminalStreamManager,
-    agents: AgentProjectionManager,
 }
 
 #[derive(Debug, Clone)]
@@ -83,7 +49,9 @@ struct RootAgentState {
 
 struct TrackerInner {
     roots: Mutex<HashMap<PathBuf, RootAgentState>>,
-    runtime_ctx: Mutex<Option<AgentRuntimeContext>>,
+    activity: Arc<dyn AgentActivityPort>,
+    clock: Arc<dyn Clock>,
+    tasks: TaskTracker,
     next_id: AtomicU64,
 }
 
@@ -148,92 +116,6 @@ fn enforce_max_entries(active: &mut HashMap<String, ActiveWriteEntry>) {
     }
 }
 
-async fn resolve_local_working_agents(ctx: &AgentRuntimeContext) -> Vec<ActiveAgentTerminal> {
-    let core_sessions = ctx.streams.list_core_sessions().await;
-    if core_sessions.is_empty() {
-        return Vec::new();
-    }
-    let local_core_ids: HashSet<String> =
-        core_sessions.iter().map(|(id, _, _)| id.clone()).collect();
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut active = Vec::new();
-
-    if let Some(projected) = ctx.agents.current() {
-        for entry in projected.inbox.entries {
-            if !local_core_ids.contains(&entry.reference.core_id) {
-                continue;
-            }
-            if entry.reference.address.contains('/') {
-                continue;
-            }
-            let key = format!("{}:{}", entry.reference.core_id, entry.reference.address);
-            seen.insert(key.clone());
-            if entry.state != Some(AgentState::Working) {
-                continue;
-            }
-            let cwd = entry.cwd.or_else(|| {
-                ctx.agents
-                    .terminal_cwds(&entry.reference.core_id)
-                    .remove(&entry.reference.address)
-            });
-            let Some(cwd) = cwd.filter(|c| !c.is_empty()) else {
-                continue;
-            };
-            let name = sanitize_agent_name(entry.agent.as_deref())
-                .or_else(|| sanitize_agent_name(Some(entry.title.as_str())));
-            active.push(ActiveAgentTerminal { id: key, cwd, name });
-        }
-    }
-
-    // Fallback for Bot-owned terminals or environments before AgentProjection catches up.
-    for (core_id, _, session) in core_sessions {
-        let Ok(list) = session
-            .terminal_list(TerminalListParams {
-                all: Some(false),
-                labels: None,
-            })
-            .await
-        else {
-            continue;
-        };
-        for term in list.terminals {
-            if term.address.contains('/') || term.state != TerminalState::Live {
-                continue;
-            }
-            let key = format!("{core_id}:{}", term.address);
-            if seen.contains(&key) {
-                continue;
-            }
-            let Some(ref status) = term.status else {
-                continue;
-            };
-            if status.state != AgentStatusState::Working {
-                continue;
-            }
-            let cwd = term
-                .foreground
-                .as_ref()
-                .map(|fg| fg.cwd.as_str())
-                .filter(|c| !c.is_empty())
-                .or_else(|| (!term.cwd.is_empty()).then_some(term.cwd.as_str()));
-            let Some(cwd) = cwd else {
-                continue;
-            };
-            let name = sanitize_agent_name(status.app.as_deref())
-                .or_else(|| sanitize_agent_name(term.name.as_deref()))
-                .or_else(|| sanitize_agent_name(status.title.as_deref()))
-                .or_else(|| sanitize_agent_name(Some(term.title.as_str())));
-            active.push(ActiveAgentTerminal {
-                id: key,
-                cwd: cwd.to_owned(),
-                name,
-            });
-        }
-    }
-
-    active
-}
-
 fn emit_root_snapshot(inner: &TrackerInner, root_path: &Path) {
     let (writes, senders) = {
         let mut roots = inner.roots.lock_unpoisoned();
@@ -271,15 +153,16 @@ fn ensure_expiry_task(inner: &Arc<TrackerInner>, root_path: &Path) {
     };
 
     let inner_cloned = Arc::clone(inner);
+    let tasks = inner.tasks.clone();
     let root_owned = root_path.to_path_buf();
-    tokio::spawn(async move {
+    tasks.spawn(async move {
         loop {
             let next_expiry = {
                 let mut roots = inner_cloned.roots.lock_unpoisoned();
                 let Some(state) = roots.get_mut(&root_owned) else {
                     return;
                 };
-                let now = now_ms_u64();
+                let now = inner_cloned.clock.now().0.max(0) as u64;
                 let before = state.active.len();
                 state.active.retain(|_, entry| entry.expires_at > now);
                 let removed = state.active.len() != before;
@@ -297,7 +180,7 @@ fn ensure_expiry_task(inner: &Arc<TrackerInner>, root_path: &Path) {
             let Some(earliest_ms) = next_expiry.1 else {
                 return;
             };
-            let now = now_ms_u64();
+            let now = inner_cloned.clock.now().0.max(0) as u64;
             let wait_ms = earliest_ms.saturating_sub(now).max(1);
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
@@ -308,10 +191,17 @@ fn ensure_expiry_task(inner: &Arc<TrackerInner>, root_path: &Path) {
 }
 
 impl FilesAgentWriteTracker {
-    pub fn new(watcher: &LocalFilesWatcher) -> Self {
+    pub fn new(
+        watcher: &LocalFilesWatcher,
+        activity: Arc<dyn AgentActivityPort>,
+        clock: Arc<dyn Clock>,
+        tasks: TaskTracker,
+    ) -> Self {
         let inner = Arc::new(TrackerInner {
             roots: Mutex::new(HashMap::new()),
-            runtime_ctx: Mutex::new(None),
+            activity,
+            clock,
+            tasks,
             next_id: AtomicU64::new(1),
         });
 
@@ -322,7 +212,8 @@ impl FilesAgentWriteTracker {
             }
             let notif = notification.clone();
             let inner = Arc::clone(&inner_ev);
-            tokio::spawn(async move {
+            let tasks = inner.tasks.clone();
+            tasks.spawn(async move {
                 process_watch_notification(inner, notif).await;
             });
         }));
@@ -340,15 +231,6 @@ impl FilesAgentWriteTracker {
         }));
 
         Self { inner }
-    }
-
-    /// Binds live core/agent projection handles for resolving `working` agents on local roots.
-    pub fn bind_runtime(&self, streams: &TerminalStreamManager, agents: &AgentProjectionManager) {
-        let mut guard = self.inner.runtime_ctx.lock_unpoisoned();
-        *guard = Some(AgentRuntimeContext {
-            streams: streams.clone(),
-            agents: agents.clone(),
-        });
     }
 
     /// Observes authoritative active agent-write snapshots for `root_path`.
@@ -381,7 +263,7 @@ impl FilesAgentWriteTracker {
         let Some(state) = roots.get(root_path) else {
             return Vec::new();
         };
-        let now = now_ms_u64();
+        let now = self.inner.clock.now().0.max(0) as u64;
         let mut entries: Vec<&ActiveWriteEntry> = state
             .active
             .values()
@@ -428,15 +310,8 @@ async fn process_watch_notification(inner: Arc<TrackerInner>, notification: Watc
         return;
     }
 
-    let ctx = inner.runtime_ctx.lock_unpoisoned().clone();
-    let Some(ctx) = ctx else {
-        if removed_existing {
-            emit_root_snapshot(&inner, &notification.root_path);
-        }
-        return;
-    };
-
-    let candidates = resolve_local_working_agents(&ctx).await;
+    let activity = Arc::clone(&inner.activity);
+    let candidates: Vec<ActiveAgentTerminal> = activity.working_agents().await;
     let norm_root = normalize_local_path(&notification.root_path.to_string_lossy());
     let mut qualifying: HashMap<String, ActiveAgentTerminal> = HashMap::new();
     for term in candidates {
@@ -459,7 +334,7 @@ async fn process_watch_notification(inner: Arc<TrackerInner>, notification: Watc
         None
     };
 
-    let updated_at = now_ms_u64();
+    let updated_at = inner.clock.now().0.max(0) as u64;
     let expires_at = updated_at.saturating_add(FILES_AGENT_WRITE_TTL_MS);
 
     {
@@ -483,21 +358,4 @@ async fn process_watch_notification(inner: Arc<TrackerInner>, notification: Watc
 
     ensure_expiry_task(&inner, &notification.root_path);
     emit_root_snapshot(&inner, &notification.root_path);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sanitizes_agent_name_and_enforces_bounds() {
-        assert_eq!(
-            sanitize_agent_name(Some("  claude  ")),
-            Some("claude".to_owned())
-        );
-        assert_eq!(sanitize_agent_name(Some("   ")), None);
-        assert_eq!(sanitize_agent_name(None), None);
-        let long = "a".repeat(200);
-        assert_eq!(sanitize_agent_name(Some(&long)).unwrap().len(), 128);
-    }
 }

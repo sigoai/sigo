@@ -12,16 +12,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use sigo_platform::fs_watch::{
-    FsChange, FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope,
-};
+use sigo_platform::fs_watch::{FsChange, FsEvent, FsWatch, FsWatcherBackend, WatchScope};
 use sigo_protocol::files::v1::{FilesRootKind, FilesWatchEventKind, FilesWatchFileChange};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::task::TaskTracker;
 
-use crate::files::FilesError;
-use crate::files::local_source::{ResolvedLocalRoot, run_readonly_git};
-use crate::files::paths::{to_posix_relative, validate_relative_path};
+use crate::error::FilesError;
+use crate::local_source::{ResolvedLocalRoot, run_readonly_git};
+use crate::paths::{to_posix_relative, validate_relative_path};
 
 /// Server-side coalescing window for batching rapid filesystem events (ADR-0038).
 pub const FILES_WATCH_COALESCE_MS: u64 = 75;
@@ -214,6 +213,7 @@ struct ActiveRootWatch {
 
 struct WatcherInner {
     backend: Box<dyn FsWatcherBackend>,
+    tasks: TaskTracker,
     roots: Mutex<HashMap<PathBuf, ActiveRootWatch>>,
     passive_listeners: Mutex<HashMap<u64, PassiveListener>>,
     release_listeners: Mutex<HashMap<u64, ReleaseListener>>,
@@ -224,12 +224,6 @@ struct WatcherInner {
 #[derive(Clone)]
 pub struct LocalFilesWatcher {
     inner: Arc<WatcherInner>,
-}
-
-impl Default for LocalFilesWatcher {
-    fn default() -> Self {
-        Self::new()
-    }
 }
 
 /// RAII subscription handle; dropping decrements ref-count and immediately releases the OS watcher at 0.
@@ -282,14 +276,14 @@ impl Drop for LocalWatchSubscription {
 }
 
 impl LocalFilesWatcher {
-    pub fn new() -> Self {
-        Self::with_backend(SystemFsWatcher)
-    }
-
-    fn with_backend(backend: impl FsWatcherBackend + 'static) -> Self {
+    pub(crate) fn with_backend(
+        backend: impl FsWatcherBackend + 'static,
+        tasks: TaskTracker,
+    ) -> Self {
         Self {
             inner: Arc::new(WatcherInner {
                 backend: Box::new(backend),
+                tasks,
                 roots: Mutex::new(HashMap::new()),
                 passive_listeners: Mutex::new(HashMap::new()),
                 release_listeners: Mutex::new(HashMap::new()),
@@ -419,8 +413,9 @@ impl LocalFilesWatcher {
         }
 
         let inner = Arc::clone(&self.inner);
+        let tasks = self.inner.tasks.clone();
         let root_path = resolved.root_path.clone();
-        tokio::spawn(async move {
+        tasks.spawn(async move {
             run_coalescer_loop(
                 inner,
                 root_handle,
@@ -681,7 +676,7 @@ mod tests {
             branch: None,
         };
         let backend = FakeFsWatcher::default();
-        let watcher = LocalFilesWatcher::with_backend(backend.clone());
+        let watcher = LocalFilesWatcher::with_backend(backend.clone(), TaskTracker::new());
         let (_tx, mut cancel) = watch::channel(false);
         let mut sub = watcher
             .watch("h1".to_owned(), &resolved, &mut cancel)
@@ -733,7 +728,10 @@ mod tests {
             branch: None,
         };
 
-        let watcher = LocalFilesWatcher::new();
+        let watcher = LocalFilesWatcher::with_backend(
+            sigo_platform::fs_watch::SystemFsWatcher,
+            TaskTracker::new(),
+        );
         assert_eq!(watcher.active_root_count(), 0);
         let (_tx, mut cancel) = watch::channel(false);
 

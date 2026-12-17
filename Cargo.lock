@@ -2341,6 +2341,7 @@ dependencies = [
  "sha2",
  "sigo-channel",
  "sigo-explainer-capture",
+ "sigo-files",
  "sigo-host-core",
  "sigo-platform",
  "sigo-protocol",
@@ -2373,6 +2374,27 @@ dependencies = [
  "tokio",
  "url",
  "webpki-roots",
+]
+
+[[package]]
+name = "sigo-files"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "herdr-client",
+ "prost",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "tokio",
+ "tokio-util",
+ "uuid",
 ]
 
 [[package]]

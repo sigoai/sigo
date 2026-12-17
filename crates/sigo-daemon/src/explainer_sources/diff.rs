@@ -3,7 +3,7 @@ use std::path::Path;
 use sigo_protocol::files::v1::FilesDiffHunk;
 use tokio::sync::watch;
 
-use crate::files::diff::{FILES_DIFF_MAX_BYTES, FILES_DIFF_MAX_HUNKS, parse_unified_diff};
+use crate::diff_support::{FILES_DIFF_MAX_BYTES, FILES_DIFF_MAX_HUNKS, parse_unified_diff};
 
 use super::git::{Git, TREE_BYTES};
 use super::{

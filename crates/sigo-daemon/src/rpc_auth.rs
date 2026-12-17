@@ -92,6 +92,25 @@ impl WorkbenchCtx {
     }
 }
 
+impl sigo_files::WorkbenchCall for WorkbenchCtx {
+    fn rpc_context(&self) -> &RpcContext {
+        &self.call
+    }
+
+    fn record_activity(&self) {
+        if let Some(relay) = self.caller.relay_context() {
+            relay.record_activity(&self.access);
+        }
+    }
+
+    fn session_id(&self) -> String {
+        match &self.caller {
+            SessionCaller::Relay(relay) => format!("relay:{}", relay.device_id),
+            SessionCaller::Local(_) => "local".to_owned(),
+        }
+    }
+}
+
 impl RpcCapability for PublicCtx {
     fn revalidate(&self) -> Result<(), Trailer> {
         Ok(())
