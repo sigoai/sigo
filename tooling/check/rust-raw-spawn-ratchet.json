@@ -14,7 +14,6 @@
     "crates/sigo-daemon/src/notifications/handoff.rs": 2,
     "crates/sigo-daemon/src/notifications/mod.rs": 1,
     "crates/sigo-daemon/src/remote_computer.rs": 5,
-    "crates/sigo-daemon/src/runtime_supervisor.rs": 5,
     "crates/sigo-rpc/src/client.rs": 1,
     "crates/sigo-rpc/src/trace.rs": 1,
     "crates/sigo-service-client/src/relay.rs": 1,

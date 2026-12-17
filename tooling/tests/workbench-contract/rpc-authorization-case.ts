@@ -113,6 +113,7 @@ const RUNTIME_INTERNAL_METHODS = [
   "/sigo.runtime.v1.RuntimeInternalService/PrepareLivePreview",
   "/sigo.runtime.v1.RuntimeInternalService/FlushSnapshots",
   "/sigo.runtime.v1.RuntimeInternalService/BotEvents",
+  "/sigo.runtime.v1.RuntimeInternalService/WatchRuntimeState",
 ] as const;
 
 function allMethods(

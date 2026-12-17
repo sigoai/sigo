@@ -9,6 +9,7 @@ mod domain_ports;
 mod rpc_auth;
 mod runtime_ports;
 mod server;
+mod state_publisher;
 mod wake;
 
 #[cfg(unix)]

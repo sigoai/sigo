@@ -23,12 +23,14 @@ use sigo_protocol::runtime::v1::{
     BotEventsRequest, BotEventsResponse, DrainRequest, DrainResponse, FlushSnapshotsRequest,
     FlushSnapshotsResponse, IdleCheckRequest, IdleCheckResponse, PrepareLivePreviewRequest,
     PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalService,
-    RuntimeInternalServiceServer, WakeRequest, WakeResponse, WakeSource, WebhookDeliverRequest,
-    WebhookDeliverResponse,
+    RuntimeInternalServiceServer, RuntimeStateUpdate, WakeRequest, WakeResponse, WakeSource,
+    WatchRuntimeStateRequest, WebhookDeliverRequest, WebhookDeliverResponse,
 };
 use sigo_protocol::skills::v1::SkillsServiceServer;
 use sigo_routines::{RoutinesRpc, RoutinesServiceState};
-use sigo_rpc::{ResponseSink, RpcRouter, StatusCode, Trailer};
+use sigo_rpc::{
+    ResponseSink, RpcCall, RpcHandlerFuture, RpcRouter, ServiceDispatcher, StatusCode, Trailer,
+};
 use sigo_skills::{SkillsRpc, SkillsServiceState};
 use sigo_store::{SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
 use sigo_types::error::codes;
@@ -44,6 +46,7 @@ use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
 use crate::runtime_ports::{
     BotStoreDirectory, ConnectorsAdapter, ModelAccessAdapter, RoutinesAdapter, SkillsAdapter,
 };
+use crate::state_publisher::RuntimeStatePublisher;
 use crate::wake::{RuntimeActivityTracker, RuntimeWakeSource};
 
 /// Rooted cancellation token hierarchy and [`TaskTracker`] for an on-demand `sigo-runtime`
@@ -104,6 +107,7 @@ struct RuntimeInternalRpc {
     bots: Arc<BotsServiceState>,
     routines: Arc<RoutinesServiceState>,
     snapshots: BotSnapshotPublisher,
+    state_publisher: RuntimeStatePublisher,
     bot_events_notify: Arc<Notify>,
     activity: RuntimeActivityTracker,
     drain_tx: watch::Sender<bool>,
@@ -134,6 +138,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         } else {
             self.routines.refresh_next_wake();
         }
+        self.state_publisher.publish_now();
         Ok(WakeResponse {
             accepted: true,
             pid: std::process::id(),
@@ -167,6 +172,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _caller: RuntimeInternalCtx,
         _request: DrainRequest,
     ) -> Result<DrainResponse, Trailer> {
+        self.state_publisher.publish_now();
         self.drain_tx.send_replace(true);
         Ok(DrainResponse { drained: true })
     }
@@ -176,9 +182,12 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _caller: RuntimeInternalCtx,
         request: WebhookDeliverRequest,
     ) -> Result<WebhookDeliverResponse, Trailer> {
-        self.routines
+        let response = self
+            .routines
             .deliver_relay_webhook_json(&request.delivery_json)
-            .await
+            .await?;
+        self.state_publisher.notify();
+        Ok(response)
     }
 
     async fn relay_sync(
@@ -186,7 +195,9 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _caller: RuntimeInternalCtx,
         _request: RelaySyncRequest,
     ) -> Result<RelaySyncResponse, Trailer> {
-        self.routines.sync_relay_webhooks().await
+        let response = self.routines.sync_relay_webhooks().await?;
+        self.state_publisher.notify();
+        Ok(response)
     }
 
     async fn prepare_live_preview(
@@ -207,10 +218,48 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         _request: FlushSnapshotsRequest,
     ) -> Result<FlushSnapshotsResponse, Trailer> {
         let resp = self.snapshots.publish_all_now().await;
+        self.state_publisher.publish_now();
         Ok(FlushSnapshotsResponse {
             published: resp.published,
             bots_published: resp.bots_published,
         })
+    }
+
+    async fn watch_runtime_state(
+        &self,
+        caller: RuntimeInternalCtx,
+        _request: WatchRuntimeStateRequest,
+        responses: ResponseSink<RuntimeStateUpdate>,
+    ) -> Result<(), Trailer> {
+        let mut rx = self.state_publisher.subscribe();
+        let mut previous: Option<sigo_protocol::runtime::v1::RuntimeStateSnapshot> = None;
+        loop {
+            let current = rx.borrow_and_update().clone();
+            if let Some(snapshot) = current {
+                let should_send = previous
+                    .as_ref()
+                    .is_none_or(|prev| prev.revision != snapshot.revision);
+                if should_send {
+                    let update = self
+                        .state_publisher
+                        .delta_from(previous.as_ref(), &snapshot);
+                    if responses.send(&update).await.is_err() {
+                        break;
+                    }
+                    previous = Some(snapshot);
+                }
+            }
+            tokio::select! {
+                biased;
+                () = caller.call().cancelled() => break,
+                changed = rx.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     async fn bot_events(
@@ -242,6 +291,44 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
             }
         }
         Ok(())
+    }
+}
+
+struct NotifyingDispatcher<S> {
+    inner: S,
+    publisher: RuntimeStatePublisher,
+}
+
+fn notifying<S>(inner: S, publisher: &RuntimeStatePublisher) -> NotifyingDispatcher<S> {
+    NotifyingDispatcher {
+        inner,
+        publisher: publisher.clone(),
+    }
+}
+
+impl<S: ServiceDispatcher<RuntimeAuthorizer>> ServiceDispatcher<RuntimeAuthorizer>
+    for NotifyingDispatcher<S>
+{
+    fn service_name(&self) -> &'static str {
+        self.inner.service_name()
+    }
+
+    fn dispatch(
+        &self,
+        method: &str,
+        authorizer: &RuntimeAuthorizer,
+        caller: &DaemonPeer,
+        call: RpcCall,
+    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
+        let publisher = self.publisher.clone();
+        let inner = self.inner.dispatch(method, authorizer, caller, call)?;
+        Ok(inner.map(|future| {
+            Box::pin(async move {
+                let outcome = future.await;
+                publisher.notify();
+                outcome
+            }) as RpcHandlerFuture
+        }))
     }
 }
 
@@ -360,10 +447,18 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     }
 
     let bot_events_notify = Arc::new(Notify::new());
+    let state_publisher = RuntimeStatePublisher::new(
+        config.state_dir.clone(),
+        config.environment_id.clone(),
+        Arc::clone(&bots_state),
+        Arc::clone(&routines_state),
+    );
     {
         let notify = Arc::clone(&bot_events_notify);
+        let publisher = state_publisher.clone();
         routines_state.set_on_change(Arc::new(move || {
             notify.notify_waiters();
+            publisher.notify();
         }));
     }
 
@@ -383,31 +478,47 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         &lifecycle.tracker,
         lifecycle.snapshot_publisher_token.clone(),
     );
+    state_publisher.spawn_loop(
+        &lifecycle.tracker,
+        lifecycle.snapshot_publisher_token.clone(),
+        bots_state.subscribe_events(),
+    );
 
     let mut router = RpcRouter::new(RuntimeAuthorizer)
-        .with_service(BotsServiceServer::new(BotsRpc::new(Arc::clone(
-            &bots_state,
-        ))))
-        .with_service(BotSnapshotsServiceServer::new(BotSnapshotsRpc::new(
-            snapshots_state,
-        )))
-        .with_service(ModelAccessServiceServer::new(ModelAccessRpc::new(
-            Arc::clone(&model_access_state),
-        )))
-        .with_service(RoutinesServiceServer::new(RoutinesRpc::new(Arc::clone(
-            &routines_state,
-        ))))
-        .with_service(SkillsServiceServer::new(SkillsRpc::new(skills_state)))
+        .with_service(notifying(
+            BotsServiceServer::new(BotsRpc::new(Arc::clone(&bots_state))),
+            &state_publisher,
+        ))
+        .with_service(notifying(
+            BotSnapshotsServiceServer::new(BotSnapshotsRpc::new(snapshots_state)),
+            &state_publisher,
+        ))
+        .with_service(notifying(
+            ModelAccessServiceServer::new(ModelAccessRpc::new(Arc::clone(&model_access_state))),
+            &state_publisher,
+        ))
+        .with_service(notifying(
+            RoutinesServiceServer::new(RoutinesRpc::new(Arc::clone(&routines_state))),
+            &state_publisher,
+        ))
+        .with_service(notifying(
+            SkillsServiceServer::new(SkillsRpc::new(skills_state)),
+            &state_publisher,
+        ))
         .with_service(RuntimeInternalServiceServer::new(RuntimeInternalRpc {
             bots: Arc::clone(&bots_state),
             routines: routines_state,
             snapshots: snapshot_publisher,
+            state_publisher: state_publisher.clone(),
             bot_events_notify,
             activity,
             drain_tx,
         }));
     if let Some(conn_state) = connectors_state {
-        router = router.with_service(ConnectorsServiceServer::new(ConnectorsRpc::new(conn_state)));
+        router = router.with_service(notifying(
+            ConnectorsServiceServer::new(ConnectorsRpc::new(conn_state)),
+            &state_publisher,
+        ));
     }
     let router = Arc::new(router);
 
@@ -490,6 +601,7 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     .await;
     bots_state.shutdown();
     model_access_state.shutdown();
+    state_publisher.publish_now();
     lifecycle.tracker.close();
     lifecycle.tracker.wait().await;
     bots_store.close();

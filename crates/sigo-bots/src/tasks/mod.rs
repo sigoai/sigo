@@ -98,6 +98,10 @@ impl TaskStoreHandle {
         self.store.list_tasks(Some(bot_id))
     }
 
+    pub fn list_all_tasks(&self) -> Result<Vec<BotTask>, StoreError> {
+        self.store.list_tasks(None)
+    }
+
     pub fn list_delegated_answers(
         &self,
         bot_id: &str,

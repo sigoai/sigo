@@ -46,6 +46,7 @@ pub use store::BotsStore;
 pub use tasks::store::{BotDelegatedAnswer, BotTask, BotTaskCriterion, BotTerminalRef};
 pub use tasks::{CreateTaskToolError, StartRunError, TaskCoordinator, TaskStoreHandle};
 pub use turns::provider::ResolvedBrainTarget;
+pub use turns::store::DecisionCardView;
 pub use turns::{StreamEventEnvelope, TurnEngine, TurnSupervisor};
 
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.

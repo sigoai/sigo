@@ -525,6 +525,70 @@ impl RoutineStore {
         })
     }
 
+    pub fn list_muted_bot_ids(&self) -> Result<Vec<String>, StoreError> {
+        self.sqlite.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT bot_id FROM routine_bot_preferences
+                 WHERE notifications_muted = 1
+                 ORDER BY bot_id ASC",
+            )?;
+            let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })
+    }
+
+    pub fn has_webhook_endpoints(&self) -> Result<bool, StoreError> {
+        self.sqlite.read(|conn| {
+            let exists: Option<i32> = conn
+                .query_row(
+                    "SELECT 1 FROM routine_webhook_endpoints LIMIT 1",
+                    [],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            Ok(exists.is_some())
+        })
+    }
+
+    /// Non-suppressed Routine outputs retained for Bot push alerts (newest first).
+    pub fn list_pushable_outputs(
+        &self,
+        limit: i64,
+    ) -> Result<Vec<crate::store::PushableRoutineOutput>, StoreError> {
+        self.sqlite.read(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT o.id, o.routine_id, o.bot_id, o.turn_id, r.name,
+                        o.trigger_summary, o.output_text, o.created_at
+                 FROM routine_outputs o
+                 INNER JOIN routine_routines r ON r.id = o.routine_id
+                 WHERE o.push_suppressed_reason IS NULL
+                 ORDER BY o.created_at DESC, o.id DESC
+                 LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![limit], |row| {
+                Ok(crate::store::PushableRoutineOutput {
+                    output_id: row.get(0)?,
+                    routine_id: row.get(1)?,
+                    bot_id: row.get(2)?,
+                    turn_id: row.get(3)?,
+                    routine_name: row.get(4)?,
+                    trigger_summary: row.get(5)?,
+                    output_text: row.get(6)?,
+                    created_at: row.get(7)?,
+                })
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })
+    }
+
     /// Returns the distinct Bot ids with queued deliveries for enabled routines.
     pub fn queued_delivery_bot_ids(&self) -> Result<Vec<String>, StoreError> {
         self.sqlite.read(|conn| {

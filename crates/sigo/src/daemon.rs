@@ -321,6 +321,32 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
             StartOutcome::Started(mut daemon) => {
                 let probe_state_dir = state_dir.clone();
                 daemon.supervision.register_probe(move || {
+                    let snapshot_path =
+                        sigo_protocol::runtime_state::runtime_state_path(&probe_state_dir);
+                    let db_path = probe_state_dir.join("bots.sqlite");
+                    let snapshot = sigo_protocol::runtime_state::read_runtime_state(&probe_state_dir)
+                        .ok()
+                        .flatten();
+                    let snapshot_is_fresh = match (
+                        std::fs::metadata(&snapshot_path).and_then(|meta| meta.modified()),
+                        std::fs::metadata(&db_path).and_then(|meta| meta.modified()),
+                    ) {
+                        (Ok(snapshot_time), Ok(db_time)) => snapshot_time >= db_time,
+                        (Ok(_), Err(_)) => true,
+                        _ => false,
+                    };
+                    if let Some(snapshot) = snapshot.filter(|_| snapshot_is_fresh) {
+                        return snapshot
+                            .degraded_connectors
+                            .into_iter()
+                            .map(|item| DegradedCapability {
+                                module: format!("connector:{}", item.connection_id),
+                                code: DegradedCapabilityCode::CredentialUnavailable as i32,
+                                message: item.message,
+                                recovery_action: item.recovery_action,
+                            })
+                            .collect();
+                    }
                     sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(
                         &probe_state_dir,
                     )

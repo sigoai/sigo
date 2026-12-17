@@ -10,7 +10,7 @@ mod turns;
 mod types;
 
 pub(crate) use helpers::*;
-pub(crate) use types::*;
+pub use types::*;
 
 use serde_json::Value;
 use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};

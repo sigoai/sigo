@@ -8,11 +8,12 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rusqlite::{Connection, params};
 use serde::Deserialize;
 use sigo_daemon::cloud_host::{CloudHostConfig, CloudHostReporter, QuotaFlushHook};
 use sigo_daemon::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use sigo_host_core::{EnvironmentStore, SupervisionRegistry, ensure_private_socket_dir};
+use sigo_protocol::runtime::v1::{RuntimeBot, RuntimeDemand, RuntimeRoutine, RuntimeStateSnapshot};
+use sigo_protocol::runtime_state::write_runtime_state;
 use sigo_service_client::cloud::{CloudEnvironmentState, CloudWakeOutcome};
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
@@ -52,29 +53,31 @@ fn seed_environment_sqlite(
 }
 
 fn seed_scheduled_routine(state_dir: &Path, next_run_at_ms: i64) {
-    let conn = Connection::open(state_dir.join("bots.sqlite")).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE bot_bots (id TEXT PRIMARY KEY, status TEXT NOT NULL);
-         CREATE TABLE routine_routines (
-             id TEXT PRIMARY KEY,
-             bot_id TEXT NOT NULL,
-             enabled INTEGER NOT NULL,
-             trigger_kind TEXT NOT NULL,
-             next_run_at INTEGER
-         );",
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO bot_bots (id, status) VALUES ('bot-cloud-1', 'active')",
-        [],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO routine_routines (id, bot_id, enabled, trigger_kind, next_run_at)
-         VALUES ('rt-cloud-1', 'bot-cloud-1', 1, 'schedule', ?1)",
-        params![next_run_at_ms],
-    )
-    .unwrap();
+    let snapshot = RuntimeStateSnapshot {
+        revision: 1,
+        has_configured_work: true,
+        has_webhook_endpoints: false,
+        demand: Some(RuntimeDemand {
+            wake_now: false,
+            next_wake_at_ms: Some(next_run_at_ms),
+        }),
+        bots: vec![RuntimeBot {
+            id: "bot-cloud-1".to_owned(),
+            name: "Cloud Bot".to_owned(),
+            status: "active".to_owned(),
+            notifications_muted: false,
+        }],
+        routines: vec![RuntimeRoutine {
+            id: "rt-cloud-1".to_owned(),
+            bot_id: "bot-cloud-1".to_owned(),
+            name: "Cloud Routine".to_owned(),
+            enabled: true,
+            trigger_kind: "schedule".to_owned(),
+            next_run_at_ms: Some(next_run_at_ms),
+        }],
+        ..Default::default()
+    };
+    write_runtime_state(state_dir, &snapshot).unwrap();
 }
 
 #[tokio::test]

@@ -49,13 +49,25 @@ use crate::schedule::{
     initial_next_run_at, validate_schedule_trigger,
 };
 use crate::store::{
-    CasFailure, InsertRoutineParams, InsertRoutineProposal, RoutineStore, UpdateRoutineParams,
-    UpsertWebhookEndpoint, WebhookEndpointRecord,
+    CasFailure, InsertRoutineParams, InsertRoutineProposal, PushableRoutineOutput, RoutineStore,
+    UpdateRoutineParams, UpsertWebhookEndpoint, WebhookEndpointRecord,
 };
 
 const MAX_ROUTINE_NAME_CHARS: usize = 120;
 const MAX_ROUTINE_INSTRUCTIONS_CHARS: usize = 4_000;
 const MAX_TRIGGER_SUMMARY_CHARS: usize = 400;
+const MAX_PUSHABLE_ROUTINE_OUTPUTS: i64 = 100;
+
+/// Compact Routine state projected into `<state_dir>/runtime-state.pb` (ADR-0082).
+#[derive(Debug, Clone, Default)]
+pub struct RoutineRuntimeSnapshot {
+    pub routines: Vec<RoutineSummary>,
+    pub due_now: bool,
+    pub next_wake_at_ms: Option<i64>,
+    pub has_webhook_endpoints: bool,
+    pub muted_bot_ids: Vec<String>,
+    pub pushable_outputs: Vec<PushableRoutineOutput>,
+}
 
 /// Callback notified whenever Routine outputs or Bot mute preferences change.
 pub type RoutineChangeHook = Arc<dyn Fn() + Send + Sync>;
@@ -182,6 +194,51 @@ impl RoutinesServiceState {
         })
     }
 
+    /// Projects all Routine demand, webhook endpoints, mute preferences, and pushable outputs
+    /// for the Runtime state snapshot.
+    pub fn runtime_snapshot(&self, now_ms: i64) -> RoutineRuntimeSnapshot {
+        let routines = self.store.list_routines(None).unwrap_or_default();
+        let mut due_now = false;
+        let mut next_wake_at_ms: Option<i64> = None;
+        for routine in &routines {
+            if !routine.enabled {
+                continue;
+            }
+            let trigger_kind = routine_trigger_kind(routine);
+            if !matches!(trigger_kind, "schedule" | "condition") {
+                continue;
+            }
+            let active = BotId::try_from(routine.bot_id.clone())
+                .ok()
+                .and_then(|id| self.bots.is_bot_active(&id).ok())
+                .unwrap_or(true);
+            if !active {
+                continue;
+            }
+            if routine.has_next_run_at {
+                if routine.next_run_at <= now_ms {
+                    due_now = true;
+                } else {
+                    next_wake_at_ms = Some(match next_wake_at_ms {
+                        Some(current) => current.min(routine.next_run_at),
+                        None => routine.next_run_at,
+                    });
+                }
+            }
+        }
+        RoutineRuntimeSnapshot {
+            routines,
+            due_now,
+            next_wake_at_ms,
+            has_webhook_endpoints: self.store.has_webhook_endpoints().unwrap_or(false),
+            muted_bot_ids: self.store.list_muted_bot_ids().unwrap_or_default(),
+            pushable_outputs: self
+                .store
+                .list_pushable_outputs(MAX_PUSHABLE_ROUTINE_OUTPUTS)
+                .unwrap_or_default(),
+        }
+    }
+
     pub fn register_pending_proposal_url(&self, card_id: String, url: String, routine_id: String) {
         self.pending_proposal_urls
             .lock_unpoisoned()
@@ -300,6 +357,7 @@ impl RoutinesServiceState {
             .map_err(internal_err)?
             .map_err(internal_err)?;
         self.refresh_next_wake();
+        self.notify_changed();
 
         Ok(CreateRoutineResponse {
             routine: Some(routine),
@@ -442,6 +500,7 @@ impl RoutinesServiceState {
             Err(CasFailure::VersionConflict) => return Err(version_conflict()),
         };
         self.refresh_next_wake();
+        self.notify_changed();
 
         Ok(UpdateRoutineResponse {
             routine: Some(updated),
@@ -496,6 +555,7 @@ impl RoutinesServiceState {
             Err(CasFailure::VersionConflict) => return Err(version_conflict()),
         };
         self.refresh_next_wake();
+        self.notify_changed();
         Ok(ToggleRoutineResponse {
             routine: Some(routine),
         })
@@ -522,6 +582,7 @@ impl RoutinesServiceState {
         match res {
             Ok(()) => {
                 self.refresh_next_wake();
+                self.notify_changed();
                 Ok(DeleteRoutineResponse {
                     deleted: true,
                     routine_id: req.routine_id,

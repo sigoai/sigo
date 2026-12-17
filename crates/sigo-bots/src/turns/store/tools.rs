@@ -341,6 +341,25 @@ impl TurnStore {
         })
     }
 
+    /// Decision cards in the four pushable categories for the Runtime state snapshot.
+    pub fn list_push_decision_cards(&self) -> Result<Vec<DecisionCardView>, StoreError> {
+        self.sqlite.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, scope_id, kind, status, version, payload_json, answer_json,
+                        answered_by, stale_reason, created_at, updated_at, expires_at, settled_at
+                 FROM bot_decision_cards
+                 WHERE kind IN ('guardrail', 'delivery', 'error', 'question')
+                 ORDER BY created_at ASC, id ASC",
+            )?;
+            let rows = stmt.query_map([], map_card_row)?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r?);
+            }
+            Ok(out)
+        })
+    }
+
     pub fn get_decision_card(&self, card_id: &str) -> Result<Option<DecisionCardView>, StoreError> {
         let card_id = card_id.to_owned();
         self.sqlite

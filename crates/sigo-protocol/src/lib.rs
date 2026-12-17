@@ -28,6 +28,8 @@ pub mod conversations {
 
 pub mod descriptor;
 
+pub mod runtime_state;
+
 pub mod environment {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.environment.v1.rs"));

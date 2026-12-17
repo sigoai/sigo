@@ -121,6 +121,13 @@ impl BotsServiceState {
         crate::tasks::TaskStoreHandle::new(self.core.task_store.clone())
     }
 
+    /// Decision cards in the four pushable categories for the Runtime state snapshot.
+    pub fn list_push_decision_cards(
+        &self,
+    ) -> Result<Vec<crate::turns::store::DecisionCardView>, StoreError> {
+        self.core.turn_store.list_push_decision_cards()
+    }
+
     pub fn publish_model_readiness(&self, bot_ids: Option<&[String]>) {
         self.turns.publish_model_readiness(bot_ids);
     }
