@@ -13,5 +13,5 @@ pub mod service;
 pub mod sign_in;
 pub mod store;
 
-pub use service::{ModelAccessServiceState, register_model_access_handlers};
+pub use service::{ModelAccessRpc, ModelAccessServiceState};
 pub use store::{MODEL_ACCESS_SCHEMA_PLAN, ModelAccessStore, ModelStoreError};

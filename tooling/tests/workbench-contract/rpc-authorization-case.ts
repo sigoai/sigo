@@ -1,7 +1,10 @@
 import { expect } from "@playwright/test";
 
 import {
+  BotSnapshotsService,
+  BotsService,
   ComputerService,
+  ConnectorsService,
   ConversationsService,
   decodeResponseFrame,
   DeviceAccessService,
@@ -9,9 +12,12 @@ import {
   encodeProto,
   EnvironmentService,
   FilesService,
+  ModelAccessService,
   OwnerAccessService,
   RemoteComputerService,
   RemoteComputerTargetService,
+  RoutinesService,
+  SkillsService,
   StatusCode,
   WorkspaceReplicaService,
   type ProtoMethodSpec,
@@ -59,6 +65,15 @@ function allMethods(
   return Object.values(service.method).map((method) => [method, policy]);
 }
 
+const RUNTIME_SERVICES = [
+  BotsService,
+  BotSnapshotsService,
+  ModelAccessService,
+  ConnectorsService,
+  RoutinesService,
+  SkillsService,
+] as const;
+
 const MIGRATED_SERVICES = [
   EnvironmentService,
   DeviceAccessService,
@@ -69,6 +84,13 @@ const MIGRATED_SERVICES = [
   ComputerService,
   RemoteComputerService,
   RemoteComputerTargetService,
+  ...RUNTIME_SERVICES,
+] as const;
+
+const RUNTIME_INTERNAL_METHODS = [
+  "/sigo.runtime.v1.RuntimeInternalService/Wake",
+  "/sigo.runtime.v1.RuntimeInternalService/IdleCheck",
+  "/sigo.runtime.v1.RuntimeInternalService/Drain",
 ] as const;
 
 /** Policy of every method of every migrated service (`device.logout` stays last). */
@@ -93,6 +115,7 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
   ...allMethods(ComputerService, LOCAL_OWNER),
   ...allMethods(RemoteComputerService, LOCAL_OWNER),
   ...allMethods(RemoteComputerTargetService, TRUSTED_RELAY_DEVICE),
+  ...RUNTIME_SERVICES.flatMap((service) => allMethods(service, WORKBENCH)),
   // Last: it ends the session of a trusted device.
   [device.logout, RELAY_DEVICE],
 ]);
@@ -110,10 +133,31 @@ async function trailerOf(session: Session, method: ProtoMethodSpec, sendRequest:
     }
     for await (const raw of stream.messages) {
       const frame = decodeResponseFrame(method.output, raw);
+      if (frame.kind === "message" && method.methodKind === "server_streaming") {
+        return { status: StatusCode.OK, domainCode: "" };
+      }
       if (frame.kind === "trailer")
         return { status: frame.trailer.status, domainCode: frame.trailer.domainCode };
     }
     throw new Error(`${method.path} ended without a trailer.`);
+  } finally {
+    stream.reset();
+  }
+}
+
+/** Opens an unmounted path without sending a request and returns its rejection trailer. */
+async function rawTrailerOf(session: Session, path: string) {
+  const stream = session.openStream({
+    priority: "control",
+    metadata: encodeOpenHeader({ method: path, deadlineMs: 10_000, traceId: "contract" }),
+  });
+  try {
+    for await (const raw of stream.messages) {
+      const frame = decodeResponseFrame(environment.hello.output, raw);
+      if (frame.kind === "trailer")
+        return { status: frame.trailer.status, domainCode: frame.trailer.domainCode };
+    }
+    throw new Error(`${path} ended without a trailer.`);
   } finally {
     stream.reset();
   }
@@ -130,6 +174,12 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
 
     for (const { kind, session } of await env.rpcCallers()) {
       try {
+        for (const path of RUNTIME_INTERNAL_METHODS) {
+          expect(await rawTrailerOf(session, path), `${kind} ${path}`).toEqual({
+            status: StatusCode.UNIMPLEMENTED,
+            domainCode: "",
+          });
+        }
         for (const [method, policy] of POLICIES) {
           const rejection = policy[kind];
           const label = `${kind} ${method.path}`;
@@ -153,7 +203,12 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
             });
           else
             expect(
-              [StatusCode.OK, StatusCode.INVALID_ARGUMENT, StatusCode.FAILED_PRECONDITION],
+              [
+                StatusCode.OK,
+                StatusCode.INVALID_ARGUMENT,
+                StatusCode.NOT_FOUND,
+                StatusCode.FAILED_PRECONDITION,
+              ],
               label,
             ).toContain(status);
         }

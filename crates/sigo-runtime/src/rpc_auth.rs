@@ -1,0 +1,160 @@
+//! Authorization of every generated RPC service hosted inside `sigo-runtime` (ADR-0081).
+//!
+//! `sigo-runtime` accepts connections solely over the inherited private Unix socketpair created by
+//! `sigo-daemon`. `sigo-daemon` enforces external workbench authorization before forwarding
+//! external RPCs, so `RuntimeAuthorizer` admits `AUTH_POLICY_WORKBENCH` and
+//! `AUTH_POLICY_INTERNAL_RUNTIME` from [`DaemonPeer`] and refuses every other policy.
+
+use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
+use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer};
+
+/// The sole peer on the inherited private Unix socketpair: the parent `Host daemon`.
+#[derive(Debug, Clone, Copy)]
+pub struct DaemonPeer;
+
+/// `AUTH_POLICY_PUBLIC_NEGOTIATION`: unreachable inside `sigo-runtime`.
+pub enum PublicCtx {}
+
+/// `AUTH_POLICY_LOCAL_OWNER`: unreachable inside `sigo-runtime`.
+pub enum LocalOwnerCtx {}
+
+/// `AUTH_POLICY_RELAY_DEVICE`: unreachable inside `sigo-runtime`.
+pub enum RelayDeviceCtx {}
+
+/// `AUTH_POLICY_TRUSTED_RELAY_DEVICE`: unreachable inside `sigo-runtime`.
+pub enum TrustedRelayCtx {}
+
+/// `AUTH_POLICY_WORKBENCH`: forwarded from `Host daemon` after workbench authorization.
+pub struct WorkbenchCtx {
+    call: RpcContext,
+}
+
+/// `AUTH_POLICY_INTERNAL_RUNTIME`: private control RPC sent by `Host daemon`.
+pub struct RuntimeInternalCtx {
+    call: RpcContext,
+}
+
+impl WorkbenchCtx {
+    pub fn call(&self) -> &RpcContext {
+        &self.call
+    }
+}
+
+impl RuntimeInternalCtx {
+    pub fn call(&self) -> &RpcContext {
+        &self.call
+    }
+}
+
+impl RpcCapability for PublicCtx {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        match *self {}
+    }
+}
+
+impl RpcCapability for LocalOwnerCtx {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        match *self {}
+    }
+}
+
+impl RpcCapability for RelayDeviceCtx {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        match *self {}
+    }
+}
+
+impl RpcCapability for TrustedRelayCtx {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        match *self {}
+    }
+}
+
+impl RpcCapability for WorkbenchCtx {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+impl RpcCapability for RuntimeInternalCtx {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+/// Maps `.proto` auth policies onto [`DaemonPeer`] inside the `sigo-runtime` process.
+pub struct RuntimeAuthorizer;
+
+fn unsupported_policy() -> Trailer {
+    Trailer::error(
+        StatusCode::PermissionDenied,
+        DOMAIN_CODE_PERMISSION_DENIED,
+        "This RPC policy is not served by the Runtime process.",
+    )
+}
+
+impl RpcAuthorizer for RuntimeAuthorizer {
+    type Caller = DaemonPeer;
+    type PublicCtx = PublicCtx;
+    type LocalOwnerCtx = LocalOwnerCtx;
+    type RelayDeviceCtx = RelayDeviceCtx;
+    type TrustedRelayCtx = TrustedRelayCtx;
+    type WorkbenchCtx = WorkbenchCtx;
+    type RuntimeInternalCtx = RuntimeInternalCtx;
+
+    fn caller_kind(&self, _caller: &DaemonPeer) -> &'static str {
+        "daemon"
+    }
+
+    fn authorize_public(
+        &self,
+        _caller: &DaemonPeer,
+        _context: RpcContext,
+    ) -> Result<PublicCtx, Trailer> {
+        Err(unsupported_policy())
+    }
+
+    fn authorize_local_owner(
+        &self,
+        _caller: &DaemonPeer,
+        _context: RpcContext,
+    ) -> Result<LocalOwnerCtx, Trailer> {
+        Err(unsupported_policy())
+    }
+
+    fn authorize_relay_device(
+        &self,
+        _caller: &DaemonPeer,
+        _context: RpcContext,
+    ) -> Result<RelayDeviceCtx, Trailer> {
+        Err(unsupported_policy())
+    }
+
+    fn authorize_trusted_relay(
+        &self,
+        _caller: &DaemonPeer,
+        _context: RpcContext,
+    ) -> Result<TrustedRelayCtx, Trailer> {
+        Err(unsupported_policy())
+    }
+
+    fn authorize_workbench(
+        &self,
+        _caller: &DaemonPeer,
+        context: RpcContext,
+    ) -> Result<WorkbenchCtx, Trailer> {
+        Ok(WorkbenchCtx { call: context })
+    }
+
+    fn authorize_runtime_internal(
+        &self,
+        _caller: &DaemonPeer,
+        context: RpcContext,
+    ) -> Result<RuntimeInternalCtx, Trailer> {
+        Ok(RuntimeInternalCtx { call: context })
+    }
+
+    fn authorize_remote_write(&self, _caller: &DaemonPeer) -> Result<(), Trailer> {
+        Ok(())
+    }
+}

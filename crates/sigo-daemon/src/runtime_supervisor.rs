@@ -27,18 +27,17 @@ use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rusqlite::OptionalExtension;
-use serde::{Deserialize, Serialize};
 use sigo_channel::mux_frames::StreamOptions;
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 #[cfg(unix)]
 use sigo_platform::fd::InheritableFd;
+use sigo_protocol::DOMAIN_CODE_RUNTIME_UNAVAILABLE;
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
-use sigo_protocol::{
-    DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_RUNTIME_INTERNAL_BOT_EVENTS,
-    METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS,
-    METHOD_RUNTIME_INTERNAL_IDLE_CHECK, METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
-    METHOD_RUNTIME_INTERNAL_RELAY_SYNC, METHOD_RUNTIME_INTERNAL_WAKE,
-    METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
+use sigo_protocol::runtime::v1::{
+    BotEventsRequest, DrainRequest, FlushSnapshotsRequest, IdleCheckRequest,
+    PrepareLivePreviewRequest, PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse,
+    RuntimeInternalServiceClient, WakeRequest, WakeResponse, WakeSource, WebhookDeliverRequest,
+    WebhookDeliverResponse,
 };
 use sigo_rpc::{
     FRAME_TRAILER, OpenHeader, RpcCallOptions, RpcClient, StatusCode, Trailer, encode_open_header,
@@ -77,8 +76,7 @@ const RUNTIME_IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(5);
 const RUNTIME_DRAIN_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Trigger source for waking the on-demand Runtime process.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeWakeSource {
     Request,
     Schedule,
@@ -86,72 +84,15 @@ pub enum RuntimeWakeSource {
     ConditionCheck,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct InternalWakeRequest {
-    source: RuntimeWakeSource,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    detail: Option<String>,
-}
-
-/// Acknowledgement returned by a successful Runtime wake.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RuntimeWakeAck {
-    pub accepted: bool,
-    pub pid: u32,
-    pub active_leases: usize,
-    pub next_wake_at_ms: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct InternalIdleCheckResponse {
-    idle: bool,
-    active_leases: usize,
-    next_wake_at_ms: Option<i64>,
-}
-
-/// Acknowledgement returned by Runtime after ingesting a Relay `webhook:deliver` control frame.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RuntimeWebhookDeliverAck {
-    pub ack: bool,
-    pub outcome: String,
-    pub delivery_id: String,
-    pub next_wake_at_ms: Option<i64>,
-}
-
-/// Summary returned by Runtime after Relay-ready webhook route sync and mailbox drain.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RuntimeRelaySyncAck {
-    pub routes_synced: usize,
-    pub deliveries_processed: usize,
-    pub next_wake_at_ms: Option<i64>,
-}
-
-/// Request sent from `sigo-daemon` to `sigo-runtime` before issuing a Live Preview grant.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct InternalPreparePreviewRequest {
-    bot_id: String,
-    proof_id: String,
-    wake: bool,
-}
-
-/// Response returned by `sigo-runtime` describing whether a Delivery Proof is previewable.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimePreparePreviewAck {
-    pub ok: bool,
-    #[serde(default)]
-    pub reason: Option<String>,
-    #[serde(default)]
-    pub note: Option<String>,
-    #[serde(default)]
-    pub proof_id: Option<String>,
-    #[serde(default)]
-    pub bot_id: Option<String>,
-    #[serde(default)]
-    pub title: Option<String>,
-    #[serde(default)]
-    pub target_url: Option<String>,
+impl RuntimeWakeSource {
+    fn into_proto(self) -> WakeSource {
+        match self {
+            Self::Request => WakeSource::Request,
+            Self::Schedule => WakeSource::Schedule,
+            Self::Webhook => WakeSource::Webhook,
+            Self::ConditionCheck => WakeSource::ConditionCheck,
+        }
+    }
 }
 
 /// Classified Runtime child exit categories (ADR-0068).
@@ -659,7 +600,7 @@ struct ActiveRuntime {
     generation: u64,
     pid: u32,
     session: MuxSession,
-    rpc: RpcClient,
+    internal: RuntimeInternalServiceClient,
     expected_exit: Arc<AtomicBool>,
     exit_rx: AsyncMutex<Option<oneshot::Receiver<RuntimeExitClass>>>,
 }
@@ -766,10 +707,9 @@ impl RuntimeSupervisor {
             return;
         };
         let _ = rt
-            .rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS,
-                Vec::new(),
+            .internal
+            .flush_snapshots(
+                &FlushSnapshotsRequest {},
                 RpcCallOptions {
                     deadline_ms: 5_000,
                     ..Default::default()
@@ -781,11 +721,10 @@ impl RuntimeSupervisor {
     fn spawn_bot_events_watcher(&self, runtime: Arc<ActiveRuntime>) {
         let sup = self.clone();
         tokio::spawn(async move {
-            let Ok(mut call) = runtime
-                .rpc
-                .server_stream_bytes(
-                    METHOD_RUNTIME_INTERNAL_BOT_EVENTS,
-                    Vec::new(),
+            let Ok(mut stream) = runtime
+                .internal
+                .bot_events(
+                    &BotEventsRequest {},
                     RpcCallOptions {
                         deadline_ms: 0,
                         ..Default::default()
@@ -795,7 +734,7 @@ impl RuntimeSupervisor {
             else {
                 return;
             };
-            while let Ok(Some(_)) = call.recv_response_bytes().await {
+            while let Ok(Some(_)) = stream.recv().await {
                 sup.notify_bots_changed();
             }
         });
@@ -867,20 +806,16 @@ impl RuntimeSupervisor {
         &self,
         source: RuntimeWakeSource,
         detail: Option<String>,
-    ) -> Result<RuntimeWakeAck, RuntimeUnavailable> {
+    ) -> Result<WakeResponse, RuntimeUnavailable> {
         let _guard = self.enter_in_flight();
         let active = self.ensure_active(source).await?;
-        let payload = serde_json::to_vec(&InternalWakeRequest { source, detail }).map_err(|e| {
-            RuntimeUnavailable {
-                message: format!("Failed to encode Runtime wake request: {e}"),
-                retry_after_ms: None,
-            }
-        })?;
-        let raw = active
-            .rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_WAKE,
-                payload,
+        let ack = active
+            .internal
+            .wake(
+                &WakeRequest {
+                    source: source.into_proto() as i32,
+                    detail,
+                },
                 RpcCallOptions {
                     deadline_ms: 5_000,
                     ..Default::default()
@@ -889,11 +824,6 @@ impl RuntimeSupervisor {
             .await
             .map_err(|err| RuntimeUnavailable {
                 message: format!("Runtime wake failed: {err}"),
-                retry_after_ms: None,
-            })?;
-        let ack: RuntimeWakeAck =
-            serde_json::from_slice(&raw).map_err(|err| RuntimeUnavailable {
-                message: format!("Invalid Runtime wake response: {err}"),
                 retry_after_ms: None,
             })?;
         self.schedule_wake_at(ack.next_wake_at_ms);
@@ -906,14 +836,15 @@ impl RuntimeSupervisor {
     pub async fn deliver_relay_webhook(
         &self,
         delivery_json: &str,
-    ) -> Result<RuntimeWebhookDeliverAck, RuntimeUnavailable> {
+    ) -> Result<WebhookDeliverResponse, RuntimeUnavailable> {
         let _guard = self.enter_in_flight();
         let active = self.ensure_active(RuntimeWakeSource::Webhook).await?;
-        let raw = active
-            .rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER,
-                delivery_json.as_bytes().to_vec(),
+        let ack = active
+            .internal
+            .webhook_deliver(
+                &WebhookDeliverRequest {
+                    delivery_json: delivery_json.to_owned(),
+                },
                 RpcCallOptions {
                     deadline_ms: 15_000,
                     ..Default::default()
@@ -924,11 +855,6 @@ impl RuntimeSupervisor {
                 message: format!("Runtime webhook delivery failed: {err}"),
                 retry_after_ms: None,
             })?;
-        let ack: RuntimeWebhookDeliverAck =
-            serde_json::from_slice(&raw).map_err(|err| RuntimeUnavailable {
-                message: format!("Invalid Runtime webhook delivery response: {err}"),
-                retry_after_ms: None,
-            })?;
         self.schedule_wake_at(ack.next_wake_at_ms);
         self.notify_bots_changed();
         Ok(ack)
@@ -936,14 +862,13 @@ impl RuntimeSupervisor {
 
     /// Wakes Runtime (if stopped) on Relay reconnect to register any unsynced webhook routes and
     /// drain the signed HTTP fallback mailbox.
-    pub async fn sync_relay_webhooks(&self) -> Result<RuntimeRelaySyncAck, RuntimeUnavailable> {
+    pub async fn sync_relay_webhooks(&self) -> Result<RelaySyncResponse, RuntimeUnavailable> {
         let _guard = self.enter_in_flight();
         let active = self.ensure_active(RuntimeWakeSource::Webhook).await?;
-        let raw = active
-            .rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_RELAY_SYNC,
-                Vec::new(),
+        let ack = active
+            .internal
+            .relay_sync(
+                &RelaySyncRequest {},
                 RpcCallOptions {
                     deadline_ms: 15_000,
                     ..Default::default()
@@ -952,11 +877,6 @@ impl RuntimeSupervisor {
             .await
             .map_err(|err| RuntimeUnavailable {
                 message: format!("Runtime relay webhook sync failed: {err}"),
-                retry_after_ms: None,
-            })?;
-        let ack: RuntimeRelaySyncAck =
-            serde_json::from_slice(&raw).map_err(|err| RuntimeUnavailable {
-                message: format!("Invalid Runtime relay sync response: {err}"),
                 retry_after_ms: None,
             })?;
         self.schedule_wake_at(ack.next_wake_at_ms);
@@ -971,23 +891,20 @@ impl RuntimeSupervisor {
         bot_id: &str,
         proof_id: &str,
         wake: bool,
-    ) -> Result<RuntimePreparePreviewAck, Trailer> {
+    ) -> Result<PrepareLivePreviewResponse, Trailer> {
         let _guard = self.enter_in_flight();
         let active = self
             .ensure_active(RuntimeWakeSource::Request)
             .await
             .map_err(|unavail| unavail.into_trailer())?;
-        let payload = serde_json::to_vec(&InternalPreparePreviewRequest {
-            bot_id: bot_id.to_owned(),
-            proof_id: proof_id.to_owned(),
-            wake,
-        })
-        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?;
-        let raw = active
-            .rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW,
-                payload,
+        active
+            .internal
+            .prepare_live_preview(
+                &PrepareLivePreviewRequest {
+                    bot_id: bot_id.to_owned(),
+                    proof_id: proof_id.to_owned(),
+                    wake,
+                },
                 RpcCallOptions {
                     deadline_ms: 15_000,
                     ..Default::default()
@@ -1011,9 +928,7 @@ impl RuntimeSupervisor {
                     DOMAIN_CODE_RUNTIME_UNAVAILABLE,
                     format!("Runtime prepare_live_preview failed: {other}"),
                 ),
-            })?;
-        serde_json::from_slice(&raw)
-            .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))
+            })
     }
 
     /// Refreshes the supervisor wake timer from persisted `bots.sqlite` Routine schedules without
@@ -1259,21 +1174,17 @@ impl RuntimeSupervisor {
             return;
         };
 
-        let check_res = target
-            .rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
-                Vec::new(),
+        let check = target
+            .internal
+            .idle_check(
+                &IdleCheckRequest {},
                 RpcCallOptions {
                     deadline_ms: RUNTIME_IDLE_CHECK_TIMEOUT.as_millis() as u64,
                     ..Default::default()
                 },
             )
-            .await;
-
-        let check = check_res
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<InternalIdleCheckResponse>(&bytes).ok());
+            .await
+            .ok();
 
         if let Some(ref info) = check {
             self.schedule_wake_at(info.next_wake_at_ms);
@@ -1305,10 +1216,9 @@ impl RuntimeSupervisor {
     async fn stop_runtime_gracefully(&self, runtime: Arc<ActiveRuntime>, reason: &str) {
         runtime.expected_exit.store(true, Ordering::Release);
         let _ = runtime
-            .rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_DRAIN,
-                Vec::new(),
+            .internal
+            .drain(
+                &DrainRequest {},
                 RpcCallOptions {
                     deadline_ms: RUNTIME_DRAIN_TIMEOUT.as_millis() as u64,
                     ..Default::default()
@@ -1440,23 +1350,19 @@ impl RuntimeSupervisor {
             let _ = child.start_kill();
             self.record_failure(format!("Could not start Runtime mux: {err}"), false)
         })?;
-        let rpc = RpcClient::new(session.clone());
+        let internal = RuntimeInternalServiceClient::new(RpcClient::new(session.clone()));
 
         // Verify Runtime finishes booting and opens its SQLite store before admitting traffic.
         // Use `Request` for the readiness handshake so scheduled work runs once in the caller's
         // wake/RPC handler without delaying process readiness.
         let _ = source;
-        let boot_payload = serde_json::to_vec(&InternalWakeRequest {
-            source: RuntimeWakeSource::Request,
-            detail: Some("boot".to_owned()),
-        })
-        .unwrap_or_default();
-
         let boot_res = tokio::time::timeout(
             RUNTIME_BOOT_TIMEOUT,
-            rpc.unary_bytes(
-                METHOD_RUNTIME_INTERNAL_WAKE,
-                boot_payload,
+            internal.wake(
+                &WakeRequest {
+                    source: WakeSource::Request as i32,
+                    detail: Some("boot".to_owned()),
+                },
                 RpcCallOptions {
                     deadline_ms: RUNTIME_BOOT_TIMEOUT.as_millis() as u64,
                     ..Default::default()
@@ -1465,10 +1371,7 @@ impl RuntimeSupervisor {
         )
         .await;
 
-        let boot_ok = match boot_res {
-            Ok(Ok(raw)) => serde_json::from_slice::<RuntimeWakeAck>(&raw).is_ok(),
-            _ => false,
-        };
+        let boot_ok = matches!(boot_res, Ok(Ok(resp)) if resp.accepted);
 
         if !boot_ok {
             session.close("runtime boot failed");
@@ -1495,7 +1398,7 @@ impl RuntimeSupervisor {
             generation,
             pid,
             session: session.clone(),
-            rpc,
+            internal,
             expected_exit: Arc::clone(&expected_exit),
             exit_rx: AsyncMutex::new(Some(exit_rx)),
         });

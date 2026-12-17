@@ -74,6 +74,12 @@ pub mod rpc {
     pub use sigo_rpc::wire as v1;
 }
 
+pub mod runtime {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.runtime.v1.rs"));
+    }
+}
+
 pub mod skills {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.skills.v1.rs"));
@@ -139,96 +145,8 @@ pub const METHOD_OWNER_ACCESS_GET_TICKET_STATUS: &str =
 pub const METHOD_OWNER_ACCESS_CANCEL_TICKET: &str =
     "/sigo.access.v1.OwnerAccessService/CancelTicket";
 
-/// Fully qualified RPC method paths for `sigo.bots.v1.BotsService` (served by `sigo-runtime`).
-pub const METHOD_BOTS_LIST: &str = "/sigo.bots.v1.BotsService/ListBots";
-pub const METHOD_BOTS_CREATE: &str = "/sigo.bots.v1.BotsService/CreateBot";
-pub const METHOD_BOTS_GET: &str = "/sigo.bots.v1.BotsService/GetBot";
-pub const METHOD_BOTS_UPDATE: &str = "/sigo.bots.v1.BotsService/UpdateBot";
-pub const METHOD_BOTS_DELETE: &str = "/sigo.bots.v1.BotsService/DeleteBot";
-pub const METHOD_BOTS_GET_DOCUMENT: &str = "/sigo.bots.v1.BotsService/GetBotDocument";
-pub const METHOD_BOTS_SAVE_DOCUMENT: &str = "/sigo.bots.v1.BotsService/SaveBotDocument";
-pub const METHOD_BOTS_SEND_MESSAGE: &str = "/sigo.bots.v1.BotsService/SendBotMessage";
-pub const METHOD_BOTS_STOP_TURN: &str = "/sigo.bots.v1.BotsService/StopBotTurn";
-pub const METHOD_BOTS_MARK_READ: &str = "/sigo.bots.v1.BotsService/MarkBotRead";
-pub const METHOD_BOTS_ANSWER_DECISION: &str = "/sigo.bots.v1.BotsService/AnswerDecisionCard";
-pub const METHOD_BOTS_REPLY_DECISION: &str = "/sigo.bots.v1.BotsService/ReplyDecisionCard";
-pub const METHOD_BOTS_STREAM: &str = "/sigo.bots.v1.BotsService/StreamBots";
-pub const METHOD_BOTS_COMPACT: &str = "/sigo.bots.v1.BotsService/CompactBotContext";
-pub const METHOD_BOTS_LIST_TASKS: &str = "/sigo.bots.v1.BotsService/ListBotTasks";
-pub const METHOD_BOTS_CREATE_TASK: &str = "/sigo.bots.v1.BotsService/CreateBotTask";
-pub const METHOD_BOTS_UPDATE_TASK: &str = "/sigo.bots.v1.BotsService/UpdateBotTask";
-pub const METHOD_BOTS_CORRECT_DELEGATED: &str = "/sigo.bots.v1.BotsService/CorrectDelegatedAnswer";
-pub const METHOD_BOTS_UPDATE_POLICY: &str = "/sigo.bots.v1.BotsService/UpdateBotPolicy";
-pub const METHOD_BOTS_GET_INBOX: &str = "/sigo.bots.v1.BotsService/GetBotInbox";
-pub const METHOD_BOTS_SUBMIT_DELIVERY_PROOF: &str = "/sigo.bots.v1.BotsService/SubmitDeliveryProof";
-pub const METHOD_BOTS_LIST_DELIVERY_PROOFS: &str = "/sigo.bots.v1.BotsService/ListDeliveryProofs";
-pub const METHOD_BOTS_GET_PROOF_DIFF: &str = "/sigo.bots.v1.BotsService/GetProofDiff";
-pub const METHOD_BOTS_OPEN_LIVE_PREVIEW: &str = "/sigo.bots.v1.BotsService/OpenLivePreview";
-pub const METHOD_BOTS_WAKE_LIVE_PREVIEW: &str = "/sigo.bots.v1.BotsService/WakeLivePreview";
-
-/// Fully qualified RPC method paths for `sigo.bots.v1.BotSnapshotsService` (served by `sigo-runtime`).
-pub const METHOD_BOT_SNAPSHOTS_GET_KEY: &str = "/sigo.bots.v1.BotSnapshotsService/GetSnapshotKey";
-pub const METHOD_BOT_SNAPSHOTS_PUBLISH: &str = "/sigo.bots.v1.BotSnapshotsService/PublishSnapshots";
-pub const METHOD_BOT_SNAPSHOTS_EXPORT_MIGRATION: &str =
-    "/sigo.bots.v1.BotSnapshotsService/ExportMigration";
-pub const METHOD_BOT_SNAPSHOTS_IMPORT_MIGRATION: &str =
-    "/sigo.bots.v1.BotSnapshotsService/ImportMigration";
-
-/// Fully qualified RPC method paths for `sigo.connectors.v1.ConnectorsService` (served by `sigo-runtime`).
-pub const METHOD_CONNECTORS_LIST: &str = "/sigo.connectors.v1.ConnectorsService/ListConnectors";
-pub const METHOD_CONNECTORS_OAUTH_START: &str =
-    "/sigo.connectors.v1.ConnectorsService/StartConnectorOAuth";
-pub const METHOD_CONNECTORS_OAUTH_COMPLETE: &str =
-    "/sigo.connectors.v1.ConnectorsService/CompleteConnectorOAuth";
-pub const METHOD_CONNECTORS_TOKEN_CONNECT: &str =
-    "/sigo.connectors.v1.ConnectorsService/ConnectConnectorToken";
-pub const METHOD_CONNECTORS_DISCONNECT: &str =
-    "/sigo.connectors.v1.ConnectorsService/DisconnectConnector";
-pub const METHOD_CONNECTORS_SET_GRANT: &str =
-    "/sigo.connectors.v1.ConnectorsService/SetConnectionGrant";
-pub const METHOD_CONNECTORS_EXECUTE: &str =
-    "/sigo.connectors.v1.ConnectorsService/ExecuteConnectorTool";
-pub const METHOD_CONNECTORS_MCP_INSPECT: &str =
-    "/sigo.connectors.v1.ConnectorsService/InspectMcpServer";
-pub const METHOD_CONNECTORS_MCP_SAVE: &str = "/sigo.connectors.v1.ConnectorsService/SaveMcpServer";
-pub const METHOD_CONNECTORS_MCP_REFRESH: &str =
-    "/sigo.connectors.v1.ConnectorsService/RefreshMcpServer";
-pub const METHOD_CONNECTORS_MCP_APPROVE_DRIFT: &str =
-    "/sigo.connectors.v1.ConnectorsService/ApproveMcpDrift";
-pub const METHOD_CONNECTORS_MCP_REMOVE: &str =
-    "/sigo.connectors.v1.ConnectorsService/RemoveMcpServer";
-
 pub const METHOD_NATIVE_EXPLAINER_EXECUTE: &str =
     "/sigo.conversations.v1.NativeExplainerService/Execute";
-
-/// Fully qualified RPC method paths for `sigo.model_access.v1.ModelAccessService` (served by `sigo-runtime`).
-pub const METHOD_MODEL_ACCESS_GET_OVERVIEW: &str =
-    "/sigo.model_access.v1.ModelAccessService/GetOverview";
-pub const METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS: &str =
-    "/sigo.model_access.v1.ModelAccessService/DetectCliAgents";
-pub const METHOD_MODEL_ACCESS_UPDATE_SLOTS: &str =
-    "/sigo.model_access.v1.ModelAccessService/UpdateSlots";
-pub const METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL: &str =
-    "/sigo.model_access.v1.ModelAccessService/ConnectCredential";
-pub const METHOD_MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT: &str =
-    "/sigo.model_access.v1.ModelAccessService/ConnectCustomEndpoint";
-pub const METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL: &str =
-    "/sigo.model_access.v1.ModelAccessService/ReplaceCredential";
-pub const METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL: &str =
-    "/sigo.model_access.v1.ModelAccessService/RecheckCredential";
-pub const METHOD_MODEL_ACCESS_DISCONNECT_CREDENTIAL: &str =
-    "/sigo.model_access.v1.ModelAccessService/DisconnectCredential";
-pub const METHOD_MODEL_ACCESS_GET_CREDENTIAL_BALANCE: &str =
-    "/sigo.model_access.v1.ModelAccessService/GetCredentialBalance";
-pub const METHOD_MODEL_ACCESS_DISCOVER_CUSTOM_MODELS: &str =
-    "/sigo.model_access.v1.ModelAccessService/DiscoverCustomModels";
-pub const METHOD_MODEL_ACCESS_GET_QUOTA: &str = "/sigo.model_access.v1.ModelAccessService/GetQuota";
-pub const METHOD_MODEL_ACCESS_REPORT_QUOTA: &str =
-    "/sigo.model_access.v1.ModelAccessService/ReportQuota";
-pub const METHOD_MODEL_ACCESS_CLEAR_QUOTA: &str =
-    "/sigo.model_access.v1.ModelAccessService/ClearQuota";
-pub const METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN: &str =
-    "/sigo.model_access.v1.ModelAccessService/StartCodingPlanSignIn";
 
 /// Fully qualified RPC method paths for `sigo.notifications.v1.NotificationsService`.
 pub const METHOD_NOTIFICATIONS_REGISTER_PUSH: &str =
@@ -240,68 +158,23 @@ pub const METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS: &str =
 pub const METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE: &str =
     "/sigo.notifications.v1.NotificationsService/ReportHandoffPresence";
 
-/// Fully qualified RPC method paths for `sigo.routines.v1.RoutinesService` (served by `sigo-runtime`).
-pub const METHOD_ROUTINES_LIST: &str = "/sigo.routines.v1.RoutinesService/ListRoutines";
-pub const METHOD_ROUTINES_GET: &str = "/sigo.routines.v1.RoutinesService/GetRoutine";
-pub const METHOD_ROUTINES_CREATE: &str = "/sigo.routines.v1.RoutinesService/CreateRoutine";
-pub const METHOD_ROUTINES_UPDATE: &str = "/sigo.routines.v1.RoutinesService/UpdateRoutine";
-pub const METHOD_ROUTINES_TOGGLE: &str = "/sigo.routines.v1.RoutinesService/ToggleRoutine";
-pub const METHOD_ROUTINES_DELETE: &str = "/sigo.routines.v1.RoutinesService/DeleteRoutine";
-pub const METHOD_ROUTINES_RUN_NOW: &str = "/sigo.routines.v1.RoutinesService/RunRoutineNow";
-pub const METHOD_ROUTINES_CHECK_CONDITIONS: &str =
-    "/sigo.routines.v1.RoutinesService/CheckConditions";
-pub const METHOD_ROUTINES_INGEST_WEBHOOK: &str =
-    "/sigo.routines.v1.RoutinesService/IngestSealedWebhook";
-pub const METHOD_ROUTINES_SET_MUTE: &str = "/sigo.routines.v1.RoutinesService/SetBotRoutineMute";
-pub const METHOD_ROUTINES_CLAIM_PROPOSAL_URL: &str =
-    "/sigo.routines.v1.RoutinesService/ClaimProposalWebhookUrl";
-
-/// Fully qualified RPC method paths for `sigo.skills.v1.SkillsService` (served by `sigo-runtime`).
-pub const METHOD_SKILLS_LIST: &str = "/sigo.skills.v1.SkillsService/ListSkills";
-pub const METHOD_SKILLS_GET: &str = "/sigo.skills.v1.SkillsService/GetSkill";
-pub const METHOD_SKILLS_SAVE: &str = "/sigo.skills.v1.SkillsService/SaveSkill";
-pub const METHOD_SKILLS_DELETE: &str = "/sigo.skills.v1.SkillsService/DeleteSkill";
-pub const METHOD_SKILLS_TOGGLE: &str = "/sigo.skills.v1.SkillsService/ToggleSkill";
-pub const METHOD_SKILLS_FORK_OFFICIAL: &str = "/sigo.skills.v1.SkillsService/ForkOfficialSkill";
-pub const METHOD_SKILLS_IMPORT: &str = "/sigo.skills.v1.SkillsService/ImportSkill";
-pub const METHOD_SKILLS_EXPORT: &str = "/sigo.skills.v1.SkillsService/ExportSkill";
-pub const METHOD_SKILLS_PREVIEW_REVOCATION: &str =
-    "/sigo.skills.v1.SkillsService/PreviewRevocation";
-pub const METHOD_SKILLS_EXECUTE_REVOCATION: &str =
-    "/sigo.skills.v1.SkillsService/ExecuteRevocation";
-pub const METHOD_SKILLS_LIST_VERSIONS: &str = "/sigo.skills.v1.SkillsService/ListSkillVersions";
-pub const METHOD_SKILLS_DISCOVER_CHECKOUT: &str =
-    "/sigo.skills.v1.SkillsService/DiscoverCheckoutSkills";
-pub const METHOD_SKILLS_GET_CATALOG: &str = "/sigo.skills.v1.SkillsService/GetSkillCatalog";
-
-/// Service method prefixes owned by the on-demand `sigo-runtime` process and transparently
-/// forwarded by `sigo-daemon` over the private daemon <-> runtime mux.
-pub const RUNTIME_SERVICE_PREFIXES: &[&str] = &[
-    "/sigo.bots.v1.",
-    "/sigo.connectors.v1.",
-    "/sigo.model_access.v1.",
-    "/sigo.models.v1.",
-    "/sigo.routines.v1.",
-    "/sigo.skills.v1.",
+/// Service names owned by the on-demand `sigo-runtime` process and transparently forwarded by
+/// `sigo-daemon` over the private daemon <-> runtime mux. Never includes `RuntimeInternalService`.
+pub const RUNTIME_SERVICE_NAMES: &[&str] = &[
+    bots::v1::bots_service::SERVICE_NAME,
+    bots::v1::bot_snapshots_service::SERVICE_NAME,
+    connectors::v1::connectors_service::SERVICE_NAME,
+    model_access::v1::model_access_service::SERVICE_NAME,
+    routines::v1::routines_service::SERVICE_NAME,
+    skills::v1::skills_service::SERVICE_NAME,
 ];
 
-/// Returns `true` when `method` belongs to a Runtime-owned Protobuf service.
+/// Returns `true` when `method` belongs to a Runtime-owned external Protobuf service.
 pub fn is_runtime_method(method: &str) -> bool {
-    RUNTIME_SERVICE_PREFIXES
-        .iter()
-        .any(|prefix| method.starts_with(prefix))
+    method
+        .rsplit_once('/')
+        .is_some_and(|(service, _)| RUNTIME_SERVICE_NAMES.contains(&service))
 }
-
-/// Internal daemon <-> runtime control RPC method paths (private socketpair only).
-pub const METHOD_RUNTIME_INTERNAL_IDLE_CHECK: &str = "/sigo.runtime.internal/IdleCheck";
-pub const METHOD_RUNTIME_INTERNAL_WAKE: &str = "/sigo.runtime.internal/Wake";
-pub const METHOD_RUNTIME_INTERNAL_DRAIN: &str = "/sigo.runtime.internal/Drain";
-pub const METHOD_RUNTIME_INTERNAL_WEBHOOK_DELIVER: &str = "/sigo.runtime.internal/WebhookDeliver";
-pub const METHOD_RUNTIME_INTERNAL_RELAY_SYNC: &str = "/sigo.runtime.internal/RelaySync";
-pub const METHOD_RUNTIME_INTERNAL_PREPARE_PREVIEW: &str =
-    "/sigo.runtime.internal/PrepareLivePreview";
-pub const METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS: &str = "/sigo.runtime.internal/FlushSnapshots";
-pub const METHOD_RUNTIME_INTERNAL_BOT_EVENTS: &str = "/sigo.runtime.internal/BotEvents";
 
 /// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`
 /// and `sigo.environment.v1.EnvironmentStreamService`.
@@ -637,6 +510,37 @@ mod tests {
         assert_eq!(
             negotiate_hello(&[3], &[], &[1, 2], &[]),
             Err(DOMAIN_CODE_UPDATE_DAEMON)
+        );
+    }
+
+    #[test]
+    fn runtime_method_routing_excludes_internal_service_and_dead_prefix() {
+        assert!(is_runtime_method(
+            bots::v1::bots_service::methods::LIST_BOTS
+        ));
+        assert!(is_runtime_method(
+            bots::v1::bot_snapshots_service::methods::GET_SNAPSHOT_KEY
+        ));
+        assert!(is_runtime_method(
+            connectors::v1::connectors_service::methods::LIST_CONNECTORS
+        ));
+        assert!(is_runtime_method(
+            model_access::v1::model_access_service::methods::GET_OVERVIEW
+        ));
+        assert!(is_runtime_method(
+            routines::v1::routines_service::methods::LIST_ROUTINES
+        ));
+        assert!(is_runtime_method(
+            skills::v1::skills_service::methods::LIST_SKILLS
+        ));
+        assert!(!is_runtime_method(
+            runtime::v1::runtime_internal_service::methods::WAKE
+        ));
+        assert!(!is_runtime_method("/sigo.models.v1.ModelsService/List"));
+        assert!(
+            descriptor::DescriptorRegistry::load()
+                .resolve_method(runtime::v1::runtime_internal_service::methods::WAKE)
+                .is_err()
         );
     }
 }

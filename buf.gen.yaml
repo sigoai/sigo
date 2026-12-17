@@ -1,5 +1,9 @@
 version: v2
 clean: true
+inputs:
+  - directory: proto
+    exclude_paths:
+      - proto/sigo/runtime
 plugins:
   - local: protoc-gen-es
     out: packages/daemon-protocol/src/gen

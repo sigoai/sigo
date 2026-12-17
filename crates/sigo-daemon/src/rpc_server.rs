@@ -30,15 +30,11 @@ use sigo_protocol::terminals::v1::{
 use sigo_protocol::{
     DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_REMOTE_WRITE_DISABLED,
     METHOD_AGENT_LIST, METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT,
-    METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW, METHOD_ENVIRONMENT_STREAM,
-    METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART,
-    METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN,
-    SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method,
+    METHOD_ENVIRONMENT_STREAM, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
+    METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
+    METHOD_WORKBENCH_READ_SCREEN, SUPPORTED_PROTOCOL_VERSIONS,
 };
-use sigo_rpc::{
-    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-    decode_open_header, encode_trailer_frame,
-};
+use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
 use sigo_types::error::DomainError;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixListener;
@@ -55,7 +51,6 @@ use crate::files::rpc::register_source_comparison_handlers;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::layout::{LayoutManager, register_layout_handlers};
-use crate::live_preview::register_live_preview_rpc_handlers;
 use crate::notifications::NotificationsManager;
 use crate::notifications::rpc::register_notifications_handlers;
 use crate::operation_approvals::{
@@ -329,7 +324,6 @@ pub async fn serve_authenticated_mux_session_with_options(
     close_clients_rx: &mut watch::Receiver<bool>,
     early_inbox: bool,
 ) {
-    let caller_kind = peer.origin.caller_kind();
     let state = Arc::clone(router.state());
     let server = Arc::new(RpcServer::new(session.clone()));
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
@@ -361,11 +355,6 @@ pub async fn serve_authenticated_mux_session_with_options(
         SessionCaller::Local(peer.clone()),
     );
     crate::explainer_follow_ups::register(&server, Arc::clone(&state), peer.clone());
-    register_live_preview_rpc_handlers(
-        &server,
-        Arc::clone(&state),
-        SessionCaller::Local(peer.clone()),
-    );
 
     let early_inbox_task = if early_inbox && peer.is_local_owner {
         state
@@ -377,51 +366,21 @@ pub async fn serve_authenticated_mux_session_with_options(
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
-    let dispatch_state = Arc::clone(&state);
-    let dispatch_caller = Arc::new(SessionCaller::Local(peer.clone()));
-    let dispatch_peer = peer;
+    let dispatch_caller = Arc::new(SessionCaller::Local(peer));
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
             if is_channel_ping_route(&mux_stream.options().metadata) {
                 tokio::spawn(handle_channel_ping_stream(mux_stream));
                 continue;
             }
-            let decoded_header = decode_open_header(&mux_stream.options().metadata).ok();
-            if let Some(hdr) = decoded_header
-                && is_runtime_method(&hdr.method)
-                && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
-                && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW
-            {
-                if !dispatch_peer.is_local_owner {
-                    tokio::spawn(async move {
-                        let trailer = Trailer::error(
-                            StatusCode::PermissionDenied,
-                            DOMAIN_CODE_PERMISSION_DENIED,
-                            "Only the local owner or a trusted device may call Runtime procedures.",
-                        );
-                        if !mux_stream.is_cancelled() {
-                            let _ = mux_stream.send(encode_trailer_frame(&trailer)).await;
-                            mux_stream.close();
-                        }
-                    });
-                    continue;
-                }
-                let runtime = dispatch_state.runtime.clone();
-                tokio::spawn(async move {
-                    runtime
-                        .forward_rpc_stream(mux_stream, hdr, caller_kind)
-                        .await;
-                });
-            } else {
-                let (router, caller, server) = (
-                    Arc::clone(&router),
-                    Arc::clone(&dispatch_caller),
-                    Arc::clone(&dispatch_server),
-                );
-                tokio::spawn(async move {
-                    router.dispatch_stream(mux_stream, &caller, &server).await;
-                });
-            }
+            let (router, caller, server) = (
+                Arc::clone(&router),
+                Arc::clone(&dispatch_caller),
+                Arc::clone(&dispatch_server),
+            );
+            tokio::spawn(async move {
+                router.dispatch_stream(mux_stream, &caller, &server).await;
+            });
         }
     });
 

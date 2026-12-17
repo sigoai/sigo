@@ -14,5 +14,5 @@ pub mod schedule;
 pub mod service;
 pub mod store;
 
-pub use service::{RoutinesServiceState, register_routines_handlers};
+pub use service::{RoutinesRpc, RoutinesServiceState};
 pub use store::{ROUTINES_SCHEMA_PLAN, RoutineStore};

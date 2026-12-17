@@ -6,30 +6,22 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use prost::Message;
 use sigo_protocol::model_access::v1::{
     ClearQuotaRequest, ClearQuotaResponse, ConnectCredentialRequest, ConnectCredentialResponse,
     ConnectCustomEndpointRequest, ConnectCustomEndpointResponse, DetectCliAgentsRequest,
     DetectCliAgentsResponse, DetectedCliAgent, DisconnectCredentialRequest,
     DisconnectCredentialResponse, DiscoverCustomModelsRequest, DiscoverCustomModelsResponse,
     GetCredentialBalanceRequest, GetCredentialBalanceResponse, GetOverviewRequest,
-    GetOverviewResponse, GetQuotaRequest, GetQuotaResponse, ModelCredentialSummary,
-    ModelSlotTarget, RecheckCredentialRequest, RecheckCredentialResponse, ReplaceCredentialRequest,
-    ReplaceCredentialResponse, ReportQuotaRequest, ReportQuotaResponse,
+    GetOverviewResponse, GetQuotaRequest, GetQuotaResponse, ModelAccessService,
+    ModelCredentialSummary, ModelSlotTarget, RecheckCredentialRequest, RecheckCredentialResponse,
+    ReplaceCredentialRequest, ReplaceCredentialResponse, ReportQuotaRequest, ReportQuotaResponse,
     StartCodingPlanSignInRequest, StartCodingPlanSignInResponse, UpdateSlotsRequest,
     UpdateSlotsResponse,
 };
 use sigo_protocol::{
     DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
-    METHOD_MODEL_ACCESS_CLEAR_QUOTA, METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL,
-    METHOD_MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT, METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS,
-    METHOD_MODEL_ACCESS_DISCONNECT_CREDENTIAL, METHOD_MODEL_ACCESS_DISCOVER_CUSTOM_MODELS,
-    METHOD_MODEL_ACCESS_GET_CREDENTIAL_BALANCE, METHOD_MODEL_ACCESS_GET_OVERVIEW,
-    METHOD_MODEL_ACCESS_GET_QUOTA, METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL,
-    METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL, METHOD_MODEL_ACCESS_REPORT_QUOTA,
-    METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN, METHOD_MODEL_ACCESS_UPDATE_SLOTS,
 };
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
@@ -53,6 +45,7 @@ use super::store::{
     DisconnectCredentialOutcome, ModelAccessStore, ModelStoreError, ReplaceCredentialSecretInput,
     SaveCredentialInput, UpdateCredentialCheckInput, UpsertQuotaWindowInput,
 };
+use crate::rpc_auth::{RuntimeAuthorizer, WorkbenchCtx};
 use crate::store::BotStore;
 use crate::wake::RuntimeActivityTracker;
 
@@ -1099,233 +1092,160 @@ impl ModelAccessServiceState {
     }
 }
 
-/// Registers all 14 `sigo.model_access.v1.ModelAccessService` handlers onto an `RpcServer`.
-pub fn register_model_access_handlers(server: &RpcServer, state: Arc<ModelAccessServiceState>) {
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_MODEL_ACCESS_GET_OVERVIEW, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = GetOverviewRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.get_overview_sync(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+/// Generated RPC service adapter for `sigo.model_access.v1.ModelAccessService`.
+pub struct ModelAccessRpc {
+    state: Arc<ModelAccessServiceState>,
+}
+
+impl ModelAccessRpc {
+    pub fn new(state: Arc<ModelAccessServiceState>) -> Self {
+        Self { state }
+    }
+}
+
+impl ModelAccessService<RuntimeAuthorizer> for ModelAccessRpc {
+    async fn get_overview(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetOverviewRequest,
+    ) -> Result<GetOverviewResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.get_overview_sync(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = DetectCliAgentsRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.detect_cli_agents(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn detect_cli_agents(
+        &self,
+        _caller: WorkbenchCtx,
+        request: DetectCliAgentsRequest,
+    ) -> Result<DetectCliAgentsResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.detect_cli_agents(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_MODEL_ACCESS_UPDATE_SLOTS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = UpdateSlotsRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.update_slots_sync(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn update_slots(
+        &self,
+        _caller: WorkbenchCtx,
+        request: UpdateSlotsRequest,
+    ) -> Result<UpdateSlotsResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.update_slots_sync(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req =
-                        ConnectCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = state.connect_credential(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn connect_credential(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ConnectCredentialRequest,
+    ) -> Result<ConnectCredentialResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.connect_credential(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(
-            METHOD_MODEL_ACCESS_DISCOVER_CUSTOM_MODELS,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req =
-                        DiscoverCustomModelsRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = state.discover_custom_models(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn connect_custom_endpoint(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ConnectCustomEndpointRequest,
+    ) -> Result<ConnectCustomEndpointResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.connect_custom_endpoint(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req = ConnectCustomEndpointRequest::decode(body.as_slice())
-                        .map_err(decode_err)?;
-                    let resp = state.connect_custom_endpoint(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn replace_credential(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ReplaceCredentialRequest,
+    ) -> Result<ReplaceCredentialResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.replace_credential(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req =
-                        ReplaceCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = state.replace_credential(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn recheck_credential(
+        &self,
+        _caller: WorkbenchCtx,
+        request: RecheckCredentialRequest,
+    ) -> Result<RecheckCredentialResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.recheck_credential(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req =
-                        RecheckCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = state.recheck_credential(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn disconnect_credential(
+        &self,
+        _caller: WorkbenchCtx,
+        request: DisconnectCredentialRequest,
+    ) -> Result<DisconnectCredentialResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.disconnect_credential_sync(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(
-            METHOD_MODEL_ACCESS_DISCONNECT_CREDENTIAL,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req =
-                        DisconnectCredentialRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp =
-                        tokio::task::spawn_blocking(move || state.disconnect_credential_sync(req))
-                            .await
-                            .map_err(internal_err)??;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn get_credential_balance(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetCredentialBalanceRequest,
+    ) -> Result<GetCredentialBalanceResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.get_credential_balance(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(
-            METHOD_MODEL_ACCESS_GET_CREDENTIAL_BALANCE,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req =
-                        GetCredentialBalanceRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = state.get_credential_balance(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn discover_custom_models(
+        &self,
+        _caller: WorkbenchCtx,
+        request: DiscoverCustomModelsRequest,
+    ) -> Result<DiscoverCustomModelsResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.discover_custom_models(request).await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_MODEL_ACCESS_GET_QUOTA, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let _req = GetQuotaRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.get_quota_sync())
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn get_quota(
+        &self,
+        _caller: WorkbenchCtx,
+        _request: GetQuotaRequest,
+    ) -> Result<GetQuotaResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.get_quota_sync())
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_MODEL_ACCESS_REPORT_QUOTA, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ReportQuotaRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.report_quota_sync(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn report_quota(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ReportQuotaRequest,
+    ) -> Result<ReportQuotaResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.report_quota_sync(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_MODEL_ACCESS_CLEAR_QUOTA, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ClearQuotaRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.clear_quota_sync(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn clear_quota(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ClearQuotaRequest,
+    ) -> Result<ClearQuotaResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.clear_quota_sync(request))
+            .await
+            .map_err(internal_err)?
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_MODEL_ACCESS_START_CODING_PLAN_SIGN_IN,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req = StartCodingPlanSignInRequest::decode(body.as_slice())
-                        .map_err(decode_err)?;
-                    let resp = state.start_sign_in(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn start_coding_plan_sign_in(
+        &self,
+        _caller: WorkbenchCtx,
+        request: StartCodingPlanSignInRequest,
+    ) -> Result<StartCodingPlanSignInResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.start_sign_in(request).await
     }
 }
 
@@ -1420,10 +1340,6 @@ fn invalid_request(message: impl Into<String>) -> Trailer {
         DOMAIN_CODE_INVALID_REQUEST,
         message,
     )
-}
-
-fn decode_err(err: prost::DecodeError) -> Trailer {
-    invalid_request(format!("Invalid protobuf request: {err}"))
 }
 
 fn store_err(err: ModelStoreError) -> Trailer {

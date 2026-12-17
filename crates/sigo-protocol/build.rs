@@ -62,6 +62,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     collect_proto_files(&proto_root.join("sigo"), &mut protos)?;
     protos.sort();
     let mut descriptors = generate(&protos, &[&proto_root], &out_dir)?;
+    // Internal daemon <-> runtime definitions are never exposed via `sigo api`.
+    descriptors
+        .file
+        .retain(|file| file.name() != "sigo/runtime/v1/internal.proto");
     // The binary embeds these descriptors, and nothing reads comments or positions at run time.
     for file in &mut descriptors.file {
         file.source_code_info = None;

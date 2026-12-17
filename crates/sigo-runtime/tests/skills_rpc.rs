@@ -4,25 +4,15 @@
 use std::fs;
 
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse};
+use sigo_protocol::bots::v1::{BotAvatar, BotsServiceClient, CreateBotRequest};
+use sigo_protocol::runtime::v1::{DrainRequest, RuntimeInternalServiceClient};
 use sigo_protocol::skills::v1::{
-    DeleteSkillRequest, DeleteSkillResponse, DiscoverCheckoutSkillsRequest,
-    DiscoverCheckoutSkillsResponse, ExecuteRevocationRequest, ExecuteRevocationResponse,
-    ExportSkillRequest, ExportSkillResponse, ForkOfficialSkillRequest, ForkOfficialSkillResponse,
-    GetSkillCatalogRequest, GetSkillCatalogResponse, GetSkillRequest, GetSkillResponse,
-    ImportSkillRequest, ImportSkillResponse, ListSkillVersionsRequest, ListSkillVersionsResponse,
-    ListSkillsRequest, ListSkillsResponse, PreviewRevocationRequest, PreviewRevocationResponse,
-    SaveSkillRequest, SaveSkillResponse, SkillReferenceFile, ToggleSkillRequest,
-    ToggleSkillResponse,
+    DeleteSkillRequest, DiscoverCheckoutSkillsRequest, ExecuteRevocationRequest,
+    ExportSkillRequest, ForkOfficialSkillRequest, GetSkillCatalogRequest, GetSkillRequest,
+    ImportSkillRequest, ListSkillVersionsRequest, ListSkillsRequest, PreviewRevocationRequest,
+    SaveSkillRequest, SkillReferenceFile, SkillsServiceClient, ToggleSkillRequest,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY, DOMAIN_CODE_SKILL_NOT_FOUND, METHOD_BOTS_CREATE,
-    METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_SKILLS_DELETE, METHOD_SKILLS_DISCOVER_CHECKOUT,
-    METHOD_SKILLS_EXECUTE_REVOCATION, METHOD_SKILLS_EXPORT, METHOD_SKILLS_FORK_OFFICIAL,
-    METHOD_SKILLS_GET, METHOD_SKILLS_GET_CATALOG, METHOD_SKILLS_IMPORT, METHOD_SKILLS_LIST,
-    METHOD_SKILLS_LIST_VERSIONS, METHOD_SKILLS_PREVIEW_REVOCATION, METHOD_SKILLS_SAVE,
-    METHOD_SKILLS_TOGGLE,
-};
+use sigo_protocol::{DOMAIN_CODE_OFFICIAL_SKILL_READ_ONLY, DOMAIN_CODE_SKILL_NOT_FOUND};
 use sigo_rpc::{RpcClient, RpcError, StatusCode};
 use sigo_runtime::{RuntimeHostConfig, serve_runtime_unix_stream};
 use tokio::net::UnixStream;
@@ -51,11 +41,13 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     )
     .unwrap();
     let rpc = RpcClient::new(client_session.clone());
+    let bots = BotsServiceClient::new(rpc.clone());
+    let skills = SkillsServiceClient::new(rpc.clone());
+    let internal = RuntimeInternalServiceClient::new(rpc);
 
     // 1. Create a Bot with `issue-to-pr` preset; official skill is auto-bound for this Bot.
-    let created_bot: CreateBotResponse = rpc
-        .unary(
-            METHOD_BOTS_CREATE,
+    let created_bot = bots
+        .create_bot(
             &CreateBotRequest {
                 name: "Nova".to_owned(),
                 preset: "issue-to-pr".to_owned(),
@@ -72,9 +64,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     let bot_id = created_bot.bot.unwrap().id;
 
     // 2. ListSkills + GetSkill for official skill.
-    let listed: ListSkillsResponse = rpc
-        .unary(
-            METHOD_SKILLS_LIST,
+    let listed = skills
+        .list_skills(
             &ListSkillsRequest {
                 bot_id: Some(bot_id.clone()),
                 checkout_root: None,
@@ -91,9 +82,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     assert!(official.enabled_for_bot);
     assert!(official.in_catalog);
 
-    let got_official: GetSkillResponse = rpc
-        .unary(
-            METHOD_SKILLS_GET,
+    let got_official = skills
+        .get_skill(
             &GetSkillRequest {
                 slug_or_id: "issue-to-pr".to_owned(),
                 bot_id: Some(bot_id.clone()),
@@ -112,9 +102,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     );
 
     // 3. Reject direct overwrite of official skill with official_skill_read_only.
-    let ro_err = rpc
-        .unary::<SaveSkillRequest, SaveSkillResponse>(
-            METHOD_SKILLS_SAVE,
+    let ro_err = skills
+        .save_skill(
             &SaveSkillRequest {
                 slug: "issue-to-pr".to_owned(),
                 name: "Hack".to_owned(),
@@ -136,9 +125,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     }
 
     // 4. Fork official skill -> creates editable disk-synced fork and disables official ref for Bot.
-    let forked: ForkOfficialSkillResponse = rpc
-        .unary(
-            METHOD_SKILLS_FORK_OFFICIAL,
+    let forked = skills
+        .fork_official_skill(
             &ForkOfficialSkillRequest {
                 official_slug: "issue-to-pr".to_owned(),
                 new_slug: None,
@@ -160,9 +148,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     );
 
     // 5. Save v1, edit v2, list versions, toggle, catalog, export, delete.
-    let saved_v1: SaveSkillResponse = rpc
-        .unary(
-            METHOD_SKILLS_SAVE,
+    let saved_v1 = skills
+        .save_skill(
             &SaveSkillRequest {
                 slug: "deploy-check".to_owned(),
                 name: "Deploy Check".to_owned(),
@@ -183,9 +170,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     let skill_id = saved_v1.skill.unwrap().summary.unwrap().id;
     let v1_id = saved_v1.version.unwrap().id;
 
-    let saved_v2: SaveSkillResponse = rpc
-        .unary(
-            METHOD_SKILLS_SAVE,
+    let saved_v2 = skills
+        .save_skill(
             &SaveSkillRequest {
                 slug: "deploy-check".to_owned(),
                 name: "Deploy Check v2".to_owned(),
@@ -213,9 +199,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
         Some(v1_id.as_str())
     );
 
-    let versions: ListSkillVersionsResponse = rpc
-        .unary(
-            METHOD_SKILLS_LIST_VERSIONS,
+    let versions = skills
+        .list_skill_versions(
             &ListSkillVersionsRequest {
                 skill_id: skill_id.clone(),
             },
@@ -227,9 +212,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     assert_eq!(nums, vec![2, 1]);
 
     // Toggle off globally removes disk dir.
-    let toggled_off: ToggleSkillResponse = rpc
-        .unary(
-            METHOD_SKILLS_TOGGLE,
+    let toggled_off = skills
+        .toggle_skill(
             &ToggleSkillRequest {
                 skill_ref: skill_id.clone(),
                 enabled: false,
@@ -243,9 +227,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     assert!(!state_dir.join("skills").join("deploy-check").exists());
 
     // Toggle back on restores disk dir & catalog entry.
-    let toggled_on: ToggleSkillResponse = rpc
-        .unary(
-            METHOD_SKILLS_TOGGLE,
+    let toggled_on = skills
+        .toggle_skill(
             &ToggleSkillRequest {
                 skill_ref: skill_id.clone(),
                 enabled: true,
@@ -264,9 +247,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
             .exists()
     );
 
-    let catalog: GetSkillCatalogResponse = rpc
-        .unary(
-            METHOD_SKILLS_GET_CATALOG,
+    let catalog = skills
+        .get_skill_catalog(
             &GetSkillCatalogRequest {
                 bot_id: Some(bot_id.clone()),
                 checkout_root: None,
@@ -286,9 +268,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     );
 
     let export_dir = root.join("exports");
-    let exported: ExportSkillResponse = rpc
-        .unary(
-            METHOD_SKILLS_EXPORT,
+    let exported = skills
+        .export_skill(
             &ExportSkillRequest {
                 slug_or_id: "deploy-check".to_owned(),
                 target_directory: Some(export_dir.to_string_lossy().into_owned()),
@@ -308,9 +289,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
         .contains("check B")
     );
 
-    let deleted: DeleteSkillResponse = rpc
-        .unary(
-            METHOD_SKILLS_DELETE,
+    let deleted = skills
+        .delete_skill(
             &DeleteSkillRequest {
                 skill_id: skill_id.clone(),
             },
@@ -321,9 +301,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     assert!(deleted.deleted);
     assert!(!state_dir.join("skills").join("deploy-check").exists());
 
-    let missing_err = rpc
-        .unary::<GetSkillRequest, GetSkillResponse>(
-            METHOD_SKILLS_GET,
+    let missing_err = skills
+        .get_skill(
             &GetSkillRequest {
                 slug_or_id: "deploy-check".to_owned(),
                 bot_id: None,
@@ -346,9 +325,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     }
 
     // 6. Import untrusted skill -> excluded from catalog -> preview & execute revocation.
-    let imported: ImportSkillResponse = rpc
-        .unary(
-            METHOD_SKILLS_IMPORT,
+    let imported = skills
+        .import_skill(
             &ImportSkillRequest {
                 slug: Some("vendor-playbook".to_owned()),
                 name: Some("Vendor Playbook".to_owned()),
@@ -375,9 +353,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
             .exists()
     );
 
-    let preview: PreviewRevocationResponse = rpc
-        .unary(
-            METHOD_SKILLS_PREVIEW_REVOCATION,
+    let preview = skills
+        .preview_revocation(
             &PreviewRevocationRequest {
                 skill_id: imp_summary.id.clone(),
                 version_id: None,
@@ -388,9 +365,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
         .unwrap();
     assert_eq!(preview.preview.unwrap().total_affected, 1);
 
-    let executed: ExecuteRevocationResponse = rpc
-        .unary(
-            METHOD_SKILLS_EXECUTE_REVOCATION,
+    let executed = skills
+        .execute_revocation(
             &ExecuteRevocationRequest {
                 skill_id: imp_summary.id.clone(),
                 version_id: None,
@@ -412,9 +388,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
         "---\nname: Repo Guide\ndescription: Repository guide.\n---\n\n# Repo Guide\n",
     )
     .unwrap();
-    let discovered: DiscoverCheckoutSkillsResponse = rpc
-        .unary(
-            METHOD_SKILLS_DISCOVER_CHECKOUT,
+    let discovered = skills
+        .discover_checkout_skills(
             &DiscoverCheckoutSkillsRequest {
                 checkout_root: checkout.to_string_lossy().into_owned(),
             },
@@ -426,12 +401,8 @@ async fn all_13_skills_rpcs_disk_sync_checkout_discovery_and_revocation_work_end
     assert_eq!(discovered.skills[0].slug, "repo-guide");
     assert!(discovered.skills[0].read_only);
 
-    let _ = rpc
-        .unary_bytes(
-            METHOD_RUNTIME_INTERNAL_DRAIN,
-            Vec::new(),
-            Default::default(),
-        )
+    let _ = internal
+        .drain(&DrainRequest {}, Default::default())
         .await
         .unwrap();
     server_task.await.unwrap().unwrap();
