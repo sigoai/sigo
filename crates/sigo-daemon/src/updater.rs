@@ -1312,17 +1312,13 @@ async fn terminate_process_if_alive(pid: u32) {
     }
     #[cfg(unix)]
     {
-        // SAFETY: sending SIGTERM to the unhealthy replacement child PID we just spawned.
-        unsafe {
-            libc::kill(pid as libc::pid_t, libc::SIGTERM);
-        }
+        use sigo_platform::process::{Signal, signal_process};
+
+        let _ = signal_process(pid, Signal::Terminate);
         if wait_for_process_exit(pid, Duration::from_secs(1)).await {
             return;
         }
-        // SAFETY: escalating to SIGKILL after SIGTERM grace expired on the unhealthy child.
-        unsafe {
-            libc::kill(pid as libc::pid_t, libc::SIGKILL);
-        }
+        let _ = signal_process(pid, Signal::Kill);
         let _ = wait_for_process_exit(pid, Duration::from_secs(1)).await;
     }
 }

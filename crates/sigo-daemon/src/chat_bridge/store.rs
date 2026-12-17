@@ -60,18 +60,7 @@ fn lock_path(file: &Path) -> PathBuf {
 
 #[cfg(unix)]
 fn is_pid_running(pid: u32) -> bool {
-    if pid == 0 {
-        return false;
-    }
-    let Ok(raw_pid) = i32::try_from(pid) else {
-        return false;
-    };
-    // SAFETY: `kill(pid, 0)` checks process existence without delivering a signal.
-    let rc = unsafe { libc::kill(raw_pid, 0) };
-    if rc == 0 {
-        return true;
-    }
-    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    sigo_platform::process::is_process_alive(pid)
 }
 
 #[cfg(not(unix))]

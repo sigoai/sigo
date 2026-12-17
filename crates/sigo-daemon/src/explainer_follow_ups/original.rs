@@ -14,7 +14,6 @@ use super::CORE_TIMEOUT;
 use crate::agent_context::is_bot_owned_terminal;
 use crate::conversations::claude::resolve_claude_conversation;
 use crate::conversations::codex::{codex_report_path, resolve_codex_conversation};
-use crate::conversations::rpc::resolve_claude_home;
 use crate::conversations::{CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL};
 use crate::rpc_server::DaemonRpcState;
 
@@ -134,8 +133,9 @@ pub(super) async fn verify_live_original_conversation(
             else {
                 return LiveOriginalLookup::Unavailable;
             };
+            let claude_home = state.claude_home.clone();
             let Ok(Ok(conversation)) = tokio::task::spawn_blocking(move || {
-                resolve_claude_conversation(&resolve_claude_home(), Some(pid))
+                resolve_claude_conversation(&claude_home, Some(pid))
             })
             .await
             else {

@@ -4,6 +4,7 @@
 
 use crate::paths::sha256_hex;
 use sigo_types::secret::SecretString;
+use sigo_types::time::UnixMs;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -54,16 +55,8 @@ fn now_unix_ms() -> u64 {
 /// Local calendar date `"YYYY-M-D"` matching JS `localDay(now)`.
 pub fn local_day(now_ms: u64) -> String {
     #[cfg(unix)]
-    {
-        #[allow(deprecated)] // libc::localtime_r requires *const libc::time_t across unix targets.
-        let secs = (now_ms / 1000) as libc::time_t;
-        // SAFETY: `libc::tm` is a plain C struct where all-zero bytes is valid initial state.
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        // SAFETY: `localtime_r` writes into our stack-allocated `tm`.
-        let ptr = unsafe { libc::localtime_r(&secs, &mut tm) };
-        if !ptr.is_null() {
-            return format!("{}-{}-{}", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday);
-        }
+    if let Some(date) = unix_ms(now_ms).and_then(sigo_platform::local_time::local_date) {
+        return format!("{}-{}-{}", date.year, date.month, date.day);
     }
     let days = now_ms / 86_400_000;
     format!("utc-{days}")
@@ -72,28 +65,17 @@ pub fn local_day(now_ms: u64) -> String {
 /// Next local midnight in UNIX milliseconds matching JS `nextMidnight(now)`.
 pub fn next_midnight_ms(now_ms: u64) -> u64 {
     #[cfg(unix)]
+    if let Some(midnight) = unix_ms(now_ms).and_then(sigo_platform::local_time::next_local_midnight)
     {
-        #[allow(deprecated)] // libc::localtime_r requires *const libc::time_t across unix targets.
-        let secs = (now_ms / 1000) as libc::time_t;
-        // SAFETY: `libc::tm` is a plain C struct where all-zero bytes is valid initial state.
-        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-        // SAFETY: `localtime_r` writes into our stack-allocated `tm`.
-        let ptr = unsafe { libc::localtime_r(&secs, &mut tm) };
-        if !ptr.is_null() {
-            tm.tm_mday += 1;
-            tm.tm_hour = 0;
-            tm.tm_min = 0;
-            tm.tm_sec = 0;
-            tm.tm_isdst = -1;
-            // SAFETY: `tm` was populated by `localtime_r` and modified with valid calendar fields.
-            let next_secs = unsafe { libc::mktime(&mut tm) };
-            if next_secs > 0 {
-                return (next_secs as u64).saturating_mul(1000);
-            }
-        }
+        return midnight.0.unsigned_abs();
     }
     let day_ms = 86_400_000u64;
     ((now_ms / day_ms) + 1).saturating_mul(day_ms)
+}
+
+#[cfg(unix)]
+fn unix_ms(ms: u64) -> Option<UnixMs> {
+    i64::try_from(ms).ok().map(UnixMs)
 }
 
 #[derive(Debug, Clone)]

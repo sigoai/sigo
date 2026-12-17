@@ -1,6 +1,8 @@
 //! ADR-0072 RPC engine over the Secure channel mux, and the only compiler of
 //! `sigo/rpc/v1/rpc.proto` (ADR-0081). It sits between `sigo-channel` and `sigo-protocol`.
 
+#![forbid(unsafe_code)]
+
 mod client;
 mod error;
 mod framing;

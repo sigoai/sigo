@@ -3,10 +3,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-#[cfg(unix)]
-use std::os::fd::FromRawFd;
-
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+#[cfg(unix)]
+use sigo_platform::fd::adopt_inherited_fd;
 use sigo_protocol::{
     METHOD_RUNTIME_INTERNAL_BOT_EVENTS, METHOD_RUNTIME_INTERNAL_DRAIN,
     METHOD_RUNTIME_INTERNAL_FLUSH_SNAPSHOTS, METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
@@ -238,15 +237,13 @@ pub async fn serve_runtime_inherited_fd(
     fd: i32,
     config: RuntimeHostConfig,
 ) -> Result<(), RuntimeHostError> {
-    if fd < 3 {
-        return Err(RuntimeHostError::Io(std::io::Error::new(
+    let fd = u32::try_from(fd).ok().filter(|&fd| fd > 2).ok_or_else(|| {
+        std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "Invalid inherited runtime file descriptor.",
-        )));
-    }
-    // SAFETY: `fd` is uniquely transferred to this child process by `RuntimeSupervisor` via
-    // `dup_inheritable_fd` on an internal Unix socketpair.
-    let std_stream = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) };
+        )
+    })?;
+    let std_stream = std::os::unix::net::UnixStream::from(adopt_inherited_fd(fd)?);
     std_stream.set_nonblocking(true)?;
     let tokio_stream = UnixStream::from_std(std_stream)?;
     serve_runtime_unix_stream(tokio_stream, config).await

@@ -11,6 +11,7 @@
 
 use sigo_types::secret::SecretKey32;
 use std::collections::HashMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -19,7 +20,7 @@ use std::time::Duration;
 use zeroize::Zeroizing;
 
 #[cfg(unix)]
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+use std::os::fd::AsFd;
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use base64::Engine;
@@ -28,6 +29,8 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sigo_channel::mux_frames::StreamOptions;
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
+#[cfg(unix)]
+use sigo_platform::fd::InheritableFd;
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_protocol::{
     DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_RUNTIME_INTERNAL_BOT_EVENTS,
@@ -44,8 +47,6 @@ use tokio::net::UnixStream;
 use tokio::process::Command as TokioCommand;
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
-#[cfg(unix)]
-use crate::handoff::dup_inheritable_fd;
 use crate::health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, now_unix_ms, startup_retry_delay_ms_with_bounds,
 };
@@ -1370,14 +1371,12 @@ impl RuntimeSupervisor {
             self.record_failure(format!("Could not configure Runtime socket: {err}"), false)
         })?;
 
-        let inherited_fd = dup_inheritable_fd(child_std.as_raw_fd()).map_err(|err| {
+        let inherited_fd = InheritableFd::duplicate(&child_std).map_err(|err| {
             self.record_failure(
                 format!("Could not prepare Runtime channel fd: {err}"),
                 false,
             )
         })?;
-        // SAFETY: `inherited_fd` is uniquely owned by this guard and dropped right after spawn.
-        let inherited_guard = unsafe { OwnedFd::from_raw_fd(inherited_fd) };
         drop(child_std);
 
         let environment_id = read_environment_snapshot(&self.inner.config.state_dir)
@@ -1394,14 +1393,14 @@ impl RuntimeSupervisor {
             .arg("--environment-id")
             .arg(&environment_id)
             .arg("--fd")
-            .arg(inherited_fd.to_string())
+            .arg(inherited_fd.number().to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::inherit());
 
         let spawn_res = cmd.spawn();
         // Close parent's copy of the child socket end immediately so child exit produces EOF.
-        drop(inherited_guard);
+        drop(inherited_fd);
 
         let mut child = spawn_res.map_err(|err| {
             self.record_failure(
@@ -1651,17 +1650,9 @@ fn emit_runtime_lifecycle_notice(line: &str) {
     if is_daemon_run && !is_json {
         #[cfg(unix)]
         {
-            let mut msg = String::with_capacity(line.len() + 1);
-            msg.push_str(line);
-            msg.push('\n');
-            let bytes = msg.as_bytes();
-            // SAFETY: writing a short (< PIPE_BUF) valid UTF-8 byte slice to `STDOUT_FILENO`.
-            unsafe {
-                let _ = libc::write(
-                    libc::STDOUT_FILENO,
-                    bytes.as_ptr().cast::<libc::c_void>(),
-                    bytes.len(),
-                );
+            // A duplicate descriptor writes without the lock that `std::io::stdout` takes.
+            if let Ok(stdout) = std::io::stdout().as_fd().try_clone_to_owned() {
+                let _ = std::fs::File::from(stdout).write_all(format!("{line}\n").as_bytes());
             }
         }
     }

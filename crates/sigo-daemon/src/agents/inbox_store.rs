@@ -213,11 +213,20 @@ impl InboxMarksStore {
     /// idle daemon memory footprint minimal; if the database already exists on disk, validates and
     /// opens it under per-module supervision so corruption degrades only `inbox_marks`.
     pub fn new(state_dir: &Path, environment_id: String, supervision: SupervisionRegistry) -> Self {
+        Self::with_snooze_ms(state_dir, environment_id, supervision, DEFAULT_SNOOZE_MS)
+    }
+
+    pub fn with_snooze_ms(
+        state_dir: &Path,
+        environment_id: String,
+        supervision: SupervisionRegistry,
+        snooze_ms: u64,
+    ) -> Self {
         Self::with_options(
             state_dir,
             environment_id,
             supervision,
-            snooze_ms_from_env(),
+            snooze_ms,
             Arc::new(system_now_ms),
         )
     }

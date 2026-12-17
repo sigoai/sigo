@@ -226,6 +226,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
             sockets: vec![core.socket.clone()],
         },
         handoff_path: None,
+        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await

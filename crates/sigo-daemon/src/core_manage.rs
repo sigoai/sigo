@@ -1568,6 +1568,7 @@ mod tests {
             runtime,
             restart_tx: None,
             allow_remote_writes: false,
+            claude_home: crate::conversations::rpc::resolve_claude_home(),
         });
 
         let all_methods: &[(&str, Vec<u8>)] = &[
