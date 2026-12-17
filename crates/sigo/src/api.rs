@@ -23,7 +23,7 @@ use sigo_protocol::environment::v1::{
 use sigo_protocol::terminal::v1::{ExecProgramRequest, SendInputRequest, TerminalRef};
 use sigo_protocol::terminals::v1::{
     AgentRequest as ProtoAgentRequest, AgentTerminalRef, ReplyAgentRequest, ReplyInputKind,
-    StopAgentRequest, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
+    StopAgentRequest, WaitAgentEventKind, WaitAgentRequest,
 };
 use sigo_records::records::MAX_TERMINAL_INPUT_CHUNK_BYTES;
 use sigo_rpc::RpcError;
@@ -711,8 +711,7 @@ fn run_scoped_agent_command(
                             }
                         };
                         let mut finished = false;
-                        while let Ok(Some(resp)) = stream.recv_response::<WaitAgentResponse>().await
-                        {
+                        while let Ok(Some(resp)) = stream.recv().await {
                             match WaitAgentEventKind::try_from(resp.kind)
                                 .unwrap_or(WaitAgentEventKind::Unspecified)
                             {

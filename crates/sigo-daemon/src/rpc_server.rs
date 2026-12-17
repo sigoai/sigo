@@ -16,18 +16,17 @@ use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 #[cfg(unix)]
 use sigo_platform::fd::adopt_inherited_fd;
 use sigo_protocol::environment::v1::{
-    ComputerMutationAction, ComputerMutationOutcome, DaemonDescriptor, EnvironmentHeartbeat,
-    EnvironmentSnapshotReason, ListLocalDevicesRequest, MutateComputerRequest,
-    MutateComputerResponse, RefreshLinkRequest, StreamEnvironmentRequest,
-    StreamEnvironmentResponse, stream_environment_response,
+    ComputerMutationAction, ComputerMutationOutcome, DaemonDescriptor, ListLocalDevicesRequest,
+    MutateComputerRequest, MutateComputerResponse, RefreshLinkRequest,
 };
 use sigo_protocol::terminal::v1::{
-    ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, PrepareRestartRequest,
-    PrepareRestartResponse, SendInputRequest, SendInputResponse,
+    ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
+    PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
+    TerminalService,
 };
 use sigo_protocol::terminals::v1::{
-    GetCatalogRequest, ListAgentsRequest, ReadScreenRequest, ReplyAgentRequest, ReplyAgentResponse,
-    StopAgentRequest, StopAgentResponse, WaitAgentRequest,
+    AgentService, ListAgentsRequest, ListAgentsResponse, ReplyAgentRequest, ReplyAgentResponse,
+    StopAgentRequest, StopAgentResponse, WaitAgentRequest, WaitAgentResponse,
 };
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, ForgetRequest, GetDocumentRequest, GetProjectRequest, GetTaskRequest,
@@ -35,44 +34,37 @@ use sigo_protocol::workspaces::v1::{
     SelectWorkspaceRequest,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED,
-    DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING,
-    DOMAIN_CODE_USAGE, METHOD_AGENT_LIST, METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT,
+    DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+    DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING, DOMAIN_CODE_USAGE,
     METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW,
     METHOD_COMPUTER_LIST_LOCAL_DEVICES, METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK,
-    METHOD_ENVIRONMENT_STREAM, METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM,
-    METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
-    METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN,
-    METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT,
-    METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
-    METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
-    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method,
+    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_RECORDS, METHOD_WORKSPACES_CATALOG,
+    METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT,
+    METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
+    METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
+    SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method,
 };
 use sigo_rpc::{
-    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-    decode_open_header, encode_trailer_frame,
+    ResponseSink, RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame,
 };
 use sigo_types::error::DomainError;
-use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixListener;
-use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::access::{AccessManager, SessionCaller};
-use crate::agents::inbox_service::{InboxService, register_inbox_handlers};
+use crate::agents::inbox_service::InboxService;
 use crate::agents::projection::AgentProjectionManager;
 use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_devices_snapshot};
 use crate::conversations::register_conversations_handlers;
-use crate::core_manage::register_core_management_handlers;
 use crate::core_probe::CoreConfig;
 use crate::daemon::RestartError;
 use crate::files::FilesManager;
 use crate::files::rpc::register_files_handlers;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
-use crate::layout::{LayoutManager, register_layout_handlers};
+use crate::layout::LayoutManager;
 use crate::live_preview::register_live_preview_rpc_handlers;
 use crate::notifications::NotificationsManager;
-use crate::notifications::rpc::register_notifications_handlers;
 use crate::operation_approvals::{
     ApprovalExecutionOutcome, OperationApprovalFacts, OperationApprovals,
 };
@@ -83,14 +75,14 @@ use crate::remote_computer::{
     handle_remote_attach_stream, register_remote_computer_handlers,
     register_remote_computer_target_handlers,
 };
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
-use crate::terminal_directory::{TerminalDirectoryManager, register_terminal_directory_handlers};
-use crate::workbench::{handle_get_catalog, handle_read_screen};
+use crate::terminal_directory::TerminalDirectoryManager;
 use crate::workspace_replica::{ReplicaError, WorkspaceReplicaManager};
-use crate::worktree::{WorktreeManager, register_worktree_handlers};
+use crate::worktree::WorktreeManager;
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
 pub struct RestartRequest {
@@ -351,29 +343,16 @@ pub async fn serve_authenticated_mux_session_with_options(
     let caller_kind = peer.origin.caller_kind();
     let state = Arc::clone(router.state());
     let server = Arc::new(RpcServer::new(session.clone()));
-    register_environment_handlers(&server, Arc::clone(&state), peer.clone());
     register_files_handlers(
         &server,
         Arc::clone(&state),
         SessionCaller::Local(peer.clone()),
     );
-    register_layout_handlers(&server, Arc::clone(&state), peer.clone());
-    register_terminal_directory_handlers(&server, Arc::clone(&state), peer.clone());
-    register_terminal_handlers(&server, Arc::clone(&state), peer.clone());
-    register_agent_handlers(&server, Arc::clone(&state), peer.clone());
-    register_inbox_handlers(&server, Arc::clone(&state), peer.clone());
     crate::explainer_outbox::register_explainer_outbox_handlers(
         &server,
         Arc::clone(&state),
         SessionCaller::Local(peer.clone()),
     );
-    register_notifications_handlers(
-        &server,
-        Arc::clone(&state),
-        SessionCaller::Local(peer.clone()),
-    );
-    register_workbench_handlers(&server, Arc::clone(&state), peer.clone());
-    register_worktree_handlers(&server, Arc::clone(&state), peer.clone());
     register_computer_handlers(&server, Arc::clone(&state), peer.clone());
     register_remote_computer_handlers(
         &server,
@@ -549,413 +528,185 @@ fn require_local_owner(peer: &PeerCredentials) -> Result<(), Trailer> {
     }
 }
 
-/// Registers the environment services that are not generated yet for a local caller.
-pub fn register_environment_handlers(
-    server: &RpcServer,
+/// Generated `sigo.terminal.v1.TerminalService` implementation (ADR-0081).
+pub struct TerminalRpcService {
     state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    register_environment_handlers_for_caller(server, state, SessionCaller::Local(peer));
 }
 
-/// Registers `EnvironmentStreamService` and `CoreManagementService` handlers for either a Local
-/// owner or a Relay Noise NK device caller.
-pub fn register_environment_handlers_for_caller(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    // `StreamEnvironment` streams an initial snapshot followed by live terminal deltas and heartbeats.
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle(
-            METHOD_ENVIRONMENT_STREAM,
-            Arc::new(move |req, resp, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                Box::pin(async move {
-                    handle_environment_stream_rpc(req, resp, ctx, state, caller).await
-                })
-            }),
-        );
-    }
-
-    register_core_management_handlers(server, state, caller);
-}
-
-const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
-
-fn response_revision_and_gen(resp: &StreamEnvironmentResponse) -> Option<(u64, u64)> {
-    match resp.event.as_ref()? {
-        stream_environment_response::Event::Snapshot(s) => Some((s.revision, s.generation)),
-        stream_environment_response::Event::Delta(d) => Some((d.revision, d.generation)),
-        stream_environment_response::Event::Status(s) => Some((s.revision, s.generation)),
-        stream_environment_response::Event::Heartbeat(h) => Some((h.revision, h.generation)),
-        stream_environment_response::Event::CaughtUp(_) => None,
+impl TerminalRpcService {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
     }
 }
 
-async fn handle_environment_stream_rpc(
-    req: RpcRequestReader,
-    resp: RpcResponseWriter,
-    ctx: RpcContext,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) -> Result<(), Trailer> {
-    caller.require_workbench_access(&state.access)?;
-    let mut revocation_rx = caller
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
-    let Some(first) = req
-        .recv_bytes()
-        .await
-        .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
-    else {
-        return Err(Trailer::error(
-            StatusCode::InvalidArgument,
-            "",
-            "Missing StreamEnvironmentRequest message.",
-        ));
-    };
-    let parsed = StreamEnvironmentRequest::decode(first.as_slice()).map_err(|err| {
-        Trailer::error(
-            StatusCode::InvalidArgument,
-            "",
-            format!("Invalid StreamEnvironmentRequest: {err}"),
-        )
-    })?;
+impl TerminalService<DaemonAuthorizer> for TerminalRpcService {
+    async fn list_catalog(
+        &self,
+        _caller: WorkbenchCtx,
+        _request: ListCatalogRequest,
+    ) -> Result<ListCatalogResponse, Trailer> {
+        Ok(self.state.streams.list_catalog().await)
+    }
 
-    let environment_id = state.environment_id();
-    let hub = state.streams.environment_projection().clone();
-    let Some((initial_frames, mut last_revision, mut last_generation, mut event_rx)) = hub
-        .subscribe_with_resume(
-            &state.streams,
-            &environment_id,
-            parsed.resume_cursor.as_ref(),
-        )
-        .await
-    else {
-        return Err(Trailer::error(
-            StatusCode::Unavailable,
-            DOMAIN_CODE_CORE_UNAVAILABLE,
-            "No reachable herdr-core instance.",
-        ));
-    };
-
-    for frame in initial_frames {
-        if resp.send(&frame).await.is_err() {
-            return Ok(());
+    async fn send_input(
+        &self,
+        caller: LocalOwnerCtx,
+        request: SendInputRequest,
+    ) -> Result<SendInputResponse, Trailer> {
+        let state = &self.state;
+        let is_machine = match request.reference.as_ref() {
+            Some(r) => {
+                state
+                    .streams
+                    .is_machine_target(&r.core_id, &r.address)
+                    .await
+            }
+            None => false,
+        };
+        if is_machine {
+            if !state.allow_remote_writes {
+                return Err(Trailer::error(
+                    StatusCode::PermissionDenied,
+                    DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                    "Cross-Computer writes are disabled by the Computer service.",
+                ));
+            }
+            let target_label = request
+                .reference
+                .as_ref()
+                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.address))
+                .unwrap_or_else(|| "Terminal".to_owned());
+            let facts = OperationApprovalFacts {
+                action: "terminal send".to_owned(),
+                target: target_label,
+            };
+            let immediate_state = Arc::clone(state);
+            let immediate_req = request.clone();
+            let deferred_state = Arc::clone(state);
+            let deferred_req = request;
+            state
+                .operation_approvals
+                .admit(
+                    caller.peer(),
+                    facts,
+                    move || async move { immediate_state.streams.send_input(immediate_req).await },
+                    move || async move {
+                        let res: SendInputResponse =
+                            deferred_state.streams.send_input(deferred_req).await;
+                        if res.accepted {
+                            ApprovalExecutionOutcome::Succeeded
+                        } else if res.error_code == "outcome_unknown" {
+                            ApprovalExecutionOutcome::OutcomeUnknown
+                        } else {
+                            ApprovalExecutionOutcome::Unavailable
+                        }
+                    },
+                )
+                .await
+                .map_err(|err| err.into_trailer())
+        } else {
+            Ok(state.streams.send_input(request).await)
         }
     }
 
-    let mut heartbeat = tokio::time::interval(ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL);
-    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    heartbeat.tick().await;
-    let mut selection_rx = state.streams.core_manager().subscribe_selection_changes();
-
-    loop {
-        tokio::select! {
-            _ = ctx.cancelled() => break,
-            changed = selection_rx.changed() => {
-                if changed.is_ok() {
-                    break;
-                }
+    async fn exec_program(
+        &self,
+        caller: LocalOwnerCtx,
+        request: ExecProgramRequest,
+    ) -> Result<ExecProgramResponse, Trailer> {
+        let state = &self.state;
+        let is_machine = match request.reference.as_ref() {
+            Some(r) => {
+                state
+                    .streams
+                    .is_machine_target(&r.core_id, &r.address)
+                    .await
             }
-            _ = async {
-                if let Some(ref mut rx) = revocation_rx {
-                    let _ = rx.wait_for(|&revoked| revoked).await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            }, if revocation_rx.is_some() => break,
-            _ = heartbeat.tick() => {
-                let hb = StreamEnvironmentResponse {
-                    event: Some(stream_environment_response::Event::Heartbeat(
-                        EnvironmentHeartbeat {
-                            revision: last_revision,
-                            generation: last_generation,
-                            at_ms: SystemClock.now().0,
-                        },
-                    )),
-                };
-                if resp.send(&hb).await.is_err() {
-                    break;
-                }
+            None => false,
+        };
+        if is_machine {
+            if !state.allow_remote_writes {
+                return Err(Trailer::error(
+                    StatusCode::PermissionDenied,
+                    DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                    "Cross-Computer writes are disabled by the Computer service.",
+                ));
             }
-            received = event_rx.recv() => {
-                match received {
-                    Ok(msg) => {
-                        if let Some((rev, generation)) = response_revision_and_gen(&msg) {
-                            if generation < last_generation
-                                || (generation == last_generation && rev <= last_revision)
-                            {
-                                continue;
-                            }
-                            last_revision = rev;
-                            last_generation = generation;
+            let target_label = request
+                .reference
+                .as_ref()
+                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.address))
+                .unwrap_or_else(|| "Terminal".to_owned());
+            let facts = OperationApprovalFacts {
+                action: "terminal exec".to_owned(),
+                target: target_label,
+            };
+            let immediate_state = Arc::clone(state);
+            let immediate_req = request.clone();
+            let deferred_state = Arc::clone(state);
+            let deferred_req = request;
+            state
+                .operation_approvals
+                .admit(
+                    caller.peer(),
+                    facts,
+                    move || async move {
+                        immediate_state.streams.exec_program(immediate_req).await
+                    },
+                    move || async move {
+                        let res: ExecProgramResponse =
+                            deferred_state.streams.exec_program(deferred_req).await;
+                        if res.error_code.is_empty() {
+                            ApprovalExecutionOutcome::Succeeded
+                        } else if res.error_code == "outcome_unknown" {
+                            ApprovalExecutionOutcome::OutcomeUnknown
+                        } else {
+                            ApprovalExecutionOutcome::Unavailable
                         }
-                        if resp.send(&msg).await.is_err() {
-                            break;
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Lagged(_)) => {
-                        if let Some(snap) = hub.current_snapshot(
-                            &environment_id,
-                            EnvironmentSnapshotReason::Lagged,
-                        ) {
-                            last_revision = snap.revision;
-                            last_generation = snap.generation;
-                            let msg = StreamEnvironmentResponse {
-                                event: Some(stream_environment_response::Event::Snapshot(snap)),
-                            };
-                            if resp.send(&msg).await.is_err() {
-                                break;
-                            }
-                        }
-                    }
-                    Err(broadcast::error::RecvError::Closed) => break,
-                }
-            }
+                    },
+                )
+                .await
+                .map_err(|err| err.into_trailer())
+        } else {
+            Ok(state.streams.exec_program(request).await)
         }
     }
 
-    Ok(())
-}
-
-/// Registers `TerminalService` handlers (`ListCatalog`, `SendInput`, `ExecProgram`, `PrepareRestart`).
-pub fn register_terminal_handlers(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    register_terminal_handlers_for_caller(server, state, SessionCaller::Local(peer));
-}
-
-/// Registers `TerminalService` handlers with `SessionCaller` authorization (`ListCatalog` accepts
-/// both Local owner and Trusted Relay devices; local write/restart RPCs remain Local owner only).
-pub fn register_terminal_handlers_for_caller(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_TERMINAL_LIST_CATALOG, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let _req = ListCatalogRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid ListCatalogRequest: {err}"),
-                    )
-                })?;
-                let resp = state.streams.list_catalog().await;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes_to_completion(METHOD_TERMINAL_SEND_INPUT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                let peer = caller.require_owner_peer()?.clone();
-                let req = SendInputRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid SendInputRequest: {err}"),
-                    )
-                })?;
-                let is_machine = match req.reference.as_ref() {
-                    Some(r) => {
-                        state
-                            .streams
-                            .is_machine_target(&r.core_id, &r.address)
-                            .await
-                    }
-                    None => false,
-                };
-                let resp = if is_machine {
-                    if !state.allow_remote_writes {
-                        return Err(Trailer::error(
-                            StatusCode::PermissionDenied,
-                            DOMAIN_CODE_REMOTE_WRITE_DISABLED,
-                            "Cross-Computer writes are disabled by the Computer service.",
-                        ));
-                    }
-                    let target_label = req
-                        .reference
-                        .as_ref()
-                        .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.address))
-                        .unwrap_or_else(|| "Terminal".to_owned());
-                    let facts = OperationApprovalFacts {
-                        action: "terminal send".to_owned(),
-                        target: target_label,
-                    };
-                    let immediate_state = Arc::clone(&state);
-                    let immediate_req = req.clone();
-                    let deferred_state = Arc::clone(&state);
-                    let deferred_req = req;
-                    state
-                        .operation_approvals
-                        .admit(
-                            &peer,
-                            facts,
-                            move || async move {
-                                immediate_state.streams.send_input(immediate_req).await
-                            },
-                            move || async move {
-                                let res: SendInputResponse =
-                                    deferred_state.streams.send_input(deferred_req).await;
-                                if res.accepted {
-                                    ApprovalExecutionOutcome::Succeeded
-                                } else if res.error_code == "outcome_unknown" {
-                                    ApprovalExecutionOutcome::OutcomeUnknown
-                                } else {
-                                    ApprovalExecutionOutcome::Unavailable
-                                }
-                            },
-                        )
-                        .await
-                        .map_err(|err| err.into_trailer())?
-                } else {
-                    state.streams.send_input(req).await
-                };
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_TERMINAL_EXEC_PROGRAM, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                let peer = caller.require_owner_peer()?.clone();
-                let req = ExecProgramRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid ExecProgramRequest: {err}"),
-                    )
-                })?;
-                let is_machine = match req.reference.as_ref() {
-                    Some(r) => {
-                        state
-                            .streams
-                            .is_machine_target(&r.core_id, &r.address)
-                            .await
-                    }
-                    None => false,
-                };
-                let resp = if is_machine {
-                    if !state.allow_remote_writes {
-                        return Err(Trailer::error(
-                            StatusCode::PermissionDenied,
-                            DOMAIN_CODE_REMOTE_WRITE_DISABLED,
-                            "Cross-Computer writes are disabled by the Computer service.",
-                        ));
-                    }
-                    let target_label = req
-                        .reference
-                        .as_ref()
-                        .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.address))
-                        .unwrap_or_else(|| "Terminal".to_owned());
-                    let facts = OperationApprovalFacts {
-                        action: "terminal exec".to_owned(),
-                        target: target_label,
-                    };
-                    let immediate_state = Arc::clone(&state);
-                    let immediate_req = req.clone();
-                    let deferred_state = Arc::clone(&state);
-                    let deferred_req = req;
-                    state
-                        .operation_approvals
-                        .admit(
-                            &peer,
-                            facts,
-                            move || async move {
-                                immediate_state.streams.exec_program(immediate_req).await
-                            },
-                            move || async move {
-                                let res: ExecProgramResponse =
-                                    deferred_state.streams.exec_program(deferred_req).await;
-                                if res.error_code.is_empty() {
-                                    ApprovalExecutionOutcome::Succeeded
-                                } else if res.error_code == "outcome_unknown" {
-                                    ApprovalExecutionOutcome::OutcomeUnknown
-                                } else {
-                                    ApprovalExecutionOutcome::Unavailable
-                                }
-                            },
-                        )
-                        .await
-                        .map_err(|err| err.into_trailer())?
-                } else {
-                    state.streams.exec_program(req).await
-                };
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_TERMINAL_PREPARE_RESTART, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let req = PrepareRestartRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid PrepareRestartRequest: {err}"),
-                    )
-                })?;
-                let Some(tx) = &state.restart_tx else {
-                    return Err(Trailer::error(
-                        StatusCode::Unimplemented,
-                        "",
-                        "Planned restart handoff is not enabled for this daemon instance.",
-                    ));
-                };
-                let (reply_tx, reply_rx) = oneshot::channel();
-                let next_executable =
-                    (!req.next_executable.is_empty()).then_some(req.next_executable);
-                tx.send(RestartRequest {
-                    next_executable,
-                    reply: reply_tx,
-                })
-                .map_err(|_| {
-                    Trailer::error(
-                        StatusCode::Unavailable,
-                        "",
-                        "Daemon is already shutting down.",
-                    )
-                })?;
-                match reply_rx.await {
-                    Ok(Ok(resp)) => Ok(resp.encode_to_vec()),
-                    Ok(Err(err)) => Err(Trailer::from(DomainError::from(err))),
-                    Err(_) => Err(Trailer::error(
-                        StatusCode::Unavailable,
-                        "",
-                        "Daemon restart aborted.",
-                    )),
-                }
-            }
-        });
+    async fn prepare_restart(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: PrepareRestartRequest,
+    ) -> Result<PrepareRestartResponse, Trailer> {
+        let Some(tx) = &self.state.restart_tx else {
+            return Err(Trailer::error(
+                StatusCode::Unimplemented,
+                "",
+                "Planned restart handoff is not enabled for this daemon instance.",
+            ));
+        };
+        let (reply_tx, reply_rx) = oneshot::channel();
+        let next_executable =
+            (!request.next_executable.is_empty()).then_some(request.next_executable);
+        tx.send(RestartRequest {
+            next_executable,
+            reply: reply_tx,
+        })
+        .map_err(|_| {
+            Trailer::error(
+                StatusCode::Unavailable,
+                "",
+                "Daemon is already shutting down.",
+            )
+        })?;
+        match reply_rx.await {
+            Ok(Ok(resp)) => Ok(resp),
+            Ok(Err(err)) => Err(Trailer::from(DomainError::from(err))),
+            Err(_) => Err(Trailer::error(
+                StatusCode::Unavailable,
+                "",
+                "Daemon restart aborted.",
+            )),
+        }
     }
 }
 
@@ -1237,215 +988,159 @@ pub fn register_workspace_replica_handlers_for_caller(
     }
 }
 
-/// Registers `AgentService` handlers (`ListAgents`, `WaitAgent`, `ReplyAgent`, `StopAgent`).
-pub fn register_agent_handlers(
-    server: &RpcServer,
+/// Generated `sigo.terminals.v1.AgentService` implementation (ADR-0081).
+pub struct AgentRpcService {
     state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    {
-        let state = Arc::clone(&state);
-        let peer = peer.clone();
-        server.handle_unary_bytes(METHOD_AGENT_LIST, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let peer = peer.clone();
-            async move {
-                require_local_owner(&peer)?;
-                let _req = ListAgentsRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid ListAgentsRequest: {err}"),
-                    )
-                })?;
-                let resp = state.agents.list_agents().await;
-                Ok(resp.encode_to_vec())
-            }
-        });
+}
+
+impl AgentRpcService {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
+}
+
+impl AgentService<DaemonAuthorizer> for AgentRpcService {
+    async fn list_agents(
+        &self,
+        _caller: LocalOwnerCtx,
+        _request: ListAgentsRequest,
+    ) -> Result<ListAgentsResponse, Trailer> {
+        Ok(self.state.agents.list_agents().await)
     }
 
-    {
-        let state = Arc::clone(&state);
-        let peer = peer.clone();
-        server.handle(
-            METHOD_AGENT_WAIT,
-            Arc::new(move |req_reader, resp_writer, ctx| {
-                let state = Arc::clone(&state);
-                let peer = peer.clone();
-                Box::pin(async move {
-                    require_local_owner(&peer)?;
-                    let Some(body) = req_reader
-                        .recv_bytes()
-                        .await
-                        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?
-                    else {
-                        return Err(Trailer::error(
-                            StatusCode::InvalidArgument,
-                            "",
-                            "Missing WaitAgentRequest.",
-                        ));
-                    };
-                    let req = WaitAgentRequest::decode(body.as_slice()).map_err(|err| {
-                        Trailer::error(
-                            StatusCode::InvalidArgument,
-                            "",
-                            format!("Invalid WaitAgentRequest: {err}"),
-                        )
-                    })?;
-                    state.agents.wait_agent(req, resp_writer, ctx).await
-                })
-            }),
-        );
+    async fn wait_agent(
+        &self,
+        caller: LocalOwnerCtx,
+        request: WaitAgentRequest,
+        responses: ResponseSink<WaitAgentResponse>,
+    ) -> Result<(), Trailer> {
+        self.state
+            .agents
+            .wait_agent(request, responses, caller.call())
+            .await
     }
 
-    {
-        let state = Arc::clone(&state);
-        let peer = peer.clone();
-        server.handle_unary_bytes_to_completion(METHOD_AGENT_REPLY, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let peer = peer.clone();
-            async move {
-                require_local_owner(&peer)?;
-                let req = ReplyAgentRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid ReplyAgentRequest: {err}"),
-                    )
-                })?;
-                let is_machine = match req.request.as_ref().and_then(|r| r.reference.as_ref()) {
-                    Some(r) => {
-                        state
-                            .streams
-                            .is_machine_target(&r.core_id, &r.address)
-                            .await
-                    }
-                    None => false,
-                };
-                let resp = if is_machine {
-                    if !state.allow_remote_writes {
-                        return Err(Trailer::error(
-                            StatusCode::PermissionDenied,
-                            DOMAIN_CODE_REMOTE_WRITE_DISABLED,
-                            "Cross-Computer writes are disabled by the Computer service.",
-                        ));
-                    }
-                    let target_label = req
-                        .request
-                        .as_ref()
-                        .and_then(|r| r.reference.as_ref())
-                        .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
-                        .unwrap_or_else(|| "Agent".to_owned());
-                    let facts = OperationApprovalFacts {
-                        action: "Reply to agent".to_owned(),
-                        target: target_label,
-                    };
-                    let immediate_state = Arc::clone(&state);
-                    let immediate_req = req.clone();
-                    let deferred_state = Arc::clone(&state);
-                    let deferred_req = req;
-                    state
-                        .operation_approvals
-                        .admit(
-                            &peer,
-                            facts,
-                            move || async move {
-                                immediate_state.agents.reply_agent(immediate_req).await
-                            },
-                            move || async move {
-                                let res: ReplyAgentResponse =
-                                    deferred_state.agents.reply_agent(deferred_req).await;
-                                if res.status == "sent" {
-                                    ApprovalExecutionOutcome::Succeeded
-                                } else if res.error_code == "outcome_unknown" {
-                                    ApprovalExecutionOutcome::OutcomeUnknown
-                                } else {
-                                    ApprovalExecutionOutcome::Unavailable
-                                }
-                            },
-                        )
-                        .await
-                        .map_err(|err| err.into_trailer())?
-                } else {
-                    state.agents.reply_agent(req).await
-                };
-                Ok(resp.encode_to_vec())
+    async fn reply_agent(
+        &self,
+        caller: LocalOwnerCtx,
+        request: ReplyAgentRequest,
+    ) -> Result<ReplyAgentResponse, Trailer> {
+        let state = &self.state;
+        let is_machine = match request.request.as_ref().and_then(|r| r.reference.as_ref()) {
+            Some(r) => {
+                state
+                    .streams
+                    .is_machine_target(&r.core_id, &r.address)
+                    .await
             }
-        });
+            None => false,
+        };
+        if is_machine {
+            if !state.allow_remote_writes {
+                return Err(Trailer::error(
+                    StatusCode::PermissionDenied,
+                    DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                    "Cross-Computer writes are disabled by the Computer service.",
+                ));
+            }
+            let target_label = request
+                .request
+                .as_ref()
+                .and_then(|r| r.reference.as_ref())
+                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
+                .unwrap_or_else(|| "Agent".to_owned());
+            let facts = OperationApprovalFacts {
+                action: "Reply to agent".to_owned(),
+                target: target_label,
+            };
+            let immediate_state = Arc::clone(state);
+            let immediate_req = request.clone();
+            let deferred_state = Arc::clone(state);
+            let deferred_req = request;
+            state
+                .operation_approvals
+                .admit(
+                    caller.peer(),
+                    facts,
+                    move || async move { immediate_state.agents.reply_agent(immediate_req).await },
+                    move || async move {
+                        let res: ReplyAgentResponse =
+                            deferred_state.agents.reply_agent(deferred_req).await;
+                        if res.status == "sent" {
+                            ApprovalExecutionOutcome::Succeeded
+                        } else if res.error_code == "outcome_unknown" {
+                            ApprovalExecutionOutcome::OutcomeUnknown
+                        } else {
+                            ApprovalExecutionOutcome::Unavailable
+                        }
+                    },
+                )
+                .await
+                .map_err(|err| err.into_trailer())
+        } else {
+            Ok(state.agents.reply_agent(request).await)
+        }
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_AGENT_STOP, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let peer = peer.clone();
-            async move {
-                require_local_owner(&peer)?;
-                let req = StopAgentRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid StopAgentRequest: {err}"),
-                    )
-                })?;
-                let is_machine = match req.reference.as_ref() {
-                    Some(r) => {
-                        state
-                            .streams
-                            .is_machine_target(&r.core_id, &r.address)
-                            .await
-                    }
-                    None => false,
-                };
-                let resp = if is_machine {
-                    if !state.allow_remote_writes {
-                        return Err(Trailer::error(
-                            StatusCode::PermissionDenied,
-                            DOMAIN_CODE_REMOTE_WRITE_DISABLED,
-                            "Cross-Computer writes are disabled by the Computer service.",
-                        ));
-                    }
-                    let target_label = req
-                        .reference
-                        .as_ref()
-                        .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
-                        .unwrap_or_else(|| "Agent".to_owned());
-                    let facts = OperationApprovalFacts {
-                        action: "Stop agent".to_owned(),
-                        target: target_label,
-                    };
-                    let immediate_state = Arc::clone(&state);
-                    let immediate_req = req.clone();
-                    let deferred_state = Arc::clone(&state);
-                    let deferred_req = req;
-                    state
-                        .operation_approvals
-                        .admit(
-                            &peer,
-                            facts,
-                            move || async move {
-                                immediate_state.agents.stop_agent(immediate_req).await
-                            },
-                            move || async move {
-                                let res: StopAgentResponse =
-                                    deferred_state.agents.stop_agent(deferred_req).await;
-                                if res.stopped {
-                                    ApprovalExecutionOutcome::Succeeded
-                                } else if res.error_code == "outcome_unknown" {
-                                    ApprovalExecutionOutcome::OutcomeUnknown
-                                } else {
-                                    ApprovalExecutionOutcome::Unavailable
-                                }
-                            },
-                        )
-                        .await
-                        .map_err(|err| err.into_trailer())?
-                } else {
-                    state.agents.stop_agent(req).await
-                };
-                Ok(resp.encode_to_vec())
+    async fn stop_agent(
+        &self,
+        caller: LocalOwnerCtx,
+        request: StopAgentRequest,
+    ) -> Result<StopAgentResponse, Trailer> {
+        let state = &self.state;
+        let is_machine = match request.reference.as_ref() {
+            Some(r) => {
+                state
+                    .streams
+                    .is_machine_target(&r.core_id, &r.address)
+                    .await
             }
-        });
+            None => false,
+        };
+        if is_machine {
+            if !state.allow_remote_writes {
+                return Err(Trailer::error(
+                    StatusCode::PermissionDenied,
+                    DOMAIN_CODE_REMOTE_WRITE_DISABLED,
+                    "Cross-Computer writes are disabled by the Computer service.",
+                ));
+            }
+            let target_label = request
+                .reference
+                .as_ref()
+                .map(|r| format!("{} / {} / {}", r.environment_id, r.core_id, r.address))
+                .unwrap_or_else(|| "Agent".to_owned());
+            let facts = OperationApprovalFacts {
+                action: "Stop agent".to_owned(),
+                target: target_label,
+            };
+            let immediate_state = Arc::clone(state);
+            let immediate_req = request.clone();
+            let deferred_state = Arc::clone(state);
+            let deferred_req = request;
+            state
+                .operation_approvals
+                .admit(
+                    caller.peer(),
+                    facts,
+                    move || async move { immediate_state.agents.stop_agent(immediate_req).await },
+                    move || async move {
+                        let res: StopAgentResponse =
+                            deferred_state.agents.stop_agent(deferred_req).await;
+                        if res.stopped {
+                            ApprovalExecutionOutcome::Succeeded
+                        } else if res.error_code == "outcome_unknown" {
+                            ApprovalExecutionOutcome::OutcomeUnknown
+                        } else {
+                            ApprovalExecutionOutcome::Unavailable
+                        }
+                    },
+                )
+                .await
+                .map_err(|err| err.into_trailer())
+        } else {
+            Ok(state.agents.stop_agent(request).await)
+        }
     }
 }
 
@@ -1592,64 +1287,6 @@ pub fn register_computer_handlers(
                     )
                 })?;
                 let resp = read_local_devices_snapshot(&state.state_dir);
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-}
-
-/// Registers `WorkbenchService` handlers (`GetCatalog`, `ReadScreen`) for a local peer.
-pub fn register_workbench_handlers(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    register_workbench_handlers_for_caller(server, state, SessionCaller::Local(peer));
-}
-
-/// Registers `WorkbenchService` handlers (`GetCatalog`, `ReadScreen`) for either a Local owner
-/// or a Trusted Relay device (`require_workbench_access`).
-pub fn register_workbench_handlers_for_caller(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_WORKBENCH_GET_CATALOG, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let _req = GetCatalogRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "invalid_argument",
-                        format!("Invalid GetCatalogRequest: {err}"),
-                    )
-                })?;
-                let resp = handle_get_catalog(&state.streams).await;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_WORKBENCH_READ_SCREEN, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = ReadScreenRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "invalid_argument",
-                        format!("Invalid ReadScreenRequest: {err}"),
-                    )
-                })?;
-                let resp = handle_read_screen(&state.streams, req).await?;
                 Ok(resp.encode_to_vec())
             }
         });

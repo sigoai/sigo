@@ -13,23 +13,18 @@ use std::os::unix::fs::FileTypeExt;
 
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalListParams;
-use prost::Message;
 use rusqlite::params;
+use sigo_protocol::DOMAIN_CODE_INVALID_REQUEST;
 use sigo_protocol::environment::v1::{
-    CoreCandidate, CoreDiagnostics, CoreHealthState, CoreLogEntry, CorePowerEventKind,
-    CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
-    DegradedCapabilityCode, GetAccountLinkStatusRequest, GetCoreLogRequest, GetCoreLogResponse,
-    GetCoreStateRequest, GetCoreStateResponse, GetHostDaemonStatusRequest,
-    GetHostDaemonStatusResponse, GetLocalEnvironmentRequest, LinkAccountRequest,
-    ReportCorePowerRequest, ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
+    CoreCandidate, CoreDiagnostics, CoreHealthState, CoreLogEntry, CoreManagementService,
+    CorePowerEventKind, CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
+    DegradedCapabilityCode, GetAccountLinkStatusRequest, GetAccountLinkStatusResponse,
+    GetCoreLogRequest, GetCoreLogResponse, GetCoreStateRequest, GetCoreStateResponse,
+    GetHostDaemonStatusRequest, GetHostDaemonStatusResponse, GetLocalEnvironmentRequest,
+    GetLocalEnvironmentResponse, LinkAccountRequest, LinkAccountResponse, ReportCorePowerRequest,
+    ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_OWNER_ONLY, METHOD_CORE_GET_ACCOUNT_LINK_STATUS,
-    METHOD_CORE_GET_CORE_LOG, METHOD_CORE_GET_CORE_STATE, METHOD_CORE_GET_HOST_DAEMON_STATUS,
-    METHOD_CORE_GET_LOCAL_ENVIRONMENT, METHOD_CORE_LINK_ACCOUNT, METHOD_CORE_REPORT_CORE_POWER,
-    METHOD_CORE_SELECT_CORE,
-};
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::open_query_only_existing;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
@@ -37,10 +32,10 @@ use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use tokio::sync::watch;
 
-use crate::access::SessionCaller;
 use crate::account_link::AccountLinkError;
 use crate::core_probe::CoreConfig;
 use crate::environment_store::{EnvironmentStoreError, open_environment_db_rw};
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::supervisor::SupervisionRegistry;
 
@@ -912,240 +907,124 @@ async fn probe_report(source: &ResolvedCoreSource) -> CoreReport {
     }
 }
 
-fn require_strict_local_owner(caller: &SessionCaller) -> Result<(), Trailer> {
-    // Only authenticated Local owner sessions (Unix socket or loopback WS) may call
-    // CoreManagementService RPCs. Remote Relay Trusted devices (`SessionCaller::Relay`) and
-    // foreign local UIDs must always be rejected with `owner_only` (ADR-0014, SIGO-840).
-    match caller {
-        SessionCaller::Local(peer) if peer.is_local_owner => Ok(()),
-        _ => Err(Trailer::error(
-            StatusCode::PermissionDenied,
-            DOMAIN_CODE_OWNER_ONLY,
-            "Only the local owner may call this procedure.",
-        )),
+/// Generated `sigo.environment.v1.CoreManagementService` implementation (ADR-0081).
+pub struct CoreManagement {
+    state: Arc<DaemonRpcState>,
+}
+
+impl CoreManagement {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
     }
 }
 
-/// Registers all Local-owner-only `CoreManagementService` RPCs on `server`.
-/// Refuses Trusted devices and foreign UIDs with `PermissionDenied` (`owner_only`).
-pub fn register_core_management_handlers(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_CORE_GET_LOCAL_ENVIRONMENT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                require_strict_local_owner(&caller)?;
-                let _req = GetLocalEnvironmentRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid GetLocalEnvironmentRequest: {err}"),
-                    )
-                })?;
-                Ok(state
-                    .streams
-                    .account_linker()
-                    .local_environment()
-                    .encode_to_vec())
-            }
-        });
+impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
+    async fn get_local_environment(
+        &self,
+        _caller: LocalOwnerCtx,
+        _request: GetLocalEnvironmentRequest,
+    ) -> Result<GetLocalEnvironmentResponse, Trailer> {
+        Ok(self.state.streams.account_linker().local_environment())
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_CORE_GET_ACCOUNT_LINK_STATUS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                require_strict_local_owner(&caller)?;
-                let _req = GetAccountLinkStatusRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid GetAccountLinkStatusRequest: {err}"),
-                    )
-                })?;
-                Ok(state.streams.account_linker().status().encode_to_vec())
-            }
-        });
+    async fn get_account_link_status(
+        &self,
+        _caller: LocalOwnerCtx,
+        _request: GetAccountLinkStatusRequest,
+    ) -> Result<GetAccountLinkStatusResponse, Trailer> {
+        Ok(self.state.streams.account_linker().status())
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes_to_completion(METHOD_CORE_LINK_ACCOUNT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                require_strict_local_owner(&caller)?;
-                let req = LinkAccountRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid LinkAccountRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .streams
-                    .account_linker()
-                    .link(&req.service, req.bearer.as_deref())
-                    .await
-                    .map_err(|err| match err {
-                        AccountLinkError::InvalidRequest(msg) => Trailer::error(
-                            StatusCode::InvalidArgument,
-                            DOMAIN_CODE_INVALID_REQUEST,
-                            msg,
-                        ),
-                    })?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn link_account(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: LinkAccountRequest,
+    ) -> Result<LinkAccountResponse, Trailer> {
+        self.state
+            .streams
+            .account_linker()
+            .link(&request.service, request.bearer.as_deref())
+            .await
+            .map_err(|err| match err {
+                AccountLinkError::InvalidRequest(msg) => Trailer::error(
+                    StatusCode::InvalidArgument,
+                    DOMAIN_CODE_INVALID_REQUEST,
+                    msg,
+                ),
+            })
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_CORE_GET_CORE_STATE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                require_strict_local_owner(&caller)?;
-                let _req = GetCoreStateRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid GetCoreStateRequest: {err}"),
-                    )
-                })?;
-                Ok(state
-                    .streams
-                    .core_manager()
-                    .get_core_state()
-                    .await
-                    .encode_to_vec())
-            }
-        });
+    async fn get_core_state(
+        &self,
+        _caller: LocalOwnerCtx,
+        _request: GetCoreStateRequest,
+    ) -> Result<GetCoreStateResponse, Trailer> {
+        Ok(self.state.streams.core_manager().get_core_state().await)
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes_to_completion(METHOD_CORE_SELECT_CORE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                require_strict_local_owner(&caller)?;
-                let req = SelectCoreRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid SelectCoreRequest: {err}"),
-                    )
-                })?;
-                let resp = state
-                    .streams
-                    .core_manager()
-                    .select_core(&req.socket)
-                    .await
-                    .map_err(|err| Trailer::from(DomainError::from(err)))?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn select_core(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: SelectCoreRequest,
+    ) -> Result<SelectCoreResponse, Trailer> {
+        self.state
+            .streams
+            .core_manager()
+            .select_core(&request.socket)
+            .await
+            .map_err(|err| Trailer::from(DomainError::from(err)))
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_CORE_GET_CORE_LOG, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                require_strict_local_owner(&caller)?;
-                let _req = GetCoreLogRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid GetCoreLogRequest: {err}"),
-                    )
-                })?;
-                Ok(state.streams.core_manager().get_core_log().encode_to_vec())
-            }
-        });
+    async fn get_core_log(
+        &self,
+        _caller: LocalOwnerCtx,
+        _request: GetCoreLogRequest,
+    ) -> Result<GetCoreLogResponse, Trailer> {
+        Ok(self.state.streams.core_manager().get_core_log())
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_CORE_REPORT_CORE_POWER, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                require_strict_local_owner(&caller)?;
-                let req = ReportCorePowerRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid ReportCorePowerRequest: {err}"),
-                    )
-                })?;
-                let event = match CorePowerEventKind::try_from(req.event) {
-                    Ok(CorePowerEventKind::Suspend) => CorePowerEventKind::Suspend,
-                    Ok(CorePowerEventKind::Resume) => CorePowerEventKind::Resume,
-                    _ => {
-                        return Err(Trailer::error(
-                            StatusCode::InvalidArgument,
-                            DOMAIN_CODE_INVALID_REQUEST,
-                            "Invalid power event kind.",
-                        ));
-                    }
-                };
-                if req.at_ms < 0 {
-                    return Err(Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        "Invalid power event timestamp.",
-                    ));
-                }
-                let resp = state
-                    .streams
-                    .core_manager()
-                    .report_power(event, req.at_ms)
-                    .await;
-                Ok(resp.encode_to_vec())
+    async fn report_core_power(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: ReportCorePowerRequest,
+    ) -> Result<ReportCorePowerResponse, Trailer> {
+        let event = match CorePowerEventKind::try_from(request.event) {
+            Ok(CorePowerEventKind::Suspend) => CorePowerEventKind::Suspend,
+            Ok(CorePowerEventKind::Resume) => CorePowerEventKind::Resume,
+            _ => {
+                return Err(Trailer::error(
+                    StatusCode::InvalidArgument,
+                    DOMAIN_CODE_INVALID_REQUEST,
+                    "Invalid power event kind.",
+                ));
             }
-        });
+        };
+        if request.at_ms < 0 {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                DOMAIN_CODE_INVALID_REQUEST,
+                "Invalid power event timestamp.",
+            ));
+        }
+        Ok(self
+            .state
+            .streams
+            .core_manager()
+            .report_power(event, request.at_ms)
+            .await)
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_CORE_GET_HOST_DAEMON_STATUS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                require_strict_local_owner(&caller)?;
-                let _req = GetHostDaemonStatusRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid GetHostDaemonStatusRequest: {err}"),
-                    )
-                })?;
-                let resp = GetHostDaemonStatusResponse {
-                    host: state.host.clone(),
-                    pid: state.pid,
-                    started_at_ms: state.started_at_ms,
-                    app_version: state.app_version.clone(),
-                };
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn get_host_daemon_status(
+        &self,
+        _caller: LocalOwnerCtx,
+        _request: GetHostDaemonStatusRequest,
+    ) -> Result<GetHostDaemonStatusResponse, Trailer> {
+        Ok(GetHostDaemonStatusResponse {
+            host: self.state.host.clone(),
+            pid: self.state.pid,
+            started_at_ms: self.state.started_at_ms,
+            app_version: self.state.app_version.clone(),
+        })
     }
 }
 
@@ -1479,8 +1358,13 @@ mod tests {
 
     #[tokio::test]
     async fn core_management_rpcs_enforce_local_owner_and_reject_trusted_devices() {
+        use prost::Message;
         use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-        use sigo_rpc::RpcClient;
+        use sigo_protocol::DOMAIN_CODE_OWNER_ONLY;
+        use sigo_protocol::environment::v1::{
+            CoreManagementServiceClient, core_management_service::methods as core_methods,
+        };
+        use sigo_rpc::{RpcClient, RpcServer};
         use tokio::net::UnixStream;
 
         let dir = temp_dir("sigo-core-rpc-acl");
@@ -1575,18 +1459,19 @@ mod tests {
             allow_remote_writes: false,
             claude_home: crate::conversations::rpc::resolve_claude_home(),
         });
+        let router = crate::rpc_router::DaemonRouter::new(state);
 
         let all_methods: &[(&str, Vec<u8>)] = &[
             (
-                METHOD_CORE_GET_LOCAL_ENVIRONMENT,
+                core_methods::GET_LOCAL_ENVIRONMENT,
                 GetLocalEnvironmentRequest {}.encode_to_vec(),
             ),
             (
-                METHOD_CORE_GET_ACCOUNT_LINK_STATUS,
+                core_methods::GET_ACCOUNT_LINK_STATUS,
                 GetAccountLinkStatusRequest {}.encode_to_vec(),
             ),
             (
-                METHOD_CORE_LINK_ACCOUNT,
+                core_methods::LINK_ACCOUNT,
                 LinkAccountRequest {
                     service: "http://127.0.0.1:9".to_owned(),
                     bearer: None,
@@ -1594,22 +1479,22 @@ mod tests {
                 .encode_to_vec(),
             ),
             (
-                METHOD_CORE_GET_CORE_STATE,
+                core_methods::GET_CORE_STATE,
                 GetCoreStateRequest {}.encode_to_vec(),
             ),
             (
-                METHOD_CORE_SELECT_CORE,
+                core_methods::SELECT_CORE,
                 SelectCoreRequest {
                     socket: "/tmp/test.sock".to_owned(),
                 }
                 .encode_to_vec(),
             ),
             (
-                METHOD_CORE_GET_CORE_LOG,
+                core_methods::GET_CORE_LOG,
                 GetCoreLogRequest {}.encode_to_vec(),
             ),
             (
-                METHOD_CORE_REPORT_CORE_POWER,
+                core_methods::REPORT_CORE_POWER,
                 ReportCorePowerRequest {
                     event: CorePowerEventKind::Suspend as i32,
                     at_ms: 1000,
@@ -1617,7 +1502,7 @@ mod tests {
                 .encode_to_vec(),
             ),
             (
-                METHOD_CORE_GET_HOST_DAEMON_STATUS,
+                core_methods::GET_HOST_DAEMON_STATUS,
                 GetHostDaemonStatusRequest {}.encode_to_vec(),
             ),
         ];
@@ -1636,7 +1521,7 @@ mod tests {
                 SessionRole::Responder,
                 SessionOptions::default(),
             );
-            let server = RpcServer::new(server_session);
+            let empty_server = Arc::new(RpcServer::new(server_session.clone()));
             let (relay_ctx, _logout_rx, _rev_rx) = crate::access::RelayDeviceContext::new(
                 "trusted-device-1".to_owned(),
                 [0x04; sigo_channel::limits::POINT_SIZE],
@@ -1645,12 +1530,16 @@ mod tests {
                 None,
                 None,
             );
-            register_core_management_handlers(
-                &server,
-                Arc::clone(&state),
-                SessionCaller::Relay(relay_ctx),
-            );
-            let srv_task = server.spawn_dispatch();
+            let caller = crate::access::SessionCaller::Relay(relay_ctx);
+            let r = Arc::clone(&router);
+            let srv_task = tokio::spawn(async move {
+                while let Some(stream) = server_session.accept_stream().await {
+                    let (r, c, s) = (Arc::clone(&r), caller.clone(), Arc::clone(&empty_server));
+                    tokio::spawn(async move {
+                        r.dispatch_stream(stream, &c, &s).await;
+                    });
+                }
+            });
 
             let rpc = RpcClient::new(client_session.clone());
             for (method, payload) in all_methods {
@@ -1691,7 +1580,7 @@ mod tests {
                 SessionRole::Responder,
                 SessionOptions::default(),
             );
-            let server = RpcServer::new(server_session);
+            let empty_server = Arc::new(RpcServer::new(server_session.clone()));
             let local_peer = crate::peer::PeerCredentials {
                 uid: crate::paths::current_euid(),
                 pid: std::process::id(),
@@ -1699,37 +1588,29 @@ mod tests {
                 is_local_owner: true,
                 origin: crate::peer::PeerOrigin::UnixSocket,
             };
-            register_core_management_handlers(
-                &server,
-                Arc::clone(&state),
-                SessionCaller::Local(local_peer),
-            );
-            let srv_task = server.spawn_dispatch();
+            let caller = crate::access::SessionCaller::Local(local_peer);
+            let r = Arc::clone(&router);
+            let srv_task = tokio::spawn(async move {
+                while let Some(stream) = server_session.accept_stream().await {
+                    let (r, c, s) = (Arc::clone(&r), caller.clone(), Arc::clone(&empty_server));
+                    tokio::spawn(async move {
+                        r.dispatch_stream(stream, &c, &s).await;
+                    });
+                }
+            });
 
-            let rpc = RpcClient::new(client_session.clone());
-            let env_bytes = rpc
-                .unary_bytes(
-                    METHOD_CORE_GET_LOCAL_ENVIRONMENT,
-                    GetLocalEnvironmentRequest {}.encode_to_vec(),
-                    Default::default(),
-                )
+            let core_client =
+                CoreManagementServiceClient::new(RpcClient::new(client_session.clone()));
+            let env_resp = core_client
+                .get_local_environment(&GetLocalEnvironmentRequest {}, Default::default())
                 .await
                 .unwrap();
-            let env_resp = sigo_protocol::environment::v1::GetLocalEnvironmentResponse::decode(
-                env_bytes.as_slice(),
-            )
-            .unwrap();
             assert!(!env_resp.id.is_empty());
 
-            let status_bytes = rpc
-                .unary_bytes(
-                    METHOD_CORE_GET_HOST_DAEMON_STATUS,
-                    GetHostDaemonStatusRequest {}.encode_to_vec(),
-                    Default::default(),
-                )
+            let status_resp = core_client
+                .get_host_daemon_status(&GetHostDaemonStatusRequest {}, Default::default())
                 .await
                 .unwrap();
-            let status_resp = GetHostDaemonStatusResponse::decode(status_bytes.as_slice()).unwrap();
             assert_eq!(status_resp.pid, 4242);
             assert_eq!(status_resp.host, "cli");
 

@@ -307,3 +307,138 @@ async fn a_revoked_device_loses_the_capabilities_of_its_open_calls() {
         assert_eq!(rejection.domain_code, "session_required");
     }
 }
+
+#[tokio::test]
+async fn migrated_core_stream_workbench_terminal_and_agent_services_reject_before_request() {
+    use sigo_protocol::environment::v1::{
+        core_management_service::methods as core_m, environment_stream_service::methods as stream_m,
+    };
+    use sigo_protocol::terminal::v1::terminal_service::methods as term_m;
+    use sigo_protocol::terminals::v1::{
+        agent_service::methods as agent_m, workbench_service::methods as wb_m,
+    };
+
+    let daemon = Daemon::start(true);
+    let cases: &[(&str, &str)] = &[
+        (core_m::GET_LOCAL_ENVIRONMENT, "LocalOwner"),
+        (core_m::GET_ACCOUNT_LINK_STATUS, "LocalOwner"),
+        (core_m::LINK_ACCOUNT, "LocalOwner"),
+        (core_m::GET_CORE_STATE, "LocalOwner"),
+        (core_m::SELECT_CORE, "LocalOwner"),
+        (core_m::GET_CORE_LOG, "LocalOwner"),
+        (core_m::REPORT_CORE_POWER, "LocalOwner"),
+        (core_m::GET_HOST_DAEMON_STATUS, "LocalOwner"),
+        (stream_m::STREAM_ENVIRONMENT, "Workbench"),
+        (wb_m::GET_CATALOG, "Workbench"),
+        (wb_m::READ_SCREEN, "Workbench"),
+        (term_m::LIST_CATALOG, "Workbench"),
+        (term_m::SEND_INPUT, "LocalOwner"),
+        (term_m::EXEC_PROGRAM, "LocalOwner"),
+        (term_m::PREPARE_RESTART, "LocalOwner"),
+        (agent_m::LIST_AGENTS, "LocalOwner"),
+        (agent_m::WAIT_AGENT, "LocalOwner"),
+        (agent_m::REPLY_AGENT, "LocalOwner"),
+        (agent_m::STOP_AGENT, "LocalOwner"),
+    ];
+
+    for caller in [
+        Caller::UnixForeignUser,
+        Caller::TrustedDevice,
+        Caller::UntrustedDevice,
+    ] {
+        let client = daemon.connect(caller).await;
+        for &(path, policy) in cases {
+            let Some(code) = expected(policy, caller, true) else {
+                continue;
+            };
+            let outcome = call(&client, path).await;
+            assert_eq!(
+                outcome,
+                (status_of(code), code.to_owned()),
+                "{path} for {caller:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn migrated_notifications_and_inbox_services_reject_before_request() {
+    use sigo_protocol::notifications::v1::notifications_service::methods as notif_m;
+    use sigo_protocol::terminals::v1::inbox_service::methods as inbox_m;
+
+    let daemon = Daemon::start(true);
+    let cases: &[(&str, &str)] = &[
+        (notif_m::REGISTER_PUSH, "TrustedRelay"),
+        (notif_m::OPEN_INBOX_FROM_PUSH, "Workbench"),
+        (notif_m::REPORT_HANDOFF_FOCUS, "LocalOwner"),
+        (notif_m::REPORT_HANDOFF_PRESENCE, "LocalOwner"),
+        (inbox_m::GET_INBOX, "Workbench"),
+        (inbox_m::STREAM_INBOX, "Workbench"),
+        (inbox_m::MARK_INBOX, "Workbench"),
+        (inbox_m::PREVIEW_INBOX, "Workbench"),
+        (inbox_m::REPLY_INBOX, "Workbench"),
+        (inbox_m::STREAM_INBOX_DISPLAY, "Workbench"),
+        (inbox_m::DECIDE_OPERATION_APPROVAL, "Workbench"),
+    ];
+
+    for caller in CALLERS {
+        let client = daemon.connect(caller).await;
+        for &(path, policy) in cases {
+            let Some(code) = expected(policy, caller, true) else {
+                continue;
+            };
+            let outcome = call(&client, path).await;
+            assert_eq!(
+                outcome,
+                (status_of(code), code.to_owned()),
+                "{path} for {caller:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn migrated_directory_layout_and_worktree_services_reject_before_request() {
+    use sigo_protocol::layout::v1::layout_service::methods as layout_m;
+    use sigo_protocol::terminals::v1::{
+        terminal_directory_service::methods as dir_m, worktree_service::methods as wt_m,
+    };
+
+    let daemon = Daemon::start(true);
+    let cases: &[(&str, &str)] = &[
+        (dir_m::LIST_DIRECTORY, "Workbench"),
+        (dir_m::RERUN_TERMINAL, "Workbench"),
+        (dir_m::READ_FINISHED_SCREEN, "Workbench"),
+        (dir_m::READ_TERMINAL_PREVIEWS, "Workbench"),
+        (dir_m::STREAM_TERMINAL_PREVIEWS, "Workbench"),
+        (dir_m::STAGE_SCREENSHOT, "LocalOwner"),
+        (layout_m::READ_LAYOUT, "Workbench"),
+        (layout_m::EDIT_LAYOUT, "Workbench"),
+        (layout_m::WATCH_LAYOUT, "Workbench"),
+        (wt_m::GET_WORKTREE_CATALOG, "Workbench"),
+        (wt_m::ENTER_WORKTREE, "Workbench"),
+        (wt_m::GET_AGENT_AVAILABILITY, "Workbench"),
+        (wt_m::GET_AGENT_LIMITS, "Workbench"),
+        (wt_m::SUMMON_SCRATCH, "Workbench"),
+        (wt_m::REMOVE_SCRATCH, "Workbench"),
+    ];
+
+    for caller in [
+        Caller::UnixForeignUser,
+        Caller::TrustedDevice,
+        Caller::UntrustedDevice,
+    ] {
+        let client = daemon.connect(caller).await;
+        for &(path, policy) in cases {
+            let Some(code) = expected(policy, caller, true) else {
+                continue;
+            };
+            let outcome = call(&client, path).await;
+            assert_eq!(
+                outcome,
+                (status_of(code), code.to_owned()),
+                "{path} for {caller:?}"
+            );
+        }
+    }
+}

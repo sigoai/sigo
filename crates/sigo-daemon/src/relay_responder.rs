@@ -26,11 +26,11 @@ use sigo_channel::handshake::{
 };
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
-use sigo_protocol::terminals::v1::InboxCursor;
+use sigo_protocol::terminals::v1::{InboxCursor, inbox_service};
 use sigo_protocol::{
     DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_BOTS_OPEN_LIVE_PREVIEW,
-    METHOD_BOTS_WAKE_LIVE_PREVIEW, METHOD_INBOX_STREAM,
-    METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS, METHOD_TERMINAL_RECORDS, is_runtime_method,
+    METHOD_BOTS_WAKE_LIVE_PREVIEW, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+    METHOD_TERMINAL_RECORDS, is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
 use sigo_rpc::{RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame};
@@ -51,28 +51,18 @@ use tokio::sync::{mpsc, watch};
 use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
-use crate::agents::inbox_service::{register_inbox_handlers, register_inbox_handlers_for_caller};
 use crate::conversations::register_conversations_handlers_for_caller;
 use crate::environment_store::EnvironmentStoreError;
 use crate::files::rpc::register_files_handlers;
-use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
 use crate::live_preview::register_live_preview_rpc_handlers;
-use crate::notifications::rpc::register_notifications_handlers;
 use crate::peer::PeerCredentials;
 use crate::remote_computer::{
     register_remote_computer_handlers, register_remote_computer_target_handlers,
 };
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{
-    register_computer_handlers, register_environment_handlers,
-    register_environment_handlers_for_caller, register_terminal_handlers,
-    register_terminal_handlers_for_caller, register_workbench_handlers_for_caller,
-    register_workspace_replica_handlers_for_caller,
+    register_computer_handlers, register_workspace_replica_handlers_for_caller,
 };
-use crate::terminal_directory::{
-    register_terminal_directory_handlers, register_terminal_directory_handlers_for_caller,
-};
-use crate::worktree::register_worktree_handlers_for_caller;
 
 /// Caller kind recorded in RPC tracing spans.
 const RELAY_CALLER: &str = SessionCaller::RELAY_KIND;
@@ -500,7 +490,7 @@ struct EarlyResumePayload {
 fn is_early_inbox_operation(operation: &str) -> bool {
     matches!(
         operation,
-        EARLY_INBOX_TOPIC_PATH | EARLY_INBOX_STREAM_PATH | METHOD_INBOX_STREAM
+        EARLY_INBOX_TOPIC_PATH | EARLY_INBOX_STREAM_PATH | inbox_service::methods::STREAM_INBOX
     )
 }
 
@@ -760,28 +750,16 @@ async fn serve_relay_mux_session(
     let caller = SessionCaller::Relay(Arc::clone(&relay_ctx));
     let dispatch_caller = Arc::new(caller.clone());
     register_conversations_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
-    register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_files_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    register_inbox_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     crate::explainer_outbox::register_explainer_outbox_handlers(
         &server,
         Arc::clone(&rpc_state),
         caller.clone(),
     );
-    register_notifications_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    register_layout_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
-    register_terminal_directory_handlers_for_caller(
-        &server,
-        Arc::clone(&rpc_state),
-        caller.clone(),
-    );
-    register_worktree_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_workspace_replica_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
-    register_workbench_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_remote_computer_handlers(&server, Arc::clone(&rpc_state), caller.clone());
     register_remote_computer_target_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    register_live_preview_rpc_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    register_terminal_handlers_for_caller(&server, Arc::clone(&rpc_state), caller);
+    register_live_preview_rpc_handlers(&server, Arc::clone(&rpc_state), caller);
     // ComputerService is Local-owner-only; pass non-owner credentials so Relay callers are refused.
     register_computer_handlers(
         &server,
@@ -977,17 +955,7 @@ pub async fn serve_mux_session(
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer.clone()),
     );
-    register_environment_handlers(&server, Arc::clone(&rpc_state), peer.clone());
     register_files_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(peer.clone()),
-    );
-    register_layout_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_terminal_directory_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_terminal_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_inbox_handlers(&server, Arc::clone(&rpc_state), peer.clone());
-    register_notifications_handlers(
         &server,
         Arc::clone(&rpc_state),
         SessionCaller::Local(peer.clone()),
@@ -2247,7 +2215,10 @@ mod tests {
             .expect("trusted device must receive early inbox push stream")
             .expect("early stream must exist");
         assert_eq!(early_stream.stream_id(), 2);
-        assert_eq!(early_stream.header().method, METHOD_INBOX_STREAM);
+        assert_eq!(
+            early_stream.header().method,
+            inbox_service::methods::STREAM_INBOX
+        );
         assert_eq!(early_stream.header().trace_id, "early-subscribe");
 
         let _ = disc_tx.send(true);

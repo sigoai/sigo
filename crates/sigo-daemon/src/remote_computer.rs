@@ -3028,8 +3028,8 @@ pub fn register_remote_computer_target_handlers(
                         .agents
                         .wait_agent_with_revocation(
                             local_req,
-                            resp_writer,
-                            ctx,
+                            sigo_rpc::ResponseSink::new(resp_writer),
+                            &ctx,
                             revocation_rx,
                             wait_agent_resp_to_target,
                         )

@@ -20,7 +20,6 @@ use herdr_client::types::{
     METHOD_DOC_SET, MachineState, MachineView, Terminal as CoreTerminal, TerminalAttachParams,
     TerminalListParams, TerminalReadParams, TerminalRunParams, TerminalState,
 };
-use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_protocol::environment::v1::{
@@ -33,26 +32,22 @@ use sigo_protocol::terminals::v1::{
     ReadFinishedScreenRequest, ReadFinishedScreenResponse, ReadTerminalPreviewsRequest,
     ReadTerminalPreviewsResponse, RerunTerminalRequest, RerunTerminalResponse,
     StageScreenshotRequest, StageScreenshotResponse, StreamTerminalPreviewsRequest,
-    StreamTerminalPreviewsResponse, TerminalPreviewCaughtUp, TerminalPreviewDelta,
-    stream_terminal_previews_response,
+    StreamTerminalPreviewsResponse, TerminalDirectoryService, TerminalPreviewCaughtUp,
+    TerminalPreviewDelta, stream_terminal_previews_response,
 };
 use sigo_protocol::{
     DOMAIN_CODE_CONTROL_DENIED, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
     DOMAIN_CODE_OUTCOME_UNKNOWN, DOMAIN_CODE_PREVIEW_UNAVAILABLE, DOMAIN_CODE_SESSION_REQUIRED,
-    DOMAIN_CODE_TERMINAL_UNAVAILABLE, METHOD_TERMINAL_DIRECTORY_LIST,
-    METHOD_TERMINAL_DIRECTORY_READ_FINISHED_SCREEN, METHOD_TERMINAL_DIRECTORY_READ_PREVIEWS,
-    METHOD_TERMINAL_DIRECTORY_RERUN, METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT,
-    METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS,
+    DOMAIN_CODE_TERMINAL_UNAVAILABLE,
 };
-use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
+use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, watch};
 use uuid::Uuid;
 
-use crate::access::SessionCaller;
 use crate::layout::{LayoutManager, VersionedSnapshot};
-use crate::peer::PeerCredentials;
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
 
@@ -698,31 +693,14 @@ impl TerminalDirectoryManager {
     /// Streams an initial preview snapshot followed by debounced deltas on terminal output.
     pub async fn stream_terminal_previews(
         &self,
-        req: RpcRequestReader,
-        resp: RpcResponseWriter,
-        ctx: RpcContext,
-        state: Arc<DaemonRpcState>,
-        caller: SessionCaller,
+        parsed: StreamTerminalPreviewsRequest,
+        sink: ResponseSink<StreamTerminalPreviewsResponse>,
+        ctx: &RpcContext,
+        environment_id: String,
+        mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
-        caller.require_workbench_access(&state.access)?;
-        let mut revocation_rx = caller
-            .relay_context()
-            .and_then(|relay| relay.revocation_receiver());
-
-        let Some(first) = req
-            .recv_bytes()
-            .await
-            .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
-        else {
-            return Err(invalid_request_trailer(
-                "Missing StreamTerminalPreviewsRequest.",
-            ));
-        };
-        let parsed = StreamTerminalPreviewsRequest::decode(first.as_slice())
-            .map_err(|err| invalid_request_trailer(format!("Invalid preview request: {err}")))?;
         let (targets, max_lines) = validate_preview_request(&parsed.references, parsed.lines)?;
 
-        let environment_id = state.environment_id();
         let mut current = self
             .fetch_preview_map(&targets, &environment_id, max_lines)
             .await;
@@ -744,7 +722,7 @@ impl TerminalDirectoryManager {
                         cursor: Some(initial_cursor.clone()),
                         event: Some(stream_terminal_previews_response::Event::Delta(delta)),
                     };
-                    if resp.send_bytes(&delta_msg.encode_to_vec()).await.is_err() {
+                    if sink.send(&delta_msg).await.is_err() {
                         return Ok(());
                     }
                 }
@@ -758,7 +736,7 @@ impl TerminalDirectoryManager {
                         },
                     )),
                 };
-                if resp.send_bytes(&initial.encode_to_vec()).await.is_err() {
+                if sink.send(&initial).await.is_err() {
                     return Ok(());
                 }
             }
@@ -771,7 +749,7 @@ impl TerminalDirectoryManager {
                     },
                 )),
             };
-            if resp.send_bytes(&caught_up.encode_to_vec()).await.is_err() {
+            if sink.send(&caught_up).await.is_err() {
                 return Ok(());
             }
         } else {
@@ -784,7 +762,7 @@ impl TerminalDirectoryManager {
                     },
                 )),
             };
-            if resp.send_bytes(&initial.encode_to_vec()).await.is_err() {
+            if sink.send(&initial).await.is_err() {
                 return Ok(());
             }
         }
@@ -883,7 +861,7 @@ impl TerminalDirectoryManager {
                             cursor: Some(next_cursor),
                             event: Some(stream_terminal_previews_response::Event::Delta(delta)),
                         };
-                        if resp.send_bytes(&msg.encode_to_vec()).await.is_err() {
+                        if sink.send(&msg).await.is_err() {
                             break Ok(());
                         }
                     }
@@ -1042,157 +1020,97 @@ impl ResolvedCoreTarget {
     }
 }
 
-/// Registers `sigo.terminals.v1.TerminalDirectoryService` handlers on `server` for a Local owner peer.
-pub fn register_terminal_directory_handlers(
-    server: &RpcServer,
+/// Generated `sigo.terminals.v1.TerminalDirectoryService` implementation (ADR-0081).
+pub struct TerminalDirectoryRpcService {
     state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    register_terminal_directory_handlers_for_caller(server, state, SessionCaller::Local(peer));
 }
 
-/// Registers `sigo.terminals.v1.TerminalDirectoryService` handlers for either a Local owner
-/// or a Relay Noise NK device caller.
-pub fn register_terminal_directory_handlers_for_caller(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_TERMINAL_DIRECTORY_LIST, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = ListDirectoryRequest::decode(body.as_slice()).map_err(|err| {
-                    invalid_request_trailer(format!("Invalid ListDirectoryRequest: {err}"))
-                })?;
-                let resp = state.terminal_directory.list_directory(req.refresh).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+impl TerminalDirectoryRpcService {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
+}
+
+impl TerminalDirectoryService<DaemonAuthorizer> for TerminalDirectoryRpcService {
+    async fn list_directory(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ListDirectoryRequest,
+    ) -> Result<ListDirectoryResponse, Trailer> {
+        self.state
+            .terminal_directory
+            .list_directory(request.refresh)
+            .await
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_TERMINAL_DIRECTORY_RERUN, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = RerunTerminalRequest::decode(body.as_slice()).map_err(|err| {
-                    invalid_request_trailer(format!("Invalid RerunTerminalRequest: {err}"))
-                })?;
-                let may_control = caller.is_local_owner() || state.allow_remote_writes;
-                let env_id = state.environment_id();
-                let resp = state
-                    .terminal_directory
-                    .rerun_terminal(req, &env_id, may_control)
-                    .await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+    async fn rerun_terminal(
+        &self,
+        caller: WorkbenchCtx,
+        request: RerunTerminalRequest,
+    ) -> Result<RerunTerminalResponse, Trailer> {
+        let may_control = caller.caller().is_local_owner() || self.state.allow_remote_writes;
+        let env_id = self.state.environment_id();
+        self.state
+            .terminal_directory
+            .rerun_terminal(request, &env_id, may_control)
+            .await
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(
-            METHOD_TERMINAL_DIRECTORY_READ_FINISHED_SCREEN,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                async move {
-                    caller.require_workbench_access(&state.access)?;
-                    let req =
-                        ReadFinishedScreenRequest::decode(body.as_slice()).map_err(|err| {
-                            invalid_request_trailer(format!(
-                                "Invalid ReadFinishedScreenRequest: {err}"
-                            ))
-                        })?;
-                    let revocation_rx = caller
-                        .relay_context()
-                        .and_then(|relay| relay.revocation_receiver());
-                    let env_id = state.environment_id();
-                    let resp = state
-                        .terminal_directory
-                        .read_finished_screen(req, &env_id, revocation_rx)
-                        .await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn read_finished_screen(
+        &self,
+        caller: WorkbenchCtx,
+        request: ReadFinishedScreenRequest,
+    ) -> Result<ReadFinishedScreenResponse, Trailer> {
+        let revocation_rx = caller
+            .caller()
+            .relay_context()
+            .and_then(|relay| relay.revocation_receiver());
+        let env_id = self.state.environment_id();
+        self.state
+            .terminal_directory
+            .read_finished_screen(request, &env_id, revocation_rx)
+            .await
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(
-            METHOD_TERMINAL_DIRECTORY_READ_PREVIEWS,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                async move {
-                    caller.require_workbench_access(&state.access)?;
-                    let req =
-                        ReadTerminalPreviewsRequest::decode(body.as_slice()).map_err(|err| {
-                            invalid_request_trailer(format!(
-                                "Invalid ReadTerminalPreviewsRequest: {err}"
-                            ))
-                        })?;
-                    let env_id = state.environment_id();
-                    let resp = state
-                        .terminal_directory
-                        .read_terminal_previews(req, &env_id)
-                        .await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn read_terminal_previews(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ReadTerminalPreviewsRequest,
+    ) -> Result<ReadTerminalPreviewsResponse, Trailer> {
+        let env_id = self.state.environment_id();
+        self.state
+            .terminal_directory
+            .read_terminal_previews(request, &env_id)
+            .await
     }
 
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle(
-            METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS,
-            Arc::new(move |req, resp, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                Box::pin(async move {
-                    state
-                        .terminal_directory
-                        .stream_terminal_previews(req, resp, ctx, Arc::clone(&state), caller)
-                        .await
-                })
-            }),
-        );
+    async fn stream_terminal_previews(
+        &self,
+        caller: WorkbenchCtx,
+        request: StreamTerminalPreviewsRequest,
+        responses: ResponseSink<StreamTerminalPreviewsResponse>,
+    ) -> Result<(), Trailer> {
+        let revocation_rx = caller
+            .caller()
+            .relay_context()
+            .and_then(|relay| relay.revocation_receiver());
+        let env_id = self.state.environment_id();
+        self.state
+            .terminal_directory
+            .stream_terminal_previews(request, responses, caller.call(), env_id, revocation_rx)
+            .await
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(
-            METHOD_TERMINAL_DIRECTORY_STAGE_SCREENSHOT,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                async move {
-                    caller.require_owner_access()?;
-                    let req = StageScreenshotRequest::decode(body.as_slice()).map_err(|err| {
-                        invalid_request_trailer(format!("Invalid StageScreenshotRequest: {err}"))
-                    })?;
-                    let env_id = state.environment_id();
-                    let resp = state
-                        .terminal_directory
-                        .stage_screenshot(req, &env_id)
-                        .await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
+    async fn stage_screenshot(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: StageScreenshotRequest,
+    ) -> Result<StageScreenshotResponse, Trailer> {
+        let env_id = self.state.environment_id();
+        self.state
+            .terminal_directory
+            .stage_screenshot(request, &env_id)
+            .await
     }
 }
 

@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 
 use herdr_client::error::CoreError;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
@@ -11,12 +12,43 @@ use herdr_client::types::{
     TerminalListParams, TerminalReadParams, TerminalState,
 };
 use sigo_protocol::terminals::v1::{
-    GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, WorkbenchPane, WorkbenchSpace,
-    WorkbenchTab, WorkbenchTarget, WorkbenchTerminal,
+    GetCatalogRequest, GetCatalogResponse, ReadScreenRequest, ReadScreenResponse, WorkbenchPane,
+    WorkbenchService, WorkbenchSpace, WorkbenchTab, WorkbenchTarget, WorkbenchTerminal,
 };
 use sigo_rpc::{StatusCode, Trailer};
 
+use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
+use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
+
+/// Generated `sigo.terminals.v1.WorkbenchService` implementation (ADR-0081).
+pub struct Workbench {
+    state: Arc<DaemonRpcState>,
+}
+
+impl Workbench {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
+}
+
+impl WorkbenchService<DaemonAuthorizer> for Workbench {
+    async fn get_catalog(
+        &self,
+        _caller: WorkbenchCtx,
+        _request: GetCatalogRequest,
+    ) -> Result<GetCatalogResponse, Trailer> {
+        Ok(handle_get_catalog(&self.state.streams).await)
+    }
+
+    async fn read_screen(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ReadScreenRequest,
+    ) -> Result<ReadScreenResponse, Trailer> {
+        handle_read_screen(&self.state.streams, request).await
+    }
+}
 
 pub const DOMAIN_CODE_CORE_UNAVAILABLE: &str = "core_unavailable";
 pub const DOMAIN_CODE_TERMINAL_UNAVAILABLE: &str = "terminal_unavailable";

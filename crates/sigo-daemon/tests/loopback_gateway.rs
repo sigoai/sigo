@@ -20,11 +20,10 @@ use sigo_daemon::loopback::{
 use sigo_protocol::conversations::v1::{GetCallerContextRequest, GetCallerContextResponse};
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, StreamEnvironmentRequest,
-    StreamEnvironmentResponse,
+    StreamEnvironmentResponse, environment_stream_service::methods as env_stream_methods,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STREAM,
+    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT, METHOD_ENVIRONMENT_HELLO,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -326,7 +325,10 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
 
     // StreamEnvironment returns Unavailable + core_unavailable when no core is reachable.
     let mut call = client
-        .open_call(METHOD_ENVIRONMENT_STREAM, RpcCallOptions::default())
+        .open_call(
+            env_stream_methods::STREAM_ENVIRONMENT,
+            RpcCallOptions::default(),
+        )
         .unwrap();
     call.send_request(&StreamEnvironmentRequest {
         resume_cursor: None,

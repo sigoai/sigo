@@ -1,13 +1,23 @@
 import { expect } from "@playwright/test";
 
 import {
+  AgentService,
+  CoreManagementService,
   decodeResponseFrame,
   DeviceAccessService,
   encodeOpenHeader,
   encodeProto,
   EnvironmentService,
+  EnvironmentStreamService,
+  InboxService,
+  LayoutService,
+  NotificationsService,
   OwnerAccessService,
   StatusCode,
+  TerminalDirectoryService,
+  TerminalService,
+  WorkbenchService,
+  WorktreeService,
   type ProtoMethodSpec,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
@@ -39,15 +49,44 @@ const TRUSTED_RELAY_DEVICE: Policy = {
   "local-owner": DEVICE_ONLY,
   "untrusted-device": SESSION_REQUIRED,
 };
+const WORKBENCH: Policy = { "untrusted-device": SESSION_REQUIRED };
+
+const MIGRATED_SERVICES = [
+  EnvironmentService,
+  EnvironmentStreamService,
+  CoreManagementService,
+  DeviceAccessService,
+  OwnerAccessService,
+  TerminalService,
+  TerminalDirectoryService,
+  LayoutService,
+  WorktreeService,
+  WorkbenchService,
+  InboxService,
+  NotificationsService,
+  AgentService,
+] as const;
+
+function allMethods(
+  service: { readonly method: Record<string, ProtoMethodSpec> },
+  policy: Policy,
+): [ProtoMethodSpec, Policy][] {
+  return Object.values(service.method).map((method) => [method, policy]);
+}
 
 const environment = EnvironmentService.method;
 const device = DeviceAccessService.method;
+const terminal = TerminalService.method;
+const directory = TerminalDirectoryService.method;
+const notifications = NotificationsService.method;
 
-/** Policy of every method whose service does not use one policy for all. */
+/** Policy of every migrated RPC method. */
 const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [environment.hello, PUBLIC],
   [environment.status, LOCAL_OWNER],
   [environment.diagnostics, LOCAL_OWNER],
+  ...allMethods(EnvironmentStreamService, WORKBENCH),
+  ...allMethods(CoreManagementService, LOCAL_OWNER),
   [device.redeemGrant, RELAY_DEVICE],
   [device.redeemTicket, RELAY_DEVICE],
   [device.getApprovalStatus, RELAY_DEVICE],
@@ -57,29 +96,59 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [device.denyDevice, TRUSTED_RELAY_DEVICE],
   [device.confirmDevice, TRUSTED_RELAY_DEVICE],
   [device.revokeDevice, TRUSTED_RELAY_DEVICE],
+  ...allMethods(OwnerAccessService, LOCAL_OWNER),
+  [terminal.listCatalog, WORKBENCH],
+  [terminal.sendInput, LOCAL_OWNER],
+  [terminal.execProgram, LOCAL_OWNER],
+  [terminal.prepareRestart, LOCAL_OWNER],
+  [directory.listDirectory, WORKBENCH],
+  [directory.rerunTerminal, WORKBENCH],
+  [directory.readFinishedScreen, WORKBENCH],
+  [directory.readTerminalPreviews, WORKBENCH],
+  [directory.streamTerminalPreviews, WORKBENCH],
+  [directory.stageScreenshot, LOCAL_OWNER],
+  ...allMethods(LayoutService, WORKBENCH),
+  ...allMethods(WorktreeService, WORKBENCH),
+  ...allMethods(WorkbenchService, WORKBENCH),
+  ...allMethods(InboxService, WORKBENCH),
+  [notifications.registerPush, TRUSTED_RELAY_DEVICE],
+  [notifications.openInboxFromPush, WORKBENCH],
+  [notifications.reportHandoffFocus, LOCAL_OWNER],
+  [notifications.reportHandoffPresence, LOCAL_OWNER],
+  ...allMethods(AgentService, LOCAL_OWNER),
   // Last: it ends the session of a trusted device.
   [device.logout, RELAY_DEVICE],
-  ...Object.values(OwnerAccessService.method).map((method): [ProtoMethodSpec, Policy] => [
-    method,
-    LOCAL_OWNER,
-  ]),
 ]);
 
-/** Opens a call and returns its trailer. Without `sendRequest` the server never gets a request. */
-async function trailerOf(session: Session, method: ProtoMethodSpec, sendRequest: boolean) {
+/**
+ * Methods whose empty request would mutate daemon lifecycle when authorized. Sending malformed
+ * protobuf proves authorization and capability revalidation passed (decode fails with
+ * `INVALID_ARGUMENT`) without restarting the test daemon.
+ */
+const MALFORMED_ON_ALLOW = new Set<ProtoMethodSpec>([terminal.prepareRestart]);
+
+type RequestMode = "none" | "empty" | "malformed";
+
+/** Opens a call and returns its trailer (or OK once a server-streaming call emits its first frame). */
+async function trailerOf(session: Session, method: ProtoMethodSpec, mode: RequestMode) {
   const stream = session.openStream({
     priority: "control",
     metadata: encodeOpenHeader({ method: method.path, deadlineMs: 10_000, traceId: "contract" }),
   });
   try {
-    if (sendRequest) {
+    if (mode === "empty") {
       await stream.send(encodeProto(method.input, {}));
+      stream.close();
+    } else if (mode === "malformed") {
+      await stream.send(new Uint8Array([0xff, 0xff]));
       stream.close();
     }
     for await (const raw of stream.messages) {
       const frame = decodeResponseFrame(method.output, raw);
       if (frame.kind === "trailer")
         return { status: frame.trailer.status, domainCode: frame.trailer.domainCode };
+      if (mode !== "none" && method.methodKind === "server_streaming")
+        return { status: StatusCode.OK, domainCode: "" };
     }
     throw new Error(`${method.path} ended without a trailer.`);
   } finally {
@@ -91,8 +160,8 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
   id: "rpc-authorization",
   title: "生成的 RPC 服务：每个方法按声明的策略接受或拒绝每种调用方，拒绝时不等请求体",
   async run({ env }) {
-    const declared = [EnvironmentService, DeviceAccessService, OwnerAccessService].flatMap(
-      (service): ProtoMethodSpec[] => Object.values(service.method),
+    const declared = MIGRATED_SERVICES.flatMap((service): ProtoMethodSpec[] =>
+      Object.values(service.method),
     );
     expect(new Set(POLICIES.keys())).toEqual(new Set(declared));
 
@@ -102,10 +171,11 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
           const rejection = policy[kind];
           const label = `${kind} ${method.path}`;
           if (rejection) {
-            expect(await trailerOf(session, method, false), label).toEqual(rejection);
+            expect(await trailerOf(session, method, "none"), label).toEqual(rejection);
             continue;
           }
-          const { status, domainCode } = await trailerOf(session, method, true);
+          const mode: RequestMode = MALFORMED_ON_ALLOW.has(method) ? "malformed" : "empty";
+          const { status, domainCode } = await trailerOf(session, method, mode);
           // Logout itself requires a session or a pending request.
           if (method === device.logout && kind === "untrusted-device")
             expect({ status, domainCode }, label).toEqual(SESSION_REQUIRED);

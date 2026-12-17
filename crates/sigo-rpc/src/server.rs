@@ -200,25 +200,26 @@ pub struct RpcCall {
 pub type RpcHandlerFuture = BoxFuture<'static, Result<(), Trailer>>;
 
 /// Handle for a server-initiated push stream (even stream ID, e.g., ADR-0066 early data).
+#[derive(Clone)]
 pub struct ServerPushStream {
-    stream: Arc<MuxStream>,
+    frames: Arc<ResponseFrames>,
 }
 
 impl ServerPushStream {
     pub fn stream_id(&self) -> u32 {
-        self.stream.id()
+        self.frames.stream.id()
     }
 
     pub fn is_cancelled(&self) -> bool {
-        self.stream.is_cancelled()
+        self.frames.stream.is_cancelled()
     }
 
     pub async fn cancelled(&self) {
-        self.stream.cancelled().await;
+        self.frames.stream.cancelled().await;
     }
 
     pub async fn send_bytes(&self, payload: &[u8]) -> Result<(), RpcError> {
-        self.stream
+        self.frames
             .send(encode_message_frame(payload))
             .await
             .map_err(RpcError::Mux)
@@ -229,23 +230,23 @@ impl ServerPushStream {
     }
 
     pub async fn finish_ok(&self) -> Result<(), RpcError> {
-        if !self.stream.is_cancelled() {
-            let _ = self.stream.send(encode_trailer_frame(&Trailer::ok())).await;
-            self.stream.close();
-        }
+        self.frames.finish(&Trailer::ok()).await;
         Ok(())
     }
 
     pub async fn finish_error(&self, trailer: Trailer) -> Result<(), RpcError> {
-        if !self.stream.is_cancelled() {
-            let _ = self.stream.send(encode_trailer_frame(&trailer)).await;
-            self.stream.close();
-        }
+        self.frames.finish(&trailer).await;
         Ok(())
     }
 
     pub fn reset(&self) {
-        self.stream.reset();
+        self.frames.stream.reset();
+    }
+
+    pub(crate) fn into_response_writer(self) -> RpcResponseWriter {
+        RpcResponseWriter {
+            frames: self.frames,
+        }
     }
 }
 
@@ -395,7 +396,10 @@ impl RpcServer {
                 .with_metadata(encode_open_header(&header)),
         )?;
         Ok(ServerPushStream {
-            stream: Arc::new(stream),
+            frames: Arc::new(ResponseFrames {
+                stream: Arc::new(stream),
+                unfinished: tokio::sync::Mutex::new(None),
+            }),
         })
     }
 

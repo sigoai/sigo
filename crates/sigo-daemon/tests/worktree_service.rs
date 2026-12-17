@@ -23,13 +23,10 @@ use sigo_protocol::terminals::v1::{
     ScratchTerminalRef, ScratchTerminalTarget, SummonScratchRequest, SummonScratchResponse,
     WorktreeBranchChoice, WorktreeBranchPlan, WorktreeBranchPlanKind, WorktreeCatalogKind,
     WorktreeIntentKind, WorktreeOpenChoice, WorktreeSource, enter_worktree_request,
-    summon_scratch_request,
+    summon_scratch_request, worktree_service::methods as worktree_methods,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_OUTSIDE_ROOT, DOMAIN_CODE_TERMINAL_UNAVAILABLE,
-    DOMAIN_CODE_WORKTREE_SOURCE_CHANGED, METHOD_WORKTREE_ENTER,
-    METHOD_WORKTREE_GET_AGENT_AVAILABILITY, METHOD_WORKTREE_GET_AGENT_LIMITS,
-    METHOD_WORKTREE_GET_CATALOG, METHOD_WORKTREE_REMOVE_SCRATCH, METHOD_WORKTREE_SUMMON_SCRATCH,
+    DOMAIN_CODE_OUTSIDE_ROOT, DOMAIN_CODE_TERMINAL_UNAVAILABLE, DOMAIN_CODE_WORKTREE_SOURCE_CHANGED,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::net::UnixStream;
@@ -321,7 +318,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 1. GetWorktreeCatalog: non-git Space returns NOT_GIT.
     let not_git: GetWorktreeCatalogResponse = rpc
         .unary(
-            METHOD_WORKTREE_GET_CATALOG,
+            worktree_methods::GET_WORKTREE_CATALOG,
             &GetWorktreeCatalogRequest {
                 core_id: core_id.clone(),
                 space_id: "sp-plain".to_owned(),
@@ -337,7 +334,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 2. GetWorktreeCatalog: repo Space returns main + idle worktrees, with sp-main mapped.
     let catalog: GetWorktreeCatalogResponse = rpc
         .unary(
-            METHOD_WORKTREE_GET_CATALOG,
+            worktree_methods::GET_WORKTREE_CATALOG,
             &GetWorktreeCatalogRequest {
                 core_id: core_id.clone(),
                 space_id: "sp-main".to_owned(),
@@ -368,7 +365,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 3. GetWorktreeCatalog with mismatched expected source fails with `worktree_source_changed`.
     let mismatch = rpc
         .unary::<GetWorktreeCatalogRequest, GetWorktreeCatalogResponse>(
-            METHOD_WORKTREE_GET_CATALOG,
+            worktree_methods::GET_WORKTREE_CATALOG,
             &GetWorktreeCatalogRequest {
                 core_id: core_id.clone(),
                 space_id: "sp-main".to_owned(),
@@ -391,7 +388,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 4. GetWorktreeCatalog branch intent preview for new branch.
     let preview: GetWorktreeCatalogResponse = rpc
         .unary(
-            METHOD_WORKTREE_GET_CATALOG,
+            worktree_methods::GET_WORKTREE_CATALOG,
             &GetWorktreeCatalogRequest {
                 core_id: core_id.clone(),
                 space_id: "sp-main".to_owned(),
@@ -409,7 +406,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 5. EnterWorktree: opening existing idle worktree creates a Space & terminal in that cwd.
     let entered_idle: EnterWorktreeResponse = rpc
         .unary(
-            METHOD_WORKTREE_ENTER,
+            worktree_methods::ENTER_WORKTREE,
             &EnterWorktreeRequest {
                 core_id: core_id.clone(),
                 space_id: "sp-main".to_owned(),
@@ -428,7 +425,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 6. EnterWorktree: creating a brand new branch worktree succeeds without running hooks.
     let entered_new: EnterWorktreeResponse = rpc
         .unary(
-            METHOD_WORKTREE_ENTER,
+            worktree_methods::ENTER_WORKTREE,
             &EnterWorktreeRequest {
                 core_id: core_id.clone(),
                 space_id: "sp-main".to_owned(),
@@ -454,7 +451,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 7. GetAgentAvailability succeeds locally.
     let avail: GetAgentAvailabilityResponse = rpc
         .unary(
-            METHOD_WORKTREE_GET_AGENT_AVAILABILITY,
+            worktree_methods::GET_AGENT_AVAILABILITY,
             &GetAgentAvailabilityRequest {
                 core_id: core_id.clone(),
             },
@@ -467,7 +464,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 8. GetAgentLimits reads local Claude Code limits file with ZERO Runtime wakeups.
     let limits: GetAgentLimitsResponse = rpc
         .unary(
-            METHOD_WORKTREE_GET_AGENT_LIMITS,
+            worktree_methods::GET_AGENT_LIMITS,
             &GetAgentLimitsRequest {
                 core_id: core_id.clone(),
                 agents: vec!["claude-code".to_owned(), "codex".to_owned()],
@@ -492,7 +489,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 9. SummonScratch (terminal target inside nested dir) resolves to Git worktree root and reuses same terminal.
     let scratch1: SummonScratchResponse = rpc
         .unary(
-            METHOD_WORKTREE_SUMMON_SCRATCH,
+            worktree_methods::SUMMON_SCRATCH,
             &SummonScratchRequest {
                 target: Some(summon_scratch_request::Target::Terminal(
                     ScratchTerminalTarget {
@@ -515,7 +512,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // Re-summon via Space target reuses the exact same Scratch terminal address!
     let scratch2: SummonScratchResponse = rpc
         .unary(
-            METHOD_WORKTREE_SUMMON_SCRATCH,
+            worktree_methods::SUMMON_SCRATCH,
             &SummonScratchRequest {
                 target: Some(summon_scratch_request::Target::Space(ScratchSpaceTarget {
                     environment_id: env_id.clone(),
@@ -535,7 +532,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // SummonScratch via authorized File target inside the repo reuses the same Scratch terminal!
     let scratch3: SummonScratchResponse = rpc
         .unary(
-            METHOD_WORKTREE_SUMMON_SCRATCH,
+            worktree_methods::SUMMON_SCRATCH,
             &SummonScratchRequest {
                 target: Some(summon_scratch_request::Target::File(ScratchFileTarget {
                     environment_id: env_id.clone(),
@@ -555,7 +552,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // SummonScratch via unauthorized File path outside all roots is rejected with `outside_root`.
     let outside_err = rpc
         .unary::<SummonScratchRequest, SummonScratchResponse>(
-            METHOD_WORKTREE_SUMMON_SCRATCH,
+            worktree_methods::SUMMON_SCRATCH,
             &SummonScratchRequest {
                 target: Some(summon_scratch_request::Target::File(ScratchFileTarget {
                     environment_id: env_id.clone(),
@@ -576,7 +573,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     // 10. RemoveScratch refuses non-scratch terminals (`terminal_unavailable`) and removes labeled Scratch terminal.
     let non_scratch_err = rpc
         .unary::<RemoveScratchRequest, RemoveScratchResponse>(
-            METHOD_WORKTREE_REMOVE_SCRATCH,
+            worktree_methods::REMOVE_SCRATCH,
             &RemoveScratchRequest {
                 reference: Some(ScratchTerminalRef {
                     environment_id: env_id.clone(),
@@ -596,7 +593,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
 
     let removed: RemoveScratchResponse = rpc
         .unary(
-            METHOD_WORKTREE_REMOVE_SCRATCH,
+            worktree_methods::REMOVE_SCRATCH,
             &RemoveScratchRequest {
                 reference: Some(scratch_ref),
             },

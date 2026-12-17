@@ -8,7 +8,9 @@ use sigo_channel::session::MuxStream;
 
 use crate::client::{RpcCallStream, decode_response};
 use crate::error::RpcError;
-use crate::server::{RpcRequestReader, RpcResponseWriter, decode_request, internal_trailer};
+use crate::server::{
+    RpcRequestReader, RpcResponseWriter, ServerPushStream, decode_request, internal_trailer,
+};
 use crate::wire::Trailer;
 
 /// Server side: the requests of a client-streaming or bidirectional call.
@@ -56,6 +58,12 @@ impl<Res: Message> ResponseSink<Res> {
             responses,
             message: PhantomData,
         }
+    }
+
+    /// Adapts a server-initiated push stream into a typed response sink so early push handlers
+    /// share their streaming loop with generated server-streaming RPC handlers (ADR-0081).
+    pub fn from_push(push: ServerPushStream) -> Self {
+        Self::new(push.into_response_writer())
     }
 
     pub async fn send(&self, response: &Res) -> Result<(), Trailer> {

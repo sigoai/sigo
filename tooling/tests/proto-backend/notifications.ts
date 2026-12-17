@@ -46,7 +46,8 @@ function notificationsErrorResponse(error: unknown): Response {
 
 /**
  * Handoff reports belong to the Local owner. A bad body still reaches the Host daemon with an empty
- * target, so a Trusted device reads 404 and only the Local owner learns that the body is invalid.
+ * target, so a Trusted device reads 403 owner_only and only the Local owner learns that the body is
+ * invalid.
  */
 function handoffRoute<T>(
   schema: z.ZodType<T>,

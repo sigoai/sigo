@@ -27,24 +27,20 @@ use sigo_protocol::terminals::v1::{
     InboxEntryIdentity as ProtoInboxEntryIdentity, InboxFallbackTerminal, InboxHandlerInfo,
     InboxHandoff as ProtoInboxHandoff, InboxMark as ProtoInboxMark,
     InboxMarkAction as ProtoInboxMarkAction, InboxQuickReplyInput, InboxQuickReplyInputKind,
-    InboxRemoved, InboxRequestStatus, InboxResumed, InboxSnapshot, MarkInboxRequest,
-    MarkInboxResponse, OperationApproval as ProtoOperationApproval,
+    InboxRemoved, InboxRequestStatus, InboxResumed, InboxService as ProtoInboxService,
+    InboxSnapshot, MarkInboxRequest, MarkInboxResponse,
+    OperationApproval as ProtoOperationApproval,
     OperationApprovalDecision as ProtoOperationApprovalDecision, PreviewInboxRequest,
     PreviewInboxResponse, ReplyInboxRequest, ReplyInboxResponse, StreamInboxDisplayRequest,
-    StreamInboxDisplayResponse, StreamInboxRequest, StreamInboxResponse,
+    StreamInboxDisplayResponse, StreamInboxRequest, StreamInboxResponse, inbox_service,
     stream_inbox_display_response, stream_inbox_response,
 };
 use sigo_protocol::{
     DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_OUTCOME_UNKNOWN,
     DOMAIN_CODE_REQUEST_UNAVAILABLE, DOMAIN_CODE_SESSION_ENDED, DOMAIN_CODE_SESSION_REQUIRED,
-    METHOD_INBOX_DECIDE_OPERATION_APPROVAL, METHOD_INBOX_GET, METHOD_INBOX_MARK,
-    METHOD_INBOX_PREVIEW, METHOD_INBOX_REPLY, METHOD_INBOX_STREAM, METHOD_INBOX_STREAM_DISPLAY,
 };
 use sigo_records::records::ControlHolder;
-use sigo_rpc::{
-    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, ServerPushStream, StatusCode,
-    Trailer,
-};
+use sigo_rpc::{ResponseSink, RpcContext, RpcServer, ServerPushStream, StatusCode, Trailer};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
@@ -65,7 +61,7 @@ use crate::notifications::handoff::DesktopHandoffTracker;
 use crate::operation_approvals::{
     ApprovalAuthority, OperationApproval, OperationApprovalDecision, OperationApprovals,
 };
-use crate::peer::PeerCredentials;
+use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 
 const CHECKPOINT_COUNT: usize = 64;
@@ -1265,8 +1261,8 @@ impl InboxService {
     pub async fn stream_inbox(
         &self,
         req: StreamInboxRequest,
-        writer: RpcResponseWriter,
-        ctx: RpcContext,
+        sink: ResponseSink<StreamInboxResponse>,
+        ctx: &RpcContext,
         mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
         let enable_resume = req.enable_resume || req.resume_cursor.is_some();
@@ -1301,7 +1297,7 @@ impl InboxService {
                     "Inbox stream frame exceeded limit.",
                 ));
             }
-            if writer.send(&frame).await.is_err() {
+            if sink.send(&frame).await.is_err() {
                 return Ok(());
             }
         }
@@ -1372,7 +1368,7 @@ impl InboxService {
                         "Inbox stream frame exceeded limit.",
                     ));
                 }
-                if writer.send(&frame).await.is_err() {
+                if sink.send(&frame).await.is_err() {
                     return Ok(());
                 }
             }
@@ -1664,14 +1660,6 @@ impl InboxService {
             });
         }
 
-        if !caller.is_authorized_workbench_caller(access) {
-            return Err(Trailer::error(
-                StatusCode::Unauthenticated,
-                DOMAIN_CODE_SESSION_REQUIRED,
-                "Trusted device session required.",
-            ));
-        }
-
         // Record that this device is replying before sending input so the push loop will not send
         // "Handled elsewhere" back to the replying device when the request transitions to handled.
         if let SessionCaller::Relay(ctx) = caller {
@@ -1895,8 +1883,8 @@ impl InboxService {
     pub async fn stream_inbox_display(
         &self,
         req: StreamInboxDisplayRequest,
-        writer: RpcResponseWriter,
-        ctx: RpcContext,
+        sink: ResponseSink<StreamInboxDisplayResponse>,
+        ctx: &RpcContext,
         mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
         let saved = req
@@ -1936,7 +1924,7 @@ impl InboxService {
                 )),
             }
         };
-        if writer.send(&initial_frame).await.is_err() {
+        if sink.send(&initial_frame).await.is_err() {
             return Ok(());
         }
 
@@ -1977,7 +1965,7 @@ impl InboxService {
                 cursor: Some(cursor),
                 event: Some(stream_inbox_display_response::Event::Snapshot(next.clone())),
             };
-            if writer.send(&frame).await.is_err() {
+            if sink.send(&frame).await.is_err() {
                 return Ok(());
             }
             previous = next;
@@ -2006,7 +1994,7 @@ impl InboxService {
     ) -> Option<tokio::task::JoinHandle<()>> {
         let push = server
             .open_server_stream(
-                METHOD_INBOX_STREAM,
+                inbox_service::methods::STREAM_INBOX,
                 "early-subscribe",
                 StreamPriority::Metadata,
                 compressible,
@@ -2027,6 +2015,7 @@ impl InboxService {
         close_rx: &mut watch::Receiver<bool>,
         fail_if_no_core: bool,
     ) {
+        let sink = ResponseSink::<StreamInboxResponse>::from_push(push.clone());
         let checkpoint = resume_cursor
             .as_ref()
             .and_then(|c| self.replay.lock_unpoisoned().find(c));
@@ -2042,7 +2031,7 @@ impl InboxService {
             let ensure = tokio::select! {
                 _ = push.cancelled() => return,
                 _ = close_rx.wait_for(|&v| v) => {
-                    push.reset();
+                    sink.reset();
                     return;
                 }
                 res = self.ensure_decorated() => res,
@@ -2089,14 +2078,14 @@ impl InboxService {
         };
 
         if *close_rx.borrow() {
-            push.reset();
+            sink.reset();
             return;
         }
 
         let initial_frames = self.build_frames(checkpoint.as_ref(), &previous, true, true);
         for frame in initial_frames {
-            if frame.encoded_len() > MAX_INBOX_FRAME_BYTES || push.send(&frame).await.is_err() {
-                push.reset();
+            if frame.encoded_len() > MAX_INBOX_FRAME_BYTES || sink.send(&frame).await.is_err() {
+                sink.reset();
                 return;
             }
         }
@@ -2126,7 +2115,7 @@ impl InboxService {
             match wait_outcome {
                 0 => return,
                 1 => {
-                    push.reset();
+                    sink.reset();
                     return;
                 }
                 _ => {}
@@ -2144,8 +2133,8 @@ impl InboxService {
             };
             let frames = self.build_frames(before, &next, true, false);
             for frame in frames {
-                if frame.encoded_len() > MAX_INBOX_FRAME_BYTES || push.send(&frame).await.is_err() {
-                    push.reset();
+                if frame.encoded_len() > MAX_INBOX_FRAME_BYTES || sink.send(&frame).await.is_err() {
+                    sink.reset();
                     return;
                 }
             }
@@ -2154,272 +2143,141 @@ impl InboxService {
     }
 }
 
-/// Registers `sigo.terminals.v1.InboxService` handlers (`GetInbox`, `StreamInbox`, `MarkInbox`)
-/// onto an `RpcServer` for a Local owner peer.
-pub fn register_inbox_handlers(
-    server: &RpcServer,
+/// Generated `sigo.terminals.v1.InboxService` implementation (ADR-0081).
+pub struct InboxRpcService {
     state: Arc<DaemonRpcState>,
-    peer: PeerCredentials,
-) {
-    register_inbox_handlers_for_caller(server, state, SessionCaller::Local(peer));
 }
 
-/// Registers `sigo.terminals.v1.InboxService` handlers (`GetInbox`, `StreamInbox`, `MarkInbox`)
-/// onto an `RpcServer` for either a Local owner or a Trusted Relay device caller.
-pub fn register_inbox_handlers_for_caller(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_INBOX_GET, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let _req = GetInboxRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid GetInboxRequest: {err}"),
-                    )
-                })?;
-                let resp = state.inbox.get_inbox().await?;
-                Ok(resp.encode_to_vec())
+impl InboxRpcService {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
+}
+
+impl ProtoInboxService<DaemonAuthorizer> for InboxRpcService {
+    async fn get_inbox(
+        &self,
+        _caller: WorkbenchCtx,
+        _request: GetInboxRequest,
+    ) -> Result<GetInboxResponse, Trailer> {
+        self.state.inbox.get_inbox().await
+    }
+
+    async fn stream_inbox(
+        &self,
+        caller: WorkbenchCtx,
+        request: StreamInboxRequest,
+        responses: ResponseSink<StreamInboxResponse>,
+    ) -> Result<(), Trailer> {
+        let revocation_rx = caller
+            .caller()
+            .relay_context()
+            .and_then(|relay| relay.revocation_receiver());
+        self.state
+            .inbox
+            .stream_inbox(request, responses, caller.call(), revocation_rx)
+            .await
+    }
+
+    async fn mark_inbox(
+        &self,
+        _caller: WorkbenchCtx,
+        request: MarkInboxRequest,
+    ) -> Result<MarkInboxResponse, Trailer> {
+        self.state.inbox.mark_inbox(request).await
+    }
+
+    async fn preview_inbox(
+        &self,
+        _caller: WorkbenchCtx,
+        request: PreviewInboxRequest,
+    ) -> Result<PreviewInboxResponse, Trailer> {
+        self.state.inbox.preview_inbox(request).await
+    }
+
+    async fn reply_inbox(
+        &self,
+        caller: WorkbenchCtx,
+        request: ReplyInboxRequest,
+    ) -> Result<ReplyInboxResponse, Trailer> {
+        let holder = resolve_caller_holder(caller.caller(), &self.state.access);
+        self.state
+            .inbox
+            .reply_inbox(request, holder, caller.caller(), &self.state.access)
+            .await
+    }
+
+    async fn stream_inbox_display(
+        &self,
+        caller: WorkbenchCtx,
+        request: StreamInboxDisplayRequest,
+        responses: ResponseSink<StreamInboxDisplayResponse>,
+    ) -> Result<(), Trailer> {
+        let revocation_rx = caller
+            .caller()
+            .relay_context()
+            .and_then(|relay| relay.revocation_receiver());
+        self.state
+            .inbox
+            .stream_inbox_display(request, responses, caller.call(), revocation_rx)
+            .await
+    }
+
+    async fn decide_operation_approval(
+        &self,
+        caller: WorkbenchCtx,
+        request: DecideOperationApprovalRequest,
+    ) -> Result<DecideOperationApprovalResponse, Trailer> {
+        if Uuid::parse_str(&request.request_id).is_err() {
+            return Err(Trailer::error(
+                StatusCode::InvalidArgument,
+                DOMAIN_CODE_INVALID_REQUEST,
+                "Invalid approval request ID.",
+            ));
+        }
+        let decision = match ProtoOperationApprovalDecision::try_from(request.decision) {
+            Ok(ProtoOperationApprovalDecision::Approve) => OperationApprovalDecision::Approve,
+            Ok(ProtoOperationApprovalDecision::Decline) => OperationApprovalDecision::Decline,
+            _ => {
+                return Err(Trailer::error(
+                    StatusCode::InvalidArgument,
+                    DOMAIN_CODE_INVALID_REQUEST,
+                    "Decision must be approve or decline.",
+                ));
             }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle(
-            METHOD_INBOX_STREAM,
-            Arc::new(
-                move |req: RpcRequestReader, resp: RpcResponseWriter, ctx: RpcContext| {
-                    let state = Arc::clone(&state);
-                    let caller = caller.clone();
-                    Box::pin(async move {
-                        caller.require_workbench_access(&state.access)?;
-                        let revocation_rx = caller
-                            .relay_context()
-                            .and_then(|relay| relay.revocation_receiver());
-                        let Some(first) = req.recv_bytes().await.map_err(|err| {
-                            Trailer::error(StatusCode::Internal, "", err.to_string())
-                        })?
-                        else {
-                            return Err(Trailer::error(
-                                StatusCode::InvalidArgument,
-                                DOMAIN_CODE_INVALID_REQUEST,
-                                "Missing StreamInboxRequest message.",
-                            ));
-                        };
-                        let parsed =
-                            StreamInboxRequest::decode(first.as_slice()).map_err(|err| {
-                                Trailer::error(
-                                    StatusCode::InvalidArgument,
-                                    DOMAIN_CODE_INVALID_REQUEST,
-                                    format!("Invalid StreamInboxRequest: {err}"),
-                                )
-                            })?;
-                        state
-                            .inbox
-                            .stream_inbox(parsed, resp, ctx, revocation_rx)
-                            .await
-                    })
-                },
-            ),
-        );
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_INBOX_MARK, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = MarkInboxRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid MarkInboxRequest: {err}"),
-                    )
-                })?;
-                let resp = state.inbox.mark_inbox(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_INBOX_PREVIEW, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = PreviewInboxRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid PreviewInboxRequest: {err}"),
-                    )
-                })?;
-                let resp = state.inbox.preview_inbox(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes_to_completion(METHOD_INBOX_REPLY, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = ReplyInboxRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid ReplyInboxRequest: {err}"),
-                    )
-                })?;
-                let holder = resolve_caller_holder(&caller, &state.access);
-                let resp = state
-                    .inbox
-                    .reply_inbox(req, holder, &caller, &state.access)
-                    .await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes_to_completion(
-            METHOD_INBOX_DECIDE_OPERATION_APPROVAL,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                async move {
-                    caller.require_workbench_access(&state.access)?;
-                    let req =
-                        DecideOperationApprovalRequest::decode(body.as_slice()).map_err(|err| {
-                            Trailer::error(
-                                StatusCode::InvalidArgument,
-                                DOMAIN_CODE_INVALID_REQUEST,
-                                format!("Invalid DecideOperationApprovalRequest: {err}"),
-                            )
-                        })?;
-                    if Uuid::parse_str(&req.request_id).is_err() {
-                        return Err(Trailer::error(
-                            StatusCode::InvalidArgument,
-                            DOMAIN_CODE_INVALID_REQUEST,
-                            "Invalid approval request ID.",
-                        ));
-                    }
-                    let decision = match ProtoOperationApprovalDecision::try_from(req.decision) {
-                        Ok(ProtoOperationApprovalDecision::Approve) => {
-                            OperationApprovalDecision::Approve
-                        }
-                        Ok(ProtoOperationApprovalDecision::Decline) => {
-                            OperationApprovalDecision::Decline
-                        }
-                        _ => {
-                            return Err(Trailer::error(
-                                StatusCode::InvalidArgument,
-                                DOMAIN_CODE_INVALID_REQUEST,
-                                "Decision must be approve or decline.",
-                            ));
-                        }
-                    };
-                    let authority = match &caller {
-                        SessionCaller::Local(_) => ApprovalAuthority::local_owner(),
-                        SessionCaller::Relay(ctx) => {
-                            let holder = resolve_caller_holder(&caller, &state.access);
-                            let label = match holder {
-                                ControlHolder::Device { name: Some(name) } if !name.is_empty() => {
-                                    name
-                                }
-                                _ => "Trusted device".to_owned(),
-                            };
-                            let ctx_check = Arc::clone(ctx);
-                            let access_check = state.access.clone();
-                            ApprovalAuthority {
-                                label,
-                                revocation_rx: ctx.revocation_receiver(),
-                                is_active: Box::new(move || {
-                                    ctx_check.is_active_trusted(&access_check)
-                                }),
-                            }
-                        }
-                    };
-                    let Some(approval) = state
-                        .operation_approvals
-                        .decide(&req.request_id, decision, authority)
-                        .await
-                    else {
-                        return Err(Trailer::error(
-                            StatusCode::NotFound,
-                            DOMAIN_CODE_REQUEST_UNAVAILABLE,
-                            "Operation approval request is unavailable.",
-                        ));
-                    };
-                    Ok(DecideOperationApprovalResponse {
-                        approval: Some(operation_approval_to_proto(&approval)),
-                    }
-                    .encode_to_vec())
+        };
+        let authority = match caller.caller() {
+            SessionCaller::Local(_) => ApprovalAuthority::local_owner(),
+            SessionCaller::Relay(ctx) => {
+                let holder = resolve_caller_holder(caller.caller(), &self.state.access);
+                let label = match holder {
+                    ControlHolder::Device { name: Some(name) } if !name.is_empty() => name,
+                    _ => "Trusted device".to_owned(),
+                };
+                let ctx_check = Arc::clone(ctx);
+                let access_check = self.state.access.clone();
+                ApprovalAuthority {
+                    label,
+                    revocation_rx: ctx.revocation_receiver(),
+                    is_active: Box::new(move || ctx_check.is_active_trusted(&access_check)),
                 }
-            },
-        );
-    }
-
-    {
-        server.handle(
-            METHOD_INBOX_STREAM_DISPLAY,
-            Arc::new(
-                move |req: RpcRequestReader, resp: RpcResponseWriter, ctx: RpcContext| {
-                    let state = Arc::clone(&state);
-                    let caller = caller.clone();
-                    Box::pin(async move {
-                        caller.require_workbench_access(&state.access)?;
-                        let revocation_rx = caller
-                            .relay_context()
-                            .and_then(|relay| relay.revocation_receiver());
-                        let Some(first) = req.recv_bytes().await.map_err(|err| {
-                            Trailer::error(StatusCode::Internal, "", err.to_string())
-                        })?
-                        else {
-                            return Err(Trailer::error(
-                                StatusCode::InvalidArgument,
-                                DOMAIN_CODE_INVALID_REQUEST,
-                                "Missing StreamInboxDisplayRequest message.",
-                            ));
-                        };
-                        let parsed =
-                            StreamInboxDisplayRequest::decode(first.as_slice()).map_err(|err| {
-                                Trailer::error(
-                                    StatusCode::InvalidArgument,
-                                    DOMAIN_CODE_INVALID_REQUEST,
-                                    format!("Invalid StreamInboxDisplayRequest: {err}"),
-                                )
-                            })?;
-                        state
-                            .inbox
-                            .stream_inbox_display(parsed, resp, ctx, revocation_rx)
-                            .await
-                    })
-                },
-            ),
-        );
+            }
+        };
+        let Some(approval) = self
+            .state
+            .operation_approvals
+            .decide(&request.request_id, decision, authority)
+            .await
+        else {
+            return Err(Trailer::error(
+                StatusCode::NotFound,
+                DOMAIN_CODE_REQUEST_UNAVAILABLE,
+                "Operation approval request is unavailable.",
+            ));
+        };
+        Ok(DecideOperationApprovalResponse {
+            approval: Some(operation_approval_to_proto(&approval)),
+        })
     }
 }
 

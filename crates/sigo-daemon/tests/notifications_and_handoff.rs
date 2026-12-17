@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::access::AccessManager;
 use sigo_daemon::access::SessionCaller;
-use sigo_daemon::agents::inbox_service::{InboxService, register_inbox_handlers_for_caller};
+use sigo_daemon::agents::inbox_service::InboxService;
 use sigo_daemon::agents::inbox_store::InboxMarksStore;
 use sigo_daemon::agents::projection::AgentProjectionManager;
 use sigo_daemon::core_probe::CoreConfig;
@@ -24,31 +24,26 @@ use sigo_daemon::notifications::crypto::{
     BotPushCategory, BotPushOption, PushPlatform, push_associated_data,
 };
 use sigo_daemon::notifications::handoff::{DesktopHandoffTracker, HANDOFF_DWELL_MS};
-use sigo_daemon::notifications::rpc::register_notifications_handlers;
 use sigo_daemon::notifications::store::{LiveActivityKeyInput, PushRegistrationInput};
 use sigo_daemon::notifications::transport::{BotLiveActivitySummary, PushTransportConfig};
 use sigo_daemon::notifications::{BotPushAlert, BotPushSource, NotificationsManager};
 use sigo_daemon::peer::PeerCredentials;
 use sigo_daemon::relay_link::RelayState;
+use sigo_daemon::rpc_router::DaemonRouter;
 use sigo_daemon::rpc_server::DaemonRpcState;
 use sigo_daemon::streams::TerminalStreamManager;
 use sigo_daemon::supervisor::SupervisionRegistry;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::notifications::v1::{
-    HandoffTerminalTarget, InboxOpenStatus, OpenInboxFromPushRequest, OpenInboxFromPushResponse,
+    HandoffTerminalTarget, InboxOpenStatus, NotificationsServiceClient, OpenInboxFromPushRequest,
     PushDeliveryState, PushPlatform as ProtoPushPlatform, RegisterPushRequest,
-    RegisterPushResponse, ReportHandoffFocusRequest, ReportHandoffFocusResponse,
-    ReportHandoffPresenceRequest, ReportHandoffPresenceResponse, open_inbox_from_push_request,
+    ReportHandoffFocusRequest, ReportHandoffPresenceRequest, open_inbox_from_push_request,
 };
 use sigo_protocol::terminals::v1::{
-    AgentState as ProtoAgentState, AgentTerminalRef, GetInboxRequest, GetInboxResponse,
-    InboxEntryIdentity, InboxMarkAction, MarkInboxRequest, MarkInboxResponse,
+    AgentState as ProtoAgentState, AgentTerminalRef, GetInboxRequest, InboxEntryIdentity,
+    InboxMarkAction, InboxServiceClient, MarkInboxRequest,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_NOT_FOUND, METHOD_INBOX_GET, METHOD_INBOX_MARK,
-    METHOD_NOTIFICATIONS_OPEN_INBOX_FROM_PUSH, METHOD_NOTIFICATIONS_REGISTER_PUSH,
-    METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS, METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE,
-};
+use sigo_protocol::{DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY};
 use sigo_rpc::{RpcClient, RpcServer, StatusCode};
 use sigo_service_client::signing::EnvironmentSigner;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -608,27 +603,32 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         is_local_owner: true,
         origin: sigo_daemon::peer::PeerOrigin::UnixSocket,
     };
-    let owner_server = RpcServer::new(owner_srv_sess);
-    register_notifications_handlers(
-        &owner_server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(owner_peer.clone()),
-    );
-    register_inbox_handlers_for_caller(
-        &owner_server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(owner_peer),
-    );
-    let owner_dispatch = owner_server.spawn_dispatch();
-    let owner_client = RpcClient::new(owner_cli_sess);
+    let router = DaemonRouter::new(Arc::clone(&rpc_state));
+    let owner_server = Arc::new(RpcServer::new(owner_srv_sess.clone()));
+    let owner_caller = SessionCaller::Local(owner_peer);
+    let owner_router = Arc::clone(&router);
+    let owner_dispatch = tokio::spawn(async move {
+        while let Some(stream) = owner_srv_sess.accept_stream().await {
+            let (r, c, s) = (
+                Arc::clone(&owner_router),
+                owner_caller.clone(),
+                Arc::clone(&owner_server),
+            );
+            tokio::spawn(async move {
+                r.dispatch_stream(stream, &c, &s).await;
+            });
+        }
+    });
+    let owner_rpc = RpcClient::new(owner_cli_sess);
+    let owner_notifications = NotificationsServiceClient::new(owner_rpc.clone());
+    let owner_inbox = InboxServiceClient::new(owner_rpc);
 
     // Local owner calling RegisterPush must fail with device_only!
     let key_bytes = [9u8; 32];
     let key_b64 = STANDARD.encode(key_bytes);
     let reg_id = Uuid::new_v4().to_string();
-    let err = owner_client
-        .unary::<RegisterPushRequest, RegisterPushResponse>(
-            METHOD_NOTIFICATIONS_REGISTER_PUSH,
+    let err = owner_notifications
+        .register_push(
             &RegisterPushRequest {
                 registration: reg_id.clone(),
                 encryption_key: key_b64.clone(),
@@ -743,9 +743,8 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     .await;
 
     // Snooze (Remind later) -> wait 250 ms expiry -> automatic follow-up push with SAME collapseId!
-    let mark_resp: MarkInboxResponse = owner_client
-        .unary(
-            METHOD_INBOX_MARK,
+    let mark_resp = owner_inbox
+        .mark_inbox(
             &MarkInboxRequest {
                 action: InboxMarkAction::Snooze as i32,
                 entry: Some(InboxEntryIdentity {
@@ -815,9 +814,8 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     assert!(del.handled_at.is_none());
 
     // Local owner OpenInboxFromPush with terminal reference works via RPC.
-    let owner_open: OpenInboxFromPushResponse = owner_client
-        .unary(
-            METHOD_NOTIFICATIONS_OPEN_INBOX_FROM_PUSH,
+    let owner_open = owner_notifications
+        .open_inbox_from_push(
             &OpenInboxFromPushRequest {
                 target: Some(open_inbox_from_push_request::Target::Terminal(
                     AgentTerminalRef {
@@ -836,9 +834,8 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
 
     // Desktop handoff: focus for > 30s then away -> handoff appears in GetInbox!
     let t_now = now_ms();
-    let focus_resp: ReportHandoffFocusResponse = owner_client
-        .unary(
-            METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS,
+    let focus_resp = owner_notifications
+        .report_handoff_focus(
             &ReportHandoffFocusRequest {
                 terminal: Some(HandoffTerminalTarget {
                     core_id: "core-1".to_owned(),
@@ -851,9 +848,8 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         .await
         .unwrap();
     assert!(focus_resp.reported);
-    let pres_resp: ReportHandoffPresenceResponse = owner_client
-        .unary(
-            METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE,
+    let pres_resp = owner_notifications
+        .report_handoff_presence(
             &ReportHandoffPresenceRequest {
                 away: true,
                 at: t_now,
@@ -868,8 +864,8 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         rpc_state.notifications.handoff().current().is_some()
     })
     .await;
-    let inbox_resp: GetInboxResponse = owner_client
-        .unary(METHOD_INBOX_GET, &GetInboxRequest {}, Default::default())
+    let inbox_resp = owner_inbox
+        .get_inbox(&GetInboxRequest {}, Default::default())
         .await
         .unwrap();
     let handoff_proto = inbox_resp.inbox.unwrap().handoff.unwrap();
@@ -877,9 +873,8 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     assert_eq!(handoff_proto.reference.unwrap().address, "t1");
 
     // Returning to Desktop clears handoff AND suppresses `done` push for done_only_when_away=true.
-    let _: ReportHandoffPresenceResponse = owner_client
-        .unary(
-            METHOD_NOTIFICATIONS_REPORT_HANDOFF_PRESENCE,
+    let _ = owner_notifications
+        .report_handoff_presence(
             &ReportHandoffPresenceRequest {
                 away: false,
                 at: now_ms(),
@@ -1183,7 +1178,8 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     })
     .await;
 
-    // Verify handoff caller ACL: non-owner peer receives NOT_FOUND / domain_code = not_found.
+    // Verify handoff caller ACL: non-owner peer receives PERMISSION_DENIED / domain_code = owner_only
+    // (ADR-0081 section 4, SIGO-998).
     let (srv_sock, cli_sock) = UnixStream::pair().unwrap();
     let srv_sess =
         MuxSession::open_local_unix(srv_sock, SessionRole::Responder, SessionOptions::default())
@@ -1191,35 +1187,52 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     let cli_sess =
         MuxSession::open_local_unix(cli_sock, SessionRole::Initiator, SessionOptions::default())
             .unwrap();
-    let server = RpcServer::new(srv_sess);
-    register_notifications_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(PeerCredentials::non_owner()),
-    );
-    let dispatch = server.spawn_dispatch();
-    let client = RpcClient::new(cli_sess);
-    let err = client
-        .unary::<ReportHandoffFocusRequest, ReportHandoffFocusResponse>(
-            METHOD_NOTIFICATIONS_REPORT_HANDOFF_FOCUS,
-            &ReportHandoffFocusRequest {
-                terminal: None,
-                since: 0,
-            },
-            Default::default(),
-        )
-        .await
-        .unwrap_err();
-    match err {
-        sigo_rpc::RpcError::Status {
-            status,
-            domain_code,
-            ..
-        } => {
-            assert_eq!(status, StatusCode::NotFound as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_NOT_FOUND);
+    let empty_server = Arc::new(RpcServer::new(srv_sess.clone()));
+    let non_owner_caller = SessionCaller::Local(PeerCredentials::non_owner());
+    let non_owner_router = DaemonRouter::new(Arc::clone(&rpc_state));
+    let dispatch = tokio::spawn(async move {
+        while let Some(stream) = srv_sess.accept_stream().await {
+            let (r, c, s) = (
+                Arc::clone(&non_owner_router),
+                non_owner_caller.clone(),
+                Arc::clone(&empty_server),
+            );
+            tokio::spawn(async move {
+                r.dispatch_stream(stream, &c, &s).await;
+            });
         }
-        other => panic!("expected not_found, got {other:?}"),
+    });
+    let non_owner_notifications = NotificationsServiceClient::new(RpcClient::new(cli_sess));
+    for err in [
+        non_owner_notifications
+            .report_handoff_focus(
+                &ReportHandoffFocusRequest {
+                    terminal: None,
+                    since: 0,
+                },
+                Default::default(),
+            )
+            .await
+            .unwrap_err(),
+        non_owner_notifications
+            .report_handoff_presence(
+                &ReportHandoffPresenceRequest { away: false, at: 0 },
+                Default::default(),
+            )
+            .await
+            .unwrap_err(),
+    ] {
+        match err {
+            sigo_rpc::RpcError::Status {
+                status,
+                domain_code,
+                ..
+            } => {
+                assert_eq!(status, StatusCode::PermissionDenied as i32);
+                assert_eq!(domain_code, DOMAIN_CODE_OWNER_ONLY);
+            }
+            other => panic!("expected owner_only, got {other:?}"),
+        }
     }
 
     let _ = shutdown_tx.send(true);

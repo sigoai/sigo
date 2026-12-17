@@ -314,3 +314,56 @@ async fn one_router_serves_streams_from_independent_sessions() {
         serving.await.unwrap();
     }
 }
+
+#[tokio::test]
+async fn response_sink_from_push_sends_typed_messages_on_server_initiated_stream() {
+    let (client_carrier, server_carrier) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
+    let client_session = MuxSession::open_local(
+        client_carrier,
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    );
+    let server_session = MuxSession::open_local(
+        server_carrier,
+        SessionRole::Responder,
+        SessionOptions::default(),
+    );
+    let client = RpcClient::new(client_session);
+    let server = RpcServer::new(server_session);
+
+    let push = server
+        .open_server_stream(
+            "/sigo.terminals.v1.InboxService/StreamInbox",
+            "push-trace",
+            StreamPriority::Metadata,
+            false,
+        )
+        .unwrap();
+    let sink = sigo_rpc::ResponseSink::<sigo_rpc::OpenHeader>::from_push(push.clone());
+    let expected = sigo_rpc::OpenHeader {
+        method: "/sigo.terminals.v1.InboxService/StreamInbox".to_owned(),
+        deadline_ms: 0,
+        trace_id: "frame-1".to_owned(),
+    };
+    let sent = expected.clone();
+    let push_task = tokio::spawn(async move {
+        sink.send(&sent).await.unwrap();
+        push.finish_ok().await.unwrap();
+    });
+
+    let mut received = tokio::time::timeout(Duration::from_secs(2), client.accept_server_stream())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(received.stream_id() % 2, 0);
+    let frame: sigo_rpc::OpenHeader = received.recv_response().await.unwrap().unwrap();
+    assert_eq!(frame, expected);
+    assert!(
+        received
+            .recv_response::<sigo_rpc::OpenHeader>()
+            .await
+            .unwrap()
+            .is_none()
+    );
+    push_task.await.unwrap();
+}
