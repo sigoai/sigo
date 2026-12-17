@@ -1,13 +1,14 @@
 import {
+  FollowUpResponderKind,
+  isDaemonRpcError,
+  SourceComparisonService,
+} from "@sigo/daemon-protocol";
+import {
   EXPLAINERS_PATH,
   explainerVersionSchema,
   followUpAuthorizationBytes,
-  followUpAuthorizationPath,
-  followUpAuthorizationResponseSchema,
   followUpLaunchSource,
   followUpListSchema,
-  followUpResponderProbePath,
-  followUpResponderProbeResponseSchema,
   followUpSchema,
   type ExplainerOrigin,
   type ExplainerVersion,
@@ -22,10 +23,9 @@ import {
 } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { z } from "zod";
+import { randomUUID } from "expo-crypto";
 
 import { accountApi } from "../account/account-api.ts";
-import { readJson } from "../environment/connection.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { trustedExplainerDevice, type FollowUpComputer } from "./explainer-follow-up-device.ts";
 import {
@@ -38,7 +38,8 @@ import {
   type MobileExplainerAccess,
 } from "./explainer-request.ts";
 
-const authorizationErrorSchema = z.object({ code: z.string() });
+const AUTHORIZATION_DEADLINE_MS = 11_000;
+const PROBE_DEADLINE_MS = 6_000;
 
 export async function resolveMobileVersionOrigin(
   access: MobileExplainerAccess,
@@ -76,25 +77,29 @@ async function authorizeMobileFollowUpLaunch(
     );
   const connection = relayConnectionFor(access.service, computer.id);
   const intentDigest = mobileFollowUpDigest(followUpAuthorizationBytes(access.accountId, intent));
-  const reply = await connection.post(
-    followUpAuthorizationPath,
-    { accountId: access.accountId, intentDigest, ...source },
-    signal,
-  );
-  const body = await readJson(reply).catch(() => undefined);
-  if (reply.status < 200 || reply.status >= 300) {
-    const parsed = authorizationErrorSchema.safeParse(body);
-    const code = parsed.success ? parsed.data.code : undefined;
-    if (code === "root_not_found")
-      throw new Error(`${computer.label} does not have a matching checkout of this repository.`);
-    if (code === "not_found")
-      throw new Error(`${computer.label} does not have the source commit for this page.`);
-    if (code === "device_revoked" || code === "permission_denied")
-      throw new Error(`This phone is not authorized to run follow-ups on ${computer.label}.`);
-    throw new Error(`Could not authorize this follow-up on ${computer.label}. Try again.`);
+  try {
+    const { capability } = await connection.rpc.unary(
+      SourceComparisonService.method.authorizeFollowUp,
+      { operationId: randomUUID(), accountId: access.accountId, intentDigest, ...source },
+      { signal, deadlineMs: AUTHORIZATION_DEADLINE_MS },
+    );
+    return { capability, ...source };
+  } catch (error) {
+    signal.throwIfAborted();
+    throw authorizationFailure(error, computer.label);
   }
-  const { capability } = followUpAuthorizationResponseSchema.parse(body);
-  return { capability, ...source };
+}
+
+function authorizationFailure(error: unknown, label: string): Error {
+  if (isDaemonRpcError(error)) {
+    if (error.domainCode === "root_not_found")
+      return new Error(`${label} does not have a matching checkout of this repository.`);
+    if (error.domainCode === "not_found")
+      return new Error(`${label} does not have the source commit for this page.`);
+    if (error.domainCode === "device_revoked" || error.domainCode === "permission_denied")
+      return new Error(`This phone is not authorized to run follow-ups on ${label}.`);
+  }
+  return new Error(`Could not authorize this follow-up on ${label}. Try again.`);
 }
 
 type FollowUpChange =
@@ -294,21 +299,31 @@ export function useMobileFollowUpResponderProbe(
     gcTime: 0,
     queryFn: async ({ signal }): Promise<FollowUpResponderProbeResponse | null> => {
       if (!computer || !terminal || !conversation) return null;
-      const connection = relayConnectionFor(access.service, computer.id);
-      const reply = await connection.post(
-        followUpResponderProbePath,
-        {
-          coreId: terminal.coreId,
-          terminalAddress: terminal.address,
-          agent: conversation.agent,
-          conversationId: conversation.id,
-        },
-        AbortSignal.any([signal, AbortSignal.timeout(6_000)]),
-      );
-      if (reply.status < 200 || reply.status >= 300) return null;
-      const body = await readJson(reply).catch(() => undefined);
-      const parsed = followUpResponderProbeResponseSchema.safeParse(body);
-      return parsed.success ? parsed.data : null;
+      const { rpc } = relayConnectionFor(access.service, computer.id);
+      try {
+        const { responder, busy } = await rpc.unary(
+          SourceComparisonService.method.probeFollowUpResponder,
+          {
+            operationId: randomUUID(),
+            coreId: terminal.coreId,
+            terminalAddress: terminal.address,
+            agent: conversation.agent,
+            conversationId: conversation.id,
+          },
+          { signal, deadlineMs: PROBE_DEADLINE_MS },
+        );
+        return {
+          responder:
+            responder === FollowUpResponderKind.ORIGINAL_CONVERSATION
+              ? "original-conversation"
+              : "new-agent",
+          busy,
+        };
+      } catch (error) {
+        // The probe only picks a label; asking still works when the computer cannot answer it.
+        if (isDaemonRpcError(error)) return null;
+        throw error;
+      }
     },
   });
 }

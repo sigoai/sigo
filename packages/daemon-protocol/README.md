@@ -50,4 +50,6 @@ Context clients take a `DaemonRpcClient` from a `DaemonRpcSession` ([ADR-0084](.
 
 `session.rpc` rejects a call with `EnvironmentRequestUnsent` when it fails before its first request frame is sent, so the write is safe to repeat. RPC errors and failures after that frame pass through unchanged. Unary calls have a 45-second default deadline.
 
+`session.guardedRpc(beforeSend)` is the same client for a write that must still be wanted when it leaves. `beforeSend` runs right before the first request frame; throw a subclass of `EnvironmentRequestUnsent` to cancel the call and tell the caller why.
+
 Tests above a context client use `createFakeRpcClient` from `@sigo/daemon-protocol/testing`.

@@ -6,6 +6,7 @@ import { spaceDisplayName, type LayoutSpace } from "./contract.ts";
 
 export {
   applyLayoutEdit,
+  LayoutEditConflicted,
   LayoutEditRefused,
   LayoutEditUnconfirmed,
   readLayout,

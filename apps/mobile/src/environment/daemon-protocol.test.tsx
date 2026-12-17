@@ -1,4 +1,5 @@
 import {
+  createDaemonRpcClient,
   createDaemonRpcServer,
   DaemonRpcError,
   DeviceAccessService,
@@ -9,8 +10,8 @@ import {
   UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
-import { beginProtoChannelGrant, callProtoAccessRoute } from "@sigo/environment/proto-relay";
+import { EnvironmentUpdateRequired, listTrustedDevices } from "@sigo/environment/client";
+import { beginProtoChannelGrant } from "@sigo/environment/proto-relay";
 import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
@@ -234,14 +235,9 @@ describe("mobile Protobuf daemon protocol", () => {
         enrollment.complete(pair.clientSession, "c".repeat(43), AbortSignal.timeout(5_000)),
       ).resolves.toEqual({});
 
-      const listed = await callProtoAccessRoute(
-        pair.clientSession,
-        "/api/devices",
-        {},
-        AbortSignal.timeout(5_000),
-      );
-      expect(listed?.status).toBe(200);
-      expect(listed?.body).toMatchObject({ currentDeviceId: deviceId, policy: "trust" });
+      await expect(
+        listTrustedDevices(createDaemonRpcClient(pair.clientSession), AbortSignal.timeout(5_000)),
+      ).resolves.toMatchObject({ currentDeviceId: deviceId, policy: "trust" });
     } finally {
       pair.close();
     }

@@ -1,5 +1,6 @@
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import type { EnvironmentStreamEvent, LocalCoreStatus } from "@sigo/environment/contract";
+import { layoutsTopic } from "@sigo/layout/client";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
@@ -7,11 +8,9 @@ import { Text } from "react-native";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { subscribeMock, listTerminalsMock, listLayoutMock, listDevicesMock } = vi.hoisted(() => ({
+const { subscribeMock, joinMock } = vi.hoisted(() => ({
   subscribeMock: vi.fn(),
-  listTerminalsMock: vi.fn(),
-  listLayoutMock: vi.fn(),
-  listDevicesMock: vi.fn(),
+  joinMock: vi.fn(),
 }));
 
 vi.mock("react-native", () => ({
@@ -48,25 +47,27 @@ vi.mock("../environment/device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "iPhone", kind: "phone" }),
 }));
 
-const fakeConn = vi.hoisted(() => ({
-  id: "relay:https://example.test|env-1",
-  post: vi.fn(),
-  device: vi.fn(),
-  join: vi.fn(),
-}));
-
-vi.mock("../environment/relay.ts", () => ({
-  relayConnectionFor: () => fakeConn,
-}));
+vi.mock("../environment/relay.ts", async () => {
+  const { createFakeRpcClient } = await import("@sigo/daemon-protocol/testing");
+  const { fakeEnvironmentConnection } = await import("../test/environment-connection.ts");
+  const layouts = { "core-local": { version: 1, value: { spaces: [] } } };
+  const connection = fakeEnvironmentConnection({
+    id: "relay:https://example.test|env-1",
+    rpc: createFakeRpcClient(() => ({})),
+    topic: async function* (_topic, signal) {
+      yield { cursor: { generation: crypto.randomUUID(), seq: 1 }, value: layouts, live: true };
+      await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+    },
+    join: joinMock,
+  });
+  return { relayConnectionFor: () => connection };
+});
 
 vi.mock("../environment-api.ts", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../environment-api.ts")>();
   return {
     ...actual,
     subscribeEnvironment: subscribeMock,
-    listTerminals: listTerminalsMock,
-    listLayout: listLayoutMock,
-    listDevices: listDevicesMock,
   };
 });
 
@@ -113,6 +114,7 @@ vi.mock("../ui/index.ts", async () => {
 import type { EnvironmentConnection } from "../environment/connection.ts";
 import { resetEnvironmentProjectionStores } from "../environment/environment-projection.ts";
 import { AccessRefused } from "../environment/join.ts";
+import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
 import { ComputerScreen } from "./computer-screen.tsx";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
 
@@ -195,16 +197,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
   beforeEach(() => {
     resetEnvironmentProjectionStores();
     subscribeMock.mockReset();
-    listTerminalsMock.mockReset();
-    listLayoutMock.mockReset();
-    listDevicesMock.mockReset();
-    fakeConn.join.mockReset().mockResolvedValue(undefined);
-    listLayoutMock.mockResolvedValue({ version: 1, value: { spaces: [] } });
-    listDevicesMock.mockResolvedValue({
-      policy: { requireApproval: false },
-      devices: [],
-      approvals: [],
-    });
+    joinMock.mockReset().mockResolvedValue(undefined);
     queryClient = createTestQueryClient();
   });
 
@@ -213,53 +206,41 @@ describe("ComputerScreen unified environment projection stream and failure scope
     queryClient.clear();
   });
 
-  it("resumes a layout cursor after foregrounding without a full layout request", async () => {
+  it("resumes a layout cursor after foregrounding from the last live value", async () => {
     const cursor = { generation: "0ac42c3c-6eb3-4346-98e4-31a73b3d5b55", seq: 1 };
     const value = { core: { version: 3, value: { spaces: [] } } };
-    const topic = vi.fn<NonNullable<EnvironmentConnection["topic"]>>(
-      async function* (_path, _parameters, signal) {
-        yield { cursor, value, live: true };
-        if (!signal.aborted)
-          await new Promise<void>((resolve) =>
-            signal.addEventListener("abort", () => resolve(), { once: true }),
-          );
-      },
-    );
-    const connection: EnvironmentConnection = { ...fakeConn, topic };
-    function Catalog({ active, recovery }: { active: boolean; recovery: number }) {
-      const { views } = useComputerLayouts(connection, [{ coreId: "core" }], active, recovery);
+    const topic = vi.fn<EnvironmentConnection["topic"]>(async function* (_topic, signal) {
+      yield { cursor, value, live: true };
+      if (!signal.aborted)
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+    });
+    const connection = fakeEnvironmentConnection({ topic });
+    const layouts = expect.objectContaining({ key: layoutsTopic(["core"]).key });
+    function Catalog({ active }: { active: boolean }) {
+      const { views } = useComputerLayouts(connection, [{ coreId: "core" }], active);
       return <Text testID="layout-version">{views[0]?.version}</Text>;
     }
     const renderer = createRoot({ textComponentTypes: ["Text"] });
-    async function render(active: boolean, recovery: number) {
+    async function render(active: boolean) {
       await act(async () => {
         renderer.render(
           <QueryClientProvider client={queryClient}>
-            <Catalog active={active} recovery={recovery} />
+            <Catalog active={active} />
           </QueryClientProvider>,
         );
       });
       await flush();
     }
     try {
-      await render(true, 0);
-      expect(topic).toHaveBeenCalledExactlyOnceWith(
-        "/api/layout/watch",
-        { coreIds: ["core"] },
-        expect.any(AbortSignal),
-        undefined,
-      );
-      await render(false, 0);
-      await render(true, 1);
+      await render(true);
+      expect(topic).toHaveBeenCalledExactlyOnceWith(layouts, expect.any(AbortSignal), undefined);
+      await render(false);
+      await render(true);
       expect(topic).toHaveBeenCalledTimes(2);
-      expect(topic).toHaveBeenLastCalledWith(
-        "/api/layout/watch",
-        { coreIds: ["core"] },
-        expect.any(AbortSignal),
-        { cursor, value },
-      );
+      expect(topic).toHaveBeenLastCalledWith(layouts, expect.any(AbortSignal), { cursor, value });
       expect(textOf(byTestID(renderer, "layout-version"))).toBe("3");
-      expect(listLayoutMock).not.toHaveBeenCalled();
     } finally {
       act(() => renderer.unmount());
     }
@@ -376,8 +357,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
     });
     await flush();
 
-    // Does not call legacy listTerminals; local core is healthy and only alpha shows a machine status row without a computer-wide banner.
-    expect(listTerminalsMock).not.toHaveBeenCalled();
+    // Local core is healthy and only alpha shows a machine status row without a computer-wide banner.
     expect(byTestID(renderer, "space-machine-alpha")).toBeDefined();
     expect(byTestID(renderer, "unplaced-terminal-core-local-t1")).toBeDefined();
     expect(
@@ -432,7 +412,6 @@ describe("ComputerScreen unified environment projection stream and failure scope
       renderer.container.queryAll(({ props }) => props.testID === "computer-banner-transport"),
     ).toHaveLength(0);
     expect(byTestID(renderer, "unplaced-terminal-core-local-t1")).toBeDefined();
-    expect(listTerminalsMock).not.toHaveBeenCalled();
 
     act(() => renderer.unmount());
   });
@@ -442,7 +421,7 @@ describe("ComputerScreen unified environment projection stream and failure scope
     subscribeMock.mockImplementation((_conn: unknown, signal: AbortSignal) =>
       stream.events(signal),
     );
-    fakeConn.join.mockRejectedValue(new AccessRefused("device_revoked"));
+    joinMock.mockRejectedValue(new AccessRefused("device_revoked"));
 
     const renderer = createRoot({ textComponentTypes: ["Text"] });
     act(() =>

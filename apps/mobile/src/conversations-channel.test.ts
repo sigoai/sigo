@@ -1,11 +1,8 @@
 import { expect, test, vi } from "vitest";
 
 import { conversationsClientFor } from "./conversations-channel.ts";
-import type {
-  EnvironmentConnection,
-  RecordsTunnel,
-  StreamChannel,
-} from "./environment/connection.ts";
+import type { RecordsTunnel, StreamChannel } from "./environment/connection.ts";
+import { fakeEnvironmentConnection } from "./test/environment-connection.ts";
 
 const reference = { environmentId: "env", coreId: "core", address: "t1" };
 const decoder = new TextDecoder();
@@ -55,12 +52,7 @@ test("Chat opens a records stream and receives conversation messages", async () 
     channels.push(channel);
     return tunnel;
   });
-  const environment: EnvironmentConnection = {
-    id: "env",
-    post: vi.fn(),
-    join: vi.fn(async () => undefined),
-    openRecords: open,
-  };
+  const environment = fakeEnvironmentConnection({ openRecords: open });
 
   const client = conversationsClientFor(environment);
   expect(conversationsClientFor(environment)).toBe(client);

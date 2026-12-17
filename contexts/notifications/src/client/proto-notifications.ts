@@ -13,6 +13,7 @@ import {
   PushDeliveryState,
   PushPlatform,
   StatusCode,
+  type DaemonRpcClient,
   type OpenInboxFromPushRequest,
   type OpenInboxFromPushResponse,
   type PushDeliveryStatus,
@@ -170,89 +171,79 @@ function mapNotificationsError(error: unknown): ProtoNotificationsHttpReply | un
   return undefined;
 }
 
-/** Calls `NotificationsService/RegisterPush` over an established mux `Session`. */
+/** Register this device for push notifications via `NotificationsService/RegisterPush`. */
 export async function registerProtoPush(
-  session: Session,
+  rpc: DaemonRpcClient,
   input: PushRegistrationForGatewayInput,
   signal?: AbortSignal,
 ): Promise<{ readonly registered: true }> {
   const parsed = pushRegistrationForGatewaySchema.parse(input);
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
-  try {
-    await client.unary(
-      NotificationsService.method.registerPush,
-      {
-        registration: parsed.registration,
-        encryptionKey: parsed.encryptionKey,
-        token: parsed.token,
-        platform: parsed.platform === "ios" ? PushPlatform.IOS : PushPlatform.ANDROID,
-        hasDoneOnlyWhenAway: true,
-        doneOnlyWhenAway: parsed.doneOnlyWhenAway,
-        ...(parsed.liveActivity && {
-          liveActivity: {
-            installation: parsed.liveActivity.installation,
-            displayKey: parsed.liveActivity.displayKey,
-          },
-        }),
-        ...(parsed.gatewayCredential && {
-          gatewayCredential: {
-            gateway: parsed.gatewayCredential.gateway,
-            credential: parsed.gatewayCredential.credential,
-          },
-        }),
-      },
-      signal ? { signal, priority: "control" } : { priority: "control" },
-    );
-    return { registered: true };
-  } finally {
-    client.dispose();
-  }
+  await rpc.unary(
+    NotificationsService.method.registerPush,
+    {
+      registration: parsed.registration,
+      encryptionKey: parsed.encryptionKey,
+      token: parsed.token,
+      platform: parsed.platform === "ios" ? PushPlatform.IOS : PushPlatform.ANDROID,
+      hasDoneOnlyWhenAway: true,
+      doneOnlyWhenAway: parsed.doneOnlyWhenAway,
+      ...(parsed.liveActivity && {
+        liveActivity: {
+          installation: parsed.liveActivity.installation,
+          displayKey: parsed.liveActivity.displayKey,
+        },
+      }),
+      ...(parsed.gatewayCredential && {
+        gatewayCredential: {
+          gateway: parsed.gatewayCredential.gateway,
+          credential: parsed.gatewayCredential.credential,
+        },
+      }),
+    },
+    signal ? { signal, priority: "control" } : { priority: "control" },
+  );
+  return { registered: true };
 }
 
-/** Calls `NotificationsService/OpenInboxFromPush` over an established mux `Session`. */
+/** Check what a notification points at via `NotificationsService/OpenInboxFromPush`. */
 export async function openProtoInboxFromPush(
-  session: Session,
+  rpc: DaemonRpcClient,
   target: InboxTarget,
   signal?: AbortSignal,
 ): Promise<ProtoInboxOpenResponse> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
-  try {
-    let requestTarget: OpenInboxFromPushRequest["target"];
-    if ("deliveryId" in target) {
-      requestTarget = { case: "deliveryId", value: target.deliveryId };
-    } else if ("request" in target) {
-      requestTarget = {
-        case: "request",
-        value: createProto(AgentRequestSchema, {
-          reference: {
-            environmentId: target.request.reference.environmentId,
-            coreId: target.request.reference.coreId,
-            address: target.request.reference.address,
-          },
-          createdAt: target.request.createdAt,
-          turn: target.request.turn,
-          blockedAt: target.request.blockedAt,
-        }),
-      };
-    } else {
-      requestTarget = {
-        case: "terminal",
-        value: createProto(AgentTerminalRefSchema, {
-          environmentId: target.terminal.environmentId,
-          coreId: target.terminal.coreId,
-          address: target.terminal.address,
-        }),
-      };
-    }
-    const response = await client.unary(
-      NotificationsService.method.openInboxFromPush,
-      { target: requestTarget },
-      signal ? { signal, priority: "control" } : { priority: "control" },
-    );
-    return decodeOpenResponse(response);
-  } finally {
-    client.dispose();
+  let requestTarget: OpenInboxFromPushRequest["target"];
+  if ("deliveryId" in target) {
+    requestTarget = { case: "deliveryId", value: target.deliveryId };
+  } else if ("request" in target) {
+    requestTarget = {
+      case: "request",
+      value: createProto(AgentRequestSchema, {
+        reference: {
+          environmentId: target.request.reference.environmentId,
+          coreId: target.request.reference.coreId,
+          address: target.request.reference.address,
+        },
+        createdAt: target.request.createdAt,
+        turn: target.request.turn,
+        blockedAt: target.request.blockedAt,
+      }),
+    };
+  } else {
+    requestTarget = {
+      case: "terminal",
+      value: createProto(AgentTerminalRefSchema, {
+        environmentId: target.terminal.environmentId,
+        coreId: target.terminal.coreId,
+        address: target.terminal.address,
+      }),
+    };
   }
+  const response = await rpc.unary(
+    NotificationsService.method.openInboxFromPush,
+    { target: requestTarget },
+    signal ? { signal, priority: "control" } : { priority: "control" },
+  );
+  return decodeOpenResponse(response);
 }
 
 /** Calls `NotificationsService/ReportHandoffFocus` over an established mux `Session`. */
@@ -312,13 +303,14 @@ export async function callProtoNotificationsChannelRoute(
   signal?: AbortSignal,
 ): Promise<ProtoNotificationsHttpReply | undefined> {
   if (!isProtoNotificationsPath(path)) return undefined;
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
     if (path === INBOX_PATHS.pushRegister) {
       const parsed = pushRegistrationForGatewaySchema.safeParse(body);
       if (!parsed.success) {
         return { status: 400, body: { error: "invalid_request" } };
       }
-      const reply = await registerProtoPush(session, parsed.data, signal);
+      const reply = await registerProtoPush(rpc, parsed.data, signal);
       return { status: 200, body: reply };
     }
     if (path === INBOX_PATHS.open) {
@@ -326,7 +318,7 @@ export async function callProtoNotificationsChannelRoute(
       if (!parsed.success) {
         return { status: 400, body: { error: "invalid_request" } };
       }
-      const reply = await openProtoInboxFromPush(session, parsed.data, signal);
+      const reply = await openProtoInboxFromPush(rpc, parsed.data, signal);
       return { status: 200, body: reply };
     }
     if (path === HANDOFF_PATHS.focus) {
@@ -362,5 +354,7 @@ export async function callProtoNotificationsChannelRoute(
     const mapped = mapNotificationsError(error);
     if (mapped) return mapped;
     throw error;
+  } finally {
+    rpc.dispose();
   }
 }

@@ -1,16 +1,13 @@
-import {
-  ENVIRONMENT_STREAM_PATH,
-  type EnvironmentStreamEvent,
-  type LocalCoreStatus,
-  type MachineTargetStatus,
+import type {
+  EnvironmentStreamEvent,
+  LocalCoreStatus,
+  MachineTargetStatus,
 } from "@sigo/environment/contract";
+import { TopicUnavailable } from "@sigo/relay/channel-client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import {
-  EnvironmentError,
-  type EnvironmentConnection,
-  type EnvironmentReply,
-} from "./connection.ts";
+import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
+import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
 import {
   createMobileProjectionStore,
   getEnvironmentProjectionStore,
@@ -111,27 +108,16 @@ class ControlledEventStream {
 }
 
 function fakeConnection(overrides: Partial<EnvironmentConnection> = {}): EnvironmentConnection & {
-  paths: string[];
   joinMock: ReturnType<typeof vi.fn>;
 } {
-  const paths: string[] = [];
   const joinMock = vi.fn<EnvironmentConnection["join"]>().mockResolvedValue(undefined);
   return {
-    id: "relay:test|env-1",
-    paths,
+    ...fakeEnvironmentConnection({
+      id: "relay:test|env-1",
+      join: (signal) => joinMock(signal),
+      ...overrides,
+    }),
     joinMock,
-    post: async (path): Promise<EnvironmentReply> => {
-      paths.push(path);
-      return {
-        status: 404,
-        async *chunks() {
-          yield new TextEncoder().encode(JSON.stringify({ error: "not_found" }));
-        },
-        discard: async () => undefined,
-      };
-    },
-    join: (signal) => joinMock(signal),
-    ...overrides,
   };
 }
 
@@ -153,7 +139,7 @@ describe("MobileEnvironmentProjectionStore", () => {
     vi.useRealTimers();
   });
 
-  it("接收首帧快照与增量 delta/status/heartbeat，且不轮询 /api/terminals", async () => {
+  it("接收首帧快照与增量 delta/status/heartbeat", async () => {
     const stream = new ControlledEventStream();
     const subscribe = vi.fn((_conn: EnvironmentConnection, signal: AbortSignal) =>
       stream.events(signal),
@@ -229,7 +215,6 @@ describe("MobileEnvironmentProjectionStore", () => {
     stream.push({ kind: "heartbeat", revision: 3, generation: 1, at: 3_000 });
     await flush();
     expect(subscribe).toHaveBeenCalledTimes(1);
-    expect(connection.paths).not.toContain("/api/terminals");
 
     release();
   });
@@ -527,7 +512,6 @@ describe("MobileEnvironmentProjectionStore", () => {
 
     expect(toMobileProjection(store.getSnapshot()).phase).toBe("ready");
     expect(toMobileProjection(store.getSnapshot()).waiting).toBeUndefined();
-    expect(ENVIRONMENT_STREAM_PATH).toBe("/api/environment/stream");
     release();
   });
 
@@ -585,13 +569,13 @@ describe("MobileEnvironmentProjectionStore", () => {
     expect(stream.aborted).toBe(true);
   });
 
-  it("首连遇到 503 core_unavailable 时归因为 local_core 失联而非中继断链，并按退避持续重连直到恢复（Spec A3）", async () => {
+  it("首连遇到 core_unavailable 时归因为 local_core 失联而非中继断链，并按退避持续重连直到恢复（Spec A3）", async () => {
     const stream = new ControlledEventStream();
     let attempts = 0;
     const subscribe = vi.fn(async function* (_conn: EnvironmentConnection, signal: AbortSignal) {
       attempts += 1;
       if (attempts <= 2) {
-        throw new EnvironmentError(503, "core_unavailable");
+        throw new TopicUnavailable();
       }
       yield* stream.events(signal);
     });
@@ -604,7 +588,7 @@ describe("MobileEnvironmentProjectionStore", () => {
     const release = store.retain();
     await flush();
 
-    // First 503 core_unavailable: do not enter failed or attribute to relay_disconnected; mark coreUnavailable and keep retrying with backoff
+    // First core_unavailable: do not enter failed or attribute to relay_disconnected; mark coreUnavailable and keep retrying with backoff
     expect(toMobileProjection(store.getSnapshot()).phase).toBe("loading");
     expect(toMobileProjection(store.getSnapshot()).transport).toBe("connected");
     expect(toMobileProjection(store.getSnapshot()).coreUnavailable).toBe(true);
@@ -626,11 +610,12 @@ describe("MobileEnvironmentProjectionStore", () => {
 });
 
 it("keeps the committed projection while a prospective connection is never retained", async () => {
-  const first = fakeConnection();
+  const topic = vi.fn<EnvironmentConnection["topic"]>(async function* () {});
+  const first = fakeConnection({ topic });
   const current = getEnvironmentProjectionStore(first);
   const stop = current.retain();
   try {
-    await expect.poll(() => first.paths).not.toEqual([]);
+    await expect.poll(() => topic).toHaveBeenCalled();
     const next = getEnvironmentProjectionStore(fakeConnection());
     expect(next).not.toBe(current);
     await flush();

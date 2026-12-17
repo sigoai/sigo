@@ -1,4 +1,11 @@
-import { computerSpaces, type LayoutView } from "@sigo/layout/client";
+import {
+  applyLayoutEdit,
+  computerSpaces,
+  LayoutEditConflicted,
+  LayoutEditRefused,
+  LayoutEditUnconfirmed,
+  type LayoutView,
+} from "@sigo/layout/client";
 import { nodeTerminals, type LayoutIntent, type TerminalLaunch } from "@sigo/layout/contract";
 import { queryKeys } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
@@ -6,7 +13,6 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { editLayout, EnvironmentError, LayoutEditOutcomeUnknown } from "../environment-api.ts";
 import { resolveSpaceMachineIssue } from "../environment/connection-scope.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
@@ -41,14 +47,15 @@ function randomCreationId(): string {
 }
 
 function layoutEditErrorMessage(error: unknown): string {
-  if (error instanceof LayoutEditOutcomeUnknown) return error.message;
-  if (error instanceof EnvironmentError) {
-    if (error.status === 403)
+  if (error instanceof LayoutEditUnconfirmed)
+    return "The layout change was sent, but the response was lost. Check the Space before trying again.";
+  if (error instanceof LayoutEditRefused) {
+    if (error.reason === "denied")
       return "This device is not allowed to start terminals on this computer.";
-    if (error.status === 404) return "This Space or computer is no longer available.";
-    if (error.status === 409)
-      return "The layout kept changing on another device. Please try again.";
+    if (error.reason === "not-found") return "This Space or computer is no longer available.";
   }
+  if (error instanceof LayoutEditConflicted)
+    return "The layout kept changing on another device. Please try again.";
   return "Could not add a terminal right now. Please try again.";
 }
 
@@ -81,7 +88,7 @@ export function SpaceDetailScreen({
   const [creatingTerminal, setCreatingTerminal] = useState(false);
   const [createError, setCreateError] = useState<string | undefined>(undefined);
 
-  const { state, projection, banner, recoveries, offlineSnapshotAt, retry } = useComputerAccess(
+  const { state, projection, banner, offlineSnapshotAt, retry } = useComputerAccess(
     connection,
     active,
     networkEpoch,
@@ -96,7 +103,7 @@ export function SpaceDetailScreen({
     retry,
   );
   const layoutsActive = active && state.kind === "ready" && !interrupted;
-  const layouts = useComputerLayouts(connection, queryCores, layoutsActive, recoveries);
+  const layouts = useComputerLayouts(connection, queryCores, layoutsActive);
   const layout = layouts.views[0];
   const rows = targetCore ? computerSpaces([targetCore], [layout]) : [];
   const space = findOpenedSpace(rows, { coreId: target.coreId, spaceId: target.spaceId });
@@ -135,19 +142,17 @@ export function SpaceDetailScreen({
     setCreatingTerminal(true);
     setCreateError(undefined);
     try {
-      const receipt = await editLayout(
-        connection,
-        target.coreId,
-        layout.version,
-        {
+      const receipt = await applyLayoutEdit(connection.rpc, {
+        coreId: target.coreId,
+        version: layout.version,
+        intent: {
           kind: "create-terminal",
           id: randomCreationId(),
           placement,
           run,
           worktree: layout.repositories?.[target.spaceId]?.checkout.path ?? null,
         },
-        AbortSignal.timeout(25_000),
-      );
+      });
       const layoutQueryKey = queryKeys.environment(connection.id, "layout", target.coreId);
       queryClient.setQueryData<LayoutView>(layoutQueryKey, (existing) =>
         existing ? { ...existing, ...receipt.snapshot } : receipt.snapshot,

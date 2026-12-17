@@ -99,6 +99,8 @@ export interface ChannelRequestOptions {
 }
 
 export interface ChannelManager {
+  /** Current state without observing the channel or opening it. */
+  state(environmentId: string): ChannelState;
   observe(environmentId: string, listener: (state: ChannelState) => void): () => void;
   subscribe<Value>(
     environmentId: string,

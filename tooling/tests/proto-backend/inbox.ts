@@ -184,7 +184,8 @@ export async function streamProtoInboxAsNdjsonResponse(
   const resumeCursor = parsedResume.data.resume?.cursor;
   const controller = new AbortController();
   const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-  const iterable = streamProtoInboxEvents(session, active, {
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  const iterable = streamProtoInboxEvents(rpc, active, {
     ...options,
     ...(parsedResume.data.resume !== undefined && { enableResume: true }),
     ...(resumeCursor !== undefined && { resumeCursor }),

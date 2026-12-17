@@ -49,5 +49,6 @@ export {
   reportCorePower,
   selectCore,
 } from "./client/core-management.ts";
+export { decideDeviceApproval, listTrustedDevices } from "./client/device-access.ts";
 export { readEnvironmentDirectory } from "./client/directory.ts";
 export { environmentTopic, type EnvironmentSnapshotEvent } from "./client/environment-topic.ts";

@@ -9,8 +9,8 @@ import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { replyInboxRequest } from "../environment-api.ts";
-import type { EnvironmentConnection } from "../environment/connection.ts";
 import { AccessRefused } from "../environment/join.ts";
+import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
 import { useCardReply, type CardReply, type CardReplyOptions } from "./use-card-reply.ts";
 
 vi.mock("../environment-api.ts", () => ({
@@ -43,11 +43,7 @@ const ENTRY: InboxEntry = {
   request: REQUEST,
   mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
 };
-const ENVIRONMENT: EnvironmentConnection = {
-  id: "env",
-  post: () => Promise.reject(new Error("卡内回复测试不直接发请求")),
-  join: async () => {},
-};
+const ENVIRONMENT = fakeEnvironmentConnection();
 const CURRENT: InboxPreview = { status: "current", tail: ["要继续吗？"], agent: null };
 const SENT: InboxReplyResult = { status: "sent", agent: null };
 

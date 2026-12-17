@@ -1,7 +1,6 @@
 import { AddDeviceRefused } from "@sigo/access/client";
 import { type ChannelTicket } from "@sigo/access/contract";
 import { environmentTopic } from "@sigo/environment/client";
-import { followUpAuthorizationPath, followUpResponderProbePath } from "@sigo/explainers/contract";
 import {
   ChannelPendingTrust,
   ChannelPrewarm,
@@ -12,93 +11,15 @@ import {
 } from "@sigo/relay/channel-client";
 import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import { createStore } from "@sigo/state";
-import { openProtoTerminalRecordsStream } from "@sigo/terminals/client";
-import { TERMINAL_RECORDS_PATH } from "@sigo/terminals/contract";
 
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
-import { EnvironmentError, type RpcEnvironmentConnection } from "./connection.ts";
+import { EnvironmentError, type EnvironmentConnection } from "./connection.ts";
 import { AccessRefused } from "./join.ts";
 import { createMobileConnector } from "./relay-connect.ts";
 import { channelKey, makeTarget, type Target } from "./relay-target.ts";
 const targets = new Map<string, Target>();
 const connections = new Map<string, Target>();
 const speculative = new Set<string>();
-
-const PROTO_MOBILE_NOTIFICATIONS_PATHS = new Set(["/api/push/register", "/api/inbox/open"]);
-
-const protoMobileHandlers = {
-  openProtoRequest(
-    session: Parameters<
-      NonNullable<Parameters<typeof createChannelManager>[0]["openProtoRequest"]>
-    >[0],
-    path: string,
-    body: unknown,
-    options: Parameters<
-      NonNullable<Parameters<typeof createChannelManager>[0]["openProtoRequest"]>
-    >[3],
-  ) {
-    if (path === CHANNEL_PING_PATH) return undefined;
-    return import("@sigo/environment/proto-relay").then(async (mod) => {
-      const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);
-      if (pending) return pending;
-      const encoder = new TextEncoder();
-      if (path === followUpAuthorizationPath || path === followUpResponderProbePath) {
-        const { openMobileExplainerChannelRequest } =
-          await import("../explainers/explainer-proto-channel.ts");
-        return openMobileExplainerChannelRequest(session, path, body, options.signal);
-      }
-      const { callMobileJsonRoute } = await import("./proto-json-routes.ts");
-      const answered = await callMobileJsonRoute(session, path, body, options.signal);
-      if (answered) {
-        const bytes = encoder.encode(JSON.stringify(answered.body));
-        return {
-          head: { status: answered.status, headers: { "content-type": "application/json" } },
-          body: {
-            async *[Symbol.asyncIterator]() {
-              yield bytes;
-            },
-          },
-        };
-      }
-      if (PROTO_MOBILE_NOTIFICATIONS_PATHS.has(path)) {
-        const { callProtoNotificationsChannelRoute } = await import("@sigo/notifications/proto");
-        const reply = await callProtoNotificationsChannelRoute(session, path, body, options.signal);
-        if (reply) {
-          const bytes = encoder.encode(JSON.stringify(reply.body ?? {}));
-          return {
-            head: { status: reply.status, headers: { "content-type": "application/json" } },
-            body: {
-              async *[Symbol.asyncIterator]() {
-                yield bytes;
-              },
-            },
-          };
-        }
-      }
-      return {
-        head: { status: 404, headers: { "content-type": "application/json" } },
-        body: {
-          async *[Symbol.asyncIterator]() {
-            yield encoder.encode(JSON.stringify({ error: "not_found" }));
-          },
-        },
-      };
-    });
-  },
-  openProtoStream(
-    session: Parameters<
-      NonNullable<Parameters<typeof createChannelManager>[0]["openProtoStream"]>
-    >[0],
-    path: string,
-    options: Parameters<
-      NonNullable<Parameters<typeof createChannelManager>[0]["openProtoStream"]>
-    >[2],
-    signal?: AbortSignal,
-  ) {
-    if (path !== TERMINAL_RECORDS_PATH) return undefined;
-    return Promise.resolve(openProtoTerminalRecordsStream(session, options, signal));
-  },
-};
 
 const manager: ChannelManager = createChannelManager({
   connect: createMobileConnector(targets, speculative, () => manager),
@@ -110,10 +31,9 @@ const manager: ChannelManager = createChannelManager({
       if (target) markPhase(target.environmentId, phase);
     },
   }),
-  ...protoMobileHandlers,
 });
 
-export function relayConnectionFor(service: URL, environmentId: string): RpcEnvironmentConnection {
+export function relayConnectionFor(service: URL, environmentId: string): EnvironmentConnection {
   const id = channelKey(service, environmentId);
   let target = connections.get(id);
   if (

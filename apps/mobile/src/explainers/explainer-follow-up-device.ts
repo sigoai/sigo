@@ -1,9 +1,10 @@
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils.js";
+import { listTrustedDevices } from "@sigo/environment/client";
 import { ChannelPendingTrust } from "@sigo/relay/channel-client";
 import { z } from "zod";
 
-import { EnvironmentError, listDevices } from "../environment-api.ts";
+import { isAccessDenied } from "../environment/connection.ts";
 import { loadDevice } from "../environment/device-key.ts";
 import { AccessRefused, ApprovalPending } from "../environment/join.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
@@ -74,7 +75,7 @@ export async function trustedExplainerDevice(
   }
   try {
     const connection = relayConnectionFor(service, environmentId);
-    const trusted = await listDevices(connection, active);
+    const trusted = await listTrustedDevices(connection.rpc, active);
     await mobileExplainerBearer(access);
     active.throwIfAborted();
     if (
@@ -93,7 +94,7 @@ export async function trustedExplainerDevice(
     if (
       error instanceof AccessRefused ||
       error instanceof ChannelPendingTrust ||
-      (error instanceof EnvironmentError && (error.status === 401 || error.status === 403)) ||
+      isAccessDenied(error) ||
       error instanceof ApprovalPending ||
       error instanceof ExplainerDeviceUntrusted ||
       lease.signal.aborted
