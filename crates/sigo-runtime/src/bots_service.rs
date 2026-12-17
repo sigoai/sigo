@@ -4,31 +4,28 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use prost::Message;
 use sigo_protocol::bots::v1::{
-    AnswerDecisionCardRequest, BotDocument, BotSummary, CompactBotContextRequest,
-    CorrectDelegatedAnswerRequest, CreateBotRequest, CreateBotResponse, CreateBotTaskRequest,
-    DeleteBotRequest, DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse,
-    GetBotInboxRequest, GetBotRequest, GetBotResponse, GetProofDiffRequest, ListBotTasksRequest,
-    ListBotsRequest, ListBotsResponse, ListDeliveryProofsRequest, MarkBotReadRequest,
-    OpenLivePreviewRequest, OpenLivePreviewResponse, ReplyDecisionCardRequest,
-    SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest, StopBotTurnRequest,
-    StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest, UpdateBotPolicyRequest,
-    UpdateBotRequest, UpdateBotResponse, UpdateBotTaskRequest, WakeLivePreviewRequest,
+    AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotDocument, BotSummary, BotsService,
+    CompactBotContextRequest, CompactBotContextResponse, CorrectDelegatedAnswerRequest,
+    CorrectDelegatedAnswerResponse, CreateBotRequest, CreateBotResponse, CreateBotTaskRequest,
+    CreateBotTaskResponse, DeleteBotRequest, DeleteBotResponse, GetBotDocumentRequest,
+    GetBotDocumentResponse, GetBotInboxRequest, GetBotInboxResponse, GetBotRequest, GetBotResponse,
+    GetProofDiffRequest, GetProofDiffResponse, ListBotTasksRequest, ListBotTasksResponse,
+    ListBotsRequest, ListBotsResponse, ListDeliveryProofsRequest, ListDeliveryProofsResponse,
+    MarkBotReadRequest, MarkBotReadResponse, OpenLivePreviewRequest, OpenLivePreviewResponse,
+    ReplyDecisionCardRequest, ReplyDecisionCardResponse, SaveBotDocumentRequest,
+    SaveBotDocumentResponse, SendBotMessageRequest, SendBotMessageResponse, StopBotTurnRequest,
+    StopBotTurnResponse, StreamBotsRequest, StreamBotsResponse, SubmitDeliveryProofRequest,
+    SubmitDeliveryProofResponse, UpdateBotPolicyRequest, UpdateBotPolicyResponse, UpdateBotRequest,
+    UpdateBotResponse, UpdateBotTaskRequest, UpdateBotTaskResponse, WakeLivePreviewRequest,
     WakeLivePreviewResponse,
 };
+use sigo_protocol::runtime::v1::PrepareLivePreviewRequest;
 use sigo_protocol::{
     DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
-    DOMAIN_CODE_INVALID_REQUEST, METHOD_BOTS_ANSWER_DECISION, METHOD_BOTS_COMPACT,
-    METHOD_BOTS_CORRECT_DELEGATED, METHOD_BOTS_CREATE, METHOD_BOTS_CREATE_TASK, METHOD_BOTS_DELETE,
-    METHOD_BOTS_GET, METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_GET_INBOX, METHOD_BOTS_GET_PROOF_DIFF,
-    METHOD_BOTS_LIST, METHOD_BOTS_LIST_DELIVERY_PROOFS, METHOD_BOTS_LIST_TASKS,
-    METHOD_BOTS_MARK_READ, METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_REPLY_DECISION,
-    METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_SEND_MESSAGE, METHOD_BOTS_STOP_TURN, METHOD_BOTS_STREAM,
-    METHOD_BOTS_SUBMIT_DELIVERY_PROOF, METHOD_BOTS_UPDATE, METHOD_BOTS_UPDATE_POLICY,
-    METHOD_BOTS_UPDATE_TASK, METHOD_BOTS_WAKE_LIVE_PREVIEW,
+    DOMAIN_CODE_INVALID_REQUEST,
 };
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::{ResponseSink, StatusCode, Trailer};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::broadcast::error::RecvError;
 use uuid::Uuid;
@@ -42,7 +39,8 @@ use crate::presets::{
     document_file_name, format_bot_created_notice, is_valid_agent_driver, is_valid_bot_id,
     is_valid_document_kind, is_valid_preset, is_valid_runtime_target, truncate_preview,
 };
-use crate::proofs::{ProofCoordinator, RuntimePreparePreviewRequest};
+use crate::proofs::ProofCoordinator;
+use crate::rpc_auth::{RuntimeAuthorizer, WorkbenchCtx};
 use crate::skills::SkillsServiceState;
 use crate::store::{BotStore, InsertBotRecord};
 use crate::tasks::TaskCoordinator;
@@ -523,539 +521,444 @@ impl BotsServiceState {
     }
 }
 
-/// Registers all `sigo.bots.v1.BotsService` RPC handlers onto an `RpcServer`.
-pub fn register_bots_handlers(server: &RpcServer, state: Arc<BotsServiceState>) {
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_LIST, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let _req = ListBotsRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.list_bots())
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
+/// Generated RPC service adapter for `sigo.bots.v1.BotsService`.
+pub struct BotsRpc {
+    state: Arc<BotsServiceState>,
+}
+
+impl BotsRpc {
+    pub fn new(state: Arc<BotsServiceState>) -> Self {
+        Self { state }
+    }
+}
+
+impl BotsService<RuntimeAuthorizer> for BotsRpc {
+    async fn list_bots(
+        &self,
+        _caller: WorkbenchCtx,
+        _request: ListBotsRequest,
+    ) -> Result<ListBotsResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.list_bots())
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn create_bot(
+        &self,
+        _caller: WorkbenchCtx,
+        request: CreateBotRequest,
+    ) -> Result<CreateBotResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.create_bot(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn get_bot(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetBotRequest,
+    ) -> Result<GetBotResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.get_bot(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn update_bot(
+        &self,
+        _caller: WorkbenchCtx,
+        request: UpdateBotRequest,
+    ) -> Result<UpdateBotResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.update_bot(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn delete_bot(
+        &self,
+        _caller: WorkbenchCtx,
+        request: DeleteBotRequest,
+    ) -> Result<DeleteBotResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        state.tasks.cleanup_bot(&request.bot_id).await;
+        tokio::task::spawn_blocking(move || state.delete_bot(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn get_bot_document(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetBotDocumentRequest,
+    ) -> Result<GetBotDocumentResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.get_document(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn save_bot_document(
+        &self,
+        _caller: WorkbenchCtx,
+        request: SaveBotDocumentRequest,
+    ) -> Result<SaveBotDocumentResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.save_document(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn send_bot_message(
+        &self,
+        _caller: WorkbenchCtx,
+        request: SendBotMessageRequest,
+    ) -> Result<SendBotMessageResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.send_message(request).await
+    }
+
+    async fn stop_bot_turn(
+        &self,
+        _caller: WorkbenchCtx,
+        request: StopBotTurnRequest,
+    ) -> Result<StopBotTurnResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.stop_turn(request).await
+    }
+
+    async fn mark_bot_read(
+        &self,
+        _caller: WorkbenchCtx,
+        request: MarkBotReadRequest,
+    ) -> Result<MarkBotReadResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.turns.mark_read(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn answer_decision_card(
+        &self,
+        _caller: WorkbenchCtx,
+        request: AnswerDecisionCardRequest,
+    ) -> Result<AnswerDecisionCardResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.answer_decision(request).await
+    }
+
+    async fn reply_decision_card(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ReplyDecisionCardRequest,
+    ) -> Result<ReplyDecisionCardResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.reply_decision(request).await
+    }
+
+    async fn stream_bots(
+        &self,
+        caller: WorkbenchCtx,
+        req: StreamBotsRequest,
+        responses: ResponseSink<StreamBotsResponse>,
+    ) -> Result<(), Trailer> {
+        let state = Arc::clone(&self.state);
+        if req.protocol_version != 0 && req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION {
+            return Err(Trailer::error(
+                StatusCode::FailedPrecondition,
+                DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH,
+                "Unsupported Bot conversation protocol version.",
+            ));
+        }
+        let target_bot = if req.bot_id.trim().is_empty() {
+            None
+        } else {
+            let id = req.bot_id.trim().to_owned();
+            if !is_valid_bot_id(&id) {
+                return Err(invalid_request("Invalid botId."));
             }
-        });
-    }
+            Some(id)
+        };
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_CREATE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = CreateBotRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.create_bot(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
+        // Subscribe BEFORE snapshotting so no live events are missed.
+        let mut rx = state.turns.subscribe();
+        let snapshot = {
+            let st = Arc::clone(&state);
+            let target = target_bot.clone();
+            tokio::task::spawn_blocking(move || {
+                st.turns
+                    .build_snapshot_event(target.as_deref(), |bot| st.build_documents(bot))
+            })
+            .await
+            .map_err(internal_err)??
+        };
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_GET, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = GetBotRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.get_bot(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
+        let snap_frame = StreamBotsResponse {
+            kind: snapshot.kind,
+            revision: snapshot.revision,
+            protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+            event_json: snapshot.event_json,
+        };
+        if responses.send(&snap_frame).await.is_err() {
+            return Ok(());
+        }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_UPDATE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = UpdateBotRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.update_bot(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
+        let mut heartbeat = tokio::time::interval(Duration::from_secs(15));
+        heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        heartbeat.tick().await;
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_BOTS_DELETE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = DeleteBotRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let bot_id_for_cleanup = req.bot_id.clone();
-                state.tasks.cleanup_bot(&bot_id_for_cleanup).await;
-                let resp = tokio::task::spawn_blocking(move || state.delete_bot(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_GET_DOCUMENT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = GetBotDocumentRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.get_document(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_SAVE_DOCUMENT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = SaveBotDocumentRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.save_document(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_BOTS_SEND_MESSAGE, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = SendBotMessageRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.turns.send_message(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_BOTS_STOP_TURN, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = StopBotTurnRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.turns.stop_turn(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_MARK_READ, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = MarkBotReadRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.turns.mark_read(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_BOTS_ANSWER_DECISION, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = AnswerDecisionCardRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.turns.answer_decision(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_BOTS_REPLY_DECISION, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ReplyDecisionCardRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.turns.reply_decision(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_BOTS_COMPACT, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = CompactBotContextRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.turns.compact_context(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_LIST_TASKS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ListBotTasksRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.tasks.list_tasks(&req.bot_id))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_BOTS_CREATE_TASK, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = CreateBotTaskRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.tasks.create_task(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(METHOD_BOTS_UPDATE_TASK, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = UpdateBotTaskRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.tasks.update_task(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_BOTS_CORRECT_DELEGATED,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req = CorrectDelegatedAnswerRequest::decode(body.as_slice())
-                        .map_err(decode_err)?;
-                    let resp = state.tasks.correct_delegated_answer(req).await?;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_UPDATE_POLICY, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = UpdateBotPolicyRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.tasks.update_policy(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_GET_INBOX, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let _req = GetBotInboxRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.tasks.get_inbox())
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes_to_completion(
-            METHOD_BOTS_SUBMIT_DELIVERY_PROOF,
-            move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req =
-                        SubmitDeliveryProofRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = tokio::task::spawn_blocking(move || {
-                        state.proofs.submit_delivery_proof(req)
-                    })
-                    .await
-                    .map_err(internal_err)??;
-                    Ok(resp.encode_to_vec())
-                }
-            },
-        );
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_LIST_DELIVERY_PROOFS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = ListDeliveryProofsRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp =
-                    tokio::task::spawn_blocking(move || state.proofs.list_delivery_proofs(req))
-                        .await
-                        .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_GET_PROOF_DIFF, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = GetProofDiffRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = tokio::task::spawn_blocking(move || state.proofs.get_proof_diff(req))
-                    .await
-                    .map_err(internal_err)??;
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_OPEN_LIVE_PREVIEW, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = OpenLivePreviewRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let prep = tokio::task::spawn_blocking(move || {
-                    state
-                        .proofs
-                        .prepare_live_preview(RuntimePreparePreviewRequest {
-                            bot_id: req.bot_id,
-                            proof_id: req.proof_id,
-                            wake: req.wake,
-                        })
-                })
-                .await
-                .map_err(internal_err)??;
-                let resp = OpenLivePreviewResponse {
-                    ok: false,
-                    reason: prep
-                        .reason
-                        .unwrap_or_else(|| "preview_broker_unavailable".to_owned()),
-                    note: prep.note.unwrap_or_default(),
-                    proof_id: prep.proof_id.unwrap_or_default(),
-                    title: prep.title.unwrap_or_default(),
-                    state: String::new(),
-                    grant_token: String::new(),
-                    redeem_path: String::new(),
-                    preview_origin: String::new(),
-                    expires_at: 0,
-                };
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_WAKE_LIVE_PREVIEW, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let _lease = state.activity.acquire_lease();
-                let req = WakeLivePreviewRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let prep = tokio::task::spawn_blocking(move || {
-                    state
-                        .proofs
-                        .prepare_live_preview(RuntimePreparePreviewRequest {
-                            bot_id: req.bot_id,
-                            proof_id: req.proof_id,
-                            wake: true,
-                        })
-                })
-                .await
-                .map_err(internal_err)??;
-                let resp = WakeLivePreviewResponse {
-                    ok: false,
-                    reason: prep
-                        .reason
-                        .unwrap_or_else(|| "preview_broker_unavailable".to_owned()),
-                    note: prep.note.unwrap_or_default(),
-                    proof_id: prep.proof_id.unwrap_or_default(),
-                    title: prep.title.unwrap_or_default(),
-                    state: String::new(),
-                    grant_token: String::new(),
-                    redeem_path: String::new(),
-                    preview_origin: String::new(),
-                    expires_at: 0,
-                };
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    {
-        let state = Arc::clone(&state);
-        server.handle(
-            METHOD_BOTS_STREAM,
-            Arc::new(move |req_stream, resp_stream, ctx| {
-                let state = Arc::clone(&state);
-                Box::pin(async move {
-                    let first = req_stream
-                        .recv_bytes()
-                        .await
-                        .map_err(internal_err)?;
-                    let Some(body) = first else {
-                        return Err(invalid_request("Missing StreamBotsRequest."));
+        loop {
+            tokio::select! {
+                _ = caller.call().cancelled() => break,
+                _ = heartbeat.tick() => {
+                    let rev = state.turns.current_revision();
+                    let at = SystemClock.now().0;
+                    let hb_json = serde_json::json!({
+                        "kind": "heartbeat",
+                        "revision": rev,
+                        "at": at,
+                    }).to_string();
+                    let frame = StreamBotsResponse {
+                        kind: "heartbeat".to_owned(),
+                        revision: rev,
+                        protocol_version: 0,
+                        event_json: hb_json,
                     };
-                    let req = StreamBotsRequest::decode(body.as_slice()).map_err(decode_err)?;
-                    if req.protocol_version != 0
-                        && req.protocol_version != BOT_CONVERSATION_PROTOCOL_VERSION
-                    {
-                        return Err(Trailer::error(
-                            StatusCode::FailedPrecondition,
-                            DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH,
-                            "Unsupported Bot conversation protocol version.",
-                        ));
+                    if responses.send(&frame).await.is_err() {
+                        break;
                     }
-                    let target_bot = if req.bot_id.trim().is_empty() {
-                        None
-                    } else {
-                        let id = req.bot_id.trim().to_owned();
-                        if !is_valid_bot_id(&id) {
-                            return Err(invalid_request("Invalid botId."));
+                }
+                ev = rx.recv() => {
+                    match ev {
+                        Ok(envelope) => {
+                            if let Some(ref target) = target_bot
+                                && let Some(ref ev_bot) = envelope.bot_id
+                                && ev_bot != target
+                            {
+                                continue;
+                            }
+                            let frame = StreamBotsResponse {
+                                kind: envelope.kind,
+                                revision: envelope.revision,
+                                protocol_version: 0,
+                                event_json: envelope.event_json,
+                            };
+                            if responses.send(&frame).await.is_err() {
+                                break;
+                            }
                         }
-                        Some(id)
-                    };
-
-                    // Subscribe BEFORE snapshotting so no live events are missed.
-                    let mut rx = state.turns.subscribe();
-                    let snapshot = {
-                        let st = Arc::clone(&state);
-                        let target = target_bot.clone();
-                        tokio::task::spawn_blocking(move || {
-                            st.turns
-                                .build_snapshot_event(target.as_deref(), |bot| st.build_documents(bot))
-                        })
-                        .await
-                        .map_err(internal_err)??
-                    };
-
-                    let snap_frame = StreamBotsResponse {
-                        kind: snapshot.kind,
-                        revision: snapshot.revision,
-                        protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
-                        event_json: snapshot.event_json,
-                    };
-                    if resp_stream.send_bytes(&snap_frame.encode_to_vec()).await.is_err() {
-                        return Ok(());
-                    }
-
-                    let mut heartbeat = tokio::time::interval(Duration::from_secs(15));
-                    heartbeat.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                    heartbeat.tick().await;
-
-                    loop {
-                        tokio::select! {
-                            _ = ctx.cancelled() => break,
-                            _ = heartbeat.tick() => {
-                                let rev = state.turns.current_revision();
-                                let at = SystemClock.now().0;
-                                let hb_json = serde_json::json!({
-                                    "kind": "heartbeat",
-                                    "revision": rev,
-                                    "at": at,
-                                }).to_string();
+                        Err(RecvError::Lagged(_)) => {
+                            let st = Arc::clone(&state);
+                            let target = target_bot.clone();
+                            let resnap = tokio::task::spawn_blocking(move || {
+                                st.turns.build_snapshot_event(target.as_deref(), |bot| st.build_documents(bot))
+                            })
+                            .await
+                            .map_err(internal_err)?;
+                            if let Ok(s) = resnap {
                                 let frame = StreamBotsResponse {
-                                    kind: "heartbeat".to_owned(),
-                                    revision: rev,
-                                    protocol_version: 0,
-                                    event_json: hb_json,
+                                    kind: s.kind,
+                                    revision: s.revision,
+                                    protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
+                                    event_json: s.event_json,
                                 };
-                                if resp_stream.send_bytes(&frame.encode_to_vec()).await.is_err() {
+                                if responses.send(&frame).await.is_err() {
                                     break;
                                 }
                             }
-                            ev = rx.recv() => {
-                                match ev {
-                                    Ok(envelope) => {
-                                        if let Some(ref target) = target_bot
-                                            && let Some(ref ev_bot) = envelope.bot_id
-                                            && ev_bot != target
-                                        {
-                                            continue;
-                                        }
-                                        let frame = StreamBotsResponse {
-                                            kind: envelope.kind,
-                                            revision: envelope.revision,
-                                            protocol_version: 0,
-                                            event_json: envelope.event_json,
-                                        };
-                                        if resp_stream.send_bytes(&frame.encode_to_vec()).await.is_err() {
-                                            break;
-                                        }
-                                    }
-                                    Err(RecvError::Lagged(_)) => {
-                                        let st = Arc::clone(&state);
-                                        let target = target_bot.clone();
-                                        let resnap = tokio::task::spawn_blocking(move || {
-                                            st.turns.build_snapshot_event(target.as_deref(), |bot| st.build_documents(bot))
-                                        })
-                                        .await
-                                        .map_err(internal_err)?;
-                                        if let Ok(s) = resnap {
-                                            let frame = StreamBotsResponse {
-                                                kind: s.kind,
-                                                revision: s.revision,
-                                                protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
-                                                event_json: s.event_json,
-                                            };
-                                            if resp_stream.send_bytes(&frame.encode_to_vec()).await.is_err() {
-                                                break;
-                                            }
-                                        }
-                                    }
-                                    Err(RecvError::Closed) => break,
-                                }
-                            }
                         }
+                        Err(RecvError::Closed) => break,
                     }
-                    Ok(())
+                }
+            }
+        }
+        Ok(())
+    }
+
+    async fn compact_bot_context(
+        &self,
+        _caller: WorkbenchCtx,
+        request: CompactBotContextRequest,
+    ) -> Result<CompactBotContextResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.turns.compact_context(request).await
+    }
+
+    async fn list_bot_tasks(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ListBotTasksRequest,
+    ) -> Result<ListBotTasksResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.tasks.list_tasks(&request.bot_id))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn create_bot_task(
+        &self,
+        _caller: WorkbenchCtx,
+        request: CreateBotTaskRequest,
+    ) -> Result<CreateBotTaskResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.tasks.create_task(request).await
+    }
+
+    async fn update_bot_task(
+        &self,
+        _caller: WorkbenchCtx,
+        request: UpdateBotTaskRequest,
+    ) -> Result<UpdateBotTaskResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.tasks.update_task(request).await
+    }
+
+    async fn correct_delegated_answer(
+        &self,
+        _caller: WorkbenchCtx,
+        request: CorrectDelegatedAnswerRequest,
+    ) -> Result<CorrectDelegatedAnswerResponse, Trailer> {
+        let _lease = self.state.activity.acquire_lease();
+        self.state.tasks.correct_delegated_answer(request).await
+    }
+
+    async fn update_bot_policy(
+        &self,
+        _caller: WorkbenchCtx,
+        request: UpdateBotPolicyRequest,
+    ) -> Result<UpdateBotPolicyResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.tasks.update_policy(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn get_bot_inbox(
+        &self,
+        _caller: WorkbenchCtx,
+        _request: GetBotInboxRequest,
+    ) -> Result<GetBotInboxResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.tasks.get_inbox())
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn submit_delivery_proof(
+        &self,
+        _caller: WorkbenchCtx,
+        request: SubmitDeliveryProofRequest,
+    ) -> Result<SubmitDeliveryProofResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.proofs.submit_delivery_proof(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn list_delivery_proofs(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ListDeliveryProofsRequest,
+    ) -> Result<ListDeliveryProofsResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.proofs.list_delivery_proofs(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn get_proof_diff(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetProofDiffRequest,
+    ) -> Result<GetProofDiffResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || state.proofs.get_proof_diff(request))
+            .await
+            .map_err(internal_err)?
+    }
+
+    async fn open_live_preview(
+        &self,
+        _caller: WorkbenchCtx,
+        request: OpenLivePreviewRequest,
+    ) -> Result<OpenLivePreviewResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        let prep = tokio::task::spawn_blocking(move || {
+            state
+                .proofs
+                .prepare_live_preview(PrepareLivePreviewRequest {
+                    bot_id: request.bot_id,
+                    proof_id: request.proof_id,
+                    wake: request.wake,
                 })
-            }),
-        );
+        })
+        .await
+        .map_err(internal_err)??;
+        Ok(OpenLivePreviewResponse {
+            ok: false,
+            reason: prep
+                .reason
+                .unwrap_or_else(|| "preview_broker_unavailable".to_owned()),
+            note: prep.note.unwrap_or_default(),
+            proof_id: prep.proof_id.unwrap_or_default(),
+            title: prep.title.unwrap_or_default(),
+            state: String::new(),
+            grant_token: String::new(),
+            redeem_path: String::new(),
+            preview_origin: String::new(),
+            expires_at: 0,
+        })
+    }
+
+    async fn wake_live_preview(
+        &self,
+        _caller: WorkbenchCtx,
+        request: WakeLivePreviewRequest,
+    ) -> Result<WakeLivePreviewResponse, Trailer> {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        let prep = tokio::task::spawn_blocking(move || {
+            state
+                .proofs
+                .prepare_live_preview(PrepareLivePreviewRequest {
+                    bot_id: request.bot_id,
+                    proof_id: request.proof_id,
+                    wake: true,
+                })
+        })
+        .await
+        .map_err(internal_err)??;
+        Ok(WakeLivePreviewResponse {
+            ok: false,
+            reason: prep
+                .reason
+                .unwrap_or_else(|| "preview_broker_unavailable".to_owned()),
+            note: prep.note.unwrap_or_default(),
+            proof_id: prep.proof_id.unwrap_or_default(),
+            title: prep.title.unwrap_or_default(),
+            state: String::new(),
+            grant_token: String::new(),
+            redeem_path: String::new(),
+            preview_origin: String::new(),
+            expires_at: 0,
+        })
     }
 }
 
@@ -1114,10 +1017,6 @@ fn bot_not_found() -> Trailer {
         DOMAIN_CODE_BOT_NOT_FOUND,
         "Bot not found.",
     )
-}
-
-fn decode_err(err: prost::DecodeError) -> Trailer {
-    invalid_request(format!("Invalid protobuf request: {err}"))
 }
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {

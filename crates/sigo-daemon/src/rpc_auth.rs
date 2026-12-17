@@ -142,6 +142,11 @@ impl DaemonAuthorizer {
             allow_remote_writes,
         }
     }
+
+    /// Checks `AUTH_POLICY_WORKBENCH` for Runtime-forwarded calls without constructing an `RpcContext`.
+    pub(crate) fn check_workbench(&self, caller: &SessionCaller) -> Result<(), Trailer> {
+        caller.require_workbench_access(&self.access)
+    }
 }
 
 impl RpcAuthorizer for DaemonAuthorizer {
@@ -207,7 +212,7 @@ impl RpcAuthorizer for DaemonAuthorizer {
         caller: &SessionCaller,
         context: RpcContext,
     ) -> Result<WorkbenchCtx, Trailer> {
-        caller.require_workbench_access(&self.access)?;
+        self.check_workbench(caller)?;
         Ok(WorkbenchCtx {
             call: context,
             caller: caller.clone(),

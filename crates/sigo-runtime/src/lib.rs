@@ -1,4 +1,4 @@
-//! On-demand Sigo Runtime host library (ADR-0068, ADR-0072).
+//! On-demand Sigo Runtime host library (ADR-0068, ADR-0072, ADR-0081).
 //!
 //! Runs inside the same `sigo` executable as a separate process spawned on demand by `sigo-daemon`.
 //! Hosts Bots CRUD and Materials (`SOUL.md`, `MEMORY.md`) over `sigo-store` SQLite WAL and
@@ -13,6 +13,7 @@ pub mod model_access;
 pub mod presets;
 pub mod proofs;
 pub mod routines;
+pub mod rpc_auth;
 pub mod server;
 pub mod skills;
 pub mod snapshots;
@@ -21,40 +22,30 @@ pub mod tasks;
 pub mod turns;
 pub mod wake;
 
-pub use bots_service::{BotsServiceState, register_bots_handlers};
+pub use bots_service::{BotsRpc, BotsServiceState};
 pub use connectors::{
-    CONNECTORS_SCHEMA_PLAN, ConnectorHttpClient, ConnectorStore, ConnectorsServiceState,
-    register_connectors_handlers,
+    CONNECTORS_SCHEMA_PLAN, ConnectorHttpClient, ConnectorStore, ConnectorsRpc,
+    ConnectorsServiceState,
 };
 pub use files::BotFileStore;
 pub use model_access::{
-    MODEL_ACCESS_SCHEMA_PLAN, ModelAccessServiceState, ModelAccessStore,
-    register_model_access_handlers,
+    MODEL_ACCESS_SCHEMA_PLAN, ModelAccessRpc, ModelAccessServiceState, ModelAccessStore,
 };
 pub use proofs::{
     BotDeliveryProof, BotLivePreviewSpec, BotProofFileChange, BotProofMedia, ProofCoordinator,
-    RuntimePreparePreviewRequest, RuntimePreparePreviewResponse,
 };
-pub use routines::{
-    ROUTINES_SCHEMA_PLAN, RoutineStore, RoutinesServiceState, register_routines_handlers,
-};
+pub use routines::{ROUTINES_SCHEMA_PLAN, RoutineStore, RoutinesRpc, RoutinesServiceState};
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
 pub use server::{RuntimeHostConfig, RuntimeHostError, serve_runtime_unix_stream};
-pub use skills::{
-    SKILLS_SCHEMA_PLAN, SkillFileStore, SkillStore, SkillsServiceState, register_skills_handlers,
-};
+pub use skills::{SKILLS_SCHEMA_PLAN, SkillFileStore, SkillStore, SkillsRpc, SkillsServiceState};
 pub use snapshots::{
-    BotSnapshotPublisher, BotSnapshotsServiceState, SnapshotPublisherConfig,
-    register_bot_snapshots_handlers,
+    BotSnapshotPublisher, BotSnapshotsRpc, BotSnapshotsServiceState, SnapshotPublisherConfig,
 };
 pub use store::{BOTS_SCHEMA_PLAN, BOTS_SQLITE_FILE, BotStore};
 pub use tasks::TaskCoordinator;
 pub use turns::{StreamEventEnvelope, TurnEngine};
-pub use wake::{
-    ActiveLeaseGuard, RuntimeActivityTracker, RuntimeDrainResponse, RuntimeIdleCheckResponse,
-    RuntimeWakeRequest, RuntimeWakeResponse, RuntimeWakeSource,
-};
+pub use wake::{ActiveLeaseGuard, RuntimeActivityTracker, RuntimeWakeSource};
 
 #[cfg(test)]
 mod tests {
@@ -62,18 +53,14 @@ mod tests {
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::bots::v1::{
-        BotAvatar, BotImports, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
-        DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
-        GetBotResponse, ListBotsRequest, ListBotsResponse, SaveBotDocumentRequest,
-        SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+        BotAvatar, BotImports, BotsServiceClient, CreateBotRequest, DeleteBotRequest,
+        GetBotDocumentRequest, GetBotRequest, ListBotsRequest, SaveBotDocumentRequest,
+        UpdateBotRequest,
     };
-    use sigo_protocol::{
-        DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
-        METHOD_BOTS_CREATE, METHOD_BOTS_DELETE, METHOD_BOTS_GET, METHOD_BOTS_GET_DOCUMENT,
-        METHOD_BOTS_LIST, METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_UPDATE,
-        METHOD_RUNTIME_INTERNAL_DRAIN, METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
-        METHOD_RUNTIME_INTERNAL_WAKE,
+    use sigo_protocol::runtime::v1::{
+        DrainRequest, IdleCheckRequest, RuntimeInternalServiceClient, WakeRequest, WakeSource,
     };
+    use sigo_protocol::{DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND};
     use sigo_rpc::{RpcClient, RpcError, StatusCode};
     use tokio::net::UnixStream;
     use uuid::Uuid;
@@ -103,36 +90,34 @@ mod tests {
         )
         .unwrap();
         let rpc = RpcClient::new(client_session.clone());
+        let internal = RuntimeInternalServiceClient::new(rpc.clone());
+        let bots = BotsServiceClient::new(rpc);
 
         // 1. Wake check succeeds.
-        let wake_raw = rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_WAKE,
-                serde_json::to_vec(&RuntimeWakeRequest {
-                    source: RuntimeWakeSource::Request,
+        let wake = internal
+            .wake(
+                &WakeRequest {
+                    source: WakeSource::Request as i32,
                     detail: None,
-                })
-                .unwrap(),
+                },
                 Default::default(),
             )
             .await
             .unwrap();
-        let wake: RuntimeWakeResponse = serde_json::from_slice(&wake_raw).unwrap();
         assert!(wake.accepted);
         assert_eq!(wake.active_leases, 0);
 
         // 2. Empty list initially.
-        let initial: ListBotsResponse = rpc
-            .unary(METHOD_BOTS_LIST, &ListBotsRequest {}, Default::default())
+        let initial = bots
+            .list_bots(&ListBotsRequest {}, Default::default())
             .await
             .unwrap();
         assert_eq!(initial.environment_id, "env-local-test");
         assert!(initial.bots.is_empty());
 
         // 3. Create Bot with custom imported MEMORY.md.
-        let created: CreateBotResponse = rpc
-            .unary(
-                METHOD_BOTS_CREATE,
+        let created = bots
+            .create_bot(
                 &CreateBotRequest {
                     name: "Sentinel".to_owned(),
                     preset: "blank".to_owned(),
@@ -164,9 +149,8 @@ mod tests {
         let bot_id = bot.id.clone();
 
         // 4. Get Bot rejects wrong protocolVersion with bot_conversation_version_mismatch.
-        let ver_err = rpc
-            .unary::<GetBotRequest, GetBotResponse>(
-                METHOD_BOTS_GET,
+        let ver_err = bots
+            .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
                     protocol_version: 99,
@@ -188,9 +172,8 @@ mod tests {
         }
 
         // 5. Get Bot succeeds with protocolVersion = 2.
-        let fetched: GetBotResponse = rpc
-            .unary(
-                METHOD_BOTS_GET,
+        let fetched = bots
+            .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
                     protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
@@ -204,9 +187,8 @@ mod tests {
         assert_eq!(fetched.items.len(), 2);
 
         // 6. Update Bot (pause -> rename -> resume).
-        let paused: UpdateBotResponse = rpc
-            .unary(
-                METHOD_BOTS_UPDATE,
+        let paused = bots
+            .update_bot(
                 &UpdateBotRequest {
                     bot_id: bot_id.clone(),
                     action: "pause".to_owned(),
@@ -219,9 +201,8 @@ mod tests {
         assert_eq!(paused.bot.as_ref().unwrap().status, "paused");
         assert!(paused.bot.as_ref().unwrap().has_paused_at);
 
-        let renamed: UpdateBotResponse = rpc
-            .unary(
-                METHOD_BOTS_UPDATE,
+        let renamed = bots
+            .update_bot(
                 &UpdateBotRequest {
                     bot_id: bot_id.clone(),
                     action: "rename".to_owned(),
@@ -233,9 +214,8 @@ mod tests {
             .unwrap();
         assert_eq!(renamed.bot.as_ref().unwrap().name, "Guardian");
 
-        let resumed: UpdateBotResponse = rpc
-            .unary(
-                METHOD_BOTS_UPDATE,
+        let resumed = bots
+            .update_bot(
                 &UpdateBotRequest {
                     bot_id: bot_id.clone(),
                     action: "resume".to_owned(),
@@ -249,9 +229,8 @@ mod tests {
         assert!(!resumed.bot.as_ref().unwrap().has_paused_at);
 
         // 7. Materials get & save update both disk file and memory_note_count.
-        let doc_before: GetBotDocumentResponse = rpc
-            .unary(
-                METHOD_BOTS_GET_DOCUMENT,
+        let doc_before = bots
+            .get_bot_document(
                 &GetBotDocumentRequest {
                     bot_id: bot_id.clone(),
                     kind: "memory".to_owned(),
@@ -270,9 +249,8 @@ mod tests {
                 .contains("Always run pnpm check")
         );
 
-        let saved: SaveBotDocumentResponse = rpc
-            .unary(
-                METHOD_BOTS_SAVE_DOCUMENT,
+        let saved = bots
+            .save_bot_document(
                 &SaveBotDocumentRequest {
                     bot_id: bot_id.clone(),
                     kind: "memory".to_owned(),
@@ -289,9 +267,8 @@ mod tests {
         );
 
         // 8. Delete Bot removes both DB row and files, and subsequent get returns bot_not_found.
-        let deleted: DeleteBotResponse = rpc
-            .unary(
-                METHOD_BOTS_DELETE,
+        let deleted = bots
+            .delete_bot(
                 &DeleteBotRequest {
                     bot_id: bot_id.clone(),
                 },
@@ -302,9 +279,8 @@ mod tests {
         assert!(deleted.deleted);
         assert!(!state_dir.join("bots").join(&bot_id).exists());
 
-        let missing_err = rpc
-            .unary::<GetBotRequest, GetBotResponse>(
-                METHOD_BOTS_GET,
+        let missing_err = bots
+            .get_bot(
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
                     protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
@@ -326,26 +302,16 @@ mod tests {
         }
 
         // 9. IdleCheck reports idle and Drain cleanly stops the server.
-        let idle_raw = rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_IDLE_CHECK,
-                Vec::new(),
-                Default::default(),
-            )
+        let idle = internal
+            .idle_check(&IdleCheckRequest {}, Default::default())
             .await
             .unwrap();
-        let idle: RuntimeIdleCheckResponse = serde_json::from_slice(&idle_raw).unwrap();
         assert!(idle.idle);
 
-        let drain_raw = rpc
-            .unary_bytes(
-                METHOD_RUNTIME_INTERNAL_DRAIN,
-                Vec::new(),
-                Default::default(),
-            )
+        let drain = internal
+            .drain(&DrainRequest {}, Default::default())
             .await
             .unwrap();
-        let drain: RuntimeDrainResponse = serde_json::from_slice(&drain_raw).unwrap();
         assert!(drain.drained);
 
         server_task.await.unwrap().unwrap();

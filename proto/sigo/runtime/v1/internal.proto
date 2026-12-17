@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package sigo.runtime.v1;
+
+import "sigo/rpc/v1/rpc.proto";
+
+// Private Host daemon <-> Runtime control channel over an inherited Unix socketpair (ADR-0081).
+// Excluded from TypeScript codegen and never mounted on any external RPC router.
+service RuntimeInternalService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_INTERNAL_RUNTIME;
+
+  rpc Wake(WakeRequest) returns (WakeResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc IdleCheck(IdleCheckRequest) returns (IdleCheckResponse);
+  rpc Drain(DrainRequest) returns (DrainResponse);
+  rpc WebhookDeliver(WebhookDeliverRequest) returns (WebhookDeliverResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc RelaySync(RelaySyncRequest) returns (RelaySyncResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc PrepareLivePreview(PrepareLivePreviewRequest) returns (PrepareLivePreviewResponse);
+  rpc FlushSnapshots(FlushSnapshotsRequest) returns (FlushSnapshotsResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc BotEvents(BotEventsRequest) returns (stream BotEventsResponse);
+}
+
+enum WakeSource {
+  WAKE_SOURCE_UNSPECIFIED = 0;
+  WAKE_SOURCE_REQUEST = 1;
+  WAKE_SOURCE_SCHEDULE = 2;
+  WAKE_SOURCE_WEBHOOK = 3;
+  WAKE_SOURCE_CONDITION_CHECK = 4;
+}
+
+message WakeRequest {
+  WakeSource source = 1;
+  optional string detail = 2;
+}
+
+message WakeResponse {
+  bool accepted = 1;
+  uint32 pid = 2;
+  uint64 active_leases = 3;
+  optional int64 next_wake_at_ms = 4;
+}
+
+message IdleCheckRequest {}
+
+message IdleCheckResponse {
+  bool idle = 1;
+  uint64 active_leases = 2;
+  optional int64 next_wake_at_ms = 3;
+}
+
+message DrainRequest {}
+
+message DrainResponse {
+  bool drained = 1;
+}
+
+message WebhookDeliverRequest {
+  string delivery_json = 1;
+}
+
+message WebhookDeliverResponse {
+  bool ack = 1;
+  string outcome = 2;
+  string delivery_id = 3;
+  optional int64 next_wake_at_ms = 4;
+}
+
+message RelaySyncRequest {}
+
+message RelaySyncResponse {
+  uint64 routes_synced = 1;
+  uint64 deliveries_processed = 2;
+  optional int64 next_wake_at_ms = 3;
+}
+
+message PrepareLivePreviewRequest {
+  string bot_id = 1;
+  string proof_id = 2;
+  bool wake = 3;
+}
+
+message PrepareLivePreviewResponse {
+  bool ok = 1;
+  optional string reason = 2;
+  optional string note = 3;
+  optional string proof_id = 4;
+  optional string bot_id = 5;
+  optional string title = 6;
+  optional string target_url = 7;
+}
+
+message FlushSnapshotsRequest {}
+
+message FlushSnapshotsResponse {
+  bool published = 1;
+  uint32 bots_published = 2;
+}
+
+message BotEventsRequest {}
+
+message BotEventsResponse {}

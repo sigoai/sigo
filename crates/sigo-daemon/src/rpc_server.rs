@@ -38,7 +38,6 @@ use sigo_protocol::{
     DOMAIN_CODE_ACCOUNT_MISMATCH, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_PERMISSION_DENIED,
     DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING,
     DOMAIN_CODE_USAGE, METHOD_AGENT_LIST, METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT,
-    METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW,
     METHOD_COMPUTER_LIST_LOCAL_DEVICES, METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK,
     METHOD_ENVIRONMENT_STREAM, METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM,
     METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
@@ -46,11 +45,11 @@ use sigo_protocol::{
     METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT,
     METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
     METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
-    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method,
+    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use sigo_rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-    decode_open_header, encode_trailer_frame,
+    decode_open_header,
 };
 use sigo_types::error::DomainError;
 use sigo_types::time::{Clock, SystemClock};
@@ -70,7 +69,6 @@ use crate::files::rpc::register_files_handlers;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::layout::{LayoutManager, register_layout_handlers};
-use crate::live_preview::register_live_preview_rpc_handlers;
 use crate::notifications::NotificationsManager;
 use crate::notifications::rpc::register_notifications_handlers;
 use crate::operation_approvals::{
@@ -348,7 +346,6 @@ pub async fn serve_authenticated_mux_session_with_options(
     close_clients_rx: &mut watch::Receiver<bool>,
     early_inbox: bool,
 ) {
-    let caller_kind = peer.origin.caller_kind();
     let state = Arc::clone(router.state());
     let server = Arc::new(RpcServer::new(session.clone()));
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
@@ -393,11 +390,6 @@ pub async fn serve_authenticated_mux_session_with_options(
     );
     crate::explainer_follow_ups::register(&server, Arc::clone(&state), peer.clone());
     register_workspace_replica_handlers(&server, Arc::clone(&state), peer.clone());
-    register_live_preview_rpc_handlers(
-        &server,
-        Arc::clone(&state),
-        SessionCaller::Local(peer.clone()),
-    );
 
     let early_inbox_task = if early_inbox && peer.is_local_owner {
         state
@@ -443,31 +435,6 @@ pub async fn serve_authenticated_mux_session_with_options(
                 let attach_peer = dispatch_peer.clone();
                 tokio::spawn(async move {
                     handle_remote_attach_stream(mux_stream, attach_state, attach_peer).await;
-                });
-            } else if let Some(hdr) = decoded_header
-                && is_runtime_method(&hdr.method)
-                && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
-                && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW
-            {
-                if !dispatch_peer.is_local_owner {
-                    tokio::spawn(async move {
-                        let trailer = Trailer::error(
-                            StatusCode::PermissionDenied,
-                            DOMAIN_CODE_PERMISSION_DENIED,
-                            "Only the local owner or a trusted device may call Runtime procedures.",
-                        );
-                        if !mux_stream.is_cancelled() {
-                            let _ = mux_stream.send(encode_trailer_frame(&trailer)).await;
-                            mux_stream.close();
-                        }
-                    });
-                    continue;
-                }
-                let runtime = dispatch_state.runtime.clone();
-                tokio::spawn(async move {
-                    runtime
-                        .forward_rpc_stream(mux_stream, hdr, caller_kind)
-                        .await;
                 });
             } else {
                 let (router, caller, server) = (

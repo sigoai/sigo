@@ -17,4 +17,4 @@ pub use publisher::{
     BotSnapshotPublisher, DEFAULT_ARCHIVE_PAGE_SIZE, DEFAULT_HOT_WINDOW_SIZE,
     DEFAULT_PUBLISH_DEBOUNCE_MS, SnapshotPublisherConfig, split_conversation_archive_pages,
 };
-pub use service::{BotSnapshotsServiceState, register_bot_snapshots_handlers};
+pub use service::{BotSnapshotsRpc, BotSnapshotsServiceState};

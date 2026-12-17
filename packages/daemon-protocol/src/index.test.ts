@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import { describe, expect, it } from "vitest";
 
 import * as generated from "./gen/index.ts";
@@ -43,5 +47,12 @@ describe("package entrypoint", () => {
       SLUG_CONFLICT_DOMAIN_CODE: "slug_conflict",
       TASK_NOT_FOUND_DOMAIN_CODE: "task_not_found",
     });
+  });
+
+  it("excludes internal Runtime proto definitions from TypeScript codegen", () => {
+    const genDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "gen");
+    expect(existsSync(path.join(genDir, "sigo/runtime"))).toBe(false);
+    expect("RuntimeInternalService" in generated).toBe(false);
+    expect("RuntimeInternalService" in entry).toBe(false);
   });
 });

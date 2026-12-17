@@ -12,6 +12,7 @@ use sigo_protocol::bots::v1::{
     GetProofDiffRequest, GetProofDiffResponse, ListDeliveryProofsRequest,
     ListDeliveryProofsResponse, SubmitDeliveryProofRequest, SubmitDeliveryProofResponse,
 };
+use sigo_protocol::runtime::v1::{PrepareLivePreviewRequest, PrepareLivePreviewResponse};
 use sigo_protocol::{
     DOMAIN_CODE_BOT_NOT_FOUND, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_PROOF_NOT_FOUND,
     DOMAIN_CODE_TASK_NOT_FOUND,
@@ -155,37 +156,6 @@ struct SubmitPayloadJson {
     pr_label: Option<String>,
     #[serde(default)]
     terminal_ref: Option<BotTerminalRef>,
-}
-
-/// Internal daemon -> runtime request to validate a proof and optionally wake an `asleep` preview
-/// before `sigo-daemon`'s `LivePreviewBroker` issues a single-use grant.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimePreparePreviewRequest {
-    pub bot_id: String,
-    pub proof_id: String,
-    #[serde(default)]
-    pub wake: bool,
-}
-
-/// Internal runtime -> daemon response carrying either the validated loopback preview target or a
-/// structured refusal (`not_found`, `not_previewable`, `asleep`, `invalid_target`, `wake_failed`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RuntimePreparePreviewResponse {
-    pub ok: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proof_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub bot_id: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target_url: Option<String>,
 }
 
 /// Formats task delivery elapsed duration matching TS `formatDeliveryElapsed`
@@ -449,8 +419,8 @@ impl ProofCoordinator {
     /// broadcasting `proof_updated` / `decision_card_updated` when `wake == true`.
     pub fn prepare_live_preview(
         &self,
-        req: RuntimePreparePreviewRequest,
-    ) -> Result<RuntimePreparePreviewResponse, Trailer> {
+        req: PrepareLivePreviewRequest,
+    ) -> Result<PrepareLivePreviewResponse, Trailer> {
         let bot_id = req.bot_id.trim();
         let proof_id = req.proof_id.trim();
         if !is_valid_bot_id(bot_id) || proof_id.is_empty() || proof_id.len() > 128 {
@@ -533,7 +503,7 @@ impl ProofCoordinator {
             .clone()
             .unwrap_or_else(|| format!("Live preview · #{}", proof.task_number));
 
-        Ok(RuntimePreparePreviewResponse {
+        Ok(PrepareLivePreviewResponse {
             ok: true,
             reason: None,
             note: None,
@@ -545,8 +515,8 @@ impl ProofCoordinator {
     }
 }
 
-fn refused_preview(reason: &str, note: Option<String>) -> RuntimePreparePreviewResponse {
-    RuntimePreparePreviewResponse {
+fn refused_preview(reason: &str, note: Option<String>) -> PrepareLivePreviewResponse {
+    PrepareLivePreviewResponse {
         ok: false,
         reason: Some(reason.to_owned()),
         note,

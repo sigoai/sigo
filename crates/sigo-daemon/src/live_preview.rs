@@ -26,17 +26,15 @@ use zeroize::Zeroizing;
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD};
-use prost::Message;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sigo_protocol::bots::v1::{
     OpenLivePreviewRequest, OpenLivePreviewResponse, WakeLivePreviewRequest,
-    WakeLivePreviewResponse,
+    WakeLivePreviewResponse, bots_service,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_INVALID_REQUEST, METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW,
+use sigo_rpc::{
+    RpcAuthorizer, RpcCall, RpcCapability, RpcHandlerFuture, ServiceDispatcher, Trailer, generated,
 };
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -44,6 +42,7 @@ use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{AccessManager, SessionCaller};
+use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 
 /// Relay control-frame prefix for incoming Remote Live Preview requests (matches `@sigo/cloud-environments/contract`).
@@ -592,81 +591,96 @@ impl LivePreviewBroker {
     }
 }
 
-/// Registers `BotsService/OpenLivePreview` and `BotsService/WakeLivePreview` directly on
-/// `sigo-daemon`'s `RpcServer` (for both Local owner and Relay Trusted device callers),
-/// collaborating with `sigo-runtime` to validate/wake the Delivery Proof and issuing grants via
-/// `LivePreviewBroker`.
-pub fn register_live_preview_rpc_handlers(
-    server: &RpcServer,
+/// Serves `BotsService/OpenLivePreview` and `BotsService/WakeLivePreview` directly on
+/// `sigo-daemon`'s global `DaemonRouter` under `AUTH_POLICY_WORKBENCH`, collaborating with
+/// `sigo-runtime` via `RuntimeInternalService/PrepareLivePreview` and issuing grants via
+/// `LivePreviewBroker` (until SIGO-1005 splits these into `LivePreviewService`).
+pub struct LivePreviewDispatcher {
     state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_BOTS_OPEN_LIVE_PREVIEW, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = OpenLivePreviewRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid OpenLivePreviewRequest: {err}"),
-                    )
-                })?;
-                let resp = execute_open_or_wake_preview(
-                    &state,
-                    &caller,
-                    req.bot_id,
-                    req.proof_id,
-                    req.wake,
-                )
-                .await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+}
+
+impl LivePreviewDispatcher {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
+}
+
+impl ServiceDispatcher<DaemonAuthorizer> for LivePreviewDispatcher {
+    fn service_name(&self) -> &'static str {
+        bots_service::SERVICE_NAME
     }
 
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_BOTS_WAKE_LIVE_PREVIEW, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req = WakeLivePreviewRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        format!("Invalid WakeLivePreviewRequest: {err}"),
+    fn dispatch(
+        &self,
+        method: &str,
+        authorizer: &DaemonAuthorizer,
+        caller: &SessionCaller,
+        call: RpcCall,
+    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
+        let RpcCall {
+            requests,
+            responses,
+            context,
+        } = call;
+        match method {
+            "OpenLivePreview" => {
+                let capability = authorizer.authorize_workbench(caller, context)?;
+                let state = Arc::clone(&self.state);
+                Ok(Some(Box::pin(async move {
+                    let body = generated::read_request(&requests).await?;
+                    capability.revalidate()?;
+                    let req: OpenLivePreviewRequest = generated::decode_request(&body)?;
+                    let resp = execute_open_or_wake_preview(
+                        &state,
+                        &capability,
+                        req.bot_id,
+                        req.proof_id,
+                        req.wake,
                     )
-                })?;
-                let open =
-                    execute_open_or_wake_preview(&state, &caller, req.bot_id, req.proof_id, true)
-                        .await?;
-                let resp = WakeLivePreviewResponse {
-                    ok: open.ok,
-                    reason: open.reason,
-                    note: open.note,
-                    proof_id: open.proof_id,
-                    title: open.title,
-                    state: open.state,
-                    grant_token: open.grant_token,
-                    redeem_path: open.redeem_path,
-                    preview_origin: open.preview_origin,
-                    expires_at: open.expires_at,
-                };
-                Ok(resp.encode_to_vec())
+                    .await?;
+                    generated::send_response(&responses, &generated::Message::encode_to_vec(&resp))
+                        .await
+                })))
             }
-        });
+            "WakeLivePreview" => {
+                let capability = authorizer.authorize_workbench(caller, context)?;
+                let state = Arc::clone(&self.state);
+                Ok(Some(Box::pin(async move {
+                    let body = generated::read_request(&requests).await?;
+                    capability.revalidate()?;
+                    let req: WakeLivePreviewRequest = generated::decode_request(&body)?;
+                    let open = execute_open_or_wake_preview(
+                        &state,
+                        &capability,
+                        req.bot_id,
+                        req.proof_id,
+                        true,
+                    )
+                    .await?;
+                    let resp = WakeLivePreviewResponse {
+                        ok: open.ok,
+                        reason: open.reason,
+                        note: open.note,
+                        proof_id: open.proof_id,
+                        title: open.title,
+                        state: open.state,
+                        grant_token: open.grant_token,
+                        redeem_path: open.redeem_path,
+                        preview_origin: open.preview_origin,
+                        expires_at: open.expires_at,
+                    };
+                    generated::send_response(&responses, &generated::Message::encode_to_vec(&resp))
+                        .await
+                })))
+            }
+            _ => Ok(None),
+        }
     }
 }
 
 async fn execute_open_or_wake_preview(
     state: &DaemonRpcState,
-    caller: &SessionCaller,
+    caller: &WorkbenchCtx,
     bot_id: String,
     proof_id: String,
     wake: bool,
@@ -698,7 +712,7 @@ async fn execute_open_or_wake_preview(
 
     // Only start the dedicated isolated loopback listener for Local callers (Remote Trusted devices
     // load via Relay's `/v1/environments/:id/preview/*` tunnel and never touch loopback).
-    let (actor_id, device_id) = match caller {
+    let (actor_id, device_id) = match caller.caller() {
         SessionCaller::Local(_) => {
             let _ = state
                 .runtime

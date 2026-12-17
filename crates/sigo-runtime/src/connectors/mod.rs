@@ -9,6 +9,6 @@ pub mod store;
 pub mod vault;
 
 pub use http::ConnectorHttpClient;
-pub use service::{ConnectorsServiceState, register_connectors_handlers};
+pub use service::{ConnectorsRpc, ConnectorsServiceState};
 pub use store::{CONNECTORS_SCHEMA_PLAN, ConnectorStore, UNREADABLE_CREDENTIAL};
 pub use vault::{ConnectorVault, EncryptedSecretEnvelope, VAULT_KEY_FILE, build_aad};

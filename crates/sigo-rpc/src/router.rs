@@ -51,6 +51,11 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
         self
     }
 
+    /// Returns the authorizer configured on this router.
+    pub fn authorizer(&self) -> &A {
+        &self.authorizer
+    }
+
     /// Serves a single incoming client-opened RPC stream to completion.
     ///
     /// `unmigrated` serves the services that have no generated implementation yet. A method of a

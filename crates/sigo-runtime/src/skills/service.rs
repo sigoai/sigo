@@ -4,7 +4,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use prost::Message;
 use serde_json::Value;
 use sigo_protocol::skills::v1::{
     CascadeRevocationPreview, CascadeRevocationResult, DeleteSkillRequest, DeleteSkillResponse,
@@ -15,16 +14,9 @@ use sigo_protocol::skills::v1::{
     ListSkillVersionsResponse, ListSkillsRequest, ListSkillsResponse, PreviewRevocationRequest,
     PreviewRevocationResponse, SaveSkillRequest, SaveSkillResponse, SkillBundle,
     SkillCatalogSnapshot, SkillDetail, SkillReferenceFile, SkillSummary, SkillVersionRecord,
-    ToggleSkillRequest, ToggleSkillResponse,
+    SkillsService, ToggleSkillRequest, ToggleSkillResponse,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_INVALID_REQUEST, METHOD_SKILLS_DELETE, METHOD_SKILLS_DISCOVER_CHECKOUT,
-    METHOD_SKILLS_EXECUTE_REVOCATION, METHOD_SKILLS_EXPORT, METHOD_SKILLS_FORK_OFFICIAL,
-    METHOD_SKILLS_GET, METHOD_SKILLS_GET_CATALOG, METHOD_SKILLS_IMPORT, METHOD_SKILLS_LIST,
-    METHOD_SKILLS_LIST_VERSIONS, METHOD_SKILLS_PREVIEW_REVOCATION, METHOD_SKILLS_SAVE,
-    METHOD_SKILLS_TOGGLE,
-};
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::SqliteStore;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
@@ -42,6 +34,7 @@ use super::{
     is_safe_relative_reference_path, is_valid_skill_slug, normalize_skill_slug,
     parse_skill_markdown, parse_slash_skill_invocation,
 };
+use crate::rpc_auth::{RuntimeAuthorizer, WorkbenchCtx};
 use crate::turns::store::ToolExecutionResult;
 use crate::turns::taint::wrap_untrusted_content;
 use crate::wake::RuntimeActivityTracker;
@@ -1387,63 +1380,148 @@ impl SkillsServiceState {
     }
 }
 
-/// Registers all 13 `sigo.skills.v1.SkillsService` RPC handlers onto an `RpcServer`.
-pub fn register_skills_handlers(server: &RpcServer, state: Arc<SkillsServiceState>) {
-    macro_rules! register_unary {
-        ($method:expr, $req_ty:ty, $handler:ident) => {{
-            let state = Arc::clone(&state);
-            server.handle_unary_bytes($method, move |body, _ctx| {
-                let state = Arc::clone(&state);
-                async move {
-                    let _lease = state.activity.acquire_lease();
-                    let req = <$req_ty>::decode(body.as_slice()).map_err(decode_err)?;
-                    let resp = tokio::task::spawn_blocking(move || state.$handler(req))
-                        .await
-                        .map_err(internal_err)?
-                        .map_err(|err| err.to_trailer())?;
-                    Ok(resp.encode_to_vec())
-                }
-            });
-        }};
+/// Generated RPC service adapter for `sigo.skills.v1.SkillsService`.
+pub struct SkillsRpc {
+    state: Arc<SkillsServiceState>,
+}
+
+impl SkillsRpc {
+    pub fn new(state: Arc<SkillsServiceState>) -> Self {
+        Self { state }
     }
 
-    register_unary!(METHOD_SKILLS_LIST, ListSkillsRequest, list_skills);
-    register_unary!(METHOD_SKILLS_GET, GetSkillRequest, get_skill);
-    register_unary!(METHOD_SKILLS_SAVE, SaveSkillRequest, save_skill);
-    register_unary!(METHOD_SKILLS_DELETE, DeleteSkillRequest, delete_skill);
-    register_unary!(METHOD_SKILLS_TOGGLE, ToggleSkillRequest, toggle_skill);
-    register_unary!(
-        METHOD_SKILLS_FORK_OFFICIAL,
-        ForkOfficialSkillRequest,
-        fork_official_skill
-    );
-    register_unary!(METHOD_SKILLS_IMPORT, ImportSkillRequest, import_skill);
-    register_unary!(METHOD_SKILLS_EXPORT, ExportSkillRequest, export_skill);
-    register_unary!(
-        METHOD_SKILLS_PREVIEW_REVOCATION,
-        PreviewRevocationRequest,
-        preview_revocation
-    );
-    register_unary!(
-        METHOD_SKILLS_EXECUTE_REVOCATION,
-        ExecuteRevocationRequest,
-        execute_revocation
-    );
-    register_unary!(
-        METHOD_SKILLS_LIST_VERSIONS,
-        ListSkillVersionsRequest,
-        list_versions
-    );
-    register_unary!(
-        METHOD_SKILLS_DISCOVER_CHECKOUT,
-        DiscoverCheckoutSkillsRequest,
-        discover_checkout_skills
-    );
-    register_unary!(
-        METHOD_SKILLS_GET_CATALOG,
-        GetSkillCatalogRequest,
-        get_catalog
-    );
+    async fn run_blocking<Req, Resp, F>(&self, request: Req, f: F) -> Result<Resp, Trailer>
+    where
+        Req: Send + 'static,
+        Resp: Send + 'static,
+        F: FnOnce(&SkillsServiceState, Req) -> Result<Resp, SkillError> + Send + 'static,
+    {
+        let state = Arc::clone(&self.state);
+        let _lease = state.activity.acquire_lease();
+        tokio::task::spawn_blocking(move || f(&state, request))
+            .await
+            .map_err(internal_err)?
+            .map_err(|err| err.to_trailer())
+    }
+}
+
+impl SkillsService<RuntimeAuthorizer> for SkillsRpc {
+    async fn list_skills(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ListSkillsRequest,
+    ) -> Result<ListSkillsResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::list_skills)
+            .await
+    }
+
+    async fn get_skill(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetSkillRequest,
+    ) -> Result<GetSkillResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::get_skill)
+            .await
+    }
+
+    async fn save_skill(
+        &self,
+        _caller: WorkbenchCtx,
+        request: SaveSkillRequest,
+    ) -> Result<SaveSkillResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::save_skill)
+            .await
+    }
+
+    async fn delete_skill(
+        &self,
+        _caller: WorkbenchCtx,
+        request: DeleteSkillRequest,
+    ) -> Result<DeleteSkillResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::delete_skill)
+            .await
+    }
+
+    async fn toggle_skill(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ToggleSkillRequest,
+    ) -> Result<ToggleSkillResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::toggle_skill)
+            .await
+    }
+
+    async fn fork_official_skill(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ForkOfficialSkillRequest,
+    ) -> Result<ForkOfficialSkillResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::fork_official_skill)
+            .await
+    }
+
+    async fn import_skill(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ImportSkillRequest,
+    ) -> Result<ImportSkillResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::import_skill)
+            .await
+    }
+
+    async fn export_skill(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ExportSkillRequest,
+    ) -> Result<ExportSkillResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::export_skill)
+            .await
+    }
+
+    async fn preview_revocation(
+        &self,
+        _caller: WorkbenchCtx,
+        request: PreviewRevocationRequest,
+    ) -> Result<PreviewRevocationResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::preview_revocation)
+            .await
+    }
+
+    async fn execute_revocation(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ExecuteRevocationRequest,
+    ) -> Result<ExecuteRevocationResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::execute_revocation)
+            .await
+    }
+
+    async fn list_skill_versions(
+        &self,
+        _caller: WorkbenchCtx,
+        request: ListSkillVersionsRequest,
+    ) -> Result<ListSkillVersionsResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::list_versions)
+            .await
+    }
+
+    async fn discover_checkout_skills(
+        &self,
+        _caller: WorkbenchCtx,
+        request: DiscoverCheckoutSkillsRequest,
+    ) -> Result<DiscoverCheckoutSkillsResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::discover_checkout_skills)
+            .await
+    }
+
+    async fn get_skill_catalog(
+        &self,
+        _caller: WorkbenchCtx,
+        request: GetSkillCatalogRequest,
+    ) -> Result<GetSkillCatalogResponse, Trailer> {
+        self.run_blocking(request, SkillsServiceState::get_catalog)
+            .await
+    }
 }
 
 fn validate_references(references: &[SkillReferenceFile]) -> Result<(), SkillError> {
@@ -1610,14 +1688,6 @@ fn to_stored_summary(
         created_at: row.created_at,
         updated_at: row.updated_at,
     }
-}
-
-fn decode_err(err: prost::DecodeError) -> Trailer {
-    Trailer::error(
-        StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
-        format!("Invalid protobuf payload: {err}"),
-    )
 }
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {

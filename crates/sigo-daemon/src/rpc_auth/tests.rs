@@ -8,8 +8,20 @@ use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner as _};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_protocol::bots::v1::{bot_snapshots_service, bots_service};
+use sigo_protocol::connectors::v1::connectors_service;
+use sigo_protocol::model_access::v1::model_access_service;
+use sigo_protocol::routines::v1::routines_service;
+use sigo_protocol::runtime::v1::{
+    BotEventsRequest, BotEventsResponse, DrainRequest, DrainResponse, FlushSnapshotsRequest,
+    FlushSnapshotsResponse, IdleCheckRequest, IdleCheckResponse, PrepareLivePreviewRequest,
+    PrepareLivePreviewResponse, RelaySyncRequest, RelaySyncResponse, RuntimeInternalService,
+    RuntimeInternalServiceServer, WakeRequest, WakeResponse, WebhookDeliverRequest,
+    WebhookDeliverResponse, runtime_internal_service,
+};
+use sigo_protocol::skills::v1::skills_service;
 use sigo_rpc::{
-    RpcAuthorizer as _, RpcCall, RpcCallOptions, RpcCapability, RpcClient, RpcError,
+    ResponseSink, RpcAuthorizer as _, RpcCall, RpcCallOptions, RpcCapability, RpcClient, RpcError,
     RpcHandlerFuture, ServiceDispatcher, StatusCode, Trailer,
 };
 use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
@@ -306,4 +318,159 @@ async fn a_revoked_device_loses_the_capabilities_of_its_open_calls() {
         assert_eq!(rejection.status_code(), StatusCode::Unauthenticated);
         assert_eq!(rejection.domain_code, "session_required");
     }
+}
+
+struct StubRuntimeInternal;
+
+impl RuntimeInternalService<DaemonAuthorizer> for StubRuntimeInternal {
+    async fn wake(
+        &self,
+        caller: super::RuntimeInternalCtx,
+        _request: WakeRequest,
+    ) -> Result<WakeResponse, Trailer> {
+        match caller {}
+    }
+
+    async fn idle_check(
+        &self,
+        caller: super::RuntimeInternalCtx,
+        _request: IdleCheckRequest,
+    ) -> Result<IdleCheckResponse, Trailer> {
+        match caller {}
+    }
+
+    async fn drain(
+        &self,
+        caller: super::RuntimeInternalCtx,
+        _request: DrainRequest,
+    ) -> Result<DrainResponse, Trailer> {
+        match caller {}
+    }
+
+    async fn webhook_deliver(
+        &self,
+        caller: super::RuntimeInternalCtx,
+        _request: WebhookDeliverRequest,
+    ) -> Result<WebhookDeliverResponse, Trailer> {
+        match caller {}
+    }
+
+    async fn relay_sync(
+        &self,
+        caller: super::RuntimeInternalCtx,
+        _request: RelaySyncRequest,
+    ) -> Result<RelaySyncResponse, Trailer> {
+        match caller {}
+    }
+
+    async fn prepare_live_preview(
+        &self,
+        caller: super::RuntimeInternalCtx,
+        _request: PrepareLivePreviewRequest,
+    ) -> Result<PrepareLivePreviewResponse, Trailer> {
+        match caller {}
+    }
+
+    async fn flush_snapshots(
+        &self,
+        caller: super::RuntimeInternalCtx,
+        _request: FlushSnapshotsRequest,
+    ) -> Result<FlushSnapshotsResponse, Trailer> {
+        match caller {}
+    }
+
+    async fn bot_events(
+        &self,
+        caller: super::RuntimeInternalCtx,
+        _request: BotEventsRequest,
+        _responses: ResponseSink<BotEventsResponse>,
+    ) -> Result<(), Trailer> {
+        match caller {}
+    }
+}
+
+#[tokio::test]
+async fn runtime_internal_service_is_never_mounted_and_unconditionally_rejected_externally() {
+    let internal_methods = [
+        runtime_internal_service::methods::WAKE,
+        runtime_internal_service::methods::IDLE_CHECK,
+        runtime_internal_service::methods::DRAIN,
+        runtime_internal_service::methods::WEBHOOK_DELIVER,
+        runtime_internal_service::methods::RELAY_SYNC,
+        runtime_internal_service::methods::PREPARE_LIVE_PREVIEW,
+        runtime_internal_service::methods::FLUSH_SNAPSHOTS,
+        runtime_internal_service::methods::BOT_EVENTS,
+    ];
+
+    // 1. Default production DaemonRouter never mounts RuntimeInternalService and never boots Runtime.
+    let daemon = Daemon::start(true);
+    for caller in CALLERS {
+        let client = daemon.connect(caller).await;
+        for path in internal_methods {
+            assert_eq!(
+                call(&client, path).await,
+                (StatusCode::Unimplemented, String::new()),
+                "production DaemonRouter must not mount {path} for {caller:?}"
+            );
+        }
+    }
+    assert_eq!(daemon.router.state().runtime.active_pid(), None);
+
+    // 2. Even if mounted explicitly, DaemonAuthorizer unconditionally rejects every caller.
+    let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-internal-{}", Uuid::new_v4()));
+    ensure_private_socket_dir(&state_dir).unwrap();
+    let environment_id = Uuid::new_v4().to_string();
+    let state = make_rpc_state(&state_dir, &environment_id);
+    let mounted = Daemon {
+        router: DaemonRouter::new_with(
+            state,
+            RuntimeInternalServiceServer::new(StubRuntimeInternal),
+        ),
+        passed: Capabilities::default(),
+        state_dir,
+        environment_id,
+        identity: Arc::new(EnvironmentSigner::generate().unwrap()),
+        stop: watch::channel(false).0,
+    };
+    for caller in CALLERS {
+        let client = mounted.connect(caller).await;
+        for path in internal_methods {
+            assert_eq!(
+                call(&client, path).await,
+                (StatusCode::PermissionDenied, "permission_denied".to_owned()),
+                "DaemonAuthorizer must reject {path} for {caller:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn runtime_services_and_live_preview_reject_unauthorized_callers_without_booting_runtime() {
+    let daemon = Daemon::start(false);
+    let runtime_methods = [
+        bots_service::methods::LIST_BOTS,
+        bots_service::methods::OPEN_LIVE_PREVIEW,
+        bots_service::methods::WAKE_LIVE_PREVIEW,
+        bot_snapshots_service::methods::GET_SNAPSHOT_KEY,
+        model_access_service::methods::GET_OVERVIEW,
+        connectors_service::methods::LIST_CONNECTORS,
+        routines_service::methods::LIST_ROUTINES,
+        skills_service::methods::LIST_SKILLS,
+    ];
+    for (caller, expected) in [
+        (
+            Caller::UnixForeignUser,
+            (StatusCode::PermissionDenied, "owner_only".to_owned()),
+        ),
+        (
+            Caller::UntrustedDevice,
+            (StatusCode::Unauthenticated, "session_required".to_owned()),
+        ),
+    ] {
+        let client = daemon.connect(caller).await;
+        for path in runtime_methods {
+            assert_eq!(call(&client, path).await, expected, "{path} for {caller:?}");
+        }
+    }
+    assert_eq!(daemon.router.state().runtime.active_pid(), None);
 }
