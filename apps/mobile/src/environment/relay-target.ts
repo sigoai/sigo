@@ -1,7 +1,6 @@
 import { type ApprovalStatus, type ChannelTicket } from "@sigo/access/contract";
 import { createDaemonRpcSession } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
-import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
 import {
   ChannelCertificateRejected,
   RelayCloseError,
@@ -21,21 +20,8 @@ import { openProtoTerminalRecordsStream } from "@sigo/terminals/client";
 import { MAX_TERMINAL_RECORDS_MESSAGE_BYTES } from "@sigo/terminals/contract";
 
 import { mobileAccess } from "../security/access-scopes.ts";
-import {
-  EnvironmentError,
-  type EnvironmentConnection,
-  type RecordsTunnel,
-  type StreamChannel,
-} from "./connection.ts";
+import { EnvironmentError, type EnvironmentConnection, type RecordsTunnel } from "./connection.ts";
 import { AccessRefused, ApprovalPending, type WaitingApproval } from "./join.ts";
-
-/** JSON upgrade that Files still uses (removed by SIGO-1002). */
-const upgrades = {
-  files: { path: FILES_CHANNEL_PATH, maxBytes: MAX_FILES_FRAME_BYTES, priority: "bulk" },
-} as const satisfies Record<
-  Exclude<StreamChannel, "terminal">,
-  { path: string; maxBytes: number; priority: string }
->;
 
 export interface PendingApproval {
   waiting: WaitingApproval;
@@ -198,17 +184,11 @@ export function makeTarget(
         };
       }, lifetime);
     },
-    async openRecords(signal, channel = "terminal") {
-      if (channel === "terminal")
-        return recordsTunnel(
-          openProtoTerminalRecordsStream(session, { priority: "interactive-terminal" }, signal),
-          MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
-        );
-      const { path, priority, maxBytes } = upgrades[channel];
-      const opened = await run(signal, (active) =>
-        manager.openUpgrade(id, path, { priority, compressible: true }, active),
+    async openRecords(signal) {
+      return recordsTunnel(
+        openProtoTerminalRecordsStream(session, { priority: "interactive-terminal" }, signal),
+        MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
       );
-      return recordsTunnel(opened, maxBytes);
     },
     async join(signal) {
       await run(signal, (active) => manager.request(id, CHANNEL_PING_PATH, {}, { signal: active }));

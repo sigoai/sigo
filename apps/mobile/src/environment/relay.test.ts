@@ -5,6 +5,7 @@ import {
   encodeTrailerFrame,
   ConversationsService,
   EnvironmentService,
+  FilesService,
   StatusCode,
   TerminalService,
 } from "@sigo/daemon-protocol";
@@ -254,18 +255,17 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
   const first = relayConnectionFor(service, "env-1");
   expect(relayConnectionFor(service, "env-1")).toBe(first);
   const signal = new AbortController().signal;
-  const [catalog, terminal, , files] = await Promise.all([
+  const [catalog, terminal] = await Promise.all([
     listCatalog(first, signal),
     first.openRecords(signal),
-    // The fixture answers no Chat request, so the call ends once its stream is open.
+    // The fixture answers no Chat or Files request, so each call ends once its stream is open.
     Array.fromAsync(first.rpc.bidiStream(ConversationsService.method.channel, [])).catch(
       () => undefined,
     ),
-    first.openRecords(signal, "files"),
+    first.rpc.unary(FilesService.method.filesHello, {}, { signal }).catch(() => undefined),
   ]);
   expect(catalog).toMatchObject({ name: "Fixture" });
   terminal?.close();
-  files?.close();
   expect(fixture.carrierTargets).toEqual(["https://relay.example.test"]);
   expect(fixture.opens).toBe(1);
   expect(fixture.endpoints).toEqual(
@@ -273,7 +273,7 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
       { method: "/sigo.terminal.v1.TerminalService/ListCatalog" },
       { method: "/sigo.terminal.v1.TerminalService/Records" },
       { method: "/sigo.conversations.v1.ConversationsService/Channel" },
-      { path: "/api/files/channel", method: "UPGRADE" },
+      { method: "/sigo.files.v1.FilesService/FilesHello" },
     ]),
   );
   expect(fixture.endpoints).toHaveLength(4);

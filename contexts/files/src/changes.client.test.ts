@@ -3,23 +3,12 @@ import { describe, expect, test } from "vitest";
 import {
   buildChangedOnlyTree,
   buildChangesIndex,
-  createFilesChannelClient,
   createFilesTreeModel,
   dirContainsChanges,
   formatFilesChangesSummary,
   summarizeFilesChanges,
-  type FilesClientTransportEvents,
 } from "./client.ts";
-import {
-  decodeFilesFrame,
-  encodeFilesFrame,
-  FILES_CHANNEL_VERSION,
-  MAX_FILES_FRAME_BYTES,
-  type FilesChangeEntry,
-  type FilesChangesSnapshot,
-  type FilesRequestHeader,
-  type FilesRootInfo,
-} from "./contract.ts";
+import type { FilesChangeEntry, FilesChangesSnapshot, FilesRootInfo } from "./contract.ts";
 
 const ROOT_A: FilesRootInfo = {
   handle: "root-a",
@@ -42,57 +31,6 @@ const DESK_FILES_CHANGES: readonly FilesChangeEntry[] = [
   { path: "apps/web/src/ui/pane-legacy.tsx", status: "deleted", added: 0, removed: 6 },
   { path: "package.json", status: "modified", added: 4, removed: 0 },
 ];
-
-function createFakeTransport() {
-  const sent: FilesRequestHeader[] = [];
-  let events: FilesClientTransportEvents | undefined;
-  let closed = false;
-  let connections = 0;
-
-  return {
-    sent,
-    get connections() {
-      return connections;
-    },
-    factory(nextEvents: FilesClientTransportEvents) {
-      connections += 1;
-      closed = false;
-      events = nextEvents;
-      queueMicrotask(() => {
-        if (!closed) {
-          nextEvents.open();
-          nextEvents.message(
-            encodeFilesFrame({
-              id: 0,
-              op: "hello",
-              version: FILES_CHANNEL_VERSION,
-              maxFrameBytes: MAX_FILES_FRAME_BYTES,
-              maxConcurrentOps: 4,
-            }),
-          );
-        }
-      });
-      return {
-        send(bytes: Uint8Array<ArrayBuffer>) {
-          sent.push(decodeFilesFrame(bytes, "up").header);
-        },
-        close() {
-          if (closed) return;
-          closed = true;
-          events?.close();
-        },
-      };
-    },
-    push(header: Parameters<typeof encodeFilesFrame>[0]) {
-      events?.message(encodeFilesFrame(header));
-    },
-    drop() {
-      if (closed) return;
-      closed = true;
-      events?.close();
-    },
-  };
-}
 
 describe("Files working-tree changes projection (React-free client)", () => {
   test("indexes change entries and computes ancestor directory containsChanges lookup", () => {
@@ -343,57 +281,5 @@ describe("Files working-tree changes projection (React-free client)", () => {
       changeStatus: "deleted",
       entry: { name: "pane-legacy.tsx", path: "apps/web/src/ui/pane-legacy.tsx", kind: "file" },
     });
-  });
-
-  test("FilesChannelClient.watchChanges subscribes, delivers snapshots, re-subscribes on reconnect, and cancels on unsubscribe", async () => {
-    const fake = createFakeTransport();
-    const client = createFilesChannelClient({
-      connect: fake.factory,
-      reconnectBaseDelayMs: 10,
-      reconnectMaxDelayMs: 20,
-    });
-
-    const received: FilesChangesSnapshot[] = [];
-    const subPromise = client.watchChanges("root-a", (snap) => received.push(snap));
-
-    await expect.poll(() => fake.sent.some((m) => m.op === "changes.watch")).toBe(true);
-    const req = fake.sent.find((m) => m.op === "changes.watch");
-    if (!req || req.op !== "changes.watch") throw new Error("Expected changes.watch");
-
-    fake.push({ id: req.id, op: "changes.watch.ok", root: "root-a" });
-    const stop = await subPromise;
-
-    const snap1: FilesChangesSnapshot = {
-      root: "root-a",
-      isGitRepo: true,
-      entries: [{ path: "README.md", status: "modified", added: 1, removed: 0 }],
-      summary: { fileCount: 1, added: 1, removed: 0 },
-      unavailable: false,
-    };
-    fake.push({ id: req.id, op: "changes.event", root: "root-a", seq: 1, snapshot: snap1 });
-    expect(received).toEqual([snap1]);
-
-    // Drop transport -> client reconnects and re-subscribes with a fresh wire id.
-    fake.drop();
-    await expect.poll(() => fake.sent.filter((m) => m.op === "changes.watch").length).toBe(2);
-    const req2 = fake.sent.filter((m) => m.op === "changes.watch")[1];
-    if (!req2 || req2.op !== "changes.watch") throw new Error("Expected second changes.watch");
-    expect(req2.id).not.toBe(req.id);
-
-    fake.push({ id: req2.id, op: "changes.watch.ok", root: "root-a" });
-    fake.push({
-      id: req2.id,
-      op: "changes.event",
-      root: "root-a",
-      seq: 1,
-      snapshot: { ...snap1, unavailable: true, unavailableReason: "timeout" },
-    });
-    expect(received).toHaveLength(2);
-    expect(received[1]?.unavailable).toBe(true);
-
-    // Unsubscribe sends cancel frame.
-    stop();
-    expect(fake.sent.at(-1)).toEqual({ id: 0, op: "cancel", targetId: req2.id });
-    client.dispose();
   });
 });
