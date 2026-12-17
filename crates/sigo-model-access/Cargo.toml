@@ -1,0 +1,43 @@
+[package]
+name = "sigo-model-access"
+description = "Layer 3 Model Access domain: provider catalog, credential vault, SSRF guard, probes, OAuth/CLI sign-in, and quota/readiness (ADR-0082)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+aws-lc-rs.workspace = true
+base64.workspace = true
+herdr-client.workspace = true
+reqwest = { workspace = true, features = ["http2", "json", "rustls-tls-webpki-roots-no-provider"] }
+rusqlite.workspace = true
+rustls = { workspace = true, features = ["aws_lc_rs", "logging", "std", "tls12"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-store.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = [
+  "io-util",
+  "process",
+  "rt",
+  "rt-multi-thread",
+  "sync",
+  "time",
+] }
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+webpki-roots.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[lints]
+workspace = true

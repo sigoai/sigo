@@ -3,23 +3,22 @@
 //! Shares `BotStore::sqlite()` (1 dedicated writer thread, `query_only` reader pool, explicit
 //! `PRAGMA cache_size`) and uses copy-rehearsed migrations in the `"model-access"` namespace.
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use sigo_protocol::model_access::v1::{
-    CoalescedQuotaEvent, DetectedCliAgent, ModelCredentialSummary, ModelSlotConfig,
-    ModelSlotTarget, QuotaWindowState,
+    DetectedCliAgent, ModelCredentialSummary, ModelSlotConfig, ModelSlotTarget,
 };
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError, rehearse_and_apply};
 use sigo_types::secret::{SecretKey32, SecretString};
+use sigo_types::time::UnixMs;
 use uuid::Uuid;
 
+mod quota;
+
 use super::catalog::{brain_adapter_for_cli_kind, extract_key_last4};
-use super::crypto::{
-    EnvelopeCryptoError, credential_aad, load_or_create_master_key, open_envelope, seal_envelope,
-};
+use super::crypto::{credential_aad, load_or_create_master_key, open_envelope, seal_envelope};
 
 const MIG_V8_SQL: &str = "
 CREATE TABLE IF NOT EXISTS model_credentials (
@@ -156,10 +155,10 @@ pub struct SaveCredentialInput {
     pub api_key: SecretString,
     pub base_url: Option<String>,
     pub status: String,
-    pub checked_at: Option<i64>,
+    pub checked_at: Option<UnixMs>,
     pub region: Option<String>,
     pub protocol: Option<String>,
-    pub now_ms: i64,
+    pub now_ms: UnixMs,
 }
 
 #[derive(Debug, Clone)]
@@ -200,15 +199,7 @@ pub enum DisconnectCredentialOutcome {
     Disconnected(Vec<String>),
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum ModelStoreError {
-    #[error("store error: {0}")]
-    Store(#[from] StoreError),
-    #[error("crypto error: {0}")]
-    Crypto(#[from] EnvelopeCryptoError),
-    #[error("provider credential conflict: {0}")]
-    ProviderConflict(String),
-}
+pub(crate) use crate::error::ModelAccessError as ModelStoreError;
 
 /// Thread-safe Model Access SQLite store sharing `bots.sqlite` with `BotStore`.
 #[derive(Clone)]
@@ -319,12 +310,12 @@ impl ModelAccessStore {
                     input.base_url,
                     key_last4,
                     input.status,
-                    input.checked_at,
+                    input.checked_at.map(|time| time.0),
                     input.region,
                     input.protocol,
                     encrypted,
-                    input.now_ms,
-                    input.now_ms,
+                    input.now_ms.0,
+                    input.now_ms.0,
                 ],
             )?;
             query_credential_by_id(conn, &id, &env_id)?
@@ -623,178 +614,6 @@ impl ModelAccessStore {
             Ok(())
         })?)
     }
-
-    pub fn list_quota_windows(&self) -> Result<Vec<QuotaWindowState>, ModelStoreError> {
-        Ok(self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT subscription_key, environment_id, status, exhausted_at, resets_at,
-                        probe_count, reason, affected_bot_ids_json, updated_at
-                 FROM model_quota_windows
-                 ORDER BY updated_at DESC, subscription_key ASC",
-            )?;
-            let rows: Vec<RawQuotaWindowRow> = stmt
-                .query_map([], map_raw_quota_window_row)?
-                .collect::<Result<Vec<_>, _>>()?;
-            let mut out = Vec::with_capacity(rows.len());
-            for raw in rows {
-                out.push(raw_to_quota_window(raw, conn)?);
-            }
-            Ok(out)
-        })?)
-    }
-
-    pub fn get_quota_window(
-        &self,
-        subscription_key: &str,
-    ) -> Result<Option<QuotaWindowState>, ModelStoreError> {
-        let key = subscription_key.to_owned();
-        Ok(self
-            .sqlite
-            .read(move |conn| query_quota_window_by_key(conn, &key))?)
-    }
-
-    pub fn upsert_quota_window(
-        &self,
-        input: UpsertQuotaWindowInput,
-    ) -> Result<QuotaWindowState, ModelStoreError> {
-        let env_id = self.environment_id.clone();
-        let deduped: Vec<String> = input
-            .affected_bot_ids
-            .into_iter()
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect();
-        let affected_json = serde_json::to_string(&deduped)
-            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-
-        Ok(self.sqlite.write(move |conn| {
-            conn.execute(
-                "INSERT INTO model_quota_windows (
-                    subscription_key, environment_id, status, exhausted_at, resets_at,
-                    probe_count, reason, affected_bot_ids_json, updated_at
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-                 ON CONFLICT(subscription_key) DO UPDATE SET
-                    status = excluded.status,
-                    exhausted_at = excluded.exhausted_at,
-                    resets_at = excluded.resets_at,
-                    probe_count = excluded.probe_count,
-                    reason = excluded.reason,
-                    affected_bot_ids_json = excluded.affected_bot_ids_json,
-                    updated_at = excluded.updated_at",
-                params![
-                    input.subscription_key,
-                    env_id,
-                    input.status,
-                    input.exhausted_at,
-                    input.resets_at,
-                    input.probe_count,
-                    input.reason,
-                    affected_json,
-                    input.now_ms,
-                ],
-            )?;
-            query_quota_window_by_key(conn, &input.subscription_key)?
-                .ok_or_else(|| StoreError::Io(std::io::Error::other("quota window reload failed")))
-        })?)
-    }
-
-    pub fn list_queued_events(&self) -> Result<Vec<CoalescedQuotaEvent>, ModelStoreError> {
-        Ok(self.sqlite.read(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT id, subscription_key, target_key, bot_id, task_id, routine_id,
-                        source, entity_key, latest_payload_json, event_count,
-                        first_seen_at, last_seen_at
-                 FROM model_quota_queue
-                 ORDER BY first_seen_at ASC",
-            )?;
-            let rows = stmt.query_map([], map_quota_queue_row)?;
-            let mut out = Vec::new();
-            for row in rows {
-                out.push(row?);
-            }
-            Ok(out)
-        })?)
-    }
-
-    /// Atomically drains queued events for `subscription_key` and resets the window to `ok`.
-    pub fn clear_quota_window(
-        &self,
-        subscription_key: &str,
-        now_ms: i64,
-    ) -> Result<(QuotaWindowState, u32), ModelStoreError> {
-        let key = subscription_key.to_owned();
-        let env_id = self.environment_id.clone();
-        Ok(self.sqlite.write(move |conn| {
-            let tx = conn.transaction()?;
-            let mut stmt = tx.prepare(
-                "SELECT DISTINCT target_key FROM model_quota_queue WHERE subscription_key = ?1",
-            )?;
-            let batch_count = stmt
-                .query_map(params![key], |r| r.get::<_, String>(0))?
-                .count() as u32;
-            drop(stmt);
-
-            tx.execute(
-                "DELETE FROM model_quota_queue WHERE subscription_key = ?1",
-                params![key],
-            )?;
-            tx.execute(
-                "INSERT INTO model_quota_windows (
-                    subscription_key, environment_id, status, exhausted_at, resets_at,
-                    probe_count, reason, affected_bot_ids_json, updated_at
-                 ) VALUES (?1, ?2, 'ok', NULL, NULL, 0, NULL, '[]', ?3)
-                 ON CONFLICT(subscription_key) DO UPDATE SET
-                    status = 'ok',
-                    exhausted_at = NULL,
-                    resets_at = NULL,
-                    probe_count = 0,
-                    reason = NULL,
-                    affected_bot_ids_json = '[]',
-                    updated_at = excluded.updated_at",
-                params![key, env_id, now_ms],
-            )?;
-            let window = query_quota_window_by_key(&tx, &key)?.ok_or_else(|| {
-                StoreError::Io(std::io::Error::other("quota window reload failed"))
-            })?;
-            tx.commit()?;
-            Ok((window, batch_count))
-        })?)
-    }
-
-    /// Resets any exhausted quota windows whose `resets_at <= now_ms`. Returns count flushed.
-    pub fn flush_due_quota_windows(&self, now_ms: i64) -> Result<usize, ModelStoreError> {
-        let due_keys: Vec<String> = self.sqlite.read(move |conn| {
-            let mut stmt = conn.prepare(
-                "SELECT subscription_key FROM model_quota_windows
-                 WHERE status = 'exhausted' AND resets_at IS NOT NULL AND resets_at <= ?1",
-            )?;
-            let rows = stmt.query_map(params![now_ms], |r| r.get(0))?;
-            let mut keys = Vec::new();
-            for row in rows {
-                keys.push(row?);
-            }
-            Ok(keys)
-        })?;
-        for key in &due_keys {
-            let _ = self.clear_quota_window(key, now_ms)?;
-        }
-        Ok(due_keys.len())
-    }
-
-    /// Computes earliest `resets_at` among exhausted windows, or `None` when none are exhausted.
-    pub fn earliest_quota_wake_at(&self) -> Result<Option<i64>, ModelStoreError> {
-        Ok(self.sqlite.read(|conn| {
-            let min: Option<Option<i64>> = conn
-                .query_row(
-                    "SELECT MIN(resets_at) FROM model_quota_windows
-                     WHERE status = 'exhausted' AND resets_at IS NOT NULL",
-                    [],
-                    |r| r.get(0),
-                )
-                .optional()?;
-            Ok(min.flatten())
-        })?)
-    }
 }
 
 struct RawBotModelRow {
@@ -939,100 +758,6 @@ fn map_host_runtime_row(row: &Row<'_>) -> rusqlite::Result<DetectedCliAgent> {
         executable_path: executable_path.unwrap_or_default(),
         version: version.unwrap_or_default(),
         updated_at,
-    })
-}
-
-struct RawQuotaWindowRow {
-    subscription_key: String,
-    environment_id: String,
-    status: String,
-    exhausted_at: Option<i64>,
-    resets_at: Option<i64>,
-    probe_count: u32,
-    reason: Option<String>,
-    affected_bot_ids_json: String,
-    updated_at: i64,
-}
-
-fn map_raw_quota_window_row(row: &Row<'_>) -> rusqlite::Result<RawQuotaWindowRow> {
-    Ok(RawQuotaWindowRow {
-        subscription_key: row.get(0)?,
-        environment_id: row.get(1)?,
-        status: row.get(2)?,
-        exhausted_at: row.get(3)?,
-        resets_at: row.get(4)?,
-        probe_count: row.get(5)?,
-        reason: row.get(6)?,
-        affected_bot_ids_json: row.get(7)?,
-        updated_at: row.get(8)?,
-    })
-}
-
-fn raw_to_quota_window(
-    raw: RawQuotaWindowRow,
-    conn: &Connection,
-) -> Result<QuotaWindowState, StoreError> {
-    let queued_count: u32 = conn
-        .query_row(
-            "SELECT COALESCE(SUM(event_count), 0) FROM model_quota_queue WHERE subscription_key = ?1",
-            params![raw.subscription_key],
-            |r| r.get(0),
-        )
-        .unwrap_or(0);
-    let affected_bot_ids: Vec<String> =
-        serde_json::from_str(&raw.affected_bot_ids_json).unwrap_or_default();
-    Ok(QuotaWindowState {
-        subscription_key: raw.subscription_key,
-        environment_id: raw.environment_id,
-        status: raw.status,
-        has_exhausted_at: raw.exhausted_at.is_some(),
-        exhausted_at: raw.exhausted_at.unwrap_or(0),
-        has_resets_at: raw.resets_at.is_some(),
-        resets_at: raw.resets_at.unwrap_or(0),
-        probe_count: raw.probe_count,
-        has_reason: raw.reason.is_some(),
-        reason: raw.reason.unwrap_or_default(),
-        affected_bot_ids,
-        queued_count,
-        updated_at: raw.updated_at,
-    })
-}
-
-fn query_quota_window_by_key(
-    conn: &Connection,
-    subscription_key: &str,
-) -> Result<Option<QuotaWindowState>, StoreError> {
-    let raw = conn
-        .query_row(
-            "SELECT subscription_key, environment_id, status, exhausted_at, resets_at,
-                    probe_count, reason, affected_bot_ids_json, updated_at
-             FROM model_quota_windows WHERE subscription_key = ?1",
-            params![subscription_key],
-            map_raw_quota_window_row,
-        )
-        .optional()?;
-    match raw {
-        Some(r) => Ok(Some(raw_to_quota_window(r, conn)?)),
-        None => Ok(None),
-    }
-}
-
-fn map_quota_queue_row(row: &Row<'_>) -> rusqlite::Result<CoalescedQuotaEvent> {
-    let task_id: Option<String> = row.get(4)?;
-    let routine_id: Option<String> = row.get(5)?;
-    Ok(CoalescedQuotaEvent {
-        id: row.get(0)?,
-        subscription_key: row.get(1)?,
-        target_key: row.get(2)?,
-        bot_id: row.get(3)?,
-        task_id: task_id.unwrap_or_default(),
-        routine_id: routine_id.unwrap_or_default(),
-        source: row.get(6)?,
-        entity_key: row.get(7)?,
-        latest_payload_json: row.get(8)?,
-        event_count: row.get(9)?,
-        first_seen_at: row.get(10)?,
-        last_seen_at: row.get(11)?,
     })
 }
 

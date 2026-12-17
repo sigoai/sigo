@@ -21,9 +21,9 @@ use thiserror::Error;
 use url::Url;
 use zeroize::Zeroizing;
 
-use crate::connectors::mcp_manifest::McpLiveTool;
-use crate::connectors::store::StoredConnectionSecret;
-use crate::connectors::vault::VaultError;
+use crate::mcp_manifest::McpLiveTool;
+use crate::store::StoredConnectionSecret;
+use crate::vault::VaultError;
 
 const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -999,6 +999,13 @@ fn encode_path_segment(raw: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pkce_verifier_never_renders_in_debug() {
+        assert!(
+            format!("{:?}", generate_pkce_pair().unwrap()).contains("code_verifier: [REDACTED]")
+        );
+    }
 
     #[test]
     fn pkce_and_oauth_state_fail_when_the_random_generator_fails() {

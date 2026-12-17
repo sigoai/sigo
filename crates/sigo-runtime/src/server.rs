@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_connectors::{ConnectorsRpc, ConnectorsServiceState};
+use sigo_model_access::{ModelAccessRpc, ModelAccessServiceState};
 #[cfg(unix)]
 use sigo_platform::fd::adopt_inherited_fd;
 use sigo_protocol::bots::v1::{BotSnapshotsServiceServer, BotsServiceServer};
@@ -22,7 +24,7 @@ use sigo_protocol::runtime::v1::{
 use sigo_protocol::skills::v1::SkillsServiceServer;
 use sigo_rpc::{ResponseSink, RpcRouter, StatusCode, Trailer};
 use sigo_types::error::codes;
-use sigo_types::time::{Clock, SystemClock};
+use sigo_types::time::SystemClock;
 use thiserror::Error;
 use tokio::net::UnixStream;
 use tokio::sync::{Notify, watch};
@@ -30,11 +32,8 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::bots_service::{BotsRpc, BotsServiceState};
-use crate::connectors::{
-    ConnectorHttpClient, ConnectorStore, ConnectorsRpc, ConnectorsServiceState,
-};
+use crate::domain_ports::{BotStoreExistsPort, ConnectorsActivityPort, ModelAccessActivityPort};
 use crate::files::BotFileStore;
-use crate::model_access::{ModelAccessRpc, ModelAccessServiceState};
 use crate::routines::{RoutinesRpc, RoutinesServiceState};
 use crate::rpc_auth::{DaemonPeer, RuntimeAuthorizer, RuntimeInternalCtx};
 use crate::skills::{SkillsRpc, SkillsServiceState};
@@ -89,7 +88,7 @@ pub enum RuntimeHostError {
     #[error("failed to open bots store: {0}")]
     Store(#[from] sigo_store::StoreError),
     #[error("failed to initialize model access store: {0}")]
-    ModelAccess(#[from] crate::model_access::ModelStoreError),
+    ModelAccess(#[from] sigo_model_access::ModelAccessError),
     #[error("failed to attach runtime transport: {0}")]
     Io(#[from] std::io::Error),
     #[error("failed to initialize runtime mux session: {0}")]
@@ -261,12 +260,22 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
     let store = BotStore::open_in_state_dir(&config.state_dir)?;
     let files = BotFileStore::new(config.state_dir.join("bots"));
     let activity = RuntimeActivityTracker::new();
-    let environment_id = config.environment_id.clone();
+    let environment_id_value =
+        sigo_types::id::EnvironmentId::try_from(config.environment_id.clone()).map_err(|err| {
+            RuntimeHostError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                err.to_string(),
+            ))
+        })?;
     let model_access_state = Arc::new(ModelAccessServiceState::open(
-        store.clone(),
-        &config.state_dir,
-        config.environment_id.clone(),
-        activity.clone(),
+        sigo_model_access::Config::new(
+            environment_id_value.clone(),
+            config.state_dir.clone(),
+            lifecycle.tracker.clone(),
+        ),
+        store.sqlite().clone(),
+        Arc::new(BotStoreExistsPort::new(store.clone())),
+        Arc::new(ModelAccessActivityPort::new(activity.clone())),
     )?);
     let bots_state = Arc::new(BotsServiceState::new_with_lifecycle(
         config.environment_id.clone(),
@@ -317,28 +326,19 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
         snapshot_publisher.clone(),
     ));
 
-    let connectors_state = match ConnectorStore::open(
+    let connectors_state = match ConnectorsServiceState::open(
+        sigo_connectors::Config::new(
+            environment_id_value,
+            config.state_dir.clone(),
+            lifecycle.tracker.clone(),
+        )
+        .with_clock(Arc::new(SystemClock)),
         store.sqlite().clone(),
-        &config.state_dir,
-        environment_id,
+        Arc::new(ConnectorsActivityPort::new(activity.clone())),
     ) {
-        Ok(conn_store) => {
-            let now_ms = SystemClock.now().0;
-            let _ = conn_store.quarantine_unreadable_connections(now_ms);
-            match ConnectorHttpClient::new() {
-                Ok(http) => Some(Arc::new(ConnectorsServiceState::new(
-                    conn_store,
-                    http,
-                    activity.clone(),
-                ))),
-                Err(err) => {
-                    tracing::warn!(%err, "Connectors HTTP client initialization degraded; Bots remain available.");
-                    None
-                }
-            }
-        }
+        Ok(conn_state) => Some(Arc::new(conn_state)),
         Err(err) => {
-            tracing::warn!(%err, "Connectors store initialization degraded; Bots remain available.");
+            tracing::warn!(%err, "Connectors initialization degraded; Bots remain available.");
             None
         }
     };

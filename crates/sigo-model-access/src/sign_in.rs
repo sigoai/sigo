@@ -18,7 +18,8 @@ use sigo_protocol::terminals::v1::TerminalRef;
 
 use super::catalog::get_coding_plan_setup;
 use super::discovery::target_login_argv;
-use crate::wake::RuntimeActivityTracker;
+use crate::config::ActivityPort;
+use tokio_util::task::TaskTracker;
 
 /// Marks a terminal Sigo opened to sign in to a coding plan; its value is the coding plan ID.
 pub const SIGN_IN_TERMINAL_LABEL: &str = "sigo.sign_in";
@@ -136,7 +137,8 @@ pub async fn start_coding_plan_sign_in<F, Fut>(
     environment_id: String,
     coding_plan: &str,
     executable_path: Option<&str>,
-    activity: RuntimeActivityTracker,
+    activity: std::sync::Arc<dyn ActivityPort>,
+    tasks: TaskTracker,
     on_exit: F,
 ) -> Result<StartCodingPlanSignInResponse, SignInError>
 where
@@ -185,7 +187,7 @@ where
     // `sigo-runtime` mid-login.
     let lease = activity.acquire_lease();
     let watch_address = address.clone();
-    tokio::spawn(async move {
+    tasks.spawn(async move {
         let _lease = lease;
         if initial_live {
             loop {

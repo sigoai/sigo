@@ -21,6 +21,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 sigo-channel.workspace = true
+sigo-connectors.workspace = true
 sigo-daemon.workspace = true
 sigo-host-core.workspace = true
 sigo-platform = { workspace = true, features = ["host", "keychain", "tty"] }
