@@ -8,8 +8,10 @@ import {
   DaemonRpcError,
   decodeResponseFrame,
   DegradedCapabilityCode,
+  encodeMessageFrame,
   encodeOpenHeader,
   encodeProto,
+  encodeTrailerFrame,
   EnvironmentService,
   HelloRequestSchema,
   HelloResponseSchema,
@@ -313,6 +315,29 @@ describe("mux RPC client and server", () => {
     expect(receivedStreamId).toBeGreaterThan(0);
     expect(receivedVersions).toEqual([1, 2]);
 
+    clientSession.close();
+    serverSession.close();
+  });
+
+  it.each([
+    ["trailer", encodeTrailerFrame({ status: StatusCode.OK })],
+    ["message", encodeMessageFrame(HelloResponseSchema, { appVersion: "late" })],
+  ])("rejects a %s after the trailer", async (_kind, extraFrame) => {
+    const { clientSession, serverSession } = await openMuxPair();
+    serverSession.onStream((stream) => {
+      void (async () => {
+        await stream.send(encodeMessageFrame(HelloResponseSchema, { appVersion: "1.0.0" }));
+        await stream.send(encodeTrailerFrame({ status: StatusCode.OK }));
+        await stream.send(extraFrame);
+        stream.close();
+      })().catch(() => undefined);
+    });
+
+    const client = createDaemonRpcClient(clientSession);
+    await expect(client.unary(EnvironmentService.method.hello, {})).rejects.toMatchObject({
+      status: StatusCode.INTERNAL,
+      rpcMessage: "Received a frame after the RPC trailer.",
+    });
     clientSession.close();
     serverSession.close();
   });
