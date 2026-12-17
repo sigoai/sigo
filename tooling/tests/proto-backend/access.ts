@@ -1,8 +1,6 @@
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
 import {
-  followUpAuthorizationPath,
   followUpAuthorizationRequestSchema,
-  followUpResponderProbePath,
   followUpResponderProbeRequestSchema,
 } from "../../../contexts/explainers/src/contract.ts";
 import { INBOX_DISPLAY_SUBSCRIPTION_PATH } from "../../../contexts/terminals/src/contract.ts";
@@ -36,7 +34,13 @@ import {
   isProtoTerminalDirectoryPath,
   streamProtoTerminalPreviewsAsNdjsonResponse,
 } from "./terminal-directory.ts";
-import { DEVICE_ACCESS_PATHS, NOTIFICATIONS_PATHS, OWNER_ACCESS_PATHS } from "./test-paths.ts";
+import {
+  DEVICE_ACCESS_PATHS,
+  followUpAuthorizationPath,
+  followUpResponderProbePath,
+  NOTIFICATIONS_PATHS,
+  OWNER_ACCESS_PATHS,
+} from "./test-paths.ts";
 
 const NOTIFICATION_PATH_SET: ReadonlySet<string> = new Set(Object.values(NOTIFICATIONS_PATHS));
 

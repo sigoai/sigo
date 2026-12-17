@@ -1,9 +1,5 @@
 import type { WaitingApproval } from "@sigo/access/client";
-import {
-  createDaemonRpcSession,
-  EnvironmentRequestUnsent,
-  type DaemonRpcSession,
-} from "@sigo/daemon-protocol";
+import { createDaemonRpcSession, type DaemonRpcSession } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/client";
 import {
   ChannelCertificateRejected,
@@ -20,7 +16,6 @@ import type { DesktopSecureChannelLink } from "../desktop/secure-channel-link.ts
 import {
   channelPortOutputSchema,
   LocalOwnerRequired,
-  operationOutput,
   type CarrierCredential,
   type ChannelPortInput,
   type ChannelPortOutput,
@@ -31,9 +26,7 @@ import { portForPage } from "./channel-worker-port.ts";
 import { RemoteAccessRefused, type RemoteRefusal } from "./remote-refusal.ts";
 import { WorkerProtoStream } from "./worker-proto-stream.ts";
 
-type Operation = Extract<ChannelPortInput, { kind: "request" | "upgrade" }>;
 type InboxState = Extract<ChannelPortOutput, { kind: "inbox" }>["state"];
-type Priority = Operation["priority"];
 
 export class WebApprovalPending extends Error {
   readonly review: WaitingApproval;
@@ -64,8 +57,7 @@ interface ChannelAuthority {
 }
 
 export interface WebChannelAttachment {
-  fetch(path: string, body: unknown, priority: Priority, signal: AbortSignal): Promise<Response>;
-  open(path: string, priority: Priority, maxMessageBytes: number): MessagePort;
+  openTerminalRecords(maxMessageBytes: number): MessagePort;
   topic(
     target: ValueTopicTarget,
     signal: AbortSignal,
@@ -237,10 +229,10 @@ export function attachWebChannel(
   );
   send({ kind: "attach", id, scope, visible: !document.hidden, ...(warm && { warm }) });
 
-  function open(command: Operation): MessagePort {
+  function openTerminalRecords(maxMessageBytes: number): MessagePort {
     signal.throwIfAborted();
     const { port1, port2 } = new MessageChannel();
-    send(command, [port2]);
+    send({ kind: "terminal-records", id, maxMessageBytes }, [port2]);
     return port1;
   }
 
@@ -261,86 +253,7 @@ export function attachWebChannel(
   }
 
   return {
-    fetch(path, body, priority, callSignal) {
-      const active = AbortSignal.any([signal, callSignal]);
-      active.throwIfAborted();
-      const denied = gate();
-      if (denied) return Promise.reject(denied);
-      return new Promise<Response>((resolve, reject) => {
-        const peer = open({ kind: "request", id, path, body, priority });
-        let controller: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>> | undefined;
-        let finished = false;
-        let sent = false;
-        function finish(error?: unknown) {
-          if (finished) return;
-          finished = true;
-          gateListeners.delete(finish);
-          active.removeEventListener("abort", abort);
-          peer.postMessage({ kind: "cancel" }, []);
-          peer.close();
-          if (error !== undefined) {
-            controller?.error(error);
-            reject(
-              sent || gate() || isWebGateError(error) ? error : new EnvironmentRequestUnsent(error),
-            );
-          } else controller?.close();
-        }
-        function abort() {
-          finish(active.reason);
-        }
-        gateListeners.add(finish);
-        active.addEventListener("abort", abort, { once: true });
-        peer.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-          const parsed = operationOutput.safeParse(data);
-          if (!parsed.success) {
-            finish(new Error("Invalid Environment response."));
-            return;
-          }
-          const response = parsed.data;
-          if (response.kind === "sent") {
-            sent = true;
-          } else if (response.kind === "head") {
-            sent = true;
-            gateListeners.delete(finish);
-            const noBody = [204, 205, 304].includes(response.status);
-            const stream = noBody
-              ? null
-              : new ReadableStream<Uint8Array<ArrayBuffer>>({
-                  start(value) {
-                    controller = value;
-                  },
-                  pull() {
-                    peer.postMessage({ kind: "pull" }, []);
-                  },
-                  cancel() {
-                    controller = undefined;
-                    finish();
-                  },
-                });
-            resolve(new Response(stream, { status: response.status, headers: response.headers }));
-            if (noBody) finish();
-          } else if (response.kind === "data") controller?.enqueue(new Uint8Array(response.bytes));
-          else if (response.kind === "end") {
-            if (!controller) finish(new Error("Missing Environment response."));
-            else finish();
-          } else if (response.kind === "error") {
-            const denied = gate();
-            if (denied) finish(denied);
-            else if (response.error === "update-required")
-              finish(new EnvironmentUpdateRequired("update_daemon"));
-            else if (response.error === "local-owner-required") finish(new LocalOwnerRequired());
-            else finish(new Error("The Environment channel closed."));
-          }
-        });
-        peer.addEventListener("close", () => finish(new Error("The Environment channel closed.")), {
-          once: true,
-        });
-        peer.start();
-        if (active.aborted) abort();
-      });
-    },
-    open: (path, priority, maxMessageBytes) =>
-      open({ kind: "upgrade", id, path, priority, maxMessageBytes }),
+    openTerminalRecords,
     topic(target, requestedSignal, seed) {
       const active = AbortSignal.any([signal, requestedSignal]);
       return topicUpdates((push, fail) => {

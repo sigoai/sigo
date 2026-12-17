@@ -7,9 +7,12 @@ import { z } from "zod";
 import {
   explainerVersionSchema,
   followUpListSchema,
-  followUpResponderProbePath,
   followUpResponderProbeResponseSchema,
 } from "../../contexts/explainers/src/contract.ts";
+import {
+  FollowUpResponderKind,
+  SourceComparisonService,
+} from "../../packages/daemon-protocol/src/index.ts";
 import { signInAs, startAccountWebHost } from "./account-fixture.ts";
 import { coreRpc } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
@@ -120,14 +123,23 @@ test("Claude Code delivers to original conversation without interrupting or wipi
           expect(versionBody.origin?.terminal?.address).toBe(originalAddress);
 
           const probe = async () => {
-            const res = await trusted.request(environmentId, followUpResponderProbePath, {
-              coreId,
-              terminalAddress: originalAddress,
-              agent: "claude-code",
-              conversationId: session1,
+            const res = await trusted.rpc.unary(
+              SourceComparisonService.method.probeFollowUpResponder,
+              {
+                operationId: crypto.randomUUID(),
+                coreId: coreId!,
+                terminalAddress: originalAddress,
+                agent: "claude-code",
+                conversationId: session1,
+              },
+            );
+            return followUpResponderProbeResponseSchema.parse({
+              responder:
+                res.responder === FollowUpResponderKind.ORIGINAL_CONVERSATION
+                  ? "original-conversation"
+                  : "new-agent",
+              busy: res.busy,
             });
-            expect(res.status).toBe(200);
-            return followUpResponderProbeResponseSchema.parse(res.body);
           };
           await expect.poll(probe, { timeout: 15_000 }).toEqual({
             responder: "original-conversation",
@@ -464,14 +476,23 @@ test("Codex delivers sequentially to original conversation with busy/draft safet
         expect(coreId).toBeTruthy();
 
         const probe = async () => {
-          const res = await trusted.request(environmentId, followUpResponderProbePath, {
-            coreId,
-            terminalAddress: originalAddress,
-            agent: "codex",
-            conversationId: sessionId,
+          const res = await trusted.rpc.unary(
+            SourceComparisonService.method.probeFollowUpResponder,
+            {
+              operationId: crypto.randomUUID(),
+              coreId: coreId!,
+              terminalAddress: originalAddress,
+              agent: "codex",
+              conversationId: sessionId,
+            },
+          );
+          return followUpResponderProbeResponseSchema.parse({
+            responder:
+              res.responder === FollowUpResponderKind.ORIGINAL_CONVERSATION
+                ? "original-conversation"
+                : "new-agent",
+            busy: res.busy,
           });
-          expect(res.status).toBe(200);
-          return followUpResponderProbeResponseSchema.parse(res.body);
         };
         await expect.poll(probe, { timeout: 15_000 }).toEqual({
           responder: "original-conversation",

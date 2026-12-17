@@ -9,7 +9,6 @@ import {
   type ChannelManager,
   type PrewarmIntent,
 } from "@sigo/relay/channel-client";
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import { createStore } from "@sigo/state";
 
 import { authorizeMobileEnvironment, mobileAccess } from "../security/access-scopes.ts";
@@ -50,7 +49,7 @@ export function relayConnectionFor(service: URL, environmentId: string): Environ
 async function verifyRestored(target: Target, signal: AbortSignal, allowEnrollment = false) {
   const { service, environmentId, connection } = target;
   const active = AbortSignal.any([signal, target.lifetime]);
-  const ping = () => manager.request(connection.id, CHANNEL_PING_PATH, {}, { signal: active });
+  const ping = () => manager.ping(connection.id, active);
   try {
     await ping().catch((error: unknown) => {
       // Owner restoration removes the revocation marker. A verified untrusted reply then

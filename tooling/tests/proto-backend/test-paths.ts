@@ -16,6 +16,8 @@ export const ACCOUNT_LINK_PATH = "/api/account/link";
 export const ACCOUNT_LINK_STATUS_PATH = "/api/account/link/status";
 export const FINISHED_TERMINAL_SCREEN_PATH = "/api/terminal/snapshot";
 export const TERMINAL_SCREENSHOT_STAGE_PATH = "/api/terminal/stage-screenshot";
+export const followUpAuthorizationPath = "/api/explainers/authorize-follow-up";
+export const followUpResponderProbePath = "/api/explainers/probe-follow-up-responder";
 
 export const SKILL_API_PATHS = {
   list: "/api/skills/list",

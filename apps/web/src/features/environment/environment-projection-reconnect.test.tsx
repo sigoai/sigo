@@ -3,7 +3,6 @@ import type { EnvironmentStreamEvent } from "@sigo/environment/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import ky from "ky";
 import { Profiler } from "react";
 import { afterEach, describe, expect, test } from "vitest";
 
@@ -131,7 +130,6 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         via: "local",
         environmentId: "env-probe-inflight",
       },
-      api: ky,
       topic,
       rpc: noRpc,
       connection: undefined,
@@ -170,7 +168,6 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         via: "local",
         environmentId: "env-fine-grained",
       },
-      api: ky,
       topic,
       rpc: noRpc,
       connection: undefined,
@@ -474,7 +471,6 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         via: "local",
         environmentId: "env-scratch-share",
       },
-      api: ky,
       topic,
       rpc: noRpc,
       connection: undefined,

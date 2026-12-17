@@ -90,6 +90,8 @@
     "sigo/derive-from-schema": "error",
     // ADR-0057: production code never imports scripted models or names test-only switches (SIGO-640).
     "sigo/no-test-doubles": "error",
+    // ADR-0084: block re-introduction of deleted pseudo-HTTP /api/* shims and translators (SIGO-1004).
+    "sigo/no-pseudo-http-shim": "error",
     // Block names retired by the Workspace / Space / Document rename (ADR-0056); allowlists in tooling/terminology-rule.mjs.
     "sigo/terminology": "error",
     // ADR-0068: open SQLite for reads with openSqliteReader; Bun cannot open a closed WAL database read-only.

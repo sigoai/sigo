@@ -1,6 +1,6 @@
 import type { Session, Stream } from "@sigo/secure-channel";
 
-import { openChannelStream, readChannelStream, readChannelJson } from "./channel-stream.ts";
+import { openChannelStream, readChannelStream } from "./channel-stream.ts";
 import type { ChannelTopic } from "./channel-topic.ts";
 import {
   CHANNEL_PING_PATH,
@@ -264,19 +264,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     stop(target);
   }
 
-  const { openOperation, openRequest, openUpgrade, openRawStream } = createChannelOperations(
-    entry,
-    start,
-    retainOperation,
-    options.openProtoRequest
-      ? (session, path, body, requestOptions) =>
-          options.openProtoRequest?.(session, path, body, requestOptions)
-      : undefined,
-    options.openProtoStream
-      ? (session, path, streamOptions, signal) =>
-          options.openProtoStream?.(session, path, streamOptions, signal)
-      : undefined,
-  );
+  const { ping, openRawStream } = createChannelOperations(entry, start, retainOperation);
 
   return {
     state: (environmentId) => entries.get(environmentId)?.state ?? { status: "offline" },
@@ -325,15 +313,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         idle(target);
       };
     },
-    async request(environmentId, path, body, options) {
-      const response = await openRequest(environmentId, path, body, options);
-      return { ...response.head, body: await readChannelJson(response.body) };
-    },
-    openRequest,
-    openStream(environmentId, path, options, signal) {
-      return openOperation(environmentId, path, options, { method: "UPGRADE" }, signal);
-    },
-    openUpgrade,
+    ping,
     openRawStream,
     probe(environmentId) {
       const target = entries.get(environmentId);

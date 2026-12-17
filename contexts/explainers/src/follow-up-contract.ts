@@ -70,7 +70,6 @@ export interface FollowUpAuthorizationResponse {
   capability: string;
 }
 
-export const followUpAuthorizationPath = "/api/explainers/authorize-follow-up";
 export const followUpAuthorizationRequestSchema: z.ZodType<
   FollowUpAuthorizationRequest,
   FollowUpAuthorizationRequest
@@ -136,7 +135,6 @@ export interface FollowUpResponderProbeResponse {
   busy: boolean;
 }
 
-export const followUpResponderProbePath = "/api/explainers/probe-follow-up-responder";
 export const followUpResponderProbeRequestSchema: z.ZodType<
   FollowUpResponderProbeRequest,
   FollowUpResponderProbeRequest

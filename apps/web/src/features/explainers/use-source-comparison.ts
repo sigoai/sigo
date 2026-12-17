@@ -16,7 +16,7 @@ import { useLocalClient } from "../environment/use-local-environment.ts";
 import { canUseWebLease, withWebSnapshotLock } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { followUpDevice } from "./explainer-device-trust.ts";
-import { COMPARE_SOURCES_PATH, READ_SOURCE_DIFF_PATH } from "./source-comparison-proto.ts";
+import { compareExplainerSources, readExplainerSourceDiff } from "./source-comparison-rpc.ts";
 import { useFollowUpComputers } from "./use-explainer-follow-ups.ts";
 
 type Access = ReturnType<typeof useExplainerAccess>;
@@ -27,7 +27,6 @@ const diffSchema = z.object({
   meta: filesFileDiffMetaSchema,
   hunks: z.array(filesDiffHunkSchema),
 });
-const failureSchema = z.object({ code: z.string() });
 type Diff = z.infer<typeof diffSchema>;
 
 type CompareResult = {
@@ -41,25 +40,10 @@ function requestPath(version: ExplainerVersion) {
   return `${EXPLAINERS_PATH}/${version.id}/versions/${version.version}/source-comparison`;
 }
 
-async function attemptOnComputer(
-  client: EnvironmentClient,
-  path: string,
-  body: unknown,
-  signal: AbortSignal,
-): Promise<unknown> {
+async function runOnComputer<T>(client: EnvironmentClient, call: () => Promise<T>): Promise<T> {
   const release = client.retainRoute?.();
   try {
-    const response = await client.api.post(path, {
-      json: body,
-      retry: 0,
-      timeout: 11_000,
-      signal,
-      throwHttpErrors: false,
-    });
-    const value: unknown = await response.json();
-    if (response.ok) return value;
-    const failure = failureSchema.safeParse(value);
-    throw new Error(failure.success ? failure.data.code : "source_unavailable");
+    return await call();
   } finally {
     release?.();
   }
@@ -198,14 +182,11 @@ export function useSourceComparison(access: Access, version: ExplainerVersion, o
           directory,
           version,
           async (client) => {
-            const data = await attemptOnComputer(
-              client,
-              COMPARE_SOURCES_PATH,
-              { origin: version.origin },
-              compareSignal,
+            const data = await runOnComputer(client, () =>
+              compareExplainerSources(client.rpc, version.origin, compareSignal),
             );
             return explainerSourceComparisonSchema.parse({
-              ...(typeof data === "object" && data !== null ? data : {}),
+              ...data,
               baselineCommit: repository.commit,
               comparedAt,
             });
@@ -262,15 +243,16 @@ export function useSourceComparison(access: Access, version: ExplainerVersion, o
       directory,
       version,
       async (client) => {
-        const value = await attemptOnComputer(
-          client,
-          READ_SOURCE_DIFF_PATH,
-          {
-            origin: version.origin,
-            targetCommit: comparison.targetCommit,
-            path,
-          },
-          requestSignal,
+        const value = await runOnComputer(client, () =>
+          readExplainerSourceDiff(
+            client.rpc,
+            {
+              origin: version.origin,
+              targetCommit: comparison.targetCommit,
+              path,
+            },
+            requestSignal,
+          ),
         );
         return diffSchema.parse(value);
       },

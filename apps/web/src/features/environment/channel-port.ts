@@ -36,10 +36,6 @@ export const prioritySchema = z.enum([
   "background-terminal",
   "bulk",
 ]);
-const route = z
-  .string()
-  .max(512)
-  .regex(/^\/api\/[a-z0-9/_-]+$/);
 export const reviewSchema = z.object({
   code: z.string(),
   expiresAt: z.number().int(),
@@ -60,13 +56,9 @@ export const operationInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("send"), bytes: transferredBytes }),
 ]);
 export const operationOutput = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("head"),
-    status: z.number().int().min(200).max(599),
-    headers: z.record(z.string(), z.string()),
-  }),
+  z.object({ kind: z.literal("open") }),
   z.object({ kind: z.literal("data"), bytes: transferredBytes }),
-  z.object({ kind: z.enum(["end", "sent"]) }),
+  z.object({ kind: z.literal("end") }),
   z.object({
     kind: z.literal("error"),
     error: z.enum([
@@ -158,17 +150,8 @@ export const channelPortInputSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.enum(["detach", "probe", "retire"]), id }),
   z.object({ kind: z.literal("cancel-approval"), id, request: id }),
   z.object({
-    kind: z.literal("request"),
+    kind: z.literal("terminal-records"),
     id,
-    path: route,
-    body: z.unknown(),
-    priority: prioritySchema,
-  }),
-  z.object({
-    kind: z.literal("upgrade"),
-    id,
-    path: route,
-    priority: prioritySchema,
     maxMessageBytes: z
       .number()
       .int()

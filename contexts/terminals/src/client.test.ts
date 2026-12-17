@@ -1,8 +1,11 @@
+import { decodeOpenHeader, METHOD_TERMINAL_RECORDS } from "@sigo/daemon-protocol";
+import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { describe, expect, test } from "vitest";
 
 import {
   checkTerminalImageSize,
   ImagePasteFailure,
+  openProtoTerminalRecordsStream,
   terminalImageNotice,
   terminalImagePasteResult,
 } from "./client.ts";
@@ -38,5 +41,43 @@ describe("terminal image paste messages", () => {
     expect(() => terminalImagePasteResult("path_invalid")).toThrow(
       "Image uploaded, but the path returned by the remote machine cannot be pasted.",
     );
+  });
+});
+
+describe("openProtoTerminalRecordsStream", () => {
+  test("opens a raw mux stream directly with METHOD_TERMINAL_RECORDS metadata", async () => {
+    const [left, right] = createMemoryCarrierPair();
+    const [client, server] = await Promise.all([
+      openLocalSession(left, "initiator"),
+      openLocalSession(right, "responder"),
+    ]);
+    try {
+      const received = Promise.withResolvers<{ method: string; bytes: number[] }>();
+      server.onStream((stream) => {
+        void (async () => {
+          const { method } = decodeOpenHeader(stream.options.metadata);
+          for await (const chunk of stream.messages) {
+            received.resolve({ method, bytes: Array.from(chunk) });
+            break;
+          }
+        })();
+      });
+      const controller = new AbortController();
+      const stream = openProtoTerminalRecordsStream(
+        client,
+        { priority: "interactive-terminal" },
+        controller.signal,
+      );
+      await stream.send(new Uint8Array([1, 2, 3]));
+      await expect(received.promise).resolves.toEqual({
+        method: METHOD_TERMINAL_RECORDS,
+        bytes: [1, 2, 3],
+      });
+      controller.abort();
+      await stream.finished;
+    } finally {
+      client.close();
+      server.close();
+    }
   });
 });

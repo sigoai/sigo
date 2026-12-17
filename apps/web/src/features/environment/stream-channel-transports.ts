@@ -30,7 +30,7 @@ export function openChannelPortTransport(
     const parsed = operationOutput.safeParse(data);
     if (!parsed.success) return finish();
     const response = parsed.data;
-    if (response.kind === "head" && response.status === 200 && !open) {
+    if (response.kind === "open" && !open) {
       open = true;
       events.open();
     } else if (response.kind === "data" && open) {

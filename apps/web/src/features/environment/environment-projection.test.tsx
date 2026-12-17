@@ -4,7 +4,6 @@ import type { ChannelState } from "@sigo/relay/channel-client";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import ky from "ky";
 import { afterEach, describe, expect, test } from "vitest";
 
 import { ENVIRONMENT_TOPIC } from "./channel-port.ts";
@@ -129,7 +128,6 @@ function makeRelayClient(
       environmentId: id,
       account,
     },
-    api: ky,
     topic,
     rpc: noRpc,
     connection: {
@@ -142,10 +140,7 @@ function makeRelayClient(
     },
     channel: approvalStatus
       ? async () => ({
-          async fetch() {
-            throw new Error("Unexpected request.");
-          },
-          open() {
+          openTerminalRecords() {
             throw new Error("Unexpected stream.");
           },
           topic() {
@@ -180,7 +175,6 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         via: "local",
         environmentId: "env-web-1",
       },
-      api: ky,
       topic,
       rpc: noRpc,
       connection: undefined,
@@ -276,7 +270,6 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         via: "local",
         environmentId: "env-browser-local",
       },
-      api: ky,
       topic,
       rpc: noRpc,
       connection: undefined,

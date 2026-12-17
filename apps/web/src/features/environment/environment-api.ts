@@ -3,14 +3,9 @@ import {
   type DaemonRpcClient,
   type DaemonRpcSession,
 } from "@sigo/daemon-protocol";
-import {
-  assertEnvironmentCurrent,
-  EnvironmentUpdateRequired,
-  readEnvironmentDirectory,
-} from "@sigo/environment/client";
+import { EnvironmentUpdateRequired, readEnvironmentDirectory } from "@sigo/environment/client";
 import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
-import ky, { type KyInstance } from "ky";
 
 import { pageHrefOr, pageOrigin } from "../account/page-location.ts";
 import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
@@ -51,7 +46,6 @@ export type EnvironmentTarget =
 
 export interface EnvironmentClient {
   readonly target: EnvironmentTarget;
-  readonly api: KyInstance;
   /** Typed RPC over the shared Environment channel, attached on first use. */
   readonly rpc: DaemonRpcClient;
   readonly connection: RemoteConnection | undefined;
@@ -294,43 +288,6 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
           : await channel();
       yield* attachment.topic(topic, signal, seed);
     },
-    api: ky.create({
-      retry: 0,
-      async fetch(input, init) {
-        const request = new Request(input, init);
-        const signal = lifetime ? AbortSignal.any([request.signal, lifetime]) : request.signal;
-        signal.throwIfAborted();
-        const { pathname, protocol, host, search } = new URL(request.url);
-        const page = new URL(pageHrefOr(request.url));
-        if (
-          protocol !== page.protocol ||
-          host !== page.host ||
-          request.method !== "POST" ||
-          search ||
-          !pathname.startsWith("/api/")
-        )
-          throw new Error("Invalid Environment request.");
-        const body: unknown = request.body ? await request.json() : {};
-        signal.throwIfAborted();
-        try {
-          const stream = await channel();
-          signal.throwIfAborted();
-          assertAccess();
-          const response = await stream.fetch(pathname, body, "control", signal);
-          await assertEnvironmentCurrent(response);
-          try {
-            assertAccess();
-          } catch (error) {
-            await response.body?.cancel();
-            throw error;
-          }
-          return response;
-        } catch (error) {
-          forgetRevokedAccess(error);
-          throw error;
-        }
-      },
-    }),
   };
 }
 

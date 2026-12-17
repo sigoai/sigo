@@ -5,7 +5,8 @@ import { arch, cpus, platform } from "node:os";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import { inboxEntryIdentity, terminalInboxSchema } from "../../contexts/terminals/src/contract.ts";
+import { getProtoInbox, markProtoInbox } from "../../contexts/terminals/src/client.ts";
+import { inboxEntryIdentity } from "../../contexts/terminals/src/contract.ts";
 import { signInAs, startAccountWebHost } from "./account-fixture.ts";
 import { seedSinglePaneSpace } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
@@ -210,16 +211,10 @@ test("a trusted Web Inbox receives authenticated data in one Relay exchange and 
                   true,
                 );
                 try {
-                  const latest = await writer.request(id, "/api/inbox", {});
-                  expect(latest.status).toBe(200);
-                  const entry = terminalInboxSchema
-                    .parse(latest.body)
-                    .entries.find((entry) => entry.title === title);
+                  const latest = await getProtoInbox(writer.rpc);
+                  const entry = latest.entries.find((entry) => entry.title === title);
                   if (!entry) throw new Error("Writer did not observe the probe Inbox entry.");
-                  const muted = await writer.request(id, "/api/inbox/mark", {
-                    mark: { action: "mute", entry: inboxEntryIdentity(entry) },
-                  });
-                  expect(muted.status).toBe(200);
+                  await markProtoInbox(writer.rpc, inboxEntryIdentity(entry), "mute");
                 } finally {
                   writer.dispose();
                 }

@@ -9,7 +9,7 @@ import {
 import type { TopicCursor } from "@sigo/relay/contract";
 import { inboxChannelTopic } from "@sigo/terminals/client";
 
-import { serveChannelOperation } from "./channel-operation.ts";
+import { serveTerminalRecords } from "./channel-operation.ts";
 import {
   channelPortInputSchema,
   channelPortPhaseSchema,
@@ -37,17 +37,12 @@ import {
   localConnect,
 } from "./channel-worker-admission.ts";
 import { refuseProtoStream, serveProtoStream } from "./channel-worker-proto-stream.ts";
-import { createWebProtoChannelHandlers } from "./channel-worker-proto.ts";
 import { topicOf } from "./channel-worker-topics.ts";
 
 export function createChannelWorkerHost(
   connect: ScopeConnect = connectRelay,
-  options?: {
-    readonly protoHandlers?: ReturnType<typeof createWebProtoChannelHandlers>;
-  },
 ): (port: ChannelPort) => void {
   const bindings = new Map<string, Binding>();
-  const protoHandlers = options?.protoHandlers ?? createWebProtoChannelHandlers();
   const manager = createChannelManager({
     connect(key, intent, signal) {
       const binding = bindings.get(key);
@@ -59,7 +54,6 @@ export function createChannelWorkerHost(
       const binding = bindings.get(key);
       return binding !== undefined && hasForeground(binding);
     },
-    ...protoHandlers,
   });
 
   function mark(key: string, phase: RelayPhase) {
@@ -348,9 +342,9 @@ export function createChannelWorkerHost(
         syncTopics(owner);
         return;
       }
-      if (input.kind === "request" || input.kind === "upgrade") {
+      if (input.kind === "terminal-records") {
         if (peer && foreground(owner) && bindings.get(owner.binding.key) === owner.binding)
-          serveChannelOperation(manager, owner.binding.key, input, peer, owner.activity.signal);
+          serveTerminalRecords(manager, owner.binding.key, input, peer, owner.activity.signal);
         else peer?.close();
         return;
       }
