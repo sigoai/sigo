@@ -9,38 +9,86 @@
 <body>
 <x-dc>
 <helmet><style>body{margin:0}</style></helmet>
-<!-- Decision 0143: Settings form pattern (section label 13/18 600 fg, surface-group group, 12px inset, 44px row). Remove Sigo moved to General > Advanced (DeskSettingsGeneral), so this section holds only the status and its one action -->
+<!-- Settings form pattern (decision 0143): section label 13/18 600 fg, surface-group group, 12px inset, 44px rows. Remove Sigo lives in General > Advanced (DeskSettingsGeneral). Decision 0152: the first row is always the status and its one action; what explains it (the last failed start, or each degraded module) follows as plain rows in the same group, never as an alert card -->
 <section class="{{themeClass}}" aria-labelledby="computer-title" style="box-sizing:border-box;width:100%;height:100%;padding:12px 0 0;background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans);display:flex;flex-direction:column;gap:8px">
   <h2 id="computer-title" style="margin:0;padding:0 12px;font-size:13px;line-height:18px;font-weight:600;color:var(--fg)">This computer</h2>
   <div style="border-radius:var(--radius-card);background:var(--surface-group);box-shadow:var(--elevation-rest);overflow:hidden">
-    <div style="{{row}}">
-      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><div style="{{titleStyle}}">{{label}}</div><div style="{{detail}}">{{description}}</div></div>
+    <div role="status" style="{{row}}">
+      <div style="{{text}}"><div style="{{titleStyle}}">{{label}}</div><div style="{{detail}}">{{description}}</div></div>
       <sc-if value="{{hasAction}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{button}}">{{action}}</button></sc-if>
     </div>
+    <!-- Last failed start (daemon-health.json, ADR-0068): version and count, message, stable code and time. Copy details gives one line for a bug report -->
+    <sc-if value="{{hasFailure}}" hint-placeholder-val="{{ false }}">
+      <div style="{{nextRow}}">
+        <div style="{{text}}">
+          <div style="{{rowTitle}}">Sigo 0.4.0 failed to start 4 times</div>
+          <div style="{{detail}}">Could not open the database. Another process is using it.</div>
+          <div style="{{meta}}"><code style="{{code}}">database_locked</code><span>Last failure <time>Dec 17, 2026, 2:02 PM</time></span></div>
+        </div>
+        <button type="button" style="{{quietBtn}}">Copy details</button>
+      </div>
+    </sc-if>
+    <!-- Degraded modules (Hello and Diagnostics): the same code, message and recovery action as sigo doctor. A command can be copied; a sentence is only read -->
+    <sc-if value="{{isDegraded}}" hint-placeholder-val="{{ false }}">
+      <div role="list" aria-label="Features that need attention">
+        <sc-for list="{{modules}}" as="m" hint-placeholder-count="2">
+          <div role="listitem" aria-label="{{m.name}}" style="{{nextRow}}">
+            <div style="{{text}}">
+              <div style="{{rowTitle}} display:flex;align-items:center;gap:8px"><span aria-hidden="true" style="{{dot}}"></span>{{m.name}}</div>
+              <div style="{{detail}}">{{m.message}}</div>
+              <div style="{{meta}}"><code style="{{code}}">{{m.code}}</code>
+                <sc-if value="{{m.command}}" hint-placeholder-val="{{ true }}"><span>Run <code style="{{code}}">{{m.command}}</code></span></sc-if>
+                <sc-if value="{{m.step}}" hint-placeholder-val="{{ false }}"><span>{{m.step}}</span></sc-if>
+              </div>
+            </div>
+            <sc-if value="{{m.command}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{quietBtn}}">Copy command</button></sc-if>
+          </div>
+        </sc-for>
+      </div>
+    </sc-if>
   </div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","offline","starting","attention","removed"],"default":"running"},"$preview":{"width":615,"height":141}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","degraded","offline","starting","updating","attention","startFailed","updateDesktop","updateComputer","removed"],"default":"running"},"$preview":{"width":615,"height":280}}'>
 class Component extends DCLogic {
   renderVals() {
     const { theme, state } = this.props;
     const [label, description, action] = {
       running: ["Computer service is running", "Sigo stays running on this computer after you quit the app.", "Go offline"],
+      degraded: ["Computer service is running", "Some features need attention. Everything else keeps working.", "Go offline"],
       offline: ["Computer offline", "Other devices cannot connect until you go online.", "Go online"],
       starting: ["Starting computer service", "Other devices can connect once the service is ready.", ""],
+      updating: ["Updating this computer", "Installing the computer service that matches this version of Desktop.", ""],
       attention: ["Computer service needs attention", "Try again to restore access from your other devices.", "Go online"],
+      startFailed: ["Computer service needs attention", "Sigo could not start on this computer. Go online to try again.", "Go online"],
+      // Protocol mismatch (ADR-0083): say which side is behind and offer that update, never a plain offline state
+      updateDesktop: ["Desktop needs an update", "The computer service is version 0.5.0 and needs a newer Desktop. Update Desktop to connect.", "Update Desktop"],
+      updateComputer: ["This computer needs an update", "The computer service is version 0.1.0 and is too old for this Desktop.", "Update this computer"],
       removed: ["Computer service removed", "The background service and its system registration were removed.", "Go online"],
     }[state];
-    const attention = state === "attention";
+    const attention = ["attention", "startFailed", "updateDesktop", "updateComputer"].includes(state);
+    const quiet = ["running", "degraded", "offline"].includes(state);
     const capsule = "height:26px;flex:none;border:0;border-radius:var(--radius-capsule);padding:0 12px;font:500 12px/16px var(--font-sans)";
     return {
       themeClass: theme === "light" ? "sd-light" : "sd-dark",
+      hasFailure: state === "startFailed", isDegraded: state === "degraded",
+      modules: [
+        { name: "Bots", message: "file is not a database", code: "store_degraded", command: "sigo doctor", step: "" },
+        { name: "Connected service", message: "Connector 'Linear' (linear) credential could not be decrypted and needs re-authorization.", code: "credential_unavailable", command: "", step: "Reconnect Linear in Connected services (sigo open)" },
+      ],
       label, description, action, hasAction: action !== "",
       row: "box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:44px;margin:0 12px;padding:8px 0",
+      nextRow: "box-sizing:border-box;display:flex;align-items:center;gap:12px;min-height:44px;margin:0 12px;padding:8px 0;border-top:.5px solid var(--line-hair)",
+      text: "flex:1;min-width:0;display:flex;flex-direction:column;gap:2px",
+      rowTitle: "font-size:13px;line-height:18px;color:var(--fg);",
+      meta: "margin-top:2px;display:flex;flex-wrap:wrap;column-gap:8px;font-size:12px;line-height:16px;color:var(--fg-muted)",
+      code: "font-family:var(--font-mono);font-size:12px;color:var(--fg)",
+      dot: "width:6px;height:6px;flex:none;border-radius:var(--radius-capsule);background:var(--status-attention)",
+      quietBtn: capsule + ";background:transparent;color:var(--fg-muted)",
       titleStyle: "font-size:13px;line-height:18px;color:" + (attention ? "var(--status-attention)" : "var(--fg)"),
       detail: "font-size:12px;line-height:16px;color:var(--fg-muted)",
       // The fix (Go online after attention or removal) is the accent action; Go offline stays secondary
-      button: capsule + (state === "running" || state === "offline" ? ";background:var(--fill-regular);color:var(--fg)" : ";font-weight:600;background:var(--accent);color:var(--fg-on-accent)"),
+      button: capsule + (quiet ? ";background:var(--fill-regular);color:var(--fg)" : ";font-weight:600;background:var(--accent);color:var(--fg-on-accent)"),
     };
   }
 }

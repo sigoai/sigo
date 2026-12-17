@@ -51,7 +51,7 @@ fn connector_credentials_and_vault_key_never_render() {
         expires_at: None,
         bearer_token: Some(sentinel()),
     });
-    assert!(format!("{:?}", generate_pkce_pair()).contains("code_verifier: [REDACTED]"));
+    assert!(format!("{:?}", generate_pkce_pair().unwrap()).contains("code_verifier: [REDACTED]"));
 
     let vault = ConnectorVault::from_bytes(&[0xA7; 32]).unwrap();
     let rendered = format!("{vault:?}");

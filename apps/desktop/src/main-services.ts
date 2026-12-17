@@ -36,6 +36,7 @@ import type { DesktopUpdates } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
 import { grantsWorkbenchPermission } from "./workbench-permissions.ts";
 import { serveWorkbench } from "./workbench-protocol.ts";
+import type { StartupDaemon } from "./workbench-startup.ts";
 
 export interface DesktopWindow {
   view: BrowserWindow;
@@ -61,6 +62,8 @@ export interface DesktopServices {
   readonly unixHost: UnixHostDaemon | undefined;
   /** The shared Unix socket connection to Host daemon. */
   readonly unixConnection: DesktopUnixDaemonConnection;
+  /** What a new window needs to know about Host daemon before it can open the workbench. */
+  readonly startupDaemon: StartupDaemon;
   readonly environment: HostDaemonEnvironment;
   readonly account: DesktopAccount;
   readonly loginItem: LoginItem;
@@ -178,8 +181,23 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   if (!agentRuntime) loginItem.followAccount(account.signedIn);
 
   function localUnavailable() {
-    return managedHost !== undefined && !managedHost.serving;
+    return !hostDaemon.serving;
   }
+  const startupDaemon: StartupDaemon = {
+    get serving() {
+      return hostDaemon.serving;
+    },
+    get intentionallyOffline() {
+      return managedHost?.intentionallyOffline ?? false;
+    },
+    get needsUpdate() {
+      const { state } = unixConnection;
+      // The managed service updates itself first (ADR-0068); every other mismatch waits for the person.
+      return state.status === "incompatible" && (state.updateTarget === "client" || !managedHost);
+    },
+    whenServing: (signal) => hostDaemon.whenServing(signal),
+    onChange: (listener) => unixConnection.onStateChange(listener),
+  };
   // The SPA shell includes the local environment marker (same format as Host daemon's hosted local page): the local Environment id is provided via the page, not a Host API.
   // The id is fetched from Host daemon when first serving a page (waiting until Host daemon is serving), then remains constant.
   function workbenchAssets() {
@@ -257,6 +275,7 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     managedHost,
     unixHost,
     unixConnection,
+    startupDaemon,
     environment,
     account,
     loginItem,

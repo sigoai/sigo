@@ -1,69 +1,33 @@
-import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+import { resolvePrimaryDesktopUpdateAction } from "./desktop-update-action.ts";
 import {
   desktopUpdateSnapshotSchema,
   type DesktopUpdateSnapshot,
   type DesktopWorkbench,
 } from "./desktop-workbench.ts";
+import { sharedBridgeSubscription } from "./shared-bridge-subscription.ts";
 import { useDesktopBridge } from "./use-desktop-bridge.ts";
 
 /** Canonical React Query key shared by Settings, update toasts, and required-update banners. */
 export const desktopUpdatesQueryKey = ["desktop-updates"] as const;
 
-interface SharedSubscription {
-  count: number;
-  readonly unsubscribe: () => void;
-}
-
-const subscriptions = new WeakMap<DesktopWorkbench, WeakMap<QueryClient, SharedSubscription>>();
-
 /**
- * Ref-counted IPC subscription helper keyed by `(desktop, queryClient)`: ensures mounting multiple
- * Desktop update consumers (`DesktopUpdateToastHost`, `DesktopRequiredUpdateBanner`, Settings, etc.)
- * registers at most one `desktop.updates.onChange` listener and unsubscribes cleanly when unmounted.
+ * Multiple Desktop update consumers (`DesktopUpdateToastHost`, `DesktopRequiredUpdateBanner`, Settings, etc.) share one
+ * `desktop.updates.onChange` listener.
  */
-export function subscribeDesktopUpdates(
-  desktop: DesktopWorkbench,
-  queryClient: QueryClient,
-): () => void {
-  const updates = desktop.updates;
-  if (!updates) return () => undefined;
-
-  let byClient = subscriptions.get(desktop);
-  if (!byClient) {
-    byClient = new WeakMap<QueryClient, SharedSubscription>();
-    subscriptions.set(desktop, byClient);
-  }
-
-  let entry = byClient.get(queryClient);
-  if (!entry) {
-    const unsubscribe = updates.onChange((raw) => {
+export const subscribeDesktopUpdates = sharedBridgeSubscription(
+  (desktop, queryClient) =>
+    desktop.updates?.onChange((raw) => {
       const parsed = desktopUpdateSnapshotSchema.safeParse(raw);
       if (parsed.success) {
         queryClient.setQueryData(desktopUpdatesQueryKey, parsed.data);
       } else {
         void queryClient.invalidateQueries({ queryKey: desktopUpdatesQueryKey });
       }
-    });
-    entry = { count: 0, unsubscribe };
-    byClient.set(queryClient, entry);
-  }
-
-  entry.count += 1;
-  let disposed = false;
-  return () => {
-    if (disposed) return;
-    disposed = true;
-    const current = subscriptions.get(desktop)?.get(queryClient);
-    if (!current || current !== entry) return;
-    current.count -= 1;
-    if (current.count <= 0) {
-      subscriptions.get(desktop)?.delete(queryClient);
-      current.unsubscribe();
-    }
-  };
-}
+    }) ?? (() => undefined),
+);
 
 function parseSnapshot(raw: unknown): DesktopUpdateSnapshot {
   const parsed = desktopUpdateSnapshotSchema.safeParse(raw);
@@ -122,6 +86,46 @@ export function useInstallDesktopUpdate() {
       await desktop?.updates?.install();
     },
   });
+}
+
+/**
+ * One action that brings Desktop up to date, for places that need a newer version: it checks and starts the download, and
+ * once the update is downloaded it restarts. `label` is undefined when this copy cannot update itself.
+ */
+export function useUpdateDesktop() {
+  const snapshot = useDesktopUpdates().data;
+  const check = useCheckForDesktopUpdates();
+  const download = useDownloadDesktopUpdate();
+  const install = useInstallDesktopUpdate();
+  const openDownloadPage = useOpenDesktopDownloadPage();
+  const ready = snapshot?.status === "downloaded" || snapshot?.status === "installing";
+
+  function fetchUpdate(known: DesktopUpdateSnapshot) {
+    const action =
+      known.status === "available_manual" ? resolvePrimaryDesktopUpdateAction(known) : undefined;
+    if (action?.kind === "download") download.mutate();
+    else if (action?.kind === "open_download_page") openDownloadPage.mutate();
+    return action !== undefined;
+  }
+
+  let label: string | undefined;
+  if (snapshot && snapshot.status !== "disabled")
+    label = ready ? "Restart to update" : "Update Desktop";
+  return {
+    label,
+    isPending:
+      check.isPending ||
+      download.isPending ||
+      install.isPending ||
+      snapshot?.status === "checking" ||
+      snapshot?.status === "downloading" ||
+      snapshot?.status === "installing",
+    run() {
+      if (!snapshot) return;
+      if (ready) install.mutate();
+      else if (!fetchUpdate(snapshot)) check.mutate(undefined, { onSuccess: fetchUpdate });
+    },
+  };
 }
 
 export function useSetDesktopAutoDownload() {
