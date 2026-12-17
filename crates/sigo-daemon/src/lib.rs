@@ -12,7 +12,6 @@ pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
 mod diff_support;
-pub mod environment_projection;
 pub mod environment_service;
 pub mod explainer_follow_ups;
 mod explainer_native;
@@ -23,7 +22,6 @@ pub mod explainer_outbox;
 pub mod explainer_sources;
 pub mod handoff;
 pub mod inbox_wiring;
-pub mod layout;
 pub mod live_preview;
 pub mod loopback;
 pub mod notifications;
@@ -37,12 +35,12 @@ pub mod rpc_server;
 pub mod runtime_supervisor;
 mod source_comparison_rpc;
 pub mod streams;
-pub mod terminal_directory;
 #[cfg(test)]
 mod test_support;
 pub mod workbench;
-pub mod workspace_replica;
-pub mod worktree;
+pub mod workbench_wiring;
+mod workspace_replica_wiring;
+pub use workspace_replica_wiring::new_workspace_replica_manager;
 
 #[cfg(test)]
 mod tests {
@@ -245,17 +243,15 @@ mod tests {
         let inbox = inbox_stack.inbox;
         let notifications = inbox_stack.notifications;
         let operation_approvals = inbox_stack.operation_approvals;
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &state,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
         );
-        let worktree = crate::worktree::WorktreeManager::new(
-            state.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
-        );
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
         let rpc_state = Arc::new(DaemonRpcState {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
@@ -285,10 +281,7 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
-                state.clone(),
-                None,
-            ),
+            workspace_replica: crate::new_workspace_replica_manager(&state, None),
             runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
                 crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state.clone(),

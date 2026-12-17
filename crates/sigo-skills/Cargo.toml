@@ -1,0 +1,28 @@
+[package]
+name = "sigo-skills"
+description = "Layer 3 Skills domain: skill catalog, official skills, disk files, and immutable versions (ADR-0082)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-store.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+sigo-channel.workspace = true
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+
+[lints]
+workspace = true

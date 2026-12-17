@@ -393,17 +393,15 @@ fn build_rpc_state(
     let inbox = inbox_stack.inbox;
     let notifications = inbox_stack.notifications;
     let operation_approvals = inbox_stack.operation_approvals;
-    let layout = sigo_daemon::layout::LayoutManager::new(streams.clone(), agents.clone());
-    let terminal_directory = sigo_daemon::terminal_directory::TerminalDirectoryManager::new(
-        streams.clone(),
-        layout.clone(),
+    let wb_config = sigo_daemon::workbench_wiring::workbench_config(
+        state_dir,
+        &streams,
+        &agents,
+        tokio_util::task::TaskTracker::new(),
+        false,
     );
-    let worktree = sigo_daemon::worktree::WorktreeManager::new(
-        state_dir.to_path_buf(),
-        streams.clone(),
-        agents.clone(),
-        layout.clone(),
-    );
+    let (layout, terminal_directory, worktree) =
+        sigo_daemon::workbench_wiring::build_managers(wb_config, &streams);
     Arc::new(DaemonRpcState {
         state_dir: state_dir.to_path_buf(),
         app_version: "0.1.0".to_owned(),
@@ -430,10 +428,7 @@ fn build_rpc_state(
         layout,
         terminal_directory,
         worktree,
-        workspace_replica: sigo_daemon::workspace_replica::WorkspaceReplicaManager::new(
-            state_dir.to_path_buf(),
-            None,
-        ),
+        workspace_replica: sigo_daemon::new_workspace_replica_manager(state_dir, None),
         runtime: sigo_daemon::runtime_supervisor::RuntimeSupervisor::new(
             sigo_daemon::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 state_dir.to_path_buf(),

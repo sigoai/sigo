@@ -51,8 +51,8 @@ impl DaemonTerminalCorePort {
     }
 }
 
-fn map_feed_event(event: crate::environment_projection::SharedCoreFeedEvent) -> CoreFeedEvent {
-    use crate::environment_projection::SharedCoreFeedEvent as E;
+fn map_feed_event(event: sigo_workbench::SharedCoreFeedEvent) -> CoreFeedEvent {
+    use sigo_workbench::SharedCoreFeedEvent as E;
     match event {
         E::Snapshot {
             core_id,
@@ -72,8 +72,8 @@ fn map_feed_event(event: crate::environment_projection::SharedCoreFeedEvent) -> 
             machines,
             machine_ids,
             origin: match origin {
-                crate::environment_projection::SharedFeedOrigin::Initial => CoreFeedOrigin::Initial,
-                crate::environment_projection::SharedFeedOrigin::Missed => CoreFeedOrigin::Missed,
+                sigo_workbench::SharedFeedOrigin::Initial => CoreFeedOrigin::Initial,
+                sigo_workbench::SharedFeedOrigin::Missed => CoreFeedOrigin::Missed,
             },
         },
         E::Event {
@@ -145,9 +145,10 @@ impl TerminalCorePort for DaemonTerminalCorePort {
         let tasks = self.tasks.clone();
         Box::pin(async move {
             let mut forward_shutdown = shutdown.clone();
+            let stream_handle = streams.stream_handle();
             let mut source = streams
                 .environment_projection()
-                .subscribe_core_feed(&streams, environment_id, shutdown)
+                .subscribe_core_feed(&stream_handle, environment_id, shutdown)
                 .await;
             let (tx, rx) = mpsc::unbounded_channel();
             tasks.spawn(async move {

@@ -83,15 +83,15 @@ fn make_rpc_state(
     let inbox = inbox_stack.inbox;
     let notifications = inbox_stack.notifications;
     let operation_approvals = inbox_stack.operation_approvals;
-    let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-    let terminal_directory =
-        crate::terminal_directory::TerminalDirectoryManager::new(streams.clone(), layout.clone());
-    let worktree = crate::worktree::WorktreeManager::new(
-        state_dir.to_path_buf(),
-        streams.clone(),
-        agents.clone(),
-        layout.clone(),
+    let wb_config = crate::workbench_wiring::workbench_config(
+        state_dir,
+        &streams,
+        &agents,
+        tokio_util::task::TaskTracker::new(),
+        false,
     );
+    let (layout, terminal_directory, worktree) =
+        crate::workbench_wiring::build_managers(wb_config, &streams);
     let files = crate::files_wiring::new_files_manager(
         &streams,
         &agents,
@@ -119,10 +119,7 @@ fn make_rpc_state(
         layout,
         terminal_directory,
         worktree,
-        workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
-            state_dir.to_path_buf(),
-            None,
-        ),
+        workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
         runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
             crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 state_dir.to_path_buf(),

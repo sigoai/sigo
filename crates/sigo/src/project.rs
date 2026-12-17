@@ -5,13 +5,13 @@ use std::path::Path;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use sigo_daemon::workspace_replica::projects::{
-    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, ProjectProgress, RESTORE_PROJECT_MUTATION,
-    UPDATE_PROJECT_MUTATION, WorkspaceProject, deleted_project_message,
-    normalize_create_project_payload, normalize_update_project_payload, project_link_reference,
-};
-use sigo_daemon::workspace_replica::types::{CacheInfo, ReplicaMutation};
 use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_workspace_replica::{
+    CREATE_PROJECT_MUTATION, CacheInfo, DELETE_PROJECT_MUTATION, ProjectProgress,
+    RESTORE_PROJECT_MUTATION, ReplicaMutation, UPDATE_PROJECT_MUTATION, WorkspaceProject,
+    deleted_project_message, normalize_create_project_payload, normalize_update_project_payload,
+    project_link_reference,
+};
 use uuid::Uuid;
 
 use crate::codes::{ErrorCode, ExitCode};

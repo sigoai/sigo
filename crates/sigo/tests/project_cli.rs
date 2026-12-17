@@ -5,11 +5,11 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use sigo_daemon::workspace_replica::projects::{
+use sigo_service_client::pat::generate_personal_access_token;
+use sigo_workspace_replica::{
     ProjectOverlay, WorkspaceProject, apply_project_overlay, create_workspace_project_from_payload,
     deleted_project_message, update_fields_from_payload,
 };
-use sigo_service_client::pat::generate_personal_access_token;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;

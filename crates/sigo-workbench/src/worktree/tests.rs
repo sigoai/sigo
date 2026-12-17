@@ -1,0 +1,277 @@
+use super::*;
+use std::process::Command as StdCommand;
+use uuid::Uuid;
+
+fn temp_dir(prefix: &str) -> PathBuf {
+    let dir = PathBuf::from("/tmp").join(format!("{prefix}-{}", Uuid::new_v4()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::canonicalize(&dir).unwrap()
+}
+
+fn run_git(cwd: &Path, args: &[&str]) -> String {
+    let out = StdCommand::new("git")
+        .args(args)
+        .current_dir(cwd)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_AUTHOR_NAME", "t")
+        .env("GIT_AUTHOR_EMAIL", "t@example.com")
+        .env("GIT_COMMITTER_NAME", "t")
+        .env("GIT_COMMITTER_EMAIL", "t@example.com")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+#[tokio::test]
+async fn hardened_add_new_worktree_blocks_hooks_and_resolves_from_linked_worktree() {
+    let root = temp_dir("sigo-wt-hardened");
+    let repo = root.join("demo");
+    run_git(&root, &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+    fs::write(repo.join("README.md"), "hello\n").unwrap();
+    run_git(&repo, &["add", "README.md"]);
+    run_git(&repo, &["commit", "-q", "-m", "init"]);
+
+    // Install a malicious post-checkout hook that writes a sentinel file if executed.
+    let sentinel = root.join("hook-ran");
+    let hook = repo.join(".git/hooks/post-checkout");
+    fs::write(
+        &hook,
+        format!("#!/bin/sh\ntouch '{}'\n", sentinel.display()),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    let created = add_new_worktree(repo.to_str().unwrap(), "wt-1", "feat/wt-1")
+        .await
+        .expect("create first worktree");
+    let expected_wt1 = root.join("demo.worktrees/wt-1");
+    assert_eq!(Path::new(&created), expected_wt1.as_path());
+    assert!(!sentinel.exists(), "post-checkout hook MUST NOT execute");
+
+    // Creating another worktree while based in the linked worktree must place it next to `main`,
+    // NOT nested inside `demo.worktrees/wt-1.worktrees/`!
+    let created2 = add_new_worktree(&created, "wt-2", "feat/wt-2")
+        .await
+        .expect("create second worktree from linked base");
+    let expected_wt2 = root.join("demo.worktrees/wt-2");
+    assert_eq!(Path::new(&created2), expected_wt2.as_path());
+    assert!(!sentinel.exists(), "post-checkout hook MUST NOT execute");
+
+    // Duplicate branch is rejected with `worktree_exists`.
+    assert_eq!(
+        add_new_worktree(&created, "wt-dup", "feat/wt-1").await,
+        Err("worktree_exists")
+    );
+    assert!(!root.join("demo.worktrees/wt-dup").exists());
+
+    // Project space repositories returns main and linked worktree projections.
+    let doc = serde_json::json!({
+        "spaces": [
+            {
+                "id": "sp-main",
+                "name": "demo",
+                "folder": repo.to_str().unwrap(),
+                "tabs": []
+            },
+            {
+                "id": "sp-wt1",
+                "name": "wt-1",
+                "folder": created,
+                "tabs": []
+            }
+        ]
+    });
+    let (repos, pending) = project_space_repositories(Some(&doc), &HashMap::new()).await;
+    assert!(pending.is_empty());
+    let main_proj: Value = serde_json::from_str(&repos["sp-main"]).unwrap();
+    assert_eq!(main_proj["branch"], "main");
+    assert_eq!(main_proj["checkout"]["linked"], false);
+    let wt1_proj: Value = serde_json::from_str(&repos["sp-wt1"]).unwrap();
+    assert_eq!(wt1_proj["checkout"]["branch"], "feat/wt-1");
+    assert_eq!(wt1_proj["checkout"]["linked"], true);
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn worktree_catalog_and_branch_intent_cover_all_states() {
+    let root = temp_dir("sigo-wt-catalog");
+    let repo = root.join("repo");
+    run_git(&root, &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+    fs::write(repo.join("a.txt"), "a\n").unwrap();
+    run_git(&repo, &["add", "a.txt"]);
+    run_git(&repo, &["commit", "-q", "-m", "init"]);
+    run_git(&repo, &["branch", "existing-local"]);
+
+    let loc = git_location(repo.to_str().unwrap())
+        .await
+        .unwrap()
+        .expect("git location");
+    let catalog = read_git_catalog(&loc).await.unwrap();
+    assert_eq!(catalog.main, repo.to_string_lossy());
+    assert_eq!(catalog.checkouts.len(), 1);
+
+    // Open existing checked-out branch
+    assert_eq!(
+        compute_branch_intent(&catalog, "main").await.unwrap(),
+        BranchIntent::Open(repo.to_string_lossy().into_owned())
+    );
+    // Existing local branch without worktree
+    let expected_existing = root
+        .join("repo.worktrees/existing-local")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(
+        compute_branch_intent(&catalog, "existing-local")
+            .await
+            .unwrap(),
+        BranchIntent::ExistingBranch(expected_existing)
+    );
+    // Brand new branch with slash mapped to `+`
+    let expected_new = root
+        .join("repo.worktrees/feat+slash")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(
+        compute_branch_intent(&catalog, "feat/slash").await.unwrap(),
+        BranchIntent::NewBranch(expected_new.clone())
+    );
+    // Invalid branch
+    assert_eq!(
+        compute_branch_intent(&catalog, "-bad").await.unwrap(),
+        BranchIntent::Invalid
+    );
+    // Path conflict when target directory already exists
+    fs::create_dir_all(&expected_new).unwrap();
+    assert_eq!(
+        compute_branch_intent(&catalog, "feat/slash").await.unwrap(),
+        BranchIntent::Conflict(expected_new)
+    );
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn parses_agent_availability_probe_output() {
+    let sample = concat!(
+        "noise line\n",
+        "sigo-host-runtime:claude-code\t/usr/local/bin/claude\tready\t1.0.0\n",
+        "sigo-host-runtime:codex\t\tnot_found\t\n",
+        "sigo-host-runtime:antigravity\t/opt/bin/agy\tsign_in_required\t1.2.0\n",
+        "sigo-host-runtime:opencode\trelative/path\tready\t0.1.0\n",
+    );
+    let parsed = parse_agent_availability_output(sample);
+    assert_eq!(parsed.claude, AgentPresetAvailability::Available as i32);
+    assert_eq!(parsed.codex, AgentPresetAvailability::Missing as i32);
+    assert_eq!(
+        parsed.antigravity,
+        AgentPresetAvailability::Available as i32
+    );
+    assert_eq!(parsed.opencode, AgentPresetAvailability::Missing as i32);
+}
+
+#[test]
+fn parses_local_agent_limits_claude_codex_agy_and_resets() {
+    let files_stdout = concat!(
+        "\nsigo-agent-limits:claude\n",
+        "1700000100\n",
+        "{\"rate_limits\":{\"five_hour\":{\"used_percentage\":42.5,\"resets_at\":1700003600},\"seven_day\":{\"used_percentage\":10,\"resets_at\":1700500000}}}\n",
+        "\nsigo-agent-limits:claude-unreported\n",
+        "1700000050\n",
+        "{\"cost\":{\"total_api_duration_ms\":500}}\n",
+        "\nsigo-agent-limits:codex\n",
+        "{\"timestamp\":\"2026-04-19T12:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"primary\":{\"used_percent\":80,\"window_minutes\":300,\"resets_at\":1776610000},\"secondary\":{\"used_percent\":15,\"window_minutes\":10080,\"resets_at\":1777200000}}}}\n",
+    );
+    let (claude, codex) = read_agent_limit_files(files_stdout);
+    match claude {
+        ParsedLimitReading::Reported {
+            reported_at_ms,
+            windows,
+        } => {
+            assert_eq!(reported_at_ms, 1_700_000_100_000);
+            assert_eq!(windows.len(), 2);
+            assert_eq!(windows[0].kind, AgentLimitWindowKind::Session);
+            assert_eq!(windows[0].used_percent, 42.5);
+            assert_eq!(windows[0].resets_at_ms, Some(1_700_003_600_000));
+            assert_eq!(windows[1].kind, AgentLimitWindowKind::Weekly);
+        }
+        other => panic!("expected claude reported, got {other:?}"),
+    }
+
+    // Window past reset time resets used_percent to 0.
+    let reset_codex = with_resets(codex, 1_776_610_000_000);
+    match reset_codex {
+        ParsedLimitReading::Reported { windows, .. } => {
+            assert_eq!(windows[0].used_percent, 0.0);
+            assert_eq!(windows[1].used_percent, 15.0);
+        }
+        other => panic!("expected codex reported, got {other:?}"),
+    }
+
+    // Antigravity usage parsing + disabled bucket skipping + model-turn guard.
+    let agy_ok = "{\"status\":\"SUCCESS\",\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[{\"name\":\"Gemini\",\"buckets\":[{\"window\":\"5h\",\"remaining_fraction\":0.25,\"reset_time\":\"2026-04-20T00:00:00Z\"},{\"window\":\"weekly\",\"remaining_fraction\":1.0,\"disabled\":true}]}]}}}\n";
+    match read_agy_usage(agy_ok, 1_700_000_000_000) {
+        AgyUsageParse::Reading(ParsedLimitReading::Reported { windows, .. }) => {
+            assert_eq!(windows.len(), 1);
+            assert_eq!(windows[0].label.as_deref(), Some("Gemini"));
+            assert_eq!(windows[0].used_percent, 75.0);
+            assert_eq!(windows[0].kind, AgentLimitWindowKind::Session);
+        }
+        other => panic!("expected agy reported, got {other:?}"),
+    }
+
+    let agy_turn = "{\"status\":\"SUCCESS\",\"num_turns\":1,\"command\":{\"name\":\"usage\",\"data\":{\"groups\":[]}}}\n";
+    assert_eq!(read_agy_usage(agy_turn, 1000), AgyUsageParse::ModelTurn);
+}
+
+#[tokio::test]
+async fn scratch_root_resolves_git_toplevel_and_plain_dir() {
+    let root = temp_dir("sigo-scratch-root");
+    let repo = root.join("myrepo");
+    run_git(&root, &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+    let nested = repo.join("a/b/c");
+    fs::create_dir_all(&nested).unwrap();
+
+    let (resolved, name) = resolve_local_scratch_root(nested.to_str().unwrap())
+        .await
+        .expect("git root");
+    assert_eq!(Path::new(&resolved), repo.as_path());
+    assert_eq!(name, "myrepo");
+
+    let plain = root.join("plain-folder");
+    fs::create_dir_all(&plain).unwrap();
+    let (plain_root, plain_name) = resolve_local_scratch_root(plain.to_str().unwrap())
+        .await
+        .expect("plain dir root");
+    assert_eq!(Path::new(&plain_root), plain.as_path());
+    assert_eq!(plain_name, "plain-folder");
+
+    assert!(is_inside_root_path(
+        &resolved,
+        nested.join("file.ts").to_str().unwrap()
+    ));
+    assert!(!is_inside_root_path(
+        &resolved,
+        plain.join("file.ts").to_str().unwrap()
+    ));
+
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn deterministic_worktree_intent_id_matches_ts_uuid_v8_shape() {
+    let id = deterministic_worktree_intent_id("core-1", "/repo/.git", "/repo");
+    assert_eq!(id.len(), 36);
+    assert!(uuid::Uuid::parse_str(&id).is_ok());
+    assert_eq!(&id[14..15], "8");
+    assert_eq!(&id[19..20], "8");
+}

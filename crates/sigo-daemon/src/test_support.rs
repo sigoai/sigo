@@ -9,12 +9,10 @@ use tokio_util::task::TaskTracker;
 
 use crate::access_ports::daemon_access;
 use crate::core_probe::CoreConfig;
-use crate::layout::LayoutManager;
 use crate::relay_link::RelayState;
 use crate::rpc_server::DaemonRpcState;
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
-use crate::workspace_replica::WorkspaceReplicaManager;
 
 pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
     let core_config = CoreConfig {
@@ -37,15 +35,15 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
     let inbox = inbox_stack.inbox;
     let notifications = inbox_stack.notifications;
     let operation_approvals = inbox_stack.operation_approvals;
-    let layout = LayoutManager::new(streams.clone(), agents.clone());
-    let terminal_directory =
-        crate::terminal_directory::TerminalDirectoryManager::new(streams.clone(), layout.clone());
-    let worktree = crate::worktree::WorktreeManager::new(
-        state_dir.to_path_buf(),
-        streams.clone(),
-        agents.clone(),
-        layout.clone(),
+    let wb_config = crate::workbench_wiring::workbench_config(
+        state_dir,
+        &streams,
+        &agents,
+        tokio_util::task::TaskTracker::new(),
+        false,
     );
+    let (layout, terminal_directory, worktree) =
+        crate::workbench_wiring::build_managers(wb_config, &streams);
     let files =
         crate::files_wiring::new_files_manager(&streams, &agents, "env-test", TaskTracker::new());
     Arc::new(DaemonRpcState {
@@ -69,7 +67,7 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         layout,
         terminal_directory,
         worktree,
-        workspace_replica: WorkspaceReplicaManager::new(state_dir.to_path_buf(), None),
+        workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
         runtime: RuntimeSupervisor::new(
             RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".to_owned()),
             SupervisionRegistry::new(),

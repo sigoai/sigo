@@ -15,7 +15,7 @@ use crate::records::{ChannelOutboundTx, ChannelState, INTERACTIVE_YIELD_MS, send
 use crate::terminal_images::{LandingChunk, LandingKind};
 
 impl ChannelState {
-    pub(crate) fn handle_data_record(
+    pub(crate) async fn handle_data_record(
         &mut self,
         record: UpstreamRecord,
         streams: &TerminalStreams,
@@ -61,32 +61,14 @@ impl ChannelState {
                     Ordering::Relaxed,
                 );
                 m.images.lock_unpoisoned().supersede();
-                let receipt = {
-                    let g = m.control.state.lock_unpoisoned();
-                    match &g.lease {
-                        None => InputReceiptResult::Rejected {
-                            reason: InputRejection::NotHeld,
-                        },
-                        Some(lease) if lease.viewer_id != m.viewer_id || lease.suspended => {
-                            InputReceiptResult::Rejected {
-                                reason: InputRejection::NotHeld,
-                            }
+                let receipt = match m.control.send_input(m.viewer_id, epoch, &data, false).await {
+                    Ok(()) => {
+                        streams.inner.tracer.record_input_hop(hop_start.elapsed());
+                        InputReceiptResult::Accepted {
+                            written_at: trace.then(now_epoch_ms),
                         }
-                        Some(_) if g.epoch != epoch => InputReceiptResult::Rejected {
-                            reason: InputRejection::StaleEpoch,
-                        },
-                        Some(lease) => match lease.writer.send_input(&data) {
-                            Ok(()) => {
-                                streams.inner.tracer.record_input_hop(hop_start.elapsed());
-                                InputReceiptResult::Accepted {
-                                    written_at: trace.then(now_epoch_ms),
-                                }
-                            }
-                            Err(_) => InputReceiptResult::Rejected {
-                                reason: InputRejection::Unavailable,
-                            },
-                        },
                     }
+                    Err(reason) => InputReceiptResult::Rejected { reason },
                 };
                 send_record(
                     &DownstreamRecord::InputReceipt {
@@ -126,27 +108,9 @@ impl ChannelState {
                     );
                     return;
                 };
-                let receipt = {
-                    let g = m.control.state.lock_unpoisoned();
-                    match &g.lease {
-                        None => InputReceiptResult::Rejected {
-                            reason: InputRejection::NotHeld,
-                        },
-                        Some(lease) if lease.viewer_id != m.viewer_id || lease.suspended => {
-                            InputReceiptResult::Rejected {
-                                reason: InputRejection::NotHeld,
-                            }
-                        }
-                        Some(_) if g.epoch != epoch => InputReceiptResult::Rejected {
-                            reason: InputRejection::StaleEpoch,
-                        },
-                        Some(lease) => match lease.writer.send_automatic_input(&data) {
-                            Ok(()) => InputReceiptResult::Accepted { written_at: None },
-                            Err(_) => InputReceiptResult::Rejected {
-                                reason: InputRejection::Unavailable,
-                            },
-                        },
-                    }
+                let receipt = match m.control.send_input(m.viewer_id, epoch, &data, true).await {
+                    Ok(()) => InputReceiptResult::Accepted { written_at: None },
+                    Err(reason) => InputReceiptResult::Rejected { reason },
                 };
                 send_record(
                     &DownstreamRecord::InputReceipt {
@@ -167,7 +131,7 @@ impl ChannelState {
                 // immediately once this viewer acquires a lease (SIGO-353, SIGO-839).
                 if let Some(m) = self.mounts.get_mut(&mount_id) {
                     m.display.cell = Some([u32::from(width), u32::from(height)]);
-                    m.control.apply_display_facts(m.viewer_id, &m.display);
+                    m.control.apply_display_facts(m.viewer_id, &m.display).await;
                 }
             }
             UpstreamRecord::Colors {
@@ -180,7 +144,7 @@ impl ChannelState {
                     m.display.fg = Some(format!("#{fg:06x}"));
                     m.display.bg = Some(format!("#{bg:06x}"));
                     m.display.cursor = Some(format!("#{cursor:06x}"));
-                    m.control.apply_display_facts(m.viewer_id, &m.display);
+                    m.control.apply_display_facts(m.viewer_id, &m.display).await;
                 }
             }
             UpstreamRecord::Image {
@@ -223,7 +187,7 @@ impl ChannelState {
                     now_ms().saturating_add(INTERACTIVE_YIELD_MS),
                     Ordering::Relaxed,
                 );
-                if let Err(reason) = m.control.holds(m.viewer_id, epoch) {
+                if let Err(reason) = m.control.holds(m.viewer_id, epoch).await {
                     m.images.lock_unpoisoned().drop_transfer(paste_id);
                     send_record(
                         &DownstreamRecord::InputReceipt {
@@ -304,7 +268,7 @@ impl ChannelState {
                     );
                     return;
                 };
-                if m.control.holds(m.viewer_id, epoch).is_err() {
+                if m.control.holds(m.viewer_id, epoch).await.is_err() {
                     m.images.lock_unpoisoned().drop_transfer(paste_id);
                     send_record(
                         &DownstreamRecord::FileUploaded {

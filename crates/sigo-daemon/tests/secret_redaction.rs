@@ -7,8 +7,8 @@ use sigo_daemon::notifications::store::{
     GatewayCredentialInput, LiveActivityKeyInput, PushRegistrationInput, Recipient,
 };
 use sigo_daemon::relay_link::LinkedEnvironmentSnapshot;
-use sigo_daemon::workspace_replica::StoredReplicaCredential;
 use sigo_host_core::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
+use sigo_workspace_replica::StoredReplicaCredential;
 
 const SENTINEL: &str = "sentinel-daemon-credential";
 

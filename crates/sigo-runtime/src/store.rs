@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotConversationItem, BotGuardrailRule, BotReplyPart, BotSummary,
 };
-use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
+use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError, rehearse_and_apply};
 
 use crate::presets::{DEFAULT_AUTONOMY_LEVEL, create_default_bot_guardrails};
 
@@ -325,6 +325,18 @@ pub const BOTS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "bots",
     migrations: BOTS_MIGRATIONS,
 };
+
+/// Aggregates extra capability SchemaPlans onto the Runtime-owned `bots.sqlite` handle.
+pub fn apply_schema_plans(sqlite: &SqliteStore, plans: &[SchemaPlan]) -> Result<(), StoreError> {
+    let db_path = sqlite.path().to_path_buf();
+    let plans: Vec<SchemaPlan> = plans.to_vec();
+    sqlite.write(move |conn| {
+        for plan in &plans {
+            rehearse_and_apply(&db_path, conn, plan)?;
+        }
+        Ok(())
+    })
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

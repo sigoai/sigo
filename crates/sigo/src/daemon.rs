@@ -14,7 +14,6 @@ use sigo_daemon::daemon::{
     DaemonOptions, ReplicaCredentialProvider, StartOutcome, record_failure_and_backoff,
     start_daemon,
 };
-use sigo_daemon::workspace_replica::StoredReplicaCredential;
 use sigo_host_core::{
     ENV_HANDOFF_PATH, ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState,
     daemon_registration, install_service, issue_local_owner_token, local_workbench_url, now_ms_u64,
@@ -23,6 +22,7 @@ use sigo_host_core::{
 };
 use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
 use sigo_store::{HolderRecord, read_instance_holder};
+use sigo_workspace_replica::StoredReplicaCredential;
 use tokio::sync::watch;
 
 use crate::codes::{ErrorCode, ExitCode};

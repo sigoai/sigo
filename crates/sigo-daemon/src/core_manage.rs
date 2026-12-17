@@ -1224,25 +1224,22 @@ mod tests {
         let inbox = inbox_stack.inbox;
         let notifications = inbox_stack.notifications;
         let operation_approvals = inbox_stack.operation_approvals;
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &dir,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
         );
-        let workspace_replica =
-            crate::workspace_replica::WorkspaceReplicaManager::new(dir.clone(), None);
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
+        let workspace_replica = crate::new_workspace_replica_manager(&dir, None);
         let runtime = crate::runtime_supervisor::RuntimeSupervisor::new(
             crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 dir.clone(),
                 streams.local_environment_id(),
             ),
             supervision.clone(),
-        );
-        let worktree = crate::worktree::WorktreeManager::new(
-            dir.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
         );
         let state = Arc::new(DaemonRpcState {
             state_dir: dir.clone(),

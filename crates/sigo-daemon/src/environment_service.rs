@@ -292,7 +292,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         let hub = self.state.streams.environment_projection().clone();
         let Some((initial_frames, mut last_revision, mut last_generation, mut event_rx)) = hub
             .subscribe_with_resume(
-                &self.state.streams,
+                &self.state.streams.stream_handle(),
                 &environment_id,
                 request.resume_cursor.as_ref(),
             )

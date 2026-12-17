@@ -1,0 +1,134 @@
+use super::*;
+use serde_json::json;
+
+// Minimal valid 1x1 PNG matching `tooling/tests/clipboard-image-fixture.ts`.
+const SAMPLE_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGMQrXj9HwAElgJ4oi6TDwAAAABJRU5ErkJggg==";
+
+#[test]
+fn valid_png_accepts_sample_and_rejects_corrupt_crc_or_non_png() {
+    let png = BASE64_STANDARD.decode(SAMPLE_PNG_B64).unwrap();
+    assert!(valid_terminal_image(&png, TerminalImageType::Png));
+    assert!(!valid_terminal_image(&png, TerminalImageType::Jpeg));
+    assert!(!valid_terminal_image(
+        b"This is not a PNG.",
+        TerminalImageType::Png
+    ));
+
+    let mut bad_crc = png;
+    bad_crc[29] ^= 0xff;
+    assert!(!valid_terminal_image(&bad_crc, TerminalImageType::Png));
+}
+
+#[test]
+fn upload_name_and_extension_validation_matches_contract() {
+    assert!(is_valid_upload_name("Screenshot.png"));
+    assert!(!is_valid_upload_name(""));
+    assert!(!is_valid_upload_name("."));
+    assert!(!is_valid_upload_name(".."));
+    assert!(!is_valid_upload_name("a/b.png"));
+    assert!(!is_valid_upload_name("a\\b.png"));
+    assert!(!is_valid_upload_name("bad\n.png"));
+    assert_eq!(
+        image_type_for_name("SHOT.PNG"),
+        Some(TerminalImageType::Png)
+    );
+    assert_eq!(
+        image_type_for_name("photo.jpeg"),
+        Some(TerminalImageType::Jpeg)
+    );
+    assert_eq!(image_type_for_name("notes.txt"), None);
+}
+
+#[test]
+fn shown_title_strips_leading_prefixed_and_trailing_spinners() {
+    assert_eq!(shown_title("⠋ Claude Code"), "Claude Code");
+    assert_eq!(shown_title("✳ Working"), "Working");
+    assert_eq!(shown_title("CC ⠋ Running"), "CC Running");
+    assert_eq!(shown_title("Build ✻"), "Build");
+    assert_eq!(shown_title("⠋"), "⠋");
+    assert_eq!(shown_title("[ ! ] Action Required"), "Action Required");
+    assert_eq!(shown_title("[ . ] Action Required"), "Action Required");
+    assert_eq!(shown_title("[ ! ] Other"), "[ ! ] Other");
+}
+
+#[test]
+fn trim_preview_screen_removes_edge_blanks_and_caps_lines_and_chars() {
+    assert_eq!(
+        trim_preview_screen("\n\n  hello   \n\n  world  \n\n", 10),
+        "  hello\n\n  world"
+    );
+    assert_eq!(trim_preview_screen("a\nb\nc\nd\ne", 2), "d\ne");
+    let long = "x".repeat(5000);
+    let trimmed = trim_preview_screen(&long, 24);
+    assert_eq!(trimmed.len(), MAX_PREVIEW_CHARS);
+}
+
+#[test]
+fn replace_terminal_in_document_swaps_matching_blocks_and_preserves_unknown_fields() {
+    let mut doc = json!({
+        "spaces": [{
+            "id": "sp-1",
+            "x_unknown": 42,
+            "tabs": [{
+                "id": "tab-1",
+                "root": {
+                    "id": "row-1",
+                    "type": "row",
+                    "children": [
+                        {
+                            "id": "pane-1",
+                            "type": "block",
+                            "title": "Keep Title",
+                            "content": { "terminal": "t8", "extra": true }
+                        },
+                        {
+                            "id": "pane-2",
+                            "type": "webview",
+                            "url": "https://example.com"
+                        }
+                    ]
+                }
+            }]
+        }]
+    });
+    assert!(replace_terminal_in_document(&mut doc, "t8", "t9"));
+    assert!(!replace_terminal_in_document(&mut doc, "t8", "t10"));
+    assert_eq!(
+        doc["spaces"][0]["tabs"][0]["root"]["children"][0]["content"]["terminal"],
+        json!("t9")
+    );
+    assert_eq!(
+        doc["spaces"][0]["tabs"][0]["root"]["children"][0]["content"]["extra"],
+        json!(true)
+    );
+    assert_eq!(doc["spaces"][0]["x_unknown"], json!(42));
+    assert_eq!(
+        doc["spaces"][0]["tabs"][0]["root"]["children"][1]["type"],
+        json!("webview")
+    );
+}
+
+#[test]
+fn resolve_program_matches_agent_and_shell_wrapper_rules() {
+    let agent = resolve_program(Some("claude"), &["zsh".to_owned()]);
+    assert!(agent.agent);
+    assert_eq!(agent.key, "claude");
+
+    let wrapped = resolve_program(
+        None,
+        &[
+            "/bin/zsh".to_owned(),
+            "-ic".to_owned(),
+            "\"$@\"; exec \"$0\" -i".to_owned(),
+            "zsh".to_owned(),
+            "node".to_owned(),
+            "scripts/vite.js".to_owned(),
+        ],
+    );
+    assert!(!wrapped.agent);
+    assert_eq!(wrapped.key, "vite");
+
+    let shell = resolve_program(None, &["-zsh".to_owned()]);
+    assert_eq!(shell.key, "shell");
+    assert_eq!(shell.name, "zsh");
+}

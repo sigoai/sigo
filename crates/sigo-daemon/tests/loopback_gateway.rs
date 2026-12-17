@@ -422,13 +422,13 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
 #[tokio::test]
 async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication() {
     use sigo_daemon::daemon::ReplicaCredentialProvider;
-    use sigo_daemon::workspace_replica::StoredReplicaCredential;
     use sigo_protocol::explainers::v1::{
         DecidePublicationConsentRequest, DecidePublicationConsentResponse,
         GetPublicationConsentRequest, GetPublicationConsentResponse, SubmitPublicationRequest,
         SubmitPublicationResponse, decide_publication_consent_request::Choice,
         explainer_publication_service, submit_publication_response::Outcome,
     };
+    use sigo_workspace_replica::StoredReplicaCredential;
     use std::sync::Arc;
 
     const CONSENT_PATH: &str = explainer_publication_service::methods::GET_PUBLICATION_CONSENT;

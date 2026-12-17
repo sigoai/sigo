@@ -7,8 +7,8 @@ use std::sync::Arc;
 use serde::Deserialize;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, ReplicaCredentialProvider, StartOutcome, start_daemon};
-use sigo_daemon::workspace_replica::StoredReplicaCredential;
 use sigo_service_client::ServiceOrigin;
+use sigo_workspace_replica::StoredReplicaCredential;
 
 #[derive(Deserialize)]
 struct FixtureAccount {

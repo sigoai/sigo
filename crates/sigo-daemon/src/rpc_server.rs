@@ -24,22 +24,22 @@ use crate::core_probe::CoreConfig;
 use crate::daemon::RestartError;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
-use crate::layout::LayoutManager;
 use crate::notifications::NotificationsManager;
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
-use crate::terminal_directory::TerminalDirectoryManager;
-use crate::workspace_replica::WorkspaceReplicaManager;
-use crate::worktree::WorktreeManager;
 use sigo_files::FilesManager;
 use sigo_host_core::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };
 use sigo_inbox::OperationApprovals;
 use sigo_inbox::{AgentProjectionManager, InboxService};
+use sigo_workbench::LayoutManager;
+use sigo_workbench::TerminalDirectoryManager;
+use sigo_workbench::WorktreeManager;
+use sigo_workspace_replica::WorkspaceReplicaManager;
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
 pub struct RestartRequest {

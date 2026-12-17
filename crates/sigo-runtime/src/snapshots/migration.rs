@@ -5,15 +5,14 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use rusqlite::{Connection, params};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sigo_protocol::bots::v1::{
     BotSummary, ExportMigrationRequest, ExportMigrationResponse, ImportMigrationRequest,
     ImportMigrationResponse, RepointWebhookRouteTarget,
 };
 use sigo_protocol::routines::v1::{
-    ConditionSource, ConditionTrigger, RoutineSummary, RoutineTrigger, ScheduleTrigger,
-    WebhookTrigger, routine_trigger::Trigger as TriggerOneof,
+    RoutineSummary, RoutineTrigger, routine_trigger::Trigger as TriggerOneof,
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
@@ -21,17 +20,12 @@ use sigo_types::error::IntoDomainError;
 use sigo_types::error::codes;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock, UnixMs};
-use thiserror::Error;
 use uuid::Uuid;
 
 use crate::bots_service::BotsServiceState;
 use crate::presets::{
     count_memory_notes, is_valid_bot_id, is_valid_runtime_target, truncate_preview,
 };
-use crate::routines::RoutinesServiceState;
-use crate::routines::condition::create_uninitialized_condition_state;
-use crate::routines::crypto::{RoutineVault, generate_webhook_crypto_material};
-use crate::routines::schedule::initial_next_run_at;
 use crate::snapshots::crypto::{
     bot_migration_bundle_aad, decrypt_e2e_json, encrypt_e2e_json, generate_snapshot_key,
     is_valid_snapshot_key, sha256_hex_str,
@@ -39,6 +33,10 @@ use crate::snapshots::crypto::{
 use crate::store::query_bot_by_id;
 use crate::tasks::store::sync_bot_task_counts_tx;
 use crate::turns::{bot_item_to_json, bot_summary_to_json};
+use sigo_routines::{
+    BotRoutinesMigrationBundle, PreparedWebhookKeys, RoutineMigrationEntry, RoutinesServiceState,
+    WebhookRouteMigrationRecord, generate_webhook_crypto_material,
+};
 
 const MAX_MIGRATION_CIPHERTEXT_BYTES: usize = 16 * 1024 * 1024;
 
@@ -59,58 +57,6 @@ pub struct SkillsMigrationBundle {
     pub bundles: Vec<Value>,
     #[serde(default)]
     pub bindings: Vec<SkillsMigrationBinding>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WebhookRouteMigrationRecord {
-    pub route_id: String,
-    pub token_hash: String,
-    pub url_origin: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hmac_header: Option<String>,
-    pub hmac_algorithm: String,
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_exposed_secret"
-    )]
-    pub hmac_secret: Option<SecretString>,
-}
-
-/// Writes the HMAC secret into the migration bundle, which leaves this process only encrypted.
-fn serialize_exposed_secret<S: Serializer>(
-    secret: &Option<SecretString>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    secret
-        .as_ref()
-        .map(SecretString::expose_secret)
-        .serialize(serializer)
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RoutineMigrationEntry {
-    pub id: String,
-    pub name: String,
-    pub instructions: String,
-    pub trigger: Value,
-    pub model_slot: String,
-    pub enabled: bool,
-    pub cooldown_ms: i64,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub webhook_route: Option<WebhookRouteMigrationRecord>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BotRoutinesMigrationBundle {
-    pub version: u32,
-    pub bot_id: String,
-    pub notifications_muted: bool,
-    #[serde(default)]
-    pub routines: Vec<RoutineMigrationEntry>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -343,185 +289,15 @@ fn routine_trigger_to_json(trigger: &RoutineTrigger) -> Value {
     }
 }
 
-/// Reason a Routine trigger in a migration bundle cannot be imported.
-#[derive(Debug, Error)]
-enum TriggerImportError {
-    #[error("routine trigger missing kind")]
-    MissingKind,
-    #[error("unsupported routine trigger kind: {0}")]
-    UnsupportedKind(String),
-}
-
-fn parse_routine_trigger_from_json(
-    value: &Value,
-) -> Result<(&'static str, RoutineTrigger), TriggerImportError> {
-    let kind = value
-        .get("kind")
-        .and_then(Value::as_str)
-        .ok_or(TriggerImportError::MissingKind)?;
-    match kind {
-        "schedule" => {
-            let schedule_kind = value
-                .get("scheduleKind")
-                .and_then(Value::as_str)
-                .unwrap_or("interval")
-                .to_owned();
-            let interval_ms = value.get("intervalMs").and_then(Value::as_i64);
-            let cron = value
-                .get("cron")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let timezone = value
-                .get("timezone")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            Ok((
-                "schedule",
-                RoutineTrigger {
-                    trigger: Some(TriggerOneof::Schedule(ScheduleTrigger {
-                        schedule_kind,
-                        has_interval_ms: interval_ms.is_some(),
-                        interval_ms: interval_ms.unwrap_or(0),
-                        cron,
-                        timezone,
-                    })),
-                },
-            ))
-        }
-        "condition" => {
-            let src = value.get("source").and_then(Value::as_object);
-            let source_kind = src
-                .and_then(|s| s.get("sourceKind"))
-                .and_then(Value::as_str)
-                .unwrap_or("repository")
-                .to_owned();
-            let args_json = src
-                .and_then(|s| s.get("args"))
-                .and_then(|v| serde_json::to_string(v).ok())
-                .unwrap_or_else(|| "{}".to_owned());
-            let source = ConditionSource {
-                source_kind,
-                repo_path: src
-                    .and_then(|s| s.get("repoPath"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                metric: src
-                    .and_then(|s| s.get("metric"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                connection_id: src
-                    .and_then(|s| s.get("connectionId"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                tool_name: src
-                    .and_then(|s| s.get("toolName"))
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                args_json,
-            };
-            let operator = value
-                .get("operator")
-                .and_then(Value::as_str)
-                .unwrap_or("changed")
-                .to_owned();
-            let threshold = value.get("threshold").and_then(Value::as_f64);
-            let rearm_threshold = value.get("rearmThreshold").and_then(Value::as_f64);
-            let poll_interval_ms = value
-                .get("pollIntervalMs")
-                .and_then(Value::as_i64)
-                .unwrap_or(300_000);
-            Ok((
-                "condition",
-                RoutineTrigger {
-                    trigger: Some(TriggerOneof::Condition(ConditionTrigger {
-                        source: Some(source),
-                        operator,
-                        has_threshold: threshold.is_some(),
-                        threshold: threshold.unwrap_or(0.0),
-                        has_rearm_threshold: rearm_threshold.is_some(),
-                        rearm_threshold: rearm_threshold.unwrap_or(0.0),
-                        poll_interval_ms,
-                    })),
-                },
-            ))
-        }
-        "webhook" => {
-            let route_id = value
-                .get("routeId")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let masked_url = value
-                .get("maskedUrl")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let hmac_header = value
-                .get("hmacHeader")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned();
-            let hmac_algorithm = value
-                .get("hmacAlgorithm")
-                .and_then(Value::as_str)
-                .unwrap_or("sha256")
-                .to_owned();
-            let has_hmac_secret = value
-                .get("hasHmacSecret")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let relay_registered = value
-                .get("relayRegistered")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
-            Ok((
-                "webhook",
-                RoutineTrigger {
-                    trigger: Some(TriggerOneof::Webhook(WebhookTrigger {
-                        route_id,
-                        masked_url,
-                        hmac_header,
-                        hmac_algorithm,
-                        has_hmac_secret,
-                        relay_registered,
-                    })),
-                },
-            ))
-        }
-        other => Err(TriggerImportError::UnsupportedKind(other.to_owned())),
-    }
-}
-
 fn export_skills_bundle(
     conn: &Connection,
     bot_id: &str,
 ) -> Result<SkillsMigrationBundle, StoreError> {
-    if !table_exists(conn, "skill_bot_bindings") {
-        return Ok(SkillsMigrationBundle {
-            format_version: 1,
-            bundles: Vec::new(),
-            bindings: Vec::new(),
-        });
-    }
-    let mut stmt = conn.prepare(
-        "SELECT skill_ref, enabled FROM skill_bot_bindings WHERE bot_id = ?1 ORDER BY skill_ref ASC",
-    )?;
-    let rows = stmt.query_map(params![bot_id], |row| {
-        Ok(SkillsMigrationBinding {
-            skill_ref: row.get(0)?,
-            enabled: row.get::<_, i64>(1)? != 0,
-        })
-    })?;
-    let mut bindings = Vec::new();
-    for r in rows {
-        bindings.push(r?);
-    }
+    let bindings = sigo_skills::export_migration_bindings(conn, bot_id)
+        .map_err(|err| StoreError::Io(std::io::Error::other(err)))?
+        .into_iter()
+        .map(|(skill_ref, enabled)| SkillsMigrationBinding { skill_ref, enabled })
+        .collect();
     Ok(SkillsMigrationBundle {
         format_version: 1,
         bundles: Vec::new(),
@@ -588,10 +364,11 @@ pub fn build_migration_bundle(
         .map_err(internal_err)?;
 
     let routine_rows: Vec<RoutineSummary> = routines
-        .store
-        .list_routines(Some(bot_id))
+        .list_routines_for_bot(bot_id)
         .map_err(internal_err)?;
-    let notifications_muted = routines.store.is_bot_muted(bot_id).map_err(internal_err)?;
+    let notifications_muted = routines
+        .is_bot_routine_muted(bot_id)
+        .map_err(internal_err)?;
     let mut routine_entries = Vec::with_capacity(routine_rows.len());
     for rtn in routine_rows {
         let trigger_val = rtn
@@ -604,8 +381,7 @@ pub fn build_migration_bundle(
             Some(TriggerOneof::Webhook(_))
         ) {
             routines
-                .store
-                .get_webhook_endpoint_by_routine_id(&rtn.id)
+                .webhook_endpoint_for_routine(&rtn.id)
                 .map_err(internal_err)?
                 .map(|ep| WebhookRouteMigrationRecord {
                     route_id: ep.route_id,
@@ -840,11 +616,6 @@ pub async fn export_bot_migration(
     })
 }
 
-struct PreparedWebhookKeys {
-    ingress_public_key: String,
-    ingress_private_key_pkcs8_b64: SecretString,
-}
-
 /// Handles `BotSnapshotsService/ImportMigration`.
 pub async fn import_bot_migration(
     bots: &Arc<BotsServiceState>,
@@ -935,7 +706,7 @@ pub async fn import_bot_migration(
 
     let env_id = bots.environment_id.clone();
     let env_name = bots.environment_name.clone();
-    let vault = routines.store.vault().clone();
+    let routines_for_import = Arc::clone(routines);
     let sqlite = bots.store.sqlite().clone();
     let timestamp = SystemClock.now().0;
     let imported_tasks_count = bundle.core.tasks.len() as u32;
@@ -964,15 +735,25 @@ pub async fn import_bot_migration(
                     &bundle.connector_grants,
                     UnixMs(timestamp),
                 )?;
-                let repoint_targets = import_routines_tx(
-                    &tx,
-                    &env_id,
-                    &target_bot_id,
-                    &bundle.routines,
-                    &prepared_keys,
-                    &vault,
-                    timestamp,
-                )?;
+                let repoint_targets = routines_for_import
+                    .import_migration_routines_tx(
+                        &tx,
+                        &env_id,
+                        &target_bot_id,
+                        &bundle.routines,
+                        &prepared_keys,
+                        timestamp,
+                    )
+                    .map_err(|err| StoreError::Io(std::io::Error::other(err)))?
+                    .into_iter()
+                    .map(|target| RepointWebhookRouteTarget {
+                        route_id: target.route_id,
+                        routine_id: target.routine_id,
+                        bot_id: target.bot_id,
+                        target_environment_id: target.target_environment_id,
+                        target_ingress_public_key: target.target_ingress_public_key,
+                    })
+                    .collect::<Vec<_>>();
                 tx.commit()?;
                 Ok((bot, repoint_targets, skills_count))
             })
@@ -1366,185 +1147,11 @@ fn import_skills_tx(
     skills: &SkillsMigrationBundle,
     timestamp: i64,
 ) -> Result<u32, StoreError> {
-    if !table_exists(tx, "skill_bot_bindings") {
-        return Ok(0);
-    }
-    let mut imported = 0u32;
-    for binding in &skills.bindings {
-        tx.execute(
-            "INSERT INTO skill_bot_bindings (bot_id, skill_ref, enabled, updated_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (bot_id, skill_ref) DO UPDATE SET
-                enabled = excluded.enabled,
-                updated_at = excluded.updated_at",
-            params![
-                bot_id,
-                binding.skill_ref,
-                i32::from(binding.enabled),
-                timestamp
-            ],
-        )?;
-        imported += 1;
-    }
-    Ok(imported)
-}
-
-fn import_routines_tx(
-    tx: &Connection,
-    env_id: &str,
-    bot_id: &str,
-    bundle: &BotRoutinesMigrationBundle,
-    prepared_keys: &HashMap<String, PreparedWebhookKeys>,
-    vault: &RoutineVault,
-    timestamp: i64,
-) -> Result<Vec<RepointWebhookRouteTarget>, StoreError> {
-    tx.execute(
-        "INSERT INTO routine_bot_preferences (bot_id, notifications_muted, updated_at)
-         VALUES (?1, ?2, ?3)
-         ON CONFLICT (bot_id) DO UPDATE SET
-            notifications_muted = excluded.notifications_muted,
-            updated_at = excluded.updated_at",
-        params![bot_id, i32::from(bundle.notifications_muted), timestamp],
-    )?;
-
-    let mut repoint_targets = Vec::new();
-    for entry in &bundle.routines {
-        tx.execute(
-            "DELETE FROM routine_routines WHERE id = ?1",
-            params![entry.id],
-        )?;
-
-        let (trigger_kind, parsed_trigger) = parse_routine_trigger_from_json(&entry.trigger)
-            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-        let next_run_at = initial_next_run_at(&entry.id, &parsed_trigger, entry.enabled, timestamp);
-
-        let mut stored_trigger = entry.trigger.clone();
-        if trigger_kind == "webhook"
-            && let Some(obj) = stored_trigger.as_object_mut()
-        {
-            obj.insert("relayRegistered".to_owned(), Value::Bool(true));
-        }
-        let trigger_json = serde_json::to_string(&stored_trigger)
-            .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-
-        tx.execute(
-            "INSERT INTO routine_routines (
-                id, environment_id, bot_id, name, instructions,
-                trigger_kind, trigger_json, model_slot, enabled, cooldown_ms,
-                last_notified_at, last_fired_at, next_run_at, version, created_at, updated_at
-             ) VALUES (
-                ?1, ?2, ?3, ?4, ?5,
-                ?6, ?7, ?8, ?9, ?10,
-                NULL, NULL, ?11, 1, ?12, ?12
-             )",
-            params![
-                entry.id,
-                env_id,
-                bot_id,
-                entry.name,
-                entry.instructions,
-                trigger_kind,
-                trigger_json,
-                entry.model_slot,
-                i32::from(entry.enabled),
-                entry.cooldown_ms,
-                next_run_at,
-                timestamp,
-            ],
-        )?;
-
-        if trigger_kind == "condition" {
-            let init = create_uninitialized_condition_state();
-            tx.execute(
-                "INSERT INTO routine_condition_states (
-                    routine_id, state, baseline_value, last_value, last_fingerprint,
-                    last_checked_at, triggered_at, rearmed_at, consecutive_errors, last_error, updated_at
-                 ) VALUES (?1, ?2, NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?3)
-                 ON CONFLICT (routine_id) DO UPDATE SET
-                    state = excluded.state,
-                    baseline_value = NULL,
-                    last_value = NULL,
-                    last_fingerprint = NULL,
-                    last_checked_at = NULL,
-                    triggered_at = NULL,
-                    rearmed_at = NULL,
-                    consecutive_errors = 0,
-                    last_error = NULL,
-                    updated_at = excluded.updated_at",
-                params![entry.id, init.state, timestamp],
-            )?;
-        }
-
-        if let Some(ref wh) = entry.webhook_route {
-            let keys = prepared_keys.get(&entry.id).ok_or_else(|| {
-                StoreError::Io(std::io::Error::other(format!(
-                    "Missing destination ingress key for routine {}",
-                    entry.id
-                )))
-            })?;
-            let priv_enc = vault
-                .encrypt(keys.ingress_private_key_pkcs8_b64.expose_secret())
-                .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
-            let hmac_enc = match wh.hmac_secret.as_ref() {
-                Some(secret) => Some(
-                    vault
-                        .encrypt(secret.expose_secret())
-                        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?,
-                ),
-                None => None,
-            };
-            let algo = if wh.hmac_algorithm.is_empty() {
-                "sha256"
-            } else {
-                wh.hmac_algorithm.as_str()
-            };
-            tx.execute(
-                "INSERT INTO routine_webhook_endpoints (
-                    route_id, routine_id, bot_id, environment_id, token_hash, url_origin,
-                    ingress_public_key, ingress_private_key_enc, hmac_secret_enc,
-                    hmac_header, hmac_algorithm, relay_registered, created_at, updated_at
-                 ) VALUES (
-                    ?1, ?2, ?3, ?4, ?5, ?6,
-                    ?7, ?8, ?9,
-                    ?10, ?11, 1, ?12, ?12
-                 )
-                 ON CONFLICT (route_id) DO UPDATE SET
-                    routine_id = excluded.routine_id,
-                    bot_id = excluded.bot_id,
-                    environment_id = excluded.environment_id,
-                    token_hash = excluded.token_hash,
-                    url_origin = excluded.url_origin,
-                    ingress_public_key = excluded.ingress_public_key,
-                    ingress_private_key_enc = excluded.ingress_private_key_enc,
-                    hmac_secret_enc = excluded.hmac_secret_enc,
-                    hmac_header = excluded.hmac_header,
-                    hmac_algorithm = excluded.hmac_algorithm,
-                    relay_registered = excluded.relay_registered,
-                    updated_at = excluded.updated_at",
-                params![
-                    wh.route_id,
-                    entry.id,
-                    bot_id,
-                    env_id,
-                    wh.token_hash,
-                    wh.url_origin,
-                    keys.ingress_public_key,
-                    priv_enc,
-                    hmac_enc,
-                    wh.hmac_header,
-                    algo,
-                    timestamp,
-                ],
-            )?;
-            repoint_targets.push(RepointWebhookRouteTarget {
-                route_id: wh.route_id.clone(),
-                routine_id: entry.id.clone(),
-                bot_id: bot_id.to_owned(),
-                target_environment_id: env_id.to_owned(),
-                target_ingress_public_key: keys.ingress_public_key.clone(),
-            });
-        }
-    }
-
-    Ok(repoint_targets)
+    let bindings: Vec<(String, bool)> = skills
+        .bindings
+        .iter()
+        .map(|binding| (binding.skill_ref.clone(), binding.enabled))
+        .collect();
+    sigo_skills::import_migration_bindings(tx, bot_id, &bindings, timestamp)
+        .map_err(|err| StoreError::Io(std::io::Error::other(err)))
 }
