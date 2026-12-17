@@ -139,7 +139,7 @@ fn incremental_update_only_carries_changed_sections_and_reconstructs_next_snapsh
     assert_eq!(
         full.push_alerts,
         Some(RuntimeBotPushAlertList {
-            items: first.push_alerts.clone()
+            items: first.push_alerts
         })
     );
 }

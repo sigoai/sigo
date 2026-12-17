@@ -156,14 +156,14 @@ mod tests {
             title: "Iris".to_owned(),
             message: "#2 Merge main · Guardrail".to_owned(),
             tail: vec!["Approval required.".to_owned()],
-            options: (category == "question")
-                .then(|| {
-                    vec![RuntimeBotPushOption {
-                        key: "a".to_owned(),
-                        label: "main".to_owned(),
-                    }]
-                })
-                .unwrap_or_default(),
+            options: if category == "question" {
+                vec![RuntimeBotPushOption {
+                    key: "a".to_owned(),
+                    label: "main".to_owned(),
+                }]
+            } else {
+                Vec::new()
+            },
             created_at,
             resolved,
             expires_at_ms,

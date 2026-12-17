@@ -104,7 +104,7 @@ async fn runtime_publishes_owner_only_snapshot_and_pushes_incremental_updates() 
         .unwrap()
         .expect("snapshot present");
     assert!(snapshot.has_configured_work);
-    assert_eq!(snapshot.demand.unwrap().wake_now, false);
+    assert!(!snapshot.demand.unwrap().wake_now);
     assert_eq!(snapshot.bots[0].name, "Sentinel");
 
     let pushed = tokio::time::timeout(Duration::from_secs(5), async {

@@ -178,6 +178,7 @@ impl ConnectorsServiceState {
         .map_err(internal_err)?
         .map_err(internal_err)?;
 
+        self.notify_changed();
         Ok(SaveMcpServerResponse {
             connection: Some(connection),
             manifest: Some(manifest),
@@ -261,6 +262,7 @@ impl ConnectorsServiceState {
                 .map_err(internal_err)?
                 .ok_or_else(|| connection_not_found(&req.connection_id))?;
 
+        self.notify_changed();
         Ok(RefreshMcpServerResponse {
             connection: Some(updated),
             manifest: Some(next_manifest),
@@ -358,6 +360,7 @@ impl ConnectorsServiceState {
                 .map_err(internal_err)?
                 .ok_or_else(|| connection_not_found(&req.connection_id))?;
 
+        self.notify_changed();
         Ok(ApproveMcpDriftResponse {
             connection: Some(updated),
             manifest: Some(reapproved),
@@ -388,6 +391,7 @@ impl ConnectorsServiceState {
         if !deleted {
             return Err(connection_not_found(&req.connection_id));
         }
+        self.notify_changed();
         Ok(RemoveMcpServerResponse {
             removed: true,
             connection_id: req.connection_id,

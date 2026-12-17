@@ -327,12 +327,26 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                     let snapshot = sigo_protocol::runtime_state::read_runtime_state(&probe_state_dir)
                         .ok()
                         .flatten();
-                    let snapshot_is_fresh = match (
-                        std::fs::metadata(&snapshot_path).and_then(|meta| meta.modified()),
-                        std::fs::metadata(&db_path).and_then(|meta| meta.modified()),
-                    ) {
-                        (Ok(snapshot_time), Ok(db_time)) => snapshot_time >= db_time,
-                        (Ok(_), Err(_)) => true,
+                    let snapshot_time =
+                        std::fs::metadata(&snapshot_path).and_then(|meta| meta.modified());
+                    let mut database_time: Option<std::time::SystemTime> = None;
+                    for suffix in ["", "-wal", "-shm"] {
+                        let path = if suffix.is_empty() {
+                            db_path.clone()
+                        } else {
+                            probe_state_dir.join(format!("bots.sqlite{suffix}"))
+                        };
+                        if let Ok(modified) = std::fs::metadata(path).and_then(|meta| meta.modified())
+                        {
+                            database_time = Some(match database_time {
+                                Some(current) => current.max(modified),
+                                None => modified,
+                            });
+                        }
+                    }
+                    let snapshot_is_fresh = match (snapshot_time, database_time) {
+                        (Ok(snapshot), Some(database)) => snapshot >= database,
+                        (Ok(_), None) => true,
                         _ => false,
                     };
                     if let Some(snapshot) = snapshot.filter(|_| snapshot_is_fresh) {

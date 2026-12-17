@@ -461,6 +461,10 @@ pub async fn serve_runtime_unix_stream_with_lifecycle(
             publisher.notify();
         }));
     }
+    if let Some(conn_state) = &connectors_state {
+        let publisher = state_publisher.clone();
+        conn_state.set_on_change(Arc::new(move || publisher.publish_now()));
+    }
 
     let snapshot_publisher = BotSnapshotPublisher::open(
         config.state_dir.clone(),
