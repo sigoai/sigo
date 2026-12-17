@@ -2347,3 +2347,30 @@ fn parse_proto_intent(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn antigravity_preset_launches_native_agy_without_hooks_or_add_dir() {
+        let launch = ParsedTerminalLaunch::AgentPreset(ParsedAgentPreset::Antigravity);
+        assert_eq!(ParsedAgentPreset::Antigravity.program(), "agy");
+
+        let argv = terminal_argv("/bin/zsh", &launch, &[]);
+        let joined = argv.join(" ");
+        assert!(
+            joined.contains("agy <&3 >&4 2>&5 3<&- 4>&- 5>&-"),
+            "expected native agy command, got: {joined}"
+        );
+        assert!(
+            !joined.contains("--add-dir"),
+            "unexpected --add-dir in {joined}"
+        );
+        assert!(
+            !joined.contains("--settings"),
+            "unexpected --settings in {joined}"
+        );
+        assert!(!joined.contains("hooks"), "unexpected hooks in {joined}");
+    }
+}

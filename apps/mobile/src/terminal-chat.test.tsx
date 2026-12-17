@@ -170,10 +170,11 @@ test("agent-reported Claude Code has a Chat source, Codex only with Sigo's Chat 
   expect(hasChatSource(undefined, true)).toBe(false);
 });
 
-test("Antigravity has no Chat source until its native adapter is wired", () => {
+test("Antigravity has a Chat source whether hand-typed or launched from Create menu", () => {
   const antigravity = { key: "antigravity", name: "Antigravity", agent: true };
-  expect(hasChatSource(antigravity, true)).toBe(false);
-  expect(hasChatSource(antigravity, false)).toBe(false);
+  expect(hasChatSource(antigravity, true)).toBe(true);
+  expect(hasChatSource(antigravity, false)).toBe(true);
+  expect(hasChatSource({ ...antigravity, agent: false }, false)).toBe(false);
 });
 
 test("draws the conversation, its request card from the Inbox, and answers through Quick reply", async () => {

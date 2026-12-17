@@ -16,9 +16,9 @@ describe("Chat source", () => {
     expect(missingChatSource("codex", false)).toBe("not_launched_by_sigo");
   });
 
-  test("Antigravity reports unsupported_agent until its native adapter is wired", () => {
-    expect(missingChatSource("antigravity", true)).toBe("unsupported_agent");
-    expect(missingChatSource("antigravity", false)).toBe("unsupported_agent");
+  test("Antigravity uses its native transcript adapter whether hand-typed or launched from Create menu", () => {
+    expect(missingChatSource("antigravity", true)).toBeUndefined();
+    expect(missingChatSource("antigravity", false)).toBeUndefined();
     expect(missingChatSource("agy", true)).toBe("unsupported_agent");
     expect(missingChatSource("opencode", true)).toBe("unsupported_agent");
   });
@@ -32,8 +32,9 @@ describe("agent registry", () => {
       name: "Antigravity",
       runtime: "antigravity",
       program: "antigravity",
+      source: "transcript",
     });
-    expect(chatAgent("antigravity")?.source).toBeUndefined();
+    expect(chatAgent("antigravity")?.hook).toBeUndefined();
     expect(chatAgent("agy")).toBeUndefined();
     expect(chatAgent("claude")).toBeUndefined();
     expect(chatAgent("__proto__")).toBeUndefined();

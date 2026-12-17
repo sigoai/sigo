@@ -31,6 +31,8 @@ use sigo_protocol::conversations::v1::{
 use tokio::sync::{mpsc, watch};
 
 use crate::agents::projection::ANSWER_KEY_PAUSE_MS;
+use crate::conversations::agy::AgyAdapter;
+use crate::conversations::agy::resolve::resolve_agy_home;
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget};
 use crate::conversations::claude::{ClaudeAdapter, parse_iso_unix_ms};
 use crate::conversations::codex::CodexAdapter;
@@ -113,6 +115,7 @@ pub fn resolve_claude_home() -> PathBuf {
 pub struct AdapterPaths {
     pub state_dir: PathBuf,
     pub claude_home: PathBuf,
+    pub agy_home: PathBuf,
     pub hook_reports_dir: PathBuf,
 }
 
@@ -121,6 +124,7 @@ impl AdapterPaths {
         Self {
             state_dir: state_dir.to_path_buf(),
             claude_home: resolve_claude_home(),
+            agy_home: resolve_agy_home(),
             hook_reports_dir: state_dir.join("codex-chat"),
         }
     }
@@ -279,6 +283,13 @@ pub enum ResolvedWithAdapter {
 pub enum FeedEvent {
     Entries(Vec<ConversationEntry>),
     Config(Vec<ConfigOption>),
+    /// The agent switched conversations inside the same terminal (for example `/clear` or
+    /// `/resume`). Replaces the feed's history and emits a fresh `OpenedEvent`.
+    Reopened {
+        conversation_id: String,
+        history: Vec<ConversationEntry>,
+        latest_count: usize,
+    },
     Unreadable,
 }
 
@@ -337,6 +348,23 @@ impl OpenFeed {
         let page = latest_within_budget(&self.history[..self.from], count, FRAME_ENTRIES_BUDGET);
         self.from = self.from.saturating_sub(page.len());
         (page, self.from > 0)
+    }
+
+    /// Replaces conversation history after an in-place conversation switch (`/clear` or `/resume`),
+    /// returning the opening window and whether older entries remain.
+    pub fn reopen(
+        &mut self,
+        conversation_id: String,
+        history: Vec<ConversationEntry>,
+        latest_count: usize,
+    ) -> (Vec<ConversationEntry>, bool) {
+        let latest = latest_within_budget(&history, latest_count, FRAME_ENTRIES_BUDGET);
+        let from = history.len().saturating_sub(latest.len());
+        self.conversation_id = conversation_id;
+        self.history = history;
+        self.from = from;
+        self.initial_more = from > 0;
+        (latest, from > 0)
     }
 
     /// Cancels all background watchers and transcript tails immediately (zero idle wakeups).
@@ -531,6 +559,12 @@ pub trait ChatAdapter: Send + Sync + 'static {
         default_detect_open_question(current, entries)
     }
 
+    /// Whether `SendMessage` should inspect the terminal screen via [`Self::detect_screen`] before
+    /// pasting input into the terminal.
+    fn checks_screen_before_send(&self) -> bool {
+        false
+    }
+
     /// Inspects a terminal screen snapshot for input readiness or screen-based permission prompts.
     /// Defaults to `ScreenState::Ready` until SIGO-1035 and SIGO-1036 wire screen parsers.
     fn detect_screen(&self, _screen_text: &str) -> ScreenState {
@@ -602,6 +636,7 @@ impl ChatAdapterRegistry {
         let mut registry = Self::new();
         registry.register(Arc::new(ClaudeAdapter));
         registry.register(Arc::new(CodexAdapter));
+        registry.register(Arc::new(AgyAdapter::new()));
         registry
     }
 

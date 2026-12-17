@@ -2,6 +2,7 @@
 //! (ADR-0012, ADR-0027, ADR-0072, SIGO-845).
 
 pub mod adapter;
+pub mod agy;
 pub mod budget;
 pub mod claude;
 pub mod codex;
