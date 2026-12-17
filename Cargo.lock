@@ -2348,6 +2348,7 @@ dependencies = [
  "sigo-rpc",
  "sigo-service-client",
  "sigo-store",
+ "sigo-terminal-streams",
  "sigo-types",
  "thiserror",
  "tokio",
@@ -2556,6 +2557,31 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "wgpu",
+]
+
+[[package]]
+name = "sigo-terminal-streams"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "herdr-client",
+ "proptest",
+ "prost",
+ "serde",
+ "serde_json",
+ "sigo-channel",
+ "sigo-host-core",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-records",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
