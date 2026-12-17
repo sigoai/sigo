@@ -1,0 +1,153 @@
+approval_required / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+approval_required / terminal-list | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"The operation requires approval in Inbox.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+approval_required / device-approval | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"The operation requires approval in Inbox.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+approval_required / explainer-list | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"The operation requires approval in Inbox.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+approval_required / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo workspace list"}} | 
+approval_required / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+approval_required / api-status | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"Daemon detail.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+approval_required / api-owner-device | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"The operation requires approval in Inbox.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+approval_required / api-terminal-write | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"The operation requires approval in Inbox.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+caller_identity_unavailable / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+caller_identity_unavailable / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not verify the calling process.","next":"Check the local core and try again from an ordinary shell."}} | 
+caller_identity_unavailable / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not verify the calling process.","next":"Check the local core and try again from an ordinary shell."}} | 
+caller_identity_unavailable / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not verify the calling process.","next":"Check the local core and try again from an ordinary shell."}} | 
+caller_identity_unavailable / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo workspace list"}} | 
+caller_identity_unavailable / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+caller_identity_unavailable / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the local core and try again from an ordinary shell.","requestId":"req-1"}} | 
+caller_identity_unavailable / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not verify the calling process.","next":"Check the local core and try again from an ordinary shell."}} | 
+caller_identity_unavailable / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not verify the calling process.","next":"Check the local core and try again from an ordinary shell."}} | 
+approval_unavailable / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+approval_unavailable / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not create an approval Request.","next":"Resolve pending Requests in Inbox and try again."}} | 
+approval_unavailable / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not create an approval Request.","next":"Resolve pending Requests in Inbox and try again."}} | 
+approval_unavailable / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not create an approval Request.","next":"Resolve pending Requests in Inbox and try again."}} | 
+approval_unavailable / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo workspace list"}} | 
+approval_unavailable / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+approval_unavailable / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Resolve pending Requests in Inbox and try again.","requestId":"req-1"}} | 
+approval_unavailable / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not create an approval Request.","next":"Resolve pending Requests in Inbox and try again."}} | 
+approval_unavailable / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not create an approval Request.","next":"Resolve pending Requests in Inbox and try again."}} | 
+remote_write_disabled / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+remote_write_disabled / terminal-list | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Cross-Computer writes are disabled by a Computer service.","next":"Run sigo update on the selected Computer."}} | 
+remote_write_disabled / device-approval | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Cross-Computer writes are disabled by a Computer service.","next":"Run sigo update on the selected Computer."}} | 
+remote_write_disabled / explainer-list | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Cross-Computer writes are disabled by a Computer service.","next":"Run sigo update on the selected Computer."}} | 
+remote_write_disabled / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo workspace list"}} | 
+remote_write_disabled / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+remote_write_disabled / api-status | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Daemon detail.","next":"Enable remote writes and retry.","requestId":"req-1"}} | 
+remote_write_disabled / api-owner-device | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Cross-Computer writes are disabled by a Computer service.","next":"Run sigo update on the selected Computer."}} | 
+remote_write_disabled / api-terminal-write | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Cross-Computer writes are disabled by a Computer service.","next":"Run sigo update on the selected Computer."}} | 
+update_client / status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Update the CLI to negotiate with the Host daemon.","next":"Install the latest Sigo CLI."}} | 
+update_client / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service requires a newer Sigo CLI.","next":"sigo update"}} | 
+update_client / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"daemon requires client update (daemon version: None)","next":"sigo device list"}} | 
+update_client / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+update_client / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
+update_client / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+update_client / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo update"}} | 
+update_client / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service requires a newer Sigo CLI.","next":"sigo update"}} | 
+update_client / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service requires a newer Sigo CLI.","next":"sigo update"}} | 
+update_daemon / status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Update the Host daemon to negotiate with the CLI.","next":"Update Sigo on this computer and restart the Computer service."}} | 
+update_daemon / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+update_daemon / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"client requires daemon update (daemon version: None)","next":"sigo device list"}} | 
+update_daemon / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+update_daemon / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
+update_daemon / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+update_daemon / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Update Sigo and restart the Computer service."}} | 
+update_daemon / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+update_daemon / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+unimplemented / status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Update the Host daemon to negotiate with the CLI.","next":"Update Sigo on this computer and restart the Computer service."}} | 
+unimplemented / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+unimplemented / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"client requires daemon update (daemon version: None)","next":"sigo device list"}} | 
+unimplemented / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+unimplemented / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
+unimplemented / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+unimplemented / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Update Sigo and restart the Computer service."}} | 
+unimplemented / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+unimplemented / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+permission_denied / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+permission_denied / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+permission_denied / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by local Computer service.","next":"sigo status"}} | 
+permission_denied / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+permission_denied / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
+permission_denied / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+permission_denied / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo doctor"}} | 
+permission_denied / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+permission_denied / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+unauthenticated / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+unauthenticated / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+unauthenticated / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by local Computer service.","next":"sigo status"}} | 
+unauthenticated / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+unauthenticated / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
+unauthenticated / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+unauthenticated / api-status | 3 | {"schemaVersion":1,"type":"error","error":{"code":"sign_in_required","message":"Daemon detail.","next":"sigo login"}} | 
+unauthenticated / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+unauthenticated / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+session_required / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+session_required / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+session_required / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+session_required / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Explainer and try again."}} | 
+session_required / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo workspace list"}} | 
+session_required / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+session_required / api-status | 3 | {"schemaVersion":1,"type":"error","error":{"code":"sign_in_required","message":"Daemon detail.","next":"sigo login"}} | 
+session_required / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+session_required / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+sign_in_required / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+sign_in_required / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+sign_in_required / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+sign_in_required / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Explainer and try again."}} | 
+sign_in_required / workspace-list | 3 | {"schemaVersion":1,"type":"error","error":{"code":"sign_in_required","message":"Daemon detail.","next":"sigo login"}} | 
+sign_in_required / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+sign_in_required / api-status | 3 | {"schemaVersion":1,"type":"error","error":{"code":"sign_in_required","message":"Daemon detail.","next":"sigo login"}} | 
+sign_in_required / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+sign_in_required / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+account_mismatch / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+account_mismatch / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+account_mismatch / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+account_mismatch / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Explainer and try again."}} | 
+account_mismatch / workspace-list | 4 | {"schemaVersion":1,"type":"error","error":{"code":"account_mismatch","message":"Daemon detail.","next":"sigo unlink"}} | 
+account_mismatch / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+account_mismatch / api-status | 4 | {"schemaVersion":1,"type":"error","error":{"code":"account_mismatch","message":"Daemon detail.","next":"sigo status"}} | 
+account_mismatch / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+account_mismatch / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+usage / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+usage / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+usage / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+usage / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Explainer and try again."}} | 
+usage / workspace-list | 2 | {"schemaVersion":1,"type":"error","error":{"code":"usage","message":"Daemon detail.","next":"sigo workspace list"}} | 
+usage / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+usage / api-status | 2 | {"schemaVersion":1,"type":"error","error":{"code":"usage","message":"Daemon detail.","next":"sigo api --help"}} | 
+usage / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+usage / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+core_unavailable / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+core_unavailable / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+core_unavailable / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+core_unavailable / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Explainer and try again."}} | 
+core_unavailable / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo workspace list"}} | 
+core_unavailable / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+core_unavailable / api-status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Daemon detail.","next":"sigo status"}} | 
+core_unavailable / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+core_unavailable / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+terminal_unavailable / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+terminal_unavailable / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+terminal_unavailable / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+terminal_unavailable / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Explainer and try again."}} | 
+terminal_unavailable / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo workspace list"}} | 
+terminal_unavailable / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+terminal_unavailable / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Computer service with sigo status."}} | 
+terminal_unavailable / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+terminal_unavailable / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+other_code / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+other_code / terminal-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+other_code / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+other_code / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Explainer and try again."}} | 
+other_code / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo workspace list"}} | 
+other_code / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+other_code / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Computer service with sigo status."}} | 
+other_code / api-owner-device | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+other_code / api-terminal-write | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+no_code / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+no_code / terminal-list | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
+no_code / device-approval | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"RPC call failed: Daemon detail.","next":"sigo device list"}} | 
+no_code / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+no_code / workspace-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
+no_code / explainer-publish | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm the publication request.","next":"Check the Workbench Inbox and Explainers before retrying."}} | 
+no_code / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"Check the Computer service with sigo status."}} | 
+no_code / api-owner-device | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
+no_code / api-terminal-write | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
