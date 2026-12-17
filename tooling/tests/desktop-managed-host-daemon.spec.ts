@@ -13,7 +13,7 @@ import { codingPlanTarget } from "../../contexts/model-access/src/contract.ts";
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { localBotTransport, withLocalDaemon } from "./desktop-daemon-client.ts";
+import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import {
   createDevice,
@@ -178,21 +178,20 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
     const desktopKeys = original.keys + Buffer.from(desktopInput).toString("hex");
     await expect.poll(readProbe).toMatchObject({ pid: original.pid, keys: desktopKeys });
 
-    const bots = localBotTransport(stateDirectory);
     await withLocalDaemon(stateDirectory, ({ rpc }) => detectCliAgents(rpc));
-    const { bot } = await createBot(bots, {
-      name: "Managed Bot",
-      preset: "blank",
-      avatar: { seed: 8, tone: 2 },
-    });
+    const { bot } = await withLocalDaemon(stateDirectory, ({ rpc }) =>
+      createBot(rpc, { name: "Managed Bot", preset: "blank", avatar: { seed: 8, tone: 2 } }),
+    );
     await withLocalDaemon(stateDirectory, ({ rpc }) =>
       updateModelSlots(rpc, { botId: bot.id, brain: codingPlanTarget("codex") }),
     );
-    await sendBotMessage(bots, {
-      botId: bot.id,
-      text: "Wait for Desktop to quit.",
-      operationId: "desktop-quit",
-    });
+    await withLocalDaemon(stateDirectory, ({ rpc }) =>
+      sendBotMessage(rpc, {
+        botId: bot.id,
+        text: "Wait for Desktop to quit.",
+        operationId: "desktop-quit",
+      }),
+    );
     await expect.poll(() => existsSync(model.started)).toBe(true);
 
     const channel = await openDeviceRecords(target, device, phoneSession);
@@ -257,7 +256,7 @@ test("paired phone keeps its live terminal and an active Bot finishes after Desk
     });
     await expect
       .poll(async () => {
-        const detail = await getBot(bots, bot.id);
+        const detail = await withLocalDaemon(stateDirectory, ({ rpc }) => getBot(rpc, bot.id));
         return detail.items.some(
           (item) =>
             item.kind === "assistant_message" &&

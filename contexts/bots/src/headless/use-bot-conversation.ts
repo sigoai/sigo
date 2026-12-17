@@ -116,10 +116,9 @@ export function useBotConversationSubscription(
     });
     if (avoidWake) return unregister;
     const detailKey = [...botQueryKeys.detail(client.environmentKey, botId), "live"];
-    void runBotStream(client.transport, {
+    void runBotStream(client.rpc, {
       botId,
       signal: controller.signal,
-      onCaughtUp: () => conversation.resume(),
       onEvent(event) {
         if (event.kind === "heartbeat") return;
         if (event.kind === "snapshot" && event.environmentId !== client.environmentId) return;

@@ -1,5 +1,3 @@
-import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
-import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import {
   ChannelPendingTrust,
   ChannelRevoked,
@@ -125,8 +123,7 @@ export function serveChannelOperation(
         input.path,
         {
           priority: input.priority,
-          compressible:
-            input.path === FILES_CHANNEL_PATH || input.path === CONVERSATIONS_CHANNEL_PATH,
+          compressible: false,
         },
         signal,
       );

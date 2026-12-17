@@ -24,8 +24,6 @@ const targets = new Map<string, Target>();
 const connections = new Map<string, Target>();
 const speculative = new Set<string>();
 
-const PROTO_MOBILE_NOTIFICATIONS_PATHS = new Set(["/api/push/register", "/api/inbox/open"]);
-
 const protoMobileHandlers = {
   openProtoRequest(
     session: Parameters<
@@ -38,9 +36,7 @@ const protoMobileHandlers = {
     >[3],
   ) {
     if (path === CHANNEL_PING_PATH) return undefined;
-    return import("@sigo/environment/proto-relay").then(async (mod) => {
-      const pending = mod.createProtoChannelRequestHandler()(session, path, body, options);
-      if (pending) return pending;
+    return (async () => {
       const encoder = new TextEncoder();
       if (path === followUpAuthorizationPath || path === followUpResponderProbePath) {
         const { openMobileExplainerChannelRequest } =
@@ -60,21 +56,6 @@ const protoMobileHandlers = {
           },
         };
       }
-      if (PROTO_MOBILE_NOTIFICATIONS_PATHS.has(path)) {
-        const { callProtoNotificationsChannelRoute } = await import("@sigo/notifications/proto");
-        const reply = await callProtoNotificationsChannelRoute(session, path, body, options.signal);
-        if (reply) {
-          const bytes = encoder.encode(JSON.stringify(reply.body ?? {}));
-          return {
-            head: { status: reply.status, headers: { "content-type": "application/json" } },
-            body: {
-              async *[Symbol.asyncIterator]() {
-                yield bytes;
-              },
-            },
-          };
-        }
-      }
       return {
         head: { status: 404, headers: { "content-type": "application/json" } },
         body: {
@@ -83,7 +64,7 @@ const protoMobileHandlers = {
           },
         },
       };
-    });
+    })();
   },
   openProtoStream(
     session: Parameters<

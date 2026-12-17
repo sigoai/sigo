@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import { BOT_API_PATHS } from "../../contexts/bots/src/contract.ts";
+import { BotsService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 // SIGO-816 end-to-end verification of the unified contextual Right rail for Bot home (ADR-0071, Decision 0133):
 // - Space (Files) <-> Bot (Bot home) <-> Workspaces (none) mutual exclusion and instant profile snap
@@ -310,8 +311,8 @@ test.describe("Unified contextual Right rail & Bot home (SIGO-816)", () => {
       await expect(homePanel).toBeVisible();
 
       // Hold Nova's Secure channel conversation fetch and stream to observe the flat right-rail loading skeleton (zero collapse flicker), then delete Nova so releasing returns a real 404.
-      await apiProbe.hold(BOT_API_PATHS.get, novaId);
-      await apiProbe.hold(BOT_API_PATHS.stream, novaId);
+      await apiProbe.hold(BotsService.method.getBot.path, novaId);
+      await apiProbe.hold(BotsService.method.streamBots.path, novaId);
 
       await sidebar.locator(`[data-slot="bot-row"][data-bot-id="${novaId}"]`).click();
       await expect(page).toHaveURL(new RegExp(`/bots/${novaId}$`));

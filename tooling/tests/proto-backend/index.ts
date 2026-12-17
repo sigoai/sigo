@@ -52,11 +52,7 @@ export {
   streamProtoLayoutWatchAsNdjsonResponse,
 } from "./layout.ts";
 export { registerProtoModelAccessRoutes } from "./model-access.ts";
-export {
-  callProtoNotificationsAsResponse,
-  isProtoNotificationsPath,
-  registerProtoNotificationsRoutes,
-} from "./notifications.ts";
+export { callProtoNotificationsRoute, registerProtoNotificationsRoutes } from "./notifications.ts";
 export { registerProtoRoutineRoutes } from "./routines.ts";
 export { registerProtoSkillRoutes } from "./skills.ts";
 export { registerProtoWorktreeRoutes } from "./worktree.ts";

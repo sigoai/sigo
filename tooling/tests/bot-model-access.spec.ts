@@ -12,14 +12,12 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import {
-  BOT_API_PATHS,
-  BOT_CONVERSATION_PROTOCOL_VERSION,
-} from "../../contexts/bots/src/contract.ts";
+import { BOT_CONVERSATION_PROTOCOL_VERSION } from "../../contexts/bots/src/contract.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 // SIGO-374 / SIGO-637 / SIGO-804: the Bot settings `Model` section (ADR-0057, ADR-0070, decisions
 // 0122 and 0137). Provider, Model and Thinking value rows: the Provider menu lists coding plans and

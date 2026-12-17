@@ -8,10 +8,9 @@ import { z } from "zod";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createEnvironment, link, readLinkTag } from "../../apps/server/test/environments.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
-import { beginChannelGrant } from "../../contexts/access/src/channel-client.ts";
 import { AccountApi } from "../../contexts/accounts/src/client.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import { beginProtoChannelGrant } from "../../contexts/environment/src/client/proto-relay.ts";
+import { beginGrantEnrollment } from "../../contexts/environment/src/client/device-enrollment.ts";
 import {
   createCertifiedChannelConnector,
   createChannelManager,
@@ -105,7 +104,6 @@ export async function fixtureSecureChannel(
   const environment = directory.environments.find(({ id }) => id === environmentId);
   if (!environment?.channelKeyCertificate) throw new Error("Missing Environment certificate.");
   const useProto = isProtoTestBackend();
-  const grantStarter = useProto ? beginProtoChannelGrant : beginChannelGrant;
   const connect = createCertifiedChannelConnector({
     environmentId,
     identityPin: environment.publicKey,
@@ -132,7 +130,7 @@ export async function fixtureSecureChannel(
       ).carrier,
     ...(enroll && {
       enrollment: (signal) =>
-        grantStarter(
+        beginGrantEnrollment(
           {
             key: device.key,
             pin: environment.publicKey,

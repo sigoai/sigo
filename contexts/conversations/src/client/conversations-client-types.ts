@@ -1,3 +1,4 @@
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import type { TopicCursor } from "@sigo/relay/contract";
 import { type TerminalImageType, type TerminalReference } from "@sigo/terminals/contract";
 
@@ -12,6 +13,8 @@ import {
   type ConversationStopFailure,
   type ConversationsEndReason,
   type ConversationsErrorCode,
+  type ConversationsRequest,
+  type ConversationsResponse,
   type ConversationUnavailableReason,
 } from "../contract.ts";
 import {
@@ -32,7 +35,7 @@ export interface ConversationDisplayOptions {
 }
 
 // React-free Chat channel client (ADR-0012, SIGO-490): one multiplexed channel per Environment, one subscription
-// per watched terminal, deduplicated by entry source id. Platform shells inject the transport. A dropped channel
+// per watched terminal, deduplicated by entry source id. A dropped channel
 // reconnects with backoff and reopens every watched conversation, like the Files channel client.
 
 export type ConversationState =
@@ -54,28 +57,36 @@ export type ConversationState =
   | { readonly status: "error"; readonly code: ConversationsErrorCode }
   | { readonly status: "closed"; readonly reason?: ConversationsEndReason };
 
-export interface ConversationsTransportEvents {
-  open(): void;
-  message(data: string | Uint8Array): void;
+/** One request on the channel. Image slices carry raw bytes; everything else matches the domain request. */
+export type ConversationsChannelRequest =
+  | Exclude<ConversationsRequest, { readonly op: "image" }>
+  | (Omit<Extract<ConversationsRequest, { readonly op: "image" }>, "data"> & {
+      readonly data: Uint8Array<ArrayBuffer>;
+    });
+
+export interface ConversationsChannelEvents {
+  message(response: ConversationsResponse): void;
   close(): void;
 }
 
-export interface ConversationsTransport {
-  send(bytes: Uint8Array<ArrayBuffer>): void;
+/** One open `ConversationsService/Channel` call. */
+export interface ConversationsChannel {
+  send(request: ConversationsChannelRequest): void;
   close(): void;
 }
 
-export interface ConversationsClientOptions {
-  /** Opens the transport; call `events.open()` once it can send. May be async, and may throw. */
-  readonly connect: (
-    events: ConversationsTransportEvents,
-  ) => ConversationsTransport | Promise<ConversationsTransport>;
+export interface ConversationsStoreOptions {
   /** The channel ended for a reason the shell should act on (for example `access_revoked`). */
   readonly onEnd?: ((reason: ConversationsEndReason) => void) | undefined;
   readonly reconnectBaseDelayMs?: number | undefined;
   readonly reconnectMaxDelayMs?: number | undefined;
   /** How long a conversation stays open after its last watcher leaves (default 60 s), so a pane that comes back shows it at once. */
   readonly closeDelayMs?: number | undefined;
+}
+
+export interface ConversationsClientOptions extends ConversationsStoreOptions {
+  /** The Environment's shared RPC client; the channel opens on it while a conversation is watched. */
+  readonly rpc: DaemonRpcClient;
 }
 
 export interface ConversationsClient {
@@ -163,8 +174,6 @@ export interface Subscription {
   /** Set while no one watches: the close waits in case the pane comes back. */
   closeTimer?: ReturnType<typeof setTimeout>;
 }
-
-export const encoder: TextEncoder = new TextEncoder();
 
 /** One object, so React's repeated store reads of an unwatched terminal see the same state. */
 export const LOADING: ConversationState = { status: "loading" };

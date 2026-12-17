@@ -1,13 +1,14 @@
-import type { ChannelGrantOptions } from "@sigo/access/channel-client";
 import type { ApprovalStatus } from "@sigo/access/contract";
 import {
   decodeOpenHeader,
   encodeMessageFrame,
   encodeTrailerFrame,
+  ConversationsService,
   EnvironmentService,
   StatusCode,
   TerminalService,
 } from "@sigo/daemon-protocol";
+import type { GrantEnrollmentOptions } from "@sigo/environment/device-enrollment";
 import {
   ChannelPendingTrust,
   ChannelRevoked,
@@ -30,12 +31,12 @@ const fixture = vi.hoisted(() => ({
   fenced: false,
   needsGrant: false,
   grantCount: 0,
-  grant: undefined as ChannelGrantOptions | undefined,
+  grant: undefined as GrantEnrollmentOptions | undefined,
   enrollment: undefined as ReturnType<typeof Promise.withResolvers<void>> | undefined,
   cancel: vi.fn(),
 }));
 
-async function mockBeginGrant(grant: ChannelGrantOptions) {
+async function mockBeginGrant(grant: GrantEnrollmentOptions) {
   fixture.grantCount++;
   fixture.grant = grant;
   return {
@@ -53,13 +54,9 @@ async function mockBeginGrant(grant: ChannelGrantOptions) {
   };
 }
 
-vi.mock("@sigo/access/channel-client", () => ({
-  beginChannelGrant: mockBeginGrant,
-}));
-
-vi.mock("@sigo/environment/proto-relay", async (original) => ({
-  ...(await original<typeof import("@sigo/environment/proto-relay")>()),
-  beginProtoChannelGrant: mockBeginGrant,
+vi.mock("@sigo/environment/device-enrollment", async (original) => ({
+  ...(await original<typeof import("@sigo/environment/device-enrollment")>()),
+  beginGrantEnrollment: mockBeginGrant,
 }));
 
 vi.mock("@sigo/relay/channel-client", async (original) => ({
@@ -242,15 +239,17 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
   const first = relayConnectionFor(service, "env-1");
   expect(relayConnectionFor(service, "env-1")).toBe(first);
   const signal = new AbortController().signal;
-  const [reply, terminal, chat, files] = await Promise.all([
+  const [reply, terminal, , files] = await Promise.all([
     first.post("/api/terminals", {}, signal),
     first.openRecords?.(signal),
-    first.openRecords?.(signal, "conversations"),
+    // The fixture answers no Chat request, so the call ends once its stream is open.
+    Array.fromAsync(first.rpc.bidiStream(ConversationsService.method.channel, [])).catch(
+      () => undefined,
+    ),
     first.openRecords?.(signal, "files"),
   ]);
   expect(await readJson(reply)).toEqual({ environmentId: "env-1", name: "Fixture", cores: [] });
   terminal?.close();
-  chat?.close();
   files?.close();
   expect(fixture.carrierTargets).toEqual(["https://relay.example.test"]);
   expect(fixture.opens).toBe(1);
@@ -258,7 +257,7 @@ test("requests and terminal, Chat, and Files share one channel on the Relay disc
     expect.arrayContaining([
       { method: "/sigo.terminal.v1.TerminalService/ListCatalog" },
       { method: "/sigo.terminal.v1.TerminalService/Records" },
-      { path: "/api/conversations/channel", method: "UPGRADE" },
+      { method: "/sigo.conversations.v1.ConversationsService/Channel" },
       { path: "/api/files/channel", method: "UPGRADE" },
     ]),
   );

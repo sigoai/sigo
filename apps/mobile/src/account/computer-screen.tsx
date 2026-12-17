@@ -8,7 +8,7 @@ import {
   resolveSpaceMachineIssue,
   type ComputerConnectionBanner,
 } from "../environment/connection-scope.ts";
-import type { EnvironmentConnection } from "../environment/connection.ts";
+import type { RpcEnvironmentConnection } from "../environment/connection.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import type { ComputerRefusal } from "../environment/open-computer.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
@@ -194,7 +194,7 @@ function ComputerSpaces({
   retryConnection,
   onOpenTerminal,
 }: {
-  connection: EnvironmentConnection;
+  connection: RpcEnvironmentConnection;
   directory: TerminalDirectory;
   projection: EnvironmentProjectionState | undefined;
   banner: ComputerConnectionBanner | undefined;

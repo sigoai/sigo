@@ -1,6 +1,10 @@
-import { OWNER_ACCESS_PATHS } from "@sigo/access/contract";
 import { createAddPhoneAttemptStore, type AddPhoneLogin } from "@sigo/access/headless";
 import { accountProviderSchema, type AccountProvider } from "@sigo/accounts/contract";
+import {
+  cancelAddDeviceTicket,
+  getAddDeviceTicketStatus,
+  issueAddDeviceTicket,
+} from "@sigo/environment/client";
 import { useStore } from "@sigo/state/react";
 import { use, useEffect, useEffectEvent, useState } from "react";
 import { z } from "zod";
@@ -115,12 +119,11 @@ export function useAddPhoneAttempt(account: AddPhoneAccount) {
   const attempt = useStore(store, (state) => state.attempt);
 
   function issue() {
-    const api = requireLocalClient(client).api;
+    const { rpc } = requireLocalClient(client);
     void start({
-      issueTicket: () => api.post(OWNER_ACCESS_PATHS.issueTicket, { json: {} }).json(),
-      cancelTicket: (ticket) => api.post(OWNER_ACCESS_PATHS.cancelTicket, { json: { ticket } }),
-      ticketStatus: (ticket) =>
-        api.post(OWNER_ACCESS_PATHS.ticketStatus, { json: { ticket } }).json(),
+      issueTicket: () => issueAddDeviceTicket(rpc),
+      cancelTicket: (ticket) => cancelAddDeviceTicket(rpc, ticket),
+      ticketStatus: (ticket) => getAddDeviceTicketStatus(rpc, ticket),
       issueLogin: () => account.issueLogin(),
       cancelLogin: (token) => account.cancelLogin(token),
       computers: () => account.computers(),

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
 import { createBot } from "../../contexts/bots/src/client.ts";
-import { localBotTransport } from "./desktop-daemon-client.ts";
+import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { clickTray, launchDesktop, trayLabels } from "./desktop-fixture.ts";
 
 // Desktop non-intrusive update prompts (SIGO-546, ADR-0051): verifies one-time Sonner toast
@@ -211,11 +211,9 @@ test("minimumVersion renders a non-dismissible top banner across Computer and Bo
     ]);
 
   // Create a Bot and switch into its Bot view: banner stays persistently visible without overlapping the Bot header.
-  const { bot } = await createBot(localBotTransport(join(root, "state")), {
-    name: "UpdateCheckBot",
-    preset: "blank",
-    avatar: { seed: 2, tone: 1 },
-  });
+  const { bot } = await withLocalDaemon(join(root, "state"), ({ rpc }) =>
+    createBot(rpc, { name: "UpdateCheckBot", preset: "blank", avatar: { seed: 2, tone: 1 } }),
+  );
 
   const envMatch = /\/computers\/([^/?#]+)/.exec(computerUrl);
   expect(envMatch?.[1]).toBeTruthy();

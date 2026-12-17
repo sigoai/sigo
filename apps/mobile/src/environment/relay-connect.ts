@@ -116,8 +116,8 @@ export function createMobileConnector(
       carrier: (attemptSignal) => carrier(attemptSignal).carrier,
       ...(ticket && {
         async redeemTicket(transport, attemptSignal) {
-          const { redeemProtoChannelTicket } = await import("@sigo/environment/proto-relay");
-          await redeemProtoChannelTicket(transport, ticket, attemptSignal);
+          const { redeemAddDeviceTicket } = await import("@sigo/environment/device-enrollment");
+          await redeemAddDeviceTicket(transport, ticket, attemptSignal);
         },
       }),
       ...(target.enroll &&
@@ -153,8 +153,8 @@ export function createMobileConnector(
                 if (attemptApproval) attemptApproval.status = status;
               },
             };
-            const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
-            return beginProtoChannelGrant(grantOptions, attemptSignal);
+            const { beginGrantEnrollment } = await import("@sigo/environment/device-enrollment");
+            return beginGrantEnrollment(grantOptions, attemptSignal);
           },
         }),
     });

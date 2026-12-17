@@ -16,7 +16,7 @@ export {
 /** An Inbox write lost its initiating connection before dispatch. */
 export class InboxConnectionChanged extends Error {}
 
-export type StreamChannel = "terminal" | "conversations" | "files";
+export type StreamChannel = "terminal" | "files";
 
 /** A multiplexed stream carrying terminal records, conversation messages, or file messages. */
 export interface RecordsTunnel {

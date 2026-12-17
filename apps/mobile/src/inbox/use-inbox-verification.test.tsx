@@ -1,3 +1,4 @@
+import { openInboxFromPush } from "@sigo/notifications/client";
 import type { InboxTarget } from "@sigo/notifications/contract";
 import { act, useEffect } from "react";
 import { createRoot } from "test-renderer";
@@ -9,12 +10,7 @@ vi.mock("../account/computer-screen.tsx", () => ({
   refusalMessages: { device_revoked: "This phone was revoked on the computer." },
 }));
 vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: vi.fn(() => ({})) }));
-vi.mock("../environment-api.ts", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../environment-api.ts")>();
-  return { ...actual, openInboxItem: vi.fn() };
-});
-
-import { openInboxItem } from "../environment-api.ts";
+vi.mock("@sigo/notifications/client", () => ({ openInboxFromPush: vi.fn() }));
 
 const SERVICE = new URL("http://127.0.0.1:8791");
 const TARGET: InboxTarget = {
@@ -47,12 +43,12 @@ async function flush(times = 4) {
 }
 
 afterEach(() => {
-  vi.mocked(openInboxItem).mockReset();
+  vi.mocked(openInboxFromPush).mockReset();
 });
 
 describe("useVerification", () => {
   it("仍有效就打开终端", async () => {
-    vi.mocked(openInboxItem).mockResolvedValue({ status: "current", reference: REFERENCE });
+    vi.mocked(openInboxFromPush).mockResolvedValue({ status: "current", reference: REFERENCE });
     const openTerminal = vi.fn();
     const renderer = createRoot();
     act(() => renderer.render(<Probe openTerminal={openTerminal} />));
@@ -66,7 +62,7 @@ describe("useVerification", () => {
   });
 
   it("shows a notice without navigating when the request is already handled", async () => {
-    vi.mocked(openInboxItem).mockResolvedValue({ status: "handled" });
+    vi.mocked(openInboxFromPush).mockResolvedValue({ status: "handled" });
     const openTerminal = vi.fn();
     const renderer = createRoot();
     act(() => renderer.render(<Probe openTerminal={openTerminal} />));
@@ -84,7 +80,7 @@ describe("useVerification", () => {
 
   it("surfaces the refusal message when device access was revoked", async () => {
     const { AccessRefused } = await import("../environment/join.ts");
-    vi.mocked(openInboxItem).mockRejectedValue(new AccessRefused("device_revoked"));
+    vi.mocked(openInboxFromPush).mockRejectedValue(new AccessRefused("device_revoked"));
     const openTerminal = vi.fn();
     const renderer = createRoot();
     act(() => renderer.render(<Probe openTerminal={openTerminal} />));
@@ -101,8 +97,8 @@ describe("useVerification", () => {
   });
 
   it("取消后迟到的核对结果不再劫持导航", async () => {
-    const pending = deferred<Awaited<ReturnType<typeof openInboxItem>>>();
-    vi.mocked(openInboxItem).mockReturnValue(pending.promise);
+    const pending = deferred<Awaited<ReturnType<typeof openInboxFromPush>>>();
+    vi.mocked(openInboxFromPush).mockReturnValue(pending.promise);
     const openTerminal = vi.fn();
     const renderer = createRoot();
     act(() => renderer.render(<Probe openTerminal={openTerminal} />));

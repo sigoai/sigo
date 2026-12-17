@@ -1,15 +1,15 @@
 import { trustedDevicesQueryOptions, useAccessMutation } from "@sigo/access/headless";
+import { decideDeviceApproval, listTrustedDevices } from "@sigo/environment/client";
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
 import { useConnectionNotice } from "@sigo/environment/headless";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 
-import { decideApproval, listDevices } from "../environment-api.ts";
 import {
   resolveComputerBanner,
   type ComputerConnectionBanner,
 } from "../environment/connection-scope.ts";
-import type { EnvironmentConnection } from "../environment/connection.ts";
+import type { EnvironmentConnection, RpcEnvironmentConnection } from "../environment/connection.ts";
 import type { MobileEnvironmentProjectionState } from "../environment/environment-projection-store.ts";
 import { useEnvironmentProjection } from "../environment/environment-projection.ts";
 import type { ComputerAccess } from "../environment/open-computer.ts";
@@ -118,15 +118,19 @@ export function useComputerAccess(
 }
 
 /** Trusted phone: polls pending approval requests on this computer to approve or deny. */
-export function useApprovalRequests(connection: EnvironmentConnection, enabled: boolean) {
+export function useApprovalRequests(connection: RpcEnvironmentConnection, enabled: boolean) {
   const scope = { kind: "environment", key: connection.id } as const;
   const requests = useQuery(
-    trustedDevicesQueryOptions(scope, (signal) => listDevices(connection, signal), enabled),
+    trustedDevicesQueryOptions(
+      scope,
+      (signal) => listTrustedDevices(connection.rpc, signal),
+      enabled,
+    ),
   );
   const decision = useAccessMutation(
     scope,
     ({ deviceId, choice }: { deviceId: string; choice: "approve" | "deny" }) =>
-      decideApproval(connection, deviceId, choice, AbortSignal.timeout(15_000)),
+      decideDeviceApproval(connection.rpc, deviceId, choice),
   );
 
   const onDecide = (deviceId: string, choice: "approve" | "deny") => {

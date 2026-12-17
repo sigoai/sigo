@@ -2,7 +2,6 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import {
   CHANNEL_ENROLLMENT_INTENT,
-  DEVICE_ACCESS_PATHS,
   channelEnrollmentIntentSchema,
   channelGrantSchema,
   channelTicketSchema,
@@ -18,6 +17,8 @@ import {
 import { acceptResponder, type Carrier, type EarlyIntent, type Stream } from "@sigo/secure-channel";
 import { INBOX_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
 import { z } from "zod";
+
+import { TEST_HOST_PATHS } from "./test-host-paths.ts";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
@@ -227,7 +228,7 @@ export async function createTestHostResponder(directory: string): Promise<TestHo
             const body = decodeJson(await readAllBytes(stream));
             const path = route.data.path;
 
-            if (path === DEVICE_ACCESS_PATHS.approval) {
+            if (path === TEST_HOST_PATHS.approval) {
               if (approvalGranted) {
                 await sendJsonResponse(stream, 200, { state: "approved" });
                 return;
@@ -248,7 +249,7 @@ export async function createTestHostResponder(directory: string): Promise<TestHo
               return;
             }
 
-            if (path === DEVICE_ACCESS_PATHS.ticket) {
+            if (path === TEST_HOST_PATHS.ticket) {
               const parsed = channelTicketSchema.safeParse(body);
               if (!parsed.success || !authenticated || pendingReceipt) {
                 await sendJsonResponse(stream, 403, { error: "invalid_ticket" });
@@ -264,7 +265,7 @@ export async function createTestHostResponder(directory: string): Promise<TestHo
               return;
             }
 
-            if (path === DEVICE_ACCESS_PATHS.grant) {
+            if (path === TEST_HOST_PATHS.grant) {
               const parsed = channelGrantSchema.safeParse(body);
               if (
                 !parsed.success ||
@@ -299,7 +300,7 @@ export async function createTestHostResponder(directory: string): Promise<TestHo
               return;
             }
 
-            if (path === DEVICE_ACCESS_PATHS.devices) {
+            if (path === TEST_HOST_PATHS.devices) {
               await sendJsonResponse(stream, 200, { devices: access.listDevices() });
               return;
             }

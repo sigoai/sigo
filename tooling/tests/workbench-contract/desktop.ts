@@ -2,8 +2,9 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { compiledSigo, runHostDaemon } from "../host-daemon-fixture.ts";
-import { CORE_OWNER_ROUTES, coreOwnerErrorResponse } from "../proto-backend/core-owner.ts";
+import { CORE_OWNER_ROUTES } from "../proto-backend/core-owner.ts";
 import { connectProtoLocalDaemon } from "../proto-backend/index.ts";
+import { rpcErrorResponse } from "../proto-backend/rpc-http-reply.ts";
 import {
   workbenchClient,
   type ContractCore,
@@ -75,7 +76,7 @@ export async function startRustDesktopContract({
               try {
                 return Response.json(await call(rpc, signal));
               } catch (error) {
-                return coreOwnerErrorResponse(error);
+                return rpcErrorResponse(error);
               }
             },
           ),

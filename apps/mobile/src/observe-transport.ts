@@ -1,7 +1,7 @@
 import type { EnvironmentConnection, StreamChannel } from "./environment/connection.ts";
 import { openObserveTunnel } from "./terminal-channel.ts";
 
-// A message-framed Chat or Files stream on the Computer's Secure channel.
+// A message-framed Files stream on the Computer's Secure channel.
 
 export interface ObserveTransportEvents {
   open(): void;

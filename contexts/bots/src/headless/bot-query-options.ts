@@ -1,3 +1,4 @@
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { queryKeys } from "@sigo/state/react";
 import type { UseQueryOptions } from "@tanstack/react-query";
 
@@ -8,7 +9,6 @@ import {
   listBots,
   readBotPresence,
   readBotSnapshot,
-  type BotApiTransport,
   type BotConversationRead,
   type BotSnapshotReaderPort,
 } from "../client.ts";
@@ -17,7 +17,7 @@ import type { BotInboxResponse, ListBotsResponse } from "../contract.ts";
 export interface BotEnvironmentClient {
   readonly environmentKey: string;
   readonly environmentId: string;
-  readonly transport: BotApiTransport;
+  readonly rpc: DaemonRpcClient;
   readonly snapshots: BotSnapshotReaderPort;
   readonly syncSnapshotKey?: (() => Promise<unknown>) | undefined;
 }
@@ -62,7 +62,7 @@ export function botCatalogQueryOptions(
     async queryFn({ signal }) {
       if (!target.avoidWake) {
         try {
-          const catalog = await listBots(target.transport, signal);
+          const catalog = await listBots(target.rpc, signal);
           if (!signal.aborted) syncBotSnapshotKey(target);
           return { ...catalog, source: "live", queuedCount: 0, quotaExhausted: false };
         } catch {
@@ -103,7 +103,7 @@ export function botInboxQueryOptions(
     retry: false,
     refetchOnWindowFocus: () => !online(),
     refetchOnReconnect: () => !online(),
-    queryFn: ({ signal }) => listBotInbox(target.transport, signal),
+    queryFn: ({ signal }) => listBotInbox(target.rpc, signal),
   };
 }
 
@@ -126,7 +126,7 @@ export function botDetailQueryOptions(
     async queryFn({ signal }) {
       if (avoidWake) return loadSnapshot();
       try {
-        const conversation = await getBot(client.transport, botId, signal);
+        const conversation = await getBot(client.rpc, botId, signal);
         if (!signal.aborted) syncBotSnapshotKey(client);
         return { source: "live", conversation };
       } catch (error) {

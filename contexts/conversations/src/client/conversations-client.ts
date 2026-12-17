@@ -1,4 +1,8 @@
-import { MAX_TERMINAL_IMAGE_BYTES, TERMINAL_IMAGE_CHUNK_BYTES } from "@sigo/terminals/contract";
+import {
+  MAX_TERMINAL_IMAGE_BYTES,
+  TERMINAL_IMAGE_CHUNK_BYTES,
+  type TerminalReference,
+} from "@sigo/terminals/contract";
 
 import {
   answerKeysSchema,
@@ -11,17 +15,19 @@ import {
   type ConversationsEndReason,
 } from "../contract.ts";
 import { conversationDisplaySnapshotSchema } from "../offline-display.ts";
+import { openConversationsChannel } from "./conversations-channel.ts";
 import { createConversationReceiver } from "./conversations-client-receive.ts";
 import {
   conversationKey,
-  encoder,
   LOADING,
   type Subscription,
   type ConversationState,
   type ConversationsClient,
+  type ConversationsChannel,
+  type ConversationsChannelEvents,
+  type ConversationsChannelRequest,
   type ConversationsClientOptions,
-  type ConversationsTransport,
-  type ConversationsTransportEvents,
+  type ConversationsStoreOptions,
 } from "./conversations-client-types.ts";
 export * from "./conversations-client-types.ts";
 
@@ -31,23 +37,32 @@ const setState = (subscription: Subscription, state: ConversationState): void =>
   for (const listener of subscription.listeners) listener(state);
 };
 
+/** Chat client for one Environment, over its `ConversationsService/Channel` stream. */
 export function createConversationsClient(
   options: ConversationsClientOptions,
+): ConversationsClient {
+  return createConversationsStore(
+    (events) => openConversationsChannel(options.rpc, events),
+    options,
+  );
+}
+
+/** The client's subscriptions and reconnects over any way to open its channel. */
+export function createConversationsStore(
+  openChannel: (events: ConversationsChannelEvents) => ConversationsChannel,
+  options: ConversationsStoreOptions = {},
 ): ConversationsClient {
   const reconnectBaseMs = options.reconnectBaseDelayMs ?? 300;
   const reconnectMaxMs = options.reconnectMaxDelayMs ?? 5_000;
   const closeDelayMs = options.closeDelayMs ?? 60_000;
   const subscriptions = new Map<string, Subscription>();
   let nextId = 1;
-  let transport: ConversationsTransport | undefined;
-  /** Increments per connection attempt, so late events from an abandoned transport are ignored. */
+  let channel: ConversationsChannel | undefined;
+  /** Increments per connection attempt, so late events from an abandoned channel are ignored. */
   let connection = 0;
-  let connecting = false;
-  let ready = false;
   let disposed = false;
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
-  const pending: Uint8Array<ArrayBuffer>[] = [];
   let nextSeq = 1;
   const sends = new Map<number, (outcome: "sent" | ConversationSendFailure) => void>();
   const stops = new Map<number, (outcome: "stopped" | ConversationStopFailure) => void>();
@@ -57,15 +72,7 @@ export function createConversationsClient(
   const commandLists = new Map<number, (commands: readonly ConversationCommand[]) => void>();
   const suggestions = new Map<number, (text: string | undefined) => void>();
 
-  // Frames wait until the transport exists and has reported open; either can happen first.
-  const flush = (): void => {
-    if (!ready || !transport) return;
-    for (const bytes of pending.splice(0)) transport.send(bytes);
-  };
-  const sendFrame = (frame: unknown): void => {
-    pending.push(encoder.encode(JSON.stringify(frame)));
-    flush();
-  };
+  const sendFrame = (frame: ConversationsChannelRequest): void => channel?.send(frame);
   const bySubscriptionId = (id: number): Subscription | undefined =>
     [...subscriptions.values()].find((subscription) => subscription.id === id);
   const sendOpen = (subscription: Subscription): void => {
@@ -111,12 +118,9 @@ export function createConversationsClient(
 
   /** Drops the current connection; `final` closes every subscription, otherwise they reload after a reconnect. */
   const disconnect = (final: ConversationsEndReason | undefined): void => {
-    const closing = transport;
-    transport = undefined;
+    const closing = channel;
+    channel = undefined;
     connection += 1;
-    connecting = false;
-    ready = false;
-    pending.length = 0;
     closing?.close();
     // A send in flight may or may not have reached the terminal: the user checks, nothing is replayed.
     for (const settle of sends.values()) settle("unknown");
@@ -168,38 +172,20 @@ export function createConversationsClient(
   };
 
   const connect = (): void => {
-    if (connecting || transport) return;
-    connecting = true;
+    if (channel) return;
     const attempt = ++connection;
     const current = (): boolean => attempt === connection;
-    const events: ConversationsTransportEvents = {
-      open: () => {
+    channel = openChannel({
+      message: (response) => {
         if (!current()) return;
-        ready = true;
+        // An answer proves the channel works; opening alone does not.
         reconnectAttempt = 0;
-        flush();
+        receive(response);
       },
       close: () => {
         if (current()) disconnect(undefined);
       },
-      message: (data) => {
-        if (current()) receive(data);
-      },
-    };
-    // `connect` may throw synchronously as well as reject; both mean this attempt failed.
-    void Promise.resolve()
-      .then(() => options.connect(events))
-      .then(
-        (opened) => {
-          if (!current()) return opened.close();
-          connecting = false;
-          transport = opened;
-          flush();
-        },
-        () => {
-          if (current()) disconnect(undefined);
-        },
-      );
+    });
   };
 
   const receive = createConversationReceiver({
@@ -215,6 +201,10 @@ export function createConversationsClient(
     bySubscriptionId,
     setState,
   });
+
+  /** The subscription while a channel can carry its requests; between connections nothing is sent. */
+  const reachable = (reference: TerminalReference): Subscription | undefined =>
+    channel && subscriptions.get(conversationKey(reference));
 
   return {
     watch(reference, listener, display) {
@@ -250,9 +240,7 @@ export function createConversationsClient(
           delete joined.closeTimer;
           if (joined.listeners.size > 0 || subscriptions.get(key) !== joined) return;
           subscriptions.delete(key);
-          if (joined.state.status !== "closed" && (transport || connecting)) {
-            sendFrame({ id: joined.id, op: "close" });
-          }
+          if (joined.state.status !== "closed") sendFrame({ id: joined.id, op: "close" });
         }, closeDelayMs);
       };
     },
@@ -265,7 +253,7 @@ export function createConversationsClient(
       sendOpen(subscription);
     },
     send(reference, text) {
-      const subscription = subscriptions.get(conversationKey(reference));
+      const subscription = reachable(reference);
       const status = subscription?.state.status;
       if (!subscription || (status !== "open" && status !== "notStarted"))
         return Promise.resolve("not_open");
@@ -277,7 +265,7 @@ export function createConversationsClient(
       return outcome;
     },
     stop(reference) {
-      const subscription = subscriptions.get(conversationKey(reference));
+      const subscription = reachable(reference);
       const status = subscription?.state.status;
       if (!subscription || (status !== "open" && status !== "notStarted"))
         return Promise.resolve("not_open");
@@ -289,7 +277,7 @@ export function createConversationsClient(
       return outcome;
     },
     answer(reference, entry, keys) {
-      const subscription = subscriptions.get(conversationKey(reference));
+      const subscription = reachable(reference);
       if (subscription?.state.status !== "open") return Promise.resolve("not_open");
       // A key this client does not know would break the channel (a known op that fails its schema): nothing is sent.
       const named = answerKeysSchema.safeParse(keys);
@@ -302,7 +290,7 @@ export function createConversationsClient(
       return outcome;
     },
     setConfig(reference, configId, value) {
-      const subscription = subscriptions.get(conversationKey(reference));
+      const subscription = reachable(reference);
       const state = subscription?.state;
       const offeredBeforeStart = state?.status === "notStarted" && state.config?.length;
       if (!subscription || (state?.status !== "open" && !offeredBeforeStart))
@@ -315,7 +303,7 @@ export function createConversationsClient(
       return outcome;
     },
     loadOlder(reference) {
-      const subscription = subscriptions.get(conversationKey(reference));
+      const subscription = reachable(reference);
       const state = subscription?.state;
       if (!subscription || state?.status !== "open" || state.older !== "available") return;
       // One page at a time: the next waits until this one is in.
@@ -323,7 +311,7 @@ export function createConversationsClient(
       sendFrame({ id: subscription.id, op: "older", seq: nextSeq++ });
     },
     commands(reference) {
-      const subscription = subscriptions.get(conversationKey(reference));
+      const subscription = reachable(reference);
       if (subscription?.state.status !== "open" && subscription?.state.status !== "notStarted")
         return Promise.resolve([]);
       const seq = nextSeq++;
@@ -334,7 +322,7 @@ export function createConversationsClient(
       return listed;
     },
     suggestion(reference) {
-      const subscription = subscriptions.get(conversationKey(reference));
+      const subscription = reachable(reference);
       if (subscription?.state.status !== "open") return Promise.resolve(undefined);
       const seq = nextSeq++;
       const read = new Promise<string | undefined>((resolve) => suggestions.set(seq, resolve));
@@ -342,7 +330,7 @@ export function createConversationsClient(
       return read;
     },
     uploadImage(reference, { type, bytes }, signal) {
-      const subscription = subscriptions.get(conversationKey(reference));
+      const subscription = reachable(reference);
       const status = subscription?.state.status;
       if (!subscription || (status !== "open" && status !== "notStarted"))
         return Promise.resolve("not_open");
@@ -368,7 +356,8 @@ export function createConversationsClient(
       // shortcut: slices go out back to back with no per-slice receipt; add receipts if Relay needs flow control.
       for (let offset = 0; offset < bytes.byteLength; offset += TERMINAL_IMAGE_CHUNK_BYTES) {
         const last = offset + TERMINAL_IMAGE_CHUNK_BYTES >= bytes.byteLength;
-        const data = base64(bytes.subarray(offset, offset + TERMINAL_IMAGE_CHUNK_BYTES));
+        // A copy, so the caller may reuse its buffer before the slice is sent.
+        const data = bytes.slice(offset, offset + TERMINAL_IMAGE_CHUNK_BYTES);
         sendFrame({
           id,
           op: "image",
@@ -377,7 +366,7 @@ export function createConversationsClient(
           total: bytes.byteLength,
           offset,
           data,
-          ...(last && { last }),
+          ...(last && { last: true as const }),
         });
       }
       return outcome;
@@ -387,12 +376,4 @@ export function createConversationsClient(
       disconnect(undefined);
     },
   };
-}
-
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  // In pieces, so the argument list stays well under engine limits.
-  for (let at = 0; at < bytes.length; at += 0x2000)
-    binary += String.fromCharCode(...bytes.subarray(at, at + 0x2000));
-  return btoa(binary);
 }

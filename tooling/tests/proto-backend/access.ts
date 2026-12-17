@@ -1,9 +1,3 @@
-import { DEVICE_ACCESS_PATHS, OWNER_ACCESS_PATHS } from "../../../contexts/access/src/contract.ts";
-import {
-  callProtoAccessRoute,
-  isProtoAccessPath,
-  mapProtoAccessError,
-} from "../../../contexts/environment/src/client/proto-access.ts";
 import { ENVIRONMENT_STREAM_PATH } from "../../../contexts/environment/src/contract.ts";
 import {
   followUpAuthorizationPath,
@@ -26,6 +20,7 @@ import {
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
+import { callAccessRoute } from "./access-routes.ts";
 import {
   callProtoInboxUnaryAsResponse,
   streamProtoInboxAsNdjsonResponse,
@@ -35,11 +30,13 @@ import { callProtoLayoutHttpRoute, streamProtoLayoutWatchAsNdjsonResponse } from
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import { streamProtoEnvironmentAsNdjsonResponse } from "./local-owner.ts";
 import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
+import { rpcErrorReply } from "./rpc-http-reply.ts";
 import {
   callProtoTerminalDirectoryHttpRoute,
   isProtoTerminalDirectoryPath,
   streamProtoTerminalPreviewsAsNdjsonResponse,
 } from "./terminal-directory.ts";
+import { DEVICE_ACCESS_PATHS, OWNER_ACCESS_PATHS } from "./test-paths.ts";
 
 const DEVICE_PATHS: readonly string[] = [
   ...Object.values(DEVICE_ACCESS_PATHS),
@@ -72,10 +69,8 @@ async function dispatchProtoRouteOnSession(
   body: unknown,
   signal?: AbortSignal,
 ): Promise<{ status: number; body: unknown }> {
-  if (isProtoAccessPath(path)) {
-    const reply = await callProtoAccessRoute(session, path, body, signal);
-    if (reply) return reply;
-  }
+  const access = await callAccessRoute(session, path, body, signal);
+  if (access) return access;
   if (isProtoTerminalDirectoryPath(path)) {
     const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
     try {
@@ -133,7 +128,7 @@ async function dispatchProtoRouteOnSession(
         }
         return { status: 500, body: { error: code || "internal" } };
       }
-      return mapProtoAccessError(error);
+      return rpcErrorReply(error);
     } finally {
       rpc.dispose();
     }
@@ -173,7 +168,7 @@ async function dispatchProtoRouteOnSession(
         }
         return { status: 500, body: { error: code || "internal" } };
       }
-      return mapProtoAccessError(error);
+      return rpcErrorReply(error);
     } finally {
       rpc.dispose();
     }
@@ -198,7 +193,7 @@ async function dispatchProtoRouteOnSession(
         if (error.status === StatusCode.INVALID_ARGUMENT) return { status: 400, body: { code } };
         return { status: 503, body: { code } };
       }
-      return mapProtoAccessError(error);
+      return rpcErrorReply(error);
     } finally {
       rpc.dispose();
     }
@@ -231,7 +226,7 @@ async function dispatchProtoRouteOnSession(
         if (error.status === StatusCode.INVALID_ARGUMENT) return { status: 400, body: { code } };
         return { status: 503, body: { code } };
       }
-      return mapProtoAccessError(error);
+      return rpcErrorReply(error);
     } finally {
       rpc.dispose();
     }
@@ -272,7 +267,7 @@ async function dispatchProtoRouteOnSession(
         }
         return { status: 500, body: { error: code || "internal" } };
       }
-      return mapProtoAccessError(error);
+      return rpcErrorReply(error);
     } finally {
       rpc.dispose();
     }

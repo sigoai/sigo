@@ -10,12 +10,9 @@ import { z } from "zod";
 
 import { ANSWER_MAX_KEYS } from "./entry.ts";
 
-// Chat channel wire contract (ADR-0012, SIGO-490). One message = one UTF-8 JSON object
-// (message-framed Relay stream tunnel, like the Files channel). Validated with Zod at both ends.
+// Chat channel messages (ADR-0012, SIGO-490). Clients exchange them as `ConversationsService/Channel` messages;
+// only the TypeScript server session still reads and writes them as JSON.
 
-export const CONVERSATIONS_CHANNEL_PATH: string = "/api/conversations/channel";
-export const CONVERSATIONS_CHANNEL_PROTOCOL: string = "sigo.conversations.v1";
-export const CONVERSATIONS_CHANNEL_CONTENT_TYPE: string = "application/vnd.sigo.conversations";
 /** Max size of one channel message (1 MiB, aligned with the Relay stream tunnel default). */
 export const MAX_CONVERSATIONS_MESSAGE_BYTES: number = 1024 * 1024;
 /** Entries returned when a conversation is opened. */

@@ -3,15 +3,14 @@ import {
   useOwnerDeviceAction as useSharedOwnerDeviceAction,
   useRefreshOwnerDevices as useSharedRefreshOwnerDevices,
   type AccessScope,
-  type OwnerAccessTransport,
+  type OwnerAccessPort,
 } from "@sigo/access/headless";
+import { applyOwnerAccessAction, listOwnerDevices } from "@sigo/environment/client";
 import { useQuery } from "@tanstack/react-query";
 
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useLocalClient } from "../environment/use-local-environment.ts";
-
-export type { OwnerDeviceAction } from "@sigo/access/headless";
 
 function useOwnerScope(client: EnvironmentClient | undefined): AccessScope {
   return {
@@ -20,26 +19,25 @@ function useOwnerScope(client: EnvironmentClient | undefined): AccessScope {
   };
 }
 
-function ownerTransport(client: EnvironmentClient | undefined): OwnerAccessTransport | undefined {
-  if (!client) return undefined;
-  return {
-    read: (path, signal) => client.api.post(path, { json: {}, signal }).json(),
-    async write(path, body) {
-      await client.api.post(path, { json: body });
-    },
-  };
+function ownerPort(client: EnvironmentClient | undefined): OwnerAccessPort | undefined {
+  return (
+    client && {
+      list: (signal) => listOwnerDevices(client.rpc, signal),
+      apply: (action) => applyOwnerAccessAction(client.rpc, action),
+    }
+  );
 }
 
 /** Local owner APIs are authenticated by the same-origin transport (ADR-0014). */
 export function useOwnerDevices() {
   const client = useLocalClient();
   const scope = useOwnerScope(client);
-  return useQuery(ownerDevicesQueryOptions(scope, ownerTransport(client)));
+  return useQuery(ownerDevicesQueryOptions(scope, ownerPort(client)));
 }
 
 export function useOwnerDeviceAction() {
   const client = useLocalClient();
-  return useSharedOwnerDeviceAction(useOwnerScope(client), ownerTransport(client));
+  return useSharedOwnerDeviceAction(useOwnerScope(client), ownerPort(client));
 }
 
 export function useRefreshOwnerDevices() {

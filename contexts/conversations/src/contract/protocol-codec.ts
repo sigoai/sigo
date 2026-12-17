@@ -41,31 +41,18 @@ const envelopeSchema = z.object({
 const requestOps = new Set<string>(
   conversationsRequestSchema.options.map((option) => option.shape.op.value),
 );
-const responseOps = new Set<string>(
-  conversationsResponseSchema.options.map((option) => option.shape.op.value),
-);
 
 /**
- * A well-formed message whose `op` this side does not know: the other side is newer. Each side answers or skips it
- * instead of ending the channel, so a newer client still works with an older Host daemon and the other way round. A
- * known op that fails its schema stays a protocol error (fail closed).
+ * A well-formed request whose `op` this side does not know: the client is newer. The server answers it instead of
+ * ending the channel. A known op that fails its schema stays a protocol error (fail closed).
  */
-function decodeUnknownOp(
-  data: string | Uint8Array,
-  known: ReadonlySet<string>,
-): { readonly id: number; readonly seq: number | undefined } | undefined {
-  const envelope = decodeMessage(envelopeSchema, data);
-  return envelope && !known.has(envelope.op) ? { id: envelope.id, seq: envelope.seq } : undefined;
-}
-
 export function decodeUnknownConversationsRequest(
   data: string | Uint8Array,
 ): { readonly id: number; readonly seq: number | undefined } | undefined {
-  return decodeUnknownOp(data, requestOps);
-}
-
-export function isUnknownConversationsResponse(data: string | Uint8Array): boolean {
-  return decodeUnknownOp(data, responseOps) !== undefined;
+  const envelope = decodeMessage(envelopeSchema, data);
+  return envelope && !requestOps.has(envelope.op)
+    ? { id: envelope.id, seq: envelope.seq }
+    : undefined;
 }
 
 export function decodeConversationsRequest(

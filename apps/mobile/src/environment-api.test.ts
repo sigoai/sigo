@@ -1,15 +1,8 @@
-import { streamBots } from "@sigo/bots/client";
-import { BOT_CONVERSATION_PROTOCOL_VERSION } from "@sigo/bots/contract";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import type { InboxEntryIdentity } from "@sigo/terminals/contract";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createMobileBotTransport,
-  markInboxEntry,
-  replyInboxRequest,
-  subscribeEnvironment,
-} from "./environment-api.ts";
+import { markInboxEntry, replyInboxRequest, subscribeEnvironment } from "./environment-api.ts";
 import {
   EnvironmentError,
   InboxConnectionChanged,
@@ -90,46 +83,6 @@ describe("Inbox writes on a Secure channel", () => {
         expect.any(Function),
       );
     });
-  }
-});
-
-it("reads Bot stream messages with a native Response that does not expose a stream body", async () => {
-  const event = { kind: "heartbeat", revision: 1, at: 200 };
-  const encoder = new TextEncoder();
-  const environment: EnvironmentConnection = {
-    id: "env-1",
-    post: async () => ({
-      status: 200,
-      async *chunks() {
-        yield encoder.encode(
-          JSON.stringify({
-            kind: "snapshot",
-            protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
-            environmentId: "env-1",
-            revision: 0,
-            bots: [],
-          }) + "\n",
-        );
-        yield encoder.encode(JSON.stringify(event) + "\n");
-      },
-      discard: async () => undefined,
-    }),
-    join: async () => undefined,
-  };
-  const onEvent = vi.fn();
-  vi.stubGlobal(
-    "Response",
-    class NativeResponse extends Response {
-      constructor(_body: BodyInit | null, init: ResponseInit) {
-        super(null, init);
-      }
-    },
-  );
-  try {
-    await streamBots(createMobileBotTransport(environment), { onEvent });
-    expect(onEvent).toHaveBeenCalledWith(event);
-  } finally {
-    vi.unstubAllGlobals();
   }
 });
 

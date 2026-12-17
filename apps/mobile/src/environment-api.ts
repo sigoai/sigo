@@ -1,4 +1,3 @@
-import { trustedDevicesSchema } from "@sigo/access/contract";
 import {
   ENVIRONMENT_STREAM_PATH,
   environmentStreamEventSchema,
@@ -11,11 +10,6 @@ import {
   type LayoutIntent,
   type VersionedLayout,
 } from "@sigo/layout/contract";
-import {
-  inboxOpenResponseSchema,
-  type InboxTarget,
-  type PushRegistrationForGateway,
-} from "@sigo/notifications/contract";
 import { measureTopic, TopicReader } from "@sigo/relay/channel-client";
 import { applyTopicPatch } from "@sigo/relay/contract";
 import {
@@ -55,7 +49,6 @@ import {
 } from "./environment/connection.ts";
 
 export { EnvironmentError };
-export { createMobileBotTransport } from "./environment-bot-transport.ts";
 
 async function post(
   environment: EnvironmentConnection,
@@ -277,21 +270,8 @@ export async function cancelApproval(
 }
 
 /** Trusted device reads the device list, AccessPolicy, and pending approval requests. */
-export async function listDevices(environment: EnvironmentConnection, signal: AbortSignal) {
-  const reply = await post(environment, "/api/devices", {}, signal);
-  return trustedDevicesSchema.parse(await readJson(reply));
-}
 
 /** Trusted device approves or denies a new device (approved only when verification codes match). */
-export async function decideApproval(
-  environment: EnvironmentConnection,
-  deviceId: string,
-  decision: "approve" | "deny",
-  signal: AbortSignal,
-) {
-  const reply = await post(environment, `/api/approvals/${decision}`, { deviceId }, signal);
-  await reply.discard();
-}
 
 /** Subscribe to this computer's Inbox stream: yields the updated full Inbox per frame until the stream ends. */
 export async function* subscribeInbox(
@@ -386,22 +366,4 @@ export async function decideOperationApproval(
     canSend,
   );
   return operationApprovalSchema.parse(await readJson(reply));
-}
-
-export async function openInboxItem(
-  environment: EnvironmentConnection,
-  target: InboxTarget,
-  signal: AbortSignal,
-) {
-  const reply = await post(environment, "/api/inbox/open", target, signal);
-  return inboxOpenResponseSchema.parse(await readJson(reply));
-}
-
-export async function registerPush(
-  environment: EnvironmentConnection,
-  registration: PushRegistrationForGateway,
-  signal: AbortSignal,
-) {
-  const reply = await post(environment, "/api/push/register", registration, signal);
-  await reply.discard();
 }

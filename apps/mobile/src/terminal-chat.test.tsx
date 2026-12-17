@@ -4,7 +4,7 @@ import { act, type ReactElement } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, expect, test, vi } from "vitest";
 
-import type { EnvironmentConnection } from "./environment/connection.ts";
+import type { RpcEnvironmentConnection } from "./environment/connection.ts";
 import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { publishInto } from "./page-header/testing.ts";
@@ -126,7 +126,7 @@ const thread = (renderer: Root): TestInstance =>
 function screen() {
   return render(
     <TerminalChat
-      environment={{} as EnvironmentConnection}
+      environment={{} as RpcEnvironmentConnection}
       reference={reference}
       draftTarget={defaultDraftTarget}
       active
@@ -146,7 +146,7 @@ test("declares the Terminal native bar description to the stack host while mount
   const renderer = await render(
     <PageHeaderSlotProvider slots={publishInto(published)}>
       <TerminalChat
-        environment={{} as EnvironmentConnection}
+        environment={{} as RpcEnvironmentConnection}
         reference={reference}
         draftTarget={defaultDraftTarget}
         active
@@ -393,7 +393,7 @@ test("offers Stop only while the agent works; when core saw no stop it says so a
   const onTerminal = vi.fn();
   const renderer = await render(
     <TerminalChat
-      environment={{} as EnvironmentConnection}
+      environment={{} as RpcEnvironmentConnection}
       reference={reference}
       draftTarget={defaultDraftTarget}
       active
@@ -481,7 +481,7 @@ test("preserves Chat draft per terminal across unmount/remount, keeps Terminal v
       scope: { origin: "https://chat-drafts.test", environmentId: "env" },
       signal: controller.signal,
     },
-  } as EnvironmentConnection;
+  } as RpcEnvironmentConnection;
   const firstTarget = {
     serviceOrigin: "https://chat-drafts.test",
     environmentId: "env",

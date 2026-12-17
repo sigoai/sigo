@@ -14,10 +14,7 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock("../environment/device-key.ts", () => ({ loadDevice: fixture.loadDevice }));
-vi.mock("../environment-api.ts", async () => {
-  const { EnvironmentError } = await import("@sigo/access/client");
-  return { EnvironmentError, listDevices: fixture.listDevices };
-});
+vi.mock("@sigo/environment/client", () => ({ listTrustedDevices: fixture.listDevices }));
 vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: fixture.connection }));
 vi.mock("../account/account-client.ts", () => ({ readBearer: async () => "signed-in-fixture" }));
 vi.mock("../security/access-scopes.ts", async () => {
@@ -61,6 +58,7 @@ const fingerprint = createHash("sha256")
 beforeEach(() => {
   vi.resetAllMocks();
   fixture.loadDevice.mockResolvedValue(device);
+  fixture.connection.mockReturnValue({ rpc: {} });
   fixture.write.mockResolvedValue(undefined);
   fixture.delete.mockResolvedValue(undefined);
 });

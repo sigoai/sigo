@@ -34,7 +34,7 @@ import { fromByteArray, toByteArray } from "react-native-quick-base64";
 
 import { conversationsClientFor } from "./conversations-channel.ts";
 import { previewInboxRequest, replyInboxRequest, subscribeInbox } from "./environment-api.ts";
-import type { EnvironmentConnection } from "./environment/connection.ts";
+import type { RpcEnvironmentConnection } from "./environment/connection.ts";
 import { filesClientFor } from "./files-channel.ts";
 import { sendCardReply } from "./inbox/card-reply.ts";
 import { useNow } from "./inbox/inbox-screen.tsx";
@@ -90,7 +90,7 @@ function shownPrompt({
 
 /** This terminal's Inbox entry and how many others wait, followed while `enabled`. */
 function useTerminalInbox(
-  environment: EnvironmentConnection,
+  environment: RpcEnvironmentConnection,
   reference: TerminalReference,
   enabled: boolean,
 ): { readonly entry: InboxEntry | undefined; readonly others: number } {
@@ -133,7 +133,7 @@ export function TerminalChat({
   onOpenDiff,
   onViewing,
 }: {
-  readonly environment: EnvironmentConnection;
+  readonly environment: RpcEnvironmentConnection;
   readonly reference: TerminalReference;
   /** Draft identity including service origin and Environment ID for scoped in-memory storage. */
   readonly draftTarget: TerminalDraftTarget;

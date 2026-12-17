@@ -1,14 +1,16 @@
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createSigoQueryClient } from "@sigo/state/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { skillsListQueryOptions } from "./index.ts";
 
 describe("Skills headless queries", () => {
-  it("uses the full Environment key and preserves a deterministic HTTP rejection", async () => {
+  it("uses the full Environment key and preserves a deterministic rejection", async () => {
     const denied = Object.assign(new Error("Forbidden"), { status: 403, code: "access_denied" });
-    const postJson = vi.fn().mockRejectedValue(denied);
-    const first = skillsListQueryOptions("relay:https://a.example:env", { postJson }, "bot");
-    const second = skillsListQueryOptions("relay:https://b.example:env", { postJson }, "bot");
+    const call = vi.fn().mockRejectedValue(denied);
+    const rpc = createFakeRpcClient(call);
+    const first = skillsListQueryOptions("relay:https://a.example:env", rpc, "bot");
+    const second = skillsListQueryOptions("relay:https://b.example:env", rpc, "bot");
 
     expect(first.queryKey).toEqual([
       "environment",
@@ -20,7 +22,7 @@ describe("Skills headless queries", () => {
     expect(second.queryKey).not.toEqual(first.queryKey);
     const queryClient = createSigoQueryClient();
     await expect(queryClient.fetchQuery(first)).rejects.toBe(denied);
-    expect(postJson).toHaveBeenCalledTimes(1);
+    expect(call).toHaveBeenCalledTimes(1);
     queryClient.clear();
   });
 });

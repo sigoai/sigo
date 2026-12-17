@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 
 import type { TestService } from "../../apps/server/test/service.ts";
-import type { AddDevicePort } from "../../contexts/access/src/client.ts";
-import { environmentRequest, openTestChannel, type TestDevice } from "./environment-client.ts";
+import { AddDeviceRefused, type AddDevicePort } from "../../contexts/access/src/client.ts";
+import { redeemAddDeviceTicket } from "../../contexts/environment/src/client/device-enrollment.ts";
+import { openTestChannel, type TestDevice } from "./environment-client.ts";
 
 // Node-side "phone": after scanning, runs the real @sigo/access/client flow (same code as the mobile app).
 // Both Account Service and Relay are local Workers; `pinFromService` simulates a compromised Service swapping the environment public key.
@@ -42,7 +43,7 @@ export function nodePhone(options: NodePhoneOptions) {
       return found && (options.pinFromService ?? found.publicKey);
     },
     sha256: (bytes) => createHash("sha256").update(bytes).digest(),
-    async redeem(pin, body, signal) {
+    async redeem(pin, ticket, signal) {
       opened.push("/api/ticket");
       const token =
         accountToken ??
@@ -62,9 +63,14 @@ export function nodePhone(options: NodePhoneOptions) {
       };
       const { session, status } = await openTestChannel(target, device, undefined, signal);
       try {
-        if (status.status === "revoked") return { status: 403, body: { error: "device_revoked" } };
-        const reply = await environmentRequest(target, "/api/ticket", body, session);
-        return { status: reply.status, body: reply.body };
+        if (status.status === "revoked") throw new AddDeviceRefused("device_revoked");
+        await redeemAddDeviceTicket(session, ticket, signal).catch((error: unknown) => {
+          // Playwright loads @sigo/access twice, so specs match this copy of the class.
+          if (!(error instanceof Error && error.name === "AddDeviceRefused" && "reason" in error))
+            throw error;
+          const revoked = error.reason === "device_revoked";
+          throw new AddDeviceRefused(revoked ? "device_revoked" : "invalid_ticket");
+        });
       } finally {
         session.close();
       }

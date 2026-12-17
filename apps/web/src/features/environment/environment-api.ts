@@ -72,8 +72,6 @@ export function environmentKey(target: EnvironmentTarget): string {
   });
 }
 
-const METADATA_PATHS: ReadonlySet<string> = new Set(["/api/bots/stream"]);
-
 function createClient(target: EnvironmentTarget, verification?: AbortSignal): EnvironmentClient {
   const access =
     target.via === "relay" && !verification
@@ -318,12 +316,7 @@ function createClient(target: EnvironmentTarget, verification?: AbortSignal): En
           const stream = await channel();
           signal.throwIfAborted();
           assertAccess();
-          const response = await stream.fetch(
-            pathname,
-            body,
-            METADATA_PATHS.has(pathname) ? "metadata" : "control",
-            signal,
-          );
+          const response = await stream.fetch(pathname, body, "control", signal);
           await assertEnvironmentCurrent(response);
           try {
             assertAccess();

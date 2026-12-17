@@ -266,8 +266,8 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
                 if (status.state === "expired") expired = true;
               },
             };
-            const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
-            return beginProtoChannelGrant(grantOptions, active);
+            const { beginGrantEnrollment } = await import("@sigo/environment/device-enrollment");
+            return beginGrantEnrollment(grantOptions, active);
           },
         }),
       });

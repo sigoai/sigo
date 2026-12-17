@@ -90,9 +90,8 @@ function acquireCatalog(
     });
     entry = { controller, unregister, references: 0 };
     connections.set(key, entry);
-    void runBotStream(target.transport, {
+    void runBotStream(target.rpc, {
       signal: controller.signal,
-      onCaughtUp: () => store.resume(key),
       onEvent: (event) => applyCatalogEvent(client, store, target, event, controller.signal),
       onDisconnect() {
         const previous = store.store.get(key);

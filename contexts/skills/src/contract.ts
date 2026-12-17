@@ -45,7 +45,6 @@ export {
   previewRevocationResponseSchema,
   saveSkillRequestSchema,
   saveSkillResponseSchema,
-  SKILL_API_PATHS,
   SKILL_CREATORS,
   SKILL_SLUG_PATTERN,
   SKILL_SOURCE_KINDS,

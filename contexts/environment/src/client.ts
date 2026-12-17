@@ -51,3 +51,18 @@ export {
 } from "./client/core-management.ts";
 export { readEnvironmentDirectory } from "./client/directory.ts";
 export { environmentTopic, type EnvironmentSnapshotEvent } from "./client/environment-topic.ts";
+export {
+  confirmTrustedDevice,
+  decideDeviceApproval,
+  listTrustedDevices,
+  logOutDevice,
+  revokeTrustedDevice,
+  setAccessPolicy,
+} from "./client/device-access.ts";
+export {
+  applyOwnerAccessAction,
+  cancelAddDeviceTicket,
+  getAddDeviceTicketStatus,
+  issueAddDeviceTicket,
+  listOwnerDevices,
+} from "./client/owner-access.ts";

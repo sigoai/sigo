@@ -4,13 +4,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  createConversationsClient,
-  type ConversationDisplayCache,
-  type ConversationState,
-  type ConversationsTransportEvents,
-} from "./client.ts";
+import type { ConversationDisplayCache, ConversationState } from "./client.ts";
 import { decodeConversationsRequest, decodeConversationsResponse } from "./contract.ts";
+import {
+  createJsonConversationsClient as createConversationsClient,
+  type JsonChannelEvents,
+} from "./conversations-json-client.ts";
 import { createConversationChannelSession } from "./server/conversation-channel-session.ts";
 import { ConversationReplays } from "./server/conversation-replay.ts";
 
@@ -47,7 +46,7 @@ function connected(
   const received: unknown[] = [];
   let opens = 0;
   const client = createConversationsClient({
-    connect: (events: ConversationsTransportEvents) => {
+    connect: (events: JsonChannelEvents) => {
       opens += 1;
       const session = createConversationChannelSession({
         claudeHome: home,
@@ -346,7 +345,7 @@ describe("conversations client", () => {
       value,
       choices: [{ value: "gpt-sol", name: "Sol" }],
     });
-    let events: ConversationsTransportEvents;
+    let events: JsonChannelEvents;
     const receive = (frame: object) => events.message(JSON.stringify({ id: 1, ...frame }));
     const sent = vi.fn((bytes: Uint8Array) => decodeConversationsRequest(bytes));
     const client = createConversationsClient({
@@ -421,7 +420,7 @@ describe("conversations client", () => {
 
   it("closes every watched conversation when the channel ends", async () => {
     const onEnd = vi.fn();
-    const events: { current?: ConversationsTransportEvents } = {};
+    const events: { current?: JsonChannelEvents } = {};
     const client = createConversationsClient({
       onEnd,
       connect: (next) => {
@@ -435,22 +434,10 @@ describe("conversations client", () => {
     events.current!.message(JSON.stringify({ id: 0, op: "end", reason: "access_revoked" }));
     expect(client.getState(REF)).toEqual({ status: "closed", reason: "access_revoked" });
     expect(onEnd).toHaveBeenCalledWith("access_revoked");
-    // An invalid frame is a protocol error, never ignored.
-    const other = createConversationsClient({
-      connect: (next) => {
-        events.current = next;
-        queueMicrotask(() => next.open());
-        return { send: () => undefined, close: () => undefined };
-      },
-    });
-    other.watch(REF, () => undefined);
-    await vi.waitFor(() => expect(events.current).toBeDefined());
-    events.current!.message("not json");
-    expect(other.getState(REF)).toEqual({ status: "closed", reason: "protocol_error" });
   });
 
   it("settles a request an older Host daemon does not know, and skips messages from a newer one", async () => {
-    const events: { current?: ConversationsTransportEvents } = {};
+    const events: { current?: JsonChannelEvents } = {};
     const client = createConversationsClient({
       connect: (next) => {
         events.current = next;
@@ -573,7 +560,7 @@ describe("conversations client", () => {
   });
 
   it("reloads and reopens every watched conversation after the channel drops", async () => {
-    const connections: ConversationsTransportEvents[] = [];
+    const connections: JsonChannelEvents[] = [];
     const sent: { op: string; id: number }[][] = [];
     const client = createConversationsClient({
       reconnectBaseDelayMs: 1,

@@ -221,7 +221,7 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       }
 
       // 1. Create Bot and trigger a real DecisionCard (Error card via failing coding plan).
-      const created = await createBot(comp.botTransport, {
+      const created = await createBot(comp.rpc, {
         name: "AlertSentinel",
         preset: "blank",
         runtime: "local",
@@ -229,14 +229,14 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       });
       const botId = created.bot.id;
 
-      await sendBotMessage(comp.botTransport, {
+      await sendBotMessage(comp.rpc, {
         botId,
         text: "SECRET_PROMPT_CHECK_BILLING",
         operationId: "op-fail-card-1",
       });
-      await waitForBotIdle(comp.botTransport, botId);
+      await waitForBotIdle(comp.rpc, botId);
 
-      const detailAfterFail = await getBot(comp.botTransport, botId);
+      const detailAfterFail = await getBot(comp.rpc, botId);
       const pendingCard = detailAfterFail.decisionCards.find((c) => c.status === "pending");
       expect(pendingCard).toBeTruthy();
 
@@ -260,12 +260,12 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       expect(runSecond.executed).toBe(true);
 
       // 3. Mark a BotTask `needs_you` so Live Activity reflects waiting Bot work.
-      const task = await createBotTask(comp.botTransport, {
+      const task = await createBotTask(comp.rpc, {
         botId,
         title: "Review billing patch",
         startSession: false,
       });
-      await updateBotTask(comp.botTransport, {
+      await updateBotTask(comp.rpc, {
         botId,
         taskId: task.task.id,
         action: "set_status",

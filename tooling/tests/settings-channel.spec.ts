@@ -12,7 +12,7 @@ import { getModelAccessOverview } from "../../contexts/model-access/src/client.t
 import { listRoutines } from "../../contexts/routines/src/client.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
-import { localBotTransport, withLocalDaemon } from "./desktop-daemon-client.ts";
+import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchDesktop, signInDesktop } from "./desktop-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLinkedEnvironment, type LinkedEnvironment } from "./linked-environment.ts";
@@ -130,7 +130,7 @@ test("model settings, Connectors, and Routines work through Relay", async ({ bro
       env: providerEnv(provider),
     });
     const stateDirectory = join(root, "state");
-    const created = await createBot(localBotTransport(stateDirectory), bot);
+    const created = await withLocalDaemon(stateDirectory, ({ rpc }) => createBot(rpc, bot));
     const page = await context.newPage();
     await linked.signIn(page);
     await page.goto(linked.remoteHref, { waitUntil: "domcontentloaded" });
@@ -174,7 +174,7 @@ test("model settings, Connectors, and Routines work in Desktop without dialing 1
     await signInDesktop(app, page, site.service, github);
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible({ timeout: 20_000 });
     const stateDirectory = join(root, "state");
-    const created = await createBot(localBotTransport(stateDirectory), bot);
+    const created = await withLocalDaemon(stateDirectory, ({ rpc }) => createBot(rpc, bot));
 
     // Electron's session sees page and Worker traffic alike; the reload covers channel setup.
     await app.evaluate(({ BrowserWindow }) => {

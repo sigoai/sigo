@@ -1,13 +1,8 @@
 import { type ApprovalStatus, type ChannelTicket } from "@sigo/access/contract";
-import {
-  CONVERSATIONS_CHANNEL_PATH,
-  MAX_CONVERSATIONS_MESSAGE_BYTES,
-} from "@sigo/conversations/contract";
 import { createDaemonRpcSession } from "@sigo/daemon-protocol";
 import { environmentTopic, EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
-import { INBOX_PATHS } from "@sigo/notifications/contract";
 import {
   ChannelCertificateRejected,
   RelayCloseError,
@@ -30,7 +25,6 @@ import {
 import { mobileAccess } from "../security/access-scopes.ts";
 import {
   EnvironmentError,
-  type EnvironmentConnection,
   type RpcEnvironmentConnection,
   type StreamChannel,
 } from "./connection.ts";
@@ -41,11 +35,6 @@ const routes = {
     path: TERMINAL_RECORDS_PATH,
     maxBytes: MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
     priority: "interactive-terminal",
-  },
-  conversations: {
-    path: CONVERSATIONS_CHANNEL_PATH,
-    maxBytes: MAX_CONVERSATIONS_MESSAGE_BYTES,
-    priority: "metadata",
   },
   files: { path: FILES_CHANNEL_PATH, maxBytes: MAX_FILES_FRAME_BYTES, priority: "bulk" },
 } as const satisfies Record<StreamChannel, { path: string; maxBytes: number; priority: string }>;
@@ -68,7 +57,7 @@ export interface Target {
   pending?: PendingApproval;
   updateRequired?: EnvironmentUpdateRequired;
   ticket?: ChannelTicket;
-  restoration?: Promise<EnvironmentConnection>;
+  restoration?: Promise<RpcEnvironmentConnection>;
   enroll: boolean;
   trusted: boolean;
 }
@@ -148,7 +137,7 @@ export function makeTarget(
       const scope = AbortSignal.any([signal, lifetime.signal]);
       const metadata =
         path === ENVIRONMENT_STREAM_PATH ||
-        path === INBOX_PATHS.stream ||
+        path === "/api/inbox/stream" ||
         path === "/api/layout/watch" ||
         (path === "/api/terminal/previews" && !!body && "subscription" in body);
       const response = await run(scope, (active) =>

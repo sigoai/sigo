@@ -1,5 +1,9 @@
-import { createDaemonRpcClient, TerminalService } from "@sigo/daemon-protocol";
-import { mapProtoAccessError } from "@sigo/environment/proto-relay";
+import {
+  createDaemonRpcClient,
+  isDaemonRpcError,
+  StatusCode,
+  TerminalService,
+} from "@sigo/daemon-protocol";
 import type { Session } from "@sigo/secure-channel";
 import {
   decideProtoOperationApproval,
@@ -45,6 +49,14 @@ function inboxFailure(error: unknown): JsonReply {
   if (error instanceof ProtoInboxUnauthorizedError)
     return { status: 401, body: { error: "session_required" } };
   throw error;
+}
+
+function terminalsFailure(error: unknown): JsonReply {
+  if (!isDaemonRpcError(error)) throw error;
+  const body = { error: error.domainCode };
+  if (error.status === StatusCode.UNAUTHENTICATED) return { status: 401, body };
+  if (error.status === StatusCode.PERMISSION_DENIED) return { status: 403, body };
+  return { status: error.status === StatusCode.UNAVAILABLE ? 503 : 500, body };
 }
 
 /**
@@ -117,7 +129,7 @@ export async function callMobileJsonRoute(
         return undefined;
     }
   } catch (error) {
-    return path === "/api/terminals" ? mapProtoAccessError(error) : inboxFailure(error);
+    return path === "/api/terminals" ? terminalsFailure(error) : inboxFailure(error);
   } finally {
     rpc.dispose();
   }

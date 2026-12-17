@@ -74,7 +74,7 @@ export type TrustedDevice = z.infer<typeof trustedDeviceSchema>;
  * grant become trusted immediately ("New device connected"); `approve` ("New devices require approval")
  * puts new devices into PendingApproval until approved locally or by a TrustedDevice after matching
  * verification codes. Stored only on the Environment and editable only locally (`sigo devices approval`)
- * or from a TrustedDevice (`/api/policy`).
+ * or from a TrustedDevice.
  */
 export const accessPolicySchema: z.ZodEnum<{ trust: "trust"; approve: "approve" }> = z.enum([
   "trust",
@@ -99,7 +99,7 @@ export const pendingApprovalSchema: z.ZodObject<{
 export type PendingApproval = z.infer<typeof pendingApprovalSchema>;
 
 /**
- * `/api/devices`: devices allowed to access this Computer in connection order; `currentDeviceId` is
+ * Devices allowed to access this Computer in connection order; `currentDeviceId` is
  * the requesting device. Includes AccessPolicy and unexpired approval requests so TrustedDevices can
  * show the toggle and "X requests access".
  */
@@ -128,15 +128,7 @@ export const changePolicySchema: z.ZodObject<{ policy: typeof accessPolicySchema
   policy: accessPolicySchema,
 });
 
-/**
- * `/api/grant` reply when a device requires approval. The authenticated channel retains its
- * own approval receipt and polls `/api/approval` until the owner decides.
- */
-export const grantPendingSchema: z.ZodObject<{
-  pending: z.ZodObject<{ expiresAt: z.ZodNumber }>;
-}> = z.object({ pending: z.object({ expiresAt: z.number().int() }) });
-
-/** `/api/approval`: a device awaiting approval polls its channel-bound approval status. */
+/** Where the approval request of a joining device stands; the device polls it on its own channel. */
 export const approvalStatusSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{ state: z.ZodLiteral<"pending">; expiresAt: z.ZodNumber }>,
@@ -153,69 +145,10 @@ export const approvalStatusSchema: z.ZodDiscriminatedUnion<
 ]);
 export type ApprovalStatus = z.infer<typeof approvalStatusSchema>;
 
-/**
- * Access endpoints for TrustedDevices and channel enrollment.
- * Local owner calls always return 403 `device_only`: the Local owner uses the
- * {@link OWNER_ACCESS_PATHS} instead.
- */
-export const DEVICE_ACCESS_PATHS: {
-  readonly grant: "/api/grant";
-  readonly ticket: "/api/ticket";
-  readonly approval: "/api/approval";
-  readonly policy: "/api/policy";
-  readonly approve: "/api/approvals/approve";
-  readonly deny: "/api/approvals/deny";
-  readonly devices: "/api/devices";
-  readonly confirm: "/api/devices/confirm";
-  readonly revoke: "/api/devices/revoke";
-  readonly logout: "/api/logout";
-} = {
-  grant: "/api/grant",
-  ticket: "/api/ticket",
-  approval: "/api/approval",
-  policy: "/api/policy",
-  approve: "/api/approvals/approve",
-  deny: "/api/approvals/deny",
-  devices: "/api/devices",
-  confirm: "/api/devices/confirm",
-  revoke: "/api/devices/revoke",
-  logout: "/api/logout",
-};
-
 // ---- Local owner Access management (ADR-0014): devices, approvals, AccessPolicy, and "Add phone" tickets. ----
-// The Local owner (desktop window, local browser) is already transport-authenticated, so requests
-// carry no device proof; these endpoints are restricted to the Local owner and return 403 `owner_only`
-// to Trusted devices (which use Secure channel endpoints like `/api/devices` and `/api/policy`).
-// Semantics match `sigo devices`: revocation removes device trust and push registrations in one transaction,
-// and approve shares the same transaction semantics as TrustedDevice approval.
-
-/** Local owner Access endpoints. */
-export const OWNER_ACCESS_PATHS: {
-  readonly devices: "/api/access/devices";
-  readonly confirm: "/api/access/devices/confirm";
-  readonly revoke: "/api/access/devices/revoke";
-  readonly restore: "/api/access/devices/restore";
-  readonly approve: "/api/access/approvals/approve";
-  readonly deny: "/api/access/approvals/deny";
-  readonly policy: "/api/access/policy";
-  readonly issueTicket: "/api/access/tickets/issue";
-  readonly ticketStatus: "/api/access/tickets/status";
-  readonly cancelTicket: "/api/access/tickets/cancel";
-} = {
-  devices: "/api/access/devices",
-  confirm: "/api/access/devices/confirm",
-  revoke: "/api/access/devices/revoke",
-  restore: "/api/access/devices/restore",
-  approve: "/api/access/approvals/approve",
-  deny: "/api/access/approvals/deny",
-  policy: "/api/access/policy",
-  issueTicket: "/api/access/tickets/issue",
-  ticketStatus: "/api/access/tickets/status",
-  cancelTicket: "/api/access/tickets/cancel",
-};
-
-/** Common prefix for Local owner Access endpoints: TrustedDevices calling here over the tunnel always get `owner_only`. */
-export const OWNER_ACCESS_PREFIX = "/api/access/";
+// `OwnerAccessService` answers only the Local owner, whose transport is already authenticated. Semantics
+// match `sigo devices`: revocation removes device trust and push registrations in one transaction, and
+// approve shares the same transaction semantics as TrustedDevice approval.
 
 /** Revoked or denied devices: Account-issued grants cannot re-join them unless the Local owner restores them. */
 export const revokedDeviceSchema: z.ZodObject<{
@@ -225,7 +158,7 @@ export const revokedDeviceSchema: z.ZodObject<{
 export type RevokedDevice = z.infer<typeof revokedDeviceSchema>;
 
 /**
- * `/api/access/devices`: full device state visible locally on the Environment (matching `sigo devices`).
+ * Full device state visible locally on the Environment (matching `sigo devices`).
  * No "current device": the Local owner is not a TrustedDevice. `online` comes from open connections in Host daemon.
  */
 export const ownerDevicesSchema: z.ZodObject<{
@@ -241,20 +174,11 @@ export const ownerDevicesSchema: z.ZodObject<{
 });
 export type OwnerDevices = z.infer<typeof ownerDevicesSchema>;
 
-/**
- * Action on a device or approval request (confirm / revoke / restore / approve / deny).
- * Returns 404 (`unknown_device` / `unknown_request`) if missing or expired, or 200 `{ done: true }` on success.
- */
-export const ownerDeviceActionSchema: z.ZodObject<{ deviceId: z.ZodString }> = z.object({
-  deviceId: deviceIdSchema,
-});
-
-/** `/api/access/policy`: Local owner toggles "New devices require approval"; returns 200 `{ policy }`. */
-export const ownerPolicySchema: z.ZodObject<{ policy: typeof accessPolicySchema }> = z.object({
-  policy: accessPolicySchema,
-});
-
 export type OwnerDeviceAction = "approve" | "confirm" | "deny" | "restore" | "revoke";
+/** What the Local owner may do to a device, an approval request, or the AccessPolicy. */
+export type OwnerAccessAction =
+  | { readonly action: OwnerDeviceAction; readonly deviceId: string }
+  | { readonly action: "policy"; readonly policy: AccessPolicy };
 export type OwnerDeviceCommand =
   | { action: "list" }
   | { action: "policy"; policy: AccessPolicy }
@@ -299,7 +223,7 @@ export const ownerDeviceResultSchema: z.ZodType<OwnerDeviceResult> = z.discrimin
 export { matchDevicePrefix, MIN_DEVICE_PREFIX } from "./application/device-prefix.ts";
 
 /**
- * `/api/access/tickets/issue`: AddDeviceTicket issued locally by the Environment, together with the
+ * AddDeviceTicket issued locally by the Environment, together with the
  * Environment identity embedded in the QR code (environmentId, Environment public key fingerprint)
  * and Computer name (used when the Account's "My computers" has no name for it).
  */
@@ -317,9 +241,6 @@ export const issuedTicketSchema: z.ZodObject<{
   computer: z.string().max(256),
 });
 export type IssuedTicket = z.infer<typeof issuedTicketSchema>;
-
-/** Request body for `/api/access/tickets/status` and `/api/access/tickets/cancel`. */
-export const ownerTicketSchema: z.ZodObject<{ ticket: z.ZodString }> = z.object({ ticket: token });
 
 /** Local owner handoff supplied to the browser without sending it in the resource request. */
 export const LOCAL_OWNER_FRAGMENT_PARAM = "local-owner";

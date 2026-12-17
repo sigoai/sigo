@@ -24,10 +24,10 @@
       "types": "./src/client/proto-hello.ts",
       "import": "./dist/client/proto-hello.js"
     },
-    "./proto-relay": {
-      "@sigo/source": "./src/client/proto-relay.ts",
-      "types": "./src/client/proto-relay.ts",
-      "import": "./dist/client/proto-relay.js"
+    "./device-enrollment": {
+      "@sigo/source": "./src/client/device-enrollment.ts",
+      "types": "./src/client/device-enrollment.ts",
+      "import": "./dist/client/device-enrollment.js"
     },
     "./server": {
       "@sigo/source": "./src/server.ts",

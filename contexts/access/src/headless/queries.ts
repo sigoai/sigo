@@ -8,14 +8,7 @@ import {
   type UseQueryOptions,
 } from "@tanstack/react-query";
 
-import {
-  OWNER_ACCESS_PATHS,
-  ownerDevicesSchema,
-  trustedDevicesSchema,
-  type AccessPolicy,
-  type OwnerDevices,
-  type TrustedDevices,
-} from "../contract.ts";
+import type { OwnerAccessAction, OwnerDevices, TrustedDevices } from "../contract.ts";
 
 export type AccessScope =
   | { readonly kind: "environment"; readonly key: string }
@@ -27,28 +20,21 @@ export function accessQueryKey(scope: AccessScope, ...parts: readonly string[]):
     : queryKeys.environment(scope.key, "access", ...parts);
 }
 
-export type DeviceAction =
-  | { action: "confirm" | "revoke" | "approve" | "deny"; deviceId: string }
-  | { action: "policy"; policy: AccessPolicy };
-export type OwnerDeviceAction = DeviceAction | { action: "restore"; deviceId: string };
-
-export interface OwnerAccessTransport {
-  read(path: string, signal: AbortSignal): Promise<unknown>;
-  write(path: string, body: { deviceId: string } | { policy: AccessPolicy }): Promise<void>;
+/** Typed Local owner Access calls for one computer. */
+export interface OwnerAccessPort {
+  list(signal: AbortSignal): Promise<OwnerDevices>;
+  apply(action: OwnerAccessAction): Promise<void>;
 }
 
 const DEVICES_REFRESH_MS = 5_000;
 
 export function ownerDevicesQueryOptions(
   scope: AccessScope,
-  transport?: OwnerAccessTransport,
+  port?: OwnerAccessPort,
 ): UseQueryOptions<OwnerDevices> {
   return {
     queryKey: accessQueryKey(scope, "owner-devices"),
-    queryFn: transport
-      ? async ({ signal }) =>
-          ownerDevicesSchema.parse(await transport.read(OWNER_ACCESS_PATHS.devices, signal))
-      : skipToken,
+    queryFn: port ? ({ signal }) => port.list(signal) : skipToken,
     retry: false,
     refetchInterval: DEVICES_REFRESH_MS,
   };
@@ -72,13 +58,13 @@ export function trustedAccessQueryOptions<T>(
 
 export function trustedDevicesQueryOptions(
   scope: AccessScope,
-  read: (signal: AbortSignal) => Promise<unknown>,
+  read: (signal: AbortSignal) => Promise<TrustedDevices>,
   enabled: boolean,
 ): UseQueryOptions<TrustedDevices> {
   return trustedAccessQueryOptions(
     scope,
     "devices",
-    async (signal) => trustedDevicesSchema.parse(await read(signal)),
+    read,
     enabled ? DEVICES_REFRESH_MS : false,
     enabled,
   );
@@ -102,14 +88,11 @@ export function useAccessMutation<T>(
 
 export function useOwnerDeviceAction(
   scope: AccessScope,
-  transport: OwnerAccessTransport | undefined,
-): UseMutationResult<void, Error, OwnerDeviceAction> {
-  return useAccessMutation(scope, (input: OwnerDeviceAction) => {
-    if (!transport) throw new Error("Missing local environment.");
-    return transport.write(
-      OWNER_ACCESS_PATHS[input.action],
-      input.action === "policy" ? { policy: input.policy } : { deviceId: input.deviceId },
-    );
+  port: OwnerAccessPort | undefined,
+): UseMutationResult<void, Error, OwnerAccessAction> {
+  return useAccessMutation(scope, (action: OwnerAccessAction) => {
+    if (!port) throw new Error("Missing local environment.");
+    return port.apply(action);
   });
 }
 

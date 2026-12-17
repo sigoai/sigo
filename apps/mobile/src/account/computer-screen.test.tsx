@@ -66,9 +66,13 @@ vi.mock("../environment-api.ts", async (importOriginal) => {
     subscribeEnvironment: subscribeMock,
     listTerminals: listTerminalsMock,
     listLayout: listLayoutMock,
-    listDevices: listDevicesMock,
   };
 });
+
+vi.mock("@sigo/environment/client", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sigo/environment/client")>()),
+  listTrustedDevices: listDevicesMock,
+}));
 
 vi.mock("./terminal-tile.tsx", () => ({ TerminalTile: () => null }));
 

@@ -15,11 +15,11 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { BOT_API_PATHS } from "../../contexts/bots/src/contract.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { MODEL_ACCESS_TEST_PATHS } from "./proto-backend/model-access.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 // SIGO-848: black-box verification of all 14 Model Access routes, live provider balance queries
 // against fake OpenRouter/DeepSeek endpoints (parity matrix section 8 gap), custom endpoint

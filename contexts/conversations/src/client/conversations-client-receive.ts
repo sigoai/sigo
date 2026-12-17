@@ -1,6 +1,4 @@
 import {
-  decodeConversationsResponse,
-  isUnknownConversationsResponse,
   type ConversationAnswerFailure,
   type ConversationCommand,
   type ConversationConfigFailure,
@@ -8,18 +6,19 @@ import {
   type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsEndReason,
+  type ConversationsResponse,
 } from "../contract.ts";
 import { appendConversationDisplay } from "../offline-display.ts";
 import {
   FINAL_END_REASONS,
   matches,
   type ConversationState,
-  type ConversationsClientOptions,
+  type ConversationsStoreOptions,
   type Subscription,
 } from "./conversations-client-types.ts";
 
 interface ConversationReceiverOptions {
-  onEnd: ConversationsClientOptions["onEnd"];
+  onEnd: ConversationsStoreOptions["onEnd"];
   sends: Map<number, (outcome: "sent" | ConversationSendFailure) => void>;
   stops: Map<number, (outcome: "stopped" | ConversationStopFailure) => void>;
   answers: Map<number, (outcome: "sent" | ConversationAnswerFailure) => void>;
@@ -33,7 +32,7 @@ interface ConversationReceiverOptions {
 }
 export function createConversationReceiver(
   options: ConversationReceiverOptions,
-): (data: string | Uint8Array) => void {
+): (response: ConversationsResponse) => void {
   const {
     sends,
     stops,
@@ -46,11 +45,7 @@ export function createConversationReceiver(
     bySubscriptionId,
     setState,
   } = options;
-  const receive = (data: string | Uint8Array): void => {
-    const frame = decodeConversationsResponse(data);
-    // A newer Host daemon's message this client does not know is skipped, not a broken channel.
-    if (!frame)
-      return isUnknownConversationsResponse(data) ? undefined : disconnect("protocol_error");
+  const receive = (frame: ConversationsResponse): void => {
     if (frame.op === "unsupported") {
       // An older Host daemon without this request: it settles as not available, never retried.
       if (frame.seq === undefined) return;

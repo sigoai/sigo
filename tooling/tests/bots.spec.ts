@@ -5,14 +5,15 @@ import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
 import {
-  BOT_API_PATHS,
   BOT_CONVERSATION_PROTOCOL_VERSION,
-  botReplyText,
   createBotResponseSchema,
   getBotResponseSchema,
 } from "../../contexts/bots/src/contract.ts";
+import { BotsService } from "../../packages/daemon-protocol/src/index.ts";
+import { installApiProbe } from "./api-probe.ts";
 import { recordDesignShot } from "./design-shot.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-370 end-to-end verification against an isolated herdr-core and real Host daemon
@@ -95,144 +96,52 @@ test.describe("Bots (SIGO-370)", () => {
           })
         ).json(),
       );
-      const legacyItems: unknown[] = [];
-      for (const item of conversation.items) {
-        if (item.kind === "assistant_message") {
-          const { parts, ...reply } = item;
-          legacyItems.push({ ...reply, text: botReplyText(parts) });
-        } else {
-          legacyItems.push(item);
-        }
-      }
-      const legacyConversation = { ...conversation, items: legacyItems };
-      let failure: "incompatible" | "invalid" | "missing" | "connection" | "none" = "incompatible";
-      const interceptBotCall = (
-        path: string,
-        body: unknown,
-      ): { status: number; json: unknown } | null => {
-        if (path === BOT_API_PATHS.get) {
-          expect(body).toMatchObject({
-            botId,
-            protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
-          });
-          switch (failure) {
-            case "incompatible":
-              return { status: 200, json: legacyConversation };
-            case "invalid":
-              return {
-                status: 200,
-                json: { ...legacyConversation, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
-              };
-            case "missing":
-              return { status: 404, json: { error: "bot_not_found" } };
-            case "connection":
-              return { status: 503, json: { error: "computer_unavailable" } };
-            case "none":
-              return null;
-          }
-        }
-        if (path === BOT_API_PATHS.stream) {
-          return failure === "none"
-            ? null
-            : { status: 503, json: { error: "computer_unavailable" } };
-        }
-        return null;
+      const { pausedAt: _pausedAt, ...bot } = conversation.bot;
+      // Protocol version 1 kept reply text outside `parts`.
+      const legacyReply = {
+        kind: "assistant_message",
+        id: "legacy-reply",
+        botId,
+        seq: conversation.items.length + 1,
+        turnId: "legacy-turn",
+        createdAt: bot.createdAt,
+        payloadJson: JSON.stringify({ text: "Old reply" }),
       };
-      // Intercept both direct HTTP routes (legacy oRPC) and channel-worker MessagePort requests (proto mux).
-      await page.exposeFunction("__sigoInterceptBotRequest", interceptBotCall);
-      await page.addInitScript(
-        ([getPath, streamPath]) => {
-          const nativePost = MessagePort.prototype.postMessage;
-          const encoder = new TextEncoder();
-          Reflect.set(
-            MessagePort.prototype,
-            "postMessage",
-            function (
-              this: MessagePort,
-              data: unknown,
-              transfer?: Transferable[] | StructuredSerializeOptions,
-            ) {
-              const forward = () => {
-                if (Array.isArray(transfer)) nativePost.call(this, data, { transfer });
-                else nativePost.call(this, data, transfer);
-              };
-              if (
-                !data ||
-                typeof data !== "object" ||
-                !("kind" in data) ||
-                data.kind !== "request" ||
-                !("path" in data) ||
-                (data.path !== getPath && data.path !== streamPath)
-              ) {
-                return forward();
-              }
-              const peer = (Array.isArray(transfer) ? transfer : transfer?.transfer)?.[0];
-              if (!(peer instanceof MessagePort)) return forward();
-              const reqPath = data.path;
-              const reqBody = "body" in data ? data.body : undefined;
-              const intercept = Reflect.get(globalThis, "__sigoInterceptBotRequest") as
-                | ((
-                    path: string,
-                    body: unknown,
-                  ) => Promise<{ status: number; json: unknown } | null>)
-                | undefined;
-              if (!intercept) return forward();
-              void intercept(reqPath, reqBody).then((reply) => {
-                if (!reply) {
-                  forward();
-                  return;
-                }
-                const payload = encoder.encode(JSON.stringify(reply.json));
-                let delivered = false;
-                peer.addEventListener("message", ({ data: msg }: MessageEvent<unknown>) => {
-                  if (!msg || typeof msg !== "object" || !("kind" in msg)) return;
-                  if (msg.kind === "pull" && !delivered) {
-                    delivered = true;
-                    const buffer = payload.slice().buffer;
-                    nativePost.call(peer, { kind: "data", bytes: buffer }, { transfer: [buffer] });
-                    nativePost.call(peer, { kind: "end" }, {});
-                    peer.close();
-                  } else if (msg.kind === "cancel") {
-                    delivered = true;
-                    peer.close();
-                  }
-                });
-                peer.start();
-                nativePost.call(peer, { kind: "sent" }, {});
-                nativePost.call(
-                  peer,
-                  {
-                    kind: "head",
-                    status: reply.status,
-                    headers: { "content-type": "application/json" },
-                  },
-                  {},
-                );
-              });
-            },
-          );
-        },
-        [BOT_API_PATHS.get, BOT_API_PATHS.stream] as const,
-      );
-      await page.route(`**${BOT_API_PATHS.get}`, (route) => {
-        const reply = interceptBotCall(BOT_API_PATHS.get, route.request().postDataJSON());
-        return reply ? route.fulfill({ status: reply.status, json: reply.json }) : route.continue();
-      });
-      await page.route(`**${BOT_API_PATHS.stream}`, (route) => {
-        const reply = interceptBotCall(BOT_API_PATHS.stream, undefined);
-        return reply ? route.fulfill({ status: reply.status, json: reply.json }) : route.continue();
-      });
+      const legacyConversation = { protocolVersion: 1, bot, items: [legacyReply] };
+      const { getBot, streamBots } = BotsService.method;
       await localEnv.signIn(page);
       const botUrl = `${localEnv.href}/bots/${botId}`;
+      const openFailing = async (status: number, value: object) => {
+        const failing = await context.newPage();
+        const apiProbe = await installApiProbe(failing, {
+          rejectResponses: [
+            { path: getBot.path, status, value, repeat: true },
+            {
+              path: streamBots.path,
+              match: botId,
+              status: 503,
+              value: { error: "computer_unavailable" },
+              repeat: true,
+            },
+          ],
+        });
+        await failing.goto(botUrl);
+        return { failing, apiProbe };
+      };
+      const unavailable = [503, { error: "computer_unavailable" }] as const;
       const cases = [
-        ["incompatible", "Bot conversation is incompatible"],
-        ["invalid", "Could not read the Bot conversation"],
-        ["connection", "Could not connect to the Bot"],
-        ["missing", "Bot is no longer available"],
+        ["incompatible", "Bot conversation is incompatible", 200, legacyConversation],
+        [
+          "invalid",
+          "Could not read the Bot conversation",
+          200,
+          { ...legacyConversation, protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION },
+        ],
+        ["connection", "Could not connect to the Bot", ...unavailable],
+        ["missing", "Bot is no longer available", 404, { error: "bot_not_found" }],
       ] as const;
-      for (const [kind, title] of cases) {
-        failure = kind;
-        await page.goto(botUrl);
+      for (const [kind, title, status, value] of cases) {
+        const { failing: page } = await openFailing(status, value);
         await expect(page.getByRole("heading", { name: title })).toBeVisible();
         await expect(sidebarOf(page).getByRole("link", { name: "Iris" })).toBeVisible();
         await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(
@@ -255,20 +164,20 @@ test.describe("Bots (SIGO-370)", () => {
             });
           }
         }
+        await page.close();
       }
-      failure = "connection";
-      await page.goto(botUrl);
+      const { failing: recovering, apiProbe } = await openFailing(...unavailable);
       await expect(
-        page.getByRole("heading", { name: "Could not connect to the Bot" }),
+        recovering.getByRole("heading", { name: "Could not connect to the Bot" }),
       ).toBeVisible();
-      failure = "none";
-      await page.getByRole("button", { name: "Try again" }).click();
-      await expect(page.getByRole("main", { name: "Iris session" })).toBeVisible();
-      await expect(page.locator(".workbench-shell")).toHaveAttribute(
+      await apiProbe.stopRejecting();
+      await recovering.getByRole("button", { name: "Try again" }).click();
+      await expect(recovering.getByRole("main", { name: "Iris session" })).toBeVisible();
+      await expect(recovering.locator(".workbench-shell")).toHaveAttribute(
         "data-right-rail-profile",
         "bot-home",
       );
-      await expect(page.getByRole("button", { name: "Show Bot home" })).toBeVisible();
+      await expect(recovering.getByRole("button", { name: "Show Bot home" })).toBeVisible();
     } finally {
       await context.close();
       await localEnv?.dispose();
