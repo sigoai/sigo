@@ -1,0 +1,41 @@
+// The deep property-test tier in the `rust` job (ADR-0085 section 4).
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import { test } from "vitest";
+
+const workflow = readFileSync(new URL("../../.github/workflows/ci.yml", import.meta.url), "utf8");
+
+/** The source of one step of the `rust` job, without its neighbors. */
+function rustStep(name) {
+  const job = workflow.match(/^ {2}rust:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  const step = job.split(/^ {6}- /m).find((source) => source.startsWith(`name: ${name}\n`));
+  assert.ok(step, `the rust job has no step named "${name}"`);
+  return step;
+}
+
+test("only a forced full run deepens every property and simulation test", () => {
+  const step = rustStep("Run property and simulation tests with the deep budget");
+  assert.match(step, /^ {8}if: needs\.plan\.outputs\.force == 'true'$/m);
+  assert.match(step, /^ {10}SIGO_PROPTEST_PROFILE: deep$/m);
+  assert.match(step, /cargo nextest run --locked --profile ci --workspace/);
+  assert.equal(workflow.match(/SIGO_PROPTEST_PROFILE/g)?.length, 1);
+
+  const pattern = step.match(/test\(\/(.+?)\/\)/)?.[1];
+  assert.ok(pattern, "the step has no test name filter");
+  const selected = new RegExp(pattern);
+  for (const name of ["prop_round_trip", "archive::prop_tests::prop_safe_paths", "sim_crash"]) {
+    assert.match(name, selected);
+  }
+  for (const name of ["archive::tests::accepts_safe_paths", "rejects_prop_names", "property"]) {
+    assert.doesNotMatch(name, selected);
+  }
+});
+
+test("a forced full run raises the Secure channel interop check to 128 iterations", () => {
+  const step = rustStep("Run bidirectional Rust <-> TS Secure channel differential fuzzing");
+  assert.match(
+    step,
+    /^ {10}SIGO_FUZZ_ITERS: \$\{\{ needs\.plan\.outputs\.force == 'true' && '128' \|\| '24' \}\}$/m,
+  );
+});

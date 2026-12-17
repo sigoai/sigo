@@ -348,7 +348,8 @@ pub async fn serve_authenticated_mux_session_with_options(
     close_clients_rx: &mut watch::Receiver<bool>,
     early_inbox: bool,
 ) {
-    let server = Arc::new(RpcServer::new(session.clone()));
+    let caller_kind = peer.origin.caller_kind();
+    let server = Arc::new(RpcServer::new(session.clone()).with_caller_kind(caller_kind));
     register_access_handlers(
         &server,
         Arc::clone(&state),
@@ -467,7 +468,9 @@ pub async fn serve_authenticated_mux_session_with_options(
                 }
                 let runtime = dispatch_state.runtime.clone();
                 tokio::spawn(async move {
-                    runtime.forward_rpc_stream(mux_stream, hdr).await;
+                    runtime
+                        .forward_rpc_stream(mux_stream, hdr, caller_kind)
+                        .await;
                 });
             } else {
                 let srv = Arc::clone(&dispatch_server);
@@ -881,7 +884,7 @@ pub fn register_terminal_handlers_for_caller(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_TERMINAL_SEND_INPUT, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_TERMINAL_SEND_INPUT, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
@@ -1419,7 +1422,7 @@ pub fn register_agent_handlers(
     {
         let state = Arc::clone(&state);
         let peer = peer.clone();
-        server.handle_unary_bytes(METHOD_AGENT_REPLY, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_AGENT_REPLY, move |body, _ctx| {
             let state = Arc::clone(&state);
             let peer = peer.clone();
             async move {
@@ -1576,7 +1579,7 @@ pub fn register_computer_handlers(
     {
         let state = Arc::clone(&state);
         let peer = peer.clone();
-        server.handle_unary_bytes(METHOD_COMPUTER_MUTATE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_COMPUTER_MUTATE, move |body, _ctx| {
             let state = Arc::clone(&state);
             let peer = peer.clone();
             async move {

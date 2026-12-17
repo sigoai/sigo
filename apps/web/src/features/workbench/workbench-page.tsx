@@ -5,6 +5,7 @@ import { useLocation, useMatch, useRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { useCloudUsage } from "../cloud/cloud-api.ts";
+import { useDaemonReconnect } from "../desktop/daemon-connection.ts";
 import {
   DesktopRequiredUpdateBanner,
   useRequiredDesktopUpdate,
@@ -128,6 +129,7 @@ function WorkbenchFrame({ search, initial }: WorkbenchPageProps) {
   const data = environment.data;
   const directory = data?.kind === "directory" ? data.directory : undefined;
   const hostDaemonPresence = useHostDaemonPresence();
+  useDaemonReconnect();
   const frameScopes = resolveConnectionScopes({
     local,
     desktop,

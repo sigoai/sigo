@@ -2306,7 +2306,7 @@ pub fn register_inbox_handlers_for_caller(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_INBOX_REPLY, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_INBOX_REPLY, move |body, _ctx| {
             let state = Arc::clone(&state);
             let caller = caller.clone();
             async move {
@@ -2331,75 +2331,82 @@ pub fn register_inbox_handlers_for_caller(
     {
         let state = Arc::clone(&state);
         let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_INBOX_DECIDE_OPERATION_APPROVAL, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_workbench_access(&state.access)?;
-                let req =
-                    DecideOperationApprovalRequest::decode(body.as_slice()).map_err(|err| {
-                        Trailer::error(
-                            StatusCode::InvalidArgument,
-                            DOMAIN_CODE_INVALID_REQUEST,
-                            format!("Invalid DecideOperationApprovalRequest: {err}"),
-                        )
-                    })?;
-                if Uuid::parse_str(&req.request_id).is_err() {
-                    return Err(Trailer::error(
-                        StatusCode::InvalidArgument,
-                        DOMAIN_CODE_INVALID_REQUEST,
-                        "Invalid approval request ID.",
-                    ));
-                }
-                let decision = match ProtoOperationApprovalDecision::try_from(req.decision) {
-                    Ok(ProtoOperationApprovalDecision::Approve) => {
-                        OperationApprovalDecision::Approve
-                    }
-                    Ok(ProtoOperationApprovalDecision::Decline) => {
-                        OperationApprovalDecision::Decline
-                    }
-                    _ => {
+        server.handle_unary_bytes_to_completion(
+            METHOD_INBOX_DECIDE_OPERATION_APPROVAL,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                let caller = caller.clone();
+                async move {
+                    caller.require_workbench_access(&state.access)?;
+                    let req =
+                        DecideOperationApprovalRequest::decode(body.as_slice()).map_err(|err| {
+                            Trailer::error(
+                                StatusCode::InvalidArgument,
+                                DOMAIN_CODE_INVALID_REQUEST,
+                                format!("Invalid DecideOperationApprovalRequest: {err}"),
+                            )
+                        })?;
+                    if Uuid::parse_str(&req.request_id).is_err() {
                         return Err(Trailer::error(
                             StatusCode::InvalidArgument,
                             DOMAIN_CODE_INVALID_REQUEST,
-                            "Decision must be approve or decline.",
+                            "Invalid approval request ID.",
                         ));
                     }
-                };
-                let authority = match &caller {
-                    SessionCaller::Local(_) => ApprovalAuthority::local_owner(),
-                    SessionCaller::Relay(ctx) => {
-                        let holder = resolve_caller_holder(&caller, &state.access);
-                        let label = match holder {
-                            ControlHolder::Device { name: Some(name) } if !name.is_empty() => name,
-                            _ => "Trusted device".to_owned(),
-                        };
-                        let ctx_check = Arc::clone(ctx);
-                        let access_check = state.access.clone();
-                        ApprovalAuthority {
-                            label,
-                            revocation_rx: ctx.revocation_receiver(),
-                            is_active: Box::new(move || ctx_check.is_active_trusted(&access_check)),
+                    let decision = match ProtoOperationApprovalDecision::try_from(req.decision) {
+                        Ok(ProtoOperationApprovalDecision::Approve) => {
+                            OperationApprovalDecision::Approve
                         }
+                        Ok(ProtoOperationApprovalDecision::Decline) => {
+                            OperationApprovalDecision::Decline
+                        }
+                        _ => {
+                            return Err(Trailer::error(
+                                StatusCode::InvalidArgument,
+                                DOMAIN_CODE_INVALID_REQUEST,
+                                "Decision must be approve or decline.",
+                            ));
+                        }
+                    };
+                    let authority = match &caller {
+                        SessionCaller::Local(_) => ApprovalAuthority::local_owner(),
+                        SessionCaller::Relay(ctx) => {
+                            let holder = resolve_caller_holder(&caller, &state.access);
+                            let label = match holder {
+                                ControlHolder::Device { name: Some(name) } if !name.is_empty() => {
+                                    name
+                                }
+                                _ => "Trusted device".to_owned(),
+                            };
+                            let ctx_check = Arc::clone(ctx);
+                            let access_check = state.access.clone();
+                            ApprovalAuthority {
+                                label,
+                                revocation_rx: ctx.revocation_receiver(),
+                                is_active: Box::new(move || {
+                                    ctx_check.is_active_trusted(&access_check)
+                                }),
+                            }
+                        }
+                    };
+                    let Some(approval) = state
+                        .operation_approvals
+                        .decide(&req.request_id, decision, authority)
+                        .await
+                    else {
+                        return Err(Trailer::error(
+                            StatusCode::NotFound,
+                            DOMAIN_CODE_REQUEST_UNAVAILABLE,
+                            "Operation approval request is unavailable.",
+                        ));
+                    };
+                    Ok(DecideOperationApprovalResponse {
+                        approval: Some(operation_approval_to_proto(&approval)),
                     }
-                };
-                let Some(approval) = state
-                    .operation_approvals
-                    .decide(&req.request_id, decision, authority)
-                    .await
-                else {
-                    return Err(Trailer::error(
-                        StatusCode::NotFound,
-                        DOMAIN_CODE_REQUEST_UNAVAILABLE,
-                        "Operation approval request is unavailable.",
-                    ));
-                };
-                Ok(DecideOperationApprovalResponse {
-                    approval: Some(operation_approval_to_proto(&approval)),
+                    .encode_to_vec())
                 }
-                .encode_to_vec())
-            }
-        });
+            },
+        );
     }
 
     {

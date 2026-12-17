@@ -72,7 +72,7 @@ use sigo_records::records::{
 };
 use sigo_rpc::{
     OpenHeader, RpcCallOptions, RpcClient, RpcError, RpcServer, StatusCode, Trailer,
-    encode_open_header,
+    encode_open_header, new_trace_id,
 };
 use sigo_service_client::environments::{AccountEnvironment, EnvironmentLinkStatusRequest};
 use sigo_service_client::relay::RelayDataChannel;
@@ -153,7 +153,7 @@ impl CachedRemotePeer {
         let header = OpenHeader {
             method: METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS.to_owned(),
             deadline_ms: 0,
-            trace_id: String::new(),
+            trace_id: new_trace_id(),
         };
         let metadata = encode_open_header(&header);
         self.session.open_stream(

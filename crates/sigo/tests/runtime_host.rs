@@ -3,23 +3,26 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use prost::Message;
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotImports, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
     DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
     GetBotResponse, ListBotsRequest, ListBotsResponse, SaveBotDocumentRequest,
-    SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+    SaveBotDocumentResponse, StreamBotsRequest, UpdateBotRequest, UpdateBotResponse,
 };
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_protocol::{
     DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
     DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_BOTS_CREATE, METHOD_BOTS_DELETE, METHOD_BOTS_GET,
-    METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_LIST, METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_UPDATE,
+    METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_LIST, METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_STREAM,
+    METHOD_BOTS_UPDATE,
 };
 use sigo_records::{
     DownstreamRecord, MountMode, RecordDecoder, TerminalReference, UpstreamRecord, encode_upstream,
@@ -148,7 +151,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         &root,
         &state_dir,
         &missing_core,
-        &[("SIGO_RUNTIME_IDLE_MS", "900")],
+        &[("SIGO_RUNTIME_IDLE_MS", "900"), ("SIGO_LOG", "debug")],
     );
 
     // 1. ADR-0072 zero-boot invariant: across a full idle window (> 900 ms), zero Runtime
@@ -195,6 +198,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             &ListBotsRequest {},
             RpcCallOptions {
                 deadline_ms: 5_000,
+                trace_id: "e2e-list-bots".to_owned(),
                 ..Default::default()
             },
         )
@@ -284,6 +288,54 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .await
         .expect("SaveBotDocument");
     assert_eq!(saved.bot.unwrap().memory_note_count, 2);
+
+    // The client abandons a stream after half-closing it. The reset must reach the Runtime handler,
+    // which otherwise notices only when its next heartbeat fails after 15 seconds.
+    let mut abandoned = client
+        .rpc()
+        .server_stream_bytes(
+            METHOD_BOTS_STREAM,
+            StreamBotsRequest {
+                protocol_version: 2,
+                ..Default::default()
+            }
+            .encode_to_vec(),
+            RpcCallOptions {
+                trace_id: "e2e-abandoned".to_owned(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("StreamBots");
+    assert!(abandoned.recv_response_bytes().await.unwrap().is_some());
+    drop(abandoned);
+    let runtime_log = state_dir.join("logs/runtime.log");
+    let finished = |log: &str| {
+        log.lines()
+            .any(|line| line.contains("e2e-abandoned") && line.contains("RPC finished"))
+    };
+    let cancel_deadline = Instant::now() + Duration::from_secs(8);
+    while !finished(&fs::read_to_string(&runtime_log).unwrap()) {
+        assert!(
+            Instant::now() < cancel_deadline,
+            "Runtime kept serving an abandoned stream"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // One trace ID identifies the call in both processes, and the Runtime log holds no user content.
+    let runtime_text = fs::read_to_string(&runtime_log).unwrap();
+    assert!(runtime_text.contains("trace_id=\"e2e-list-bots\" caller_kind=\"daemon\""));
+    assert!(runtime_text.contains("Runtime process started"));
+    for content in [
+        "Persisted one",
+        "Verify Rust runtime persistence",
+        "Sentinel",
+    ] {
+        assert!(!runtime_text.contains(content), "leaked {content:?}");
+    }
+    let mode = fs::metadata(&runtime_log).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
 
     // 4. Wait for Runtime to auto-exit after the 900 ms idle window.
     let idle_deadline = Instant::now() + Duration::from_secs(6);

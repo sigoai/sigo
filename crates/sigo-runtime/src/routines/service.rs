@@ -2100,7 +2100,7 @@ pub fn register_routines_handlers(server: &RpcServer, state: Arc<RoutinesService
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_CREATE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_ROUTINES_CREATE, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -2113,7 +2113,7 @@ pub fn register_routines_handlers(server: &RpcServer, state: Arc<RoutinesService
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_UPDATE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_ROUTINES_UPDATE, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -2141,7 +2141,7 @@ pub fn register_routines_handlers(server: &RpcServer, state: Arc<RoutinesService
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_DELETE, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_ROUTINES_DELETE, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let _lease = state.activity.acquire_lease();
@@ -2156,7 +2156,7 @@ pub fn register_routines_handlers(server: &RpcServer, state: Arc<RoutinesService
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_RUN_NOW, move |body, _ctx| {
+        server.handle_unary_bytes_to_completion(METHOD_ROUTINES_RUN_NOW, move |body, _ctx| {
             let state = Arc::clone(&state);
             async move {
                 let req = RunRoutineNowRequest::decode(body.as_slice()).map_err(decode_err)?;
@@ -2168,27 +2168,34 @@ pub fn register_routines_handlers(server: &RpcServer, state: Arc<RoutinesService
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_CHECK_CONDITIONS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let req = CheckConditionsRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.check_conditions(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_ROUTINES_CHECK_CONDITIONS,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let req =
+                        CheckConditionsRequest::decode(body.as_slice()).map_err(decode_err)?;
+                    let resp = state.check_conditions(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 
     {
         let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ROUTINES_INGEST_WEBHOOK, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let req =
-                    IngestSealedWebhookRequest::decode(body.as_slice()).map_err(decode_err)?;
-                let resp = state.ingest_sealed_webhook(req).await?;
-                Ok(resp.encode_to_vec())
-            }
-        });
+        server.handle_unary_bytes_to_completion(
+            METHOD_ROUTINES_INGEST_WEBHOOK,
+            move |body, _ctx| {
+                let state = Arc::clone(&state);
+                async move {
+                    let req =
+                        IngestSealedWebhookRequest::decode(body.as_slice()).map_err(decode_err)?;
+                    let resp = state.ingest_sealed_webhook(req).await?;
+                    Ok(resp.encode_to_vec())
+                }
+            },
+        );
     }
 
     {

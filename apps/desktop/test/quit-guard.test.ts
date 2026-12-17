@@ -202,6 +202,26 @@ describe("QuitGuard", () => {
     expect(quitMock).not.toHaveBeenCalled();
   });
 
+  test("a failed update brings the Host daemon back after it was stopped", async () => {
+    const order: string[] = [];
+    guard = new QuitGuard({
+      needsConfirmation: () => true,
+      beforeExit: async () => {
+        order.push("stop");
+      },
+      onUpdateFailed: () => order.push("launch"),
+    });
+    await expect(
+      guard.quitForUpdate(() => {
+        order.push("install");
+        throw new Error("installer failed");
+      }),
+    ).rejects.toThrow("installer failed");
+    expect(order).toEqual(["stop", "install", "launch"]);
+    expect(await guard.quitForUpdate(() => undefined)).toBe(true);
+    expect(order).toEqual(["stop", "install", "launch", "stop"]);
+  });
+
   test("normal quit runs confirmation and beforeExit, then delegates to beforeNormalQuit silent install without plain app.quit when handled", async () => {
     const order: string[] = [];
     const beforeNormalQuit = vi.fn(() => {

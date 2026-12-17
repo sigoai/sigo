@@ -12,12 +12,15 @@ use crate::error::RpcError;
 use crate::framing::{
     ResponseFrame, decode_open_header, decode_response_frame, encode_open_header,
 };
+use crate::trace::outgoing_trace_id;
 use crate::wire::{OpenHeader, StatusCode, Trailer};
 
 /// Options for an outgoing RPC call.
 #[derive(Debug, Clone)]
 pub struct RpcCallOptions {
+    /// Relative deadline, enforced by both peers. `0` means none.
     pub deadline_ms: u64,
+    /// When empty, the call inherits the trace ID of the RPC handler making it, or gets a new one.
     pub trace_id: String,
     pub priority: StreamPriority,
     pub compressible: bool,
@@ -34,7 +37,8 @@ impl Default for RpcCallOptions {
     }
 }
 
-/// Client-side handle for an active RPC call or server-initiated push stream.
+/// Client-side handle for an active RPC call or server-initiated push stream. Dropping it before the
+/// trailer arrives cancels the call with mux `RESET`.
 pub struct RpcCallStream {
     stream: Arc<MuxStream>,
     header: OpenHeader,
@@ -88,19 +92,17 @@ impl RpcCallStream {
             };
 
             match next {
+                Ok(Some(_)) if self.saw_trailer => {
+                    self.stream.reset();
+                    return Err(Trailer::error(
+                        StatusCode::Internal,
+                        "",
+                        "Received a frame after the RPC trailer.",
+                    )
+                    .into_rpc_error());
+                }
                 Ok(Some(raw)) => match decode_response_frame(&raw)? {
-                    ResponseFrame::Message(payload) => {
-                        if self.saw_trailer {
-                            self.stream.reset();
-                            return Err(Trailer::error(
-                                StatusCode::Internal,
-                                "",
-                                "Received message frame after RPC trailer.",
-                            )
-                            .into_rpc_error());
-                        }
-                        return Ok(Some(payload));
-                    }
+                    ResponseFrame::Message(payload) => return Ok(Some(payload)),
                     ResponseFrame::Trailer(trailer) => {
                         self.saw_trailer = true;
                         if trailer.status_code() != StatusCode::Ok {
@@ -134,6 +136,16 @@ impl RpcCallStream {
                 Ok(Some(msg))
             }
             None => Ok(None),
+        }
+    }
+}
+
+impl Drop for RpcCallStream {
+    fn drop(&mut self) {
+        if self.saw_trailer {
+            self.stream.close();
+        } else {
+            self.stream.reset();
         }
     }
 }
@@ -189,7 +201,7 @@ impl RpcClient {
         let header = OpenHeader {
             method: method.into(),
             deadline_ms: options.deadline_ms,
-            trace_id: options.trace_id,
+            trace_id: outgoing_trace_id(options.trace_id),
         };
         let metadata = encode_open_header(&header);
         let stream = self.session.open_stream(
@@ -197,11 +209,10 @@ impl RpcClient {
                 .with_compressible(options.compressible)
                 .with_metadata(metadata),
         )?;
-        let deadline = if options.deadline_ms > 0 {
-            Some(tokio::time::Instant::now() + Duration::from_millis(options.deadline_ms))
-        } else {
-            None
-        };
+        // A deadline past the end of the clock is the same as no deadline.
+        let deadline = (options.deadline_ms > 0)
+            .then(|| Duration::from_millis(options.deadline_ms))
+            .and_then(|after| tokio::time::Instant::now().checked_add(after));
         Ok(RpcCallStream {
             stream: Arc::new(stream),
             header,

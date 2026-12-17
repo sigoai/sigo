@@ -3,13 +3,13 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
-import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { inboxEntryIdentity } from "../../contexts/terminals/src/contract.ts";
 import { cleanUp, seedSinglePaneSpace, startCore, type FixtureAgent } from "./core-fixture.ts";
 import {
   findLocalTerminal,
   readLocalInboxEntry,
   terminalPagePath,
+  readServingHolder,
 } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { runSigoCapture } from "./host-daemon-fixture.ts";
@@ -33,9 +33,7 @@ function hex(text: string) {
 
 /** PID of the Desktop-managed Rust Host daemon process for this state directory. */
 async function hostDaemonPids(stateDir: string): Promise<number[]> {
-  const holder = await findServingHostDaemon(stateDir, AbortSignal.timeout(1_500)).catch(
-    () => undefined,
-  );
+  const holder = await readServingHolder(stateDir);
   return holder?.host === "desktop" ? [holder.pid] : [];
 }
 

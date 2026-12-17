@@ -23,6 +23,16 @@ pub enum PeerOrigin {
     LoopbackCookie,
 }
 
+impl PeerOrigin {
+    /// Caller kind recorded in RPC tracing spans.
+    pub fn caller_kind(self) -> &'static str {
+        match self {
+            Self::UnixSocket => "local",
+            Self::LoopbackCookie => "loopback",
+        }
+    }
+}
+
 /// Verified identity of a peer connected over the local Unix domain socket or loopback workbench.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeerCredentials {

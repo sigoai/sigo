@@ -72,6 +72,9 @@ use crate::terminal_directory::{
 };
 use crate::worktree::register_worktree_handlers_for_caller;
 
+/// Caller kind recorded in RPC tracing spans.
+const RELAY_CALLER: &str = "relay";
+
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
 pub const CHANNEL_KEY_ROTATE_BEFORE_MS: i64 = 86_400_000;
@@ -641,7 +644,7 @@ pub async fn accept_relay_channel(
         initial_watch,
     );
 
-    let server = Arc::new(RpcServer::new(session.clone()));
+    let server = Arc::new(RpcServer::new(session.clone()).with_caller_kind(RELAY_CALLER));
     let (early_close_tx, early_close_rx) = watch::channel(false);
     let early_task = if peer_device.admission == PeerAdmission::Trusted
         && relay_ctx.is_active_trusted(&rpc_state.access)
@@ -838,7 +841,9 @@ async fn serve_relay_mux_session(
                     }
                     let runtime = dispatch_state.runtime.clone();
                     tokio::spawn(async move {
-                        runtime.forward_rpc_stream(mux_stream, hdr).await;
+                        runtime
+                            .forward_rpc_stream(mux_stream, hdr, RELAY_CALLER)
+                            .await;
                     });
                     continue;
                 }
@@ -924,7 +929,8 @@ pub async fn serve_mux_session(
     peer: PeerCredentials,
     mut disconnect_rx: watch::Receiver<bool>,
 ) {
-    let server = Arc::new(RpcServer::new(session.clone()));
+    let caller_kind = peer.origin.caller_kind();
+    let server = Arc::new(RpcServer::new(session.clone()).with_caller_kind(caller_kind));
     register_access_handlers(
         &server,
         Arc::clone(&rpc_state),
@@ -1009,7 +1015,9 @@ pub async fn serve_mux_session(
                     }
                     let runtime = dispatch_state.runtime.clone();
                     tokio::spawn(async move {
-                        runtime.forward_rpc_stream(mux_stream, hdr).await;
+                        runtime
+                            .forward_rpc_stream(mux_stream, hdr, caller_kind)
+                            .await;
                     });
                     continue;
                 }

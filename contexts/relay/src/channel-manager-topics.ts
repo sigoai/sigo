@@ -41,6 +41,8 @@ interface ChannelTopics {
     session: Session,
     topic: TopicBinding<unknown>,
   ) => void;
+  /** Request every topic that is waiting to retry now, from its applied cursor. */
+  resumeTopics: (target: Entry, attempt: Attempt) => void;
 }
 
 export function channelTopics(
@@ -61,6 +63,7 @@ export function channelTopics(
       topic.set({ ...topic.state, live: false, unavailable });
     clearTimeout(topic.retry);
     topic.retry = setTimeout(() => {
+      topic.retry = undefined;
       if (!signal.aborted && target.topics.get(key) === topic)
         requestTopic(target, attempt, session, topic);
     }, topic.delay);
@@ -193,5 +196,16 @@ export function channelTopics(
       .catch(() => retryTopic(target, attempt, topic));
   }
 
-  return { readTopic, readProtoTopic, requestTopic, retryTopic };
+  function resumeTopics(target: Entry, attempt: Attempt) {
+    const { session } = attempt;
+    if (!session || attempt.controller.signal.aborted) return;
+    for (const topic of target.topics.values()) {
+      if (topic.retry === undefined) continue;
+      clearTimeout(topic.retry);
+      topic.retry = undefined;
+      requestTopic(target, attempt, session, topic);
+    }
+  }
+
+  return { resumeTopics, readTopic, readProtoTopic, requestTopic, retryTopic };
 }

@@ -12,6 +12,8 @@ sigo-channel.workspace = true
 sigo-types.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tokio-util.workspace = true
+tracing.workspace = true
 
 [build-dependencies]
 prost-build.workspace = true
@@ -19,9 +21,12 @@ protox.workspace = true
 
 [dev-dependencies]
 hex.workspace = true
+proptest.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
+sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["full", "test-util"] }
+tracing-subscriber = { workspace = true, features = ["fmt", "registry", "std"] }
 
 [lints]
 workspace = true

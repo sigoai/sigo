@@ -7,6 +7,7 @@ mod client;
 mod error;
 mod framing;
 mod server;
+mod trace;
 pub mod wire;
 
 pub use client::{RpcCallOptions, RpcCallStream, RpcClient};
@@ -19,4 +20,5 @@ pub use server::{
     RpcContext, RpcHandlerFn, RpcRequestReader, RpcResponseWriter, RpcRouter, RpcServer,
     ServerPushStream,
 };
+pub use trace::{current_trace_id, in_rpc_span, new_trace_id, run_to_completion};
 pub use wire::{OpenHeader, StatusCode, Trailer};

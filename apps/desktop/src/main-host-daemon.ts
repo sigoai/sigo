@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { app } from "electron";
 
 import { changeComputerService, computerServicePreferences } from "./computer-service.ts";
-import { findServingHostDaemon } from "./host-daemon-client.ts";
 import { installHostDaemon } from "./install-host-daemon.ts";
 import type { LoginItem } from "./login-item.ts";
 import { ManagedHostDaemon } from "./managed-host-daemon.ts";
@@ -70,10 +69,6 @@ export async function createDesktopHostDaemon(
           signal,
         })
       : Promise.resolve();
-  const probe = (signal: AbortSignal) =>
-    findServingHostDaemon(stateDirectory, signal, app.getVersion());
-  const readHolder = () =>
-    findServingHostDaemon(stateDirectory, AbortSignal.timeout(1_500), app.getVersion());
 
   const unixConnection = new DesktopUnixDaemonConnection({
     stateDirectory,
@@ -89,7 +84,6 @@ export async function createDesktopHostDaemon(
     ? new UnixHostDaemon({
         connection: unixConnection,
         onChange: options.onHostDaemonChange,
-        probe,
         ...(foregroundProtoExecutable && {
           spawnDaemon: {
             executable: foregroundProtoExecutable,
@@ -101,8 +95,7 @@ export async function createDesktopHostDaemon(
     : undefined;
   const managedHost = managed
     ? new ManagedHostDaemon({
-        probe,
-        readHolder,
+        connection: unixConnection,
         install: installManagedService,
         onChange: options.onHostDaemonChange,
         ...(controlExecutable &&

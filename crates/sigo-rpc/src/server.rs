@@ -1,52 +1,115 @@
-//! Server half of the RPC engine: handler table, stream handles, and per-call cancellation.
+//! Server half of the RPC engine: handler table, stream handles, and the dispatch core that owns
+//! deadlines, cancellation, tracing, and the final trailer.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use prost::Message;
 use sigo_channel::carrier::BoxFuture;
+use sigo_channel::error::MuxError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream};
 use sigo_types::sync::MutexExt;
-use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use crate::error::RpcError;
 use crate::framing::{
     decode_open_header, encode_message_frame, encode_open_header, encode_trailer_frame,
 };
+use crate::trace::{in_rpc_span, new_trace_id, outgoing_trace_id, run_to_completion};
 use crate::wire::{OpenHeader, StatusCode, Trailer};
 
-/// Context provided to an RPC server handler. `cancelled()` fires immediately if the client
-/// sends mux `RESET`, the session closes, or the call deadline expires.
+/// Caller kind recorded for a server that did not name one.
+const UNSPECIFIED_CALLER: &str = "unspecified";
+
+/// Context provided to an RPC server handler.
+///
+/// The token fires when the client sends mux `RESET`, the session closes, or the call ends for any
+/// other reason, so it also stops tasks that the handler spawned. After `RESET` the handler keeps
+/// running and must return by itself. When the deadline expires it is dropped at its current
+/// `.await`: release resources in `Drop`, and wrap work that must finish in
+/// [`run_to_completion`](crate::run_to_completion).
 #[derive(Clone)]
 pub struct RpcContext {
     pub stream_id: u32,
     pub method: String,
     pub deadline_ms: u64,
     pub trace_id: String,
-    cancel_rx: watch::Receiver<bool>,
+    cancel: CancellationToken,
 }
 
 impl RpcContext {
     pub fn is_cancelled(&self) -> bool {
-        *self.cancel_rx.borrow()
+        self.cancel.is_cancelled()
     }
 
     pub async fn cancelled(&self) {
-        let mut rx = self.cancel_rx.clone();
-        let _ = rx.wait_for(|&v| v).await;
+        self.cancel.cancelled().await;
+    }
+
+    pub fn cancellation_token(&self) -> &CancellationToken {
+        &self.cancel
+    }
+}
+
+/// Sends whole response frames one at a time.
+///
+/// The router can drop a handler while a frame waits for credit. The mux still owns that frame and
+/// rejects another one, so the unfinished send stays here and the next send completes it first.
+/// Without this, the deadline trailer would be lost.
+struct ResponseFrames {
+    stream: Arc<MuxStream>,
+    unfinished: tokio::sync::Mutex<Option<BoxFuture<'static, Result<(), MuxError>>>>,
+}
+
+impl ResponseFrames {
+    async fn send(&self, frame: Vec<u8>) -> Result<(), MuxError> {
+        let mut slot = self.unfinished.lock().await;
+        self.send_locked(&mut slot, frame).await
+    }
+
+    /// Sends the trailer and half-closes the stream. No frame can follow the trailer, even from a
+    /// task that outlives the handler.
+    async fn finish(&self, trailer: &Trailer) {
+        if self.stream.is_cancelled() {
+            return;
+        }
+        let mut slot = self.unfinished.lock().await;
+        let _ = self
+            .send_locked(&mut slot, encode_trailer_frame(trailer))
+            .await;
+        self.stream.close();
+    }
+
+    async fn send_locked(
+        &self,
+        slot: &mut Option<BoxFuture<'static, Result<(), MuxError>>>,
+        frame: Vec<u8>,
+    ) -> Result<(), MuxError> {
+        if let Some(unfinished) = slot.as_mut() {
+            let outcome = unfinished.await;
+            *slot = None;
+            outcome?;
+        }
+        let stream = Arc::clone(&self.stream);
+        let outcome = slot
+            .insert(Box::pin(async move { stream.send(frame).await }))
+            .await;
+        *slot = None;
+        outcome
     }
 }
 
 /// Server-side handle for sending tagged response messages on a client-initiated RPC stream.
 pub struct RpcResponseWriter {
-    stream: Arc<MuxStream>,
+    frames: Arc<ResponseFrames>,
 }
 
 impl RpcResponseWriter {
     pub async fn send_bytes(&self, payload: &[u8]) -> Result<(), RpcError> {
-        self.stream
+        self.frames
             .send(encode_message_frame(payload))
             .await
             .map_err(RpcError::Mux)
@@ -58,7 +121,7 @@ impl RpcResponseWriter {
 
     /// Aborts the underlying mux stream with `RESET` (e.g. for oversized control-plane frames).
     pub fn reset(&self) {
-        self.stream.reset();
+        self.frames.stream.reset();
     }
 }
 
@@ -176,11 +239,23 @@ impl RpcRouter {
     pub fn handle_unary_bytes<F, Fut>(&self, method: impl Into<String>, handler: F)
     where
         F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
-        Fut: std::future::Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
+        Fut: Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
     {
         let handler: ErasedUnaryBytesHandler =
             Arc::new(move |body, ctx| Box::pin(handler(body, ctx)));
         self.handle_unary_bytes_erased(method.into(), handler);
+    }
+
+    /// Registers a unary handler that changes several things in turn and must not stop halfway. It
+    /// finishes even if the deadline ends the call first; see [`run_to_completion`].
+    pub fn handle_unary_bytes_to_completion<F, Fut>(&self, method: impl Into<String>, handler: F)
+    where
+        F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
+    {
+        self.handle_unary_bytes(method, move |body, ctx| {
+            run_to_completion(handler(body, ctx))
+        });
     }
 
     fn handle_unary_bytes_erased(&self, method: String, handler: ErasedUnaryBytesHandler) {
@@ -202,9 +277,10 @@ impl RpcRouter {
         );
     }
 
-    /// Serves a single incoming client-opened RPC stream to completion.
-    pub async fn dispatch_stream(&self, stream: MuxStream) {
-        dispatch_rpc_stream(Arc::new(stream), &self.handlers).await;
+    /// Serves a single incoming client-opened RPC stream to completion. `caller_kind` names the kind
+    /// of peer in the tracing span, such as `local` or `relay`.
+    pub async fn dispatch_stream(&self, stream: MuxStream, caller_kind: &'static str) {
+        dispatch_rpc_stream(Arc::new(stream), &self.handlers, caller_kind).await;
     }
 }
 
@@ -212,6 +288,7 @@ impl RpcRouter {
 pub struct RpcServer {
     session: MuxSession,
     router: RpcRouter,
+    caller_kind: &'static str,
 }
 
 impl RpcServer {
@@ -219,7 +296,14 @@ impl RpcServer {
         Self {
             session,
             router: RpcRouter::new(),
+            caller_kind: UNSPECIFIED_CALLER,
         }
+    }
+
+    /// Names the kind of peer on this session for the tracing span, such as `local` or `relay`.
+    pub fn with_caller_kind(mut self, caller_kind: &'static str) -> Self {
+        self.caller_kind = caller_kind;
+        self
     }
 
     /// Registers a general RPC handler; see [`RpcRouter::handle`].
@@ -231,9 +315,20 @@ impl RpcServer {
     pub fn handle_unary_bytes<F, Fut>(&self, method: impl Into<String>, handler: F)
     where
         F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
-        Fut: std::future::Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
+        Fut: Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
     {
         self.router.handle_unary_bytes(method, handler);
+    }
+
+    /// Registers a unary handler that outlives the deadline; see
+    /// [`RpcRouter::handle_unary_bytes_to_completion`].
+    pub fn handle_unary_bytes_to_completion<F, Fut>(&self, method: impl Into<String>, handler: F)
+    where
+        F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
+    {
+        self.router
+            .handle_unary_bytes_to_completion(method, handler);
     }
 
     /// Opens a server-initiated push stream using an even stream ID (e.g. ADR-0066 early data).
@@ -247,7 +342,7 @@ impl RpcServer {
         let header = OpenHeader {
             method: method.into(),
             deadline_ms: 0,
-            trace_id: trace_id.into(),
+            trace_id: outgoing_trace_id(trace_id.into()),
         };
         let stream = self.session.open_stream(
             StreamOptions::new(priority)
@@ -261,18 +356,19 @@ impl RpcServer {
 
     /// Dispatches a single incoming client-opened RPC stream.
     pub async fn dispatch_stream(&self, stream: MuxStream) {
-        self.router.dispatch_stream(stream).await;
+        self.router.dispatch_stream(stream, self.caller_kind).await;
     }
 
     /// Starts dispatching incoming client-opened RPC streams on this session until the session closes.
     pub fn spawn_dispatch(&self) -> tokio::task::JoinHandle<()> {
         let session = self.session.clone();
         let router = self.router.clone();
+        let caller_kind = self.caller_kind;
         tokio::spawn(async move {
             while let Some(stream) = session.accept_stream().await {
                 let router = router.clone();
                 tokio::spawn(async move {
-                    router.dispatch_stream(stream).await;
+                    router.dispatch_stream(stream, caller_kind).await;
                 });
             }
         })
@@ -306,100 +402,111 @@ async fn read_single_unary_request(req: &RpcRequestReader) -> Result<Vec<u8>, Tr
     Ok(body)
 }
 
-async fn send_trailer_and_close(stream: &MuxStream, trailer: &Trailer) {
-    if stream.is_cancelled() {
-        return;
-    }
-    let _ = stream.send(encode_trailer_frame(trailer)).await;
-    stream.close();
-}
-
 async fn dispatch_rpc_stream(
     stream: Arc<MuxStream>,
     handlers: &Mutex<HashMap<String, RpcHandlerFn>>,
+    caller_kind: &'static str,
 ) {
-    let header = match decode_open_header(&stream.options().metadata) {
-        Ok(h) => h,
-        Err(RpcError::Status {
+    let frames = Arc::new(ResponseFrames {
+        stream,
+        unfinished: tokio::sync::Mutex::new(None),
+    });
+    let mut header = match decode_open_header(&frames.stream.options().metadata) {
+        Ok(header) => header,
+        Err(err) => return frames.finish(&invalid_header_trailer(err)).await,
+    };
+    let handler = { handlers.lock_unpoisoned().get(&header.method).cloned() };
+    let Some(handler) = handler else {
+        let trailer = Trailer::error(
+            StatusCode::Unimplemented,
+            "",
+            format!("Unimplemented RPC method: {}", header.method),
+        );
+        return frames.finish(&trailer).await;
+    };
+    if header.trace_id.is_empty() {
+        header.trace_id = new_trace_id();
+    }
+
+    let method = header.method.clone();
+    let trace_id = header.trace_id.clone();
+    let stream_id = frames.stream.id();
+    let call = serve_call(frames, &handler, header);
+    in_rpc_span(&method, stream_id, &trace_id, caller_kind, call).await;
+}
+
+fn invalid_header_trailer(err: RpcError) -> Trailer {
+    match err {
+        RpcError::Status {
             status,
             domain_code,
             message,
             details,
-        }) => {
-            let trailer = Trailer {
-                status,
-                domain_code,
-                message,
-                details,
-            };
-            send_trailer_and_close(&stream, &trailer).await;
-            return;
-        }
-        Err(other) => {
-            send_trailer_and_close(
-                &stream,
-                &Trailer::error(StatusCode::InvalidArgument, "", other.to_string()),
-            )
-            .await;
-            return;
-        }
-    };
-
-    let handler = { handlers.lock_unpoisoned().get(&header.method).cloned() };
-
-    let Some(handler) = handler else {
-        send_trailer_and_close(
-            &stream,
-            &Trailer::error(
-                StatusCode::Unimplemented,
-                "",
-                format!("Unimplemented RPC method: {}", header.method),
-            ),
-        )
-        .await;
-        return;
-    };
-
-    // Wire cancellation to BOTH mux RESET/session failure AND optional call deadline.
-    let (cancel_tx, cancel_rx) = watch::channel(stream.is_cancelled());
-    let cancel_stream = Arc::clone(&stream);
-    let cancel_tx_clone = cancel_tx.clone();
-    let deadline_ms = header.deadline_ms;
-    let cancel_watcher = tokio::spawn(async move {
-        if deadline_ms > 0 {
-            tokio::select! {
-                _ = cancel_stream.cancelled() => {
-                    let _ = cancel_tx_clone.send(true);
-                }
-                _ = tokio::time::sleep(Duration::from_millis(deadline_ms)) => {
-                    let _ = cancel_tx_clone.send(true);
-                }
-            }
-        } else {
-            cancel_stream.cancelled().await;
-            let _ = cancel_tx_clone.send(true);
-        }
-    });
-
-    let ctx = RpcContext {
-        stream_id: stream.id(),
-        method: header.method,
-        deadline_ms: header.deadline_ms,
-        trace_id: header.trace_id,
-        cancel_rx,
-    };
-
-    let req = RpcRequestReader {
-        stream: Arc::clone(&stream),
-    };
-    let resp = RpcResponseWriter {
-        stream: Arc::clone(&stream),
-    };
-
-    let outcome = handler(req, resp, ctx).await;
-    cancel_watcher.abort();
-    match outcome {
-        Ok(()) => send_trailer_and_close(&stream, &Trailer::ok()).await,
-        Err(trailer) => send_trailer_and_close(&stream, &trailer).await,
+        } => Trailer {
+            status,
+            domain_code,
+            message,
+            details,
+        },
+        other => Trailer::error(StatusCode::InvalidArgument, "", other.to_string()),
     }
+}
+
+/// Runs one handler against its deadline and sends the only trailer of the call.
+async fn serve_call(frames: Arc<ResponseFrames>, handler: &RpcHandlerFn, header: OpenHeader) {
+    let cancel = CancellationToken::new();
+    let _cancel_on_exit = cancel.clone().drop_guard();
+    let deadline_ms = header.deadline_ms;
+    let expiry = deadline(deadline_ms);
+    tokio::pin!(expiry);
+
+    let mut work = handler(
+        RpcRequestReader {
+            stream: Arc::clone(&frames.stream),
+        },
+        RpcResponseWriter {
+            frames: Arc::clone(&frames),
+        },
+        RpcContext {
+            stream_id: frames.stream.id(),
+            method: header.method,
+            deadline_ms,
+            trace_id: header.trace_id,
+            cancel: cancel.clone(),
+        },
+    );
+    let outcome = loop {
+        tokio::select! {
+            // Expiry wins over a handler that becomes ready in the same poll.
+            biased;
+            () = &mut expiry => break None,
+            outcome = &mut work => break Some(outcome),
+            () = frames.stream.cancelled(), if !cancel.is_cancelled() => cancel.cancel(),
+        }
+    };
+
+    let trailer = match outcome {
+        Some(Ok(())) => Trailer::ok(),
+        Some(Err(trailer)) => trailer,
+        None => {
+            cancel.cancel();
+            tracing::warn!(deadline_ms, "RPC deadline exceeded; handler dropped");
+            Trailer::error(
+                StatusCode::DeadlineExceeded,
+                "",
+                format!("RPC exceeded its {deadline_ms} ms deadline."),
+            )
+        }
+    };
+    drop(work);
+    tracing::debug!(status = ?trailer.status_code(), "RPC finished");
+    frames.finish(&trailer).await;
+}
+
+/// Resolves after `deadline_ms`, or never for `0`.
+async fn deadline(deadline_ms: u64) {
+    if deadline_ms == 0 {
+        std::future::pending::<()>().await;
+    }
+    tokio::time::sleep(Duration::from_millis(deadline_ms)).await;
 }

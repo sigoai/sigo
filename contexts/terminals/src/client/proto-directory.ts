@@ -1,6 +1,7 @@
 import {
   CONTROL_DENIED_DOMAIN_CODE,
   CORE_UNAVAILABLE_DOMAIN_CODE,
+  createTraceId,
   encodeOpenHeader,
   INVALID_REQUEST_DOMAIN_CODE,
   isDaemonRpcError,
@@ -76,7 +77,7 @@ export function openProtoTerminalRecordsStream(
     metadata: encodeOpenHeader({
       method: METHOD_TERMINAL_RECORDS,
       deadlineMs: 0,
-      traceId: "",
+      traceId: createTraceId(),
     }),
   });
   const cancel = () => stream.reset();
