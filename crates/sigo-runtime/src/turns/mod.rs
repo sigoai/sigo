@@ -70,6 +70,7 @@ use self::tools::{
 use crate::connectors::ConnectorsServiceState;
 use crate::connectors::catalog::get_connector_manifest;
 use crate::connectors::mcp_manifest::format_untrusted_mcp_description;
+use crate::connectors::vault::VaultError;
 use crate::files::BotFileStore;
 use crate::model_access::catalog::{
     CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, brain_adapter_for_cli_kind,
@@ -1931,7 +1932,27 @@ impl TurnEngine {
                 (system_prompt, messages, epoch) = rebuilt;
             }
 
-            let (tools, mcp_routing) = self.build_mcp_toolset_for_bot(&bot_id);
+            let (tools, mcp_routing) = match self.build_mcp_toolset_for_bot(&bot_id) {
+                Ok(toolset) => toolset,
+                Err(err) => {
+                    self.finish_failed(
+                        &bot_id,
+                        &turn_id,
+                        started_at,
+                        retry_item_id.as_deref(),
+                        ProviderFailure {
+                            failure_code: "model_error".to_owned(),
+                            summary: err.to_string(),
+                            agent_name: None,
+                            agent_label: None,
+                            output_tail: Vec::new(),
+                            is_quota_exhausted: false,
+                            resets_at: None,
+                        },
+                    );
+                    return;
+                }
+            };
             let mcp_executor: Option<Arc<dyn McpToolExecutor>> =
                 if matches!(target, ResolvedBrainTarget::SubscriptionCli { .. }) {
                     Some(Arc::new(TurnMcpToolExecutor {
@@ -2711,19 +2732,22 @@ impl TurnEngine {
         Ok((system_prompt, messages, epoch))
     }
 
-    fn build_mcp_toolset_for_bot(&self, bot_id: &str) -> (Vec<BrainToolSpec>, McpToolRouting) {
+    fn build_mcp_toolset_for_bot(
+        &self,
+        bot_id: &str,
+    ) -> Result<(Vec<BrainToolSpec>, McpToolRouting), VaultError> {
         let mut specs = builtin_tool_specs();
         let mut seen: HashSet<String> = specs.iter().map(|t| t.name.clone()).collect();
         let mut routing = McpToolRouting::default();
 
         let Some(connectors) = self.connectors.get() else {
-            return (specs, routing);
+            return Ok((specs, routing));
         };
         let Ok(connections) = connectors.store.list_connections() else {
-            return (specs, routing);
+            return Ok((specs, routing));
         };
         let Ok(grants) = connectors.store.list_grants(Some(bot_id)) else {
-            return (specs, routing);
+            return Ok((specs, routing));
         };
         let active_grants: HashSet<String> = grants
             .into_iter()
@@ -2780,7 +2804,7 @@ impl TurnEngine {
                             &manifest.server_name,
                             &tool.name,
                             &tool.description,
-                        );
+                        )?;
                         specs.push(BrainToolSpec {
                             name: tool.name.clone(),
                             description: safe_desc,
@@ -2817,7 +2841,7 @@ impl TurnEngine {
                 .insert("mcp_call_tool".to_owned(), McpToolRoute::RemoteMcpGeneric);
         }
 
-        (specs, routing)
+        Ok((specs, routing))
     }
 
     async fn execute_mcp_bridge_tool(

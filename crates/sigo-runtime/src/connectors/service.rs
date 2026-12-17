@@ -39,7 +39,7 @@ use crate::connectors::http::{
     generate_pkce_pair,
 };
 use crate::connectors::mcp_manifest::{
-    classify_mcp_tool_effect, diff_mcp_manifest, format_untrusted_mcp_description,
+    FenceNonce, classify_mcp_tool_effect, diff_mcp_manifest, format_untrusted_mcp_description,
     format_untrusted_mcp_output, freeze_mcp_manifest, hash_mcp_manifest_tools,
     hash_mcp_tool_schema, reapprove_mcp_manifest, wrap_untrusted_content,
 };
@@ -48,6 +48,7 @@ use crate::connectors::store::{
     ConnectorStore, ConnectorStoreError, SetGrantInput, StoredConnectionSecret, StoredOAuthState,
     UNREADABLE_CREDENTIAL, UpsertConnectionInput,
 };
+use crate::connectors::vault::VaultError;
 use crate::wake::RuntimeActivityTracker;
 
 const OAUTH_STATE_TTL_MS: i64 = 15 * 60 * 1000;
@@ -147,8 +148,8 @@ impl ConnectorsServiceState {
             return_to_url.to_string()
         };
 
-        let pkce = generate_pkce_pair();
-        let state = generate_oauth_state();
+        let pkce = generate_pkce_pair().map_err(internal_err)?;
+        let state = generate_oauth_state().map_err(internal_err)?;
         let scopes = if req.scopes.is_empty() {
             manifest.default_scopes.clone()
         } else {
@@ -467,20 +468,21 @@ impl ConnectorsServiceState {
                 let schema_hash = hash_mcp_tool_schema(&tool.input_schema);
                 let input_schema_json = serde_json::to_string(&tool.input_schema)
                     .unwrap_or_else(|_| r#"{"type":"object","properties":{}}"#.to_owned());
-                InspectedMcpTool {
+                Ok(InspectedMcpTool {
                     name: tool.name.clone(),
                     description: tool.description.clone(),
                     wrapped_description: format_untrusted_mcp_description(
                         &server_name,
                         &tool.name,
                         &tool.description,
-                    ),
+                    )?,
                     input_schema_json,
                     schema_hash,
                     effect: classify_mcp_tool_effect(tool).to_owned(),
-                }
+                })
             })
-            .collect();
+            .collect::<Result<_, VaultError>>()
+            .map_err(internal_err)?;
 
         let hash_inputs: Vec<(&str, &str, &str)> = tools
             .iter()
@@ -1038,6 +1040,7 @@ impl ConnectorsServiceState {
         }
 
         if let Some((manifest, mcp_secret)) = mcp_target {
+            let nonce = FenceNonce::generate().map_err(internal_err)?;
             match self
                 .http
                 .call_mcp_tool(
@@ -1050,6 +1053,7 @@ impl ConnectorsServiceState {
             {
                 Ok(res) => {
                     let wrapped = format_untrusted_mcp_output(
+                        nonce,
                         &manifest.server_name,
                         &req.tool_name,
                         &res.text,
@@ -1121,6 +1125,7 @@ impl ConnectorsServiceState {
                     format!("{} needs re-authorization.", connection.display_name),
                 ));
             };
+            let nonce = FenceNonce::generate().map_err(internal_err)?;
             match self
                 .http
                 .execute_first_party_tool(
@@ -1134,6 +1139,7 @@ impl ConnectorsServiceState {
             {
                 Ok(res) => {
                     let wrapped = wrap_untrusted_content(
+                        nonce,
                         &res.text,
                         &format!("connector:{}:{}", connection.connector_id, req.tool_name),
                     );

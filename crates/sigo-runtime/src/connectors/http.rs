@@ -7,6 +7,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use aws_lc_rs::error::Unspecified;
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -22,6 +23,7 @@ use zeroize::Zeroizing;
 
 use crate::connectors::mcp_manifest::McpLiveTool;
 use crate::connectors::store::StoredConnectionSecret;
+use crate::connectors::vault::VaultError;
 
 const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -83,25 +85,35 @@ pub struct ProviderToolResult {
 }
 
 /// Generates a random PKCE S256 verifier + challenge pair.
-pub fn generate_pkce_pair() -> PkcePair {
-    let rng = SystemRandom::new();
+pub fn generate_pkce_pair() -> Result<PkcePair, VaultError> {
+    pkce_pair_from(|buf| SystemRandom::new().fill(buf))
+}
+
+fn pkce_pair_from(
+    fill: impl FnOnce(&mut [u8]) -> Result<(), Unspecified>,
+) -> Result<PkcePair, VaultError> {
     let mut verifier_bytes = Zeroizing::new([0u8; 32]);
-    let _ = rng.fill(verifier_bytes.as_mut_slice());
+    fill(verifier_bytes.as_mut_slice()).map_err(|_| VaultError::Crypto)?;
     let code_verifier = SecretString::new(URL_SAFE_NO_PAD.encode(verifier_bytes.as_slice()));
     let challenge_digest = Sha256::digest(code_verifier.expose_secret().as_bytes());
     let code_challenge = URL_SAFE_NO_PAD.encode(challenge_digest);
-    PkcePair {
+    Ok(PkcePair {
         code_verifier,
         code_challenge,
-    }
+    })
 }
 
 /// Generates 24 random bytes encoded as base64url (32 chars) for OAuth CSRF `state`.
-pub fn generate_oauth_state() -> String {
-    let rng = SystemRandom::new();
+pub fn generate_oauth_state() -> Result<String, VaultError> {
+    oauth_state_from(|buf| SystemRandom::new().fill(buf))
+}
+
+fn oauth_state_from(
+    fill: impl FnOnce(&mut [u8]) -> Result<(), Unspecified>,
+) -> Result<String, VaultError> {
     let mut bytes = [0u8; 24];
-    let _ = rng.fill(&mut bytes);
-    URL_SAFE_NO_PAD.encode(bytes)
+    fill(&mut bytes).map_err(|_| VaultError::Crypto)?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 /// Validates that a remote connector or MCP URL uses HTTPS or loopback HTTP (`127.0.0.1`,
@@ -982,4 +994,21 @@ fn read_number_arg(args: &Value, key: &str) -> Result<i64, ConnectorHttpError> {
 
 fn encode_path_segment(raw: &str) -> String {
     url::form_urlencoded::byte_serialize(raw.as_bytes()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pkce_and_oauth_state_fail_when_the_random_generator_fails() {
+        assert!(matches!(
+            pkce_pair_from(|_| Err(Unspecified)),
+            Err(VaultError::Crypto)
+        ));
+        assert!(matches!(
+            oauth_state_from(|_| Err(Unspecified)),
+            Err(VaultError::Crypto)
+        ));
+    }
 }

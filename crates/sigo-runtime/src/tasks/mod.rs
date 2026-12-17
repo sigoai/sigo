@@ -769,7 +769,9 @@ impl TaskCoordinator {
                 .as_ref()
                 .and_then(|r| r.repo_root.as_deref().or(r.worktree_path.as_deref()));
             let branch = last_run.as_ref().and_then(|r| r.branch.as_deref());
-            let _ = self.start_run_for_task(&task.id, cmd, cwd, branch).await;
+            if let Err(err) = self.start_run_for_task(&task.id, cmd, cwd, branch).await {
+                tracing::warn!(task_id = %task.id, %err, "Task Run could not be restarted after a retry decision");
+            }
             return;
         }
 
