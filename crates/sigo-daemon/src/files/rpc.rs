@@ -24,7 +24,6 @@ use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 
-use crate::access::SessionCaller;
 use crate::files::classification::{FILES_CHUNK_BYTES, FILES_IMAGE_MAX_BYTES};
 use crate::files::diff::FILES_DIFF_DEADLINE;
 use crate::files::git_changes::FILES_MAX_ACTIVE_CHANGES;
@@ -38,6 +37,7 @@ use crate::files::{
 };
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_access::SessionCaller;
 
 mod source_comparison;
 
@@ -1106,7 +1106,6 @@ pub(crate) mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::access::{AccessManager, RelayDeviceContext, SessionCaller};
     use crate::agents::projection::AgentProjectionManager;
     use crate::core_probe::CoreConfig;
     use crate::files::local_source::ResolvedLocalRoot;
@@ -1116,6 +1115,7 @@ pub(crate) mod tests {
     use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
     use crate::streams::TerminalStreamManager;
     use crate::workspace_replica::WorkspaceReplicaManager;
+    use sigo_access::{DeviceId, RelayDeviceContext, SessionCaller};
     use sigo_host_core::SupervisionRegistry;
     use sigo_host_core::ensure_private_socket_dir;
 
@@ -1158,7 +1158,7 @@ pub(crate) mod tests {
             SupervisionRegistry::new(),
         );
         let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let access = AccessManager::new(state_dir.to_path_buf());
+        let access = crate::access_ports::daemon_access(state_dir.to_path_buf());
         let notifications = crate::notifications::NotificationsManager::new(
             state_dir.to_path_buf(),
             agents.clone(),
@@ -1237,14 +1237,19 @@ pub(crate) mod tests {
             branch: None,
         });
 
-        // Enroll a trusted device directly in AccessStore and bind a live DeviceSessionWatch.
-        let device_id = "00112233445566778899aabbccddeeff";
-        let (ticket, _) = state.access.store().issue_ticket().unwrap();
-        state.access.redeem_channel_ticket(device_id, &ticket, None);
-        let watch = state.access.watch_device(device_id);
-        let added_at = state.access.store().device_enrollment(device_id).unwrap();
+        // Enroll a trusted device directly in the Access facade and bind a live DeviceSessionWatch.
+        let device_id: DeviceId =
+            "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+                .parse()
+                .unwrap();
+        let ticket = state.access.issue_add_device_code().unwrap().code;
+        state
+            .access
+            .redeem_channel_ticket(&device_id, &ticket, None);
+        let watch = state.access.watch_device(&device_id);
+        let added_at = state.access.device_enrollment(&device_id).unwrap();
         let (relay_ctx, _logout_rx, _rev_rx_rx) = RelayDeviceContext::new(
-            device_id.to_owned(),
+            device_id.clone(),
             [7u8; sigo_channel::limits::POINT_SIZE],
             "env-key".to_owned(),
             None,
@@ -1299,7 +1304,7 @@ pub(crate) mod tests {
         }
 
         // Revoke the device mid-stream!
-        assert!(state.access.revoke_device(device_id).unwrap());
+        assert!(state.access.revoke_device(&device_id).unwrap());
 
         // Subsequent reads must tear down immediately (either `device_revoked` trailer or mux reset
         // if revoked while backpressured mid-send), never completing all 16 chunks cleanly.
@@ -1491,13 +1496,18 @@ pub(crate) mod tests {
             branch: Some("main".to_owned()),
         });
 
-        let device_id = "11223344556677889900aabbccddeeff";
-        let (ticket, _) = state.access.store().issue_ticket().unwrap();
-        state.access.redeem_channel_ticket(device_id, &ticket, None);
-        let watch = state.access.watch_device(device_id);
-        let added_at = state.access.store().device_enrollment(device_id).unwrap();
+        let device_id: DeviceId =
+            "11223344556677889900aabbccddeeff11223344556677889900aabbccddeeff"
+                .parse()
+                .unwrap();
+        let ticket = state.access.issue_add_device_code().unwrap().code;
+        state
+            .access
+            .redeem_channel_ticket(&device_id, &ticket, None);
+        let watch = state.access.watch_device(&device_id);
+        let added_at = state.access.device_enrollment(&device_id).unwrap();
         let (relay_ctx, _logout_rx, _rev_rx_rx) = RelayDeviceContext::new(
-            device_id.to_owned(),
+            device_id.clone(),
             [7u8; sigo_channel::limits::POINT_SIZE],
             "env-key".to_owned(),
             None,
@@ -1632,7 +1642,7 @@ pub(crate) mod tests {
         );
 
         // Revoke device -> stream fails immediately with device_revoked and watcher count drops to 0.
-        assert!(state.access.revoke_device(device_id).unwrap());
+        assert!(state.access.revoke_device(&device_id).unwrap());
         let err = tokio::time::timeout(Duration::from_secs(3), watch_stream.recv())
             .await
             .unwrap()

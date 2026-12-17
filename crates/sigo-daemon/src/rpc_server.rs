@@ -25,7 +25,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::access::{AccessManager, SessionCaller};
+use sigo_access::{AccessManager, SessionCaller};
+
 use crate::agents::inbox_service::InboxService;
 use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::CoreConfig;

@@ -37,7 +37,6 @@ use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
 
-use crate::access::SessionCaller;
 use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
 use crate::agents::inbox_service::resolve_caller_holder;
 use crate::agents::projection::ANSWER_KEY_PAUSE_MS;
@@ -66,6 +65,7 @@ use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_access::SessionCaller;
 
 const NOT_STARTED_POLL_INTERVAL: Duration = Duration::from_millis(1000);
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(15);

@@ -43,7 +43,6 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
-use crate::access::{AccessManager, SessionCaller};
 use crate::agents::inbox::{
     AgentState, InboxEntry, InboxGroup, InboxRequest, InboxResolution, ProjectedInbox,
     TerminalInbox, TerminalReference, inbox_group_of,
@@ -61,6 +60,7 @@ use crate::operation_approvals::{
 };
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_access::{AccessManager, SessionCaller};
 
 const CHECKPOINT_COUNT: usize = 64;
 const CHECKPOINT_BYTES: usize = 2 * 1024 * 1024;
@@ -689,8 +689,7 @@ pub(crate) fn resolve_caller_holder(
         SessionCaller::Local(_) => ControlHolder::Computer,
         SessionCaller::Relay(relay) => {
             let name = access
-                .store()
-                .list_devices()
+                .list_trusted_devices()
                 .into_iter()
                 .find(|d| d.id == relay.device_id)
                 .and_then(|d| d.name);
@@ -1655,7 +1654,7 @@ impl InboxService {
         if let SessionCaller::Relay(ctx) = caller {
             let notif = self.notifications.lock_unpoisoned().clone();
             if let Some(notifications) = notif {
-                notifications.record_replied(&ctx.device_id, &request);
+                notifications.record_replied(ctx.device_id.as_str(), &request);
             }
         }
 
@@ -1710,7 +1709,7 @@ impl InboxService {
         if let SessionCaller::Relay(ctx) = caller {
             let notif = self.notifications.lock_unpoisoned().clone();
             if let Some(notifications) = notif {
-                notifications.record_replied(&ctx.device_id, &request);
+                notifications.record_replied(ctx.device_id.as_str(), &request);
             }
         }
 

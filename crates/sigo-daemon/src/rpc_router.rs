@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use sigo_access::{DeviceAccess, OwnerAccess, SessionCaller};
 use sigo_channel::session::MuxStream;
 use sigo_protocol::access::v1::{DeviceAccessServiceServer, OwnerAccessServiceServer};
 use sigo_protocol::bots::v1::LivePreviewServiceServer;
@@ -28,8 +29,7 @@ use sigo_records::records::ControlHolder;
 use sigo_rpc::{AuthPolicy, RpcRouter, decode_open_header, encode_trailer_frame};
 use tokio_util::sync::CancellationToken;
 
-use crate::access::SessionCaller;
-use crate::access::rpc::{DeviceAccess, OwnerAccess};
+use crate::access_ports::OperationApprovalGate;
 use crate::agents::inbox_service::InboxRpcService;
 use crate::conversations::Conversations;
 use crate::core_manage::CoreManagement;
@@ -87,11 +87,14 @@ impl DaemonRouter {
                 Arc::clone(state),
             )))
             .with_service(DeviceAccessServiceServer::new(DeviceAccess::new(
-                Arc::clone(state),
+                state.access.clone(),
             )))
-            .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(Arc::clone(
-                state,
-            ))))
+            .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(
+                state.access.clone(),
+                Arc::new(OperationApprovalGate::new(
+                    state.operation_approvals.clone(),
+                )),
+            )))
             .with_service(ConversationsServiceServer::new(Conversations::new(
                 Arc::clone(state),
             )))
@@ -160,13 +163,15 @@ impl DaemonRouter {
                     let (holder, resume_scope) = match &caller {
                         SessionCaller::Local(_) => (ControlHolder::Computer, "local".to_owned()),
                         SessionCaller::Relay(relay) => {
-                            let store = state.access.store();
-                            let enrollment = store
+                            let enrollment = state
+                                .access
                                 .device_enrollment(&relay.device_id)
                                 .flatten()
+                                .map(|time| time.0)
                                 .unwrap_or(0);
-                            let device_name = store
-                                .list_devices()
+                            let device_name = state
+                                .access
+                                .list_trusted_devices()
                                 .into_iter()
                                 .find(|d| d.id == relay.device_id)
                                 .and_then(|d| d.name);
@@ -218,9 +223,9 @@ impl DaemonRouter {
                         SessionCaller::Relay(relay) => {
                             let enrollment = state
                                 .access
-                                .store()
                                 .device_enrollment(&relay.device_id)
                                 .flatten()
+                                .map(|time| time.0)
                                 .unwrap_or(0);
                             format!("device:{}:{enrollment}", relay.device_id)
                         }

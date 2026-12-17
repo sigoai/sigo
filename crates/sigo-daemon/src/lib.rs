@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-pub mod access;
+pub mod access_ports;
 pub mod account_link;
 pub mod agent_context;
 pub mod agents;
@@ -243,7 +243,7 @@ mod tests {
             SupervisionRegistry::new(),
         );
         let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let access = crate::access::AccessManager::new(state.clone());
+        let access = crate::access_ports::daemon_access(state.clone());
         let handoff = crate::notifications::handoff::DesktopHandoffTracker::new(
             "env-test".to_owned(),
             agents.clone(),

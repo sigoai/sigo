@@ -20,7 +20,6 @@ use sigo_service_client::explainer_delivery::FollowUpResponder;
 use sigo_types::error::codes;
 use tokio::sync::{Semaphore, watch};
 
-use crate::access::SessionCaller;
 use crate::explainer_follow_ups::{probe_responder, save_authorization};
 use crate::explainer_sources::{
     SourceChangeKind, SourceError, SourceOrigin, compare_sources, read_source_diff,
@@ -31,6 +30,7 @@ use crate::files::{FILES_MAX_FRAME_BYTES, FilesError, FilesManager, terminal_eff
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, TrustedRelayCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_access::SessionCaller;
 
 use super::run_cancellable;
 
@@ -110,7 +110,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                 let capability = save_authorization(
                                     &machine.state_dir,
                                     &request.account_id,
-                                    &device_id,
+                                    device_id.as_str(),
                                     &request.intent_digest,
                                     &request.repository_identity,
                                     &request.commit,
@@ -545,8 +545,8 @@ mod tests {
     use sigo_types::error::codes;
     use tokio::net::UnixStream;
 
-    use crate::access::RelayDeviceContext;
     use crate::rpc_router::DaemonRouter;
+    use sigo_access::{DeviceId, RelayDeviceContext};
     use sigo_host_core::ensure_private_socket_dir;
 
     #[test]
@@ -606,7 +606,9 @@ mod tests {
         // 1. An untrusted/pending Relay device must get session_required (Unauthenticated),
         //    never probing allow_remote_writes (PermissionDenied).
         let (untrusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
-            "pending-device".to_owned(),
+            "1111111111111111111111111111111111111111111111111111111111111111"
+                .parse::<DeviceId>()
+                .unwrap(),
             [9u8; sigo_channel::limits::POINT_SIZE],
             "env-key".to_owned(),
             None,
@@ -667,13 +669,18 @@ mod tests {
         // 2. A trusted Relay device gets PermissionDenied / remote_write_disabled on
         //    allow_remote_writes = false, and after Logout it immediately drops back to
         //    session_required.
-        let device_id = "trusted-device-1";
-        let (ticket, _) = state.access.store().issue_ticket().unwrap();
-        state.access.redeem_channel_ticket(device_id, &ticket, None);
-        let watch = state.access.watch_device(device_id);
-        let added_at = state.access.store().device_enrollment(device_id).unwrap();
+        let device_id: DeviceId =
+            "2222222222222222222222222222222222222222222222222222222222222222"
+                .parse()
+                .unwrap();
+        let ticket = state.access.issue_add_device_code().unwrap().code;
+        state
+            .access
+            .redeem_channel_ticket(&device_id, &ticket, None);
+        let watch = state.access.watch_device(&device_id);
+        let added_at = state.access.device_enrollment(&device_id).unwrap();
         let (trusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
-            device_id.to_owned(),
+            device_id,
             [8u8; sigo_channel::limits::POINT_SIZE],
             "env-key".to_owned(),
             None,

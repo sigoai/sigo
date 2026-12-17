@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde::Serialize;
-use sigo_daemon::access::store::{AccessStore, StoredDevice, StoredPendingApproval};
+use sigo_access::{AccessPolicy, Config, DeviceId, OfflineAccess};
 use sigo_host_core::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, ListOwnerDevicesResponse, PendingApproval, RevokedDevice,
@@ -157,48 +157,48 @@ fn confirm_change(yes: bool, prompt: &str, command: &str) -> Result<(), CliError
 }
 
 fn offline_owner_devices(state_dir: &Path) -> ListOwnerDevicesResponse {
-    let store = AccessStore::new(state_dir.to_path_buf());
-    let devices = store
-        .list_devices()
+    let snapshot = OfflineAccess::new(Config::new(state_dir)).owner_devices();
+    let devices = snapshot
+        .devices
         .into_iter()
-        .map(|d: StoredDevice| TrustedDevice {
-            id: d.id,
+        .map(|d| TrustedDevice {
+            id: d.id.into_inner(),
             has_name: d.name.is_some(),
             name: d.name.unwrap_or_default(),
             has_kind: d.kind.is_some(),
             kind: d.kind.unwrap_or_default(),
             added_via: d.added_via,
-            has_added_at: d.added_at_ms.is_some(),
-            added_at_ms: d.added_at_ms.unwrap_or(0),
-            has_last_active_at: d.last_active_at_ms.is_some(),
-            last_active_at_ms: d.last_active_at_ms.unwrap_or(0),
+            has_added_at: d.added_at.is_some(),
+            added_at_ms: d.added_at.map(|t| t.0).unwrap_or(0),
+            has_last_active_at: d.last_active_at.is_some(),
+            last_active_at_ms: d.last_active_at.map(|t| t.0).unwrap_or(0),
             online: false,
             confirmed: d.confirmed,
         })
         .collect();
-    let approvals = store
-        .pending_approvals()
+    let approvals = snapshot
+        .approvals
         .into_iter()
-        .map(|p: StoredPendingApproval| PendingApproval {
-            device_id: p.device_id,
+        .map(|p| PendingApproval {
+            device_id: p.device_id.into_inner(),
             has_name: p.name.is_some(),
             name: p.name.unwrap_or_default(),
             has_kind: p.kind.is_some(),
             kind: p.kind.unwrap_or_default(),
             code: p.code,
-            expires_at_ms: p.expires_at_ms,
+            expires_at_ms: p.expires_at.0,
         })
         .collect();
-    let revoked = store
-        .revoked_devices()
+    let revoked = snapshot
+        .revoked
         .into_iter()
         .map(|r| RevokedDevice {
-            id: r.id,
-            revoked_at_ms: r.revoked_at_ms,
+            id: r.id.into_inner(),
+            revoked_at_ms: r.revoked_at.0,
         })
         .collect();
     ListOwnerDevicesResponse {
-        policy: store.policy(),
+        policy: snapshot.policy.as_str().to_owned(),
         approvals,
         devices,
         revoked,
@@ -443,8 +443,15 @@ async fn device_approval_async(
             return Err(map_client_error(err));
         }
     } else {
-        AccessStore::new(state_dir)
-            .set_policy(policy)
+        let parsed = AccessPolicy::parse(policy).ok_or_else(|| {
+            CliError::new(
+                ErrorCode::Usage,
+                "Expected 'on' or 'off' for device approval.",
+                "sigo device approval on|off",
+            )
+        })?;
+        OfflineAccess::new(Config::new(state_dir))
+            .set_policy(parsed)
             .map_err(|err| CliError::new(ErrorCode::Failed, err.to_string(), "sigo device list"))?;
     }
 
@@ -711,22 +718,22 @@ async fn apply_owner_action(
         };
     }
 
-    // Offline fallback when Host daemon is not running: update `access.sqlite` directly.
-    let store = AccessStore::new(state_dir.to_path_buf());
+    // Offline fallback when Host daemon is not running: use the encapsulated Access facade.
+    let offline = OfflineAccess::new(Config::new(state_dir));
+    let device_id = DeviceId::try_from(matched.id.clone())
+        .map_err(|_| missing_device_error(action, matched.name.as_deref()))?;
     let applied = match action {
-        "approve" => match &matched.approval {
-            Some((code, exp)) => match store.pending_approval_link(&matched.id) {
-                Some(pending) if pending.code == *code && pending.expires_at_ms == *exp => {
-                    store.approve(&matched.id, Some(&pending.receipt_digest))
-                }
-                _ => Ok(false),
-            },
-            None => store.approve(&matched.id, None),
-        },
-        "deny" => store.deny(&matched.id),
-        "confirm" => store.confirm_device(&matched.id),
-        "revoke" => store.revoke_known_device(&matched.id),
-        "restore" => store.restore_device(&matched.id),
+        "approve" => {
+            let expected = matched
+                .approval
+                .as_ref()
+                .map(|(code, exp)| (code.as_str(), UnixMs(*exp)));
+            offline.approve_device(&device_id, expected)
+        }
+        "deny" => offline.deny_device(&device_id),
+        "confirm" => offline.confirm_device(&device_id),
+        "revoke" => offline.revoke_known_device(&device_id),
+        "restore" => offline.restore_device(&device_id),
         _ => Ok(false),
     }
     .map_err(|err| CliError::new(ErrorCode::Failed, err.to_string(), "sigo device list"))?;
@@ -734,7 +741,7 @@ async fn apply_owner_action(
     if !applied {
         return Err(missing_device_error(action, matched.name.as_deref()));
     }
-    Ok(store.policy())
+    Ok(offline.policy().as_str().to_owned())
 }
 
 fn missing_device_error(action: &str, name: Option<&str>) -> CliError {

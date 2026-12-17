@@ -13,7 +13,6 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD};
 use prost::Message as _;
-use rusqlite::params;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sigo_channel::carrier::{
@@ -34,7 +33,7 @@ use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
 use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner, random_token_b64u};
-use sigo_store::open_query_only_existing;
+use sigo_types::id::DeviceId;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -43,13 +42,14 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
-use crate::access::store::StoredDeviceTrust;
-use crate::access::{RelayDeviceContext, SessionCaller};
+use sigo_access::{
+    APPROVAL_LIFETIME_MS, DeviceTrust, RelayDeviceContext, SessionAttachment, SessionCaller,
+    is_valid_token,
+};
+
 use crate::peer::PeerCredentials;
 use crate::rpc_router::DaemonRouter;
 
-const ACCESS_DB_FILE: &str = "access.sqlite";
 pub const CHANNEL_KEY_ROTATE_BEFORE_MS: i64 = 86_400_000;
 pub const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
 pub const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
@@ -76,14 +76,6 @@ pub struct ChannelKeySet {
     pub previous: Option<EnvironmentChannelKey>,
 }
 
-/// Trust state of a remote channel device key against local `access.sqlite`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChannelDeviceTrust {
-    Trusted,
-    Untrusted,
-    Revoked,
-}
-
 /// Computes the canonical 64-char hex device fingerprint matching TS `identifyChannelDevice`
 /// (`SHA-256(SPKI_DER(point))`).
 pub fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
@@ -96,39 +88,6 @@ pub fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
         let _ = write!(&mut hex, "{byte:02x}");
     }
     hex
-}
-
-/// Checks `access.sqlite` (read-only, non-mutating) for whether `device_id` is trusted or revoked.
-pub fn check_device_trust(state_dir: &Path, device_id: &str) -> ChannelDeviceTrust {
-    let db_path = state_dir.join(ACCESS_DB_FILE);
-    if !db_path.exists() {
-        return ChannelDeviceTrust::Untrusted;
-    }
-    let Ok(conn) = open_query_only_existing(&db_path, -1024, Duration::from_millis(500)) else {
-        return ChannelDeviceTrust::Untrusted;
-    };
-    let is_revoked: bool = conn
-        .query_row(
-            "SELECT 1 FROM revoked_devices WHERE id = ?1",
-            params![device_id],
-            |_| Ok(true),
-        )
-        .unwrap_or(false);
-    if is_revoked {
-        return ChannelDeviceTrust::Revoked;
-    }
-    let is_trusted: bool = conn
-        .query_row(
-            "SELECT 1 FROM devices WHERE id = ?1",
-            params![device_id],
-            |_| Ok(true),
-        )
-        .unwrap_or(false);
-    if is_trusted {
-        ChannelDeviceTrust::Trusted
-    } else {
-        ChannelDeviceTrust::Untrusted
-    }
 }
 
 /// Why this Computer's channel keys could not be loaded or rotated.
@@ -463,14 +422,16 @@ pub async fn accept_relay_channel_with_token(
     let verify_access = rpc_state.access.clone();
     let verify_revoked = Arc::clone(&known_revoked);
     let verify_device = Box::new(move |pub_key: &[u8; POINT_SIZE]| -> DeviceAdmission {
-        let device_id = identify_channel_device(pub_key);
+        let Ok(device_id) = DeviceId::try_from(identify_channel_device(pub_key)) else {
+            return DeviceAdmission::Untrusted;
+        };
         match verify_access.check_device_trust(&device_id) {
-            StoredDeviceTrust::Trusted => DeviceAdmission::Trusted,
-            StoredDeviceTrust::Revoked => {
+            DeviceTrust::Trusted => DeviceAdmission::Trusted,
+            DeviceTrust::Revoked => {
                 verify_revoked.store(true, Ordering::SeqCst);
                 DeviceAdmission::Untrusted
             }
-            StoredDeviceTrust::Untrusted => DeviceAdmission::Untrusted,
+            DeviceTrust::Untrusted => DeviceAdmission::Untrusted,
         }
     });
 
@@ -538,10 +499,14 @@ pub async fn accept_relay_channel_with_token(
         session.close("missing peer device");
         return;
     };
-    let device_id = identify_channel_device(&peer_device.public_key);
+    let Ok(device_id) = DeviceId::try_from(identify_channel_device(&peer_device.public_key)) else {
+        session_token.cancel();
+        session.close("invalid device id");
+        return;
+    };
     let initial_watch = if peer_device.admission == PeerAdmission::Trusted {
         let watch = rpc_state.access.watch_device(&device_id);
-        let enrollment = rpc_state.access.store().device_enrollment(&device_id);
+        let enrollment = rpc_state.access.device_enrollment(&device_id);
         match (watch.is_revoked(), enrollment) {
             (false, Some(added_at)) => Some((watch, added_at)),
             _ => {
@@ -567,11 +532,12 @@ pub async fn accept_relay_channel_with_token(
         commitment,
         initial_watch,
     );
-    relay_ctx.set_explainer_scope(
+    relay_ctx.set_session_attachment(
         rpc_state
             .inbox
             .explainer_outbox()
-            .and_then(|outbox| outbox.scope()),
+            .and_then(|outbox| outbox.scope())
+            .map(SessionAttachment::new),
     );
 
     let session_tracker = TaskTracker::new();
@@ -1287,10 +1253,12 @@ mod tests {
     use sigo_types::error::codes;
     use uuid::Uuid;
 
+    use crate::access_ports::daemon_access;
     use crate::core_probe::CoreConfig;
     use crate::relay_link::RelayState;
     use crate::rpc_server::DaemonRpcState;
     use crate::streams::TerminalStreamManager;
+    use sigo_access::{DeviceId, TicketRedemptionOutcome};
     use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
@@ -1345,7 +1313,7 @@ mod tests {
             SupervisionRegistry::new(),
         );
         let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let access_mgr = crate::access::AccessManager::new(state_dir.clone());
+        let access_mgr = daemon_access(state_dir.clone());
         let notifications = crate::notifications::NotificationsManager::new(
             state_dir.clone(),
             agents.clone(),
@@ -1506,15 +1474,17 @@ mod tests {
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
         let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
-        let access = crate::access::AccessManager::new(state_dir.clone());
+        let access = daemon_access(state_dir.clone());
 
         let device = AwsLcDeviceSigner::generate().unwrap();
-        let device_id = identify_channel_device(&device.public_key());
-        // Pre-trust the device via an AddDevice ticket.
-        let (ticket, _) = access.store().issue_ticket().unwrap();
+        let device_id: DeviceId = identify_channel_device(&device.public_key())
+            .parse()
+            .unwrap();
+        // Pre-trust the device via an AddDevice code.
+        let ticket = access.issue_add_device_code().unwrap().code;
         assert_eq!(
             access.redeem_channel_ticket(&device_id, &ticket, None),
-            crate::access::store::TicketRedemptionOutcome::Trusted
+            TicketRedemptionOutcome::Trusted
         );
 
         let core_config = CoreConfig {
@@ -1631,7 +1601,7 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(listed.current_device_id, device_id);
+        assert_eq!(listed.current_device_id, device_id.to_string());
         assert_eq!(listed.devices.len(), 1);
         assert!(listed.devices[0].online);
 
@@ -1669,7 +1639,7 @@ mod tests {
     async fn serve_mux_session_exposes_owner_access_and_rejects_device_access() {
         let state_dir = temp_state_dir("sigo-local-mux-access");
         let env_id = Uuid::new_v4().to_string();
-        let access = crate::access::AccessManager::new(state_dir.clone());
+        let access = daemon_access(state_dir.clone());
         let core_config = CoreConfig {
             source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
             sockets: vec![],
@@ -1869,14 +1839,16 @@ mod tests {
         let env_id = Uuid::new_v4().to_string();
         let identity = Arc::new(EnvironmentSigner::generate().unwrap());
         let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
-        let access = crate::access::AccessManager::new(state_dir.clone());
+        let access = daemon_access(state_dir.clone());
 
         let trusted_device = AwsLcDeviceSigner::generate().unwrap();
-        let trusted_id = identify_channel_device(&trusted_device.public_key());
-        let (ticket, _) = access.store().issue_ticket().unwrap();
+        let trusted_id: DeviceId = identify_channel_device(&trusted_device.public_key())
+            .parse()
+            .unwrap();
+        let ticket = access.issue_add_device_code().unwrap().code;
         assert_eq!(
             access.redeem_channel_ticket(&trusted_id, &ticket, None),
-            crate::access::store::TicketRedemptionOutcome::Trusted
+            TicketRedemptionOutcome::Trusted
         );
 
         let core_config = CoreConfig {

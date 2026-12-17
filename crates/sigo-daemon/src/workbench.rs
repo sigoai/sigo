@@ -18,10 +18,10 @@ use sigo_protocol::terminals::v1::{
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
 
-use crate::access::SessionCaller;
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
+use sigo_access::SessionCaller;
 
 /// Generated `sigo.terminals.v1.WorkbenchService` implementation (ADR-0081).
 pub struct Workbench {
