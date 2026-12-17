@@ -3,9 +3,12 @@
 
 use std::collections::BTreeSet;
 
+use sigo_protocol::DOMAIN_CODE_INVALID_SCHEDULE;
 use sigo_protocol::routines::v1::{
     RoutineTrigger, ScheduleTrigger, routine_trigger::Trigger as TriggerOneof,
 };
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use thiserror::Error;
 
 /// Default push cooldown between alerts from the same Routine (5 minutes).
 pub const DEFAULT_ROUTINE_COOLDOWN_MS: i64 = 5 * 60 * 1000;
@@ -153,17 +156,36 @@ pub fn parse_cron_expression(expression: &str) -> Option<ParsedCron> {
     })
 }
 
+/// Reason a `ScheduleTrigger` is rejected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum ScheduleError {
+    #[error("Interval schedules require intervalMs between 1000 and 2592000000.")]
+    Interval,
+    #[error("Cron schedule must be a valid 5-field cron expression (minute hour dom month dow).")]
+    Cron,
+    #[error("Schedule trigger requires scheduleKind 'interval' or 'cron'.")]
+    Kind,
+}
+
+impl IntoDomainError for ScheduleError {
+    fn into_domain_error(self) -> DomainError {
+        DomainError::new(
+            ErrorKind::InvalidArgument,
+            DOMAIN_CODE_INVALID_SCHEDULE,
+            self.to_string(),
+        )
+    }
+}
+
 /// Validates a `ScheduleTrigger` (both interval bounds and 5-field cron syntax).
-pub fn validate_schedule_trigger(trigger: &ScheduleTrigger) -> Result<(), String> {
+pub fn validate_schedule_trigger(trigger: &ScheduleTrigger) -> Result<(), ScheduleError> {
     match trigger.schedule_kind.as_str() {
         "interval" => {
             if !trigger.has_interval_ms
                 || trigger.interval_ms < MIN_ROUTINE_INTERVAL_MS
                 || trigger.interval_ms > MAX_SCHEDULE_INTERVAL_MS
             {
-                return Err(
-                    "Interval schedules require intervalMs between 1000 and 2592000000.".to_owned(),
-                );
+                return Err(ScheduleError::Interval);
             }
             Ok(())
         }
@@ -171,14 +193,11 @@ pub fn validate_schedule_trigger(trigger: &ScheduleTrigger) -> Result<(), String
             let trimmed = trigger.cron.trim();
             if trimmed.len() < 9 || trimmed.len() > 120 || parse_cron_expression(trimmed).is_none()
             {
-                return Err(
-                    "Cron schedule must be a valid 5-field cron expression (minute hour dom month dow)."
-                        .to_owned(),
-                );
+                return Err(ScheduleError::Cron);
             }
             Ok(())
         }
-        _ => Err("Schedule trigger requires scheduleKind 'interval' or 'cron'.".to_owned()),
+        _ => Err(ScheduleError::Kind),
     }
 }
 
@@ -413,21 +432,10 @@ pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
     }
 }
 
-/// Formats an epoch millisecond timestamp as RFC 3339 UTC (`YYYY-MM-DDTHH:MM:SS.mmmZ`).
-pub fn format_iso_utc_ms(epoch_ms: i64) -> String {
-    let total_secs = epoch_ms.div_euclid(1_000);
-    let millis = epoch_ms.rem_euclid(1_000);
-    let days = total_secs.div_euclid(86_400);
-    let secs_of_day = total_secs.rem_euclid(86_400);
-    let (year, month, day) = civil_from_days(days);
-    let hour = secs_of_day / 3_600;
-    let minute = (secs_of_day % 3_600) / 60;
-    let second = secs_of_day % 60;
-    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
-}
-
 #[cfg(test)]
 mod tests {
+    use sigo_types::time::{UnixMs, format_rfc3339_millis};
+
     use super::*;
 
     fn cron_trigger(expr: &str) -> ScheduleTrigger {
@@ -465,11 +473,17 @@ mod tests {
         let after = days_from_civil(2026, 6, 15) * 86_400_000 + 10 * 3_600_000;
         let next = compute_next_schedule_at(&cron_trigger("30 10 * * *"), after).unwrap();
         assert_eq!(next, after + 30 * 60_000);
-        assert_eq!(format_iso_utc_ms(next), "2026-06-15T10:30:00.000Z");
+        assert_eq!(
+            format_rfc3339_millis(UnixMs(next)),
+            "2026-06-15T10:30:00.000Z"
+        );
 
         // Feb 29 rolls forward to leap year 2028-02-29T00:00:00Z.
         let feb29 = compute_next_schedule_at(&cron_trigger("0 0 29 2 *"), after).unwrap();
-        assert_eq!(format_iso_utc_ms(feb29), "2028-02-29T00:00:00.000Z");
+        assert_eq!(
+            format_rfc3339_millis(UnixMs(feb29)),
+            "2028-02-29T00:00:00.000Z"
+        );
 
         // Invalid date Feb 31 never matches within 4 years.
         assert_eq!(

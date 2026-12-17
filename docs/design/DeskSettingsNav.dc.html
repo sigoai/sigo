@@ -31,11 +31,11 @@ body{margin:0}
     </sc-if>
   </a>
   <sc-for list="{{nav}}" as="n" hint-placeholder-count="5">
-    <a href="{{n.href}}" aria-current="{{n.current}}" style="{{n.style}}">{{n.name}}</a>
+    <a href="{{n.href}}" aria-current="{{n.current}}" style="{{n.style}}">{{n.name}}<sc-if value="{{n.notice}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="This computer needs attention" style="margin-left: auto; width: 8px; height: 8px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if></a>
   </sc-for>
 </nav>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","account","plan"],"default":"appearance"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"planTag":{"editor":"enum","options":["Free","Pro","Max"],"default":"Pro"},"$preview":{"width":208,"height":300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"page":{"editor":"enum","options":["general","appearance","account","plan"],"default":"appearance"},"signedIn":{"editor":"boolean","default":true},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"planTag":{"editor":"enum","options":["Free","Pro","Max"],"default":"Pro"},"computerNotice":{"editor":null},"$preview":{"width":208,"height":300}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -48,7 +48,8 @@ class Component extends DCLogic {
     const item = (id, name, href) => {
       const on = id === page;
       return {
-        name, href: href || '#', current: on ? 'page' : 'false',
+        // Decision 0152: a degraded module of this computer puts the notice dot on General, where This computer explains it
+        name, notice: id === 'general' && (this.props.computerNotice ?? false), href: href || '#', current: on ? 'page' : 'false',
         style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; color: ' + (on ? 'var(--fg); background: var(--fill-selected); font-weight: 500;' : 'var(--fg-muted);')
       };
     };

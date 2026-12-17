@@ -16,8 +16,15 @@
       "x": 13140,
       "y": 3668
     },
+    "DeskComputerOffline.dc.html": {
+      "h": 900,
+      "title": "Desktop · Settings while offline",
+      "w": 1280,
+      "x": 11720,
+      "y": 4020
+    },
     "DeskComputerService.dc.html": {
-      "h": 141,
+      "h": 280,
       "title": "Desktop · This computer",
       "w": 615,
       "x": 11720,

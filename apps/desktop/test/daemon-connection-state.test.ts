@@ -148,6 +148,14 @@ test("pausing closes the socket and rejects calls until the connection starts ag
   expect(connection.state).toMatchObject({ status: "connected", generation: 2 });
 });
 
+test("a computer that stays offline keeps the diagnosis of its last failed start", async () => {
+  writeHealth({ outcome: "failed", schemaVersion: 1, ...healthFailure });
+  connection.pause();
+  expect(connection.state).toEqual({ status: "paused", startupHealth: healthFailure });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(daemon.attempts).toBe(0);
+});
+
 test("an incompatible daemon is reported once and renegotiated after its socket closes", async () => {
   daemon.listen((rpc) =>
     rpc.handleUnary(EnvironmentService.method.hello, () => {

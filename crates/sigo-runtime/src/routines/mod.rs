@@ -8,6 +8,7 @@
 
 pub mod condition;
 pub mod crypto;
+pub mod error;
 pub mod relay_http;
 pub mod schedule;
 pub mod service;

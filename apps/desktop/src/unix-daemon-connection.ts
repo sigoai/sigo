@@ -160,8 +160,10 @@ export class DesktopUnixDaemonConnection {
 
   /** Close the socket and stop reconnecting until `start` is called again. */
   pause(): void {
+    if (this.#state.status === "paused") return;
     this.#halt(new Error("The Host daemon connection is paused."));
-    this.#setState({ status: "paused" });
+    const startupHealth = readDaemonStartupFailure(this.#stateDirectory);
+    this.#setState({ status: "paused", ...(startupHealth && { startupHealth }) });
   }
 
   /**

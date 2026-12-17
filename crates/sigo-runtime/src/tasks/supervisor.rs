@@ -17,6 +17,7 @@ use std::time::Duration;
 #[cfg(unix)]
 use std::os::unix::fs::FileTypeExt;
 
+use herdr_client::error::CoreError;
 use herdr_client::events::{CoreEventNotification, CoreEventType};
 use herdr_client::labels::{HERDR_SEEN_LABEL, SIGO_BOT_LABEL};
 use herdr_client::session::{CoreSession, CoreSessionOptions};
@@ -25,6 +26,8 @@ use herdr_client::types::{
     TerminalSendParams, TerminalState,
 };
 use sigo_store::open_query_only_existing;
+use sigo_types::sync::MutexExt;
+use thiserror::Error;
 use tokio::sync::{Mutex as AsyncMutex, watch};
 
 use super::asked::{prepare_run_chat_hook, press_run_keys, read_run_asked, shell_quote};
@@ -61,6 +64,19 @@ pub struct SpawnRunResult {
     pub repo_root: Option<String>,
     pub branch: Option<String>,
     pub command: String,
+}
+
+/// Failure while starting a coding-agent run in `herdr-core`.
+#[derive(Debug, Error)]
+pub enum SpawnRunError {
+    #[error("No reachable herdr-core available for Bot task execution.")]
+    NoCore,
+    #[error(transparent)]
+    Connect(CoreError),
+    #[error("Failed to start coding terminal in herdr-core: {0}")]
+    Start(#[source] CoreError),
+    #[error("Timed out starting coding terminal in herdr-core.")]
+    StartTimeout,
 }
 
 /// Callback interface delivered by `RunSupervisor` when a supervised terminal changes state.
@@ -110,8 +126,8 @@ impl RunSupervisor {
     }
 
     pub fn set_callbacks(&self, on_fact: TerminalFactCallback, on_lost: TerminalLostCallback) {
-        *self.on_terminal_fact.lock().expect("fact cb lock") = Some(on_fact);
-        *self.on_terminal_lost.lock().expect("lost cb lock") = Some(on_lost);
+        *self.on_terminal_fact.lock_unpoisoned() = Some(on_fact);
+        *self.on_terminal_lost.lock_unpoisoned() = Some(on_lost);
     }
 
     pub fn worktrees(&self) -> &BotWorktreeRegistry {
@@ -125,13 +141,14 @@ impl RunSupervisor {
 
     /// Shuts down all background core event monitors and closes cached `CoreSession`s.
     pub fn shutdown(&self) {
-        let _ = self.shutdown_tx.send(true);
+        // Keep the value for monitors that subscribe later: `send` drops it without a receiver.
+        self.shutdown_tx.send_replace(true);
         let senders: Vec<watch::Sender<bool>> = {
-            let mut guard = self.monitors.lock().expect("monitors lock");
+            let mut guard = self.monitors.lock_unpoisoned();
             guard.drain().map(|(_, tx)| tx).collect()
         };
         for tx in senders {
-            let _ = tx.send(true);
+            tx.send_replace(true);
         }
         if let Ok(mut guard) = self.sessions_by_id.try_lock() {
             for (_, session) in guard.drain() {
@@ -141,7 +158,9 @@ impl RunSupervisor {
     }
 
     /// Connects to a reachable local `herdr-core` and ensures its event monitor is active.
-    pub async fn ensure_connected_local_core(self: &Arc<Self>) -> Result<CoreSession, String> {
+    pub async fn ensure_connected_local_core(
+        self: &Arc<Self>,
+    ) -> Result<CoreSession, SpawnRunError> {
         // Reuse an already-open session if available.
         {
             let mut guard = self.sessions_by_id.lock().await;
@@ -155,7 +174,7 @@ impl RunSupervisor {
 
         let sockets = discover_core_sockets(&self.state_dir);
         if sockets.is_empty() {
-            return Err("No reachable herdr-core available for Bot task execution.".to_owned());
+            return Err(SpawnRunError::NoCore);
         }
 
         let mut last_err = None;
@@ -168,7 +187,7 @@ impl RunSupervisor {
                 idle_heartbeat: Some(Duration::from_secs(15)),
                 ..Default::default()
             };
-            match CoreSession::connect(&socket, opts).await {
+            match Box::pin(CoreSession::connect(&socket, opts)).await {
                 Ok(session) => {
                     let core_id = session.core_id().to_owned();
                     {
@@ -179,28 +198,23 @@ impl RunSupervisor {
                     return Ok(session);
                 }
                 Err(err) => {
-                    last_err = Some(err.to_string());
+                    last_err = Some(err);
                 }
             }
         }
 
-        Err(last_err.unwrap_or_else(|| {
-            "No reachable herdr-core available for Bot task execution.".to_owned()
-        }))
+        Err(last_err.map_or(SpawnRunError::NoCore, SpawnRunError::Connect))
     }
 
     /// Finds an open session for `core_id`, reconnecting on demand if needed.
-    pub async fn find_core_session(
-        self: &Arc<Self>,
-        core_id: &str,
-    ) -> Result<Option<CoreSession>, String> {
+    pub async fn find_core_session(self: &Arc<Self>, core_id: &str) -> Option<CoreSession> {
         {
             let mut guard = self.sessions_by_id.lock().await;
             guard.retain(|_, s| s.is_open());
             if let Some(session) = guard.get(core_id).cloned() {
                 drop(guard);
                 self.ensure_monitor_for_session(session.clone());
-                return Ok(Some(session));
+                return Some(session);
             }
         }
         // Scan all candidate sockets looking for matching `core_id`.
@@ -213,7 +227,7 @@ impl RunSupervisor {
                 idle_heartbeat: Some(Duration::from_secs(15)),
                 ..Default::default()
             };
-            if let Ok(session) = CoreSession::connect(&socket, opts).await {
+            if let Ok(session) = Box::pin(CoreSession::connect(&socket, opts)).await {
                 let id = session.core_id().to_owned();
                 {
                     let mut guard = self.sessions_by_id.lock().await;
@@ -221,18 +235,18 @@ impl RunSupervisor {
                 }
                 self.ensure_monitor_for_session(session.clone());
                 if id == core_id {
-                    return Ok(Some(session));
+                    return Some(session);
                 }
             }
         }
-        Ok(None)
+        None
     }
 
     /// Spawns a coding-agent run inside local `herdr-core` with isolated worktree preparation.
     pub async fn spawn_run(
         self: &Arc<Self>,
         input: SpawnRunInput,
-    ) -> Result<SpawnRunResult, String> {
+    ) -> Result<SpawnRunResult, SpawnRunError> {
         let session = self.ensure_connected_local_core().await?;
         let shell = default_login_shell();
         let hook = if input
@@ -324,15 +338,13 @@ impl RunSupervisor {
                     if let Some(ref entry) = prepared.entry {
                         remove_isolated_worktree(entry).await;
                     }
-                    return Err(format!(
-                        "Failed to start coding terminal in herdr-core: {err}"
-                    ));
+                    return Err(SpawnRunError::Start(err));
                 }
                 Err(_) => {
                     if let Some(ref entry) = prepared.entry {
                         remove_isolated_worktree(entry).await;
                     }
-                    return Err("Timed out starting coding terminal in herdr-core.".to_owned());
+                    return Err(SpawnRunError::StartTimeout);
                 }
             };
 
@@ -360,7 +372,7 @@ impl RunSupervisor {
 
     /// Sends a single text line (with Enter) to a supervised terminal via `terminal.send`.
     pub async fn send_run_input(self: &Arc<Self>, terminal: &BotTerminalRef, text: &str) -> bool {
-        let Ok(Some(session)) = self.find_core_session(&terminal.core_id).await else {
+        let Some(session) = self.find_core_session(&terminal.core_id).await else {
             return false;
         };
         let params = TerminalSendParams {
@@ -385,7 +397,7 @@ impl RunSupervisor {
         keys: &[String],
         text: Option<&str>,
     ) -> bool {
-        let Ok(Some(session)) = self.find_core_session(&terminal.core_id).await else {
+        let Some(session) = self.find_core_session(&terminal.core_id).await else {
             return false;
         };
         press_run_keys(&session, &terminal.address, keys, text).await
@@ -399,9 +411,7 @@ impl RunSupervisor {
         blocked_message: Option<&str>,
         blocked_at_ms: Option<i64>,
     ) -> Option<(String, RunAsked)> {
-        let Ok(Some(session)) = self.find_core_session(core_id).await else {
-            return None;
-        };
+        let session = self.find_core_session(core_id).await?;
         read_run_asked(
             &session,
             &self.state_dir,
@@ -414,7 +424,7 @@ impl RunSupervisor {
 
     /// Kills a supervised terminal and cleans up any tracked isolated Git worktree.
     pub async fn stop_run(self: &Arc<Self>, terminal: &BotTerminalRef) {
-        if let Ok(Some(session)) = self.find_core_session(&terminal.core_id).await {
+        if let Some(session) = self.find_core_session(&terminal.core_id).await {
             let _ =
                 tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_kill(&terminal.address))
                     .await;
@@ -431,7 +441,7 @@ impl RunSupervisor {
         address: &str,
         lines: u32,
     ) -> Vec<String> {
-        let Ok(Some(session)) = self.find_core_session(core_id).await else {
+        let Some(session) = self.find_core_session(core_id).await else {
             return Vec::new();
         };
         let params = TerminalReadParams {
@@ -448,7 +458,7 @@ impl RunSupervisor {
     /// Performs an immediate `terminal.get` probe and feeds the authoritative fact through the
     /// per-terminal serialized handler (eliminates fast-exit races right after `spawn_run`).
     pub async fn reconcile_terminal(self: &Arc<Self>, core_id: &str, address: &str) {
-        let Ok(Some(session)) = self.find_core_session(core_id).await else {
+        let Some(session) = self.find_core_session(core_id).await else {
             return;
         };
         self.dispatch_terminal_get(core_id, address, &session).await;
@@ -459,14 +469,14 @@ impl RunSupervisor {
     pub async fn reconcile_recovered_runs(self: &Arc<Self>, runs: &[(String, String)]) {
         for (core_id, address) in runs {
             match self.find_core_session(core_id).await {
-                Ok(Some(session)) => {
+                Some(session) => {
                     match tokio::time::timeout(CORE_RPC_TIMEOUT, session.terminal_get(address))
                         .await
                     {
                         Ok(Ok(terminal)) => {
                             self.handle_terminal_serialized(core_id, terminal).await;
                         }
-                        Ok(Err(herdr_client::error::CoreError::Rpc(rpc)))
+                        Ok(Err(CoreError::Rpc(rpc)))
                             if rpc.kind == herdr_client::types::CoreErrorKind::NotFound =>
                         {
                             self.notify_terminal_lost(core_id, address).await;
@@ -474,7 +484,7 @@ impl RunSupervisor {
                         _ => {}
                     }
                 }
-                _ => {
+                None => {
                     // Core unreachable right now; leave run persisted until core returns or user cancels.
                 }
             }
@@ -488,7 +498,7 @@ impl RunSupervisor {
     fn ensure_monitor_for_session(self: &Arc<Self>, session: CoreSession) {
         let core_id = session.core_id().to_owned();
         {
-            let mut guard = self.monitors.lock().expect("monitors lock");
+            let mut guard = self.monitors.lock_unpoisoned();
             if guard.contains_key(&core_id) {
                 return;
             }
@@ -500,7 +510,7 @@ impl RunSupervisor {
                 Arc::clone(&sup)
                     .run_core_event_loop(core_id.clone(), session, stop_rx, &mut shutdown_rx)
                     .await;
-                sup.monitors.lock().expect("monitors lock").remove(&core_id);
+                sup.monitors.lock_unpoisoned().remove(&core_id);
             });
         }
     }
@@ -535,16 +545,8 @@ impl RunSupervisor {
 
         loop {
             tokio::select! {
-                _ = stop_rx.changed() => {
-                    if *stop_rx.borrow() {
-                        break;
-                    }
-                }
-                _ = shutdown_rx.changed() => {
-                    if *shutdown_rx.borrow() {
-                        break;
-                    }
-                }
+                _ = stop_rx.wait_for(|&stop| stop) => break,
+                _ = shutdown_rx.wait_for(|&stop| stop) => break,
                 next = sub.next_event() => {
                     let Some(event) = next else {
                         break;
@@ -609,7 +611,7 @@ impl RunSupervisor {
     async fn handle_terminal_serialized(&self, core_id: &str, terminal: Terminal) {
         let key = run_terminal_key(core_id, &terminal.address);
         let lock = {
-            let mut guard = self.terminal_locks.lock().expect("terminal_locks lock");
+            let mut guard = self.terminal_locks.lock_unpoisoned();
             Arc::clone(
                 guard
                     .entry(key)
@@ -617,7 +619,7 @@ impl RunSupervisor {
             )
         };
         let _permit = lock.lock().await;
-        let cb = self.on_terminal_fact.lock().expect("fact cb lock").clone();
+        let cb = self.on_terminal_fact.lock_unpoisoned().clone();
         if let Some(callback) = cb {
             callback(core_id.to_owned(), terminal).await;
         }
@@ -626,7 +628,7 @@ impl RunSupervisor {
     async fn notify_terminal_lost(&self, core_id: &str, address: &str) {
         let key = run_terminal_key(core_id, address);
         let lock = {
-            let mut guard = self.terminal_locks.lock().expect("terminal_locks lock");
+            let mut guard = self.terminal_locks.lock_unpoisoned();
             Arc::clone(
                 guard
                     .entry(key)
@@ -634,7 +636,7 @@ impl RunSupervisor {
             )
         };
         let _permit = lock.lock().await;
-        let cb = self.on_terminal_lost.lock().expect("lost cb lock").clone();
+        let cb = self.on_terminal_lost.lock_unpoisoned().clone();
         if let Some(callback) = cb {
             callback(core_id.to_owned(), address.to_owned()).await;
         }
@@ -841,5 +843,17 @@ fn is_candidate_socket(path: &Path) -> bool {
     {
         let _ = meta;
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_reaches_a_monitor_that_starts_afterwards() {
+        let supervisor = RunSupervisor::new(PathBuf::from("unused-state-dir"));
+        supervisor.shutdown();
+        assert!(*supervisor.shutdown_tx.subscribe().borrow());
     }
 }

@@ -1,8 +1,5 @@
 import { DESKTOP_WORKBENCH_HOST, DESKTOP_WORKBENCH_SCHEME } from "@sigo/accounts/contract";
 
-/** How long a window waits for the managed Host daemon before it shows This computer Settings. */
-export const managedStartupGraceMs = 10_000;
-
 export const scheme = DESKTOP_WORKBENCH_SCHEME;
 export const host = DESKTOP_WORKBENCH_HOST;
 export const workbenchUrl = `${scheme}://${host}/`;

@@ -3,7 +3,6 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use prost::Message;
 use serde_json::Value;
@@ -27,6 +26,8 @@ use sigo_protocol::{
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_store::SqliteStore;
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use uuid::Uuid;
 
 use super::catalog::{build_skill_catalog, is_skill_catalog_eligible};
@@ -127,16 +128,13 @@ impl SkillsServiceState {
         if let Some(def) = official_skill_for_preset(preset) {
             let _ = self
                 .store
-                .set_bot_binding(bot_id, def.id, true, now_unix_ms());
+                .set_bot_binding(bot_id, def.id, true, SystemClock.now().0);
         }
     }
 
     /// Removes Bot-scoped bindings and turn taint lineage when a Bot is deleted.
     pub fn delete_bot_bindings(&self, bot_id: &str) {
-        self.turn_taint_lineage
-            .lock()
-            .expect("skill lineage lock")
-            .remove(bot_id);
+        self.turn_taint_lineage.lock_unpoisoned().remove(bot_id);
         let _ = self.store.delete_bot_bindings(bot_id);
     }
 
@@ -156,10 +154,7 @@ impl SkillsServiceState {
         bot_id: &str,
         text: &str,
     ) -> Option<PreprocessedSkillMessage> {
-        self.turn_taint_lineage
-            .lock()
-            .expect("skill lineage lock")
-            .remove(bot_id);
+        self.turn_taint_lineage.lock_unpoisoned().remove(bot_id);
         let invocation = parse_slash_skill_invocation(text)?;
         let detail = self
             .get_skill_detail(&invocation.slug, Some(bot_id), None)
@@ -182,17 +177,14 @@ impl SkillsServiceState {
                 &detail.skill_markdown,
                 Some(&format!("skill:{}", summary.slug)),
             );
-            self.turn_taint_lineage
-                .lock()
-                .expect("skill lineage lock")
-                .insert(
-                    bot_id.to_owned(),
-                    TurnTaintLineage {
-                        skill_id: summary.id.clone(),
-                        version_id: summary.active_version_id.clone(),
-                        taint_source: Some(taint_source.clone()),
-                    },
-                );
+            self.turn_taint_lineage.lock_unpoisoned().insert(
+                bot_id.to_owned(),
+                TurnTaintLineage {
+                    skill_id: summary.id.clone(),
+                    version_id: summary.active_version_id.clone(),
+                    taint_source: Some(taint_source.clone()),
+                },
+            );
             return Some(PreprocessedSkillMessage {
                 content: format!(
                     "[Invoked skill /{} ({})]\n\n{}{tail}",
@@ -333,17 +325,14 @@ impl SkillsServiceState {
                 .unwrap_or_else(|| format!("skill:{}", summary.slug));
             let wrapped =
                 wrap_untrusted_content(raw_text, Some(&format!("skill:{}", summary.slug)));
-            self.turn_taint_lineage
-                .lock()
-                .expect("skill lineage lock")
-                .insert(
-                    bot_id.to_owned(),
-                    TurnTaintLineage {
-                        skill_id: summary.id.clone(),
-                        version_id: summary.active_version_id.clone(),
-                        taint_source: Some(taint_source.clone()),
-                    },
-                );
+            self.turn_taint_lineage.lock_unpoisoned().insert(
+                bot_id.to_owned(),
+                TurnTaintLineage {
+                    skill_id: summary.id.clone(),
+                    version_id: summary.active_version_id.clone(),
+                    taint_source: Some(taint_source.clone()),
+                },
+            );
             return ExecutedSkillTool {
                 result: ToolExecutionResult {
                     text: wrapped.wrapped,
@@ -497,8 +486,7 @@ impl SkillsServiceState {
 
         let lineage = if tainted {
             self.turn_taint_lineage
-                .lock()
-                .expect("skill lineage lock")
+                .lock_unpoisoned()
                 .get(bot_id)
                 .cloned()
         } else {
@@ -525,7 +513,7 @@ impl SkillsServiceState {
 
         let existing = self.store.get_skill_by_slug(slug).ok().flatten();
         let is_tainted = tainted || existing.as_ref().is_some_and(|e| e.tainted);
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let skill_markdown = format_skill_markdown(name, description, body, None);
 
         let committed = match self.store.commit_skill_version_with_bindings(
@@ -755,7 +743,7 @@ impl SkillsServiceState {
             )));
         }
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let existing = self.store.get_skill_by_slug(slug)?;
         let skill_markdown = format_skill_markdown(name, description, &req.body, None);
         let mut bindings = Vec::new();
@@ -835,7 +823,7 @@ impl SkillsServiceState {
             return Err(SkillError::InvalidRequest("Invalid skillRef.".to_owned()));
         }
         let bot_id = req.bot_id.as_deref().filter(|s| !s.is_empty());
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
 
         if let Some(official) = find_official_skill(skill_ref) {
             let Some(bid) = bot_id else {
@@ -937,7 +925,7 @@ impl SkillsServiceState {
             candidate
         };
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let fork_name = req
             .name
             .as_deref()
@@ -1110,7 +1098,7 @@ impl SkillsServiceState {
             )));
         }
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let name = req
             .name
             .as_deref()
@@ -1286,9 +1274,12 @@ impl SkillsServiceState {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .unwrap_or("User-initiated cascade revocation");
-        let Some(result): Option<CascadeRevocationResult> =
-            self.store
-                .execute_cascade_revocation(&row.id, version_id, reason, now_unix_ms())?
+        let Some(result): Option<CascadeRevocationResult> = self.store.execute_cascade_revocation(
+            &row.id,
+            version_id,
+            reason,
+            SystemClock.now().0,
+        )?
         else {
             return Err(SkillError::NotFound(format!(
                 "Skill \"{skill_id}\" not found."
@@ -1631,10 +1622,4 @@ fn decode_err(err: prost::DecodeError) -> Trailer {
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }

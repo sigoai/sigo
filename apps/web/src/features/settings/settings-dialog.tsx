@@ -8,6 +8,7 @@ import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts"
 import { PlaceholderUserIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
+import { useDegradedModules } from "../desktop/daemon-state.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import {
   DesktopDevices,
@@ -26,6 +27,7 @@ import { ModelsSettingsPage } from "./models-settings-page.tsx";
 import { PlanAndUsagePanel } from "./plan-and-usage.tsx";
 import {
   closeSettingsLink,
+  COMPUTER_NOTICE,
   resolveSection,
   SETTINGS_SECTION_LABELS,
   settingsLink,
@@ -91,11 +93,14 @@ export function DeskSettingsNav({
   section,
   sections,
   noticeCount = 0,
+  computerNotice = false,
 }: {
   section: SettingsSection;
   sections: readonly SettingsSection[];
   /** Pending device notices (unconfirmed new devices and approval requests) shown on the top Account card. */
   noticeCount?: number;
+  /** A degraded module of this computer, shown on the General row. */
+  computerNotice?: boolean;
 }) {
   const accountCard = useSettingsAccountCard();
   const hasAccount = sections.includes("account");
@@ -158,6 +163,11 @@ export function DeskSettingsNav({
       )}
       {navSections.map((item) => (
         <Link
+          aria-label={
+            item === "general" && computerNotice
+              ? `${SETTINGS_SECTION_LABELS[item]}, ${COMPUTER_NOTICE}`
+              : undefined
+          }
           key={item}
           {...settingsLink(item, true)}
           {...(item === section && { "aria-current": "page" as const })}
@@ -169,6 +179,13 @@ export function DeskSettingsNav({
           )}
         >
           {SETTINGS_SECTION_LABELS[item]}
+          {item === "general" && computerNotice && (
+            <span
+              aria-hidden="true"
+              data-slot="notice-dot"
+              className="ml-auto size-2 flex-none rounded-capsule bg-status-attention max-sm:ml-2"
+            />
+          )}
         </Link>
       ))}
     </nav>
@@ -243,6 +260,7 @@ function OpenSettingsDialog({
   // Read cached Relay notices without starting a second poller; local owner notices share the owner-devices cache.
   const newDevices = useNewDevices(false);
   const deviceNotices = useDeviceNoticeCount();
+  const computerNotice = useDegradedModules().length > 0;
   const webNoticeCount = newDevices.data
     ? newDevices.data.approvals.length + newDevices.data.devices.length
     : 0;
@@ -286,7 +304,12 @@ function OpenSettingsDialog({
       >
         <aside className="flex flex-none flex-col gap-3 bg-surface-card-dim max-sm:pt-4 sm:w-52 sm:py-4">
           <DialogTitle className="px-4.5 text-body-lg font-semibold">Settings</DialogTitle>
-          <DeskSettingsNav section={section} sections={sections} noticeCount={noticeCount} />
+          <DeskSettingsNav
+            section={section}
+            sections={sections}
+            noticeCount={noticeCount}
+            computerNotice={computerNotice}
+          />
         </aside>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <header
