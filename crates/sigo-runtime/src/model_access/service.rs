@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use prost::Message;
 use sigo_protocol::model_access::v1::{
@@ -31,6 +31,8 @@ use sigo_protocol::{
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_types::secret::SecretString;
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex as AsyncMutex, Notify};
 
 use super::catalog::{
@@ -107,7 +109,7 @@ impl ModelAccessServiceState {
     }
 
     pub fn shutdown(&self) {
-        let mut guard = self.quota_timer.lock().expect("quota timer lock");
+        let mut guard = self.quota_timer.lock_unpoisoned();
         if let Some(handle) = guard.handle.take() {
             handle.abort();
         }
@@ -116,18 +118,11 @@ impl ModelAccessServiceState {
 
     /// Registers a listener notified whenever CLI discovery, slots, credentials, or quota change.
     pub fn set_on_readiness_changed(&self, callback: Arc<dyn Fn() + Send + Sync>) {
-        *self
-            .on_readiness_changed
-            .lock()
-            .expect("readiness callback lock") = Some(callback);
+        *self.on_readiness_changed.lock_unpoisoned() = Some(callback);
     }
 
     fn notify_readiness_changed(&self) {
-        let cb = self
-            .on_readiness_changed
-            .lock()
-            .expect("readiness callback lock")
-            .clone();
+        let cb = self.on_readiness_changed.lock_unpoisoned().clone();
         if let Some(cb) = cb {
             cb();
         }
@@ -146,7 +141,7 @@ impl ModelAccessServiceState {
         if credential_id.is_empty() || !matches!(status, "invalid_key" | "out_of_credit") {
             return;
         }
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let _ = self
             .store
             .update_credential_check_status(UpdateCredentialCheckInput {
@@ -209,7 +204,7 @@ impl ModelAccessServiceState {
         let earliest = self.store.earliest_quota_wake_at().ok().flatten();
         self.activity.set_next_wake_at_ms(earliest);
 
-        let mut guard = self.quota_timer.lock().expect("quota timer lock");
+        let mut guard = self.quota_timer.lock_unpoisoned();
         if guard.scheduled_wake_at == earliest && guard.handle.is_some() == earliest.is_some() {
             return;
         }
@@ -224,12 +219,12 @@ impl ModelAccessServiceState {
         if tokio::runtime::Handle::try_current().is_err() {
             return;
         }
-        let delay_ms = target_ms.saturating_sub(now_unix_ms()).max(0) as u64;
+        let delay_ms = target_ms.saturating_sub(SystemClock.now().0).max(0) as u64;
         let state = self.clone();
         guard.handle = Some(tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
             let store = state.store.clone();
-            let now = now_unix_ms();
+            let now = SystemClock.now().0;
             let _ = tokio::task::spawn_blocking(move || store.flush_due_quota_windows(now)).await;
             state.sync_quota_wake_timer();
         }));
@@ -252,7 +247,7 @@ impl ModelAccessServiceState {
     }
 
     fn get_overview_sync(&self, req: GetOverviewRequest) -> Result<GetOverviewResponse, Trailer> {
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let _ = self.store.flush_due_quota_windows(now);
         let raw_discovery = self.store.list_cli_detections().map_err(store_err)?;
         let detected_clis = if raw_discovery.is_empty() {
@@ -305,7 +300,7 @@ impl ModelAccessServiceState {
                     .map_err(internal_err)?
                     .map_err(store_err)?;
                 if stored.is_empty() {
-                    undiscovered_host_runtimes(now_unix_ms())
+                    undiscovered_host_runtimes(SystemClock.now().0)
                 } else {
                     stored
                 }
@@ -359,7 +354,7 @@ impl ModelAccessServiceState {
 
         let slots = self
             .store
-            .upsert_bot_model(bot_id, &brain, routine_cheap.as_ref(), now_unix_ms())
+            .upsert_bot_model(bot_id, &brain, routine_cheap.as_ref(), SystemClock.now().0)
             .map_err(store_err)?;
         let readiness = self.readiness_of_sync(bot_id)?;
         self.notify_readiness_changed();
@@ -437,7 +432,7 @@ impl ModelAccessServiceState {
         .await
         .map_err(|failure| model_error_trailer(*failure.error))?;
 
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let state = self.clone();
         let provider_owned = provider.to_owned();
         let api_key_owned = SecretString::new(api_key.to_owned());
@@ -566,7 +561,7 @@ impl ModelAccessServiceState {
         .await
         .map_err(|failure| model_error_trailer(*failure.error))?;
 
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let state = self.clone();
         let api_key_owned = SecretString::new(api_key.to_owned());
         let protocol_owned = protocol.to_owned();
@@ -744,7 +739,7 @@ impl ModelAccessServiceState {
             .await
             .map_err(|failure| model_error_trailer(*failure.error))?;
 
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let store = self.store.clone();
         let id = existing.id.clone();
         let api_key_owned = SecretString::new(api_key.to_owned());
@@ -819,7 +814,7 @@ impl ModelAccessServiceState {
             }
         };
 
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let store = self.store.clone();
         let id = existing.id.clone();
         let updated = tokio::task::spawn_blocking(move || {
@@ -870,7 +865,7 @@ impl ModelAccessServiceState {
 
         let outcome = self
             .store
-            .disconnect_credential(cred_id, req.replacement, now_unix_ms())
+            .disconnect_credential(cred_id, req.replacement, SystemClock.now().0)
             .map_err(store_err)?;
 
         match outcome {
@@ -937,7 +932,7 @@ impl ModelAccessServiceState {
     }
 
     fn get_quota_sync(&self) -> Result<GetQuotaResponse, Trailer> {
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let _ = self.store.flush_due_quota_windows(now);
         let windows = self.store.list_quota_windows().map_err(store_err)?;
         let queued_events = self.store.list_queued_events().map_err(store_err)?;
@@ -986,7 +981,7 @@ impl ModelAccessServiceState {
             return Err(invalid_request("Invalid quota report request."));
         }
 
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let existing = self
             .store
             .get_quota_window(subscription_key)
@@ -1047,7 +1042,7 @@ impl ModelAccessServiceState {
         }
         let (window, flushed_batches) = self
             .store
-            .clear_quota_window(subscription_key, now_unix_ms())
+            .clear_quota_window(subscription_key, SystemClock.now().0)
             .map_err(store_err)?;
         self.sync_quota_wake_timer();
         self.notify_readiness_changed();
@@ -1417,12 +1412,6 @@ fn credential_not_found_trailer() -> Trailer {
         resets_at: None,
         http_status: None,
     })
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {

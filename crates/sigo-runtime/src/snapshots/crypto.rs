@@ -5,8 +5,8 @@
 //! `base64url_no_pad( version_u8(1) || iv[12] || ciphertext || tag[16] )` using `aws-lc-rs`.
 
 use std::fmt::Write as _;
-use std::fs;
 use std::path::Path;
+use std::{fs, io};
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
@@ -14,9 +14,51 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_store::{enforce_private_file_mode, ensure_private_dir};
+use sigo_store::{StoreError, enforce_private_file_mode, ensure_private_dir};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::secret::{SecretBytes, SecretKey32, SecretString};
+use thiserror::Error;
 use zeroize::Zeroizing;
+
+/// Failure while loading the snapshot key or processing an end-to-end encrypted payload.
+#[derive(Debug, Error)]
+pub enum SnapshotCryptoError {
+    #[error("{action}: {source}")]
+    Permissions {
+        action: &'static str,
+        source: StoreError,
+    },
+
+    #[error("{action} snapshot key: {source}")]
+    KeyFile {
+        action: &'static str,
+        source: io::Error,
+    },
+
+    #[error("{action}: {source}")]
+    Json {
+        action: &'static str,
+        source: serde_json::Error,
+    },
+
+    #[error("Unsupported E2E payload version: {0}.")]
+    UnsupportedVersion(u8),
+
+    /// Key or ciphertext is malformed or fails authentication.
+    #[error("{0}")]
+    Invalid(&'static str),
+
+    /// The cryptography library could not generate or encrypt.
+    #[error("{0}")]
+    Operation(&'static str),
+}
+
+impl IntoDomainError for SnapshotCryptoError {
+    fn into_domain_error(self) -> DomainError {
+        // RPC clients receive these failures without a domain code.
+        DomainError::new(ErrorKind::Internal, "", self.to_string())
+    }
+}
 
 pub const SNAPSHOT_KEY_FILE: &str = "snapshot-key.json";
 const PAYLOAD_VERSION: u8 = 1;
@@ -55,15 +97,15 @@ pub fn is_valid_snapshot_key(raw: &str) -> bool {
 }
 
 /// Generates a fresh random 256-bit AES-GCM key and opaque `skey_*` identifier.
-pub fn generate_snapshot_key() -> Result<SnapshotKeyMaterial, String> {
+pub fn generate_snapshot_key() -> Result<SnapshotKeyMaterial, SnapshotCryptoError> {
     let rng = SystemRandom::new();
     let key = SecretKey32::try_init(|buf| {
         rng.fill(buf)
-            .map_err(|_| "CSPRNG failure generating snapshot key".to_owned())
+            .map_err(|_| SnapshotCryptoError::Operation("CSPRNG failure generating snapshot key"))
     })?;
     let mut id_bytes = [0u8; 8];
     rng.fill(&mut id_bytes)
-        .map_err(|_| "CSPRNG failure generating snapshot key ID".to_owned())?;
+        .map_err(|_| SnapshotCryptoError::Operation("CSPRNG failure generating snapshot key ID"))?;
     Ok(SnapshotKeyMaterial {
         key_id: format!("skey_{}", URL_SAFE_NO_PAD.encode(id_bytes)),
         key_base64_url: SecretString::new(URL_SAFE_NO_PAD.encode(key.expose_secret())),
@@ -71,20 +113,33 @@ pub fn generate_snapshot_key() -> Result<SnapshotKeyMaterial, String> {
 }
 
 /// Loads or atomically creates `<state_dir>/snapshot-key.json` with owner-only `0600` permissions.
-pub fn load_or_create_snapshot_key(state_dir: &Path) -> Result<SnapshotKeyMaterial, String> {
-    ensure_private_dir(state_dir).map_err(|e| format!("ensure state dir: {e}"))?;
+pub fn load_or_create_snapshot_key(
+    state_dir: &Path,
+) -> Result<SnapshotKeyMaterial, SnapshotCryptoError> {
+    ensure_private_dir(state_dir).map_err(|source| SnapshotCryptoError::Permissions {
+        action: "ensure state dir",
+        source,
+    })?;
     let file_path = state_dir.join(SNAPSHOT_KEY_FILE);
     if file_path.exists() {
         let raw = fs::read_to_string(&file_path)
             .map(Zeroizing::new)
-            .map_err(|e| format!("read snapshot key: {e}"))?;
+            .map_err(|source| SnapshotCryptoError::KeyFile {
+                action: "read",
+                source,
+            })?;
         let parsed: SnapshotKeyMaterial =
-            serde_json::from_str(&raw).map_err(|e| format!("parse snapshot key: {e}"))?;
+            serde_json::from_str(&raw).map_err(|source| SnapshotCryptoError::Json {
+                action: "parse snapshot key",
+                source,
+            })?;
         if parsed.key_id.is_empty()
             || parsed.key_id.len() > 128
             || !is_valid_snapshot_key(parsed.key_base64_url.expose_secret())
         {
-            return Err("Corrupted snapshot-key.json material.".to_owned());
+            return Err(SnapshotCryptoError::Invalid(
+                "Corrupted snapshot-key.json material.",
+            ));
         }
         return Ok(parsed);
     }
@@ -95,17 +150,28 @@ pub fn load_or_create_snapshot_key(state_dir: &Path) -> Result<SnapshotKeyMateri
         key_base64_url: generated.key_base64_url.expose_secret(),
     })
     .map(Zeroizing::new)
-    .map_err(|e| format!("serialize snapshot key: {e}"))?;
+    .map_err(|source| SnapshotCryptoError::Json {
+        action: "serialize snapshot key",
+        source,
+    })?;
     encoded.push('\n');
     let tmp_path = state_dir.join(format!(
         "{SNAPSHOT_KEY_FILE}.tmp.{}.{}",
         std::process::id(),
         uuid::Uuid::new_v4().simple()
     ));
-    fs::write(&tmp_path, encoded.as_bytes())
-        .map_err(|e| format!("write temp snapshot key: {e}"))?;
-    enforce_private_file_mode(&tmp_path).map_err(|e| format!("chmod temp snapshot key: {e}"))?;
-    fs::rename(&tmp_path, &file_path).map_err(|e| format!("rename snapshot key: {e}"))?;
+    fs::write(&tmp_path, encoded.as_bytes()).map_err(|source| SnapshotCryptoError::KeyFile {
+        action: "write temp",
+        source,
+    })?;
+    enforce_private_file_mode(&tmp_path).map_err(|source| SnapshotCryptoError::Permissions {
+        action: "chmod temp snapshot key",
+        source,
+    })?;
+    fs::rename(&tmp_path, &file_path).map_err(|source| SnapshotCryptoError::KeyFile {
+        action: "rename",
+        source,
+    })?;
     Ok(generated)
 }
 
@@ -151,31 +217,35 @@ pub fn encrypt_e2e_json<T: Serialize>(
     key_base64_url: &str,
     aad: &str,
     payload: &T,
-) -> Result<String, String> {
+) -> Result<String, SnapshotCryptoError> {
     if !is_valid_snapshot_key(key_base64_url) {
-        return Err("Invalid 256-bit E2E key format.".to_owned());
+        return Err(SnapshotCryptoError::Invalid(
+            "Invalid 256-bit E2E key format.",
+        ));
     }
     let key_bytes = URL_SAFE_NO_PAD
         .decode(key_base64_url)
         .map(SecretBytes::new)
-        .map_err(|_| "Invalid base64url key.".to_owned())?;
+        .map_err(|_| SnapshotCryptoError::Invalid("Invalid base64url key."))?;
     let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.expose_secret())
-        .map_err(|_| "Invalid AES-256-GCM key length.".to_owned())?;
+        .map_err(|_| SnapshotCryptoError::Invalid("Invalid AES-256-GCM key length."))?;
     let key = LessSafeKey::new(unbound);
 
     let rng = SystemRandom::new();
     let mut iv = [0u8; IV_BYTES];
     rng.fill(&mut iv)
-        .map_err(|_| "CSPRNG failure generating AES-GCM IV.".to_owned())?;
+        .map_err(|_| SnapshotCryptoError::Operation("CSPRNG failure generating AES-GCM IV."))?;
 
-    let mut in_out =
-        serde_json::to_vec(payload).map_err(|e| format!("encode JSON payload: {e}"))?;
+    let mut in_out = serde_json::to_vec(payload).map_err(|source| SnapshotCryptoError::Json {
+        action: "encode JSON payload",
+        source,
+    })?;
     key.seal_in_place_append_tag(
         Nonce::assume_unique_for_key(iv),
         Aad::from(aad.as_bytes()),
         &mut in_out,
     )
-    .map_err(|_| "AES-256-GCM encryption failed.".to_owned())?;
+    .map_err(|_| SnapshotCryptoError::Operation("AES-256-GCM encryption failed."))?;
 
     let mut packed = Vec::with_capacity(1 + IV_BYTES + in_out.len());
     packed.push(PAYLOAD_VERSION);
@@ -190,30 +260,34 @@ pub fn decrypt_e2e_json(
     key_base64_url: &str,
     aad: &str,
     ciphertext: &str,
-) -> Result<serde_json::Value, String> {
+) -> Result<serde_json::Value, SnapshotCryptoError> {
     if !is_valid_snapshot_key(key_base64_url) {
-        return Err("Invalid 256-bit E2E key format.".to_owned());
+        return Err(SnapshotCryptoError::Invalid(
+            "Invalid 256-bit E2E key format.",
+        ));
     }
     let key_bytes = URL_SAFE_NO_PAD
         .decode(key_base64_url)
         .map(SecretBytes::new)
-        .map_err(|_| "Invalid base64url key.".to_owned())?;
+        .map_err(|_| SnapshotCryptoError::Invalid("Invalid base64url key."))?;
     let packed = URL_SAFE_NO_PAD
         .decode(ciphertext)
-        .map_err(|_| "Invalid base64url ciphertext.".to_owned())?;
+        .map_err(|_| SnapshotCryptoError::Invalid("Invalid base64url ciphertext."))?;
     if packed.len() < 1 + IV_BYTES + TAG_BYTES {
-        return Err("Encrypted E2E payload is truncated.".to_owned());
+        return Err(SnapshotCryptoError::Invalid(
+            "Encrypted E2E payload is truncated.",
+        ));
     }
     if packed[0] != PAYLOAD_VERSION {
-        return Err(format!("Unsupported E2E payload version: {}.", packed[0]));
+        return Err(SnapshotCryptoError::UnsupportedVersion(packed[0]));
     }
     let iv: [u8; IV_BYTES] = packed[1..1 + IV_BYTES]
         .try_into()
-        .map_err(|_| "Invalid IV length.".to_owned())?;
+        .map_err(|_| SnapshotCryptoError::Invalid("Invalid IV length."))?;
     let mut body = packed[1 + IV_BYTES..].to_vec();
 
     let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.expose_secret())
-        .map_err(|_| "Invalid AES-256-GCM key length.".to_owned())?;
+        .map_err(|_| SnapshotCryptoError::Invalid("Invalid AES-256-GCM key length."))?;
     let key = LessSafeKey::new(unbound);
     let plaintext = key
         .open_in_place(
@@ -221,8 +295,11 @@ pub fn decrypt_e2e_json(
             Aad::from(aad.as_bytes()),
             &mut body,
         )
-        .map_err(|_| "AES-256-GCM decryption failed.".to_owned())?;
-    serde_json::from_slice(plaintext).map_err(|e| format!("parse decrypted JSON: {e}"))
+        .map_err(|_| SnapshotCryptoError::Invalid("AES-256-GCM decryption failed."))?;
+    serde_json::from_slice(plaintext).map_err(|source| SnapshotCryptoError::Json {
+        action: "parse decrypted JSON",
+        source,
+    })
 }
 
 #[cfg(test)]

@@ -976,12 +976,11 @@ impl RoutineStore {
                 .optional()?;
             if let Some(rid) = routine_id
                 && let Some(mut routine) = query_routine_by_id(&tx, &rid)?
-                && let Some(RoutineTrigger {
-                    trigger: Some(TriggerOneof::Webhook(ref mut wh)),
-                }) = routine.trigger
+                && let Some(trigger) = routine.trigger.as_mut()
+                && let Some(TriggerOneof::Webhook(wh)) = trigger.trigger.as_mut()
             {
                 wh.relay_registered = registered;
-                let trigger_json = encode_trigger_json(routine.trigger.as_ref().unwrap())?;
+                let trigger_json = encode_trigger_json(trigger)?;
                 tx.execute(
                     "UPDATE routine_routines SET trigger_json = ?1, updated_at = ?2 WHERE id = ?3",
                     params![trigger_json, now_ms, rid],

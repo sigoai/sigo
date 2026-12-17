@@ -25,20 +25,30 @@ use crate::connectors::store::StoredConnectionSecret;
 
 const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
-fn rustls_client_config() -> Arc<rustls::ClientConfig> {
-    static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
-    Arc::clone(CONFIG.get_or_init(|| {
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let mut root_store = rustls::RootCertStore::empty();
-        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("valid default TLS protocol versions")
-            .with_root_certificates(root_store)
-            .with_no_client_auth();
-        Arc::new(config)
-    }))
+fn rustls_client_config() -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
+    static CONFIG: OnceLock<Result<Arc<rustls::ClientConfig>, rustls::Error>> = OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            let mut root_store = rustls::RootCertStore::empty();
+            root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()?
+                .with_root_certificates(root_store)
+                .with_no_client_auth();
+            Ok(Arc::new(config))
+        })
+        .clone()
+}
+
+/// Failure while building the shared connector HTTP client.
+#[derive(Debug, Error)]
+pub enum ConnectorClientError {
+    #[error("failed to configure connector TLS: {0}")]
+    Tls(#[from] rustls::Error),
+    #[error("failed to build connector HTTP client: {0}")]
+    Http(#[from] reqwest::Error),
 }
 
 #[derive(Debug, Error)]
@@ -129,22 +139,15 @@ pub struct ConnectorHttpClient {
     http: reqwest::Client,
 }
 
-impl Default for ConnectorHttpClient {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl ConnectorHttpClient {
-    pub fn new() -> Self {
-        let tls = (*rustls_client_config()).clone();
+    pub fn new() -> Result<Self, ConnectorClientError> {
+        let tls = (*rustls_client_config()?).clone();
         let http = reqwest::Client::builder()
             .redirect(Policy::none())
             .timeout(DEFAULT_HTTP_TIMEOUT)
             .use_preconfigured_tls(tls)
-            .build()
-            .expect("valid reqwest client");
-        Self { http }
+            .build()?;
+        Ok(Self { http })
     }
 
     pub async fn exchange_oauth_code(

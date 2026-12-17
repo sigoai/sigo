@@ -8,6 +8,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
 use sigo_store::{SqliteStore, StoreError};
+use thiserror::Error;
 use uuid::Uuid;
 
 use super::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};
@@ -1043,10 +1044,10 @@ impl TurnStore {
                     bot: query_bot_by_id(&tx, &bot_id)?,
                 });
             }
-            if let Err(detail) = validate_card_answer(&current.kind, &current.payload, &answer) {
+            if let Err(err) = validate_card_answer(&current.kind, &current.payload, &answer) {
                 return Ok(AnswerCardOutcome::Rejected {
                     reason: "invalid_answer",
-                    detail: Some(detail),
+                    detail: Some(err.to_string()),
                     card: Some(current),
                     bot: query_bot_by_id(&tx, &bot_id)?,
                 });
@@ -2224,14 +2225,33 @@ fn recompute_needs_you_count_tx(
     Ok(())
 }
 
-fn validate_card_answer(kind: &str, payload: &Value, answer: &Value) -> Result<(), String> {
+/// Reason an answer does not fit its Decision card. The text is returned to the client.
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
+enum CardAnswerError {
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error("Unknown option key \"{0}\".")]
+    UnknownOption(String),
+    #[error("Unknown DecisionCard kind: {0}")]
+    UnknownKind(String),
+}
+
+fn validate_card_answer(
+    kind: &str,
+    payload: &Value,
+    answer: &Value,
+) -> Result<(), CardAnswerError> {
     let Some(obj) = answer.as_object() else {
-        return Err("Decision card answer must be an object.".to_owned());
+        return Err(CardAnswerError::Invalid(
+            "Decision card answer must be an object.",
+        ));
     };
     match kind {
         "guardrail" => match obj.get("decision").and_then(Value::as_str) {
             Some("approve" | "reject") => Ok(()),
-            _ => Err("Guardrail answer decision must be 'approve' or 'reject'.".to_owned()),
+            _ => Err(CardAnswerError::Invalid(
+                "Guardrail answer decision must be 'approve' or 'reject'.",
+            )),
         },
         "error" => match obj.get("decision").and_then(Value::as_str) {
             Some("retry" | "dismiss" | "cancel_task") => Ok(()),
@@ -2242,12 +2262,14 @@ fn validate_card_answer(kind: &str, payload: &Value, answer: &Value) -> Result<(
                     .map(str::trim)
                     .unwrap_or("");
                 if instr.is_empty() {
-                    Err("retry_direction requires a non-empty instruction.".to_owned())
+                    Err(CardAnswerError::Invalid(
+                        "retry_direction requires a non-empty instruction.",
+                    ))
                 } else {
                     Ok(())
                 }
             }
-            _ => Err("Invalid error decision answer.".to_owned()),
+            _ => Err(CardAnswerError::Invalid("Invalid error decision answer.")),
         },
         "question" => match obj.get("kind").and_then(Value::as_str) {
             Some("option") => {
@@ -2257,7 +2279,7 @@ fn validate_card_answer(kind: &str, payload: &Value, answer: &Value) -> Result<(
                         .iter()
                         .any(|opt| opt.get("key").and_then(Value::as_str) == Some(option_key));
                     if !valid {
-                        return Err(format!("Unknown option key \"{option_key}\"."));
+                        return Err(CardAnswerError::UnknownOption(option_key.to_owned()));
                     }
                 }
                 Ok(())
@@ -2269,28 +2291,40 @@ fn validate_card_answer(kind: &str, payload: &Value, answer: &Value) -> Result<(
                     .map(str::trim)
                     .unwrap_or("");
                 if text.is_empty() {
-                    Err("Question text answer must be non-empty.".to_owned())
+                    Err(CardAnswerError::Invalid(
+                        "Question text answer must be non-empty.",
+                    ))
                 } else {
                     Ok(())
                 }
             }
             Some("picks") => {
                 let Some(questions) = payload.get("questions").and_then(Value::as_array) else {
-                    return Err("Picks do not answer every question.".to_owned());
+                    return Err(CardAnswerError::Invalid(
+                        "Picks do not answer every question.",
+                    ));
                 };
                 let Some(picks) = obj.get("picks").and_then(Value::as_array) else {
-                    return Err("Picks do not answer every question.".to_owned());
+                    return Err(CardAnswerError::Invalid(
+                        "Picks do not answer every question.",
+                    ));
                 };
                 if questions.is_empty() || picks.len() != questions.len() {
-                    return Err("Picks do not answer every question.".to_owned());
+                    return Err(CardAnswerError::Invalid(
+                        "Picks do not answer every question.",
+                    ));
                 }
                 for (index, question) in questions.iter().enumerate() {
                     let Some(picked) = picks.get(index).and_then(Value::as_array) else {
-                        return Err("Picks do not answer every question.".to_owned());
+                        return Err(CardAnswerError::Invalid(
+                            "Picks do not answer every question.",
+                        ));
                     };
                     let multiple = question.get("multiple").and_then(Value::as_bool) == Some(true);
                     if picked.is_empty() || (!multiple && picked.len() != 1) {
-                        return Err("Picks do not answer every question.".to_owned());
+                        return Err(CardAnswerError::Invalid(
+                            "Picks do not answer every question.",
+                        ));
                     }
                     let valid_keys: std::collections::HashSet<&str> = question
                         .get("options")
@@ -2306,24 +2340,30 @@ fn validate_card_answer(kind: &str, payload: &Value, answer: &Value) -> Result<(
                         .iter()
                         .all(|k| k.as_str().is_some_and(|s| valid_keys.contains(s)))
                     {
-                        return Err("Picks do not answer every question.".to_owned());
+                        return Err(CardAnswerError::Invalid(
+                            "Picks do not answer every question.",
+                        ));
                     }
                 }
                 Ok(())
             }
-            _ => Err("Question answer kind must be 'option', 'text', or 'picks'.".to_owned()),
+            _ => Err(CardAnswerError::Invalid(
+                "Question answer kind must be 'option', 'text', or 'picks'.",
+            )),
         },
         "delivery" => match obj.get("decision").and_then(Value::as_str) {
             Some("approve_merge" | "request_changes") => Ok(()),
-            _ => Err(
-                "Delivery answer decision must be 'approve_merge' or 'request_changes'.".to_owned(),
-            ),
+            _ => Err(CardAnswerError::Invalid(
+                "Delivery answer decision must be 'approve_merge' or 'request_changes'.",
+            )),
         },
         "setting" => match obj.get("decision").and_then(Value::as_str) {
             Some("confirm" | "later") => Ok(()),
-            _ => Err("Setting answer decision must be 'confirm' or 'later'.".to_owned()),
+            _ => Err(CardAnswerError::Invalid(
+                "Setting answer decision must be 'confirm' or 'later'.",
+            )),
         },
-        _ => Err(format!("Unknown DecisionCard kind: {kind}")),
+        _ => Err(CardAnswerError::UnknownKind(kind.to_owned())),
     }
 }
 

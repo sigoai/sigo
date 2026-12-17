@@ -10,7 +10,7 @@ pub mod worktrees;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::types::{AgentStatusState, Terminal};
 use serde_json::Value;
@@ -24,7 +24,12 @@ use sigo_protocol::{
     DOMAIN_CODE_TASK_NOT_FOUND,
 };
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_store::StoreError;
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
+use thiserror::Error;
 use tokio::sync::watch;
+use tokio::task::JoinError;
 use uuid::Uuid;
 
 use self::guardrails::{
@@ -37,7 +42,7 @@ use self::store::{
     project_bot_tasks_to_inbox,
 };
 use self::supervisor::{
-    RunSupervisor, SpawnRunInput, extract_terminal_status, is_terminal_finished,
+    RunSupervisor, SpawnRunError, SpawnRunInput, extract_terminal_status, is_terminal_finished,
 };
 use self::worktrees::ActiveWorktreeEntry;
 use crate::presets::is_valid_bot_id;
@@ -48,6 +53,26 @@ use crate::store::BotStore;
 use crate::turns::store::DecisionCardView;
 use crate::turns::{TurnEngine, bot_item_to_json, bot_summary_to_json};
 use crate::wake::{ActiveLeaseGuard, RuntimeActivityTracker};
+
+/// Failure while creating a task from the `bot_create_task` tool. The text is shown to the model.
+#[derive(Debug, Error)]
+pub enum CreateTaskToolError {
+    #[error("{}", .0.message)]
+    Rejected(Trailer),
+    #[error(transparent)]
+    Decode(#[from] serde_json::Error),
+}
+
+/// Failure while starting a run for an existing task.
+#[derive(Debug, Error)]
+pub enum StartRunError {
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error(transparent)]
+    Task(#[from] JoinError),
+    #[error(transparent)]
+    Spawn(#[from] SpawnRunError),
+}
 
 const DURATION_CHECK_INTERVAL: Duration = Duration::from_secs(5);
 const MAX_TASK_TITLE_CHARS: usize = 200;
@@ -131,13 +156,12 @@ impl TaskCoordinator {
     }
 
     pub(crate) fn set_proofs(&self, coordinator: &Arc<ProofCoordinator>) {
-        *self.proofs.lock().expect("proofs hook lock") = Some(Arc::downgrade(coordinator));
+        *self.proofs.lock_unpoisoned() = Some(Arc::downgrade(coordinator));
     }
 
     fn proofs(&self) -> Option<Arc<ProofCoordinator>> {
         self.proofs
-            .lock()
-            .expect("proofs hook lock")
+            .lock_unpoisoned()
             .as_ref()
             .and_then(Weak::upgrade)
     }
@@ -177,15 +201,10 @@ impl TaskCoordinator {
 
     /// Stops timers, releases leases, and closes `herdr-core` sessions on Runtime shutdown.
     pub fn shutdown(&self) {
-        if let Some(tx) = self
-            .duration_timer_tx
-            .lock()
-            .expect("duration timer lock")
-            .take()
-        {
-            let _ = tx.send(true);
+        if let Some(tx) = self.duration_timer_tx.lock_unpoisoned().take() {
+            tx.send_replace(true);
         }
-        *self.active_run_lease.lock().expect("active lease lock") = None;
+        *self.active_run_lease.lock_unpoisoned() = None;
         self.supervisor.shutdown();
     }
 
@@ -236,7 +255,7 @@ impl TaskCoordinator {
         }
         self.supervisor.cleanup_bot_worktrees(bot_id).await;
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let mut interrupted = Vec::with_capacity(active_ids.len());
         for task_id in active_ids {
             let ts = self.task_store.clone();
@@ -353,7 +372,7 @@ impl TaskCoordinator {
             true
         };
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let initial_status = if start_session {
             "in_progress"
         } else {
@@ -405,7 +424,7 @@ impl TaskCoordinator {
         title: &str,
         acceptance_criteria: Vec<String>,
         command: Option<String>,
-    ) -> Result<BotTask, String> {
+    ) -> Result<BotTask, CreateTaskToolError> {
         let resp = self
             .create_task(CreateBotTaskRequest {
                 bot_id: bot_id.to_owned(),
@@ -418,8 +437,8 @@ impl TaskCoordinator {
                 cwd: String::new(),
             })
             .await
-            .map_err(|t| t.message)?;
-        serde_json::from_str(&resp.task_json).map_err(|e| e.to_string())
+            .map_err(CreateTaskToolError::Rejected)?;
+        Ok(serde_json::from_str(&resp.task_json)?)
     }
 
     pub async fn update_task(
@@ -438,7 +457,7 @@ impl TaskCoordinator {
         if existing.bot_id != bot_id {
             return Err(task_not_found());
         }
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
 
         match req.action.as_str() {
             "mark_read" => {
@@ -565,7 +584,7 @@ impl TaskCoordinator {
             return Err(invalid_request("Invalid CorrectDelegatedAnswerRequest."));
         }
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let ts = self.task_store.clone();
         let bid = bot_id.clone();
         let did = del_id.clone();
@@ -641,7 +660,7 @@ impl TaskCoordinator {
         };
         let Some(bot) = self
             .task_store
-            .update_bot_policy(bot_id, autonomy, guardrails.as_deref(), now_unix_ms())
+            .update_bot_policy(bot_id, autonomy, guardrails.as_deref(), SystemClock.now().0)
             .map_err(internal_err)?
         else {
             return Err(bot_not_found());
@@ -816,40 +835,30 @@ impl TaskCoordinator {
         command: Option<&str>,
         cwd: Option<&str>,
         branch: Option<&str>,
-    ) -> Result<Option<(BotTask, BotSummary)>, String> {
-        let Some(task) = self
-            .task_store
-            .get_task(task_id)
-            .map_err(|e| e.to_string())?
-        else {
+    ) -> Result<Option<(BotTask, BotSummary)>, StartRunError> {
+        let Some(task) = self.task_store.get_task(task_id)? else {
             return Ok(None);
         };
-        let Some(bot) = self
-            .bot_store
-            .get_bot(&task.bot_id)
-            .map_err(|e| e.to_string())?
-        else {
+        let Some(bot) = self.bot_store.get_bot(&task.bot_id)? else {
             return Ok(None);
         };
 
         let attempt = task.attempt_count + 1;
         let run_id = format!("run_{}", short_hex_12());
-        let started_at = now_unix_ms();
+        let started_at = SystemClock.now().0;
 
-        let spawned = self
-            .supervisor
-            .spawn_run(SpawnRunInput {
-                bot_id: bot.id.clone(),
-                task_id: task.id.clone(),
-                task_number: task.number,
-                run_id: run_id.clone(),
-                title: task.title.clone(),
-                agent_driver: bot.agent_driver.clone(),
-                command: command.map(ToOwned::to_owned),
-                cwd: cwd.map(ToOwned::to_owned),
-                branch: branch.map(ToOwned::to_owned),
-            })
-            .await?;
+        let spawned = Box::pin(self.supervisor.spawn_run(SpawnRunInput {
+            bot_id: bot.id.clone(),
+            task_id: task.id.clone(),
+            task_number: task.number,
+            run_id: run_id.clone(),
+            title: task.title.clone(),
+            agent_driver: bot.agent_driver.clone(),
+            command: command.map(ToOwned::to_owned),
+            cwd: cwd.map(ToOwned::to_owned),
+            branch: branch.map(ToOwned::to_owned),
+        }))
+        .await?;
 
         let core_id = spawned.core_id.clone();
         let address = spawned.terminal_address.clone();
@@ -877,9 +886,7 @@ impl TaskCoordinator {
         };
         let (updated_task, _run, updated_bot) =
             tokio::task::spawn_blocking(move || ts.attach_spawned_run(run_input, terminal_ref))
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| e.to_string())?;
+                .await??;
 
         self.emit_bot_and_task(&updated_bot, &updated_task);
         self.refresh_active_lease();
@@ -1016,7 +1023,7 @@ impl TaskCoordinator {
             return;
         };
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let run_elapsed_ms = (now_ms - run.started_at).max(0);
         let _ = self.task_store.update_run(
             &run.id,
@@ -1206,7 +1213,7 @@ impl TaskCoordinator {
             return;
         };
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let _ = self.task_store.update_run(
             &run.id,
             RunPatch {
@@ -1218,7 +1225,7 @@ impl TaskCoordinator {
         );
 
         let tried_tail = {
-            let mut map = self.run_retry_history.lock().expect("retry history lock");
+            let mut map = self.run_retry_history.lock_unpoisoned();
             let entry = map.entry(task.id.clone()).or_default();
             let line = match detail {
                 Some(d) => format!("Attempt {}: {reason} ({d})", run.attempt),
@@ -1343,7 +1350,7 @@ impl TaskCoordinator {
             return;
         };
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
 
         // Capture read-only git worktree changes before marking run succeeded or cleaning up.
         if let (Some(wt_path), Some(proofs)) = (run.worktree_path.as_deref(), self.proofs()) {
@@ -1433,7 +1440,7 @@ impl TaskCoordinator {
         let Ok(active_runs) = self.task_store.list_active_runs() else {
             return;
         };
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         for run in active_runs {
             if run.status != "running" {
                 continue;
@@ -1560,8 +1567,8 @@ impl TaskCoordinator {
             .task_store
             .list_active_runs()
             .is_ok_and(|runs| !runs.is_empty());
-        let mut lease_slot = self.active_run_lease.lock().expect("active lease lock");
-        let mut timer_slot = self.duration_timer_tx.lock().expect("duration timer lock");
+        let mut lease_slot = self.active_run_lease.lock_unpoisoned();
+        let mut timer_slot = self.duration_timer_tx.lock_unpoisoned();
         if has_active {
             if lease_slot.is_none() {
                 *lease_slot = Some(self.activity.acquire_lease());
@@ -1576,11 +1583,7 @@ impl TaskCoordinator {
                     interval.tick().await;
                     loop {
                         tokio::select! {
-                            _ = rx.changed() => {
-                                if *rx.borrow() {
-                                    break;
-                                }
-                            }
+                            _ = async { let _ = rx.wait_for(|&stop| stop).await; } => break,
                             _ = interval.tick() => {
                                 let Some(coord) = weak.upgrade() else {
                                     break;
@@ -1594,7 +1597,7 @@ impl TaskCoordinator {
         } else {
             *lease_slot = None;
             if let Some(tx) = timer_slot.take() {
-                let _ = tx.send(true);
+                tx.send_replace(true);
             }
         }
     }
@@ -1627,12 +1630,6 @@ fn short_hex_12() -> String {
     let mut buf = Uuid::encode_buffer();
     let hex = Uuid::new_v4().simple().encode_lower(&mut buf);
     hex[..12].to_owned()
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {

@@ -3,7 +3,6 @@
 //! interrupts in-flight OAuth exchanges, MCP inspections, or tool calls.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use prost::Message;
 use serde_json::{Value, json};
@@ -12,10 +11,11 @@ use sigo_protocol::connectors::v1::{
     CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
     DisconnectConnectorRequest, DisconnectConnectorResponse, ExecuteConnectorToolRequest,
     ExecuteConnectorToolResponse, InspectMcpServerRequest, InspectMcpServerResponse,
-    InspectedMcpTool, ListConnectorsRequest, ListConnectorsResponse, RefreshMcpServerRequest,
-    RefreshMcpServerResponse, RemoveMcpServerRequest, RemoveMcpServerResponse,
-    SaveMcpServerRequest, SaveMcpServerResponse, SetConnectionGrantRequest,
-    SetConnectionGrantResponse, StartConnectorOAuthRequest, StartConnectorOAuthResponse,
+    InspectedMcpTool, ListConnectorsRequest, ListConnectorsResponse, McpFrozenManifest,
+    RefreshMcpServerRequest, RefreshMcpServerResponse, RemoveMcpServerRequest,
+    RemoveMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
+    SetConnectionGrantRequest, SetConnectionGrantResponse, StartConnectorOAuthRequest,
+    StartConnectorOAuthResponse,
 };
 use sigo_protocol::{
     DOMAIN_CODE_AUTH_FAILED, DOMAIN_CODE_CONNECTION_NOT_FOUND, DOMAIN_CODE_INVALID_OAUTH_STATE,
@@ -28,6 +28,7 @@ use sigo_protocol::{
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_types::secret::SecretString;
+use sigo_types::time::{Clock, SystemClock};
 use url::Url;
 
 use crate::connectors::catalog::{
@@ -83,7 +84,9 @@ impl ConnectorsServiceState {
         }
         // Quarantine any newly corrupted credentials lazily so `list` immediately surfaces
         // `reauth_required` without affecting healthy connectors.
-        let _ = self.store.quarantine_unreadable_connections(now_unix_ms());
+        let _ = self
+            .store
+            .quarantine_unreadable_connections(SystemClock.now().0);
         let connections = self.store.list_connections().map_err(internal_err)?;
         let grants = self
             .store
@@ -155,7 +158,7 @@ impl ConnectorsServiceState {
             .client_id
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| format!("sigo-{}", req.connector_id));
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let expires_at = now_ms + OAUTH_STATE_TTL_MS;
 
         self.store
@@ -205,7 +208,7 @@ impl ConnectorsServiceState {
         if req.state.len() < 16 || req.code.is_empty() {
             return Err(invalid_request("Invalid OAuth state or code."));
         }
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let store = self.store.clone();
         let state_key = req.state.clone();
         let oauth_state =
@@ -236,7 +239,7 @@ impl ConnectorsServiceState {
                 oauth_state.code_verifier.expose_secret(),
                 &oauth_state.redirect_uri,
                 &oauth_state.client_id,
-                now_unix_ms(),
+                SystemClock.now().0,
             )
             .await
             .map_err(map_http_err)?;
@@ -258,7 +261,7 @@ impl ConnectorsServiceState {
             .map_err(map_http_err)?;
 
         let scopes = exchanged_scopes.unwrap_or(oauth_state.scopes);
-        let completed_at = now_unix_ms();
+        let completed_at = SystemClock.now().0;
         let display_name = format!("{} ({})", manifest.name, identity.external_account_label);
         let grant_spec = oauth_state.bot_id.map(|bot_id| {
             (
@@ -366,7 +369,7 @@ impl ConnectorsServiceState {
                 token_type: Some("Bearer".to_owned()),
                 ..Default::default()
             }),
-            now_ms: now_unix_ms(),
+            now_ms: SystemClock.now().0,
         };
         let store = self.store.clone();
         let (connection, grant, updated_existing) = tokio::task::spawn_blocking(move || {
@@ -392,7 +395,7 @@ impl ConnectorsServiceState {
         }
         let updated = self
             .store
-            .disconnect_connection(&req.connection_id, now_unix_ms())
+            .disconnect_connection(&req.connection_id, SystemClock.now().0)
             .map_err(internal_err)?;
         let Some(connection) = updated else {
             return Err(connection_not_found(&req.connection_id));
@@ -434,7 +437,7 @@ impl ConnectorsServiceState {
                 connection_id: req.connection_id,
                 level: req.level,
                 own_write_auto,
-                now_ms: now_unix_ms(),
+                now_ms: SystemClock.now().0,
             })
             .map_err(internal_err)?;
         Ok(SetConnectionGrantResponse { grant: Some(grant) })
@@ -564,7 +567,7 @@ impl ConnectorsServiceState {
             ));
         }
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let approved_by = req
             .approved_by
             .filter(|s| !s.trim().is_empty())
@@ -635,8 +638,11 @@ impl ConnectorsServiceState {
             let sec = match store.get_decrypted_secret(&conn_id) {
                 Ok(s) => Ok(s),
                 Err(ConnectorStoreError::CorruptedCredential) => {
-                    let _ =
-                        store.mark_reauth_required(&conn_id, UNREADABLE_CREDENTIAL, now_unix_ms());
+                    let _ = store.mark_reauth_required(
+                        &conn_id,
+                        UNREADABLE_CREDENTIAL,
+                        SystemClock.now().0,
+                    );
                     Err(ConnectorStoreError::CorruptedCredential)
                 }
                 Err(other) => Err(other),
@@ -677,7 +683,7 @@ impl ConnectorsServiceState {
                 let cid = req.connection_id.clone();
                 let msg = message.clone();
                 let _ = tokio::task::spawn_blocking(move || {
-                    store.mark_reauth_required(&cid, &msg, now_unix_ms())
+                    store.mark_reauth_required(&cid, &msg, SystemClock.now().0)
                 })
                 .await;
                 return Err(auth_failed(message));
@@ -685,7 +691,7 @@ impl ConnectorsServiceState {
             Err(err) => return Err(map_http_err(err)),
         };
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let (next_manifest, diff) = diff_mcp_manifest(&existing_manifest, &live_tools, now_ms);
         let store = self.store.clone();
         let manifest_to_save = next_manifest.clone();
@@ -717,8 +723,11 @@ impl ConnectorsServiceState {
             let sec = match store.get_decrypted_secret(&conn_id) {
                 Ok(s) => Ok(s),
                 Err(ConnectorStoreError::CorruptedCredential) => {
-                    let _ =
-                        store.mark_reauth_required(&conn_id, UNREADABLE_CREDENTIAL, now_unix_ms());
+                    let _ = store.mark_reauth_required(
+                        &conn_id,
+                        UNREADABLE_CREDENTIAL,
+                        SystemClock.now().0,
+                    );
                     Err(ConnectorStoreError::CorruptedCredential)
                 }
                 Err(other) => Err(other),
@@ -777,7 +786,7 @@ impl ConnectorsServiceState {
             }
         }
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let approved_by = req
             .approved_by
             .filter(|s| !s.trim().is_empty())
@@ -875,7 +884,8 @@ impl ConnectorsServiceState {
         let guardrail_approved = req.guardrail_approved.unwrap_or(false);
 
         let effect: String;
-        let mcp_secret: Option<StoredConnectionSecret>;
+        // The approved manifest and decrypted credential; `None` for a first-party connector.
+        let mcp_target: Option<(McpFrozenManifest, Option<StoredConnectionSecret>)>;
         if connection.kind == "first_party" {
             let Some((manifest, tool)) = find_first_party_tool(&req.tool_name) else {
                 return Ok(exec_fail(
@@ -898,7 +908,7 @@ impl ConnectorsServiceState {
                 ));
             }
             effect = tool.effect;
-            mcp_secret = None;
+            mcp_target = None;
         } else {
             let Some(manifest) = connection.mcp_manifest.clone() else {
                 return Ok(exec_fail(
@@ -912,13 +922,13 @@ impl ConnectorsServiceState {
             let sec_res = tokio::task::spawn_blocking(move || store.get_decrypted_secret(&cid))
                 .await
                 .map_err(internal_err)?;
-            mcp_secret = match sec_res {
+            let mcp_secret = match sec_res {
                 Ok(s) => s,
                 Err(ConnectorStoreError::CorruptedCredential) => {
                     let store = self.store.clone();
                     let cid = connection.id.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, UNREADABLE_CREDENTIAL, now_unix_ms())
+                        store.mark_reauth_required(&cid, UNREADABLE_CREDENTIAL, SystemClock.now().0)
                     })
                     .await;
                     return Ok(exec_fail(
@@ -941,7 +951,7 @@ impl ConnectorsServiceState {
                     let cid = connection.id.clone();
                     let msg = message.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, &msg, now_unix_ms())
+                        store.mark_reauth_required(&cid, &msg, SystemClock.now().0)
                     })
                     .await;
                     return Ok(exec_fail("denied", "connection_reauth_required", message));
@@ -951,7 +961,7 @@ impl ConnectorsServiceState {
                 }
             };
 
-            let now_ms = now_unix_ms();
+            let now_ms = SystemClock.now().0;
             let (compared_manifest, diff) = diff_mcp_manifest(&manifest, &live, now_ms);
             if diff.has_drift {
                 let store = self.store.clone();
@@ -964,11 +974,7 @@ impl ConnectorsServiceState {
                 .tools
                 .iter()
                 .find(|t| t.name == req.tool_name);
-            let blocked = match tool_entry {
-                None => true,
-                Some(t) => !t.enabled || t.drifted,
-            };
-            if blocked {
+            let Some(tool) = tool_entry.filter(|t| t.enabled && !t.drifted) else {
                 let message = tool_entry
                     .and_then(|t| t.drift_summary.clone())
                     .unwrap_or_else(|| {
@@ -990,8 +996,9 @@ impl ConnectorsServiceState {
                     intent_hash: None,
                     diff: Some(diff),
                 });
-            }
-            effect = tool_entry.expect("verified above").effect.clone();
+            };
+            effect = tool.effect.clone();
+            mcp_target = Some((manifest, mcp_secret));
         }
 
         let decision = evaluate_connector_tool_access(&PolicyInput {
@@ -1030,7 +1037,51 @@ impl ConnectorsServiceState {
             }
         }
 
-        if connection.kind == "first_party" {
+        if let Some((manifest, mcp_secret)) = mcp_target {
+            match self
+                .http
+                .call_mcp_tool(
+                    &manifest.server_url,
+                    bearer_token(mcp_secret.as_ref()),
+                    &req.tool_name,
+                    &args,
+                )
+                .await
+            {
+                Ok(res) => {
+                    let wrapped = format_untrusted_mcp_output(
+                        &manifest.server_name,
+                        &req.tool_name,
+                        &res.text,
+                    );
+                    let data_json = serde_json::to_string(&res.data).ok();
+                    Ok(ExecuteConnectorToolResponse {
+                        ok: true,
+                        text: wrapped,
+                        tainted: true,
+                        effect,
+                        data_json,
+                        outcome: String::new(),
+                        code: String::new(),
+                        message: String::new(),
+                        decision_card_id: None,
+                        intent_hash: None,
+                        diff: None,
+                    })
+                }
+                Err(ConnectorHttpError::AuthFailed { message, .. }) => {
+                    let store = self.store.clone();
+                    let cid = connection.id.clone();
+                    let msg = message.clone();
+                    let _ = tokio::task::spawn_blocking(move || {
+                        store.mark_reauth_required(&cid, &msg, SystemClock.now().0)
+                    })
+                    .await;
+                    Ok(exec_fail("denied", "connection_reauth_required", message))
+                }
+                Err(err) => Ok(exec_fail("error", "mcp_call_failed", err.to_string())),
+            }
+        } else {
             let store = self.store.clone();
             let cid = connection.id.clone();
             let secret = match tokio::task::spawn_blocking(move || store.get_decrypted_secret(&cid))
@@ -1042,7 +1093,7 @@ impl ConnectorsServiceState {
                     let store = self.store.clone();
                     let cid = connection.id.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, UNREADABLE_CREDENTIAL, now_unix_ms())
+                        store.mark_reauth_required(&cid, UNREADABLE_CREDENTIAL, SystemClock.now().0)
                     })
                     .await;
                     return Ok(exec_fail(
@@ -1060,7 +1111,7 @@ impl ConnectorsServiceState {
                     store.mark_reauth_required(
                         &cid,
                         "Stored token missing; re-authorize.",
-                        now_unix_ms(),
+                        SystemClock.now().0,
                     )
                 })
                 .await;
@@ -1106,57 +1157,12 @@ impl ConnectorsServiceState {
                     let cid = connection.id.clone();
                     let msg = message.clone();
                     let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, &msg, now_unix_ms())
+                        store.mark_reauth_required(&cid, &msg, SystemClock.now().0)
                     })
                     .await;
                     Ok(exec_fail("denied", "connection_reauth_required", message))
                 }
                 Err(err) => Ok(exec_fail("error", "upstream_error", err.to_string())),
-            }
-        } else {
-            let manifest = connection.mcp_manifest.expect("verified above");
-            match self
-                .http
-                .call_mcp_tool(
-                    &manifest.server_url,
-                    bearer_token(mcp_secret.as_ref()),
-                    &req.tool_name,
-                    &args,
-                )
-                .await
-            {
-                Ok(res) => {
-                    let wrapped = format_untrusted_mcp_output(
-                        &manifest.server_name,
-                        &req.tool_name,
-                        &res.text,
-                    );
-                    let data_json = serde_json::to_string(&res.data).ok();
-                    Ok(ExecuteConnectorToolResponse {
-                        ok: true,
-                        text: wrapped,
-                        tainted: true,
-                        effect,
-                        data_json,
-                        outcome: String::new(),
-                        code: String::new(),
-                        message: String::new(),
-                        decision_card_id: None,
-                        intent_hash: None,
-                        diff: None,
-                    })
-                }
-                Err(ConnectorHttpError::AuthFailed { message, .. }) => {
-                    let store = self.store.clone();
-                    let cid = connection.id.clone();
-                    let msg = message.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        store.mark_reauth_required(&cid, &msg, now_unix_ms())
-                    })
-                    .await;
-                    Ok(exec_fail("denied", "connection_reauth_required", message))
-                }
-                Err(err) => Ok(exec_fail("error", "mcp_call_failed", err.to_string())),
             }
         }
     }
@@ -1349,12 +1355,6 @@ fn is_valid_id(id: &str) -> bool {
 
 fn is_valid_grant_level(level: &str) -> bool {
     matches!(level, "off" | "read" | "write")
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {

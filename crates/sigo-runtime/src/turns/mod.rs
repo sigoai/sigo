@@ -16,9 +16,10 @@ pub mod taint;
 pub mod tools;
 
 use std::collections::{HashMap, HashSet};
+use std::io;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::Value;
 use sigo_protocol::bots::v1::{
@@ -34,8 +35,14 @@ use sigo_protocol::{
     DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_MODEL_NOT_READY,
 };
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_store::StoreError;
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::secret::SecretString;
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
+use thiserror::Error;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
+use tokio::task::JoinError;
 use uuid::Uuid;
 
 use self::adapters::is_session_resume_error_text;
@@ -64,20 +71,62 @@ use crate::connectors::ConnectorsServiceState;
 use crate::connectors::catalog::get_connector_manifest;
 use crate::connectors::mcp_manifest::format_untrusted_mcp_description;
 use crate::files::BotFileStore;
-use crate::model_access::ModelAccessServiceState;
 use crate::model_access::catalog::{
     CLI_SUBSCRIPTION_KINDS, CODING_PLAN_DEFAULT_MODEL_ID, brain_adapter_for_cli_kind,
     coding_plan_model_id, get_provider_endpoint, subscription_key_for_cli,
 };
 use crate::model_access::readiness::bot_model_readiness;
+use crate::model_access::{ModelAccessServiceState, ModelStoreError};
 use crate::presets::{BOT_CONVERSATION_PROTOCOL_VERSION, is_valid_bot_id, truncate_preview};
 use crate::proofs::ProofCoordinator;
 use crate::routines::RoutinesServiceState;
 use crate::routines::crypto::scrub_webhook_tokens;
+use crate::routines::error::AutomationError;
 use crate::skills::SkillsServiceState;
 use crate::store::BotStore;
 use crate::tasks::{TaskCoordinator, list_bot_tasks_for_snapshot};
 use crate::wake::RuntimeActivityTracker;
+
+/// Reason a Bot has no usable model. The text is stored as the turn's failure summary.
+#[derive(Debug, Error)]
+enum BrainTargetError {
+    #[error("Model access is not configured on this Runtime.")]
+    ModelAccessUnavailable,
+    #[error("No model is configured for this Bot.")]
+    NoModel,
+    #[error("No brain model slot is configured for this Bot.")]
+    NoBrainSlot,
+    #[error("Coding plan '{0}' is not detected.")]
+    PlanNotDetected(String),
+    #[error("Executable path for '{0}' is missing.")]
+    ExecutableMissing(String),
+    #[error("Model credential was not found.")]
+    CredentialNotFound,
+    #[error("Model API key could not be decrypted.")]
+    KeyUnreadable,
+    #[error("Unsupported model mode: {0}")]
+    UnsupportedMode(String),
+    #[error(transparent)]
+    Store(#[from] ModelStoreError),
+}
+
+/// Failure while reading or compacting the context a turn sends to its model.
+#[derive(Debug, Error)]
+enum TurnContextError {
+    #[error(transparent)]
+    Document(#[from] io::Error),
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error(transparent)]
+    Task(#[from] JoinError),
+}
+
+impl IntoDomainError for TurnContextError {
+    fn into_domain_error(self) -> DomainError {
+        // RPC clients receive these failures without a domain code.
+        DomainError::new(ErrorKind::Internal, "", self.to_string())
+    }
+}
 
 const MAX_TOOL_STEPS_PER_TURN: usize = 8;
 const COMPACTION_TRIGGER_TOKENS: usize = 64_000;
@@ -219,7 +268,7 @@ impl TurnEngine {
             .unwrap_or("this computer");
         if let Ok(report) = engine
             .turn_store
-            .reconcile_on_startup(now_unix_ms(), computer_name)
+            .reconcile_on_startup(SystemClock.now().0, computer_name)
             && (!report.interrupted_turns.is_empty() || !report.preserved_parked_turns.is_empty())
         {
             tracing::info!(
@@ -238,25 +287,23 @@ impl TurnEngine {
     }
 
     pub(crate) fn set_tasks(&self, coordinator: &Arc<TaskCoordinator>) {
-        *self.tasks.lock().expect("tasks hook lock") = Some(Arc::downgrade(coordinator));
+        *self.tasks.lock_unpoisoned() = Some(Arc::downgrade(coordinator));
     }
 
     pub(crate) fn set_proofs(&self, coordinator: &Arc<ProofCoordinator>) {
-        *self.proofs.lock().expect("proofs hook lock") = Some(Arc::downgrade(coordinator));
+        *self.proofs.lock_unpoisoned() = Some(Arc::downgrade(coordinator));
     }
 
     fn tasks(&self) -> Option<Arc<TaskCoordinator>> {
         self.tasks
-            .lock()
-            .expect("tasks hook lock")
+            .lock_unpoisoned()
             .as_ref()
             .and_then(Weak::upgrade)
     }
 
     fn proofs(&self) -> Option<Arc<ProofCoordinator>> {
         self.proofs
-            .lock()
-            .expect("proofs hook lock")
+            .lock_unpoisoned()
             .as_ref()
             .and_then(Weak::upgrade)
     }
@@ -297,7 +344,7 @@ impl TurnEngine {
         payload: &Value,
         mark_read_after: bool,
     ) -> Result<Option<DecisionCardView>, sigo_store::StoreError> {
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let Some(outcome) = self
             .turn_store
             .open_decision_card(bot_id, kind, intent_key, payload, None, now_ms)?
@@ -365,7 +412,7 @@ impl TurnEngine {
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("this computer");
         self.turn_store
-            .reconcile_on_startup(now_unix_ms(), computer_name)
+            .reconcile_on_startup(SystemClock.now().0, computer_name)
             .map_err(internal_err)
     }
 
@@ -403,7 +450,7 @@ impl TurnEngine {
             if readiness.state == "ready" {
                 let _ = ma
                     .store
-                    .upsert_bot_model(bot_id, &brain, None, now_unix_ms());
+                    .upsert_bot_model(bot_id, &brain, None, SystemClock.now().0);
                 return;
             }
         }
@@ -442,10 +489,7 @@ impl TurnEngine {
         };
         for bot_id in ids {
             if self.bot_store.get_bot(&bot_id).ok().flatten().is_none() {
-                self.published_readiness
-                    .lock()
-                    .expect("readiness cache lock")
-                    .remove(&bot_id);
+                self.published_readiness.lock_unpoisoned().remove(&bot_id);
                 continue;
             }
             let Some(readiness) = self.model_readiness_value(&bot_id) else {
@@ -453,10 +497,7 @@ impl TurnEngine {
             };
             let fingerprint = serde_json::to_string(&readiness).unwrap_or_default();
             let changed = {
-                let mut cache = self
-                    .published_readiness
-                    .lock()
-                    .expect("readiness cache lock");
+                let mut cache = self.published_readiness.lock_unpoisoned();
                 if cache.get(&bot_id).map(String::as_str) == Some(fingerprint.as_str()) {
                     false
                 } else {
@@ -482,7 +523,7 @@ impl TurnEngine {
     }
 
     pub fn active_turn_json(&self, bot_id: &str) -> String {
-        let guard = self.active_turns.lock().expect("active turns lock");
+        let guard = self.active_turns.lock_unpoisoned();
         guard
             .get(bot_id)
             .filter(|st| !st.finished)
@@ -491,7 +532,7 @@ impl TurnEngine {
     }
 
     pub fn active_turn_value(&self, bot_id: &str) -> Value {
-        let guard = self.active_turns.lock().expect("active turns lock");
+        let guard = self.active_turns.lock_unpoisoned();
         guard
             .get(bot_id)
             .filter(|st| !st.finished)
@@ -500,13 +541,13 @@ impl TurnEngine {
     }
 
     pub fn is_bot_busy(&self, bot_id: &str) -> bool {
-        let guard = self.active_turns.lock().expect("active turns lock");
+        let guard = self.active_turns.lock_unpoisoned();
         guard.get(bot_id).is_some_and(|st| !st.finished)
     }
 
     pub async fn wait_for_turn_idle(&self, bot_id: &str) {
         let notify = {
-            let guard = self.active_turns.lock().expect("active turns lock");
+            let guard = self.active_turns.lock_unpoisoned();
             guard
                 .get(bot_id)
                 .filter(|st| !st.finished)
@@ -519,9 +560,9 @@ impl TurnEngine {
 
     pub async fn cancel_active_turn_for_migration(&self, bot_id: &str) {
         let notify = {
-            let guard = self.active_turns.lock().expect("active turns lock");
+            let guard = self.active_turns.lock_unpoisoned();
             if let Some(st) = guard.get(bot_id).filter(|st| !st.finished) {
-                let _ = st.cancel_tx.send(true);
+                st.cancel_tx.send_replace(true);
                 Some(Arc::clone(&st.done_notify))
             } else {
                 None
@@ -568,9 +609,9 @@ impl TurnEngine {
 
     pub fn emit_bot_deleted(&self, bot_id: &str) {
         {
-            let mut active = self.active_turns.lock().expect("active turns lock");
+            let mut active = self.active_turns.lock_unpoisoned();
             if let Some(st) = active.remove(bot_id) {
-                let _ = st.cancel_tx.send(true);
+                st.cancel_tx.send_replace(true);
                 st.done_notify.notify_waiters();
             }
         }
@@ -699,10 +740,7 @@ impl TurnEngine {
         }
 
         // Force-publish readiness so open clients show the fix card immediately.
-        self.published_readiness
-            .lock()
-            .expect("readiness cache lock")
-            .remove(&bot.id);
+        self.published_readiness.lock_unpoisoned().remove(&bot.id);
         self.publish_model_readiness(Some(std::slice::from_ref(&bot.id)));
 
         let mut details = HashMap::new();
@@ -720,18 +758,15 @@ impl TurnEngine {
         .with_details(details))
     }
 
-    fn resolve_brain_target(&self, bot_id: &str) -> Result<ResolvedBrainTarget, String> {
+    fn resolve_brain_target(&self, bot_id: &str) -> Result<ResolvedBrainTarget, BrainTargetError> {
         let Some(ref ma) = self.model_access else {
-            return Err("Model access is not configured on this Runtime.".to_owned());
+            return Err(BrainTargetError::ModelAccessUnavailable);
         };
         let selection = ma
             .store
-            .get_bot_model(bot_id)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| "No model is configured for this Bot.".to_owned())?;
-        let brain = selection
-            .brain
-            .ok_or_else(|| "No brain model slot is configured for this Bot.".to_owned())?;
+            .get_bot_model(bot_id)?
+            .ok_or(BrainTargetError::NoModel)?;
+        let brain = selection.brain.ok_or(BrainTargetError::NoBrainSlot)?;
 
         match brain.mode.as_str() {
             "subscription_cli" => {
@@ -745,13 +780,13 @@ impl TurnEngine {
                 } else {
                     brain.provider.clone()
                 };
-                let discovery = ma.store.list_cli_detections().map_err(|e| e.to_string())?;
+                let discovery = ma.store.list_cli_detections()?;
                 let agent = discovery
                     .iter()
                     .find(|a| a.id == cli_kind)
-                    .ok_or_else(|| format!("Coding plan '{cli_kind}' is not detected."))?;
+                    .ok_or_else(|| BrainTargetError::PlanNotDetected(cli_kind.clone()))?;
                 if agent.executable_path.is_empty() {
-                    return Err(format!("Executable path for '{cli_kind}' is missing."));
+                    return Err(BrainTargetError::ExecutableMissing(cli_kind));
                 }
                 Ok(ResolvedBrainTarget::SubscriptionCli {
                     adapter,
@@ -763,27 +798,20 @@ impl TurnEngine {
             }
             "byok_api" | "custom_https" => {
                 let cred = if !brain.credential_id.is_empty() {
-                    ma.store
-                        .get_credential(&brain.credential_id)
-                        .map_err(|e| e.to_string())?
+                    ma.store.get_credential(&brain.credential_id)?
                 } else {
                     ma.store
-                        .list_credentials()
-                        .map_err(|e| e.to_string())?
+                        .list_credentials()?
                         .into_iter()
                         .find(|c| c.mode == brain.mode && c.provider == brain.provider)
                 }
-                .ok_or_else(|| "Model credential was not found.".to_owned())?;
-                let api_key = match ma
-                    .store
-                    .read_decrypted_secret(&cred.id)
-                    .map_err(|e| e.to_string())?
-                {
+                .ok_or(BrainTargetError::CredentialNotFound)?;
+                let api_key = match ma.store.read_decrypted_secret(&cred.id)? {
                     Some(secret) => secret,
                     None if cred.mode == "custom_https" && cred.key_last4.is_empty() => {
                         SecretString::new(String::new())
                     }
-                    None => return Err("Model API key could not be decrypted.".to_owned()),
+                    None => return Err(BrainTargetError::KeyUnreadable),
                 };
                 let base_url = if let Some(override_url) = ma.provider_override(&cred.provider) {
                     override_url.to_owned()
@@ -814,7 +842,7 @@ impl TurnEngine {
                     model_id: brain.model_id,
                 })
             }
-            other => Err(format!("Unsupported model mode: {other}")),
+            other => Err(BrainTargetError::UnsupportedMode(other.to_owned())),
         }
     }
 
@@ -876,7 +904,7 @@ impl TurnEngine {
 
         self.require_ready_model(&bot).await?;
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let turn_id = format!("turn_{}", short_hex_12());
         let (raw_prompt_text, tainted, taint_source) = if !untrusted_source.is_empty() {
             let wrapped = wrap_untrusted_content(text, Some(untrusted_source));
@@ -898,7 +926,7 @@ impl TurnEngine {
         let (prompt_text, _) = scrub_webhook_tokens(&raw_prompt_text);
 
         let steered_turn_id = {
-            let active = self.active_turns.lock().expect("active turns lock");
+            let active = self.active_turns.lock_unpoisoned();
             active
                 .get(bot_id)
                 .filter(|st| !st.finished)
@@ -989,10 +1017,10 @@ impl TurnEngine {
         }
 
         let active_wait = {
-            let active = self.active_turns.lock().expect("active turns lock");
+            let active = self.active_turns.lock_unpoisoned();
             active.get(bot_id).and_then(|st| {
                 if st.turn_id == turn_id && !st.finished {
-                    let _ = st.cancel_tx.send(true);
+                    st.cancel_tx.send_replace(true);
                     Some(Arc::clone(&st.done_notify))
                 } else {
                     None
@@ -1027,7 +1055,7 @@ impl TurnEngine {
             && turn.bot_id == bot_id
             && turn.status == "parked_decision"
         {
-            let now_ms = now_unix_ms();
+            let now_ms = SystemClock.now().0;
             let duration = (now_ms - turn.started_at).max(0);
             let ts = self.turn_store.clone();
             let bid = bot_id.to_owned();
@@ -1103,7 +1131,7 @@ impl TurnEngine {
         }
         let Some(bot) = self
             .turn_store
-            .mark_bot_read(bot_id, req.read_seq, now_unix_ms())
+            .mark_bot_read(bot_id, req.read_seq, SystemClock.now().0)
             .map_err(internal_err)?
         else {
             return Err(bot_not_found());
@@ -1161,14 +1189,15 @@ impl TurnEngine {
             && card.status == "pending"
             && card.version == req.expected_version
             && card.payload.get("settingKind").and_then(Value::as_str) == Some("automation")
-            && let Err(stale_reason) = routines.apply_proposal_by_card_id(card_id).await
+            && let Err(err) = routines.apply_proposal_by_card_id(card_id).await
         {
+            let stale_reason = err.to_string();
             let ts_stale = self.turn_store.clone();
             let bid = bot_id.to_owned();
             let cid = card_id.to_owned();
             let reason_owned = stale_reason.clone();
             let expected_v = req.expected_version;
-            let stale_now = now_unix_ms();
+            let stale_now = SystemClock.now().0;
             let updated = tokio::task::spawn_blocking(move || {
                 ts_stale.mark_decision_card_stale(&bid, &cid, expected_v, &reason_owned, stale_now)
             })
@@ -1208,7 +1237,7 @@ impl TurnEngine {
         } else {
             req.device_label.trim().to_owned()
         };
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let ts = self.turn_store.clone();
         let env_id = self.environment_id.clone();
         let bid = bot_id.to_owned();
@@ -1379,7 +1408,7 @@ impl TurnEngine {
             ));
         }
 
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
 
         // A reply quoted from an open `question` card settles it with `{ kind: "text", text }`
         // and routes the answer to the live Run via `answer_to_run` (decision 0141).
@@ -1416,16 +1445,14 @@ impl TurnEngine {
                 );
                 self.emit_bots_updated();
 
-                let answer_resp = self
-                    .answer_decision(AnswerDecisionCardRequest {
-                        bot_id: bot_id.to_owned(),
-                        card_id: card.id.clone(),
-                        expected_version: card.version,
-                        answer_json: serde_json::json!({ "kind": "text", "text": text })
-                            .to_string(),
-                        device_label: req.device_label.clone(),
-                    })
-                    .await?;
+                let answer_resp = Box::pin(self.answer_decision(AnswerDecisionCardRequest {
+                    bot_id: bot_id.to_owned(),
+                    card_id: card.id.clone(),
+                    expected_version: card.version,
+                    answer_json: serde_json::json!({ "kind": "text", "text": text }).to_string(),
+                    device_label: req.device_label.clone(),
+                }))
+                .await?;
                 if answer_resp.ok {
                     return Ok(ReplyDecisionCardResponse {
                         bot: answer_resp.bot,
@@ -1569,7 +1596,7 @@ impl TurnEngine {
         let mirror = self
             .run_compaction_checkpoint(bot_id, None, instructions)
             .await
-            .map_err(internal_err)?;
+            .map_err(|err| Trailer::from(err.into_domain_error()))?;
         Ok(CompactBotContextResponse {
             compaction_epoch: mirror.compaction_epoch,
             compacted_through_seq: mirror.compacted_through_seq,
@@ -1584,25 +1611,16 @@ impl TurnEngine {
         bot_id: &str,
         active_turn_id: Option<&str>,
         instructions: Option<&str>,
-    ) -> Result<CompactionMirrorRecord, String> {
-        let now_ms = now_unix_ms();
+    ) -> Result<CompactionMirrorRecord, TurnContextError> {
+        let now_ms = SystemClock.now().0;
         if let Some(tid) = active_turn_id {
             let _ = self.turn_store.set_turn_status(tid, "compacting", now_ms);
         }
 
-        let prev_mirror = self
-            .turn_store
-            .get_compaction_mirror(bot_id)
-            .map_err(|e| e.to_string())?;
+        let prev_mirror = self.turn_store.get_compaction_mirror(bot_id)?;
         let after_seq = prev_mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
-        let items = self
-            .bot_store
-            .list_items(bot_id)
-            .map_err(|e| e.to_string())?;
-        let any_tainted = self
-            .turn_store
-            .any_bot_turn_tainted(bot_id)
-            .map_err(|e| e.to_string())?;
+        let items = self.bot_store.list_items(bot_id)?;
+        let any_tainted = self.turn_store.any_bot_turn_tainted(bot_id)?;
         let prev_tainted = prev_mirror.as_ref().is_some_and(|m| m.tainted);
 
         let mut max_seq = after_seq;
@@ -1659,16 +1677,14 @@ impl TurnEngine {
             constraints: verified,
             compacted_through_seq: max_seq,
             tainted: prev_tainted || any_tainted,
-            updated_at: now_unix_ms(),
+            updated_at: SystemClock.now().0,
         };
         let ts = self.turn_store.clone();
         let active_owned = active_turn_id.map(ToOwned::to_owned);
-        tokio::task::spawn_blocking(move || {
+        Ok(tokio::task::spawn_blocking(move || {
             ts.commit_compaction_checkpoint(record, active_owned.as_deref())
         })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())
+        .await??)
     }
 
     // ---- Internal Durable Turn Execution Engine ----
@@ -1687,7 +1703,7 @@ impl TurnEngine {
         };
         let op_id = format!("{RETRY_OPERATION_PREFIX}{}", card.id);
         let turn_id = format!("turn_{}", short_hex_12());
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
         let ts = self.turn_store.clone();
         let bid = bot.id.clone();
         let tid = turn_id.clone();
@@ -1728,7 +1744,7 @@ impl TurnEngine {
             let should_execute = current_row.as_ref().is_some_and(|r| r.status == "parked");
 
             if should_execute {
-                let now_ms = now_unix_ms();
+                let now_ms = SystemClock.now().0;
                 let _ = self.turn_store.record_tool_in_flight(
                     &bot_id,
                     &call_id,
@@ -1762,7 +1778,7 @@ impl TurnEngine {
                     &call.tool_name,
                     &executed.result,
                     executed.tainted_output,
-                    now_unix_ms(),
+                    SystemClock.now().0,
                 );
                 if executed.documents_updated
                     && let Ok(Some(bot)) = self.bot_store.get_bot(&bot_id)
@@ -1791,8 +1807,7 @@ impl TurnEngine {
             .flatten()
             .unwrap_or(resumed.turn);
 
-        self.execute_turn_async(refreshed_turn, retry_item_id, None)
-            .await;
+        Box::pin(self.execute_turn_async(refreshed_turn, retry_item_id, None)).await;
     }
 
     async fn execute_turn_async(
@@ -1808,7 +1823,7 @@ impl TurnEngine {
 
         // Register active turn tracker & emit initial status part.
         let cancel_rx = {
-            let mut active = self.active_turns.lock().expect("active turns lock");
+            let mut active = self.active_turns.lock_unpoisoned();
             let state = ActiveTurnState::new(turn_id.clone(), started_at);
             let rx = state.cancel_tx.subscribe();
             active.insert(bot_id.clone(), state);
@@ -1856,7 +1871,7 @@ impl TurnEngine {
 
             let target = match self.resolve_brain_target(&bot_id) {
                 Ok(t) => t,
-                Err(msg) => {
+                Err(err) => {
                     self.finish_failed(
                         &bot_id,
                         &turn_id,
@@ -1864,7 +1879,7 @@ impl TurnEngine {
                         retry_item_id.as_deref(),
                         ProviderFailure {
                             failure_code: "model_access".to_owned(),
-                            summary: msg,
+                            summary: err.to_string(),
                             agent_name: None,
                             agent_label: None,
                             output_tail: Vec::new(),
@@ -1879,7 +1894,7 @@ impl TurnEngine {
             let (mut system_prompt, mut messages, mut epoch) =
                 match self.build_turn_prompt(&bot_id, &turn_id) {
                     Ok(triple) => triple,
-                    Err(msg) => {
+                    Err(err) => {
                         self.finish_failed(
                             &bot_id,
                             &turn_id,
@@ -1887,7 +1902,7 @@ impl TurnEngine {
                             retry_item_id.as_deref(),
                             ProviderFailure {
                                 failure_code: "model_error".to_owned(),
-                                summary: msg,
+                                summary: err.to_string(),
                                 agent_name: None,
                                 agent_label: None,
                                 output_tail: Vec::new(),
@@ -1982,7 +1997,8 @@ impl TurnEngine {
                     mcp_executor: mcp_executor.clone(),
                 };
 
-                step_outcome = invoke_brain_provider(invoke_req, ev_tx, cancel_rx.clone()).await;
+                step_outcome =
+                    Box::pin(invoke_brain_provider(invoke_req, ev_tx, cancel_rx.clone())).await;
                 let _ = stream_task.await;
 
                 // If a resumed delta session failed because the provider's CLI session is missing
@@ -2011,7 +2027,7 @@ impl TurnEngine {
                         let _ = self.turn_store.delete_cli_cursor(&bot_id, adapter);
                     }
                     let text = {
-                        let active = self.active_turns.lock().expect("active turns lock");
+                        let active = self.active_turns.lock_unpoisoned();
                         active
                             .get(&bot_id)
                             .map(|st| {
@@ -2118,7 +2134,7 @@ impl TurnEngine {
                             cli_session_id: sid,
                             synced_message_count: messages.len() as u32,
                             prefix_hash,
-                            updated_at: now_unix_ms(),
+                            updated_at: SystemClock.now().0,
                         });
                     }
 
@@ -2152,7 +2168,7 @@ impl TurnEngine {
         call: ModelToolCall,
         preapproved_call_id: Option<&str>,
     ) -> bool {
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
 
         // 1. Check write-ahead idempotency table FIRST.
         if let Ok(Some(existing)) = self.turn_store.get_tool_call(bot_id, &call.id) {
@@ -2353,7 +2369,7 @@ impl TurnEngine {
             &call.name,
             &executed.result,
             executed.tainted_output,
-            now_unix_ms(),
+            SystemClock.now().0,
         );
         if executed.documents_updated
             && let Ok(Some(bot)) = self.bot_store.get_bot(bot_id)
@@ -2414,7 +2430,7 @@ impl TurnEngine {
             return self.execute_routine_tool(bot_id, tool_name, args);
         }
         let tasks_ref = self.tasks();
-        execute_builtin_tool(
+        Box::pin(execute_builtin_tool(
             &self.bot_store,
             &self.files,
             tasks_ref.as_ref(),
@@ -2422,7 +2438,7 @@ impl TurnEngine {
             call_id,
             tool_name,
             args,
-        )
+        ))
         .await
     }
 
@@ -2444,12 +2460,11 @@ impl TurnEngine {
                 tainted_output: false,
             };
         };
-        let open_card = |proposal_id: &str, payload: &Value| -> Result<String, String> {
+        let open_card = |proposal_id: &str, payload: &Value| -> Result<String, AutomationError> {
             let intent_key = format!("automation:{proposal_id}");
             let card = self
-                .open_decision_card(bot_id, "setting", &intent_key, payload, false)
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| "Bot not found.".to_owned())?;
+                .open_decision_card(bot_id, "setting", &intent_key, payload, false)?
+                .ok_or(AutomationError::BotNotFound)?;
             Ok(card.id)
         };
         let result = match tool_name {
@@ -2494,7 +2509,7 @@ impl TurnEngine {
                         details: None,
                     },
                     Err(err) => ToolExecutionResult {
-                        text: err,
+                        text: err.to_string(),
                         is_error: true,
                         details: None,
                     },
@@ -2510,7 +2525,7 @@ impl TurnEngine {
                     details: None,
                 },
                 Err(err) => ToolExecutionResult {
-                    text: err,
+                    text: err.to_string(),
                     is_error: true,
                     details: None,
                 },
@@ -2525,7 +2540,7 @@ impl TurnEngine {
                     details: None,
                 },
                 Err(err) => ToolExecutionResult {
-                    text: err,
+                    text: err.to_string(),
                     is_error: true,
                     details: None,
                 },
@@ -2623,21 +2638,16 @@ impl TurnEngine {
     fn build_completed_history_prompt(
         &self,
         bot_id: &str,
-    ) -> Result<(String, Vec<BrainMessage>, u32), String> {
+    ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
         let soul = self
             .files
-            .read_document(bot_id, "soul")
-            .map_err(|e| e.to_string())?
+            .read_document(bot_id, "soul")?
             .unwrap_or_default();
         let memory = self
             .files
-            .read_document(bot_id, "memory")
-            .map_err(|e| e.to_string())?
+            .read_document(bot_id, "memory")?
             .unwrap_or_default();
-        let mirror = self
-            .turn_store
-            .get_compaction_mirror(bot_id)
-            .map_err(|e| e.to_string())?;
+        let mirror = self.turn_store.get_compaction_mirror(bot_id)?;
         let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
         let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
 
@@ -2666,10 +2676,7 @@ impl TurnEngine {
         let system_prompt = sys_sections.join("\n\n");
 
         let mut messages = Vec::new();
-        let items = self
-            .bot_store
-            .list_items(bot_id)
-            .map_err(|e| e.to_string())?;
+        let items = self.bot_store.list_items(bot_id)?;
         for item in items {
             if item.seq <= after_seq {
                 continue;
@@ -2822,7 +2829,7 @@ impl TurnEngine {
         arguments: Value,
         routing: &McpToolRouting,
     ) -> McpToolCallResult {
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
 
         // 1. Built-in Sigo Bot tools (CapabilityGate + write-ahead SQLite idempotency).
         if let Some(effect) = tool_effect_for_name(name) {
@@ -2958,7 +2965,7 @@ impl TurnEngine {
                 name,
                 &executed.result,
                 executed.tainted_output,
-                now_unix_ms(),
+                SystemClock.now().0,
             );
             if executed.documents_updated
                 && let Ok(Some(bot)) = self.bot_store.get_bot(bot_id)
@@ -3081,9 +3088,9 @@ impl TurnEngine {
         if resp.ok {
             if resp.tainted {
                 let source = format!("connector:{connection_id}:{tool_name}");
-                let _ = self
-                    .turn_store
-                    .mark_turn_tainted(turn_id, Some(&source), now_unix_ms());
+                let _ =
+                    self.turn_store
+                        .mark_turn_tainted(turn_id, Some(&source), SystemClock.now().0);
             }
             return McpToolCallResult {
                 text: resp.text,
@@ -3119,7 +3126,7 @@ impl TurnEngine {
                 intent_hash,
                 card_payload,
                 expires_at: None,
-                now_ms: now_unix_ms(),
+                now_ms: SystemClock.now().0,
             };
             let ts = self.turn_store.clone();
             if let Ok(Ok(Some(parked))) =
@@ -3173,21 +3180,16 @@ impl TurnEngine {
         &self,
         bot_id: &str,
         turn_id: &str,
-    ) -> Result<(String, Vec<BrainMessage>, u32), String> {
+    ) -> Result<(String, Vec<BrainMessage>, u32), TurnContextError> {
         let soul = self
             .files
-            .read_document(bot_id, "soul")
-            .map_err(|e| e.to_string())?
+            .read_document(bot_id, "soul")?
             .unwrap_or_default();
         let memory = self
             .files
-            .read_document(bot_id, "memory")
-            .map_err(|e| e.to_string())?
+            .read_document(bot_id, "memory")?
             .unwrap_or_default();
-        let mirror = self
-            .turn_store
-            .get_compaction_mirror(bot_id)
-            .map_err(|e| e.to_string())?;
+        let mirror = self.turn_store.get_compaction_mirror(bot_id)?;
         let epoch = mirror.as_ref().map_or(0, |m| m.compaction_epoch);
         let after_seq = mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
 
@@ -3216,10 +3218,7 @@ impl TurnEngine {
         let system_prompt = sys_sections.join("\n\n");
 
         let mut messages = Vec::new();
-        let items = self
-            .bot_store
-            .list_items(bot_id)
-            .map_err(|e| e.to_string())?;
+        let items = self.bot_store.list_items(bot_id)?;
         for item in items {
             if item.seq <= after_seq {
                 continue;
@@ -3256,10 +3255,7 @@ impl TurnEngine {
             }
         }
 
-        let turn_msgs = self
-            .turn_store
-            .list_turn_messages(bot_id, turn_id)
-            .map_err(|e| e.to_string())?;
+        let turn_msgs = self.turn_store.list_turn_messages(bot_id, turn_id)?;
         for tm in turn_msgs {
             messages.push(BrainMessage {
                 role: tm.role,
@@ -3273,7 +3269,7 @@ impl TurnEngine {
     }
 
     fn push_live_activity(&self, bot_id: &str, entry: Value) {
-        let mut guard = self.active_turns.lock().expect("active turns lock");
+        let mut guard = self.active_turns.lock_unpoisoned();
         let Some(st) = guard.get_mut(bot_id) else {
             return;
         };
@@ -3308,7 +3304,7 @@ impl TurnEngine {
         match evt {
             ProviderStreamEvent::Thinking => {
                 let emit_status = {
-                    let mut guard = self.active_turns.lock().expect("active turns lock");
+                    let mut guard = self.active_turns.lock_unpoisoned();
                     let Some(st) = guard.get_mut(bot_id) else {
                         return;
                     };
@@ -3341,7 +3337,7 @@ impl TurnEngine {
                     return;
                 }
                 let (started_now, switch_writing, utf16_offset, started_at) = {
-                    let mut guard = self.active_turns.lock().expect("active turns lock");
+                    let mut guard = self.active_turns.lock_unpoisoned();
                     let Some(st) = guard.get_mut(bot_id) else {
                         return;
                     };
@@ -3410,7 +3406,7 @@ impl TurnEngine {
             ProviderStreamEvent::ToolStarted { id: _, name } => {
                 let clean_name = name.trim_start_matches("mcp__sigo__").to_owned();
                 {
-                    let mut guard = self.active_turns.lock().expect("active turns lock");
+                    let mut guard = self.active_turns.lock_unpoisoned();
                     let Some(st) = guard.get_mut(bot_id) else {
                         return;
                     };
@@ -3440,7 +3436,7 @@ impl TurnEngine {
                 );
             }
             ProviderStreamEvent::ToolFinished { .. } => {
-                let mut guard = self.active_turns.lock().expect("active turns lock");
+                let mut guard = self.active_turns.lock_unpoisoned();
                 if let Some(st) = guard.get_mut(bot_id)
                     && st.turn_id == turn_id
                     && !st.finished
@@ -3454,7 +3450,7 @@ impl TurnEngine {
 
     fn release_active_turn_for_park(&self, bot_id: &str, turn_id: &str) {
         let notify = {
-            let mut guard = self.active_turns.lock().expect("active turns lock");
+            let mut guard = self.active_turns.lock_unpoisoned();
             guard.remove(bot_id).map(|st| st.done_notify)
         };
         if let Ok(Some(bot)) = self.bot_store.get_bot(bot_id) {
@@ -3486,10 +3482,10 @@ impl TurnEngine {
         reply_text: &str,
         cli_cursor: Option<(&str, &str, String)>,
     ) {
-        let finished_at = now_unix_ms();
+        let finished_at = SystemClock.now().0;
         let duration_ms = (finished_at - started_at).max(0);
         let (activities, had_part, notify) = {
-            let mut guard = self.active_turns.lock().expect("active turns lock");
+            let mut guard = self.active_turns.lock_unpoisoned();
             if let Some(st) = guard.get_mut(bot_id)
                 && st.turn_id == turn_id
             {
@@ -3603,10 +3599,10 @@ impl TurnEngine {
     }
 
     fn finish_aborted(&self, bot_id: &str, turn_id: &str, started_at: i64, partial_text: &str) {
-        let finished_at = now_unix_ms();
+        let finished_at = SystemClock.now().0;
         let duration_ms = (finished_at - started_at).max(0);
         let (activities, notify) = {
-            let mut guard = self.active_turns.lock().expect("active turns lock");
+            let mut guard = self.active_turns.lock_unpoisoned();
             if let Some(st) = guard.get_mut(bot_id)
                 && st.turn_id == turn_id
             {
@@ -3701,10 +3697,10 @@ impl TurnEngine {
         retry_item_id: Option<&str>,
         failure: ProviderFailure,
     ) {
-        let finished_at = now_unix_ms();
+        let finished_at = SystemClock.now().0;
         let duration_ms = (finished_at - started_at).max(0);
         let (activities, notify) = {
-            let mut guard = self.active_turns.lock().expect("active turns lock");
+            let mut guard = self.active_turns.lock_unpoisoned();
             if let Some(st) = guard.get_mut(bot_id)
                 && st.turn_id == turn_id
             {
@@ -4024,12 +4020,6 @@ fn short_hex_12() -> String {
     let mut buf = Uuid::encode_buffer();
     let hex = Uuid::new_v4().simple().encode_lower(&mut buf);
     hex[..12].to_owned()
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn clip_str(text: &str, max_chars: usize) -> String {

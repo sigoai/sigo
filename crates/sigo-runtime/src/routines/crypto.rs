@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
-use std::fs;
 use std::path::Path;
+use std::{fs, io};
 
 use aws_lc_rs::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use aws_lc_rs::agreement::{PrivateKey, UnparsedPublicKey, X25519, agree};
@@ -16,10 +16,49 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_store::{enforce_private_file_mode, ensure_private_dir};
+use sigo_store::{StoreError, enforce_private_file_mode, ensure_private_dir};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::secret::{SecretBytes, SecretKey32, SecretString};
+use thiserror::Error;
 use url::Url;
 use zeroize::Zeroizing;
+
+/// Failure in the Routine vault, webhook key generation, or sealed webhook box handling.
+#[derive(Debug, Error)]
+pub enum RoutineCryptoError {
+    #[error("{action}: {source}")]
+    Permissions {
+        action: &'static str,
+        source: StoreError,
+    },
+
+    #[error("{action} routines-vault.key: {source}")]
+    KeyFile {
+        action: &'static str,
+        source: io::Error,
+    },
+
+    #[error("{action}: {source}")]
+    Json {
+        action: &'static str,
+        source: serde_json::Error,
+    },
+
+    /// Key, envelope, or sealed box material is malformed or fails authentication.
+    #[error("{0}")]
+    Invalid(&'static str),
+
+    /// The cryptography library could not generate, derive, or seal.
+    #[error("{0}")]
+    Operation(&'static str),
+}
+
+impl IntoDomainError for RoutineCryptoError {
+    fn into_domain_error(self) -> DomainError {
+        // RPC clients receive these failures without a domain code.
+        DomainError::new(ErrorKind::Internal, "", self.to_string())
+    }
+}
 
 const VAULT_KEY_FILENAME: &str = "routines-vault.key";
 
@@ -59,13 +98,19 @@ impl RoutineVault {
     }
 
     /// Loads or creates `<state_dir>/routines-vault.key` (`0600`).
-    pub fn load_or_create(state_dir: &Path) -> Result<Self, String> {
-        ensure_private_dir(state_dir).map_err(|e| format!("create state dir: {e}"))?;
+    pub fn load_or_create(state_dir: &Path) -> Result<Self, RoutineCryptoError> {
+        ensure_private_dir(state_dir).map_err(|source| RoutineCryptoError::Permissions {
+            action: "create state dir",
+            source,
+        })?;
         let key_path = state_dir.join(VAULT_KEY_FILENAME);
         if key_path.exists() {
-            let raw = fs::read(&key_path)
-                .map(Zeroizing::new)
-                .map_err(|e| format!("read routines-vault.key: {e}"))?;
+            let raw = fs::read(&key_path).map(Zeroizing::new).map_err(|source| {
+                RoutineCryptoError::KeyFile {
+                    action: "read",
+                    source,
+                }
+            })?;
             if let Ok(master_key) = SecretKey32::try_from(raw.as_slice()) {
                 return Ok(Self { master_key });
             }
@@ -75,33 +120,41 @@ impl RoutineVault {
             {
                 return Ok(Self { master_key });
             }
-            return Err("Corrupted routines-vault.key length.".to_owned());
+            return Err(RoutineCryptoError::Invalid(
+                "Corrupted routines-vault.key length.",
+            ));
         }
         let rng = SystemRandom::new();
         let master_key = SecretKey32::try_init(|key| {
             rng.fill(key)
-                .map_err(|_| "failed to generate routine vault key".to_owned())
+                .map_err(|_| RoutineCryptoError::Operation("failed to generate routine vault key"))
         })?;
-        fs::write(&key_path, master_key.expose_secret())
-            .map_err(|e| format!("write routines-vault.key: {e}"))?;
-        enforce_private_file_mode(&key_path)
-            .map_err(|e| format!("chmod routines-vault.key: {e}"))?;
+        fs::write(&key_path, master_key.expose_secret()).map_err(|source| {
+            RoutineCryptoError::KeyFile {
+                action: "write",
+                source,
+            }
+        })?;
+        enforce_private_file_mode(&key_path).map_err(|source| RoutineCryptoError::Permissions {
+            action: "chmod routines-vault.key",
+            source,
+        })?;
         Ok(Self { master_key })
     }
 
-    pub fn encrypt(&self, plaintext: &str) -> Result<String, String> {
+    pub fn encrypt(&self, plaintext: &str) -> Result<String, RoutineCryptoError> {
         let rng = SystemRandom::new();
         let mut iv = [0u8; 12];
         rng.fill(&mut iv)
-            .map_err(|_| "failed to generate vault IV".to_owned())?;
+            .map_err(|_| RoutineCryptoError::Operation("failed to generate vault IV"))?;
 
         let unbound = UnboundKey::new(&AES_256_GCM, self.master_key.expose_secret())
-            .map_err(|_| "invalid vault AES key".to_owned())?;
+            .map_err(|_| RoutineCryptoError::Invalid("invalid vault AES key"))?;
         let key = LessSafeKey::new(unbound);
         let mut buf = plaintext.as_bytes().to_vec();
         let tag = key
             .seal_in_place_separate_tag(Nonce::assume_unique_for_key(iv), Aad::empty(), &mut buf)
-            .map_err(|_| "vault AES-GCM seal failed".to_owned())?;
+            .map_err(|_| RoutineCryptoError::Operation("vault AES-GCM seal failed"))?;
 
         let envelope = EncryptedVaultEnvelope {
             v: 1,
@@ -109,35 +162,43 @@ impl RoutineVault {
             tag: URL_SAFE_NO_PAD.encode(tag.as_ref()),
             ct: URL_SAFE_NO_PAD.encode(&buf),
         };
-        serde_json::to_string(&envelope).map_err(|e| format!("encode vault envelope: {e}"))
+        serde_json::to_string(&envelope).map_err(|source| RoutineCryptoError::Json {
+            action: "encode vault envelope",
+            source,
+        })
     }
 
-    pub fn decrypt(&self, envelope_json: &str) -> Result<SecretString, String> {
-        let envelope: EncryptedVaultEnvelope = serde_json::from_str(envelope_json)
-            .map_err(|e| format!("parse vault envelope: {e}"))?;
+    pub fn decrypt(&self, envelope_json: &str) -> Result<SecretString, RoutineCryptoError> {
+        let envelope: EncryptedVaultEnvelope =
+            serde_json::from_str(envelope_json).map_err(|source| RoutineCryptoError::Json {
+                action: "parse vault envelope",
+                source,
+            })?;
         if envelope.v != 1 {
-            return Err("unsupported vault envelope version".to_owned());
+            return Err(RoutineCryptoError::Invalid(
+                "unsupported vault envelope version",
+            ));
         }
         let iv_bytes = URL_SAFE_NO_PAD
             .decode(&envelope.iv)
-            .map_err(|_| "invalid vault IV".to_owned())?;
+            .map_err(|_| RoutineCryptoError::Invalid("invalid vault IV"))?;
         let iv: [u8; 12] = iv_bytes
             .try_into()
-            .map_err(|_| "vault IV must be 12 bytes".to_owned())?;
+            .map_err(|_| RoutineCryptoError::Invalid("vault IV must be 12 bytes"))?;
         let tag_bytes = URL_SAFE_NO_PAD
             .decode(&envelope.tag)
-            .map_err(|_| "invalid vault tag".to_owned())?;
+            .map_err(|_| RoutineCryptoError::Invalid("invalid vault tag"))?;
         if tag_bytes.len() != 16 {
-            return Err("vault tag must be 16 bytes".to_owned());
+            return Err(RoutineCryptoError::Invalid("vault tag must be 16 bytes"));
         }
         let mut ct = URL_SAFE_NO_PAD
             .decode(&envelope.ct)
             .map(Zeroizing::new)
-            .map_err(|_| "invalid vault ciphertext".to_owned())?;
+            .map_err(|_| RoutineCryptoError::Invalid("invalid vault ciphertext"))?;
         ct.extend_from_slice(&tag_bytes);
 
         let unbound = UnboundKey::new(&AES_256_GCM, self.master_key.expose_secret())
-            .map_err(|_| "invalid vault AES key".to_owned())?;
+            .map_err(|_| RoutineCryptoError::Invalid("invalid vault AES key"))?;
         let key = LessSafeKey::new(unbound);
         let plain = key
             .open_in_place(
@@ -145,10 +206,10 @@ impl RoutineVault {
                 Aad::empty(),
                 ct.as_mut_slice(),
             )
-            .map_err(|_| "vault AES-GCM open failed".to_owned())?;
+            .map_err(|_| RoutineCryptoError::Invalid("vault AES-GCM open failed"))?;
         std::str::from_utf8(plain)
             .map(|text| SecretString::new(text.to_owned()))
-            .map_err(|_| "vault plaintext is not valid UTF-8".to_owned())
+            .map_err(|_| RoutineCryptoError::Invalid("vault plaintext is not valid UTF-8"))
     }
 }
 
@@ -174,25 +235,25 @@ fn encode_x25519_pkcs8(raw_private_key: &[u8; 32]) -> Zeroizing<[u8; 48]> {
     der
 }
 
-fn import_x25519_private_key(pkcs8_der: &[u8]) -> Result<PrivateKey, String> {
+fn import_x25519_private_key(pkcs8_der: &[u8]) -> Result<PrivateKey, RoutineCryptoError> {
     if pkcs8_der.len() == 48 && pkcs8_der[..16] == X25519_PKCS8_PREFIX {
         return PrivateKey::from_private_key(&X25519, &pkcs8_der[16..48])
-            .map_err(|_| "invalid X25519 raw key in PKCS#8".to_owned());
+            .map_err(|_| RoutineCryptoError::Invalid("invalid X25519 raw key in PKCS#8"));
     }
     if pkcs8_der.len() == 32 {
         return PrivateKey::from_private_key(&X25519, pkcs8_der)
-            .map_err(|_| "invalid raw 32-byte X25519 key".to_owned());
+            .map_err(|_| RoutineCryptoError::Invalid("invalid raw 32-byte X25519 key"));
     }
     PrivateKey::from_private_key_der(&X25519, pkcs8_der)
-        .map_err(|_| "invalid X25519 PKCS#8 private key".to_owned())
+        .map_err(|_| RoutineCryptoError::Invalid("invalid X25519 PKCS#8 private key"))
 }
 
 /// Generates a fresh `wh_<32-char>` token, its SHA-256 hex digest, and a reusable X25519 key pair.
-pub fn generate_webhook_crypto_material() -> Result<GeneratedWebhookCrypto, String> {
+pub fn generate_webhook_crypto_material() -> Result<GeneratedWebhookCrypto, RoutineCryptoError> {
     let rng = SystemRandom::new();
     let mut token_bytes = Zeroizing::new([0u8; 24]);
     rng.fill(token_bytes.as_mut_slice())
-        .map_err(|_| "failed to generate webhook token".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Operation("failed to generate webhook token"))?;
     let raw_token = SecretString::new(format!(
         "wh_{}",
         URL_SAFE_NO_PAD.encode(token_bytes.as_slice())
@@ -201,13 +262,13 @@ pub fn generate_webhook_crypto_material() -> Result<GeneratedWebhookCrypto, Stri
 
     let raw_private = SecretKey32::try_init(|key| {
         rng.fill(key)
-            .map_err(|_| "failed to generate X25519 private key".to_owned())
+            .map_err(|_| RoutineCryptoError::Operation("failed to generate X25519 private key"))
     })?;
     let private_key = PrivateKey::from_private_key(&X25519, raw_private.expose_secret())
-        .map_err(|_| "X25519 keygen failed".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Operation("X25519 keygen failed"))?;
     let public_key = private_key
         .compute_public_key()
-        .map_err(|_| "X25519 compute_public_key failed".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Operation("X25519 compute_public_key failed"))?;
     let pkcs8 = encode_x25519_pkcs8(raw_private.expose_secret());
 
     Ok(GeneratedWebhookCrypto {
@@ -257,7 +318,7 @@ fn derive_box_key_iv_aad(
     ephemeral_public: &[u8],
     recipient_public: &[u8],
     route_id: &str,
-) -> Result<BoxKeyMaterial, String> {
+) -> Result<BoxKeyMaterial, RoutineCryptoError> {
     let mut salt_bytes = Vec::with_capacity(64);
     salt_bytes.extend_from_slice(ephemeral_public);
     salt_bytes.extend_from_slice(recipient_public);
@@ -270,13 +331,13 @@ fn derive_box_key_iv_aad(
     let info_slices = [info.as_slice()];
     let okm = prk
         .expand(&info_slices, DerivedLen(44))
-        .map_err(|_| "HKDF expand failed".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Operation("HKDF expand failed"))?;
     let mut derived = Zeroizing::new([0u8; 44]);
     okm.fill(derived.as_mut_slice())
-        .map_err(|_| "HKDF fill failed".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Operation("HKDF fill failed"))?;
 
     let aes_key = SecretKey32::try_from(&derived[..32])
-        .map_err(|_| "HKDF output has the wrong length".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Operation("HKDF output has the wrong length"))?;
     let mut iv = [0u8; 12];
     iv.copy_from_slice(&derived[32..44]);
 
@@ -296,31 +357,35 @@ pub fn open_webhook_payload(
     ingress_public_key: &str,
     route_id: &str,
     sealed_box: &SealedBoxWire,
-) -> Result<WebhookPlaintextEnvelope, String> {
+) -> Result<WebhookPlaintextEnvelope, RoutineCryptoError> {
     if sealed_box.version != 1 {
-        return Err("unsupported sealed webhook box version".to_owned());
+        return Err(RoutineCryptoError::Invalid(
+            "unsupported sealed webhook box version",
+        ));
     }
     let pkcs8_der = BASE64_STD
         .decode(private_key_pkcs8_b64)
         .map(SecretBytes::new)
-        .map_err(|_| "invalid X25519 PKCS#8 base64".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Invalid("invalid X25519 PKCS#8 base64"))?;
     let private_key = import_x25519_private_key(pkcs8_der.expose_secret())?;
 
     let epk_bytes = URL_SAFE_NO_PAD
         .decode(&sealed_box.epk)
-        .map_err(|_| "invalid ephemeral public key".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Invalid("invalid ephemeral public key"))?;
     let recipient_bytes = URL_SAFE_NO_PAD
         .decode(ingress_public_key)
-        .map_err(|_| "invalid recipient public key".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Invalid("invalid recipient public key"))?;
     if epk_bytes.len() != 32 || recipient_bytes.len() != 32 {
-        return Err("invalid X25519 key length in sealed webhook box".to_owned());
+        return Err(RoutineCryptoError::Invalid(
+            "invalid X25519 key length in sealed webhook box",
+        ));
     }
 
     let peer_pub = UnparsedPublicKey::new(&X25519, &epk_bytes);
     let shared_secret = agree(
         &private_key,
         peer_pub,
-        "X25519 key agreement failed".to_owned(),
+        RoutineCryptoError::Operation("X25519 key agreement failed"),
         |secret| Ok(SecretBytes::new(secret.to_vec())),
     )?;
 
@@ -333,9 +398,9 @@ pub fn open_webhook_payload(
 
     let mut ciphertext = URL_SAFE_NO_PAD
         .decode(&sealed_box.ciphertext)
-        .map_err(|_| "invalid sealed box ciphertext".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Invalid("invalid sealed box ciphertext"))?;
     let unbound = UnboundKey::new(&AES_256_GCM, material.aes_key.expose_secret())
-        .map_err(|_| "invalid AES-GCM key".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Invalid("invalid AES-GCM key"))?;
     let key = LessSafeKey::new(unbound);
     let plaintext = key
         .open_in_place(
@@ -343,10 +408,13 @@ pub fn open_webhook_payload(
             Aad::from(&material.aad),
             &mut ciphertext,
         )
-        .map_err(|_| "sealed box decryption failed".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Invalid("sealed box decryption failed"))?;
 
-    let envelope: WebhookPlaintextEnvelope = serde_json::from_slice(plaintext)
-        .map_err(|e| format!("invalid webhook plaintext envelope: {e}"))?;
+    let envelope: WebhookPlaintextEnvelope =
+        serde_json::from_slice(plaintext).map_err(|source| RoutineCryptoError::Json {
+            action: "invalid webhook plaintext envelope",
+            source,
+        })?;
     if envelope.method.is_empty()
         || envelope.method.len() > 16
         || envelope.path.is_empty()
@@ -354,7 +422,9 @@ pub fn open_webhook_payload(
         || envelope.query.len() > 4096
         || envelope.received_at < 0
     {
-        return Err("invalid webhook plaintext envelope fields".to_owned());
+        return Err(RoutineCryptoError::Invalid(
+            "invalid webhook plaintext envelope fields",
+        ));
     }
     Ok(envelope)
 }
@@ -364,23 +434,25 @@ pub fn seal_webhook_payload(
     ingress_public_key: &str,
     route_id: &str,
     payload: &WebhookPlaintextEnvelope,
-) -> Result<SealedBoxWire, String> {
+) -> Result<SealedBoxWire, RoutineCryptoError> {
     let recipient_bytes = URL_SAFE_NO_PAD
         .decode(ingress_public_key)
-        .map_err(|_| "invalid recipient public key".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Invalid("invalid recipient public key"))?;
     if recipient_bytes.len() != 32 {
-        return Err("recipient X25519 key must be 32 bytes".to_owned());
+        return Err(RoutineCryptoError::Invalid(
+            "recipient X25519 key must be 32 bytes",
+        ));
     }
-    let ephemeral =
-        PrivateKey::generate(&X25519).map_err(|_| "X25519 ephemeral keygen failed".to_owned())?;
+    let ephemeral = PrivateKey::generate(&X25519)
+        .map_err(|_| RoutineCryptoError::Operation("X25519 ephemeral keygen failed"))?;
     let epk = ephemeral
         .compute_public_key()
-        .map_err(|_| "ephemeral public key failed".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Operation("ephemeral public key failed"))?;
     let peer_pub = UnparsedPublicKey::new(&X25519, &recipient_bytes);
     let shared_secret = agree(
         &ephemeral,
         peer_pub,
-        "X25519 key agreement failed".to_owned(),
+        RoutineCryptoError::Operation("X25519 key agreement failed"),
         |secret| Ok(SecretBytes::new(secret.to_vec())),
     )?;
 
@@ -391,16 +463,19 @@ pub fn seal_webhook_payload(
         route_id,
     )?;
 
-    let mut buf = serde_json::to_vec(payload).map_err(|e| format!("encode payload: {e}"))?;
+    let mut buf = serde_json::to_vec(payload).map_err(|source| RoutineCryptoError::Json {
+        action: "encode payload",
+        source,
+    })?;
     let unbound = UnboundKey::new(&AES_256_GCM, material.aes_key.expose_secret())
-        .map_err(|_| "invalid AES-GCM key".to_owned())?;
+        .map_err(|_| RoutineCryptoError::Invalid("invalid AES-GCM key"))?;
     let key = LessSafeKey::new(unbound);
     key.seal_in_place_append_tag(
         Nonce::assume_unique_for_key(material.iv),
         Aad::from(&material.aad),
         &mut buf,
     )
-    .map_err(|_| "AES-GCM seal failed".to_owned())?;
+    .map_err(|_| RoutineCryptoError::Operation("AES-GCM seal failed"))?;
 
     Ok(SealedBoxWire {
         version: 1,
@@ -433,10 +508,10 @@ pub fn verify_webhook_hmac(
         return Err("missing_hmac_header");
     };
     let trimmed = raw_header.trim();
-    let hex_candidate = if trimmed.len() > 7 && trimmed[..7].eq_ignore_ascii_case("sha256=") {
-        trimmed[7..].trim()
-    } else {
-        trimmed
+    // The sender controls this header, so it can hold a character that spans byte 7.
+    let hex_candidate = match trimmed.split_at_checked(7) {
+        Some((prefix, digest)) if prefix.eq_ignore_ascii_case("sha256=") => digest.trim(),
+        _ => trimmed,
     };
     if hex_candidate.len() != 64 || !hex_candidate.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("malformed_hmac_signature");
@@ -546,7 +621,9 @@ pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
                 }
             }
         }
-        let ch = text[i..].chars().next().unwrap();
+        let Some(ch) = text[i..].chars().next() else {
+            break;
+        };
         pass1.push(ch);
         i += ch.len_utf8();
     }
@@ -571,7 +648,9 @@ pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
                 continue;
             }
         }
-        let ch = pass1[j..].chars().next().unwrap();
+        let Some(ch) = pass1[j..].chars().next() else {
+            break;
+        };
         pass2.push(ch);
         j += ch.len_utf8();
     }
@@ -598,7 +677,9 @@ pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
                 continue;
             }
         }
-        let ch = pass2[k..].chars().next().unwrap();
+        let Some(ch) = pass2[k..].chars().next() else {
+            break;
+        };
         pass3.push(ch);
         k += ch.len_utf8();
     }
@@ -735,6 +816,17 @@ mod tests {
         assert_eq!(
             build_webhook_hooks_origin(Some("https://api.sigo.sh")),
             "https://hooks.sigo.sh"
+        );
+    }
+
+    #[test]
+    fn hmac_header_with_non_ascii_text_is_malformed() {
+        // Byte 7 falls inside a character, so the prefix cannot be sliced off.
+        let headers =
+            BTreeMap::from([("x-signature-256".to_owned(), "sha256\u{e9}=0a1b".to_owned())]);
+        assert_eq!(
+            verify_webhook_hmac(b"body", &headers, "secret", None),
+            Err("malformed_hmac_signature")
         );
     }
 }

@@ -13,12 +13,13 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use reqwest::header::{AUTHORIZATION, CONTENT_TYPE, HeaderMap, HeaderValue};
 use reqwest::redirect::Policy;
-use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+use rustls::client::{VerifierBuilderError, WebPkiServerVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::{DigitallySignedStruct, Error as TlsError, SignatureScheme};
 use serde_json::{Value, json};
 use sigo_protocol::model_access::v1::GetCredentialBalanceResponse;
+use thiserror::Error;
 
 use super::catalog::{format_credential_balance, get_model_provider, get_provider_endpoint};
 use super::endpoint_guard::validate_custom_endpoint_url;
@@ -148,58 +149,72 @@ impl ServerCertVerifier for ExtraCaCertVerifier {
     }
 }
 
-pub(crate) fn build_http_client() -> reqwest::Client {
-    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+/// Failure while building the shared model-access HTTP client. Every later call returns it again.
+#[derive(Debug, Error)]
+pub(crate) enum HttpClientError {
+    #[error("failed to configure model access TLS: {0}")]
+    Tls(#[from] TlsError),
+    #[error("failed to build the model access certificate verifier: {0}")]
+    Verifier(#[from] VerifierBuilderError),
+    #[error("failed to build the model access HTTP client: {0}")]
+    Client(#[from] reqwest::Error),
+}
+
+/// Returns the shared client. A build failure is logged once and reported to every caller.
+pub(crate) fn build_http_client() -> Result<reqwest::Client, &'static HttpClientError> {
+    static CLIENT: OnceLock<Result<reqwest::Client, HttpClientError>> = OnceLock::new();
     CLIENT
         .get_or_init(|| {
-            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-            let mut root_store = rustls::RootCertStore::empty();
-            root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-
-            let mut extra_certs = Vec::new();
-            if let Ok(extra_ca_path) = std::env::var("NODE_EXTRA_CA_CERTS")
-                && !extra_ca_path.trim().is_empty()
-                && let Ok(pem) = fs::read_to_string(extra_ca_path.trim())
-            {
-                for cert in parse_pem_certificates(&pem) {
-                    let _ = root_store.add(cert.clone());
-                    extra_certs.push(cert);
-                }
-            }
-
-            let tls_config = if extra_certs.is_empty() {
-                rustls::ClientConfig::builder_with_provider(provider)
-                    .with_safe_default_protocol_versions()
-                    .expect("valid default TLS versions")
-                    .with_root_certificates(root_store)
-                    .with_no_client_auth()
-            } else {
-                let inner = WebPkiServerVerifier::builder_with_provider(
-                    Arc::new(root_store),
-                    Arc::clone(&provider),
-                )
-                .build()
-                .expect("build webpki server verifier");
-                let verifier = Arc::new(ExtraCaCertVerifier {
-                    inner,
-                    pinned_certs: extra_certs,
-                });
-                rustls::ClientConfig::builder_with_provider(provider)
-                    .with_safe_default_protocol_versions()
-                    .expect("valid default TLS versions")
-                    .dangerous()
-                    .with_custom_certificate_verifier(verifier)
-                    .with_no_client_auth()
-            };
-
-            reqwest::Client::builder()
-                .redirect(Policy::none())
-                .use_preconfigured_tls(tls_config)
-                .build()
-                .expect("build model access HTTP client")
+            create_http_client()
+                .inspect_err(|err| tracing::error!(%err, "Model access HTTP client is unavailable"))
         })
-        .clone()
+        .as_ref()
+        .cloned()
+}
+
+fn create_http_client() -> Result<reqwest::Client, HttpClientError> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let mut root_store = rustls::RootCertStore::empty();
+    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+
+    let mut extra_certs = Vec::new();
+    if let Ok(extra_ca_path) = std::env::var("NODE_EXTRA_CA_CERTS")
+        && !extra_ca_path.trim().is_empty()
+        && let Ok(pem) = fs::read_to_string(extra_ca_path.trim())
+    {
+        for cert in parse_pem_certificates(&pem) {
+            let _ = root_store.add(cert.clone());
+            extra_certs.push(cert);
+        }
+    }
+
+    let tls_config = if extra_certs.is_empty() {
+        rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(root_store)
+            .with_no_client_auth()
+    } else {
+        let inner = WebPkiServerVerifier::builder_with_provider(
+            Arc::new(root_store),
+            Arc::clone(&provider),
+        )
+        .build()?;
+        let verifier = Arc::new(ExtraCaCertVerifier {
+            inner,
+            pinned_certs: extra_certs,
+        });
+        rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()?
+            .dangerous()
+            .with_custom_certificate_verifier(verifier)
+            .with_no_client_auth()
+    };
+
+    Ok(reqwest::Client::builder()
+        .redirect(Policy::none())
+        .use_preconfigured_tls(tls_config)
+        .build()?)
 }
 
 pub fn build_probe_endpoint_url(base_url: &str, protocol: &str) -> String {
@@ -471,7 +486,7 @@ fn is_model_unavailable_message(lower: &str) -> bool {
         return true;
     }
     if let Some(pos) = lower.find("model") {
-        let window = &lower[pos..lower.len().min(pos + 64)];
+        let window = &lower[pos..lower.floor_char_boundary(pos + 64)];
         return contains_any(
             window,
             &[
@@ -502,7 +517,7 @@ fn is_tool_unsupported_message(lower: &str) -> bool {
         return true;
     }
     if let Some(pos) = lower.find("tool") {
-        let window = &lower[pos..lower.len().min(pos + 64)];
+        let window = &lower[pos..lower.floor_char_boundary(pos + 64)];
         return contains_any(
             window,
             &["not supported", "unsupported", "not allowed", "disabled"],
@@ -662,7 +677,12 @@ async fn probe_single_listed_endpoint(
     api_key: &str,
     model_id: &str,
 ) -> Result<ProviderProbeSuccess, ProviderProbeFailure> {
-    let client = build_http_client();
+    let client = build_http_client().map_err(|_| {
+        ProviderProbeFailure::new(
+            "network_error",
+            build_provider_probe_error("network_error", "byok_api"),
+        )
+    })?;
     let url = build_probe_endpoint_url(base_url, protocol);
     let headers = build_auth_headers(protocol, Some(api_key), true)?;
     let max_tokens = if provider == "openai" { 16 } else { 1 };
@@ -821,7 +841,12 @@ pub async fn discover_custom_endpoint_models(
         .await
         .map_err(|error| ProviderProbeFailure::new("network_error", error))?;
 
-    let client = build_http_client();
+    let client = build_http_client().map_err(|_| {
+        ProviderProbeFailure::new(
+            "network_error",
+            build_provider_probe_error("network_error", "custom_https"),
+        )
+    })?;
     let url = build_custom_models_url(&normalized_url, protocol);
     let headers = build_auth_headers(protocol, api_key, false)?;
 
@@ -879,7 +904,12 @@ pub async fn probe_custom_endpoint(
         .await
         .map_err(|error| ProviderProbeFailure::new("network_error", error))?;
 
-    let client = build_http_client();
+    let client = build_http_client().map_err(|_| {
+        ProviderProbeFailure::new(
+            "network_error",
+            build_provider_probe_error("network_error", "custom_https"),
+        )
+    })?;
     let url = build_probe_endpoint_url(&normalized_url, protocol);
     let headers = build_auth_headers(protocol, api_key, true)?;
     let body = build_probe_body(protocol, model_id, 64, false);
@@ -1050,7 +1080,9 @@ pub async fn fetch_credential_balance(
     let Ok(auth_val) = HeaderValue::from_str(&format!("Bearer {}", api_key.trim())) else {
         return balance_status(credential_id, provider, "unavailable");
     };
-    let client = build_http_client();
+    let Ok(client) = build_http_client() else {
+        return balance_status(credential_id, provider, "unavailable");
+    };
     let Ok(response) = client
         .get(&url)
         .timeout(BALANCE_TIMEOUT)
@@ -1088,6 +1120,18 @@ pub async fn fetch_credential_balance(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn classifier_accepts_provider_messages_in_any_language() {
+        // The 64-byte search window after the keyword ends inside a three-byte character.
+        for keyword in ["model", "tools"] {
+            let text = format!("{keyword}{}", "\u{4e0d}".repeat(40));
+            assert_eq!(
+                classify_provider_probe_http_error(400, None, &text),
+                "network_error"
+            );
+        }
+    }
 
     #[test]
     fn probe_error_classifier_matches_canonical_codes() {
