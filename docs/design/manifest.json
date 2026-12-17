@@ -64,26 +64,28 @@
       ]
     },
     {
-      "board": "DeskComputerService",
+      "board": "DeskComputerOffline",
       "platform": "desktop",
       "state": {
-        "state": "running|offline|starting|attention|removed"
+        "state": "offline|attention|startFailed|updateDesktop|updateComputer"
       },
       "status": "implemented",
       "target": {
-        "component": "apps/web/src/features/settings/desktop-computer-status.tsx#DesktopComputerStatus"
+        "component": "apps/web/src/features/settings/desktop-computer-status.tsx#OfflineComputerSettings"
       },
-      "fixture": "manual:verify-desktop",
-      "exceptions": [
-        {
-          "state": {
-            "state": "running|offline|starting|attention|removed"
-          },
-          "what": "Native Desktop font metrics",
-          "reason": "Desktop uses the platform font stack. Deterministic local board exports substitute bundled font faces for host fonts, which changes text and capsule measurements.",
-          "ticket": "SIGO-695"
-        }
-      ]
+      "fixture": "manual:verify-desktop"
+    },
+    {
+      "board": "DeskComputerService",
+      "platform": "desktop",
+      "state": {
+        "state": "running|degraded|offline|starting|updating|attention|startFailed|updateDesktop|updateComputer|removed"
+      },
+      "status": "implemented",
+      "target": {
+        "component": "apps/web/src/features/settings/computer-service-view.tsx#ComputerServiceView"
+      },
+      "fixture": "gallery:computer-service"
     },
     {
       "board": "DeskComputerTray",
@@ -10722,7 +10724,7 @@
       "board": "DeskSettingsGeneral",
       "state": {
         "platform": "desktop",
-        "view": "default|updateReady|attention|removeConfirm"
+        "view": "default|updateReady|attention|degraded|removeConfirm"
       },
       "platform": "desktop",
       "target": {
@@ -11327,7 +11329,9 @@
       "fixture": "e2e:tooling/tests/explainer-public.spec.ts#approves a reviewed version through the Desktop Account proxy @desktop",
       "exceptions": [
         {
-          "state": { "view": "clean|named|secret|suspicious|update" },
+          "state": {
+            "view": "clean|named|secret|suspicious|update"
+          },
           "what": "Live authored preview and review markers",
           "reason": "The isolated Account fixture supplies its own page and shell. Review markers use the preview's contrast colors, mask credentials completely, and group source-only findings at the top.",
           "ticket": "SIGO-908"
@@ -11347,7 +11351,9 @@
       "fixture": "e2e:tooling/tests/explainer-public.spec.ts#reviews and turns off an isolated public Explainer",
       "exceptions": [
         {
-          "state": { "view": "clean|named|secret|suspicious|update" },
+          "state": {
+            "view": "clean|named|secret|suspicious|update"
+          },
           "what": "Live authored preview and review markers",
           "reason": "The isolated Account fixture supplies its own page and shell. Review markers use the preview's contrast colors, mask credentials completely, and group source-only findings at the top.",
           "ticket": "SIGO-908"

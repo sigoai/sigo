@@ -15,7 +15,7 @@ import { UnixSocketSecurityError } from "./unix-socket-path.ts";
  * `generation` increases with every negotiated socket.
  */
 export type DaemonConnectionState =
-  | { readonly status: "paused" }
+  | { readonly status: "paused"; readonly startupHealth?: DaemonStartupFailure }
   | { readonly status: "connecting" }
   | {
       readonly status: "connected";
