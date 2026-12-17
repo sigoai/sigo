@@ -26,6 +26,7 @@ import {
   openProtoInboxDisplayChannelRead,
   openProtoInboxStream,
   previewProtoInbox,
+  ProtoInboxControlDeniedError,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
   ProtoInboxOutcomeUnknownError,
@@ -202,6 +203,13 @@ describe("proto-inbox client", () => {
       server.handleUnary(InboxService.method.getInbox, () => {
         throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, "permission_denied", "Denied");
       });
+      server.handleUnary(InboxService.method.replyInbox, () => {
+        throw new DaemonRpcError(
+          StatusCode.PERMISSION_DENIED,
+          "control_denied",
+          "View-only device",
+        );
+      });
     });
 
     const session = await openLocalSession(endpoint.carrier, "initiator");
@@ -225,6 +233,29 @@ describe("proto-inbox client", () => {
       await expect(getProtoInbox(session, AbortSignal.timeout(5_000))).rejects.toBeInstanceOf(
         ProtoInboxUnauthorizedError,
       );
+
+      const sampleRequest = {
+        reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        createdAt: 1,
+        turn: 1,
+        blockedAt: 2,
+      };
+      await expect(
+        replyProtoInbox(
+          session,
+          sampleRequest,
+          { kind: "key", key: "1" },
+          AbortSignal.timeout(5_000),
+        ),
+      ).rejects.toBeInstanceOf(ProtoInboxControlDeniedError);
+      expect(
+        await callProtoInboxChannelRoute(
+          session,
+          "/api/inbox/reply",
+          { request: sampleRequest, input: { kind: "key", key: "1" } },
+          AbortSignal.timeout(5_000),
+        ),
+      ).toEqual({ status: 403, body: { error: "control_denied" } });
     } finally {
       session.close();
       await endpoint.close();

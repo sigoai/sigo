@@ -134,6 +134,13 @@ function ReplyNotice({
       </Callout>
     );
   }
+  if (reply.state.kind === "forbidden") {
+    return (
+      <Callout tone="destructive" alert testID={`${entryTestId(entry)}-forbidden`}>
+        This device can view this terminal but not type into it.
+      </Callout>
+    );
+  }
   if (reply.state.kind === "refused") {
     const next = action("Back to Spaces", () => context.onShowInSpaces(entry));
     return (

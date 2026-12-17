@@ -28,6 +28,7 @@ import {
   encodeProtoInboxMarkAction,
   encodeProtoOperationApprovalDecision,
   mapInboxRpcError,
+  ProtoInboxControlDeniedError,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
   ProtoInboxOutcomeUnknownError,
@@ -50,6 +51,7 @@ export {
   INBOX_CORE_UNAVAILABLE_DOMAIN_CODE,
   INBOX_REQUEST_UNAVAILABLE_DOMAIN_CODE,
   INBOX_SESSION_ENDED_DOMAIN_CODE,
+  ProtoInboxControlDeniedError,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
   ProtoInboxOutcomeUnknownError,
@@ -370,6 +372,9 @@ export async function callProtoInboxChannelRoute(
     }
     if (error instanceof ProtoInboxInvalidRequestError) {
       return { status: 400, body: { error: "invalid_request" } };
+    }
+    if (error instanceof ProtoInboxControlDeniedError) {
+      return { status: 403, body: { error: "control_denied" } };
     }
     if (error instanceof ProtoInboxUnauthorizedError) {
       return { status: 401, body: { error: "session_required" } };

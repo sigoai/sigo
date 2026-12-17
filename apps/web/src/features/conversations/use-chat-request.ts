@@ -8,6 +8,7 @@ import {
   type ChatPrompt,
 } from "@sigo/conversations/headless";
 import type { InboxEntry, InboxRequest, QuickReplySend } from "@sigo/terminals/contract";
+import { HTTPError } from "ky";
 import { useEffect, useState } from "react";
 
 import { toast, type ChatRequest, type RequestSettled } from "../../ui/index.ts";
@@ -49,17 +50,25 @@ function settle(card: Card, settled: RequestSettled | undefined): Shown | undefi
   return settled && { phase: "settled", card, settled };
 }
 
-/** Sends one key through Quick reply: delivered, settled elsewhere first (with who), gone, or failed with an unknown outcome. */
+/** Sends one key through Quick reply: delivered, settled elsewhere first (with who), forbidden, gone, or failed with an unknown outcome. */
 async function sendKey(
   client: EnvironmentClient,
   request: InboxRequest,
   input: QuickReplySend,
-): Promise<{ sent: true } | { sent: false; settled: RequestSettled | undefined } | undefined> {
+): Promise<
+  | { sent: true }
+  | { sent: false; forbidden: true }
+  | { sent: false; settled: RequestSettled | undefined }
+  | undefined
+> {
   try {
     const result = await replyToRequest(client, request, input);
     if (result.status === "sent") return { sent: true };
     return { sent: false, settled: settledFrom(result, client.target.via === "local") };
-  } catch {
+  } catch (error) {
+    if (error instanceof HTTPError && error.response.status === 403) {
+      return { sent: false, forbidden: true };
+    }
     return undefined;
   }
 }
@@ -221,12 +230,14 @@ export function useChatRequest(
     void sendKey(client, request, input).then((outcome) => {
       setSending(undefined);
       if (outcome?.sent) setAnswered(card.key);
+      else if (outcome && "forbidden" in outcome) toast.error(CHAT_ANSWER_FAILURE_COPY.forbidden);
       else if (!outcome)
         toast.error("Could not confirm the key reached the terminal. Check the terminal first.");
       setShown((current) => {
         if (current?.card.key !== card.key || current.phase === "settled") return current;
         // Someone else answered first: the settled card is the feedback (decision 0092).
-        if (outcome && !outcome.sent) return settle(current.card, outcome.settled);
+        if (outcome && !outcome.sent && "settled" in outcome)
+          return settle(current.card, outcome.settled);
         return current.phase === "checking" ? undefined : current;
       });
     });

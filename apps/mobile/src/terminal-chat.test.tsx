@@ -9,6 +9,7 @@ import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
+import { EnvironmentError } from "./environment/connection.ts";
 import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { publishInto } from "./page-header/testing.ts";
@@ -614,6 +615,96 @@ test("shows Needs-the-terminal callout with reason, triggers detour callback, an
     (node) => node.type === "Callout" && node.props.testID === "chat-needs-terminal",
   );
   expect(cleared).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});
+
+test("renders agy screen permission card on Mobile, sends exact digit/esc keys, and explains view-only refusal (SIGO-1036)", async () => {
+  const blockedAt = Date.parse("2026-12-17T10:00:00Z");
+  const agyInbox = entry(reference, {
+    agent: "antigravity",
+    title: "agy",
+    message: null,
+    since: blockedAt,
+    request: { reference, createdAt: 1, turn: 2, blockedAt },
+  });
+  fake.inbox = { entries: [agyInbox], fallback: null };
+  fake.preview.mockClear();
+  fake.reply.mockClear();
+  fake.reply.mockResolvedValue({ status: "sent" });
+
+  const renderer = await screen();
+  await act(async () =>
+    setState({
+      status: "open",
+      conversationId: "agy-conv-1",
+      entries: [
+        {
+          kind: "permission",
+          id: "agy-permission-1",
+          toolUseId: "agy-permission-1",
+          question: "Run this command?",
+          command: "touch probe.txt",
+          options: [
+            { key: "1", text: "Yes, run command" },
+            {
+              key: "2",
+              text: "Yes, and always allow in this conversation for commands that start with 'touch'",
+            },
+            {
+              key: "3",
+              text: "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)",
+            },
+            { key: "4", text: "No, cancel" },
+          ],
+          escape: "Cancel",
+          at: "2026-12-17T10:00:00Z",
+        },
+      ],
+    }),
+  );
+
+  const props = thread(renderer).props;
+  expect(props.request).toMatchObject({
+    question: "Run this command?",
+    tool: { kind: "command", label: "touch probe.txt", defaultExpanded: true },
+    options: [
+      { key: "1", text: "Yes, run command" },
+      {
+        key: "2",
+        text: "Yes, and always allow in this conversation for commands that start with 'touch'",
+      },
+      {
+        key: "3",
+        text: "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)",
+      },
+      { key: "4", text: "No, cancel" },
+      { key: "esc", text: "Cancel" },
+    ],
+  });
+
+  await act(async () => props.onKey("4"));
+  expect(fake.reply).toHaveBeenCalledWith(
+    expect.anything(),
+    agyInbox.request,
+    { kind: "key", key: "4" },
+    expect.any(AbortSignal),
+    undefined,
+  );
+
+  await act(async () => props.onKey("esc"));
+  expect(fake.reply).toHaveBeenCalledWith(
+    expect.anything(),
+    agyInbox.request,
+    { kind: "key", key: "esc" },
+    expect.any(AbortSignal),
+    undefined,
+  );
+
+  // View-only refusal surfaces a clear reason on Mobile without warning about unknown delivery.
+  fake.reply.mockRejectedValueOnce(new EnvironmentError(403, "control_denied"));
+  await act(async () => props.onKey("1"));
+  expect(notice(renderer)).toBe("This device can view this terminal but not type into it.");
+
   await act(async () => renderer.unmount());
 });
 

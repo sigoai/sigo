@@ -34,11 +34,12 @@ use sigo_protocol::conversations::v1::{
     ConfigFailedEvent, ConfigFailureReason, ConfigSetEvent, ConversationEntry,
     ConversationTerminalRef, EndEvent, EntriesEvent, ErrorEvent, GetCallerContextRequest,
     GetCallerContextResponse, ImageFailureReason, MessageKind, NeedsTerminalEvent,
-    NeedsTerminalReason, NotStartedEvent, OlderEvent, OpenedEvent, SendFailedEvent,
-    SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason, StoppedEvent,
-    SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request, channel_response,
-    conversation_entry,
+    NeedsTerminalReason, NotStartedEvent, OlderEvent, OpenedEvent, PermissionEntry,
+    SendFailedEvent, SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason,
+    StoppedEvent, SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request,
+    channel_response, conversation_entry,
 };
+use sigo_protocol::terminals::v1::{InboxQuickReplyInput, InboxQuickReplyInputKind};
 use sigo_protocol::{
     DOMAIN_CODE_PERMISSION_DENIED, METHOD_CONVERSATIONS_CHANNEL,
     METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
@@ -52,9 +53,10 @@ pub use crate::conversations::adapter::resolve_claude_home;
 use crate::conversations::adapter::{
     AdapterPaths, AnswerContext, CORE_INPUT_TIMEOUT, ChatAdapter, FeedEvent, OpenFeed,
     OpenQuestion, ReadFeedRequest, ResolvedConversation, ResolvedWithAdapter, ScreenState,
-    StopAction, TerminalFacts,
+    StopAction, TerminalFacts, permission_entry_allows_key,
 };
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, chunk_within_budget};
+use crate::conversations::claude::format_unix_ms_iso;
 use crate::conversations::images::{
     ChatImageUploads, SaveImageFn, put_terminal_file, terminal_image_extension,
     terminal_image_path_argument,
@@ -63,6 +65,7 @@ use crate::conversations::{
     CONVERSATIONS_MAX_SUBSCRIPTIONS, CONVERSATIONS_OLDER_PAGE_COUNT,
     CONVERSATIONS_OPEN_LATEST_COUNT, is_valid_answer_keys, is_valid_conversation_message_text,
 };
+use crate::health::now_unix_ms;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_server::DaemonRpcState;
@@ -355,7 +358,8 @@ async fn send_chat_message_to_terminal(
             ScreenState::Ready => {
                 let _ = internal_tx.send(InternalEvent::ScreenState {
                     id: sub_id,
-                    needs_terminal: None,
+                    state: ScreenState::Ready,
+                    blocked_at_ms: None,
                 });
                 match adapter.read_input_draft(&read.text) {
                     Some(draft) if !draft.trim().is_empty() => {
@@ -392,11 +396,20 @@ async fn send_chat_message_to_terminal(
             ScreenState::NeedsTerminal { reason } => {
                 let _ = internal_tx.send(InternalEvent::ScreenState {
                     id: sub_id,
-                    needs_terminal: Some(reason),
+                    state: ScreenState::NeedsTerminal { reason },
+                    blocked_at_ms: None,
                 });
                 return Err(SendError::Reason(SendFailureReason::Blocked));
             }
-            ScreenState::RecognizedPrompt | ScreenState::PendingPermission(_) => {
+            ScreenState::RecognizedPrompt => {
+                return Err(SendError::Reason(SendFailureReason::Blocked));
+            }
+            ScreenState::PendingPermission(entry) => {
+                let _ = internal_tx.send(InternalEvent::ScreenState {
+                    id: sub_id,
+                    state: ScreenState::PendingPermission(entry),
+                    blocked_at_ms: None,
+                });
                 return Err(SendError::Reason(SendFailureReason::Blocked));
             }
         }
@@ -558,6 +571,49 @@ struct ActiveFeed {
     feed: OpenFeed,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ScreenPermissionFingerprint {
+    question: String,
+    command: Option<String>,
+    options: Vec<(String, String)>,
+    escape: Option<String>,
+}
+
+impl ScreenPermissionFingerprint {
+    fn from_entry(entry: &PermissionEntry) -> Self {
+        Self {
+            question: entry.question.clone(),
+            command: entry.command.clone(),
+            options: entry
+                .options
+                .iter()
+                .map(|o| (o.key.clone(), o.text.clone()))
+                .collect(),
+            escape: entry.escape.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct ActiveScreenPermission {
+    entry_id: String,
+    fingerprint: ScreenPermissionFingerprint,
+    allowed_keys: Vec<String>,
+    detected_at_ms: u64,
+    answered: bool,
+}
+
+fn allowed_keys_for_permission(entry: &PermissionEntry) -> Vec<String> {
+    let mut keys: Vec<String> = entry.options.iter().map(|o| o.key.clone()).collect();
+    if !keys.iter().any(|k| k == "enter") {
+        keys.push("enter".to_owned());
+    }
+    if entry.escape.is_some() && !keys.iter().any(|k| k == "esc") {
+        keys.push("esc".to_owned());
+    }
+    keys
+}
+
 enum InternalEvent {
     NotStarted {
         id: u64,
@@ -577,7 +633,8 @@ enum InternalEvent {
     },
     ScreenState {
         id: u64,
-        needs_terminal: Option<NeedsTerminalReason>,
+        state: ScreenState,
+        blocked_at_ms: Option<u64>,
     },
 }
 
@@ -627,14 +684,30 @@ async fn run_screen_monitor(
         if *cancel_rx.borrow() {
             return;
         }
-        let needs_terminal = match adapter.detect_screen(&read.text) {
-            ScreenState::NeedsTerminal { reason } => Some(reason),
-            ScreenState::Ready
-            | ScreenState::RecognizedPrompt
-            | ScreenState::PendingPermission(_) => None,
+        let screen_state = adapter.detect_screen(&read.text);
+        let blocked_at_ms = if matches!(screen_state, ScreenState::PendingPermission(_)) {
+            session
+                .terminal_get(&reference.address)
+                .await
+                .ok()
+                .filter(|term| {
+                    term.status
+                        .as_ref()
+                        .is_some_and(|s| s.state == AgentStatusState::Blocked)
+                })
+                .and_then(|term| term.status_ms)
+        } else {
+            None
         };
+        if *cancel_rx.borrow() {
+            return;
+        }
         if internal_tx
-            .send(InternalEvent::ScreenState { id, needs_terminal })
+            .send(InternalEvent::ScreenState {
+                id,
+                state: screen_state,
+                blocked_at_ms,
+            })
             .is_err()
         {
             return;
@@ -969,6 +1042,9 @@ async fn run_channel_coordinator(
     let mut needs_terminal_by_sub: HashMap<u64, Option<NeedsTerminalReason>> = HashMap::new();
     let asked_by_sub: Arc<StdMutex<HashMap<u64, OpenQuestion>>> =
         Arc::new(StdMutex::new(HashMap::new()));
+    let screen_permissions_by_sub: Arc<StdMutex<HashMap<u64, ActiveScreenPermission>>> =
+        Arc::new(StdMutex::new(HashMap::new()));
+    let mut next_screen_permission_id: u64 = 0;
     let last_unanswered_user_by_sub: Arc<StdMutex<HashMap<u64, String>>> =
         Arc::new(StdMutex::new(HashMap::new()));
     let last_sent_text_by_sub: Arc<StdMutex<HashMap<u64, String>>> =
@@ -1058,6 +1134,9 @@ async fn run_channel_coordinator(
                                 monitor.stop();
                             }
                             needs_terminal_by_sub.remove(&id);
+                            if let Ok(mut guard) = screen_permissions_by_sub.lock() {
+                                guard.remove(&id);
+                            }
                             if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
                                 guard.remove(&id);
                             }
@@ -1144,14 +1223,100 @@ async fn run_channel_coordinator(
                             screen_monitors.insert(id, ScreenMonitorHandle { cancel_tx, task });
                         }
                     }
-                    InternalEvent::ScreenState { id, needs_terminal } => {
+                    InternalEvent::ScreenState {
+                        id,
+                        state: screen_state,
+                        blocked_at_ms,
+                    } => {
                         if feeds.contains_key(&id) || openings.contains_key(&id) {
-                            publish_needs_terminal(
-                                &mut needs_terminal_by_sub,
-                                &out_tx,
-                                id,
-                                needs_terminal,
-                            );
+                            match screen_state {
+                                ScreenState::NeedsTerminal { reason } => {
+                                    publish_needs_terminal(
+                                        &mut needs_terminal_by_sub,
+                                        &out_tx,
+                                        id,
+                                        Some(reason),
+                                    );
+                                    if let Ok(mut guard) = screen_permissions_by_sub.lock() {
+                                        guard.remove(&id);
+                                    }
+                                }
+                                ScreenState::Ready | ScreenState::RecognizedPrompt => {
+                                    publish_needs_terminal(
+                                        &mut needs_terminal_by_sub,
+                                        &out_tx,
+                                        id,
+                                        None,
+                                    );
+                                    if let Ok(mut guard) = screen_permissions_by_sub.lock() {
+                                        guard.remove(&id);
+                                    }
+                                }
+                                ScreenState::PendingPermission(mut entry) => {
+                                    publish_needs_terminal(
+                                        &mut needs_terminal_by_sub,
+                                        &out_tx,
+                                        id,
+                                        None,
+                                    );
+                                    if feeds.contains_key(&id) {
+                                        let fingerprint =
+                                            ScreenPermissionFingerprint::from_entry(&entry);
+                                        let already_active = screen_permissions_by_sub
+                                            .lock()
+                                            .ok()
+                                            .is_some_and(|g| {
+                                                g.get(&id).is_some_and(|cur| {
+                                                    cur.fingerprint == fingerprint
+                                                })
+                                            });
+                                        if !already_active {
+                                            next_screen_permission_id =
+                                                next_screen_permission_id.saturating_add(1);
+                                            let entry_id = format!(
+                                                "agy-permission-{next_screen_permission_id}"
+                                            );
+                                            let now_ms = u64::try_from(now_unix_ms()).unwrap_or(0);
+                                            let at_ms = blocked_at_ms
+                                                .and_then(|v| i64::try_from(v).ok())
+                                                .unwrap_or_else(now_unix_ms);
+                                            entry.id = entry_id.clone();
+                                            entry.tool_use_id = entry_id.clone();
+                                            entry.at = Some(format_unix_ms_iso(at_ms));
+                                            let allowed_keys =
+                                                allowed_keys_for_permission(&entry);
+                                            if let Ok(mut guard) = screen_permissions_by_sub.lock()
+                                            {
+                                                guard.insert(
+                                                    id,
+                                                    ActiveScreenPermission {
+                                                        entry_id,
+                                                        fingerprint,
+                                                        allowed_keys,
+                                                        detected_at_ms: now_ms,
+                                                        answered: false,
+                                                    },
+                                                );
+                                            }
+                                            let conv_entry = ConversationEntry {
+                                                kind: Some(conversation_entry::Kind::Permission(
+                                                    *entry,
+                                                )),
+                                            };
+                                            let _ = out_tx.send(ChannelResponse {
+                                                id,
+                                                payload: Some(channel_response::Payload::Entries(
+                                                    EntriesEvent {
+                                                        entries: vec![conv_entry],
+                                                        cursor: None,
+                                                        from: None,
+                                                    },
+                                                )),
+                                            });
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     InternalEvent::Feed { id, event } => {
@@ -1223,6 +1388,9 @@ async fn run_channel_coordinator(
                                     }
                                 }
                                 let config_follows = !initial_config.is_empty();
+                                if let Ok(mut guard) = screen_permissions_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
                                 if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
                                     if let Some(text) = update_last_unanswered_user(None, &entries)
                                     {
@@ -1271,6 +1439,9 @@ async fn run_channel_coordinator(
                                 }
                                 needs_terminal_by_sub.remove(&id);
                                 if let Ok(mut guard) = asked_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = screen_permissions_by_sub.lock() {
                                     guard.remove(&id);
                                 }
                                 if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
@@ -1367,6 +1538,9 @@ async fn run_channel_coordinator(
                                 }
                                 needs_terminal_by_sub.remove(&id);
                                 if let Ok(mut guard) = asked_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = screen_permissions_by_sub.lock() {
                                     guard.remove(&id);
                                 }
                                 if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
@@ -1623,7 +1797,8 @@ async fn run_channel_coordinator(
                                                         let _ = int_tx.send(
                                                             InternalEvent::ScreenState {
                                                                 id,
-                                                                needs_terminal: None,
+                                                                state: ScreenState::Ready,
+                                                                blocked_at_ms: None,
                                                             },
                                                         );
                                                         Ok(())
@@ -1632,13 +1807,28 @@ async fn run_channel_coordinator(
                                                         let _ = int_tx.send(
                                                             InternalEvent::ScreenState {
                                                                 id,
-                                                                needs_terminal: Some(reason),
+                                                                state: ScreenState::NeedsTerminal {
+                                                                    reason,
+                                                                },
+                                                                blocked_at_ms: None,
                                                             },
                                                         );
                                                         Err(ConfigFailureReason::Unavailable)
                                                     }
-                                                    ScreenState::RecognizedPrompt
-                                                    | ScreenState::PendingPermission(_) => {
+                                                    ScreenState::RecognizedPrompt => {
+                                                        Err(ConfigFailureReason::Unavailable)
+                                                    }
+                                                    ScreenState::PendingPermission(entry) => {
+                                                        let _ = int_tx.send(
+                                                            InternalEvent::ScreenState {
+                                                                id,
+                                                                state:
+                                                                    ScreenState::PendingPermission(
+                                                                        entry,
+                                                                    ),
+                                                                blocked_at_ms: None,
+                                                            },
+                                                        );
                                                         Err(ConfigFailureReason::Unavailable)
                                                     }
                                                 },
@@ -1765,6 +1955,111 @@ async fn run_channel_coordinator(
                                     });
                                     continue;
                                 }
+                                // First check whether `answer_req.entry` matches an active
+                                // screen-detected permission prompt (ADR-0086, SIGO-1036).
+                                enum ScreenAnswerClaim {
+                                    Claimed(ActiveScreenPermission),
+                                    Stale,
+                                    NotScreenPermission,
+                                }
+                                let screen_claim = {
+                                    if let Ok(mut guard) = screen_permissions_by_sub.lock() {
+                                        if let Some(perm) = guard.get_mut(&id)
+                                            && perm.entry_id == answer_req.entry
+                                        {
+                                            let key_allowed = answer_req.keys.len() == 1
+                                                && perm
+                                                    .allowed_keys
+                                                    .iter()
+                                                    .any(|k| k == &answer_req.keys[0]);
+                                            if perm.answered || !key_allowed {
+                                                ScreenAnswerClaim::Stale
+                                            } else {
+                                                perm.answered = true;
+                                                ScreenAnswerClaim::Claimed(perm.clone())
+                                            }
+                                        } else {
+                                            ScreenAnswerClaim::NotScreenPermission
+                                        }
+                                    } else {
+                                        ScreenAnswerClaim::NotScreenPermission
+                                    }
+                                };
+                                match screen_claim {
+                                    ScreenAnswerClaim::Claimed(perm) => {
+                                        let Some(adapter) = feeds
+                                            .get(&id)
+                                            .map(|active| Arc::clone(&active.adapter))
+                                        else {
+                                            let _ = out_tx.send(ChannelResponse {
+                                                id,
+                                                payload: Some(
+                                                    channel_response::Payload::AnswerFailed(
+                                                        AnswerFailedEvent {
+                                                            seq,
+                                                            reason: AnswerFailureReason::Stale
+                                                                as i32,
+                                                        },
+                                                    ),
+                                                ),
+                                            });
+                                            continue;
+                                        };
+                                        let st = Arc::clone(&state);
+                                        let cl = caller.clone();
+                                        let tx = out_tx.clone();
+                                        let int_tx = internal_tx.clone();
+                                        let perms_map = Arc::clone(&screen_permissions_by_sub);
+                                        let keys = answer_req.keys;
+                                        tokio::spawn(async move {
+                                            let outcome = answer_screen_permission(
+                                                &st,
+                                                &cl,
+                                                id,
+                                                &reference,
+                                                &adapter,
+                                                &perm,
+                                                &keys,
+                                                &perms_map,
+                                                &int_tx,
+                                            )
+                                            .await;
+                                            let payload = match outcome {
+                                                Ok(()) => channel_response::Payload::Answered(
+                                                    AnsweredEvent { seq },
+                                                ),
+                                                Err(reason) => {
+                                                    channel_response::Payload::AnswerFailed(
+                                                        AnswerFailedEvent {
+                                                            seq,
+                                                            reason: reason as i32,
+                                                        },
+                                                    )
+                                                }
+                                            };
+                                            let _ = tx.send(ChannelResponse {
+                                                id,
+                                                payload: Some(payload),
+                                            });
+                                        });
+                                        continue;
+                                    }
+                                    ScreenAnswerClaim::Stale => {
+                                        let _ = out_tx.send(ChannelResponse {
+                                            id,
+                                            payload: Some(
+                                                channel_response::Payload::AnswerFailed(
+                                                    AnswerFailedEvent {
+                                                        seq,
+                                                        reason: AnswerFailureReason::Stale as i32,
+                                                    },
+                                                ),
+                                            ),
+                                        });
+                                        continue;
+                                    }
+                                    ScreenAnswerClaim::NotScreenPermission => {}
+                                }
                                 let current_asked = asked_by_sub
                                     .lock()
                                     .ok()
@@ -1849,6 +2144,9 @@ async fn run_channel_coordinator(
     if let Ok(mut guard) = asked_by_sub.lock() {
         guard.clear();
     }
+    if let Ok(mut guard) = screen_permissions_by_sub.lock() {
+        guard.clear();
+    }
     uploads.close_all();
     references.clear();
 }
@@ -1909,7 +2207,8 @@ async fn answer_open_question(
         if let ScreenState::NeedsTerminal { reason } = adapter.detect_screen(&read.text) {
             let _ = internal_tx.send(InternalEvent::ScreenState {
                 id: sub_id,
-                needs_terminal: Some(reason),
+                state: ScreenState::NeedsTerminal { reason },
+                blocked_at_ms: None,
             });
             state
                 .inbox
@@ -1959,6 +2258,188 @@ async fn answer_open_question(
         state
             .inbox
             .restore_handler(&reference.core_id, &reference.address, previous);
+    }
+    outcome.result
+}
+
+fn unmark_screen_permission(
+    screen_permissions: &Arc<StdMutex<HashMap<u64, ActiveScreenPermission>>>,
+    sub_id: u64,
+    entry_id: &str,
+) {
+    if let Ok(mut guard) = screen_permissions.lock()
+        && let Some(cur) = guard.get_mut(&sub_id)
+        && cur.entry_id == entry_id
+    {
+        cur.answered = false;
+    }
+}
+
+fn remove_screen_permission(
+    screen_permissions: &Arc<StdMutex<HashMap<u64, ActiveScreenPermission>>>,
+    sub_id: u64,
+    entry_id: &str,
+) {
+    if let Ok(mut guard) = screen_permissions.lock()
+        && guard
+            .get(&sub_id)
+            .is_some_and(|cur| cur.entry_id == entry_id)
+    {
+        guard.remove(&sub_id);
+    }
+}
+
+/// Answers a screen-detected permission prompt (ADR-0086, SIGO-1036).
+///
+/// Re-reads the live terminal screen immediately before pressing keys to confirm the exact same
+/// permission prompt is still open; rejects with `Stale` and zero keys if it already closed or
+/// changed.
+#[allow(clippy::too_many_arguments)]
+async fn answer_screen_permission(
+    state: &Arc<DaemonRpcState>,
+    caller: &SessionCaller,
+    sub_id: u64,
+    reference: &ConversationTerminalRef,
+    adapter: &Arc<dyn ChatAdapter>,
+    perm: &ActiveScreenPermission,
+    keys: &[String],
+    screen_permissions: &Arc<StdMutex<HashMap<u64, ActiveScreenPermission>>>,
+    internal_tx: &mpsc::UnboundedSender<InternalEvent>,
+) -> Result<(), AnswerFailureReason> {
+    if !caller_may_control(state, caller) {
+        unmark_screen_permission(screen_permissions, sub_id, &perm.entry_id);
+        return Err(AnswerFailureReason::Forbidden);
+    }
+    if reference.environment_id != state.environment_id() {
+        unmark_screen_permission(screen_permissions, sub_id, &perm.entry_id);
+        return Err(AnswerFailureReason::Unavailable);
+    }
+    let Some(chosen_key) = keys.first().filter(|_| keys.len() == 1) else {
+        remove_screen_permission(screen_permissions, sub_id, &perm.entry_id);
+        return Err(AnswerFailureReason::Stale);
+    };
+
+    let holder = resolve_caller_holder(caller, &state.access);
+    let Ok(previous) = state.inbox.try_claim_answer_handler(
+        &reference.core_id,
+        &reference.address,
+        holder.clone(),
+        Some(perm.detected_at_ms),
+    ) else {
+        remove_screen_permission(screen_permissions, sub_id, &perm.entry_id);
+        return Err(AnswerFailureReason::Stale);
+    };
+
+    let Some(session) = find_live_local_core_for_terminal(state, reference).await else {
+        state
+            .inbox
+            .restore_handler(&reference.core_id, &reference.address, previous);
+        unmark_screen_permission(screen_permissions, sub_id, &perm.entry_id);
+        return Err(AnswerFailureReason::Unavailable);
+    };
+
+    let read = match session
+        .terminal_read(TerminalReadParams {
+            caller: None,
+            lines: Some(0),
+            terminal: reference.address.clone(),
+        })
+        .await
+    {
+        Ok(read) => read,
+        Err(_) => {
+            state
+                .inbox
+                .restore_handler(&reference.core_id, &reference.address, previous);
+            unmark_screen_permission(screen_permissions, sub_id, &perm.entry_id);
+            return Err(AnswerFailureReason::Unavailable);
+        }
+    };
+
+    match adapter.detect_screen(&read.text) {
+        ScreenState::PendingPermission(live_entry)
+            if ScreenPermissionFingerprint::from_entry(&live_entry) == perm.fingerprint
+                && permission_entry_allows_key(&live_entry, chosen_key) => {}
+        other => {
+            remove_screen_permission(screen_permissions, sub_id, &perm.entry_id);
+            let _ = internal_tx.send(InternalEvent::ScreenState {
+                id: sub_id,
+                state: other,
+                blocked_at_ms: None,
+            });
+            state
+                .inbox
+                .restore_handler(&reference.core_id, &reference.address, previous);
+            return Err(AnswerFailureReason::Stale);
+        }
+    }
+
+    let blocked_identity = session
+        .terminal_get(&reference.address)
+        .await
+        .ok()
+        .and_then(|term| {
+            let blocked = term
+                .status
+                .as_ref()
+                .is_some_and(|s| s.state == AgentStatusState::Blocked);
+            blocked
+                .then_some(term.status_ms)
+                .flatten()
+                .map(|blocked_at| (term.turn, blocked_at))
+        });
+
+    let check_perms = Arc::clone(screen_permissions);
+    let check_entry = perm.entry_id.clone();
+    let still_open = Box::new(move || {
+        let perms = Arc::clone(&check_perms);
+        let entry_id = check_entry.clone();
+        Box::pin(async move {
+            perms
+                .lock()
+                .ok()
+                .and_then(|g| g.get(&sub_id).map(|cur| cur.entry_id == entry_id))
+                .unwrap_or(false)
+        }) as crate::conversations::adapter::BoxFuture<'static, bool>
+    });
+
+    let outcome = adapter
+        .answer(AnswerContext {
+            session: &session,
+            terminal_address: &reference.address,
+            entry_id: &perm.entry_id,
+            keys,
+            still_open,
+        })
+        .await;
+
+    if outcome.pressed > 0 {
+        state
+            .inbox
+            .credit_chat_handler(&reference.core_id, &reference.address, holder.clone());
+        if let Some((turn, blocked_at)) = blocked_identity {
+            state.inbox.record_answered_request(
+                &reference.core_id,
+                &reference.address,
+                turn,
+                blocked_at,
+                holder,
+                Some(InboxQuickReplyInput {
+                    kind: InboxQuickReplyInputKind::Key as i32,
+                    value: chosen_key.clone(),
+                    keys: Vec::new(),
+                }),
+            );
+        }
+    } else {
+        state
+            .inbox
+            .restore_handler(&reference.core_id, &reference.address, previous);
+        if outcome.result == Err(AnswerFailureReason::Stale) {
+            remove_screen_permission(screen_permissions, sub_id, &perm.entry_id);
+        } else {
+            unmark_screen_permission(screen_permissions, sub_id, &perm.entry_id);
+        }
     }
     outcome.result
 }

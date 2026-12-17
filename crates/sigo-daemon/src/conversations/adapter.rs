@@ -426,6 +426,18 @@ pub enum ScreenState {
     NeedsTerminal { reason: NeedsTerminalReason },
 }
 
+/// Returns true when `key` is a valid single-key answer for a screen-detected [`PermissionEntry`]
+/// (an option's own key, `"enter"` for the default option, or `"esc"` when escape is supported).
+pub fn permission_entry_allows_key(entry: &PermissionEntry, key: &str) -> bool {
+    if key == "enter" {
+        return true;
+    }
+    if key == "esc" {
+        return entry.escape.is_some();
+    }
+    entry.options.iter().any(|opt| opt.key == key)
+}
+
 /// Default transcript question tracker shared by Claude Code, Codex, and test adapters.
 pub fn default_detect_open_question(
     mut current: Option<OpenQuestion>,
@@ -572,6 +584,13 @@ pub trait ChatAdapter: Send + Sync + 'static {
     /// via [`Self::detect_screen`] before sending input (true by default per ADR-0086).
     fn checks_screen_before_send(&self) -> bool {
         true
+    }
+
+    /// Whether permission requests for this agent are detected solely from the terminal screen
+    /// (zero hooks, ADR-0086). When `true`, `ReplyInbox` and `AnswerQuestion` re-read the terminal
+    /// screen immediately before sending keys to confirm a recognized permission prompt is open.
+    fn screen_only_permissions(&self) -> bool {
+        false
     }
 
     /// Inspects a terminal screen snapshot for input readiness, recognized prompts, or blocking

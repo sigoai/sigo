@@ -22,8 +22,16 @@ export type CardReplyOutcome =
   | { kind: "sent" }
   | { kind: "stale"; stale: StaleRequest }
   | { kind: "failed" }
+  | { kind: "forbidden" }
   | { kind: "refused" }
   | { kind: "unconfirmed" };
+
+/** 403 `control_denied`: the device may view this terminal but not send input to it (definitely not sent). */
+function isForbidden(error: unknown): boolean {
+  return (
+    error instanceof EnvironmentError && error.status === 403 && error.code === "control_denied"
+  );
+}
 
 /** 401 / revocation means "definitely not sent": inform the user that access is revoked rather than warning about a possible duplicate. */
 function isRefused(error: unknown): boolean {
@@ -85,6 +93,7 @@ export async function sendCardReply({
     return result.status === "sent" ? { kind: "sent" } : { kind: "stale", stale: result };
   } catch (error) {
     if (error instanceof InboxConnectionChanged) return { kind: "failed" };
+    if (isForbidden(error)) return { kind: "forbidden" };
     // Access refusal guarantees nothing was sent; only timeouts/disconnects leave delivery unknown without auto-resending.
     return isRefused(error) ? { kind: "refused" } : { kind: "unconfirmed" };
   }

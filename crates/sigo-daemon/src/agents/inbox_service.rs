@@ -39,10 +39,11 @@ use sigo_protocol::terminals::v1::{
     stream_inbox_display_response, stream_inbox_response,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_OUTCOME_UNKNOWN,
-    DOMAIN_CODE_REQUEST_UNAVAILABLE, DOMAIN_CODE_SESSION_ENDED, DOMAIN_CODE_SESSION_REQUIRED,
-    METHOD_INBOX_DECIDE_OPERATION_APPROVAL, METHOD_INBOX_GET, METHOD_INBOX_MARK,
-    METHOD_INBOX_PREVIEW, METHOD_INBOX_REPLY, METHOD_INBOX_STREAM, METHOD_INBOX_STREAM_DISPLAY,
+    DOMAIN_CODE_CONTROL_DENIED, DOMAIN_CODE_CORE_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
+    DOMAIN_CODE_OUTCOME_UNKNOWN, DOMAIN_CODE_REQUEST_UNAVAILABLE, DOMAIN_CODE_SESSION_ENDED,
+    DOMAIN_CODE_SESSION_REQUIRED, METHOD_INBOX_DECIDE_OPERATION_APPROVAL, METHOD_INBOX_GET,
+    METHOD_INBOX_MARK, METHOD_INBOX_PREVIEW, METHOD_INBOX_REPLY, METHOD_INBOX_STREAM,
+    METHOD_INBOX_STREAM_DISPLAY,
 };
 use sigo_records::records::ControlHolder;
 use tokio::sync::{Mutex, watch};
@@ -57,6 +58,9 @@ use crate::agents::inbox_store::{InboxEntryIdentity, InboxMarksStore, PersistedM
 use crate::agents::projection::{
     ANSWER_KEY_PAUSE_MS, AgentProjectionManager, is_valid_quick_reply_key,
     is_valid_quick_reply_keys, is_valid_quick_reply_text,
+};
+use crate::conversations::adapter::{
+    ChatAdapterRegistry, ScreenState, permission_entry_allows_key,
 };
 use crate::notifications::NotificationsManager;
 use crate::notifications::handoff::DesktopHandoffTracker;
@@ -321,6 +325,13 @@ pub(crate) struct InboxHandlerRecord {
     holder: ControlHolder,
     at: u64,
     input: Option<InboxQuickReplyInput>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AnsweredRequestRecord {
+    turn: u64,
+    blocked_at: u64,
+    handler: InboxHandlerRecord,
 }
 
 #[derive(Debug, Clone)]
@@ -716,6 +727,7 @@ pub struct InboxService {
     replay: Arc<StdMutex<InboxReplay>>,
     display_replay: Arc<StdMutex<InboxDisplayReplay>>,
     handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
+    answered_requests: Arc<StdMutex<HashMap<String, AnsweredRequestRecord>>>,
     seen_locks: Arc<StdMutex<HashMap<String, Arc<Mutex<()>>>>>,
 }
 
@@ -731,6 +743,7 @@ impl InboxService {
             replay: Arc::new(StdMutex::new(InboxReplay::new())),
             display_replay: Arc::new(StdMutex::new(InboxDisplayReplay::new())),
             handlers: Arc::new(StdMutex::new(HashMap::new())),
+            answered_requests: Arc::new(StdMutex::new(HashMap::new())),
             seen_locks: Arc::new(StdMutex::new(HashMap::new())),
         }
     }
@@ -1489,6 +1502,61 @@ impl InboxService {
         );
     }
 
+    /// Marks `(core_id, address, turn, blocked_at)` as already answered so subsequent or
+    /// concurrent `ReplyInbox` calls lose the race and send zero keys (first answer wins).
+    pub(crate) fn record_answered_request(
+        &self,
+        core_id: &str,
+        address: &str,
+        turn: u64,
+        blocked_at: u64,
+        holder: ControlHolder,
+        input: Option<InboxQuickReplyInput>,
+    ) {
+        let key = format!("{core_id}\0{address}");
+        let mut guard = self
+            .answered_requests
+            .lock()
+            .expect("answered_requests lock");
+        if guard.len() >= MAX_HANDLER_RECORDS
+            && !guard.contains_key(&key)
+            && let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, rec)| rec.handler.at)
+                .map(|(k, _)| k.clone())
+        {
+            guard.remove(&oldest_key);
+        }
+        guard.insert(
+            key,
+            AnsweredRequestRecord {
+                turn,
+                blocked_at,
+                handler: InboxHandlerRecord {
+                    holder,
+                    at: now_unix_ms(),
+                    input,
+                },
+            },
+        );
+    }
+
+    fn answered_request_handler(
+        &self,
+        core_id: &str,
+        address: &str,
+        turn: u64,
+        blocked_at: u64,
+    ) -> Option<InboxHandlerInfo> {
+        let key = format!("{core_id}\0{address}");
+        self.answered_requests
+            .lock()
+            .expect("answered_requests lock")
+            .get(&key)
+            .filter(|rec| rec.turn == turn && rec.blocked_at == blocked_at)
+            .map(|rec| handler_to_proto(&rec.handler))
+    }
+
     /// Handles `InboxService/PreviewInbox` (ADR-0007 quick reply verification + trailing lines).
     pub async fn preview_inbox(
         &self,
@@ -1600,6 +1668,7 @@ impl InboxService {
         holder: ControlHolder,
         caller: &SessionCaller,
         access: &AccessManager,
+        chat_adapters: &ChatAdapterRegistry,
     ) -> Result<ReplyInboxResponse, Trailer> {
         let Some(proto_request) = req.request else {
             return Err(Trailer::error(
@@ -1677,6 +1746,28 @@ impl InboxService {
             ));
         }
 
+        // Serialize concurrent replies targeting the same terminal so the first answer wins and
+        // any losing racer sees the request already handled without sending duplicate keys.
+        let reply_lock = self.terminal_lock(&request.reference.core_id, &request.reference.address);
+        let _reply_guard = reply_lock.lock().await;
+
+        if let Some(existing_handler) = self.answered_request_handler(
+            &request.reference.core_id,
+            &request.reference.address,
+            request.turn,
+            request.blocked_at,
+        ) {
+            let agent = self
+                .agents
+                .current()
+                .and_then(|proj| agent_summary_of(&proj, &request.reference));
+            return Ok(ReplyInboxResponse {
+                status: InboxRequestStatus::Handled as i32,
+                agent,
+                handler: Some(existing_handler),
+            });
+        }
+
         // Record that this device is replying before sending input so the push loop will not send
         // "Handled elsewhere" back to the replying device when the request transitions to handled.
         if let SessionCaller::Relay(ctx) = caller {
@@ -1736,19 +1827,6 @@ impl InboxService {
             ));
         }
 
-        // Record that this device is replying before sending input so the push loop will not send
-        // "Handled elsewhere" back to the replying device when the request transitions to handled.
-        if let SessionCaller::Relay(ctx) = caller {
-            let notif = self
-                .notifications
-                .lock()
-                .expect("inbox notifications lock")
-                .clone();
-            if let Some(notifications) = notif {
-                notifications.record_replied(&ctx.device_id, &request);
-            }
-        }
-
         let Some(session) = sessions.get(&request.reference.core_id) else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
@@ -1756,6 +1834,65 @@ impl InboxService {
                 "Target herdr-core instance is unavailable.",
             ));
         };
+
+        // For screen-only permission adapters (ADR-0086, e.g. `agy`), re-read the terminal screen
+        // right before sending keys to confirm a recognized permission prompt is still open and
+        // accepts the chosen key; reject cleanly with zero keys if it already closed or changed.
+        let screen_adapter = projected
+            .inbox
+            .entries
+            .iter()
+            .find(|entry| entry.reference == request.reference)
+            .and_then(|entry| entry.agent.as_deref())
+            .and_then(|app| chat_adapters.get(app))
+            .filter(|adapter| adapter.screen_only_permissions());
+        if let Some(adapter) = screen_adapter {
+            let screen_text = match tokio::time::timeout(
+                QUICK_REPLY_TIMEOUT,
+                session.terminal_read(TerminalReadParams {
+                    caller: None,
+                    lines: Some(0),
+                    terminal: request.reference.address.clone(),
+                }),
+            )
+            .await
+            {
+                Ok(Ok(read)) => read.text,
+                _ => {
+                    return Err(Trailer::error(
+                        StatusCode::Unavailable,
+                        DOMAIN_CODE_CORE_UNAVAILABLE,
+                        "Failed to read terminal screen from herdr-core.",
+                    ));
+                }
+            };
+            let screen_matches = match adapter.detect_screen(&screen_text) {
+                ScreenState::PendingPermission(live_perm) => match input_kind {
+                    InboxQuickReplyInputKind::Key => {
+                        permission_entry_allows_key(&live_perm, &input.value)
+                    }
+                    InboxQuickReplyInputKind::Keys => input
+                        .keys
+                        .iter()
+                        .all(|key| permission_entry_allows_key(&live_perm, key)),
+                    InboxQuickReplyInputKind::Text | InboxQuickReplyInputKind::Unspecified => false,
+                },
+                ScreenState::Ready
+                | ScreenState::RecognizedPrompt
+                | ScreenState::NeedsTerminal { .. } => false,
+            };
+            if !screen_matches {
+                return Ok(ReplyInboxResponse {
+                    status: InboxRequestStatus::Handled as i32,
+                    agent: agent_summary_of(&projected, &request.reference),
+                    handler: self.handler_since(
+                        &request.reference.core_id,
+                        &request.reference.address,
+                        request.blocked_at,
+                    ),
+                });
+            }
+        }
 
         let recorded_input = if input_kind == InboxQuickReplyInputKind::Keys {
             None
@@ -1766,9 +1903,9 @@ impl InboxService {
             &request.reference.core_id,
             &request.reference.address,
             InboxHandlerRecord {
-                holder,
+                holder: holder.clone(),
                 at: now_unix_ms(),
-                input: recorded_input,
+                input: recorded_input.clone(),
             },
         );
 
@@ -1884,7 +2021,16 @@ impl InboxService {
                     "Failed to send quick reply to herdr-core.",
                 ));
             }
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => {
+                self.record_answered_request(
+                    &request.reference.core_id,
+                    &request.reference.address,
+                    request.turn,
+                    request.blocked_at,
+                    holder,
+                    recorded_input,
+                );
+            }
         }
 
         if !caller.is_authorized_workbench_caller(access) {
@@ -2311,6 +2457,13 @@ pub fn register_inbox_handlers_for_caller(
             let caller = caller.clone();
             async move {
                 caller.require_workbench_access(&state.access)?;
+                if !caller.is_local_owner() && !state.allow_remote_writes {
+                    return Err(Trailer::error(
+                        StatusCode::PermissionDenied,
+                        DOMAIN_CODE_CONTROL_DENIED,
+                        "This device can view this terminal but not type into it.",
+                    ));
+                }
                 let req = ReplyInboxRequest::decode(body.as_slice()).map_err(|err| {
                     Trailer::error(
                         StatusCode::InvalidArgument,
@@ -2321,7 +2474,7 @@ pub fn register_inbox_handlers_for_caller(
                 let holder = resolve_caller_holder(&caller, &state.access);
                 let resp = state
                     .inbox
-                    .reply_inbox(req, holder, &caller, &state.access)
+                    .reply_inbox(req, holder, &caller, &state.access, &state.chat_adapters)
                     .await?;
                 Ok(resp.encode_to_vec())
             }

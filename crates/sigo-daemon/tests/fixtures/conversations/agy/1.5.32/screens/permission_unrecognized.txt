@@ -1,0 +1,7 @@
+Requesting permission for:
+   rm -rf /tmp/scratch-dir
+
+Confirm destructive operation?
+  [y] Allow once   [a] Always allow   [n] Cancel
+
+esc to cancel
