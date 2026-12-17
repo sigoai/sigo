@@ -40,6 +40,8 @@ use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::task::JoinError;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use self::adapters::is_session_resume_error_text;
@@ -227,6 +229,8 @@ pub struct TurnEngine {
     published_readiness: Arc<Mutex<HashMap<String, String>>>,
     tasks: Arc<Mutex<Option<Weak<TaskCoordinator>>>>,
     proofs: Arc<Mutex<Option<Weak<ProofCoordinator>>>>,
+    active_turns_token: CancellationToken,
+    turn_tracker: TaskTracker,
 }
 
 impl TurnEngine {
@@ -238,6 +242,31 @@ impl TurnEngine {
         model_access: Option<Arc<ModelAccessServiceState>>,
         activity: RuntimeActivityTracker,
         revision: Arc<AtomicI64>,
+    ) -> Self {
+        Self::new_with_lifecycle(
+            environment_id,
+            environment_name,
+            bot_store,
+            files,
+            model_access,
+            activity,
+            revision,
+            CancellationToken::new(),
+            TaskTracker::new(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_lifecycle(
+        environment_id: String,
+        environment_name: Option<String>,
+        bot_store: BotStore,
+        files: BotFileStore,
+        model_access: Option<Arc<ModelAccessServiceState>>,
+        activity: RuntimeActivityTracker,
+        revision: Arc<AtomicI64>,
+        active_turns_token: CancellationToken,
+        turn_tracker: TaskTracker,
     ) -> Self {
         let turn_store = TurnStore::new(bot_store.sqlite().clone());
         let (events_tx, _) = broadcast::channel(512);
@@ -258,6 +287,8 @@ impl TurnEngine {
             published_readiness: Arc::new(Mutex::new(HashMap::new())),
             tasks: Arc::new(Mutex::new(None)),
             proofs: Arc::new(Mutex::new(None)),
+            active_turns_token,
+            turn_tracker,
         };
         let computer_name = engine
             .environment_name
@@ -993,7 +1024,7 @@ impl TurnEngine {
         let engine = self.clone();
         let turn_for_bg = outcome.turn.clone();
         let user_item_id = outcome.user_item.id.clone();
-        tokio::spawn(async move {
+        self.turn_tracker.spawn(async move {
             engine
                 .execute_turn_async(turn_for_bg, Some(user_item_id), None)
                 .await;
@@ -1347,7 +1378,7 @@ impl TurnEngine {
                 // Resume parked guardrail turn OR retry failed turn!
                 if let Some(resumed) = resumed_turn {
                     let engine = self.clone();
-                    tokio::spawn(async move {
+                    self.turn_tracker.spawn(async move {
                         engine.resume_parked_turn_async(*resumed).await;
                     });
                 } else if card.kind == "error"
@@ -1557,7 +1588,7 @@ impl TurnEngine {
             let engine = self.clone();
             let turn = outcome.turn.clone();
             let user_item_id = outcome.user_item.id.clone();
-            tokio::spawn(async move {
+            self.turn_tracker.spawn(async move {
                 engine
                     .execute_turn_async(turn, Some(user_item_id), None)
                     .await;
@@ -1716,7 +1747,7 @@ impl TurnEngine {
         if let Some(turn) = inserted {
             let engine = self.clone();
             let item_id = user_item.id.clone();
-            tokio::spawn(async move {
+            self.turn_tracker.spawn(async move {
                 engine.execute_turn_async(turn, Some(item_id), None).await;
             });
         }
@@ -1820,12 +1851,17 @@ impl TurnEngine {
         let started_at = initial_turn.started_at;
 
         // Register active turn tracker & emit initial status part.
-        let cancel_rx = {
+        let turn_token = self.active_turns_token.child_token();
+        let (cancel_tx, cancel_rx) = {
             let mut active = self.active_turns.lock_unpoisoned();
             let state = ActiveTurnState::new(turn_id.clone(), started_at);
+            let tx = state.cancel_tx.clone();
+            if turn_token.is_cancelled() {
+                tx.send_replace(true);
+            }
             let rx = state.cancel_tx.subscribe();
             active.insert(bot_id.clone(), state);
-            rx
+            (tx, rx)
         };
         let rev = self.next_revision();
         self.emit_event(
@@ -1994,7 +2030,7 @@ impl TurnEngine {
                 let engine_for_stream = self.clone();
                 let bot_for_stream = bot_id.clone();
                 let turn_for_stream = turn_id.clone();
-                let stream_task = tokio::spawn(async move {
+                let stream_task = self.turn_tracker.spawn(async move {
                     while let Some(evt) = ev_rx.recv().await {
                         engine_for_stream.apply_provider_stream_event(
                             &bot_for_stream,
@@ -2015,8 +2051,23 @@ impl TurnEngine {
                     mcp_executor: mcp_executor.clone(),
                 };
 
-                step_outcome =
-                    Box::pin(invoke_brain_provider(invoke_req, ev_tx, cancel_rx.clone())).await;
+                step_outcome = {
+                    let mut invoke =
+                        Box::pin(invoke_brain_provider(invoke_req, ev_tx, cancel_rx.clone()));
+                    let mut forwarded = turn_token.is_cancelled();
+                    if forwarded {
+                        cancel_tx.send_replace(true);
+                    }
+                    loop {
+                        tokio::select! {
+                            outcome = &mut invoke => break outcome,
+                            () = turn_token.cancelled(), if !forwarded => {
+                                forwarded = true;
+                                cancel_tx.send_replace(true);
+                            }
+                        }
+                    }
+                };
                 let _ = stream_task.await;
 
                 // If a resumed delta session failed because the provider's CLI session is missing

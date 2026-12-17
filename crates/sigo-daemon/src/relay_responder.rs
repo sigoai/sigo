@@ -42,6 +42,8 @@ use sigo_types::time::{Clock, SystemClock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::store::StoredDeviceTrust;
@@ -460,6 +462,38 @@ pub async fn accept_relay_channel(
     identity: Arc<EnvironmentSigner>,
     mut disconnect_rx: watch::Receiver<bool>,
 ) {
+    let session_token = CancellationToken::new();
+    let mut accept = std::pin::pin!(accept_relay_channel_with_token(
+        carrier,
+        router,
+        environment_id,
+        identity,
+        session_token.clone(),
+    ));
+    let mut disconnect_forwarded = false;
+    loop {
+        tokio::select! {
+            () = &mut accept => break,
+            _ = disconnect_rx.wait_for(|&v| v), if !disconnect_forwarded => {
+                disconnect_forwarded = true;
+                session_token.cancel();
+            }
+        }
+    }
+}
+
+/// Terminates one Noise NK + mux Secure channel responder session over a Relay carrier bound to
+/// `session_token` (`daemon_token -> relay_subsystem_token -> session_token -> rpc_call_token`).
+///
+/// Device revocation cancels `session_token` immediately so every active RPC call and early-push
+/// stream on this session terminates cleanly and drains its [`TaskTracker`] before exit.
+pub async fn accept_relay_channel_with_token(
+    carrier: CarrierParts,
+    router: Arc<DaemonRouter>,
+    environment_id: String,
+    identity: Arc<EnvironmentSigner>,
+    session_token: CancellationToken,
+) {
     let rpc_state = Arc::clone(router.state());
     let key_set =
         match load_or_rotate_channel_keys(&rpc_state.state_dir, &environment_id, &identity) {
@@ -547,6 +581,8 @@ pub async fn accept_relay_channel(
     };
 
     let session = tokio::select! {
+        biased;
+        () = session_token.cancelled() => return,
         res = MuxSession::accept_responder(carrier, config, options) => match res {
             Ok(session) => session,
             Err(err) => {
@@ -554,19 +590,21 @@ pub async fn accept_relay_channel(
                 return;
             }
         },
-        _ = disconnect_rx.wait_for(|&v| v) => return,
     };
 
     if known_revoked.load(Ordering::SeqCst) {
         let _ = tokio::select! {
+            biased;
+            () = session_token.cancelled() => false,
             res = session.authenticated() => res.is_ok(),
-            _ = disconnect_rx.wait_for(|&v| v) => false,
         };
+        session_token.cancel();
         session.close("device revoked");
         return;
     }
 
     let Some(peer_device) = session.peer_device() else {
+        session_token.cancel();
         session.close("missing peer device");
         return;
     };
@@ -577,6 +615,7 @@ pub async fn accept_relay_channel(
         match (watch.is_revoked(), enrollment) {
             (false, Some(added_at)) => Some((watch, added_at)),
             _ => {
+                session_token.cancel();
                 session.close("device revoked");
                 return;
             }
@@ -605,29 +644,27 @@ pub async fn accept_relay_channel(
             .and_then(|outbox| outbox.scope()),
     );
 
-    let (early_close_tx, early_close_rx) = watch::channel(false);
-    let early_task = if peer_device.admission == PeerAdmission::Trusted
+    let session_tracker = TaskTracker::new();
+    if peer_device.admission == PeerAdmission::Trusted
         && relay_ctx.is_active_trusted(&rpc_state.access)
         && let Some(resume_cursor) = early_inbox_intent.lock_unpoisoned().take()
     {
         // ADR-0066: push initial Inbox snapshot/resume on server-initiated even stream ID 2
         // immediately after Flight 2 (before waiting for initiator AUTH_ACK).
-        rpc_state.inbox.spawn_early_subscribe_with_cursor(
+        let _ = rpc_state.inbox.spawn_early_subscribe_with_cursor(
             &session,
             resume_cursor,
-            early_close_rx,
+            &session_tracker,
+            session_token.clone(),
             true,
             true,
-        )
-    } else {
-        None
-    };
+        );
+    }
 
     let mut pre_auth_rev_rx = relay_ctx.revocation_receiver();
     let auth_ok = tokio::select! {
-        res = session.authenticated() => res.is_ok(),
-        _ = disconnect_rx.wait_for(|&v| v) => {
-            let _ = early_close_tx.send(true);
+        biased;
+        () = session_token.cancelled() => {
             session.close("relay disconnected");
             false
         }
@@ -638,16 +675,16 @@ pub async fn accept_relay_channel(
                 std::future::pending::<()>().await;
             }
         }, if pre_auth_rev_rx.is_some() => {
-            let _ = early_close_tx.send(true);
+            session_token.cancel();
             session.close("device revoked");
             false
         }
+        res = session.authenticated() => res.is_ok(),
     };
     if !auth_ok {
-        let _ = early_close_tx.send(true);
-        if let Some(handle) = early_task {
-            handle.abort();
-        }
+        session_token.cancel();
+        session_tracker.close();
+        session_tracker.wait().await;
         return;
     }
 
@@ -659,15 +696,14 @@ pub async fn accept_relay_channel(
         relay_ctx,
         logout_rx,
         revocation_rx_rx,
-        disconnect_rx,
-        early_close_tx,
-        early_task,
+        session_token,
+        session_tracker,
     )
     .await;
 }
 
-/// Runs the Relay Noise NK mux stream dispatcher with strict `SessionCaller::Relay` isolation
-/// and live `AccessRevocationWatch` session teardown.
+/// Runs the Relay Noise NK mux stream dispatcher with strict `SessionCaller::Relay` isolation,
+/// `session_token -> rpc_call_token` cancellation, and live `AccessRevocationWatch` linkage.
 #[allow(clippy::too_many_arguments)]
 async fn serve_relay_mux_session(
     session: MuxSession,
@@ -675,46 +711,29 @@ async fn serve_relay_mux_session(
     relay_ctx: Arc<RelayDeviceContext>,
     mut logout_rx: watch::Receiver<bool>,
     mut revocation_rx_rx: watch::Receiver<Option<watch::Receiver<bool>>>,
-    mut disconnect_rx: watch::Receiver<bool>,
-    early_close_tx: watch::Sender<bool>,
-    early_task: Option<tokio::task::JoinHandle<()>>,
+    session_token: CancellationToken,
+    session_tracker: TaskTracker,
 ) {
     let rpc_state = Arc::clone(router.state());
     let dispatch_caller = Arc::new(SessionCaller::Relay(Arc::clone(&relay_ctx)));
-
-    let dispatch_session = session.clone();
-    let dispatch = tokio::spawn(async move {
-        while let Some(mux_stream) = dispatch_session.accept_stream().await {
-            if decode_open_header(&mux_stream.options().metadata).is_ok() {
-                let (router, caller) = (Arc::clone(&router), Arc::clone(&dispatch_caller));
-                tokio::spawn(async move {
-                    router.dispatch_stream(mux_stream, &caller).await;
-                });
-                continue;
-            }
-            mux_stream.reset();
-        }
-    });
 
     let mut active_revocation_rx = revocation_rx_rx.borrow().clone();
     let untrusted_deadline =
         tokio::time::Instant::now() + Duration::from_millis(APPROVAL_LIFETIME_MS as u64);
     let mut logged_out = false;
+    let mut close_reason: Option<&'static str> = None;
 
     loop {
         if active_revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
-            session.close("device revoked");
+            session_token.cancel();
+            close_reason = Some("device revoked");
             break;
         }
         let is_trusted_now = active_revocation_rx.is_some();
         tokio::select! {
-            _ = session.closed() => break,
-            _ = disconnect_rx.wait_for(|&v| v) => {
-                session.close("daemon disconnecting channel");
-                break;
-            }
-            _ = logout_rx.wait_for(|&v| v) => {
-                logged_out = true;
+            biased;
+            () = session_token.cancelled() => {
+                close_reason = Some("daemon disconnecting channel");
                 break;
             }
             revoked_now = async {
@@ -725,21 +744,47 @@ async fn serve_relay_mux_session(
                 }
             }, if active_revocation_rx.is_some() => {
                 if revoked_now {
-                    session.close("device revoked");
+                    session_token.cancel();
+                    close_reason = Some("device revoked");
                     break;
                 }
                 // Watch sender dropped without revoking (e.g. graceful logout); let `logout_rx`
                 // flush the Logout response before tearing down the mux session.
                 active_revocation_rx = None;
             }
+            _ = logout_rx.wait_for(|&v| v) => {
+                logged_out = true;
+                break;
+            }
+            _ = session.closed() => break,
             changed = revocation_rx_rx.changed() => {
                 if changed.is_ok() {
                     active_revocation_rx = revocation_rx_rx.borrow().clone();
                 }
             }
             _ = tokio::time::sleep_until(untrusted_deadline), if !is_trusted_now => {
-                session.close("untrusted channel expired");
+                session_token.cancel();
+                close_reason = Some("untrusted channel expired");
                 break;
+            }
+            accepted = session.accept_stream() => {
+                let Some(mux_stream) = accepted else {
+                    break;
+                };
+                if decode_open_header(&mux_stream.options().metadata).is_ok() {
+                    let (router, caller, call_parent) = (
+                        Arc::clone(&router),
+                        Arc::clone(&dispatch_caller),
+                        session_token.clone(),
+                    );
+                    session_tracker.spawn(async move {
+                        router
+                            .dispatch_stream_with_token(mux_stream, &caller, &call_parent)
+                            .await;
+                    });
+                } else {
+                    mux_stream.reset();
+                }
             }
         }
     }
@@ -748,48 +793,106 @@ async fn serve_relay_mux_session(
         // Allow the Logout unary response frame and trailer to flush before closing;
         // `RelayDeviceContext::logged_out` already rejects all subsequent RPCs synchronously.
         tokio::time::sleep(Duration::from_millis(50)).await;
+        session_token.cancel();
         session.close("device logged out");
+        session_tracker.close();
+        session_tracker.wait().await;
+    } else if close_reason == Some("device revoked") {
+        // Give active RPC/raw-stream handlers a brief window to emit `device_revoked` /
+        // `AccessRevoked` before closing the outer mux session, then drain the tracker fully.
+        session_token.cancel();
+        session_tracker.close();
+        let _ = tokio::time::timeout(Duration::from_millis(250), session_tracker.wait()).await;
+        session.close("device revoked");
+        session_tracker.wait().await;
+    } else {
+        session_token.cancel();
+        if let Some(reason) = close_reason {
+            session.close(reason);
+        }
+        session_tracker.close();
+        session_tracker.wait().await;
     }
 
-    let _ = early_close_tx.send(true);
-    if let Some(handle) = early_task {
-        handle.abort();
-    }
-    dispatch.abort();
     relay_ctx.record_activity(&rpc_state.access);
 }
 
 /// Shared mux stream dispatcher for Relay Noise NK sessions and `/api/channel/local` plaintext sessions.
 ///
-/// Uses a dedicated spawned task per stream (never cancelling `MuxStream::recv()` in `tokio::select!`).
+/// Uses a dedicated tracked task per stream (never cancelling `MuxStream::recv()` in `tokio::select!`).
 pub async fn serve_mux_session(
     session: MuxSession,
     router: Arc<DaemonRouter>,
     peer: PeerCredentials,
     mut disconnect_rx: watch::Receiver<bool>,
 ) {
-    let dispatch_session = session.clone();
-    let dispatch_caller = Arc::new(SessionCaller::Local(peer));
-    let dispatch = tokio::spawn(async move {
-        while let Some(mux_stream) = dispatch_session.accept_stream().await {
-            if decode_open_header(&mux_stream.options().metadata).is_ok() {
-                let (router, caller) = (Arc::clone(&router), Arc::clone(&dispatch_caller));
-                tokio::spawn(async move {
-                    router.dispatch_stream(mux_stream, &caller).await;
-                });
-                continue;
+    let session_token = CancellationToken::new();
+    let mut serve = std::pin::pin!(serve_mux_session_with_token(
+        session,
+        router,
+        peer,
+        session_token.clone(),
+    ));
+    let mut disconnect_forwarded = false;
+    loop {
+        tokio::select! {
+            () = &mut serve => break,
+            _ = disconnect_rx.wait_for(|&v| v), if !disconnect_forwarded => {
+                disconnect_forwarded = true;
+                session_token.cancel();
             }
-            mux_stream.reset();
-        }
-    });
-
-    tokio::select! {
-        _ = session.closed() => {}
-        _ = disconnect_rx.wait_for(|&v| v) => {
-            session.close("daemon disconnecting channel");
         }
     }
-    dispatch.abort();
+}
+
+/// Variant of [`serve_mux_session`] bound to `session_token` (`subsystem_token -> session_token ->
+/// rpc_call_token`) running every stream inside an owned [`TaskTracker`].
+pub async fn serve_mux_session_with_token(
+    session: MuxSession,
+    router: Arc<DaemonRouter>,
+    peer: PeerCredentials,
+    session_token: CancellationToken,
+) {
+    let dispatch_caller = Arc::new(SessionCaller::Local(peer));
+    let session_tracker = TaskTracker::new();
+    let mut cancelled_by_token = false;
+
+    loop {
+        tokio::select! {
+            biased;
+            () = session_token.cancelled() => {
+                cancelled_by_token = true;
+                break;
+            }
+            _ = session.closed() => break,
+            accepted = session.accept_stream() => {
+                let Some(mux_stream) = accepted else {
+                    break;
+                };
+                if decode_open_header(&mux_stream.options().metadata).is_ok() {
+                    let (router, caller, call_parent) = (
+                        Arc::clone(&router),
+                        Arc::clone(&dispatch_caller),
+                        session_token.clone(),
+                    );
+                    session_tracker.spawn(async move {
+                        router
+                            .dispatch_stream_with_token(mux_stream, &caller, &call_parent)
+                            .await;
+                    });
+                } else {
+                    mux_stream.reset();
+                }
+            }
+        }
+    }
+
+    session_token.cancel();
+    if cancelled_by_token {
+        session.close("daemon disconnecting channel");
+    }
+    session_tracker.close();
+    session_tracker.wait().await;
 }
 
 /// Upgrades a loopback HTTP WebSocket request on `/api/channel/local` (subprotocol
@@ -889,13 +992,18 @@ pub async fn handle_local_channel_upgrade(
     stream.write_all(response.as_bytes()).await?;
     stream.flush().await?;
 
-    let Ok(carrier) = local_ws_carrier(stream) else {
+    let ws_tracker = TaskTracker::new();
+    let Ok(carrier) = local_ws_carrier(stream, &ws_tracker) else {
+        ws_tracker.close();
+        ws_tracker.wait().await;
         return Ok(());
     };
     let session =
         MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
     let local_owner = PeerCredentials::loopback_owner(0);
     serve_mux_session(session, router, local_owner, shutdown).await;
+    ws_tracker.close();
+    ws_tracker.wait().await;
     Ok(())
 }
 
@@ -1006,7 +1114,7 @@ fn sha1_digest(data: &[u8]) -> [u8; 20] {
 }
 
 /// Minimal RFC 6455 binary WebSocket frame carrier for `/api/channel/local` (server-side: masked inbound, unmasked outbound).
-fn local_ws_carrier(stream: TcpStream) -> Result<CarrierParts, MuxError> {
+fn local_ws_carrier(stream: TcpStream, tracker: &TaskTracker) -> Result<CarrierParts, MuxError> {
     let (mut reader, mut writer) = stream.into_split();
     let closer = CarrierCloser::new();
     let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(64);
@@ -1014,7 +1122,7 @@ fn local_ws_carrier(stream: TcpStream) -> Result<CarrierParts, MuxError> {
 
     // Writer task (server sends unmasked binary/pong/close frames).
     let w_closer = closer.clone();
-    tokio::spawn(async move {
+    tracker.spawn(async move {
         loop {
             tokio::select! {
                 maybe = out_rx.recv() => {
@@ -1038,11 +1146,16 @@ fn local_ws_carrier(stream: TcpStream) -> Result<CarrierParts, MuxError> {
     // Reader task (client-to-server frames MUST be masked per RFC 6455 §5.1).
     let r_closer = closer.clone();
     let pong_tx = out_tx.clone();
-    tokio::spawn(async move {
+    tracker.spawn(async move {
         let mut fragmented: Option<Vec<u8>> = None;
         loop {
             let mut hdr = [0u8; 2];
-            if reader.read_exact(&mut hdr).await.is_err() {
+            let read_ok = tokio::select! {
+                biased;
+                _ = r_closer.closed() => false,
+                res = reader.read_exact(&mut hdr) => res.is_ok(),
+            };
+            if !read_ok {
                 r_closer.close("local websocket closed");
                 break;
             }

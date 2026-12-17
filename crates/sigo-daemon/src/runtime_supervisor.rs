@@ -48,6 +48,8 @@ use sigo_types::sync::MutexExt;
 use tokio::net::UnixStream;
 use tokio::process::Command as TokioCommand;
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
 
 use crate::health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, startup_retry_delay_ms_with_bounds,
@@ -951,19 +953,37 @@ impl RuntimeSupervisor {
     pub async fn forward_rpc_stream(
         &self,
         incoming: MuxStream,
+        header: OpenHeader,
+        caller_kind: &'static str,
+    ) {
+        self.forward_rpc_stream_with_token(incoming, header, caller_kind, CancellationToken::new())
+            .await;
+    }
+
+    /// Variant of [`Self::forward_rpc_stream`] bound to a per-call [`CancellationToken`]
+    /// (`session_token -> rpc_call_token`).
+    pub async fn forward_rpc_stream_with_token(
+        &self,
+        incoming: MuxStream,
         mut header: OpenHeader,
         caller_kind: &'static str,
+        call_token: CancellationToken,
     ) {
         if header.trace_id.is_empty() {
             header.trace_id = new_trace_id();
         }
         let (method, trace_id) = (header.method.clone(), header.trace_id.clone());
         let stream_id = incoming.id();
-        let call = self.forward_call(incoming, header);
+        let call = self.forward_call(incoming, header, call_token);
         in_rpc_span(&method, stream_id, &trace_id, caller_kind, call).await;
     }
 
-    async fn forward_call(&self, incoming: MuxStream, header: OpenHeader) {
+    async fn forward_call(
+        &self,
+        incoming: MuxStream,
+        header: OpenHeader,
+        call_token: CancellationToken,
+    ) {
         let _guard = self.enter_in_flight();
         let active = match self.ensure_active(RuntimeWakeSource::Request).await {
             Ok(active) => active,
@@ -995,43 +1015,60 @@ impl RuntimeSupervisor {
         };
 
         let incoming = Arc::new(incoming);
+        let mut forwarders = JoinSet::new();
 
         // Client -> Runtime forwarding task.
         let c2r_in = Arc::clone(&incoming);
         let c2r_up = Arc::clone(&upstream);
-        let c2r = tokio::spawn(async move {
+        let c2r_cancel = call_token.clone();
+        forwarders.spawn(async move {
             loop {
-                match c2r_in.recv().await {
-                    Ok(Some(frame)) => {
-                        if c2r_up.send(frame).await.is_err() {
-                            break;
-                        }
-                    }
-                    Ok(None) => {
-                        c2r_up.close();
-                        break;
-                    }
-                    Err(_) => {
+                tokio::select! {
+                    biased;
+                    () = c2r_cancel.cancelled() => {
                         c2r_up.reset();
                         break;
                     }
+                    received = c2r_in.recv() => match received {
+                        Ok(Some(frame)) => {
+                            if c2r_up.send(frame).await.is_err() {
+                                break;
+                            }
+                        }
+                        Ok(None) => {
+                            c2r_up.close();
+                            break;
+                        }
+                        Err(_) => {
+                            c2r_up.reset();
+                            break;
+                        }
+                    }
                 }
             }
+            false
         });
 
         // Runtime -> Client forwarding task.
         let r2c_in = Arc::clone(&incoming);
         let r2c_up = Arc::clone(&upstream);
-        let r2c = tokio::spawn(async move {
+        let r2c_cancel = call_token.clone();
+        forwarders.spawn(async move {
             let mut saw_trailer = false;
             loop {
                 let received = tokio::select! {
-                    received = r2c_up.recv() => received,
+                    biased;
+                    () = r2c_cancel.cancelled() => {
+                        r2c_up.reset();
+                        r2c_in.reset();
+                        return true;
+                    }
                     // A unary caller half-closes at once, so the other task no longer sees a reset.
                     () = r2c_in.cancelled() => {
                         r2c_up.reset();
-                        return;
+                        return true;
                     }
+                    received = r2c_up.recv() => received,
                 };
                 match received {
                     Ok(Some(frame)) => {
@@ -1040,7 +1077,7 @@ impl RuntimeSupervisor {
                         }
                         if r2c_in.send(frame).await.is_err() {
                             r2c_up.reset();
-                            return;
+                            return true;
                         }
                     }
                     Ok(None) => {
@@ -1057,7 +1094,7 @@ impl RuntimeSupervisor {
                         } else {
                             r2c_in.close();
                         }
-                        return;
+                        return true;
                     }
                     Err(_) => {
                         if !saw_trailer {
@@ -1073,14 +1110,20 @@ impl RuntimeSupervisor {
                         } else {
                             r2c_in.close();
                         }
-                        return;
+                        return true;
                     }
                 }
             }
         });
 
-        let _ = r2c.await;
-        c2r.abort();
+        while let Some(res) = forwarders.join_next().await {
+            if matches!(res, Ok(true)) {
+                call_token.cancel();
+                forwarders.abort_all();
+                while forwarders.join_next().await.is_some() {}
+                break;
+            }
+        }
         if header.method.starts_with("/sigo.routines.v1.") {
             self.refresh_wake_schedule_from_db();
             self.notify_bots_changed();

@@ -10,7 +10,7 @@ import { git } from "./git.mjs";
 
 /** Global inputs that only configure the checks; they cannot change a compiled artifact. */
 const GLOBAL_CHECK_INPUT =
-  /^(?:(?:rustfmt|clippy|deny)\.toml$|\.config\/nextest\.toml$|tooling\/check\/rust-[^/]+\.mjs$)/;
+  /^(?:(?:rustfmt|clippy|deny)\.toml$|\.config\/nextest\.toml$|tooling\/check\/rust-[^/]+\.(?:mjs|json)$)/;
 const GLOBAL_BUILD_INPUT = /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|\.cargo\/)/;
 
 /** Files outside every crate that a build script or a test reads. */

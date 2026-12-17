@@ -37,7 +37,10 @@ pub use proofs::{
 pub use routines::{ROUTINES_SCHEMA_PLAN, RoutineStore, RoutinesRpc, RoutinesServiceState};
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
-pub use server::{RuntimeHostConfig, RuntimeHostError, serve_runtime_unix_stream};
+pub use server::{
+    RuntimeHostConfig, RuntimeHostError, RuntimeLifecycle, serve_runtime_unix_stream,
+    serve_runtime_unix_stream_with_lifecycle,
+};
 pub use skills::{SKILLS_SCHEMA_PLAN, SkillFileStore, SkillStore, SkillsRpc, SkillsServiceState};
 pub use snapshots::{
     BotSnapshotPublisher, BotSnapshotsRpc, BotSnapshotsServiceState, SnapshotPublisherConfig,

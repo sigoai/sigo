@@ -15,6 +15,8 @@ use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{mpsc, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::access::AccessManager;
 use crate::account_link::AccountLinker;
@@ -39,11 +41,11 @@ use crate::notifications::NotificationsManager;
 use crate::notifications::bot_push::SqliteBotPushSource;
 use crate::notifications::handoff::DesktopHandoffTracker;
 use crate::operation_approvals::OperationApprovals;
-use crate::relay_link::{RelayState, spawn_relay_supervisor};
+use crate::relay_link::{RelayState, RelayTimingConfig, spawn_relay_supervisor_tracked};
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{
     DaemonRpcState, ListenerStartMode, LocalRpcListener, RestartRequest,
-    start_local_rpc_listener_with_mode,
+    start_local_rpc_listener_with_token,
 };
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
@@ -106,6 +108,11 @@ pub struct RunningDaemon {
     pub runtime: RuntimeSupervisor,
     pub cloud_host: CloudHostReporter,
     state_dir: PathBuf,
+    daemon_token: CancellationToken,
+    loopback_token: CancellationToken,
+    relay_token: CancellationToken,
+    tracker: TaskTracker,
+    router: Arc<DaemonRouter>,
     shutdown_tx: watch::Sender<bool>,
     loopback: Option<RunningLoopback>,
     rpc_listener: Option<LocalRpcListener>,
@@ -114,6 +121,23 @@ pub struct RunningDaemon {
 }
 
 impl RunningDaemon {
+    /// Returns a clone of the process-root [`CancellationToken`] (`daemon_token -> subsystem_token
+    /// -> session_token -> rpc_call_token`).
+    pub fn daemon_token(&self) -> CancellationToken {
+        self.daemon_token.clone()
+    }
+
+    /// Returns a clone of the process-root [`TaskTracker`] owning daemon listener, gateway, and
+    /// Relay tasks.
+    pub fn task_tracker(&self) -> TaskTracker {
+        self.tracker.clone()
+    }
+
+    /// Returns the shared [`DaemonRouter`] mounted by this daemon.
+    pub fn router(&self) -> Arc<DaemonRouter> {
+        Arc::clone(&self.router)
+    }
+
     /// Probes `herdr-core` on demand.
     pub async fn probe_core(&self) -> CoreDiagnostics {
         self.streams.core_manager().probe_diagnostics().await
@@ -154,7 +178,7 @@ impl RunningDaemon {
         };
 
         // 1. Stop admission and keep the bound listener fd alive.
-        let (std_listener, close_clients_tx, socket_path) = listener.stop_and_take_listener().await;
+        let (std_listener, clients_drain, socket_path) = listener.stop_and_take_listener().await;
 
         // 2. Freeze core streams, drain frames into resume rings, export core fds.
         let (cores, streams, _owned_core_fds) = self.streams.export_for_handoff().await;
@@ -183,6 +207,8 @@ impl RunningDaemon {
             .map_err(|err| RestartError::WriteHandoff(Arc::new(err)))?;
 
         // 5. Release SQLite WAL instance lock cleanly right before launching replacement.
+        self.relay_token.cancel();
+        self.loopback_token.cancel();
         self.runtime.shutdown().await;
         self.workspace_replica.shutdown().await;
         self.notifications.shutdown().await;
@@ -208,7 +234,10 @@ impl RunningDaemon {
                         let _ = tx.send(Err(failure.clone()));
                         tokio::time::sleep(Duration::from_millis(15)).await;
                     }
-                    let _ = close_clients_tx.send(true);
+                    self.daemon_token.cancel();
+                    clients_drain.drain().await;
+                    self.tracker.close();
+                    self.tracker.wait().await;
                     return Err(failure);
                 }
             },
@@ -236,7 +265,10 @@ impl RunningDaemon {
                     let _ = tx.send(Err(failure.clone()));
                     tokio::time::sleep(Duration::from_millis(15)).await;
                 }
-                let _ = close_clients_tx.send(true);
+                self.daemon_token.cancel();
+                clients_drain.drain().await;
+                self.tracker.close();
+                self.tracker.wait().await;
                 return Err(failure);
             }
         };
@@ -248,13 +280,16 @@ impl RunningDaemon {
         };
 
         // 7. Send RPC reply (if triggered via RPC) and give it a brief moment to flush on the wire,
-        //    then close all remaining old client mux sessions so attached CLIs immediately reconnect
-        //    into the replacement daemon's inherited listener!
+        //    then cancel the root token and drain all tracked tasks so attached CLIs immediately
+        //    reconnect into the replacement daemon's inherited listener!
         if let Some(tx) = reply {
             let _ = tx.send(Ok(response));
             tokio::time::sleep(Duration::from_millis(15)).await;
         }
-        let _ = close_clients_tx.send(true);
+        self.daemon_token.cancel();
+        clients_drain.drain().await;
+        self.tracker.close();
+        self.tracker.wait().await;
         // Drop listener + core fd guards now that the child process has inherited them.
         drop(std_listener);
         tracing::info!(
@@ -266,14 +301,15 @@ impl RunningDaemon {
         Ok(response)
     }
 
-    /// Triggers graceful shutdown, waits for the Unix listener to stop, closes streams, and
-    /// releases the instance lock.
+    /// Triggers graceful shutdown, cancels the root daemon token, waits for all tracked tasks and
+    /// listeners to exit, closes streams, and releases the instance lock.
     pub async fn stop(mut self) {
         tracing::info!(pid = self.holder.pid, "stopping Host daemon");
-        if let Some(loopback) = self.loopback.take() {
-            loopback.stop();
-        }
+        self.daemon_token.cancel();
         let _ = self.shutdown_tx.send(true);
+        if let Some(loopback) = self.loopback.take() {
+            loopback.stop_and_wait().await;
+        }
         if let Some(listener) = self.rpc_listener.take() {
             listener.stop().await;
         }
@@ -290,6 +326,8 @@ impl RunningDaemon {
             )
             .await;
         }
+        self.tracker.close();
+        self.tracker.wait().await;
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
         }
@@ -559,15 +597,24 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         claude_home: resolve_claude_home(),
     });
     let router = DaemonRouter::new(Arc::clone(&rpc_state));
+    let daemon_token = CancellationToken::new();
+    let unix_listener_token = daemon_token.child_token();
+    let loopback_token = daemon_token.child_token();
+    let relay_token = daemon_token.child_token();
+    let tracker = TaskTracker::new();
 
-    let rpc_listener = match start_local_rpc_listener_with_mode(
+    let rpc_listener = match start_local_rpc_listener_with_token(
         Arc::clone(&router),
-        shutdown_rx.clone(),
+        unix_listener_token,
+        &tracker,
         listener_mode,
     ) {
         Ok(listener) => listener,
         Err(err) => {
+            daemon_token.cancel();
             let _ = shutdown_tx.send(true);
+            tracker.close();
+            tracker.wait().await;
             let mut lock = instance_lock;
             lock.release();
             return StartOutcome::Failed {
@@ -578,7 +625,8 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         }
     };
 
-    let loopback = bound_loopback.spawn(Arc::clone(&router), shutdown_rx.clone());
+    let loopback =
+        bound_loopback.spawn_with_token(Arc::clone(&router), loopback_token.clone(), &tracker);
     let socket_path = rpc_listener.socket_path().to_path_buf();
 
     // 5. Record serving health in managed mode.
@@ -600,8 +648,13 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand();
     cloud_host.spawn(shutdown_rx.clone());
-    crate::explainer_follow_ups::spawn(Arc::clone(&rpc_state), shutdown_rx.clone());
-    spawn_relay_supervisor(router, shutdown_rx);
+    crate::explainer_follow_ups::spawn(Arc::clone(&rpc_state), shutdown_rx);
+    spawn_relay_supervisor_tracked(
+        Arc::clone(&router),
+        RelayTimingConfig::default(),
+        relay_token.clone(),
+        &tracker,
+    );
 
     // Log only the loopback origin and socket path, never the local owner secret or workbench URL.
     tracing::info!(
@@ -630,6 +683,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         runtime,
         cloud_host,
         state_dir: options.state_dir,
+        daemon_token,
+        loopback_token,
+        relay_token,
+        tracker,
+        router,
         shutdown_tx,
         loopback: Some(loopback),
         rpc_listener: Some(rpc_listener),

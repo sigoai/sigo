@@ -6,6 +6,8 @@ use std::future::Future;
 use std::sync::Arc;
 
 use sigo_channel::session::{MuxSession, MuxStream};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::authorize::{RpcAuthorizer, authorize_policy};
 use crate::server::{
@@ -102,10 +104,80 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
     pub async fn dispatch_stream(&self, stream: MuxStream, caller: &A::Caller) {
         let caller_kind = self.authorizer.caller_kind(caller);
         let revocation = self.authorizer.revocation_signal(caller);
-        dispatch_rpc_stream(stream, caller_kind, revocation, &|call, raw_stream| {
-            self.resolve(call, raw_stream, caller)
-        })
+        dispatch_rpc_stream(
+            stream,
+            caller_kind,
+            revocation,
+            None,
+            &|call, raw_stream| self.resolve(call, raw_stream, caller),
+        )
         .await;
+    }
+
+    /// Serves a single incoming client-opened RPC or raw stream with its per-call cancellation
+    /// token derived as a child of `session_token` (`session_token -> rpc_call_token`).
+    pub async fn dispatch_stream_with_token(
+        &self,
+        stream: MuxStream,
+        caller: &A::Caller,
+        session_token: &CancellationToken,
+    ) {
+        let caller_kind = self.authorizer.caller_kind(caller);
+        let revocation = self.authorizer.revocation_signal(caller);
+        dispatch_rpc_stream(
+            stream,
+            caller_kind,
+            revocation,
+            Some(session_token),
+            &|call, raw_stream| self.resolve(call, raw_stream, caller),
+        )
+        .await;
+    }
+
+    /// Serves incoming client-opened streams on `session` inside an owned [`TaskTracker`] until
+    /// `session` closes or `session_token` is cancelled, then cancels `session_token` and awaits
+    /// completion of every in-flight RPC stream task before returning.
+    pub async fn serve_session(
+        self: &Arc<Self>,
+        session: MuxSession,
+        caller: Arc<A::Caller>,
+        session_token: CancellationToken,
+    ) {
+        let streams = TaskTracker::new();
+        let mut cancelled_by_token = false;
+        loop {
+            tokio::select! {
+                biased;
+                () = session_token.cancelled() => {
+                    cancelled_by_token = true;
+                    break;
+                }
+                accepted = session.accept_stream() => {
+                    let Some(stream) = accepted else {
+                        break;
+                    };
+                    let router = Arc::clone(self);
+                    let caller = Arc::clone(&caller);
+                    let token = session_token.clone();
+                    streams.spawn(async move {
+                        router.dispatch_stream_with_token(stream, &caller, &token).await;
+                    });
+                }
+            }
+        }
+        session_token.cancel();
+        streams.close();
+        if cancelled_by_token {
+            if tokio::time::timeout(std::time::Duration::from_millis(250), streams.wait())
+                .await
+                .is_err()
+            {
+                session.close("session cancelled");
+                streams.wait().await;
+            }
+        } else {
+            streams.wait().await;
+        }
     }
 
     /// Starts dispatching incoming client-opened streams on `session` until the session closes.
@@ -115,15 +187,14 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
         caller: Arc<A::Caller>,
     ) -> tokio::task::JoinHandle<()> {
         let router = Arc::clone(self);
-        tokio::spawn(async move {
-            while let Some(stream) = session.accept_stream().await {
-                let router = Arc::clone(&router);
-                let caller = Arc::clone(&caller);
-                tokio::spawn(async move {
-                    router.dispatch_stream(stream, &caller).await;
-                });
-            }
-        })
+        let tracker = TaskTracker::new();
+        let handle = tracker.spawn(async move {
+            router
+                .serve_session(session, caller, CancellationToken::new())
+                .await;
+        });
+        tracker.close();
+        handle
     }
 
     fn resolve(

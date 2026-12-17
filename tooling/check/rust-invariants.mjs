@@ -664,6 +664,145 @@ function checkCrateLintAllows({ crates, path, read }) {
   return violations;
 }
 
+const RAW_SPAWN_RATCHET_REL = "tooling/check/rust-raw-spawn-ratchet.json";
+const RAW_TOKIO_SPAWN =
+  /(?<![A-Za-z0-9_])(?:::\s*)?tokio\s*::\s*(?:task\s*::\s*)?spawn(?![A-Za-z0-9_])/g;
+const ALLOW_RAW_SPAWN_COMMENT = /\/\/\s*sigo-allow-raw-spawn:\s*\S/;
+
+/** Returns true when `line` (1-based) or a contiguous preceding `//` comment line carries a non-empty `sigo-allow-raw-spawn: <reason>`. */
+function hasRawSpawnExemption(sourceLines, lineNumber) {
+  const index = lineNumber - 1;
+  if (ALLOW_RAW_SPAWN_COMMENT.test(sourceLines[index] ?? "")) return true;
+  for (let cursor = index - 1; cursor >= 0; cursor--) {
+    const trimmed = sourceLines[cursor].trim();
+    if (!trimmed.startsWith("//")) break;
+    if (ALLOW_RAW_SPAWN_COMMENT.test(trimmed)) return true;
+  }
+  return false;
+}
+
+/** Finds 1-based line numbers of unexempted bare `tokio::spawn(` / `tokio::task::spawn(` calls. */
+function findRawTokioSpawnLines(source, prodText) {
+  const lines = [];
+  const sourceLines = source.split(/\r?\n/);
+  RAW_TOKIO_SPAWN.lastIndex = 0;
+  let match;
+  while ((match = RAW_TOKIO_SPAWN.exec(prodText)) !== null) {
+    let cursor = skipSpaceAndComments(prodText, match.index + match[0].length);
+    if (prodText[cursor] === ":" && prodText[cursor + 1] === ":") {
+      cursor = skipSpaceAndComments(prodText, cursor + 2);
+      if (prodText[cursor] === "<") {
+        const close = matchingClose(prodText, cursor, "<", ">");
+        if (close === -1) continue;
+        cursor = skipSpaceAndComments(prodText, close);
+      }
+    }
+    if (prodText[cursor] !== "(") continue;
+    const lineNumber = prodText.slice(0, match.index).split("\n").length;
+    if (!hasRawSpawnExemption(sourceLines, lineNumber)) {
+      lines.push(lineNumber);
+    }
+  }
+  return lines;
+}
+
+/** Parses optional shrink-only ratchet JSON `{ "files": { "<rel-path>": <positive-int> } }`. */
+function loadRawSpawnRatchet(root, read) {
+  const ratchetFile = join(root, RAW_SPAWN_RATCHET_REL);
+  if (!existsSync(ratchetFile)) return { files: new Map(), violations: [] };
+  let parsed;
+  try {
+    parsed = JSON.parse(read(ratchetFile));
+  } catch (error) {
+    return {
+      files: new Map(),
+      violations: [`${RAW_SPAWN_RATCHET_REL}:1: invalid JSON: ${error.message}`],
+    };
+  }
+  if (!parsed || typeof parsed !== "object" || !parsed.files || typeof parsed.files !== "object") {
+    return {
+      files: new Map(),
+      violations: [`${RAW_SPAWN_RATCHET_REL}:1: expected top-level { "files": { ... } }`],
+    };
+  }
+  const files = new Map();
+  const violations = [];
+  let prev = null;
+  for (const [filePath, count] of Object.entries(parsed.files)) {
+    if (!Number.isInteger(count) || count < 1) {
+      violations.push(
+        `${RAW_SPAWN_RATCHET_REL}:1: ratchet count for '${filePath}' must be a positive integer`,
+      );
+      continue;
+    }
+    if (prev !== null && filePath.localeCompare(prev) < 0) {
+      violations.push(
+        `${RAW_SPAWN_RATCHET_REL}:1: ratchet keys must be sorted alphabetically ('${filePath}' appears after '${prev}')`,
+      );
+    }
+    files.set(filePath, count);
+    prev = filePath;
+  }
+  return { files, violations };
+}
+
+/** Production code rejects bare `tokio::spawn(` / `tokio::task::spawn(` (ADR-0082 section 5). */
+function checkRawTokioSpawn({ crates, path, read, root }) {
+  const { files: ratchet, violations } = loadRawSpawnRatchet(root, read);
+  if (violations.length > 0) return violations;
+
+  const actualByFile = new Map();
+  for (const crate of crates) {
+    for (const file of rustFiles(join(crate, "src"))) {
+      const source = read(file);
+      if (
+        !source.includes("tokio") ||
+        !source.includes("spawn") ||
+        findRawTokioSpawnLines(source, source).length === 0
+      ) {
+        continue;
+      }
+      if (testOnlyFiles(crate, read).has(file)) continue;
+      const prod = productionView(source);
+      const lines = findRawTokioSpawnLines(source, prod);
+      if (lines.length > 0) {
+        actualByFile.set(path(file), lines);
+      }
+    }
+  }
+
+  for (const [relPath, lines] of actualByFile) {
+    const allowed = ratchet.get(relPath);
+    if (allowed === undefined) {
+      for (const line of lines) {
+        violations.push(
+          `${relPath}:${line}: production code must not call bare tokio::spawn (use TaskTracker::spawn or JoinSet::spawn)`,
+        );
+      }
+    } else if (lines.length > allowed) {
+      for (const line of lines) {
+        violations.push(
+          `${relPath}:${line}: bare tokio::spawn exceeds ratchet budget (${lines.length} > ${allowed}); use TaskTracker::spawn or JoinSet::spawn`,
+        );
+      }
+    } else if (lines.length < allowed) {
+      violations.push(
+        `${RAW_SPAWN_RATCHET_REL}:1: shrink ratchet budget for '${relPath}' from ${allowed} to ${lines.length}`,
+      );
+    }
+  }
+
+  for (const relPath of ratchet.keys()) {
+    if (!actualByFile.has(relPath)) {
+      violations.push(
+        `${RAW_SPAWN_RATCHET_REL}:1: remove stale ratchet entry '${relPath}' (actual bare tokio::spawn count is 0)`,
+      );
+    }
+  }
+
+  return violations;
+}
+
 const RULES = [
   checkCrateRoots,
   checkAuxiliaryTargets,
@@ -671,6 +810,7 @@ const RULES = [
   checkStringResults,
   checkCrateLintAllows,
   checkDomainCodesSync,
+  checkRawTokioSpawn,
 ];
 
 const root = resolve(process.argv[2] ?? fileURLToPath(new URL("../..", import.meta.url)));

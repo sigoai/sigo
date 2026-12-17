@@ -402,6 +402,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
 }
 
 fn spawn_signal_watcher(stop_tx: watch::Sender<bool>) {
+    // sigo-allow-raw-spawn: top-level OS signal adapter (SIGTERM/SIGINT)
     tokio::spawn(async move {
         #[cfg(unix)]
         {

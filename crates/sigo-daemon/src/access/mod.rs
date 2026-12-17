@@ -632,12 +632,8 @@ impl RelayDeviceContext {
                 guard.logged_out = true;
                 guard.session_watch = None;
             }
-            let logout_tx = self.logout_tx.clone();
-            tokio::spawn(async move {
-                // Allow the LogoutResponse RPC frame to flush cleanly before closing the mux session.
-                tokio::time::sleep(Duration::from_millis(15)).await;
-                let _ = logout_tx.send(true);
-            });
+            // `serve_relay_mux_session` flushes the LogoutResponse frame before closing the mux.
+            let _ = self.logout_tx.send(true);
             return true;
         }
         let pending = {

@@ -32,6 +32,8 @@ use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -39,7 +41,7 @@ use crate::clock::now_ms_u64;
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_router::DaemonRouter;
-use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session_with_options};
+use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session_with_token};
 
 /// Persisted owner-only local signing key (`0600`), reused across ordinary daemon restarts so
 /// open Local workbenches stay signed in (ADR-0068, ADR-0072).
@@ -108,8 +110,8 @@ pub struct BoundLoopback {
 /// Live handle to a running loopback gateway; call `stop()` to remove `local-credential.json`.
 pub struct RunningLoopback {
     auth: Arc<LocalOwnerAuth>,
-    close_tx: watch::Sender<bool>,
-    accept_task: Option<tokio::task::JoinHandle<()>>,
+    subsystem_token: CancellationToken,
+    tracker: TaskTracker,
 }
 
 impl RunningLoopback {
@@ -119,19 +121,19 @@ impl RunningLoopback {
         local_workbench_url(origin, token.expose_secret())
     }
 
-    /// Closes Local owner auth, removing `local-credential.json` (while preserving `local-owner.key`).
+    /// Cancels the loopback subsystem token and closes Local owner auth, removing
+    /// `local-credential.json` (while preserving `local-owner.key`).
     pub fn stop(&self) {
-        let _ = self.close_tx.send(true);
+        self.subsystem_token.cancel();
         self.auth.close();
     }
 
-    /// Stops the loopback accept loop and waits for the `TcpListener` to be dropped so a
-    /// handed-off replacement daemon can rebind the same port without `EADDRINUSE`.
-    pub async fn stop_and_wait(mut self) {
+    /// Stops the loopback accept loop and waits for the `TcpListener` and all active loopback
+    /// connections/sessions to exit so a handed-off replacement daemon can rebind cleanly.
+    pub async fn stop_and_wait(self) {
         self.stop();
-        if let Some(handle) = self.accept_task.take() {
-            let _ = tokio::time::timeout(Duration::from_secs(2), handle).await;
-        }
+        self.tracker.close();
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.tracker.wait()).await;
     }
 }
 
@@ -357,9 +359,32 @@ impl BoundLoopback {
     pub fn spawn(
         self,
         router: Arc<DaemonRouter>,
-        shutdown: watch::Receiver<bool>,
+        mut shutdown: watch::Receiver<bool>,
     ) -> RunningLoopback {
-        let (close_tx, close_rx) = watch::channel(false);
+        let subsystem_token = CancellationToken::new();
+        let running = self.spawn_with_token(router, subsystem_token.clone(), &TaskTracker::new());
+        let bridge_token = subsystem_token;
+        running.tracker.spawn(async move {
+            tokio::select! {
+                biased;
+                () = bridge_token.cancelled() => {}
+                _ = shutdown.wait_for(|&v| v) => {
+                    bridge_token.cancel();
+                }
+            }
+        });
+        running
+    }
+
+    /// Starts serving HTTP & WebSocket mux traffic under `subsystem_token` (`daemon_token ->
+    /// loopback_token -> session_token -> rpc_call_token`) and tracks both the accept loop and
+    /// every connection in `parent_tracker` as well as the loopback's own tracker.
+    pub fn spawn_with_token(
+        self,
+        router: Arc<DaemonRouter>,
+        subsystem_token: CancellationToken,
+        parent_tracker: &TaskTracker,
+    ) -> RunningLoopback {
         let auth = Arc::clone(&self.auth);
         let ctx = Arc::new(GatewayContext {
             port: self.addr.port(),
@@ -372,31 +397,33 @@ impl BoundLoopback {
         });
 
         let listener = self.listener;
-        let accept_task = tokio::spawn(async move {
-            let mut shutdown = shutdown;
-            let mut close_rx_accept = close_rx.clone();
+        let tracker = TaskTracker::new();
+        let loop_token = subsystem_token.clone();
+        let loop_tracker = tracker.clone();
+        let loop_parent = parent_tracker.clone();
+        tracker.spawn(parent_tracker.track_future(async move {
             loop {
                 tokio::select! {
+                    biased;
+                    () = loop_token.cancelled() => break,
                     accepted = listener.accept() => {
                         let Ok((stream, _)) = accepted else {
                             break;
                         };
                         let conn_ctx = Arc::clone(&ctx);
-                        let mut conn_close = close_rx.clone();
-                        tokio::spawn(async move {
-                            let _ = handle_connection(stream, conn_ctx, &mut conn_close).await;
-                        });
+                        let session_token = loop_token.child_token();
+                        loop_tracker.spawn(loop_parent.track_future(async move {
+                            let _ = handle_connection(stream, conn_ctx, session_token).await;
+                        }));
                     }
-                    _ = shutdown.wait_for(|&v| v) => break,
-                    _ = close_rx_accept.wait_for(|&v| v) => break,
                 }
             }
-        });
+        }));
 
         RunningLoopback {
             auth,
-            close_tx,
-            accept_task: Some(accept_task),
+            subsystem_token,
+            tracker,
         }
     }
 }
@@ -995,9 +1022,14 @@ enum BodyReadError {
 async fn handle_connection(
     mut stream: TcpStream,
     ctx: Arc<GatewayContext>,
-    close_rx: &mut watch::Receiver<bool>,
+    session_token: CancellationToken,
 ) -> std::io::Result<()> {
-    let Some(req) = read_http_head(&mut stream).await? else {
+    let head = tokio::select! {
+        biased;
+        () = session_token.cancelled() => return Ok(()),
+        res = read_http_head(&mut stream) => res?,
+    };
+    let Some(req) = head else {
         return Ok(());
     };
 
@@ -1006,7 +1038,7 @@ async fn handle_connection(
 
     // 1. WebSocket upgrade on `/api/channel/local`
     if is_upgrade && path_only == LOCAL_CHANNEL_PATH {
-        return handle_local_channel_upgrade(stream, req, ctx, close_rx).await;
+        return handle_local_channel_upgrade(stream, req, ctx, session_token).await;
     }
 
     // 2. Host & Origin validation on every HTTP request.
@@ -1263,7 +1295,7 @@ async fn handle_local_channel_upgrade(
     mut stream: TcpStream,
     req: ParsedHttpRequest,
     ctx: Arc<GatewayContext>,
-    close_rx: &mut watch::Receiver<bool>,
+    session_token: CancellationToken,
 ) -> std::io::Result<()> {
     // 1. Validate WebSocket upgrade headers.
     if req.method != "GET" {
@@ -1339,11 +1371,11 @@ async fn handle_local_channel_upgrade(
         .target
         .split_once('?')
         .is_some_and(|(_, query)| query.split('&').any(|pair| pair == "early=inbox"));
-    serve_authenticated_mux_session_with_options(
+    serve_authenticated_mux_session_with_token(
         session,
         Arc::clone(&ctx.router),
         peer,
-        close_rx,
+        session_token,
         early_inbox,
     )
     .await;

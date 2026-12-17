@@ -504,3 +504,129 @@ test("domain_codes.json and generated sigo-types codes.rs must stay in sync", ()
     driftedTs.stderr,
   );
 });
+
+test.each([
+  ["tokio::spawn(", "pub fn run() { tokio::spawn(async {}); }\n"],
+  ["tokio::task::spawn(", "pub fn run() { tokio::task::spawn(async {}); }\n"],
+  ["::tokio::spawn(", "pub fn run() { ::tokio::spawn(async {}); }\n"],
+  ["turbofish tokio::spawn::<()>(", "pub fn run() { tokio::spawn::<()>(async {}); }\n"],
+  ["spaced tokio :: task :: spawn (", "pub fn run() { tokio :: task :: spawn (async {}); }\n"],
+])("bare %s in production code fails", (_name, snippet) => {
+  const { status, stderr } = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}${snippet}`,
+  });
+  assert.equal(status, 1);
+  assert.ok(
+    stderr.includes(
+      "crates/sigo-store/src/lib.rs:2: production code must not call bare tokio::spawn",
+    ),
+    stderr,
+  );
+});
+
+test("TaskTracker, JoinSet, spawn_blocking, comments, literals, and cfg(test) spawns pass", () => {
+  const source = `${FORBID}// tokio::spawn(async {});
+/* tokio::task::spawn(async {}); */
+const TEXT: &str = "tokio::spawn(async {})";
+const RAW: &str = r#"tokio::task::spawn(async {})"#;
+
+pub fn tracked(tracker: &TaskTracker, set: &mut JoinSet<()>) {
+    tracker.spawn(async {});
+    TaskTracker::spawn(tracker, async {});
+    set.spawn(async {});
+    JoinSet::spawn(set, async {});
+    let _ = tokio::task::spawn_blocking(|| {});
+    let _ = tokio::spawn_blocking(|| {});
+}
+
+#[cfg(test)]
+mod tests {
+    fn helper() {
+        let _ = tokio::spawn(async {});
+        let _ = tokio::task::spawn(async {});
+    }
+}
+
+#[cfg(all(test, unix))]
+mod unix_tests {
+    fn helper() {
+        let _ = tokio::spawn(async {});
+    }
+}
+`;
+  const { status, stderr } = check({
+    "crates/sigo-store/src/lib.rs": `${source}\n#[cfg(test)]\nmod external_tests;\n`,
+    "crates/sigo-store/src/external_tests.rs": "fn helper() { let _ = tokio::spawn(async {}); }\n",
+  });
+  assert.equal(status, 0, stderr);
+});
+
+test.each([
+  ["not(test)", "#[cfg(not(test))]\npub fn run() { tokio::spawn(async {}); }\n"],
+  ["any(test, unix)", "#[cfg(any(test, unix))]\npub fn run() { tokio::task::spawn(async {}); }\n"],
+])("bare tokio::spawn under production cfg %s fails", (_name, snippet) => {
+  const { status, stderr } = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}${snippet}`,
+  });
+  assert.equal(status, 1);
+  assert.ok(stderr.includes("crates/sigo-store/src/lib.rs:3:"), stderr);
+});
+
+test("localized sigo-allow-raw-spawn requires a non-empty reason", () => {
+  const above = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn run() {\n    // sigo-allow-raw-spawn: top-level OS signal adapter\n    tokio::spawn(async {});\n}\n`,
+  });
+  assert.equal(above.status, 0, above.stderr);
+
+  const inline = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn run() {\n    tokio::spawn(async {}); // sigo-allow-raw-spawn: top-level signal adapter\n}\n`,
+  });
+  assert.equal(inline.status, 0, inline.stderr);
+
+  const emptyReason = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn run() {\n    // sigo-allow-raw-spawn:\n    tokio::spawn(async {});\n}\n`,
+  });
+  assert.equal(emptyReason.status, 1);
+  assert.ok(emptyReason.stderr.includes("crates/sigo-store/src/lib.rs:4:"), emptyReason.stderr);
+});
+
+test("raw spawn shrink-only ratchet allows exact counts and rejects increases or stale budgets", () => {
+  const twoSpawns = `${FORBID}pub fn run() {\n    tokio::spawn(async {});\n    tokio::task::spawn(async {});\n}\n`;
+  const oneSpawn = `${FORBID}pub fn run() {\n    tokio::spawn(async {});\n}\n`;
+  const ratchetTwo = `${JSON.stringify({ files: { "crates/sigo-store/src/lib.rs": 2 } }, null, 2)}\n`;
+
+  const exact = check({
+    "crates/sigo-store/src/lib.rs": twoSpawns,
+    "tooling/check/rust-raw-spawn-ratchet.json": ratchetTwo,
+  });
+  assert.equal(exact.status, 0, exact.stderr);
+
+  const exceeded = check({
+    "crates/sigo-store/src/lib.rs": `${twoSpawns}pub fn extra() { tokio::spawn(async {}); }\n`,
+    "tooling/check/rust-raw-spawn-ratchet.json": ratchetTwo,
+  });
+  assert.equal(exceeded.status, 1);
+  assert.ok(exceeded.stderr.includes("exceeds ratchet budget (3 > 2)"), exceeded.stderr);
+
+  const shrinkRequired = check({
+    "crates/sigo-store/src/lib.rs": oneSpawn,
+    "tooling/check/rust-raw-spawn-ratchet.json": ratchetTwo,
+  });
+  assert.equal(shrinkRequired.status, 1);
+  assert.ok(
+    shrinkRequired.stderr.includes(
+      "shrink ratchet budget for 'crates/sigo-store/src/lib.rs' from 2 to 1",
+    ),
+    shrinkRequired.stderr,
+  );
+
+  const staleEntry = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn clean() {}\n`,
+    "tooling/check/rust-raw-spawn-ratchet.json": ratchetTwo,
+  });
+  assert.equal(staleEntry.status, 1);
+  assert.ok(
+    staleEntry.stderr.includes("remove stale ratchet entry 'crates/sigo-store/src/lib.rs'"),
+    staleEntry.stderr,
+  );
+});

@@ -27,6 +27,8 @@ use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use tokio::sync::watch;
 use tokio::task::JoinError;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use self::guardrails::{
@@ -98,6 +100,8 @@ pub struct TaskCoordinator {
     run_retry_history: Mutex<HashMap<String, Vec<String>>>,
     /// Optional Delivery Proof coordinator for capturing read-only worktree diffs on run exit 0.
     proofs: Mutex<Option<Weak<ProofCoordinator>>>,
+    run_supervisor_token: CancellationToken,
+    tracker: TaskTracker,
 }
 
 impl TaskCoordinator {
@@ -108,8 +112,32 @@ impl TaskCoordinator {
         turns: TurnEngine,
         activity: RuntimeActivityTracker,
     ) -> Arc<Self> {
+        Self::new_with_lifecycle(
+            state_dir,
+            environment_id,
+            bot_store,
+            turns,
+            activity,
+            CancellationToken::new(),
+            TaskTracker::new(),
+        )
+    }
+
+    pub fn new_with_lifecycle(
+        state_dir: PathBuf,
+        environment_id: String,
+        bot_store: BotStore,
+        turns: TurnEngine,
+        activity: RuntimeActivityTracker,
+        run_supervisor_token: CancellationToken,
+        tracker: TaskTracker,
+    ) -> Arc<Self> {
         let task_store = TaskStore::new(bot_store.sqlite().clone(), environment_id.clone());
-        let supervisor = RunSupervisor::new(state_dir);
+        let supervisor = RunSupervisor::new_with_lifecycle(
+            state_dir,
+            run_supervisor_token.clone(),
+            tracker.clone(),
+        );
         let coordinator = Arc::new(Self {
             environment_id,
             bot_store,
@@ -121,6 +149,8 @@ impl TaskCoordinator {
             duration_timer_tx: Mutex::new(None),
             run_retry_history: Mutex::new(HashMap::new()),
             proofs: Mutex::new(None),
+            run_supervisor_token,
+            tracker,
         });
 
         // Wire supervisor callbacks back into this coordinator via Weak reference (no leak).
@@ -190,14 +220,22 @@ impl TaskCoordinator {
         }
         self.refresh_active_lease();
         let coord = Arc::clone(self);
-        tokio::spawn(async move {
-            coord.supervisor.reconcile_recovered_runs(&pairs).await;
-            coord.refresh_active_lease();
+        let token = self.run_supervisor_token.clone();
+        self.tracker.spawn(async move {
+            tokio::select! {
+                biased;
+                () = token.cancelled() => {}
+                () = async {
+                    coord.supervisor.reconcile_recovered_runs(&pairs).await;
+                    coord.refresh_active_lease();
+                } => {}
+            }
         });
     }
 
     /// Stops timers, releases leases, and closes `herdr-core` sessions on Runtime shutdown.
     pub fn shutdown(&self) {
+        self.run_supervisor_token.cancel();
         if let Some(tx) = self.duration_timer_tx.lock_unpoisoned().take() {
             tx.send_replace(true);
         }
@@ -893,7 +931,7 @@ impl TaskCoordinator {
         // Probe immediately after SQLite commit so ultra-fast commands (e.g. `exit 2`) can never
         // race ahead of `attach_spawned_run` and lose their `Finished` event!
         let sup = Arc::clone(&self.supervisor);
-        tokio::spawn(async move {
+        self.tracker.spawn(async move {
             sup.reconcile_terminal(&core_id, &address).await;
         });
 
@@ -1576,12 +1614,15 @@ impl TaskCoordinator {
                 let (tx, mut rx) = watch::channel(false);
                 *timer_slot = Some(tx);
                 let weak = Arc::downgrade(self);
-                tokio::spawn(async move {
+                let token = self.run_supervisor_token.clone();
+                self.tracker.spawn(async move {
                     let mut interval = tokio::time::interval(DURATION_CHECK_INTERVAL);
                     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                     interval.tick().await;
                     loop {
                         tokio::select! {
+                            biased;
+                            () = token.cancelled() => break,
                             _ = async { let _ = rx.wait_for(|&stop| stop).await; } => break,
                             _ = interval.tick() => {
                                 let Some(coord) = weak.upgrade() else {

@@ -26,6 +26,8 @@ use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use tokio::net::UnixStream;
 use tokio::sync::{Notify, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::bots_service::{BotsRpc, BotsServiceState};
 use crate::connectors::{
@@ -41,6 +43,37 @@ use crate::snapshots::{
 };
 use crate::store::BotStore;
 use crate::wake::{RuntimeActivityTracker, RuntimeWakeSource};
+
+/// Rooted cancellation token hierarchy and [`TaskTracker`] for an on-demand `sigo-runtime`
+/// process (ADR-0082 section 4):
+/// `runtime_token -> {active_turns_token, run_supervisor_token, snapshot_publisher_token}`.
+#[derive(Clone)]
+pub struct RuntimeLifecycle {
+    pub runtime_token: CancellationToken,
+    pub active_turns_token: CancellationToken,
+    pub run_supervisor_token: CancellationToken,
+    pub snapshot_publisher_token: CancellationToken,
+    pub tracker: TaskTracker,
+}
+
+impl Default for RuntimeLifecycle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RuntimeLifecycle {
+    pub fn new() -> Self {
+        let runtime_token = CancellationToken::new();
+        Self {
+            active_turns_token: runtime_token.child_token(),
+            run_supervisor_token: runtime_token.child_token(),
+            snapshot_publisher_token: runtime_token.child_token(),
+            runtime_token,
+            tracker: TaskTracker::new(),
+        }
+    }
+}
 
 /// Configuration for running an on-demand Runtime host process.
 #[derive(Debug, Clone)]
@@ -215,6 +248,16 @@ pub async fn serve_runtime_unix_stream(
     stream: UnixStream,
     config: RuntimeHostConfig,
 ) -> Result<(), RuntimeHostError> {
+    serve_runtime_unix_stream_with_lifecycle(stream, config, RuntimeLifecycle::new()).await
+}
+
+/// Runs the Runtime host over an already-connected private `UnixStream` using the supplied
+/// [`RuntimeLifecycle`] cancellation hierarchy and [`TaskTracker`].
+pub async fn serve_runtime_unix_stream_with_lifecycle(
+    stream: UnixStream,
+    config: RuntimeHostConfig,
+    lifecycle: RuntimeLifecycle,
+) -> Result<(), RuntimeHostError> {
     let store = BotStore::open_in_state_dir(&config.state_dir)?;
     let files = BotFileStore::new(config.state_dir.join("bots"));
     let activity = RuntimeActivityTracker::new();
@@ -225,13 +268,16 @@ pub async fn serve_runtime_unix_stream(
         config.environment_id.clone(),
         activity.clone(),
     )?);
-    let bots_state = Arc::new(BotsServiceState::new_with_model_access(
+    let bots_state = Arc::new(BotsServiceState::new_with_lifecycle(
         config.environment_id.clone(),
         config.environment_name,
         store.clone(),
         files,
         Some(Arc::clone(&model_access_state)),
         activity.clone(),
+        lifecycle.active_turns_token.clone(),
+        lifecycle.run_supervisor_token.clone(),
+        lifecycle.tracker.clone(),
     ));
     bots_state.tasks.recover_on_startup();
     {
@@ -308,7 +354,10 @@ pub async fn serve_runtime_unix_stream(
     bots_state.turns.set_routines(Arc::clone(&routines_state));
 
     let (drain_tx, mut drain_rx) = watch::channel(false);
-    snapshot_publisher.spawn_background_loop(drain_rx.clone());
+    snapshot_publisher.spawn_background_loop_tracked(
+        &lifecycle.tracker,
+        lifecycle.snapshot_publisher_token.clone(),
+    );
 
     let mut router = RpcRouter::new(RuntimeAuthorizer)
         .with_service(BotsServiceServer::new(BotsRpc::new(Arc::clone(
@@ -340,18 +389,17 @@ pub async fn serve_runtime_unix_stream(
 
     let session =
         MuxSession::open_local_unix(stream, SessionRole::Responder, SessionOptions::default())?;
-    let dispatch = {
+    let rpc_session_token = lifecycle.runtime_token.child_token();
+    {
         let session = session.clone();
         let router = Arc::clone(&router);
-        tokio::spawn(async move {
-            while let Some(mux_stream) = session.accept_stream().await {
-                let router = Arc::clone(&router);
-                tokio::spawn(async move {
-                    router.dispatch_stream(mux_stream, &DaemonPeer).await;
-                });
-            }
-        })
-    };
+        let session_token = rpc_session_token.clone();
+        lifecycle.tracker.spawn(async move {
+            router
+                .serve_session(session, Arc::new(DaemonPeer), session_token)
+                .await;
+        });
+    }
 
     let mut drained = false;
     #[cfg(unix)]
@@ -360,6 +408,10 @@ pub async fn serve_runtime_unix_stream(
         let mut sigterm = signal(SignalKind::terminate()).ok();
         let mut sigint = signal(SignalKind::interrupt()).ok();
         tokio::select! {
+            biased;
+            () = lifecycle.runtime_token.cancelled() => {
+                session.close("runtime cancelled");
+            }
             _ = session.closed() => {}
             _ = async { let _ = drain_rx.wait_for(|&v| v).await; } => {
                 drained = true;
@@ -387,6 +439,10 @@ pub async fn serve_runtime_unix_stream(
     #[cfg(not(unix))]
     {
         tokio::select! {
+            biased;
+            () = lifecycle.runtime_token.cancelled() => {
+                session.close("runtime cancelled");
+            }
             _ = session.closed() => {}
             _ = async { let _ = drain_rx.wait_for(|&v| v).await; } => {
                 drained = true;
@@ -394,14 +450,19 @@ pub async fn serve_runtime_unix_stream(
         }
     }
     if drained {
+        lifecycle.active_turns_token.cancel();
+        lifecycle.run_supervisor_token.cancel();
+        lifecycle.snapshot_publisher_token.cancel();
         // Allow the Drain RPC response trailer to flush cleanly before closing the mux.
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         session.close("runtime drained");
     }
 
-    dispatch.abort();
+    lifecycle.runtime_token.cancel();
     bots_state.tasks.shutdown();
     model_access_state.shutdown();
+    lifecycle.tracker.close();
+    lifecycle.tracker.wait().await;
     store.close();
     Ok(())
 }

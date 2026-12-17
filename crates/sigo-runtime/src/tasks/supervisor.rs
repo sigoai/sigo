@@ -29,6 +29,8 @@ use sigo_store::open_query_only_existing;
 use sigo_types::sync::MutexExt;
 use thiserror::Error;
 use tokio::sync::{Mutex as AsyncMutex, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use super::asked::{prepare_run_chat_hook, press_run_keys, read_run_asked, shell_quote};
 use super::guardrails::RunAsked;
@@ -104,14 +106,22 @@ pub struct RunSupervisor {
     monitors: Mutex<HashMap<String, watch::Sender<bool>>>,
     /// Per-`(core_id, address)` async serialization locks.
     terminal_locks: Mutex<HashMap<String, Arc<AsyncMutex<()>>>>,
-    shutdown_tx: watch::Sender<bool>,
+    shutdown_token: CancellationToken,
+    tracker: TaskTracker,
     on_terminal_fact: Mutex<Option<TerminalFactCallback>>,
     on_terminal_lost: Mutex<Option<TerminalLostCallback>>,
 }
 
 impl RunSupervisor {
     pub fn new(state_dir: PathBuf) -> Arc<Self> {
-        let (shutdown_tx, _) = watch::channel(false);
+        Self::new_with_lifecycle(state_dir, CancellationToken::new(), TaskTracker::new())
+    }
+
+    pub fn new_with_lifecycle(
+        state_dir: PathBuf,
+        shutdown_token: CancellationToken,
+        tracker: TaskTracker,
+    ) -> Arc<Self> {
         let worktrees = Arc::new(BotWorktreeRegistry::new(state_dir.clone()));
         Arc::new(Self {
             state_dir,
@@ -119,7 +129,8 @@ impl RunSupervisor {
             sessions_by_id: AsyncMutex::new(HashMap::new()),
             monitors: Mutex::new(HashMap::new()),
             terminal_locks: Mutex::new(HashMap::new()),
-            shutdown_tx,
+            shutdown_token,
+            tracker,
             on_terminal_fact: Mutex::new(None),
             on_terminal_lost: Mutex::new(None),
         })
@@ -141,8 +152,7 @@ impl RunSupervisor {
 
     /// Shuts down all background core event monitors and closes cached `CoreSession`s.
     pub fn shutdown(&self) {
-        // Keep the value for monitors that subscribe later: `send` drops it without a receiver.
-        self.shutdown_tx.send_replace(true);
+        self.shutdown_token.cancel();
         let senders: Vec<watch::Sender<bool>> = {
             let mut guard = self.monitors.lock_unpoisoned();
             guard.drain().map(|(_, tx)| tx).collect()
@@ -505,10 +515,10 @@ impl RunSupervisor {
             let (stop_tx, stop_rx) = watch::channel(false);
             guard.insert(core_id.clone(), stop_tx);
             let sup = Arc::clone(self);
-            let mut shutdown_rx = self.shutdown_tx.subscribe();
-            tokio::spawn(async move {
+            let shutdown_token = self.shutdown_token.clone();
+            self.tracker.spawn(async move {
                 Arc::clone(&sup)
-                    .run_core_event_loop(core_id.clone(), session, stop_rx, &mut shutdown_rx)
+                    .run_core_event_loop(core_id.clone(), session, stop_rx, shutdown_token)
                     .await;
                 sup.monitors.lock_unpoisoned().remove(&core_id);
             });
@@ -520,11 +530,13 @@ impl RunSupervisor {
         core_id: String,
         session: CoreSession,
         mut stop_rx: watch::Receiver<bool>,
-        shutdown_rx: &mut watch::Receiver<bool>,
+        shutdown_token: CancellationToken,
     ) {
-        let sub_res = session
-            .subscribe_events(EventsSubscribeParams::default(), Some(CORE_RPC_TIMEOUT))
-            .await;
+        let sub_res = tokio::select! {
+            biased;
+            () = shutdown_token.cancelled() => return,
+            res = session.subscribe_events(EventsSubscribeParams::default(), Some(CORE_RPC_TIMEOUT)) => res,
+        };
         let Ok(mut sub) = sub_res else {
             return;
         };
@@ -537,7 +549,7 @@ impl RunSupervisor {
                 let cid = core_id.clone();
                 let sess = session.clone();
                 let addr = term.address.clone();
-                tokio::spawn(async move {
+                self.tracker.spawn(async move {
                     sup.dispatch_terminal_get(&cid, &addr, &sess).await;
                 });
             }
@@ -545,8 +557,9 @@ impl RunSupervisor {
 
         loop {
             tokio::select! {
+                biased;
+                () = shutdown_token.cancelled() => break,
                 _ = stop_rx.wait_for(|&stop| stop) => break,
-                _ = shutdown_rx.wait_for(|&stop| stop) => break,
                 next = sub.next_event() => {
                     let Some(event) = next else {
                         break;
@@ -566,7 +579,7 @@ impl RunSupervisor {
                             if matches!(event_type, CoreEventType::Lost | CoreEventType::Removed) {
                                 let sup = Arc::clone(&self);
                                 let cid = core_id.clone();
-                                tokio::spawn(async move {
+                                self.tracker.spawn(async move {
                                     sup.notify_terminal_lost(&cid, &terminal).await;
                                 });
                                 continue;
@@ -574,7 +587,7 @@ impl RunSupervisor {
                             let sup = Arc::clone(&self);
                             let cid = core_id.clone();
                             let sess = session.clone();
-                            tokio::spawn(async move {
+                            self.tracker.spawn(async move {
                                 sup.dispatch_terminal_get(&cid, &terminal, &sess).await;
                             });
                         }
@@ -585,7 +598,7 @@ impl RunSupervisor {
                                     let cid = core_id.clone();
                                     let sess = session.clone();
                                     let addr = term.address.clone();
-                                    tokio::spawn(async move {
+                                    self.tracker.spawn(async move {
                                         sup.dispatch_terminal_get(&cid, &addr, &sess).await;
                                     });
                                 }
@@ -854,6 +867,7 @@ mod tests {
     fn shutdown_reaches_a_monitor_that_starts_afterwards() {
         let supervisor = RunSupervisor::new(PathBuf::from("unused-state-dir"));
         supervisor.shutdown();
-        assert!(*supervisor.shutdown_tx.subscribe().borrow());
+        assert!(supervisor.shutdown_token.is_cancelled());
+        assert!(supervisor.shutdown_token.child_token().is_cancelled());
     }
 }

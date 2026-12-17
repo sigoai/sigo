@@ -20,6 +20,8 @@ use sigo_types::secret::SecretBytes;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::bots_service::BotsServiceState;
 use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
@@ -240,15 +242,37 @@ impl BotSnapshotPublisher {
 
     /// Spawns the event-driven debounced snapshot publishing loop (exits when `shutdown` fires).
     pub fn spawn_background_loop(&self, mut shutdown: watch::Receiver<bool>) {
+        let token = CancellationToken::new();
+        let tracker = TaskTracker::new();
+        self.spawn_background_loop_tracked(&tracker, token.clone());
+        tracker.spawn(async move {
+            tokio::select! {
+                biased;
+                () = token.cancelled() => {}
+                _ = async { let _ = shutdown.wait_for(|&v| v).await; } => {
+                    token.cancel();
+                }
+            }
+        });
+        tracker.close();
+    }
+
+    /// Spawns the event-driven debounced snapshot publishing loop onto `tracker`, terminating
+    /// cleanly when `snapshot_publisher_token` (`runtime_token -> snapshot_publisher_token`) fires.
+    pub fn spawn_background_loop_tracked(
+        &self,
+        tracker: &TaskTracker,
+        snapshot_publisher_token: CancellationToken,
+    ) {
         let publisher = self.clone();
         let mut events_rx = self.inner.bots.turns.subscribe();
         let debounce = Duration::from_millis(self.inner.config.debounce_ms);
 
-        tokio::spawn(async move {
+        tracker.spawn(async move {
             loop {
                 let triggered = tokio::select! {
                     biased;
-                    _ = async { let _ = shutdown.wait_for(|&v| v).await; } => false,
+                    () = snapshot_publisher_token.cancelled() => false,
                     _ = publisher.inner.schedule_notify.notified() => true,
                     evt = events_rx.recv() => match evt {
                         Ok(env) => matches!(
@@ -266,7 +290,7 @@ impl BotSnapshotPublisher {
                     },
                 };
                 if !triggered {
-                    if *shutdown.borrow() {
+                    if snapshot_publisher_token.is_cancelled() {
                         break;
                     }
                     continue;
@@ -274,10 +298,14 @@ impl BotSnapshotPublisher {
                 // Debounce burst updates before publishing once.
                 tokio::select! {
                     biased;
-                    _ = async { let _ = shutdown.wait_for(|&v| v).await; } => break,
+                    () = snapshot_publisher_token.cancelled() => break,
                     _ = tokio::time::sleep(debounce) => {}
                 }
-                let _ = publisher.publish_all_now().await;
+                tokio::select! {
+                    biased;
+                    () = snapshot_publisher_token.cancelled() => break,
+                    _ = publisher.publish_all_now() => {}
+                }
             }
         });
     }

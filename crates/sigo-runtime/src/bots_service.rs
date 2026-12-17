@@ -23,6 +23,8 @@ use sigo_rpc::{ResponseSink, StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::broadcast::error::RecvError;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use crate::files::BotFileStore;
@@ -83,8 +85,33 @@ impl BotsServiceState {
         model_access: Option<Arc<ModelAccessServiceState>>,
         activity: RuntimeActivityTracker,
     ) -> Self {
+        Self::new_with_lifecycle(
+            environment_id,
+            environment_name,
+            store,
+            files,
+            model_access,
+            activity,
+            CancellationToken::new(),
+            CancellationToken::new(),
+            TaskTracker::new(),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_with_lifecycle(
+        environment_id: String,
+        environment_name: Option<String>,
+        store: BotStore,
+        files: BotFileStore,
+        model_access: Option<Arc<ModelAccessServiceState>>,
+        activity: RuntimeActivityTracker,
+        active_turns_token: CancellationToken,
+        run_supervisor_token: CancellationToken,
+        tracker: TaskTracker,
+    ) -> Self {
         let revision = Arc::new(AtomicI64::new(1));
-        let turns = TurnEngine::new(
+        let turns = TurnEngine::new_with_lifecycle(
             environment_id.clone(),
             environment_name.clone(),
             store.clone(),
@@ -92,18 +119,22 @@ impl BotsServiceState {
             model_access,
             activity.clone(),
             Arc::clone(&revision),
+            active_turns_token,
+            tracker.clone(),
         );
         let state_dir = files
             .root_dir()
             .parent()
             .unwrap_or_else(|| files.root_dir())
             .to_path_buf();
-        let tasks = TaskCoordinator::new(
+        let tasks = TaskCoordinator::new_with_lifecycle(
             state_dir,
             environment_id.clone(),
             store.clone(),
             turns.clone(),
             activity.clone(),
+            run_supervisor_token,
+            tracker,
         );
         let proofs = ProofCoordinator::new(environment_id.clone(), store.clone(), turns.clone());
         turns.set_tasks(&tasks);

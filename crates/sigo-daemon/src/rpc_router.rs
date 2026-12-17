@@ -26,6 +26,7 @@ use sigo_protocol::{
 };
 use sigo_records::records::ControlHolder;
 use sigo_rpc::{AuthPolicy, RpcRouter, decode_open_header, encode_trailer_frame};
+use tokio_util::sync::CancellationToken;
 
 use crate::access::SessionCaller;
 use crate::access::rpc::{DeviceAccess, OwnerAccess};
@@ -247,6 +248,18 @@ impl DaemonRouter {
 
     /// Serves one incoming client-opened RPC or raw stream on the global router.
     pub async fn dispatch_stream(&self, stream: MuxStream, caller: &SessionCaller) {
+        self.dispatch_stream_with_token(stream, caller, &CancellationToken::new())
+            .await;
+    }
+
+    /// Serves one incoming client-opened RPC or raw stream with its per-call cancellation token
+    /// derived from `session_token` (`session_token -> rpc_call_token`).
+    pub async fn dispatch_stream_with_token(
+        &self,
+        stream: MuxStream,
+        caller: &SessionCaller,
+        session_token: &CancellationToken,
+    ) {
         if let Ok(hdr) = decode_open_header(&stream.options().metadata)
             && is_runtime_method(&hdr.method)
         {
@@ -255,15 +268,30 @@ impl DaemonRouter {
                     let _ = stream.send(encode_trailer_frame(&rejection)).await;
                     stream.close();
                 }
-                while let Ok(Some(_)) = stream.recv().await {}
+                tokio::select! {
+                    biased;
+                    () = session_token.cancelled() => {
+                        stream.reset();
+                    }
+                    () = async {
+                        while let Ok(Some(_)) = stream.recv().await {}
+                    } => {}
+                }
                 return;
             }
             self.state
                 .runtime
-                .forward_rpc_stream(stream, hdr, caller.kind())
+                .forward_rpc_stream_with_token(
+                    stream,
+                    hdr,
+                    caller.kind(),
+                    session_token.child_token(),
+                )
                 .await;
             return;
         }
-        self.services.dispatch_stream(stream, caller).await;
+        self.services
+            .dispatch_stream_with_token(stream, caller, session_token)
+            .await;
     }
 }

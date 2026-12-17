@@ -357,6 +357,7 @@ pub(crate) async fn dispatch_rpc_stream(
     stream: MuxStream,
     caller_kind: &'static str,
     revocation: Option<watch::Receiver<bool>>,
+    session_token: Option<&CancellationToken>,
     resolve: &ResolveCall<'_>,
 ) {
     let stream = Arc::new(stream);
@@ -371,12 +372,22 @@ pub(crate) async fn dispatch_rpc_stream(
             }
             let method = header.method.clone();
             let trace_id = header.trace_id.clone();
-            let call = serve_call(frames, resolve, header, revocation);
+            let call = serve_call(frames, resolve, header, revocation, session_token);
             in_rpc_span(&method, stream.id(), &trace_id, caller_kind, call).await;
         }
         Err(err) => frames.finish(&invalid_header_trailer(err)).await,
     }
-    discard_unread_requests(&stream).await;
+    if let Some(token) = session_token {
+        tokio::select! {
+            biased;
+            () = token.cancelled() => {
+                stream.reset();
+            }
+            () = discard_unread_requests(&stream) => {}
+        }
+    } else {
+        discard_unread_requests(&stream).await;
+    }
 }
 
 /// Reads past requests that the call did not consume. Until they are consumed, the stream keeps its
@@ -402,15 +413,17 @@ fn invalid_header_trailer(err: RpcError) -> Trailer {
     }
 }
 
-/// Resolves one call or raw stream, runs its handler against the deadline and revocation signal,
-/// and sends the only trailer for framed RPC calls (or auth rejections on raw streams).
+/// Resolves one call or raw stream, runs its handler against the deadline, parent session token,
+/// and revocation signal, and sends the only trailer for framed RPC calls (or auth rejections on
+/// raw streams).
 async fn serve_call(
     frames: Arc<ResponseFrames>,
     resolve: &ResolveCall<'_>,
     header: OpenHeader,
     revocation: Option<watch::Receiver<bool>>,
+    session_token: Option<&CancellationToken>,
 ) {
-    let cancel = CancellationToken::new();
+    let cancel = session_token.map_or_else(CancellationToken::new, CancellationToken::child_token);
     let _cancel_on_exit = cancel.clone().drop_guard();
     let revoked = Arc::new(AtomicBool::new(false));
     let initially_revoked = revocation.as_ref().is_some_and(|rx| *rx.borrow());
@@ -440,6 +453,7 @@ async fn serve_call(
                 &frames.stream,
                 work,
                 &cancel,
+                session_token,
                 &revoked,
                 initially_revoked,
                 revocation,
@@ -450,7 +464,15 @@ async fn serve_call(
             frames.finish(&trailer).await;
         }
         Ok(Some(ResolvedStream::Raw(work))) => {
-            run_raw_stream(&frames.stream, work, &cancel, &revoked, revocation).await;
+            run_raw_stream(
+                &frames.stream,
+                work,
+                &cancel,
+                session_token,
+                &revoked,
+                revocation,
+            )
+            .await;
             tracing::debug!("Raw stream finished");
             if !frames.stream.is_cancelled() {
                 frames.stream.close();
@@ -480,12 +502,14 @@ async fn wait_revocation(rx: &mut Option<watch::Receiver<bool>>) -> bool {
     }
 }
 
-/// Runs the handler until it returns, the deadline expires, or revocation grace elapses. Either way
-/// it is dropped on return, so it cannot send anything before the trailer.
+/// Runs the handler until it returns, the deadline expires, or session/revocation grace elapses.
+/// Either way it is dropped on return, so it cannot send anything before the trailer.
+#[allow(clippy::too_many_arguments)]
 async fn run_handler(
     stream: &MuxStream,
     mut work: RpcHandlerFuture,
     cancel: &CancellationToken,
+    session_token: Option<&CancellationToken>,
     revoked: &Arc<AtomicBool>,
     initially_revoked: bool,
     mut revocation: Option<watch::Receiver<bool>>,
@@ -493,7 +517,8 @@ async fn run_handler(
 ) -> Trailer {
     let expiry = deadline(deadline_ms);
     tokio::pin!(expiry);
-    let mut revocation_grace: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+    let mut cancel_grace: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+    let mut session_cancelled_observed = false;
     loop {
         tokio::select! {
             // Expiry wins over a handler that becomes ready in the same poll.
@@ -508,14 +533,18 @@ async fn run_handler(
                 );
             }
             () = async {
-                if let Some(sleep) = revocation_grace.as_mut() {
+                if let Some(sleep) = cancel_grace.as_mut() {
                     sleep.as_mut().await;
                 } else {
                     std::future::pending::<()>().await;
                 }
-            }, if revocation_grace.is_some() => {
-                tracing::warn!("RPC revocation grace exceeded; handler dropped");
-                return revocation_trailer(initially_revoked);
+            }, if cancel_grace.is_some() => {
+                if revoked.load(Ordering::Acquire) {
+                    tracing::warn!("RPC revocation grace exceeded; handler dropped");
+                    return revocation_trailer(initially_revoked);
+                }
+                tracing::warn!("RPC session cancellation grace exceeded; handler dropped");
+                return Trailer::error(StatusCode::Cancelled, "", "Session closed.");
             }
             outcome = &mut work => {
                 return outcome.err().unwrap_or_else(Trailer::ok);
@@ -525,7 +554,25 @@ async fn run_handler(
                 if fired {
                     revoked.store(true, Ordering::Release);
                     cancel.cancel();
-                    revocation_grace = Some(Box::pin(tokio::time::sleep(REVOCATION_GRACE)));
+                    if cancel_grace.is_none() {
+                        cancel_grace = Some(Box::pin(tokio::time::sleep(REVOCATION_GRACE)));
+                    }
+                }
+            }
+            () = async {
+                if let Some(token) = session_token {
+                    token.cancelled().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            }, if session_token.is_some() && !session_cancelled_observed => {
+                session_cancelled_observed = true;
+                if revocation.as_ref().is_some_and(|rx| *rx.borrow()) {
+                    revoked.store(true, Ordering::Release);
+                    revocation = None;
+                }
+                if cancel_grace.is_none() {
+                    cancel_grace = Some(Box::pin(tokio::time::sleep(REVOCATION_GRACE)));
                 }
             }
             () = stream.cancelled(), if !cancel.is_cancelled() => cancel.cancel(),
@@ -533,26 +580,32 @@ async fn run_handler(
     }
 }
 
-/// Runs a raw binary stream handler until it returns or revocation grace elapses.
+/// Runs a raw binary stream handler until it returns or session/revocation grace elapses.
 async fn run_raw_stream(
     stream: &MuxStream,
     mut work: RawStreamFuture,
     cancel: &CancellationToken,
+    session_token: Option<&CancellationToken>,
     revoked: &Arc<AtomicBool>,
     mut revocation: Option<watch::Receiver<bool>>,
 ) {
-    let mut revocation_grace: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+    let mut cancel_grace: Option<std::pin::Pin<Box<tokio::time::Sleep>>> = None;
+    let mut session_cancelled_observed = false;
     loop {
         tokio::select! {
             biased;
             () = async {
-                if let Some(sleep) = revocation_grace.as_mut() {
+                if let Some(sleep) = cancel_grace.as_mut() {
                     sleep.as_mut().await;
                 } else {
                     std::future::pending::<()>().await;
                 }
-            }, if revocation_grace.is_some() => {
-                tracing::warn!("Raw stream revocation grace exceeded; handler dropped");
+            }, if cancel_grace.is_some() => {
+                if revoked.load(Ordering::Acquire) {
+                    tracing::warn!("Raw stream revocation grace exceeded; handler dropped");
+                } else {
+                    tracing::warn!("Raw stream session cancellation grace exceeded; handler dropped");
+                }
                 stream.reset();
                 return;
             }
@@ -562,7 +615,25 @@ async fn run_raw_stream(
                 if fired {
                     revoked.store(true, Ordering::Release);
                     cancel.cancel();
-                    revocation_grace = Some(Box::pin(tokio::time::sleep(REVOCATION_GRACE)));
+                    if cancel_grace.is_none() {
+                        cancel_grace = Some(Box::pin(tokio::time::sleep(REVOCATION_GRACE)));
+                    }
+                }
+            }
+            () = async {
+                if let Some(token) = session_token {
+                    token.cancelled().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            }, if session_token.is_some() && !session_cancelled_observed => {
+                session_cancelled_observed = true;
+                if revocation.as_ref().is_some_and(|rx| *rx.borrow()) {
+                    revoked.store(true, Ordering::Release);
+                    revocation = None;
+                }
+                if cancel_grace.is_none() {
+                    cancel_grace = Some(Box::pin(tokio::time::sleep(REVOCATION_GRACE)));
                 }
             }
             () = stream.cancelled(), if !cancel.is_cancelled() => cancel.cancel(),

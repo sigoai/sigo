@@ -215,3 +215,115 @@ async fn work_run_to_completion_outlives_the_deadline() {
     assert!(events.try_recv().is_err());
     assert_eq!(events.recv().await.unwrap().as_deref(), Some("durable"));
 }
+
+#[tokio::test]
+async fn cancelling_one_session_token_cancels_only_that_sessions_calls_and_drains_tracker() {
+    use tokio_util::sync::CancellationToken;
+    use tokio_util::task::TaskTracker;
+
+    let (client_a_session, server_a_session) = session_pair();
+    let (client_b_session, server_b_session) = session_pair();
+    let (events_tx, mut events) = mpsc::unbounded_channel();
+    let router = test_router(TestService::new(SERVICE).handle_unary_bytes(
+        "Call",
+        move |request, ctx| {
+            let events = events_tx.clone();
+            async move {
+                let tag = String::from_utf8_lossy(&request).into_owned();
+                let _ = events.send(format!("started:{tag}"));
+                if tag == "ping" {
+                    return Ok(b"pong".to_vec());
+                }
+                ctx.cancelled().await;
+                let _ = events.send(format!("cancelled:{tag}"));
+                Ok(Vec::new())
+            }
+        },
+    ));
+
+    let subsystem_token = CancellationToken::new();
+    let session_a_token = subsystem_token.child_token();
+    let session_b_token = subsystem_token.child_token();
+    let tracker_a = TaskTracker::new();
+    let tracker_b = TaskTracker::new();
+
+    {
+        let router = Arc::clone(&router);
+        let token = session_a_token.clone();
+        tracker_a.spawn(async move {
+            router
+                .serve_session(server_a_session, Arc::new("session-a"), token)
+                .await;
+        });
+    }
+    {
+        let router = Arc::clone(&router);
+        let token = session_b_token.clone();
+        tracker_b.spawn(async move {
+            router
+                .serve_session(server_b_session, Arc::new("session-b"), token)
+                .await;
+        });
+    }
+
+    let client_a = RpcClient::new(client_a_session);
+    let client_b = RpcClient::new(client_b_session);
+
+    let call_a = tokio::spawn(async move {
+        client_a
+            .unary_bytes(METHOD, b"a".to_vec(), RpcCallOptions::default())
+            .await
+    });
+    let client_b_for_hold = client_b.clone();
+    let call_b = tokio::spawn(async move {
+        client_b_for_hold
+            .unary_bytes(METHOD, b"b".to_vec(), RpcCallOptions::default())
+            .await
+    });
+
+    let mut started = [
+        tokio::time::timeout(Duration::from_secs(3), events.recv())
+            .await
+            .unwrap()
+            .unwrap(),
+        tokio::time::timeout(Duration::from_secs(3), events.recv())
+            .await
+            .unwrap()
+            .unwrap(),
+    ];
+    started.sort();
+    assert_eq!(started, ["started:a", "started:b"]);
+
+    // Cancelling session A terminates only session A's calls and empties tracker A.
+    session_a_token.cancel();
+    tracker_a.close();
+    tokio::time::timeout(Duration::from_secs(3), tracker_a.wait())
+        .await
+        .expect("session A tracker must drain on session cancellation");
+    assert!(tracker_a.is_empty());
+    let _ = call_a.await;
+
+    let cancelled = tokio::time::timeout(Duration::from_secs(3), events.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cancelled, "cancelled:a");
+
+    // Session B remains live and continues serving new RPCs.
+    assert!(!session_b_token.is_cancelled());
+    assert!(!tracker_b.is_empty());
+    let pong = client_b
+        .unary_bytes(METHOD, b"ping".to_vec(), RpcCallOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(pong, b"pong");
+
+    // Cancelling the parent subsystem token terminates session B cleanly with zero lingering tasks.
+    subsystem_token.cancel();
+    tracker_b.close();
+    tokio::time::timeout(Duration::from_secs(3), tracker_b.wait())
+        .await
+        .expect("session B tracker must drain on subsystem cancellation");
+    assert!(tracker_b.is_empty());
+    let _ = call_b.await;
+}

@@ -22,6 +22,8 @@ use sigo_rpc::{ResponseSink, StatusCode, Trailer};
 use sigo_types::error::codes;
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::access::{AccessManager, SessionCaller};
 use crate::agents::inbox_service::InboxService;
@@ -109,6 +111,22 @@ impl DaemonRpcState {
     }
 }
 
+/// Handle that cancels and drains active local Unix client sessions after a planned restart
+/// handoff has flushed its `PrepareRestartResponse`.
+pub struct LocalClientsDrain {
+    clients_token: CancellationToken,
+    tracker: TaskTracker,
+}
+
+impl LocalClientsDrain {
+    /// Cancels every active Unix client session and waits for all session tasks to exit.
+    pub async fn drain(self) {
+        self.clients_token.cancel();
+        self.tracker.close();
+        self.tracker.wait().await;
+    }
+}
+
 /// Active local Unix socket server handle.
 ///
 /// Supports either normal shutdown (unlinking the socket file) or planned restart handoff
@@ -116,8 +134,9 @@ impl DaemonRpcState {
 pub struct LocalRpcListener {
     socket_path: PathBuf,
     generation_socket_path: Option<PathBuf>,
-    stop_accept_tx: watch::Sender<bool>,
-    close_clients_tx: watch::Sender<bool>,
+    accept_token: CancellationToken,
+    clients_token: CancellationToken,
+    tracker: TaskTracker,
     task: tokio::task::JoinHandle<Option<std::os::unix::net::UnixListener>>,
 }
 
@@ -126,12 +145,14 @@ impl LocalRpcListener {
         &self.socket_path
     }
 
-    /// Gracefully stops accepting new connections, closes active client sessions, and unlinks the
-    /// local socket file.
+    /// Gracefully stops accepting new connections, cancels active client sessions, waits for all
+    /// tracked tasks to finish, and unlinks the local socket file.
     pub async fn stop(self) {
-        let _ = self.stop_accept_tx.send(true);
-        let _ = self.close_clients_tx.send(true);
+        self.accept_token.cancel();
+        self.clients_token.cancel();
         let _ = self.task.await;
+        self.tracker.close();
+        self.tracker.wait().await;
         let _ = fs::remove_file(&self.socket_path);
         if let Some(gen_path) = self.generation_socket_path {
             let _ = fs::remove_file(gen_path);
@@ -139,19 +160,26 @@ impl LocalRpcListener {
     }
 
     /// Stops accepting new connections WITHOUT unlinking the socket file, returning the live
-    /// `std::os::unix::net::UnixListener` for fd inheritance across planned restart AND a trigger
-    /// to close remaining old client sessions once the replacement daemon is listening.
+    /// `std::os::unix::net::UnixListener` for fd inheritance across planned restart AND a drain
+    /// handle to close remaining old client sessions once the replacement daemon is listening.
     #[cfg(unix)]
     pub async fn stop_and_take_listener(
         self,
     ) -> (
         Option<std::os::unix::net::UnixListener>,
-        watch::Sender<bool>,
+        LocalClientsDrain,
         PathBuf,
     ) {
-        let _ = self.stop_accept_tx.send(true);
+        self.accept_token.cancel();
         let listener = self.task.await.ok().flatten();
-        (listener, self.close_clients_tx, self.socket_path)
+        (
+            listener,
+            LocalClientsDrain {
+                clients_token: self.clients_token,
+                tracker: self.tracker,
+            },
+            self.socket_path,
+        )
     }
 }
 
@@ -179,7 +207,37 @@ pub fn start_local_rpc_listener(
 
 pub fn start_local_rpc_listener_with_mode(
     router: Arc<DaemonRouter>,
-    shutdown: watch::Receiver<bool>,
+    mut shutdown: watch::Receiver<bool>,
+    mode: ListenerStartMode,
+) -> Result<LocalRpcListener, SocketPermissionError> {
+    let subsystem_token = CancellationToken::new();
+    let listener = start_local_rpc_listener_with_token(
+        router,
+        subsystem_token.clone(),
+        &TaskTracker::new(),
+        mode,
+    )?;
+    let bridge_token = subsystem_token;
+    let bridge_accept = listener.accept_token.clone();
+    listener.tracker.spawn(async move {
+        tokio::select! {
+            biased;
+            () = bridge_accept.cancelled() => {}
+            _ = shutdown.wait_for(|&v| v) => {
+                bridge_token.cancel();
+            }
+        }
+    });
+    Ok(listener)
+}
+
+/// Binds (or adopts) the owner-only local Unix socket (`0600` in a `0700` directory) under
+/// `subsystem_token` (`daemon_token -> unix_subsystem_token -> session_token -> rpc_call_token`)
+/// and tracks its accept loop and client sessions in `parent_tracker` as well as its own tracker.
+pub fn start_local_rpc_listener_with_token(
+    router: Arc<DaemonRouter>,
+    subsystem_token: CancellationToken,
+    parent_tracker: &TaskTracker,
     mode: ListenerStartMode,
 ) -> Result<LocalRpcListener, SocketPermissionError> {
     let endpoint = resolve_socket_endpoint(&router.state().state_dir)?;
@@ -230,35 +288,40 @@ pub fn start_local_rpc_listener_with_mode(
         }
     };
 
-    let (stop_accept_tx, mut stop_accept_rx) = watch::channel(false);
-    let (close_clients_tx, close_clients_rx) = watch::channel(false);
+    let accept_token = subsystem_token.child_token();
+    let clients_token = subsystem_token.child_token();
+    let tracker = TaskTracker::new();
 
-    let task = tokio::spawn(async move {
-        let mut shutdown = shutdown;
+    let loop_accept_token = accept_token.clone();
+    let loop_clients_token = clients_token.clone();
+    let loop_tracker = tracker.clone();
+    let loop_parent = parent_tracker.clone();
+    let task = tracker.spawn(parent_tracker.track_future(async move {
         loop {
             tokio::select! {
+                biased;
+                () = loop_accept_token.cancelled() => break,
                 accepted = listener.accept() => {
                     let Ok((stream, _)) = accepted else {
                         break;
                     };
                     let router = Arc::clone(&router);
-                    let mut client_close_rx = close_clients_rx.clone();
-                    tokio::spawn(async move {
-                        handle_unix_connection(stream, router, &mut client_close_rx).await;
-                    });
+                    let session_token = loop_clients_token.child_token();
+                    loop_tracker.spawn(loop_parent.track_future(async move {
+                        handle_unix_connection(stream, router, session_token).await;
+                    }));
                 }
-                _ = stop_accept_rx.wait_for(|&v| v) => break,
-                _ = shutdown.wait_for(|&v| v) => break,
             }
         }
         listener.into_std().ok()
-    });
+    }));
 
     Ok(LocalRpcListener {
         socket_path,
         generation_socket_path,
-        stop_accept_tx,
-        close_clients_tx,
+        accept_token,
+        clients_token,
+        tracker,
         task,
     })
 }
@@ -266,7 +329,7 @@ pub fn start_local_rpc_listener_with_mode(
 async fn handle_unix_connection(
     stream: tokio::net::UnixStream,
     router: Arc<DaemonRouter>,
-    close_clients_rx: &mut watch::Receiver<bool>,
+    session_token: CancellationToken,
 ) {
     let peer = match identify_unix_peer(&stream) {
         Ok(peer) => peer,
@@ -278,7 +341,7 @@ async fn handle_unix_connection(
     else {
         return;
     };
-    serve_authenticated_mux_session(session, router, peer, close_clients_rx).await;
+    serve_authenticated_mux_session_with_token(session, router, peer, session_token, false).await;
 }
 
 /// Runs the shared `EnvironmentService`, `EnvironmentStreamService`, `TerminalService`, `InboxService`,
@@ -304,37 +367,77 @@ pub async fn serve_authenticated_mux_session_with_options(
     close_clients_rx: &mut watch::Receiver<bool>,
     early_inbox: bool,
 ) {
+    let session_token = CancellationToken::new();
+    let mut serve = std::pin::pin!(serve_authenticated_mux_session_with_token(
+        session,
+        router,
+        peer,
+        session_token.clone(),
+        early_inbox,
+    ));
+    let mut close_forwarded = false;
+    loop {
+        tokio::select! {
+            () = &mut serve => break,
+            _ = close_clients_rx.wait_for(|&v| v), if !close_forwarded => {
+                close_forwarded = true;
+                session_token.cancel();
+            }
+        }
+    }
+}
+
+/// Serves an authenticated local/loopback `MuxSession` inside an owned [`TaskTracker`] bound to
+/// `session_token` (`subsystem_token -> session_token -> rpc_call_token`).
+pub async fn serve_authenticated_mux_session_with_token(
+    session: MuxSession,
+    router: Arc<DaemonRouter>,
+    peer: PeerCredentials,
+    session_token: CancellationToken,
+    early_inbox: bool,
+) {
     let state = Arc::clone(router.state());
+    let session_tracker = TaskTracker::new();
 
-    let early_inbox_task = if early_inbox && peer.is_local_owner {
-        state
-            .inbox
-            .spawn_early_subscribe(&session, close_clients_rx.clone())
-    } else {
-        None
-    };
+    if early_inbox && peer.is_local_owner {
+        let _ =
+            state
+                .inbox
+                .spawn_early_subscribe(&session, &session_tracker, session_token.clone());
+    }
 
-    let dispatch_session = session.clone();
     let dispatch_caller = Arc::new(SessionCaller::Local(peer));
-    let dispatch = tokio::spawn(async move {
-        while let Some(mux_stream) = dispatch_session.accept_stream().await {
-            let (router, caller) = (Arc::clone(&router), Arc::clone(&dispatch_caller));
-            tokio::spawn(async move {
-                router.dispatch_stream(mux_stream, &caller).await;
-            });
+    let mut cancelled_by_token = false;
+    loop {
+        tokio::select! {
+            biased;
+            () = session_token.cancelled() => {
+                cancelled_by_token = true;
+                break;
+            }
+            _ = session.closed() => break,
+            accepted = session.accept_stream() => {
+                let Some(mux_stream) = accepted else {
+                    break;
+                };
+                let router = Arc::clone(&router);
+                let caller = Arc::clone(&dispatch_caller);
+                let call_parent = session_token.clone();
+                session_tracker.spawn(async move {
+                    router
+                        .dispatch_stream_with_token(mux_stream, &caller, &call_parent)
+                        .await;
+                });
+            }
         }
-    });
+    }
 
-    tokio::select! {
-        _ = session.closed() => {}
-        _ = close_clients_rx.wait_for(|&v| v) => {
-            session.close("daemon restarting");
-        }
+    session_token.cancel();
+    if cancelled_by_token {
+        session.close("daemon restarting");
     }
-    if let Some(task) = early_inbox_task {
-        task.abort();
-    }
-    dispatch.abort();
+    session_tracker.close();
+    session_tracker.wait().await;
 }
 
 /// Generated `sigo.terminals.v1.TerminalService` implementation (ADR-0081).

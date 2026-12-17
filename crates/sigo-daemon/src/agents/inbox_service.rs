@@ -39,6 +39,8 @@ use sigo_rpc::{ResponseSink, RpcContext, ServerPushStream, StatusCode, Trailer};
 use sigo_types::error::codes;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use crate::access::{AccessManager, SessionCaller};
@@ -1953,46 +1955,51 @@ impl InboxService {
     }
 
     /// Spawns a server-initiated early-subscribe push stream (even stream ID, ADR-0066 / ADR-0072)
-    /// pushing the current decorated Inbox snapshot and subsequent deltas immediately upon mux open.
+    /// onto `tracker` bound to `session_token`.
     pub fn spawn_early_subscribe(
         &self,
         session: &sigo_channel::session::MuxSession,
-        close_rx: watch::Receiver<bool>,
-    ) -> Option<tokio::task::JoinHandle<()>> {
-        self.spawn_early_subscribe_with_cursor(session, None, close_rx, false, false)
+        tracker: &TaskTracker,
+        session_token: CancellationToken,
+    ) -> bool {
+        self.spawn_early_subscribe_with_cursor(session, None, tracker, session_token, false, false)
     }
 
     /// Spawns a server-initiated early-subscribe push stream with optional Flight 1 resume cursor
-    /// and compression flag (used by Relay responder for 1-RTT Inbox delivery on even stream ID 2).
+    /// and compression flag onto `tracker` bound to `session_token` (used by Relay responder for
+    /// 1-RTT Inbox delivery on even stream ID 2).
     pub fn spawn_early_subscribe_with_cursor(
         &self,
         session: &sigo_channel::session::MuxSession,
         resume_cursor: Option<InboxCursor>,
-        mut close_rx: watch::Receiver<bool>,
+        tracker: &TaskTracker,
+        session_token: CancellationToken,
         compressible: bool,
         fail_if_no_core: bool,
-    ) -> Option<tokio::task::JoinHandle<()>> {
-        let push = ServerPushStream::open(
+    ) -> bool {
+        let Ok(push) = ServerPushStream::open(
             session,
             inbox_service::methods::STREAM_INBOX,
             "early-subscribe",
             StreamPriority::Metadata,
             compressible,
-        )
-        .ok()?;
+        ) else {
+            return false;
+        };
         let service = self.clone();
-        Some(tokio::spawn(async move {
+        tracker.spawn(async move {
             service
-                .run_early_push_stream(push, resume_cursor, &mut close_rx, fail_if_no_core)
+                .run_early_push_stream(push, resume_cursor, session_token, fail_if_no_core)
                 .await;
-        }))
+        });
+        true
     }
 
     async fn run_early_push_stream(
         &self,
         push: ServerPushStream,
         resume_cursor: Option<InboxCursor>,
-        close_rx: &mut watch::Receiver<bool>,
+        session_token: CancellationToken,
         fail_if_no_core: bool,
     ) {
         let sink = ResponseSink::<StreamInboxResponse>::from_push(push.clone());
@@ -2010,7 +2017,7 @@ impl InboxService {
         } else if fail_if_no_core {
             let ensure = tokio::select! {
                 _ = push.cancelled() => return,
-                _ = close_rx.wait_for(|&v| v) => {
+                () = session_token.cancelled() => {
                     sink.reset();
                     return;
                 }
@@ -2036,7 +2043,7 @@ impl InboxService {
                 }
                 let wait_outcome = tokio::select! {
                     _ = push.cancelled() => 0u8,
-                    _ = close_rx.wait_for(|&v| v) => 1u8,
+                    () = session_token.cancelled() => 1u8,
                     res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                     res = async {
                         if let Some(ref mut rx) = approvals_rx {
@@ -2057,14 +2064,23 @@ impl InboxService {
             }
         };
 
-        if *close_rx.borrow() {
+        if session_token.is_cancelled() {
             sink.reset();
             return;
         }
 
         let initial_frames = self.build_frames(checkpoint.as_ref(), &previous, true, true);
         for frame in initial_frames {
-            if frame.encoded_len() > MAX_INBOX_FRAME_BYTES || sink.send(&frame).await.is_err() {
+            if frame.encoded_len() > MAX_INBOX_FRAME_BYTES {
+                sink.reset();
+                return;
+            }
+            let sent = tokio::select! {
+                biased;
+                () = session_token.cancelled() => false,
+                res = sink.send(&frame) => res.is_ok(),
+            };
+            if !sent {
                 sink.reset();
                 return;
             }
@@ -2074,7 +2090,7 @@ impl InboxService {
         loop {
             let wait_outcome = tokio::select! {
                 _ = push.cancelled() => 0u8,
-                _ = close_rx.wait_for(|&v| v) => 1u8,
+                () = session_token.cancelled() => 1u8,
                 res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = marks_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = async {
@@ -2113,7 +2129,16 @@ impl InboxService {
             };
             let frames = self.build_frames(before, &next, true, false);
             for frame in frames {
-                if frame.encoded_len() > MAX_INBOX_FRAME_BYTES || sink.send(&frame).await.is_err() {
+                if frame.encoded_len() > MAX_INBOX_FRAME_BYTES {
+                    sink.reset();
+                    return;
+                }
+                let sent = tokio::select! {
+                    biased;
+                    () = session_token.cancelled() => false,
+                    res = sink.send(&frame) => res.is_ok(),
+                };
+                if !sent {
                     sink.reset();
                     return;
                 }
