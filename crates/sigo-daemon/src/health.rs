@@ -268,12 +268,6 @@ fn truncate_chars(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
 }
 
-// SIGO-988 interim: `access` still imports this until SIGO-991 lands.
-pub(crate) fn now_unix_ms() -> i64 {
-    use sigo_types::time::{Clock, SystemClock};
-    SystemClock.now().0
-}
-
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;

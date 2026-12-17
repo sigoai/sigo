@@ -1,5 +1,6 @@
 //! Resident Host daemon lifecycle orchestrator (ADR-0062, ADR-0068, ADR-0072).
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use sigo_platform::fd::InheritableFd;
 use sigo_protocol::environment::v1::{CoreDiagnostics, DegradedCapabilityCode};
 use sigo_protocol::terminal::v1::PrepareRestartResponse;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{mpsc, watch};
 
@@ -140,10 +142,10 @@ impl RunningDaemon {
     pub async fn perform_planned_restart(
         mut self,
         next_executable: Option<String>,
-        reply: Option<tokio::sync::oneshot::Sender<Result<PrepareRestartResponse, String>>>,
-    ) -> Result<PrepareRestartResponse, String> {
+        reply: Option<tokio::sync::oneshot::Sender<Result<PrepareRestartResponse, RestartError>>>,
+    ) -> Result<PrepareRestartResponse, RestartError> {
         let Some(listener) = self.rpc_listener.take() else {
-            let err = "RPC listener already stopped.".to_owned();
+            let err = RestartError::ListenerStopped;
             if let Some(tx) = reply {
                 let _ = tx.send(Err(err.clone()));
             }
@@ -177,7 +179,7 @@ impl RunningDaemon {
             streams,
         };
         let handoff_path = write_handoff_file(&self.state_dir, &envelope)
-            .map_err(|err| format!("Failed to write handoff state: {err}"))?;
+            .map_err(|err| RestartError::WriteHandoff(Arc::new(err)))?;
 
         // 5. Release SQLite WAL instance lock cleanly right before launching replacement.
         self.runtime.shutdown().await;
@@ -199,14 +201,14 @@ impl RunningDaemon {
             _ => match std::env::current_exe() {
                 Ok(path) => path,
                 Err(err) => {
-                    let msg = format!("Could not resolve current executable: {err}");
+                    let failure = RestartError::CurrentExecutable(Arc::new(err));
                     let _ = std::fs::remove_file(&handoff_path);
                     if let Some(tx) = reply {
-                        let _ = tx.send(Err(msg.clone()));
+                        let _ = tx.send(Err(failure.clone()));
                         tokio::time::sleep(Duration::from_millis(15)).await;
                     }
                     let _ = close_clients_tx.send(true);
-                    return Err(msg);
+                    return Err(failure);
                 }
             },
         };
@@ -227,14 +229,14 @@ impl RunningDaemon {
         let child = match cmd.spawn() {
             Ok(child) => child,
             Err(err) => {
-                let msg = format!("Failed to spawn replacement daemon: {err}");
+                let failure = RestartError::Spawn(Arc::new(err));
                 let _ = std::fs::remove_file(&handoff_path);
                 if let Some(tx) = reply {
-                    let _ = tx.send(Err(msg.clone()));
+                    let _ = tx.send(Err(failure.clone()));
                     tokio::time::sleep(Duration::from_millis(15)).await;
                 }
                 let _ = close_clients_tx.send(true);
-                return Err(msg);
+                return Err(failure);
             }
         };
 
@@ -290,6 +292,29 @@ impl RunningDaemon {
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
         }
+    }
+}
+
+/// Why a planned restart handoff failed. The waiting RPC caller and the supervisor both get it.
+#[derive(Debug, Clone, thiserror::Error)]
+pub enum RestartError {
+    #[error("RPC listener already stopped.")]
+    ListenerStopped,
+
+    #[error("Failed to write handoff state: {0}")]
+    WriteHandoff(#[source] Arc<io::Error>),
+
+    #[error("Could not resolve current executable: {0}")]
+    CurrentExecutable(#[source] Arc<io::Error>),
+
+    #[error("Failed to spawn replacement daemon: {0}")]
+    Spawn(#[source] Arc<io::Error>),
+}
+
+impl IntoDomainError for RestartError {
+    fn into_domain_error(self) -> DomainError {
+        // Clients have always received this failure without a domain code.
+        DomainError::new(ErrorKind::Internal, "", self.to_string())
     }
 }
 
@@ -658,5 +683,22 @@ pub async fn record_failure_and_backoff(
     tokio::select! {
         _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
         _ = shutdown.wait_for(|&v| v) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restart_failure_keeps_its_text_and_has_no_domain_code() {
+        let err = RestartError::Spawn(Arc::new(io::Error::other("no such file")));
+        let trailer = sigo_rpc::Trailer::from(DomainError::from(err));
+        assert_eq!(trailer.status, sigo_rpc::StatusCode::Internal as i32);
+        assert_eq!(trailer.domain_code, "");
+        assert_eq!(
+            trailer.message,
+            "Failed to spawn replacement daemon: no such file"
+        );
     }
 }

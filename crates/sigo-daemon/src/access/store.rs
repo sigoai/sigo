@@ -19,12 +19,12 @@ use sha2::{Digest, Sha256};
 use sigo_service_client::error::ServiceError;
 use sigo_service_client::signing::random_token_b64u;
 use sigo_store::open_query_only_existing;
+use sigo_types::time::{Clock, SystemClock};
 
 use crate::access::grant::{
     ADD_DEVICE_TICKET_LIFETIME_MS, APPROVAL_LIFETIME_MS, AcceptedGrant, ValidatedDeviceLabel,
     is_valid_device_kind, is_valid_policy,
 };
-use crate::health::now_unix_ms;
 
 /// Why the Access store could not be read or changed.
 #[derive(Debug, thiserror::Error)]
@@ -288,7 +288,7 @@ fn is_trusted_on_conn(conn: &Connection, device_id: &str) -> bool {
 }
 
 fn touch_device_on_conn(conn: &Connection, device_id: &str, enrollment: Option<Option<i64>>) {
-    let now = now_unix_ms();
+    let now = SystemClock.now().0;
     let any_enrollment: i64 = if enrollment.is_none() { 1 } else { 0 };
     let expected_added_at: Option<i64> = enrollment.flatten();
     let _ = conn.execute(
@@ -457,7 +457,7 @@ impl AccessStore {
         let Some(conn) = open_ro_existing(&self.state_dir) else {
             return Vec::new();
         };
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let mut out = Vec::new();
         if let Ok(mut stmt) = conn.prepare(
             "SELECT device_id, name, kind, code, expires_at
@@ -484,7 +484,7 @@ impl AccessStore {
 
     pub fn pending_approval_link(&self, device_id: &str) -> Option<PendingApprovalLink> {
         let conn = open_ro_existing(&self.state_dir)?;
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         conn.query_row(
             "SELECT p.session_digest, p.code, p.expires_at, l.service, l.account_id, l.generation
              FROM pending_approvals p
@@ -551,7 +551,7 @@ impl AccessStore {
         let receipt_digest = sha256_hex(receipt_token.expose_secret());
 
         with_immediate_tx(&conn, |conn| {
-            let now = now_unix_ms();
+            let now = SystemClock.now().0;
             let _ = conn.execute(
                 "DELETE FROM used_grants WHERE expires_at <= ?1",
                 params![now],
@@ -652,7 +652,7 @@ impl AccessStore {
         if denied_at.is_some() {
             return ApprovalPollStatus::Denied;
         }
-        if expires_at_ms > now_unix_ms() {
+        if expires_at_ms > SystemClock.now().0 {
             if trusted.is_some() {
                 return ApprovalPollStatus::Approved;
             }
@@ -677,7 +677,7 @@ impl AccessStore {
     ) -> Result<bool, AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
         with_immediate_tx(&conn, |conn| {
-            let now = now_unix_ms();
+            let now = SystemClock.now().0;
             let row: Option<(String, Option<String>, Option<String>)> = conn
                 .query_row(
                     "SELECT session_digest, name, kind FROM pending_approvals
@@ -708,7 +708,7 @@ impl AccessStore {
     pub fn deny(&self, device_id: &str) -> Result<bool, AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
         with_immediate_tx(&conn, |conn| {
-            let now = now_unix_ms();
+            let now = SystemClock.now().0;
             let changes = conn.execute(
                 "UPDATE pending_approvals SET denied_at = ?1
                      WHERE device_id = ?2 AND denied_at IS NULL AND expires_at > ?1
@@ -794,7 +794,7 @@ impl AccessStore {
             let removed = conn.execute("DELETE FROM devices WHERE id = ?1", params![device_id])?;
             conn.execute(
                 "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
-                params![device_id, now_unix_ms()],
+                params![device_id, SystemClock.now().0],
             )?;
             Ok(removed == 1)
         });
@@ -837,7 +837,7 @@ impl AccessStore {
     pub fn issue_ticket(&self) -> Result<(String, i64), AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
         let ticket = random_token_b64u()?;
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let expires_at_ms = now + ADD_DEVICE_TICKET_LIFETIME_MS;
         with_immediate_tx(&conn, |conn| {
             let _ = conn.execute(
@@ -862,7 +862,7 @@ impl AccessStore {
         let conn = open_rw(&self.state_dir)?;
         let ticket_digest = sha256_hex(ticket);
         with_immediate_tx(&conn, |conn| {
-            let now = now_unix_ms();
+            let now = SystemClock.now().0;
             let valid: bool = conn
                 .query_row(
                     "SELECT 1 FROM add_device_tickets
@@ -953,7 +953,7 @@ impl AccessStore {
                 device_kind: kind.filter(|k| is_valid_device_kind(k)),
             };
         }
-        if expires_at_ms > now_unix_ms() {
+        if expires_at_ms > SystemClock.now().0 {
             return TicketPollStatus::Waiting { expires_at_ms };
         }
         TicketPollStatus::Expired
@@ -964,7 +964,7 @@ impl AccessStore {
         with_immediate_tx(&conn, |conn| {
             conn.execute(
                 "UPDATE add_device_tickets SET expires_at = ?1 WHERE digest = ?2 AND redeemed_at IS NULL",
-                params![now_unix_ms(), sha256_hex(ticket)],
+                params![SystemClock.now().0, sha256_hex(ticket)],
             )?;
             Ok(())
         })
@@ -990,7 +990,7 @@ mod tests {
     fn sample_grant(jti: &str) -> AcceptedGrant {
         AcceptedGrant {
             jti: jti.to_owned(),
-            expires_at_ms: now_unix_ms() + 60_000,
+            expires_at_ms: SystemClock.now().0 + 60_000,
             generation: Some("gen-1".to_owned()),
         }
     }
@@ -1449,7 +1449,7 @@ mod tests {
         let conn = Connection::open(dir.join(ACCESS_DB_FILE)).unwrap();
         conn.execute(
             "UPDATE add_device_tickets SET expires_at = ?1 WHERE digest = ?2",
-            params![now_unix_ms() - 1, sha256_hex(&expiring)],
+            params![SystemClock.now().0 - 1, sha256_hex(&expiring)],
         )
         .unwrap();
         drop(conn);
@@ -1564,7 +1564,7 @@ mod tests {
         access_conn
             .execute(
                 "INSERT INTO sessions (digest, device_id, expires_at) VALUES (?1, ?2, ?3)",
-                params!["sess-digest-1", &device_id, now_unix_ms() + 60_000],
+                params!["sess-digest-1", &device_id, SystemClock.now().0 + 60_000],
             )
             .unwrap();
         drop(access_conn);
