@@ -3,6 +3,8 @@ import { expect, test, type Browser } from "@playwright/test";
 import {
   CREATE_TASK_LABEL_MUTATION,
   CREATE_TASK_MUTATION,
+  TASKS_COLLECTION,
+  taskRowSchema,
   UPDATE_TASK_MUTATION,
 } from "../../contexts/tasks/src/contract.ts";
 import {
@@ -155,6 +157,17 @@ async function verifyTaskLabels(browser: Browser, platform: ProjectPlatform) {
     await refunds.click();
     await field.press("Escape");
     await expect(safariChip).toHaveCount(0);
+    await expect
+      .poll(async () => {
+        const snapshot = await fixture.client.pull({ sinceSeq: 0 });
+        if (snapshot.mode !== "snapshot") return undefined;
+        const rows = snapshot.collections.find(({ collection }) => collection === TASKS_COLLECTION);
+        return taskRowSchema
+          .array()
+          .parse(rows?.items)
+          .find((item) => item.id === "checkout-task")?.labelIds;
+      })
+      .not.toContain("safari");
     await fixture.client.mutate({
       mutationId: crypto.randomUUID(),
       type: UPDATE_TASK_MUTATION,
