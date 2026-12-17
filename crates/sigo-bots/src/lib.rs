@@ -19,6 +19,7 @@ mod skills_sink;
 mod snapshots;
 mod store;
 mod tasks;
+pub mod turn_machine;
 mod turns;
 
 pub use bots_rpc::BotsRpc;
@@ -42,10 +43,11 @@ pub use snapshots::publisher::{
     DEFAULT_PUBLISH_DEBOUNCE_MS, SnapshotPublisherConfig, split_conversation_archive_pages,
 };
 pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
-pub use store::BotsStore;
+pub use store::{BotStore, BotsStore, InsertBotRecord};
 pub use tasks::store::{BotDelegatedAnswer, BotTask, BotTaskCriterion, BotTerminalRef};
 pub use tasks::{CreateTaskToolError, StartRunError, TaskCoordinator, TaskStoreHandle};
 pub use turns::provider::ResolvedBrainTarget;
+pub use turns::store::TurnStore;
 pub use turns::{StreamEventEnvelope, TurnEngine, TurnSupervisor};
 
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
