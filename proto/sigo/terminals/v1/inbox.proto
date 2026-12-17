@@ -2,11 +2,14 @@ syntax = "proto3";
 
 package sigo.terminals.v1;
 
+import "sigo/rpc/v1/rpc.proto";
 import "sigo/terminals/v1/agent.proto";
 
 // Local and Trusted-device Inbox snapshot, live stream (with early subscribe), display topic,
 // quick reply (`PreviewInbox`, `ReplyInbox`), and Environment-side marks (ADR-0007, ADR-0014, ADR-0066, ADR-0072).
 service InboxService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc GetInbox(GetInboxRequest) returns (GetInboxResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
@@ -15,10 +18,13 @@ service InboxService {
   rpc PreviewInbox(PreviewInboxRequest) returns (PreviewInboxResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  rpc ReplyInbox(ReplyInboxRequest) returns (ReplyInboxResponse);
+  rpc ReplyInbox(ReplyInboxRequest) returns (ReplyInboxResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc StreamInboxDisplay(StreamInboxDisplayRequest) returns (stream StreamInboxDisplayResponse);
-  rpc DecideOperationApproval(DecideOperationApprovalRequest)
-      returns (DecideOperationApprovalResponse);
+  rpc DecideOperationApproval(DecideOperationApprovalRequest) returns (DecideOperationApprovalResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
 }
 
 message InboxMark {

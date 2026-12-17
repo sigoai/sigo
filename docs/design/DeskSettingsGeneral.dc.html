@@ -18,7 +18,7 @@ body{margin:0}
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
   <!-- Settings sit over the workbench: DeskShell adds fill-scrim, same as DeskAddPhone and DeskPalette -->
   <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
+    <dc-import name="DeskShell" theme="{{theme}}" computer-notice="{{degraded}}" hint-size="100%,900px"></dc-import>
   </div>
   <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
 
@@ -27,7 +27,7 @@ body{margin:0}
       <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
         <h2 style="margin: 0; padding: 0 18px; font-size: 14px; line-height: 20px; font-weight: 600">Settings</h2>
         <div style="flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-          <!-- General exists wherever a local environment does (desktop and local browser), so the nav always shows it here --><dc-import name="DeskSettingsNav" theme="{{theme}}" page="general" platform="desktop" hint-size="100%,100%"></dc-import>
+          <!-- General exists wherever a local environment does (desktop and local browser), so the nav always shows it here --><dc-import name="DeskSettingsNav" theme="{{theme}}" page="general" platform="desktop" computer-notice="{{degraded}}" hint-size="100%,100%"></dc-import>
         </div>
       </aside>
       <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
@@ -91,6 +91,11 @@ body{margin:0}
             </sc-if>
 
             <!-- This computer: the computer service status and its one action (DeskComputerService) -->
+            <!-- Degraded modules: the service keeps running, and DeskComputerService lists each module (decision 0152) -->
+            <sc-if value="{{degraded}}" hint-placeholder-val="{{ false }}">
+              <div style="height: 236px; display: grid; margin-top: -12px"><dc-import name="DeskComputerService" theme="{{theme}}" state="degraded" hint-size="100%,100%"></dc-import></div>
+            </sc-if>
+            <sc-if value="{{plainService}}" hint-placeholder-val="{{ true }}">
             <section style="{{section}}">
               <div style="{{head}}"><h2 style="{{label}}">This computer</h2></div>
               <div style="{{group}}">
@@ -103,6 +108,7 @@ body{margin:0}
                 </div>
               </div>
             </section>
+            </sc-if>
 
             <!-- Advanced: rarely changed. The local core, and removing Sigo (desktop only; it confirms) -->
             <section style="{{section}}">
@@ -152,7 +158,7 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["default","updateReady","attention","removeConfirm"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["default","updateReady","attention","degraded","removeConfirm"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -207,6 +213,7 @@ class Component extends DCLogic {
       serviceBody: attention ? 'Try again to restore access from your other devices.' : 'Sigo stays running on this computer after you quit the app.',
       serviceAction: attention ? 'Go online' : 'Go offline',
       serviceBtn: attention ? primaryBtn : btn,
+      degraded: view === 'degraded', plainService: view !== 'degraded',
       coreOk: !attention, coreDown: attention,
       coreDot: attention ? dot('var(--status-attention)') : dot('var(--status-done)'),
       coreBody: attention ? 'herdr-core not responding · start it, or choose another core' : 'Connected to herdr-core · 14 terminals',

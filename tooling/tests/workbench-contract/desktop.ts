@@ -64,6 +64,10 @@ export async function startRustDesktopContract({
     }
     return {
       environmentId,
+      async rpcCallers() {
+        const { session } = await connectProtoLocalDaemon(stateDirectory);
+        return [{ kind: "local-owner", session }];
+      },
       async client() {
         return workbenchClient(
           protoOwnerWire(

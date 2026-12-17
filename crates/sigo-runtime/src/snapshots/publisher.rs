@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -17,13 +17,15 @@ use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::open_query_only_existing;
 use sigo_types::secret::SecretBytes;
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
 
 use crate::bots_service::BotsServiceState;
 use crate::presets::BOT_CONVERSATION_PROTOCOL_VERSION;
 use crate::routines::RoutinesServiceState;
 use crate::snapshots::crypto::{
-    SnapshotKeyMaterial, bot_archive_page_aad, bot_migration_snapshot_aad,
+    SnapshotCryptoError, SnapshotKeyMaterial, bot_archive_page_aad, bot_migration_snapshot_aad,
     bot_presence_snapshot_aad, bot_read_snapshot_aad, encrypt_e2e_json,
     load_or_create_snapshot_key, sha256_hex_str,
 };
@@ -150,12 +152,6 @@ fn read_linked_credentials(state_dir: &Path) -> Option<LinkedCredentials> {
     })
 }
 
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
-
 #[derive(Debug, Clone)]
 pub struct SnapshotPublisherConfig {
     pub hot_window_size: usize,
@@ -218,7 +214,7 @@ impl BotSnapshotPublisher {
         bots: Arc<BotsServiceState>,
         routines: Arc<RoutinesServiceState>,
         config: SnapshotPublisherConfig,
-    ) -> Result<Self, String> {
+    ) -> Result<Self, SnapshotCryptoError> {
         let key = load_or_create_snapshot_key(&state_dir)?;
         Ok(Self {
             inner: Arc::new(PublisherInner {
@@ -336,9 +332,9 @@ impl BotSnapshotPublisher {
         client: &ServiceClient,
         creds: &LinkedCredentials,
     ) -> Option<i64> {
-        let updated_at = now_unix_ms();
+        let updated_at = SystemClock.now().0;
         let seq = {
-            let mut st = self.inner.seqs.lock().expect("snapshot seqs lock");
+            let mut st = self.inner.seqs.lock_unpoisoned();
             st.presence_seq = (st.presence_seq + 1).max(updated_at);
             st.presence_seq
         };
@@ -445,7 +441,7 @@ impl BotSnapshotPublisher {
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .unwrap_or("This computer");
-        let updated_at = now_unix_ms();
+        let updated_at = SystemClock.now().0;
 
         let items_json: Vec<Value> = items_proto.iter().map(bot_item_to_json).collect();
         let split = split_conversation_archive_pages(
@@ -460,8 +456,7 @@ impl BotSnapshotPublisher {
             let cached_hash = {
                 self.inner
                     .seqs
-                    .lock()
-                    .expect("snapshot seqs lock")
+                    .lock_unpoisoned()
                     .uploaded_archive_hashes
                     .get(&cache_key)
                     .cloned()
@@ -507,8 +502,7 @@ impl BotSnapshotPublisher {
             if uploaded {
                 self.inner
                     .seqs
-                    .lock()
-                    .expect("snapshot seqs lock")
+                    .lock_unpoisoned()
                     .uploaded_archive_hashes
                     .insert(cache_key, page_hash.clone());
                 archive_pages.push(BotReadArchivePageRef {
@@ -522,7 +516,7 @@ impl BotSnapshotPublisher {
         }
 
         let next_seq = {
-            let mut st = self.inner.seqs.lock().expect("snapshot seqs lock");
+            let mut st = self.inner.seqs.lock_unpoisoned();
             let prev = st.read_seq_by_bot.get(bot_id).copied().unwrap_or(0);
             let next = (prev + 1).max(updated_at);
             st.read_seq_by_bot.insert(bot_id.to_owned(), next);

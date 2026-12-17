@@ -3,10 +3,13 @@ syntax = "proto3";
 package sigo.terminals.v1;
 
 import "sigo/environment/v1/stream.proto";
+import "sigo/rpc/v1/rpc.proto";
 
 // Terminal directory, finished-terminal rerun, finished screen snapshot,
 // read-only live terminal previews, and owner-only Desktop screenshot staging (ADR-0072, SIGO-842).
 service TerminalDirectoryService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc ListDirectory(ListDirectoryRequest) returns (ListDirectoryResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
@@ -18,7 +21,9 @@ service TerminalDirectoryService {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
   rpc StreamTerminalPreviews(StreamTerminalPreviewsRequest) returns (stream StreamTerminalPreviewsResponse);
-  rpc StageScreenshot(StageScreenshotRequest) returns (StageScreenshotResponse);
+  rpc StageScreenshot(StageScreenshotRequest) returns (StageScreenshotResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_LOCAL_OWNER;
+  }
 }
 
 message DirectoryTerminalRef {

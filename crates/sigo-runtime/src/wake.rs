@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
+use sigo_types::sync::MutexExt;
 
 /// Trigger source for waking the on-demand Runtime process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,18 +87,18 @@ impl RuntimeActivityTracker {
     }
 
     pub fn set_next_wake_at_ms(&self, wake_at: Option<i64>) {
-        *self.next_wake_at_ms.lock().expect("next_wake lock") = wake_at;
+        *self.next_wake_at_ms.lock_unpoisoned() = wake_at;
     }
 
     pub fn next_wake_at_ms(&self) -> Option<i64> {
-        *self.next_wake_at_ms.lock().expect("next_wake lock")
+        *self.next_wake_at_ms.lock_unpoisoned()
     }
 
     pub fn record_wake(&self, source: RuntimeWakeSource) {
-        *self.last_wake_source.lock().expect("last_wake lock") = Some(source);
+        *self.last_wake_source.lock_unpoisoned() = Some(source);
     }
 
     pub fn last_wake_source(&self) -> Option<RuntimeWakeSource> {
-        *self.last_wake_source.lock().expect("last_wake lock")
+        *self.last_wake_source.lock_unpoisoned()
     }
 }

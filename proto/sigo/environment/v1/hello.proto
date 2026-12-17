@@ -2,8 +2,14 @@ syntax = "proto3";
 
 package sigo.environment.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 service EnvironmentService {
-  rpc Hello(HelloRequest) returns (HelloResponse);
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  rpc Hello(HelloRequest) returns (HelloResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_PUBLIC_NEGOTIATION;
+  }
   rpc Status(StatusRequest) returns (StatusResponse);
   rpc Diagnostics(DiagnosticsRequest) returns (DiagnosticsResponse);
 }

@@ -3,10 +3,13 @@ syntax = "proto3";
 package sigo.environment.v1;
 
 import "sigo/access/v1/access.proto";
+import "sigo/rpc/v1/rpc.proto";
 
 // Local-owner cross-Computer initiator service (ADR-0063, ADR-0072).
 // Refuses Relay callers with `owner_only`.
 service RemoteComputerService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
   rpc ConnectRemoteComputer(ConnectRemoteComputerRequest) returns (ConnectRemoteComputerResponse);
   rpc ListRemoteDevices(ListRemoteDevicesRequest) returns (ListRemoteDevicesResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
@@ -20,16 +23,28 @@ service RemoteComputerService {
   rpc WaitRemoteAgent(WaitRemoteAgentRequest) returns (stream WaitRemoteAgentResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  rpc ReplyRemoteAgent(ReplyRemoteAgentRequest) returns (ReplyRemoteAgentResponse);
-  rpc StopRemoteAgent(StopRemoteAgentRequest) returns (StopRemoteAgentResponse);
-  rpc SendRemoteTerminalInput(SendRemoteTerminalInputRequest) returns (SendRemoteTerminalInputResponse);
-  rpc ExecRemoteTerminalProgram(ExecRemoteTerminalProgramRequest) returns (ExecRemoteTerminalProgramResponse);
-  rpc UpdateRemoteComputer(UpdateRemoteComputerRequest) returns (UpdateRemoteComputerResponse);
+  rpc ReplyRemoteAgent(ReplyRemoteAgentRequest) returns (ReplyRemoteAgentResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc StopRemoteAgent(StopRemoteAgentRequest) returns (StopRemoteAgentResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc SendRemoteTerminalInput(SendRemoteTerminalInputRequest) returns (SendRemoteTerminalInputResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc ExecRemoteTerminalProgram(ExecRemoteTerminalProgramRequest) returns (ExecRemoteTerminalProgramResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc UpdateRemoteComputer(UpdateRemoteComputerRequest) returns (UpdateRemoteComputerResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
 }
 
 // Target-side cross-Computer service served over Relay Noise NK channels (ADR-0063, ADR-0072).
 // Accepts ONLY actively trusted Relay devices; refuses Local owners with `device_only`.
 service RemoteComputerTargetService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_TRUSTED_RELAY_DEVICE;
+
   rpc GetRemoteStatus(GetRemoteStatusRequest) returns (GetRemoteStatusResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
@@ -45,11 +60,21 @@ service RemoteComputerTargetService {
   rpc WaitTargetAgent(WaitTargetAgentRequest) returns (stream WaitTargetAgentResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  rpc ReplyTargetAgent(ReplyTargetAgentRequest) returns (ReplyTargetAgentResponse);
-  rpc StopTargetAgent(StopTargetAgentRequest) returns (StopTargetAgentResponse);
-  rpc SendTargetTerminalInput(SendTargetTerminalInputRequest) returns (SendTargetTerminalInputResponse);
-  rpc ExecTargetTerminalProgram(ExecTargetTerminalProgramRequest) returns (ExecTargetTerminalProgramResponse);
-  rpc ApplyRemoteUpdate(ApplyRemoteUpdateRequest) returns (ApplyRemoteUpdateResponse);
+  rpc ReplyTargetAgent(ReplyTargetAgentRequest) returns (ReplyTargetAgentResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc StopTargetAgent(StopTargetAgentRequest) returns (StopTargetAgentResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc SendTargetTerminalInput(SendTargetTerminalInputRequest) returns (SendTargetTerminalInputResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc ExecTargetTerminalProgram(ExecTargetTerminalProgramRequest) returns (ExecTargetTerminalProgramResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc ApplyRemoteUpdate(ApplyRemoteUpdateRequest) returns (ApplyRemoteUpdateResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
 }
 
 enum RemoteComputerOutcome {

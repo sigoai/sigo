@@ -6,7 +6,6 @@ pub mod store;
 
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use sigo_protocol::bots::v1::{
@@ -18,6 +17,7 @@ use sigo_protocol::{
     DOMAIN_CODE_TASK_NOT_FOUND,
 };
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::time::{Clock, SystemClock};
 
 use self::store::{CommitDeliveryProofError, CommitDeliveryProofInput, ProofStore};
 use crate::presets::is_valid_bot_id;
@@ -337,7 +337,7 @@ impl ProofCoordinator {
         }
         let parsed: SubmitPayloadJson = serde_json::from_str(&req.payload_json)
             .map_err(|_| invalid_request("Invalid SubmitDeliveryProof payload_json."))?;
-        let input = build_validated_input(bot_id, task_id, parsed, now_unix_ms())?;
+        let input = build_validated_input(bot_id, task_id, parsed, SystemClock.now().0)?;
         self.commit_and_broadcast(input)
     }
 
@@ -479,7 +479,7 @@ impl ProofCoordinator {
 
             if let Some(updated) = self
                 .proof_store
-                .update_proof_preview(bot_id, proof_id, woken_preview, now_unix_ms())
+                .update_proof_preview(bot_id, proof_id, woken_preview, SystemClock.now().0)
                 .map_err(internal_err)?
             {
                 let rev_proof = self.turns.next_revision();
@@ -674,12 +674,6 @@ fn build_validated_input(
         terminal_ref: payload.terminal_ref,
         now_ms,
     })
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn invalid_request(message: impl Into<String>) -> Trailer {

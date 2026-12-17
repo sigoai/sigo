@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package sigo.fixture.v1;
+
+import "sigo/rpc/v1/rpc.proto";
+
+message Ping {
+  string text = 1;
+}
+
+message Pong {
+  string text = 1;
+}
+
+// Every policy and call shape of the generator. Nothing outside the tests uses it.
+service FixtureService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
+  rpc Public(Ping) returns (Pong) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_PUBLIC_NEGOTIATION;
+  }
+  rpc Owner(Ping) returns (Pong) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_LOCAL_OWNER;
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc Device(Ping) returns (Pong) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_RELAY_DEVICE;
+  }
+  rpc TrustedDevice(Ping) returns (Pong) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_TRUSTED_RELAY_DEVICE;
+  }
+  // Uses the default of the service.
+  rpc Workbench(Ping) returns (Pong);
+  rpc Runtime(Ping) returns (Pong) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_INTERNAL_RUNTIME;
+  }
+  rpc RemoteWrite(Ping) returns (Pong) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc Finishing(Ping) returns (Pong) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc Download(Ping) returns (stream Pong);
+  rpc Upload(stream Ping) returns (Pong);
+  rpc Chat(stream Ping) returns (stream Pong);
+}

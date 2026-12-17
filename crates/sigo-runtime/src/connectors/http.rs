@@ -7,6 +7,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use aws_lc_rs::error::Unspecified;
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -22,23 +23,34 @@ use zeroize::Zeroizing;
 
 use crate::connectors::mcp_manifest::McpLiveTool;
 use crate::connectors::store::StoredConnectionSecret;
+use crate::connectors::vault::VaultError;
 
 const DEFAULT_HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
-fn rustls_client_config() -> Arc<rustls::ClientConfig> {
-    static CONFIG: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
-    Arc::clone(CONFIG.get_or_init(|| {
-        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-        let mut root_store = rustls::RootCertStore::empty();
-        root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        let config = rustls::ClientConfig::builder_with_provider(provider)
-            .with_safe_default_protocol_versions()
-            .expect("valid default TLS protocol versions")
-            .with_root_certificates(root_store)
-            .with_no_client_auth();
-        Arc::new(config)
-    }))
+fn rustls_client_config() -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
+    static CONFIG: OnceLock<Result<Arc<rustls::ClientConfig>, rustls::Error>> = OnceLock::new();
+    CONFIG
+        .get_or_init(|| {
+            let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+            let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+            let mut root_store = rustls::RootCertStore::empty();
+            root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let config = rustls::ClientConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()?
+                .with_root_certificates(root_store)
+                .with_no_client_auth();
+            Ok(Arc::new(config))
+        })
+        .clone()
+}
+
+/// Failure while building the shared connector HTTP client.
+#[derive(Debug, Error)]
+pub enum ConnectorClientError {
+    #[error("failed to configure connector TLS: {0}")]
+    Tls(#[from] rustls::Error),
+    #[error("failed to build connector HTTP client: {0}")]
+    Http(#[from] reqwest::Error),
 }
 
 #[derive(Debug, Error)]
@@ -73,25 +85,35 @@ pub struct ProviderToolResult {
 }
 
 /// Generates a random PKCE S256 verifier + challenge pair.
-pub fn generate_pkce_pair() -> PkcePair {
-    let rng = SystemRandom::new();
+pub fn generate_pkce_pair() -> Result<PkcePair, VaultError> {
+    pkce_pair_from(|buf| SystemRandom::new().fill(buf))
+}
+
+fn pkce_pair_from(
+    fill: impl FnOnce(&mut [u8]) -> Result<(), Unspecified>,
+) -> Result<PkcePair, VaultError> {
     let mut verifier_bytes = Zeroizing::new([0u8; 32]);
-    let _ = rng.fill(verifier_bytes.as_mut_slice());
+    fill(verifier_bytes.as_mut_slice()).map_err(|_| VaultError::Crypto)?;
     let code_verifier = SecretString::new(URL_SAFE_NO_PAD.encode(verifier_bytes.as_slice()));
     let challenge_digest = Sha256::digest(code_verifier.expose_secret().as_bytes());
     let code_challenge = URL_SAFE_NO_PAD.encode(challenge_digest);
-    PkcePair {
+    Ok(PkcePair {
         code_verifier,
         code_challenge,
-    }
+    })
 }
 
 /// Generates 24 random bytes encoded as base64url (32 chars) for OAuth CSRF `state`.
-pub fn generate_oauth_state() -> String {
-    let rng = SystemRandom::new();
+pub fn generate_oauth_state() -> Result<String, VaultError> {
+    oauth_state_from(|buf| SystemRandom::new().fill(buf))
+}
+
+fn oauth_state_from(
+    fill: impl FnOnce(&mut [u8]) -> Result<(), Unspecified>,
+) -> Result<String, VaultError> {
     let mut bytes = [0u8; 24];
-    let _ = rng.fill(&mut bytes);
-    URL_SAFE_NO_PAD.encode(bytes)
+    fill(&mut bytes).map_err(|_| VaultError::Crypto)?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
 /// Validates that a remote connector or MCP URL uses HTTPS or loopback HTTP (`127.0.0.1`,
@@ -129,22 +151,15 @@ pub struct ConnectorHttpClient {
     http: reqwest::Client,
 }
 
-impl Default for ConnectorHttpClient {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl ConnectorHttpClient {
-    pub fn new() -> Self {
-        let tls = (*rustls_client_config()).clone();
+    pub fn new() -> Result<Self, ConnectorClientError> {
+        let tls = (*rustls_client_config()?).clone();
         let http = reqwest::Client::builder()
             .redirect(Policy::none())
             .timeout(DEFAULT_HTTP_TIMEOUT)
             .use_preconfigured_tls(tls)
-            .build()
-            .expect("valid reqwest client");
-        Self { http }
+            .build()?;
+        Ok(Self { http })
     }
 
     pub async fn exchange_oauth_code(
@@ -979,4 +994,21 @@ fn read_number_arg(args: &Value, key: &str) -> Result<i64, ConnectorHttpError> {
 
 fn encode_path_segment(raw: &str) -> String {
     url::form_urlencoded::byte_serialize(raw.as_bytes()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pkce_and_oauth_state_fail_when_the_random_generator_fails() {
+        assert!(matches!(
+            pkce_pair_from(|_| Err(Unspecified)),
+            Err(VaultError::Crypto)
+        ));
+        assert!(matches!(
+            oauth_state_from(|_| Err(Unspecified)),
+            Err(VaultError::Crypto)
+        ));
+    }
 }

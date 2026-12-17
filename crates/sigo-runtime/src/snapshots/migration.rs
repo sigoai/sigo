@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize, Serializer};
@@ -22,7 +21,10 @@ use sigo_protocol::{
 };
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
+use sigo_types::error::IntoDomainError;
 use sigo_types::secret::SecretString;
+use sigo_types::time::{Clock, SystemClock};
+use thiserror::Error;
 use uuid::Uuid;
 
 use crate::bots_service::BotsServiceState;
@@ -156,12 +158,6 @@ pub struct BotMigrationBundle {
     pub routines: BotRoutinesMigrationBundle,
     #[serde(default)]
     pub connector_grants: Vec<BotMigrationGrantRecord>,
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn short_hex_12() -> String {
@@ -364,13 +360,22 @@ fn routine_trigger_to_json(trigger: &RoutineTrigger) -> Value {
     }
 }
 
+/// Reason a Routine trigger in a migration bundle cannot be imported.
+#[derive(Debug, Error)]
+enum TriggerImportError {
+    #[error("routine trigger missing kind")]
+    MissingKind,
+    #[error("unsupported routine trigger kind: {0}")]
+    UnsupportedKind(String),
+}
+
 fn parse_routine_trigger_from_json(
     value: &Value,
-) -> Result<(&'static str, RoutineTrigger), String> {
+) -> Result<(&'static str, RoutineTrigger), TriggerImportError> {
     let kind = value
         .get("kind")
         .and_then(Value::as_str)
-        .ok_or_else(|| "routine trigger missing kind".to_owned())?;
+        .ok_or(TriggerImportError::MissingKind)?;
     match kind {
         "schedule" => {
             let schedule_kind = value
@@ -506,7 +511,7 @@ fn parse_routine_trigger_from_json(
                 },
             ))
         }
-        other => Err(format!("unsupported routine trigger kind: {other}")),
+        other => Err(TriggerImportError::UnsupportedKind(other.to_owned())),
     }
 }
 
@@ -839,7 +844,7 @@ pub async fn export_bot_migration(
         }
     }
 
-    let exported_at = now_unix_ms();
+    let exported_at = SystemClock.now().0;
     let bots_ref = Arc::clone(bots);
     let routines_ref = Arc::clone(routines);
     let bid_clone = bot_id.clone();
@@ -863,7 +868,7 @@ pub async fn export_bot_migration(
     };
     let key_base64_url = if req.encryption_key_base64_url.is_empty() {
         generate_snapshot_key()
-            .map_err(internal_err)?
+            .map_err(|err| Trailer::from(err.into_domain_error()))?
             .key_base64_url
     } else {
         SecretString::new(req.encryption_key_base64_url)
@@ -871,8 +876,8 @@ pub async fn export_bot_migration(
 
     let aad =
         bot_migration_bundle_aad(&migration_id, &bots.environment_id, &target_env_id, &bot_id);
-    let ciphertext =
-        encrypt_e2e_json(key_base64_url.expose_secret(), &aad, &bundle).map_err(internal_err)?;
+    let ciphertext = encrypt_e2e_json(key_base64_url.expose_secret(), &aad, &bundle)
+        .map_err(|err| Trailer::from(err.into_domain_error()))?;
     let content_hash = sha256_hex_str(&ciphertext);
 
     Ok(ExportMigrationResponse {
@@ -964,7 +969,8 @@ pub async fn import_bot_migration(
     let mut prepared_keys: HashMap<String, PreparedWebhookKeys> = HashMap::new();
     for entry in &bundle.routines.routines {
         if entry.webhook_route.is_some() {
-            let mat = generate_webhook_crypto_material().map_err(internal_err)?;
+            let mat = generate_webhook_crypto_material()
+                .map_err(|err| Trailer::from(err.into_domain_error()))?;
             prepared_keys.insert(
                 entry.id.clone(),
                 PreparedWebhookKeys {
@@ -987,7 +993,7 @@ pub async fn import_bot_migration(
     let env_name = bots.environment_name.clone();
     let vault = routines.store.vault().clone();
     let sqlite = bots.store.sqlite().clone();
-    let timestamp = now_unix_ms();
+    let timestamp = SystemClock.now().0;
     let imported_tasks_count = bundle.core.tasks.len() as u32;
     let imported_routines_count = bundle.routines.routines.len() as u32;
     let target_bot_id = bot_id.clone();

@@ -4,6 +4,7 @@
 //! Schema and transaction semantics stay 100% wire- and file-compatible with
 //! `contexts/access/src/infrastructure/{access-database,access-store,ticket-store}.ts`.
 
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::secret::SecretString;
 use std::fmt::Write as _;
 use std::fs;
@@ -15,6 +16,7 @@ use std::os::unix::fs::PermissionsExt;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
+use sigo_service_client::error::ServiceError;
 use sigo_service_client::signing::random_token_b64u;
 use sigo_store::open_query_only_existing;
 
@@ -23,6 +25,25 @@ use crate::access::grant::{
     is_valid_device_kind, is_valid_policy,
 };
 use crate::health::now_unix_ms;
+
+/// Why the Access store could not be read or changed.
+#[derive(Debug, thiserror::Error)]
+pub enum AccessStoreError {
+    #[error("failed to create the state directory: {0}")]
+    StateDir(#[source] std::io::Error),
+    #[error("Access database error: {0}")]
+    Database(#[from] rusqlite::Error),
+    #[error("failed to generate a ticket: {0}")]
+    Ticket(#[from] ServiceError),
+    #[error("invalid policy")]
+    InvalidPolicy,
+}
+
+impl IntoDomainError for AccessStoreError {
+    fn into_domain_error(self) -> DomainError {
+        DomainError::new(ErrorKind::Internal, "", self.to_string())
+    }
+}
 
 pub const ACCESS_DB_FILE: &str = "access.sqlite";
 const NOTIFICATIONS_DB_FILE: &str = "notifications.sqlite";
@@ -128,17 +149,15 @@ fn sha256_hex(input: &str) -> String {
     hex
 }
 
-fn open_rw(state_dir: &Path) -> Result<Connection, String> {
+fn open_rw(state_dir: &Path) -> Result<Connection, AccessStoreError> {
     if !state_dir.exists() {
-        fs::create_dir_all(state_dir).map_err(|err| format!("mkdir state dir failed: {err}"))?;
+        fs::create_dir_all(state_dir).map_err(AccessStoreError::StateDir)?;
         #[cfg(unix)]
         let _ = fs::set_permissions(state_dir, fs::Permissions::from_mode(0o700));
     }
     let db_path = state_dir.join(ACCESS_DB_FILE);
-    let conn = Connection::open(&db_path)
-        .map_err(|err| format!("failed to open {}: {err}", db_path.display()))?;
-    conn.busy_timeout(Duration::from_secs(5))
-        .map_err(|err| err.to_string())?;
+    let conn = Connection::open(&db_path)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
         CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY);
@@ -181,18 +200,13 @@ fn open_rw(state_dir: &Path) -> Result<Connection, String> {
             redeemed_at INTEGER,
             device_id TEXT
         );",
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
 
     // Migrate legacy `devices` columns if needed (matching TS `access-database.ts`).
     let mut existing_cols = Vec::new();
     {
-        let mut stmt = conn
-            .prepare("PRAGMA table_info(devices)")
-            .map_err(|err| err.to_string())?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(1))
-            .map_err(|err| err.to_string())?;
+        let mut stmt = conn.prepare("PRAGMA table_info(devices)")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(1))?;
         for col in rows.flatten() {
             existing_cols.push(col);
         }
@@ -207,16 +221,14 @@ fn open_rw(state_dir: &Path) -> Result<Connection, String> {
     ];
     for (col, def) in columns {
         if !existing_cols.iter().any(|c| c == col) {
-            conn.execute(&format!("ALTER TABLE devices ADD COLUMN {def}"), [])
-                .map_err(|err| err.to_string())?;
+            conn.execute(&format!("ALTER TABLE devices ADD COLUMN {def}"), [])?;
         }
     }
     conn.execute_batch(&format!(
         "DROP TABLE IF EXISTS invites;
         DELETE FROM sessions WHERE device_id IN (SELECT id FROM devices WHERE added_via = '{LEGACY_ADDITION}');
         DELETE FROM devices WHERE added_via = '{LEGACY_ADDITION}';"
-    ))
-    .map_err(|err| err.to_string())?;
+    ))?;
 
     Ok(conn)
 }
@@ -231,14 +243,12 @@ fn open_ro_existing(state_dir: &Path) -> Option<Connection> {
 
 fn with_immediate_tx<T>(
     conn: &Connection,
-    run: impl FnOnce(&Connection) -> Result<T, String>,
-) -> Result<T, String> {
-    conn.execute_batch("BEGIN IMMEDIATE")
-        .map_err(|err| err.to_string())?;
+    run: impl FnOnce(&Connection) -> Result<T, AccessStoreError>,
+) -> Result<T, AccessStoreError> {
+    conn.execute_batch("BEGIN IMMEDIATE")?;
     match run(conn) {
         Ok(val) => {
-            conn.execute_batch("COMMIT")
-                .map_err(|err| err.to_string())?;
+            conn.execute_batch("COMMIT")?;
             Ok(val)
         }
         Err(err) => {
@@ -392,16 +402,15 @@ impl AccessStore {
         policy_on_conn(&conn)
     }
 
-    pub fn set_policy(&self, policy: &str) -> Result<(), String> {
+    pub fn set_policy(&self, policy: &str) -> Result<(), AccessStoreError> {
         if !is_valid_policy(policy) {
-            return Err("invalid policy".to_owned());
+            return Err(AccessStoreError::InvalidPolicy);
         }
         let conn = open_rw(&self.state_dir)?;
         conn.execute(
             "INSERT OR REPLACE INTO access_policy (singleton, policy) VALUES (1, ?1)",
             params![policy],
-        )
-        .map_err(|err| err.to_string())?;
+        )?;
         Ok(())
     }
 
@@ -536,11 +545,9 @@ impl AccessStore {
         device_id: &str,
         label: Option<&ValidatedDeviceLabel>,
         code: &str,
-    ) -> Result<GrantRedemptionOutcome, String> {
+    ) -> Result<GrantRedemptionOutcome, AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
-        let receipt_token = random_token_b64u()
-            .map(SecretString::new)
-            .map_err(|err| err.to_string())?;
+        let receipt_token = random_token_b64u().map(SecretString::new)?;
         let receipt_digest = sha256_hex(receipt_token.expose_secret());
 
         with_immediate_tx(&conn, |conn| {
@@ -553,12 +560,10 @@ impl AccessStore {
             if is_revoked_on_conn(conn, device_id) {
                 return Ok(GrantRedemptionOutcome::Revoked);
             }
-            let used = conn
-                .execute(
-                    "INSERT OR IGNORE INTO used_grants (jti, expires_at) VALUES (?1, ?2)",
-                    params![grant.jti, grant.expires_at_ms],
-                )
-                .map_err(|err| err.to_string())?;
+            let used = conn.execute(
+                "INSERT OR IGNORE INTO used_grants (jti, expires_at) VALUES (?1, ?2)",
+                params![grant.jti, grant.expires_at_ms],
+            )?;
             if used != 1 {
                 return Ok(GrantRedemptionOutcome::Replayed);
             }
@@ -585,8 +590,7 @@ impl AccessStore {
                         now,
                         expires_at_ms
                     ],
-                )
-                .map_err(|err| err.to_string())?;
+                )?;
                 conn.execute(
                     "INSERT INTO pending_approval_links (session_digest, service, account_id, generation)
                      VALUES (?1, ?2, ?3, ?4)",
@@ -596,8 +600,7 @@ impl AccessStore {
                         link.account_id,
                         link.generation
                     ],
-                )
-                .map_err(|err| err.to_string())?;
+                )?;
                 Ok(GrantRedemptionOutcome::Pending {
                     receipt: receipt_token,
                     request: StoredPendingApproval {
@@ -609,18 +612,16 @@ impl AccessStore {
                     },
                 })
             } else {
-                let inserted = conn
-                    .execute(
-                        "INSERT OR IGNORE INTO devices (id, name, kind, added_via, added_at, confirmed)
+                let inserted = conn.execute(
+                    "INSERT OR IGNORE INTO devices (id, name, kind, added_via, added_at, confirmed)
                          VALUES (?1, ?2, ?3, 'account', ?4, 0)",
-                        params![
-                            device_id,
-                            label.map(|l| l.name.as_str()),
-                            label.map(|l| l.kind.as_str()),
-                            now
-                        ],
-                    )
-                    .map_err(|err| err.to_string())?;
+                    params![
+                        device_id,
+                        label.map(|l| l.name.as_str()),
+                        label.map(|l| l.kind.as_str()),
+                        now
+                    ],
+                )?;
                 Ok(GrantRedemptionOutcome::Trusted {
                     new_device: inserted == 1,
                 })
@@ -673,7 +674,7 @@ impl AccessStore {
         &self,
         device_id: &str,
         expected_receipt_digest: Option<&str>,
-    ) -> Result<bool, String> {
+    ) -> Result<bool, AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
         with_immediate_tx(&conn, |conn| {
             let now = now_unix_ms();
@@ -685,8 +686,7 @@ impl AccessStore {
                     params![device_id, now],
                     |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )
-                .optional()
-                .map_err(|err| err.to_string())?;
+                .optional()?;
             let Some((session_digest, name, kind)) = row else {
                 return Ok(false);
             };
@@ -699,31 +699,27 @@ impl AccessStore {
                 "INSERT INTO devices (id, name, kind, added_via, added_at, confirmed)
                  VALUES (?1, ?2, ?3, 'account', ?4, 1)",
                 params![device_id, name, kind, now],
-            )
-            .map_err(|err| err.to_string())?;
+            )?;
             touch_device_on_conn(conn, device_id, None);
             Ok(true)
         })
     }
 
-    pub fn deny(&self, device_id: &str) -> Result<bool, String> {
+    pub fn deny(&self, device_id: &str) -> Result<bool, AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
         with_immediate_tx(&conn, |conn| {
             let now = now_unix_ms();
-            let changes = conn
-                .execute(
-                    "UPDATE pending_approvals SET denied_at = ?1
+            let changes = conn.execute(
+                "UPDATE pending_approvals SET denied_at = ?1
                      WHERE device_id = ?2 AND denied_at IS NULL AND expires_at > ?1
                        AND device_id NOT IN (SELECT id FROM devices)",
-                    params![now, device_id],
-                )
-                .map_err(|err| err.to_string())?;
+                params![now, device_id],
+            )?;
             if changes == 1 {
                 conn.execute(
                     "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
                     params![device_id, now],
-                )
-                .map_err(|err| err.to_string())?;
+                )?;
                 Ok(true)
             } else {
                 Ok(false)
@@ -731,29 +727,26 @@ impl AccessStore {
         })
     }
 
-    pub fn confirm_device(&self, device_id: &str) -> Result<bool, String> {
+    pub fn confirm_device(&self, device_id: &str) -> Result<bool, AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
-        let changes = conn
-            .execute(
-                "UPDATE devices SET confirmed = 1 WHERE id = ?1",
-                params![device_id],
-            )
-            .map_err(|err| err.to_string())?;
+        let changes = conn.execute(
+            "UPDATE devices SET confirmed = 1 WHERE id = ?1",
+            params![device_id],
+        )?;
         Ok(changes == 1)
     }
 
     /// Revokes `device_id` atomically: deletes sessions, pending approvals, push registrations
     /// (if `notifications.sqlite` exists), deletes from `devices`, and inserts into
     /// `revoked_devices`. Returns `true` if the device was previously in `devices`.
-    pub fn revoke_device(&self, device_id: &str) -> Result<bool, String> {
+    pub fn revoke_device(&self, device_id: &str) -> Result<bool, AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
         let notifications_path = self.state_dir.join(NOTIFICATIONS_DB_FILE);
         let attached_notifications = if notifications_path.exists() {
             conn.execute(
                 "ATTACH DATABASE ?1 AS notifications",
                 params![notifications_path.to_string_lossy().as_ref()],
-            )
-            .map_err(|err| format!("failed to attach notifications database: {err}"))?;
+            )?;
             true
         } else {
             false
@@ -763,13 +756,11 @@ impl AccessStore {
             conn.execute(
                 "DELETE FROM sessions WHERE device_id = ?1",
                 params![device_id],
-            )
-            .map_err(|err| err.to_string())?;
+            )?;
             conn.execute(
                 "DELETE FROM pending_approvals WHERE device_id = ?1 AND denied_at IS NULL",
                 params![device_id],
-            )
-            .map_err(|err| err.to_string())?;
+            )?;
             if attached_notifications {
                 let reg_table_exists = conn
                     .query_row(
@@ -777,15 +768,13 @@ impl AccessStore {
                         [],
                         |_| Ok(()),
                     )
-                    .optional()
-                    .map_err(|err| err.to_string())?
+                    .optional()?
                     .is_some();
                 if reg_table_exists {
                     conn.execute(
                         "DELETE FROM notifications.registrations WHERE device = ?1",
                         params![device_id],
-                    )
-                    .map_err(|err| err.to_string())?;
+                    )?;
                 }
                 let legacy_push_table_exists = conn
                     .query_row(
@@ -793,25 +782,20 @@ impl AccessStore {
                         [],
                         |_| Ok(()),
                     )
-                    .optional()
-                    .map_err(|err| err.to_string())?
+                    .optional()?
                     .is_some();
                 if legacy_push_table_exists {
                     conn.execute(
                         "DELETE FROM notifications.push_registrations WHERE device_id = ?1",
                         params![device_id],
-                    )
-                    .map_err(|err| err.to_string())?;
+                    )?;
                 }
             }
-            let removed = conn
-                .execute("DELETE FROM devices WHERE id = ?1", params![device_id])
-                .map_err(|err| err.to_string())?;
+            let removed = conn.execute("DELETE FROM devices WHERE id = ?1", params![device_id])?;
             conn.execute(
                 "INSERT OR REPLACE INTO revoked_devices (id, revoked_at) VALUES (?1, ?2)",
                 params![device_id, now_unix_ms()],
-            )
-            .map_err(|err| err.to_string())?;
+            )?;
             Ok(removed == 1)
         });
         if attached_notifications {
@@ -822,22 +806,20 @@ impl AccessStore {
 
     /// Local-owner revocation targets only an existing trusted device; revoking an unknown device
     /// returns `Ok(false)` without inserting a revocation entry (matching `owner-devices` contract).
-    pub fn revoke_known_device(&self, device_id: &str) -> Result<bool, String> {
+    pub fn revoke_known_device(&self, device_id: &str) -> Result<bool, AccessStoreError> {
         if !self.is_trusted(device_id) {
             return Ok(false);
         }
         self.revoke_device(device_id)
     }
 
-    pub fn restore_device(&self, device_id: &str) -> Result<bool, String> {
+    pub fn restore_device(&self, device_id: &str) -> Result<bool, AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
         with_immediate_tx(&conn, |conn| {
-            let restored = conn
-                .execute(
-                    "DELETE FROM revoked_devices WHERE id = ?1",
-                    params![device_id],
-                )
-                .map_err(|err| err.to_string())?;
+            let restored = conn.execute(
+                "DELETE FROM revoked_devices WHERE id = ?1",
+                params![device_id],
+            )?;
             let _ = conn.execute(
                 "DELETE FROM pending_approvals WHERE device_id = ?1 AND denied_at IS NOT NULL",
                 params![device_id],
@@ -852,9 +834,9 @@ impl AccessStore {
         }
     }
 
-    pub fn issue_ticket(&self) -> Result<(String, i64), String> {
+    pub fn issue_ticket(&self) -> Result<(String, i64), AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
-        let ticket = random_token_b64u().map_err(|err| err.to_string())?;
+        let ticket = random_token_b64u()?;
         let now = now_unix_ms();
         let expires_at_ms = now + ADD_DEVICE_TICKET_LIFETIME_MS;
         with_immediate_tx(&conn, |conn| {
@@ -866,8 +848,7 @@ impl AccessStore {
                 "INSERT INTO add_device_tickets (digest, expires_at, redeemed_at, device_id)
                  VALUES (?1, ?2, NULL, NULL)",
                 params![sha256_hex(&ticket), expires_at_ms],
-            )
-            .map_err(|err| err.to_string())?;
+            )?;
             Ok((ticket, expires_at_ms))
         })
     }
@@ -877,7 +858,7 @@ impl AccessStore {
         ticket: &str,
         device_id: &str,
         label: Option<&ValidatedDeviceLabel>,
-    ) -> Result<TicketRedemptionOutcome, String> {
+    ) -> Result<TicketRedemptionOutcome, AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
         let ticket_digest = sha256_hex(ticket);
         with_immediate_tx(&conn, |conn| {
@@ -896,28 +877,24 @@ impl AccessStore {
             if is_revoked_on_conn(conn, device_id) {
                 return Ok(TicketRedemptionOutcome::Revoked);
             }
-            let updated = conn
-                .execute(
-                    "UPDATE add_device_tickets SET redeemed_at = ?1, device_id = ?2
+            let updated = conn.execute(
+                "UPDATE add_device_tickets SET redeemed_at = ?1, device_id = ?2
                      WHERE digest = ?3 AND redeemed_at IS NULL AND expires_at > ?1",
-                    params![now, device_id, ticket_digest],
-                )
-                .map_err(|err| err.to_string())?;
+                params![now, device_id, ticket_digest],
+            )?;
             if updated != 1 {
                 return Ok(TicketRedemptionOutcome::Invalid);
             }
-            let inserted = conn
-                .execute(
-                    "INSERT OR IGNORE INTO devices (id, name, kind, added_via, added_at, confirmed)
+            let inserted = conn.execute(
+                "INSERT OR IGNORE INTO devices (id, name, kind, added_via, added_at, confirmed)
                      VALUES (?1, ?2, ?3, 'ticket', ?4, 1)",
-                    params![
-                        device_id,
-                        label.map(|l| l.name.as_str()),
-                        label.map(|l| l.kind.as_str()),
-                        now
-                    ],
-                )
-                .map_err(|err| err.to_string())?;
+                params![
+                    device_id,
+                    label.map(|l| l.name.as_str()),
+                    label.map(|l| l.kind.as_str()),
+                    now
+                ],
+            )?;
             if inserted == 0 {
                 let _ = conn.execute(
                     "UPDATE devices SET confirmed = 1 WHERE id = ?1",
@@ -982,14 +959,13 @@ impl AccessStore {
         TicketPollStatus::Expired
     }
 
-    pub fn cancel_ticket(&self, ticket: &str) -> Result<(), String> {
+    pub fn cancel_ticket(&self, ticket: &str) -> Result<(), AccessStoreError> {
         let conn = open_rw(&self.state_dir)?;
         with_immediate_tx(&conn, |conn| {
             conn.execute(
                 "UPDATE add_device_tickets SET expires_at = ?1 WHERE digest = ?2 AND redeemed_at IS NULL",
                 params![now_unix_ms(), sha256_hex(ticket)],
-            )
-            .map_err(|err| err.to_string())?;
+            )?;
             Ok(())
         })
     }
@@ -1615,7 +1591,10 @@ mod tests {
 
         // Trigger causes DELETE FROM notifications.registrations to fail -> full rollback!
         let err = store.revoke_device(&device_id).unwrap_err();
-        assert!(err.contains("simulated delete failure"), "got: {err}");
+        assert!(
+            err.to_string().contains("simulated delete failure"),
+            "got: {err}"
+        );
         assert_eq!(
             store.check_device_trust(&device_id),
             StoredDeviceTrust::Trusted

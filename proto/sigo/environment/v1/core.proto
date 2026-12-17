@@ -2,14 +2,22 @@ syntax = "proto3";
 
 package sigo.environment.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 // Local-owner-only Environment, Account linking, herdr-core management, and Host daemon status RPCs (ADR-0072, SIGO-840).
 // Every RPC in this service accepts only the Local owner (Unix socket or loopback) and refuses Trusted devices with `owner_only`.
 service CoreManagementService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
   rpc GetLocalEnvironment(GetLocalEnvironmentRequest) returns (GetLocalEnvironmentResponse);
   rpc GetAccountLinkStatus(GetAccountLinkStatusRequest) returns (GetAccountLinkStatusResponse);
-  rpc LinkAccount(LinkAccountRequest) returns (LinkAccountResponse);
+  rpc LinkAccount(LinkAccountRequest) returns (LinkAccountResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc GetCoreState(GetCoreStateRequest) returns (GetCoreStateResponse);
-  rpc SelectCore(SelectCoreRequest) returns (SelectCoreResponse);
+  rpc SelectCore(SelectCoreRequest) returns (SelectCoreResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc GetCoreLog(GetCoreLogRequest) returns (GetCoreLogResponse);
   rpc ReportCorePower(ReportCorePowerRequest) returns (ReportCorePowerResponse);
   rpc GetHostDaemonStatus(GetHostDaemonStatusRequest) returns (GetHostDaemonStatusResponse);

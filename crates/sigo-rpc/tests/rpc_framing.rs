@@ -7,7 +7,7 @@ use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::mux_frames::StreamPriority;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_rpc::{
-    OpenHeader, RpcCallOptions, RpcClient, RpcError, RpcRouter, RpcServer, StatusCode, Trailer,
+    MethodTable, OpenHeader, RpcCallOptions, RpcClient, RpcError, RpcServer, StatusCode, Trailer,
     decode_open_header, decode_response_frame, encode_message_frame, encode_open_header,
     encode_trailer_frame,
 };
@@ -278,7 +278,7 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
 
 #[tokio::test]
 async fn one_router_serves_streams_from_independent_sessions() {
-    let router = RpcRouter::new();
+    let router = MethodTable::new();
     router.handle_unary_bytes(
         "/sigo.test.v1.Test/Echo",
         |req, _ctx| async move { Ok(req) },

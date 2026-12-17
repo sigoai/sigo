@@ -31,6 +31,9 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsSection, string>> 
   tokens: "Personal access tokens",
 };
 
+/** Read after Settings entries whose dot points at This computer. */
+export const COMPUTER_NOTICE = "this computer needs attention";
+
 /** Primary Command of a settings page Palette item: open Settings on that section. */
 export const OPEN_SETTINGS_PAGE_COMMAND = "open-settings-page";
 

@@ -1,7 +1,6 @@
 //! Local Unix domain socket listener running plaintext `sigo-channel` mux + Protobuf RPCs +
 //! dedicated raw revision 7 terminal records streams (ADR-0072).
 
-use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,10 +16,9 @@ use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 #[cfg(unix)]
 use sigo_platform::fd::adopt_inherited_fd;
 use sigo_protocol::environment::v1::{
-    ComputerMutationAction, ComputerMutationOutcome, DaemonDescriptor, DiagnosticsRequest,
-    DiagnosticsResponse, EnvironmentHeartbeat, EnvironmentSnapshotReason, HelloRequest,
-    HelloResponse, ListLocalDevicesRequest, MutateComputerRequest, MutateComputerResponse,
-    RefreshLinkRequest, StatusRequest, StatusResponse, StreamEnvironmentRequest,
+    ComputerMutationAction, ComputerMutationOutcome, DaemonDescriptor, EnvironmentHeartbeat,
+    EnvironmentSnapshotReason, ListLocalDevicesRequest, MutateComputerRequest,
+    MutateComputerResponse, RefreshLinkRequest, StreamEnvironmentRequest,
     StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::terminal::v1::{
@@ -42,14 +40,13 @@ use sigo_protocol::{
     DOMAIN_CODE_USAGE, METHOD_AGENT_LIST, METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT,
     METHOD_BOTS_OPEN_LIVE_PREVIEW, METHOD_BOTS_WAKE_LIVE_PREVIEW,
     METHOD_COMPUTER_LIST_LOCAL_DEVICES, METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK,
-    METHOD_ENVIRONMENT_DIAGNOSTICS, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
     METHOD_ENVIRONMENT_STREAM, METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM,
     METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
     METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN,
     METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT,
     METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
     METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
-    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method, negotiate_hello,
+    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS, is_runtime_method,
 };
 use sigo_rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
@@ -58,7 +55,6 @@ use sigo_rpc::{
 use tokio::net::UnixListener;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
-use crate::access::rpc::register_access_handlers;
 use crate::access::{AccessManager, SessionCaller};
 use crate::agents::inbox_service::{InboxService, register_inbox_handlers};
 use crate::agents::projection::AgentProjectionManager;
@@ -84,6 +80,7 @@ use crate::remote_computer::{
     handle_remote_attach_stream, register_remote_computer_handlers,
     register_remote_computer_target_handlers,
 };
+use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
 use crate::supervisor::SupervisionRegistry;
@@ -215,18 +212,18 @@ pub enum ListenerStartMode {
 /// Binds (or adopts) the owner-only local Unix socket (`0600` in a `0700` directory) and starts
 /// serving `EnvironmentService/*`, `TerminalService/*`, and raw revision 7 terminal records streams.
 pub fn start_local_rpc_listener(
-    rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     shutdown: watch::Receiver<bool>,
 ) -> Result<LocalRpcListener, SocketPermissionError> {
-    start_local_rpc_listener_with_mode(rpc_state, shutdown, ListenerStartMode::Fresh)
+    start_local_rpc_listener_with_mode(router, shutdown, ListenerStartMode::Fresh)
 }
 
 pub fn start_local_rpc_listener_with_mode(
-    rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     shutdown: watch::Receiver<bool>,
     mode: ListenerStartMode,
 ) -> Result<LocalRpcListener, SocketPermissionError> {
-    let endpoint = resolve_socket_endpoint(&rpc_state.state_dir)?;
+    let endpoint = resolve_socket_endpoint(&router.state().state_dir)?;
     let Some(parent) = endpoint.path.parent() else {
         return Err(SocketPermissionError::Missing);
     };
@@ -285,10 +282,10 @@ pub fn start_local_rpc_listener_with_mode(
                     let Ok((stream, _)) = accepted else {
                         break;
                     };
-                    let state = Arc::clone(&rpc_state);
+                    let router = Arc::clone(&router);
                     let mut client_close_rx = close_clients_rx.clone();
                     tokio::spawn(async move {
-                        handle_unix_connection(stream, state, &mut client_close_rx).await;
+                        handle_unix_connection(stream, router, &mut client_close_rx).await;
                     });
                 }
                 _ = stop_accept_rx.wait_for(|&v| v) => break,
@@ -309,7 +306,7 @@ pub fn start_local_rpc_listener_with_mode(
 
 async fn handle_unix_connection(
     stream: tokio::net::UnixStream,
-    state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     close_clients_rx: &mut watch::Receiver<bool>,
 ) {
     let peer = match identify_unix_peer(&stream) {
@@ -322,7 +319,7 @@ async fn handle_unix_connection(
     else {
         return;
     };
-    serve_authenticated_mux_session(session, state, peer, close_clients_rx).await;
+    serve_authenticated_mux_session(session, router, peer, close_clients_rx).await;
 }
 
 /// Runs the shared `EnvironmentService`, `EnvironmentStreamService`, `TerminalService`, `InboxService`,
@@ -330,11 +327,11 @@ async fn handle_unix_connection(
 /// both the local Unix socket listener and the loopback WebSocket mux gateway).
 pub async fn serve_authenticated_mux_session(
     session: MuxSession,
-    state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     peer: PeerCredentials,
     close_clients_rx: &mut watch::Receiver<bool>,
 ) {
-    serve_authenticated_mux_session_with_options(session, state, peer, close_clients_rx, false)
+    serve_authenticated_mux_session_with_options(session, router, peer, close_clients_rx, false)
         .await;
 }
 
@@ -343,18 +340,14 @@ pub async fn serve_authenticated_mux_session(
 /// session establishment (ADR-0066, ADR-0072).
 pub async fn serve_authenticated_mux_session_with_options(
     session: MuxSession,
-    state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     peer: PeerCredentials,
     close_clients_rx: &mut watch::Receiver<bool>,
     early_inbox: bool,
 ) {
     let caller_kind = peer.origin.caller_kind();
-    let server = Arc::new(RpcServer::new(session.clone()).with_caller_kind(caller_kind));
-    register_access_handlers(
-        &server,
-        Arc::clone(&state),
-        SessionCaller::Local(peer.clone()),
-    );
+    let state = Arc::clone(router.state());
+    let server = Arc::new(RpcServer::new(session.clone()));
     register_environment_handlers(&server, Arc::clone(&state), peer.clone());
     register_files_handlers(
         &server,
@@ -414,6 +407,7 @@ pub async fn serve_authenticated_mux_session_with_options(
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
     let dispatch_state = Arc::clone(&state);
+    let dispatch_caller = Arc::new(SessionCaller::Local(peer.clone()));
     let dispatch_peer = peer;
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
@@ -473,9 +467,13 @@ pub async fn serve_authenticated_mux_session_with_options(
                         .await;
                 });
             } else {
-                let srv = Arc::clone(&dispatch_server);
+                let (router, caller, server) = (
+                    Arc::clone(&router),
+                    Arc::clone(&dispatch_caller),
+                    Arc::clone(&dispatch_server),
+                );
                 tokio::spawn(async move {
-                    srv.dispatch_stream(mux_stream).await;
+                    router.dispatch_stream(mux_stream, &caller, &server).await;
                 });
             }
         }
@@ -548,7 +546,7 @@ fn require_local_owner(peer: &PeerCredentials) -> Result<(), Trailer> {
     }
 }
 
-/// Registers `EnvironmentService` handlers on an `RpcServer` with peer-credential authorization.
+/// Registers the environment services that are not generated yet for a local caller.
 pub fn register_environment_handlers(
     server: &RpcServer,
     state: Arc<DaemonRpcState>,
@@ -557,129 +555,13 @@ pub fn register_environment_handlers(
     register_environment_handlers_for_caller(server, state, SessionCaller::Local(peer));
 }
 
-/// Registers `EnvironmentService` and `EnvironmentStreamService` handlers for either a Local
+/// Registers `EnvironmentStreamService` and `CoreManagementService` handlers for either a Local
 /// owner or a Relay Noise NK device caller.
 pub fn register_environment_handlers_for_caller(
     server: &RpcServer,
     state: Arc<DaemonRpcState>,
     caller: SessionCaller,
 ) {
-    // `Hello` is permitted for diagnostic negotiation even when peer UID differs.
-    {
-        let state = Arc::clone(&state);
-        server.handle_unary_bytes(METHOD_ENVIRONMENT_HELLO, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            async move {
-                let req = HelloRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid HelloRequest: {err}"),
-                    )
-                })?;
-
-                match negotiate_hello(
-                    &req.protocol_versions,
-                    &req.features,
-                    SUPPORTED_PROTOCOL_VERSIONS,
-                    &state.features,
-                ) {
-                    Ok((protocol_version, features)) => {
-                        let resp = HelloResponse {
-                            protocol_version,
-                            app_version: state.app_version.clone(),
-                            features,
-                            daemon: Some(state.descriptor()),
-                            degraded: state.supervision.snapshot(),
-                        };
-                        Ok(resp.encode_to_vec())
-                    }
-                    Err(domain_code) => {
-                        let mut details = HashMap::new();
-                        details.insert("daemon_version".to_owned(), state.app_version.clone());
-                        let message = if domain_code == sigo_protocol::DOMAIN_CODE_UPDATE_CLIENT {
-                            "Update the CLI to negotiate with the Host daemon."
-                        } else {
-                            "Update the Host daemon to negotiate with the CLI."
-                        };
-                        Err(
-                            Trailer::error(StatusCode::FailedPrecondition, domain_code, message)
-                                .with_details(details),
-                        )
-                    }
-                }
-            }
-        });
-    }
-
-    // `Status` requires Local owner credentials.
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_ENVIRONMENT_STATUS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let _req = StatusRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid StatusRequest: {err}"),
-                    )
-                })?;
-
-                let snapshot = read_environment_snapshot(&state.state_dir).ok().flatten();
-                let (link_state, service_origin, trusted_devices) = match snapshot {
-                    None => ("not_linked".to_owned(), String::new(), 0),
-                    Some(s) if s.unlinked_at.is_some() => {
-                        ("unlinked".to_owned(), s.service_origin, s.trusted_devices)
-                    }
-                    Some(s) => ("linked".to_owned(), s.service_origin, s.trusted_devices),
-                };
-
-                let resp = StatusResponse {
-                    daemon: Some(state.descriptor()),
-                    link_state,
-                    service_origin,
-                    trusted_devices,
-                    workbench_origin: state.workbench_origin.clone(),
-                    degraded: state.supervision.snapshot(),
-                };
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
-    // `Diagnostics` requires Local owner credentials and probes herdr-core live on demand.
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        server.handle_unary_bytes(METHOD_ENVIRONMENT_DIAGNOSTICS, move |body, _ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            async move {
-                caller.require_owner_access()?;
-                let _req = DiagnosticsRequest::decode(body.as_slice()).map_err(|err| {
-                    Trailer::error(
-                        StatusCode::InvalidArgument,
-                        "",
-                        format!("Invalid DiagnosticsRequest: {err}"),
-                    )
-                })?;
-
-                let core = state.streams.core_manager().probe_diagnostics().await;
-                let resp = DiagnosticsResponse {
-                    daemon: Some(state.descriptor()),
-                    core: Some(core),
-                    relay: state.relay_state.get() as i32,
-                    degraded: state.supervision.snapshot(),
-                };
-                Ok(resp.encode_to_vec())
-            }
-        });
-    }
-
     // `StreamEnvironment` streams an initial snapshot followed by live terminal deltas and heartbeats.
     {
         let state = Arc::clone(&state);

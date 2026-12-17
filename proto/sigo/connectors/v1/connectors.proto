@@ -2,19 +2,35 @@ syntax = "proto3";
 
 package sigo.connectors.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 // External Connectors, per-Bot grants, and frozen-manifest remote MCP service (ADR-0031, ADR-0072).
 service ConnectorsService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc ListConnectors(ListConnectorsRequest) returns (ListConnectorsResponse);
   rpc StartConnectorOAuth(StartConnectorOAuthRequest) returns (StartConnectorOAuthResponse);
-  rpc CompleteConnectorOAuth(CompleteConnectorOAuthRequest) returns (CompleteConnectorOAuthResponse);
-  rpc ConnectConnectorToken(ConnectConnectorTokenRequest) returns (ConnectConnectorTokenResponse);
+  rpc CompleteConnectorOAuth(CompleteConnectorOAuthRequest) returns (CompleteConnectorOAuthResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ConnectConnectorToken(ConnectConnectorTokenRequest) returns (ConnectConnectorTokenResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc DisconnectConnector(DisconnectConnectorRequest) returns (DisconnectConnectorResponse);
   rpc SetConnectionGrant(SetConnectionGrantRequest) returns (SetConnectionGrantResponse);
-  rpc ExecuteConnectorTool(ExecuteConnectorToolRequest) returns (ExecuteConnectorToolResponse);
+  rpc ExecuteConnectorTool(ExecuteConnectorToolRequest) returns (ExecuteConnectorToolResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc InspectMcpServer(InspectMcpServerRequest) returns (InspectMcpServerResponse);
-  rpc SaveMcpServer(SaveMcpServerRequest) returns (SaveMcpServerResponse);
-  rpc RefreshMcpServer(RefreshMcpServerRequest) returns (RefreshMcpServerResponse);
-  rpc ApproveMcpDrift(ApproveMcpDriftRequest) returns (ApproveMcpDriftResponse);
+  rpc SaveMcpServer(SaveMcpServerRequest) returns (SaveMcpServerResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc RefreshMcpServer(RefreshMcpServerRequest) returns (RefreshMcpServerResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ApproveMcpDrift(ApproveMcpDriftRequest) returns (ApproveMcpDriftResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc RemoveMcpServer(RemoveMcpServerRequest) returns (RemoveMcpServerResponse);
 }
 

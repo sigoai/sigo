@@ -2,8 +2,12 @@ syntax = "proto3";
 
 package sigo.terminals.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 // Owner-scope local workbench catalog and terminal screen reader (ADR-0063, ADR-0072).
 service WorkbenchService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc GetCatalog(GetCatalogRequest) returns (GetCatalogResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }

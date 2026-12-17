@@ -220,7 +220,7 @@ pub fn map_trailer_error(
             "The CLI and Computer service could not negotiate the procedure.",
             "Update Sigo and restart the Computer service.",
         ),
-        "permission_denied" => (
+        "permission_denied" | "owner_only" => (
             ErrorCode::Failed,
             "Permission denied by the local Computer service.",
             "sigo doctor",
