@@ -15,11 +15,12 @@
 //!   `Referrer-Policy: no-referrer`, and `X-Content-Type-Options: nosniff`.
 
 use sigo_types::secret::SecretString;
+use sigo_types::time::{Clock, SystemClock};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 use zeroize::Zeroizing;
 
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
@@ -271,7 +272,7 @@ impl LivePreviewBroker {
     /// Issues a single-use grant bound to a strictly validated loopback upstream URL.
     pub fn issue_grant(&self, input: IssuePreviewGrantInput) -> Option<IssuedPreviewGrant> {
         let target = parse_loopback_preview_target(&input.target_url)?;
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
 
         let grant_token = random_base64url(32)?;
         let digest_key = sha256_hex(grant_token.expose_secret().as_bytes());
@@ -305,7 +306,7 @@ impl LivePreviewBroker {
     /// True while any unexpired grant or session exists.
     pub fn has_active_sessions(&self) -> bool {
         let mut st = self.state.lock_unpoisoned();
-        prune_expired(&mut st, now_unix_ms());
+        prune_expired(&mut st, SystemClock.now().0);
         !st.grants.is_empty() || !st.sessions.is_empty()
     }
 
@@ -486,7 +487,7 @@ impl LivePreviewBroker {
         grant_token: &str,
         access: Option<&AccessManager>,
     ) -> Option<RedeemedPreviewSession> {
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let digest_key = sha256_hex(grant_token.as_bytes());
         let record = {
             let mut st = self.state.lock_unpoisoned();
@@ -549,7 +550,7 @@ impl LivePreviewBroker {
         if !is_valid_session_id(session_id) {
             return None;
         }
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let session = {
             let mut st = self.state.lock_unpoisoned();
             prune_expired(&mut st, now);
@@ -967,7 +968,7 @@ async fn proxy_loopback_http_inner(
 
     // Read response header block.
     let mut raw = Vec::with_capacity(4096);
-    let mut tmp = [0u8; 4096];
+    let mut tmp = vec![0u8; 4096];
     let header_end = loop {
         if let Some(pos) = find_header_end(&raw) {
             break pos;
@@ -1065,7 +1066,7 @@ async fn read_exact_body(
     let mut body = Vec::with_capacity(expected);
     let take = expected.min(leftover.len());
     body.extend_from_slice(&leftover[..take]);
-    let mut tmp = [0u8; 8192];
+    let mut tmp = vec![0u8; 8192];
     while body.len() < expected {
         let to_read = (expected - body.len()).min(tmp.len());
         let n = stream
@@ -1089,7 +1090,7 @@ async fn read_eof_body(
         return Err(ProxyError::PayloadTooLarge);
     }
     let mut body = leftover.to_vec();
-    let mut tmp = [0u8; 8192];
+    let mut tmp = vec![0u8; 8192];
     loop {
         let n = stream
             .read(&mut tmp)
@@ -1113,7 +1114,7 @@ async fn read_chunked_body(
 ) -> Result<Vec<u8>, ProxyError> {
     let mut wire = leftover.to_vec();
     let mut out = Vec::new();
-    let mut tmp = [0u8; 8192];
+    let mut tmp = vec![0u8; 8192];
     let mut cursor = 0usize;
 
     loop {
@@ -1379,12 +1380,6 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
         diff |= x ^ y;
     }
     diff == 0
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 #[cfg(test)]

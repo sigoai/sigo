@@ -615,7 +615,6 @@ pub fn build_acp_tool_call_entry(
                 .and_then(|items| items.iter().find_map(|i| i.path.as_ref()))
         })
         .cloned();
-    let shown = file.as_deref().map(|f| display_path(cwd, f));
     let name = call
         .name
         .as_deref()
@@ -624,13 +623,13 @@ pub fn build_acp_tool_call_entry(
         .to_owned();
     let title = call.title.clone().unwrap_or_else(|| name.clone());
 
-    let (tool, text, entry_file) = match call.kind.as_deref() {
-        Some("edit" | "delete" | "move") if shown.is_some() && file.is_some() => {
-            (ToolKind::Edit, shown.unwrap(), file)
+    let (tool, text, entry_file) = match (call.kind.as_deref(), file) {
+        (Some("edit" | "delete" | "move"), Some(file)) => {
+            (ToolKind::Edit, display_path(cwd, &file), Some(file))
         }
-        Some("read") if shown.is_some() && file.is_some() => (ToolKind::File, shown.unwrap(), file),
-        Some("search") => (ToolKind::Search, title, None),
-        Some("execute") => {
+        (Some("read"), Some(file)) => (ToolKind::File, display_path(cwd, &file), Some(file)),
+        (Some("search"), _) => (ToolKind::Search, title, None),
+        (Some("execute"), _) => {
             let cmd = call
                 .raw_input
                 .as_ref()

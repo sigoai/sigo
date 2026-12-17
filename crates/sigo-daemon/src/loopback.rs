@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -37,6 +37,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::account_link::AccountLinkError;
+use crate::clock::now_ms_u64;
 use crate::core_manage::{
     SelectCoreError, account_link_status_to_json, core_log_to_json, core_state_to_json,
 };
@@ -129,7 +130,7 @@ pub struct RunningLoopback {
 impl RunningLoopback {
     /// Issues a fresh single-use workbench URL for this running daemon.
     pub fn issue_workbench_url(&self, origin: &str) -> String {
-        let token = self.auth.issue_token(now_unix_ms());
+        let token = self.auth.issue_token(now_ms_u64());
         local_workbench_url(origin, token.expose_secret())
     }
 
@@ -350,7 +351,7 @@ pub async fn bind_loopback_listener(
     let secret = load_or_create_local_owner_secret(state_dir)?;
     let auth = Arc::new(LocalOwnerAuth::new(state_dir.to_path_buf(), secret)?);
     let info = auth.publish(&origin)?;
-    let initial_url = local_workbench_url(&origin, auth.issue_token(now_unix_ms()).expose_secret());
+    let initial_url = local_workbench_url(&origin, auth.issue_token(now_ms_u64()).expose_secret());
 
     let assets_dir = resolve_web_assets_dir(state_dir);
     let page_headers = Arc::new(load_page_headers(assets_dir.as_deref()));
@@ -497,15 +498,13 @@ pub fn local_workbench_url(origin: &str, token: &str) -> String {
     format!("{}/?token={token}", origin.trim_end_matches('/'))
 }
 
-/// Returns current UNIX epoch time in milliseconds.
-pub fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
+/// A configured page origin that is not a loopback HTTP origin.
+#[derive(Debug, thiserror::Error)]
+#[error("Page origin must be loopback: {0}")]
+pub struct PageOriginError(String);
 
 /// Validates a list of loopback `pageOrigins` (`http://127.0.0.1:<port>` or `http://localhost:<port>`).
-pub fn parse_page_origins(origins: &[String]) -> Result<HashSet<String>, String> {
+pub fn parse_page_origins(origins: &[String]) -> Result<HashSet<String>, PageOriginError> {
     let mut out = HashSet::with_capacity(origins.len());
     for origin in origins {
         let trimmed = origin.trim();
@@ -513,14 +512,14 @@ pub fn parse_page_origins(origins: &[String]) -> Result<HashSet<String>, String>
             continue;
         }
         if !is_loopback_origin(trimmed) {
-            return Err(format!("Page origin must be loopback: {trimmed}"));
+            return Err(PageOriginError(trimmed.to_owned()));
         }
         out.insert(trimmed.to_owned());
     }
     Ok(out)
 }
 
-fn parse_page_origins_from_env() -> Result<HashSet<String>, String> {
+fn parse_page_origins_from_env() -> Result<HashSet<String>, PageOriginError> {
     let Ok(raw) = std::env::var("SIGO_PAGE_ORIGINS") else {
         return Ok(HashSet::new());
     };
@@ -1172,7 +1171,7 @@ async fn handle_local_session_http(
         _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
     };
 
-    let Some(session) = ctx.auth.redeem(parsed.token.expose_secret(), now_unix_ms()) else {
+    let Some(session) = ctx.auth.redeem(parsed.token.expose_secret(), now_ms_u64()) else {
         return write_api_error(stream, "403 Forbidden", "invalid_token", None).await;
     };
 
@@ -1354,7 +1353,7 @@ async fn handle_core_select_http(
         Err(SelectCoreError::InvalidRequest(_)) => {
             write_api_error(stream, "400 Bad Request", "invalid_request", None).await
         }
-        Err(SelectCoreError::Internal(_)) => {
+        Err(SelectCoreError::Store(_)) => {
             write_api_error(stream, "500 Internal Server Error", "internal_error", None).await
         }
     }

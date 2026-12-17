@@ -10,7 +10,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -53,6 +53,7 @@ use sigo_protocol::{
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_store::open_query_only_existing;
+use sigo_types::time::{Clock, SystemClock, parse_rfc3339};
 use tokio::process::Command;
 use tokio::sync::{Mutex, watch};
 
@@ -502,7 +503,9 @@ impl WorktreeManager {
                 }
             }
             enter_worktree_request::Choice::Branch(br) => {
-                let expected = br.expected.unwrap();
+                let Some(expected) = br.expected else {
+                    return Err(invalid_req("Missing choice.branch.expected."));
+                };
                 let expected_kind = WorktreeBranchPlanKind::try_from(expected.kind)
                     .unwrap_or(WorktreeBranchPlanKind::Unspecified);
                 if expected_kind != WorktreeBranchPlanKind::Open && !may_control {
@@ -920,7 +923,7 @@ impl WorktreeManager {
         };
 
         let (files_res, agy_res) = tokio::join!(files_fut, agy_fut);
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
 
         let mut entries = Vec::new();
         for agent in requested_agents {
@@ -963,7 +966,7 @@ impl WorktreeManager {
 
         let argv = target_login_argv(AGY_USAGE_COMMAND);
         let stdout = exec_for_limits(session, &argv, 30).await;
-        let now_ms = now_unix_ms();
+        let now_ms = SystemClock.now().0;
 
         let (reading, stopped) = match stdout {
             None => (earlier, false),
@@ -2973,98 +2976,8 @@ fn clamp_percent(value: f64) -> f64 {
     value.clamp(0.0, 100.0)
 }
 
-/// Parses an RFC 3339 timestamp (e.g. `2026-04-19T12:34:56.789Z` or `+08:00`) to epoch ms
-/// with zero external crate dependencies.
 fn parse_rfc3339_ms(input: &str) -> Option<i64> {
-    let s = input.trim();
-    if s.len() < 20 {
-        return None;
-    }
-    let bytes = s.as_bytes();
-    if bytes[4] != b'-' || bytes[7] != b'-' || !matches!(bytes[10], b'T' | b't' | b' ') {
-        return None;
-    }
-    let year: i64 = s[0..4].parse().ok()?;
-    let month: u32 = s[5..7].parse().ok()?;
-    let day: u32 = s[8..10].parse().ok()?;
-    let hour: u32 = s[11..13].parse().ok()?;
-    if bytes[13] != b':' || bytes[16] != b':' {
-        return None;
-    }
-    let minute: u32 = s[14..16].parse().ok()?;
-    let second: u32 = s[17..19].parse().ok()?;
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 60
-    {
-        return None;
-    }
-
-    let mut idx = 19;
-    let mut millis: i64 = 0;
-    if idx < bytes.len() && bytes[idx] == b'.' {
-        idx += 1;
-        let frac_start = idx;
-        while idx < bytes.len() && bytes[idx].is_ascii_digit() {
-            idx += 1;
-        }
-        let frac = &s[frac_start..idx];
-        if frac.is_empty() {
-            return None;
-        }
-        let mut scale = 100i64;
-        for ch in frac.bytes().take(3) {
-            millis += i64::from(ch - b'0') * scale;
-            scale /= 10;
-        }
-    }
-
-    let tz = &s[idx..];
-    let offset_secs: i64 = if tz.eq_ignore_ascii_case("Z") {
-        0
-    } else if tz.len() == 6 && matches!(tz.as_bytes()[0], b'+' | b'-') && tz.as_bytes()[3] == b':' {
-        let sign: i64 = if tz.as_bytes()[0] == b'+' { 1 } else { -1 };
-        let tz_h: i64 = tz[1..3].parse().ok()?;
-        let tz_m: i64 = tz[4..6].parse().ok()?;
-        if tz_h > 23 || tz_m > 59 {
-            return None;
-        }
-        sign * (tz_h * 3600 + tz_m * 60)
-    } else {
-        return None;
-    };
-
-    let days = days_from_civil(year, month, day)?;
-    let total_secs = days
-        .checked_mul(86_400)?
-        .checked_add(i64::from(hour) * 3600 + i64::from(minute) * 60 + i64::from(second))?
-        .checked_sub(offset_secs)?;
-    total_secs.checked_mul(1000)?.checked_add(millis)
-}
-
-/// Howard Hinnant's civil-from-days inverse algorithm (exact for proleptic Gregorian calendar).
-fn days_from_civil(year: i64, month: u32, day: u32) -> Option<i64> {
-    let max_day = match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            let leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
-            if leap { 29 } else { 28 }
-        }
-        _ => return None,
-    };
-    if day > max_day {
-        return None;
-    }
-    let y = year - if month <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let m = i64::from(month);
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + i64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some(era * 146_097 + doe - 719_468)
+    parse_rfc3339(input.trim()).ok().map(|time| time.0)
 }
 
 // ---------------------------------------------------------------------------
@@ -3496,12 +3409,6 @@ fn login_shell() -> String {
         return shell;
     }
     "/bin/sh".to_owned()
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn invalid_req(msg: impl Into<String>) -> Trailer {

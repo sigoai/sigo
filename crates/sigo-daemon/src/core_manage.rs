@@ -6,15 +6,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 #[cfg(unix)]
-use std::os::unix::fs::{DirBuilderExt, FileTypeExt};
+use std::os::unix::fs::FileTypeExt;
 
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalListParams;
 use prost::Message;
-use rusqlite::{Connection, params};
+use rusqlite::params;
 use sigo_protocol::environment::v1::{
     CoreCandidate, CoreDiagnostics, CoreHealthState, CoreLogEntry, CorePowerEventKind,
     CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
@@ -31,12 +31,16 @@ use sigo_protocol::{
 };
 use sigo_rpc::{RpcServer, StatusCode, Trailer};
 use sigo_store::open_query_only_existing;
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
+use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::access::SessionCaller;
 use crate::account_link::AccountLinkError;
 use crate::core_probe::CoreConfig;
+use crate::environment_store::{EnvironmentStoreError, open_environment_db_rw};
 use crate::rpc_server::DaemonRpcState;
 use crate::supervisor::SupervisionRegistry;
 
@@ -46,12 +50,6 @@ const MAX_LOG_ENTRIES: usize = 200;
 const MAX_LOG_SOCKET_LEN: usize = 256;
 const MAX_LOG_DETAIL_LEN: usize = 512;
 const CORE_CONNECT_TIMEOUT: Duration = Duration::from_millis(2_000);
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
 
 fn is_sensitive_token(raw: &str) -> bool {
     let lower = raw.to_ascii_lowercase();
@@ -275,20 +273,9 @@ pub fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
 }
 
 /// Persists the selected core socket into `<state_dir>/environment.sqlite`.
-pub fn save_core_selection(state_dir: &Path, socket: &str) -> Result<(), String> {
-    let validated = validate_core_socket_path(socket).map_err(str::to_owned)?;
-    if !state_dir.exists() {
-        let mut builder = fs::DirBuilder::new();
-        builder.recursive(true);
-        #[cfg(unix)]
-        builder.mode(0o700);
-        builder
-            .create(state_dir)
-            .map_err(|err| format!("failed to create state directory: {err}"))?;
-    }
-    let conn = Connection::open(state_dir.join(ENVIRONMENT_DB_FILE))
-        .map_err(|err| format!("failed to open environment.sqlite: {err}"))?;
-    let _ = conn.busy_timeout(Duration::from_secs(5));
+pub fn save_core_selection(state_dir: &Path, socket: &str) -> Result<(), SelectCoreError> {
+    let validated = validate_core_socket_path(socket).map_err(SelectCoreError::InvalidRequest)?;
+    let conn = open_environment_db_rw(state_dir)?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS core_selection (
             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -296,12 +283,12 @@ pub fn save_core_selection(state_dir: &Path, socket: &str) -> Result<(), String>
             selected_at INTEGER NOT NULL
         );",
     )
-    .map_err(|err| err.to_string())?;
+    .map_err(EnvironmentStoreError::from)?;
     conn.execute(
         "INSERT OR REPLACE INTO core_selection (singleton, socket, selected_at) VALUES (1, ?1, ?2)",
-        params![validated, now_unix_ms()],
+        params![validated, SystemClock.now().0],
     )
-    .map_err(|err| err.to_string())?;
+    .map_err(EnvironmentStoreError::from)?;
     Ok(())
 }
 
@@ -370,7 +357,7 @@ impl CoreLog {
         }
 
         let entry = CoreLogEntry {
-            at_ms: now_unix_ms(),
+            at_ms: SystemClock.now().0,
             kind: input.kind.to_owned(),
             detail,
             scope: Some(input.scope.to_owned()),
@@ -406,7 +393,7 @@ impl CoreLog {
                 .collect::<Vec<_>>(),
         );
         let entry = CoreLogEntry {
-            at_ms: now_unix_ms(),
+            at_ms: SystemClock.now().0,
             kind: "connected".to_owned(),
             detail,
             scope: Some("local_core".to_owned()),
@@ -501,10 +488,24 @@ impl ResolvedCoreSource {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Error)]
 pub enum SelectCoreError {
-    InvalidRequest(String),
-    Internal(String),
+    #[error("{0}")]
+    InvalidRequest(&'static str),
+
+    #[error(transparent)]
+    Store(#[from] EnvironmentStoreError),
+}
+
+impl IntoDomainError for SelectCoreError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = match self {
+            Self::InvalidRequest(_) => (ErrorKind::InvalidArgument, DOMAIN_CODE_INVALID_REQUEST),
+            // Clients have always received this failure without a domain code.
+            Self::Store(_) => (ErrorKind::Internal, ""),
+        };
+        DomainError::new(kind, code, self.to_string())
+    }
 }
 
 struct CoreManagerInner {
@@ -516,7 +517,6 @@ struct CoreManagerInner {
     selection_gen: AtomicU64,
     selection_tx: watch::Sender<u64>,
     power_tx: watch::Sender<PowerSignal>,
-    consecutive_failures: Mutex<u32>,
 }
 
 /// Broadcast signal for system suspend/resume transitions.
@@ -558,7 +558,6 @@ impl CoreManager {
                 selection_gen: AtomicU64::new(0),
                 selection_tx,
                 power_tx,
-                consecutive_failures: Mutex::new(0),
             }),
         }
     }
@@ -647,8 +646,8 @@ impl CoreManager {
 
     /// Saves a new core selection and bumps the selection generation so live sessions switch.
     pub async fn select_core(&self, socket: &str) -> Result<SelectCoreResponse, SelectCoreError> {
-        let validated = validate_core_socket_path(socket)
-            .map_err(|msg| SelectCoreError::InvalidRequest(msg.to_owned()))?;
+        let validated =
+            validate_core_socket_path(socket).map_err(SelectCoreError::InvalidRequest)?;
         let source = self.resolve_source();
         if source.kind == CoreSourceKind::Explicit {
             return Ok(SelectCoreResponse {
@@ -670,8 +669,7 @@ impl CoreManager {
             });
         }
 
-        save_core_selection(&self.inner.state_dir, &validated)
-            .map_err(SelectCoreError::Internal)?;
+        save_core_selection(&self.inner.state_dir, &validated)?;
         self.inner.log.record_selected(&validated);
         let next = self.inner.selection_gen.fetch_add(1, Ordering::AcqRel) + 1;
         let _ = self.inner.selection_tx.send(next);
@@ -724,7 +722,6 @@ impl CoreManager {
             }
             CorePowerEventKind::Resume => {
                 self.inner.suspended.store(false, Ordering::Release);
-                *self.inner.consecutive_failures.lock_unpoisoned() = 0;
                 let rev = self.inner.power_tx.borrow().revision.saturating_add(1);
                 let _ = self.inner.power_tx.send(PowerSignal {
                     suspended: false,
@@ -1057,16 +1054,7 @@ pub fn register_core_management_handlers(
                     .core_manager()
                     .select_core(&req.socket)
                     .await
-                    .map_err(|err| match err {
-                        SelectCoreError::InvalidRequest(msg) => Trailer::error(
-                            StatusCode::InvalidArgument,
-                            DOMAIN_CODE_INVALID_REQUEST,
-                            msg,
-                        ),
-                        SelectCoreError::Internal(msg) => {
-                            Trailer::error(StatusCode::Internal, "", msg)
-                        }
-                    })?;
+                    .map_err(|err| Trailer::from(DomainError::from(err)))?;
                 Ok(resp.encode_to_vec())
             }
         });

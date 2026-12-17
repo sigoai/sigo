@@ -57,6 +57,9 @@ sigo-platform = { workspace = true, features = [
   "tty",
 ] }
 
+[dev-dependencies]
+sigo-types = { workspace = true, features = ["test-support"] }
+
 [target.'cfg(unix)'.dev-dependencies]
 sigo-platform = { workspace = true, features = ["test-support"] }
 

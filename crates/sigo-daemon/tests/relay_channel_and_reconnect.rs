@@ -24,7 +24,6 @@ use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::health::now_unix_ms;
 use sigo_daemon::loopback::{issue_local_owner_token, read_local_owner_info};
 use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_daemon::relay_link::read_environment_snapshot;
@@ -42,6 +41,7 @@ use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkR
 use sigo_service_client::relay::RelayDataChannel;
 use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::time::{Clock, SystemClock};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 use tokio::process::{Child, ChildStdin, Command};
@@ -236,7 +236,7 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
     let session_cookie = {
         let token = issue_local_owner_token(
             owner.secret.expose_secret(),
-            sigo_daemon::loopback::now_unix_ms(),
+            sigo_daemon::clock::now_ms_u64(),
         );
         let body = format!(r#"{{"token":"{}"}}"#, token.expose_secret());
         let mut s = TcpStream::connect(&host_port).await.unwrap();
@@ -476,7 +476,7 @@ fn seed_linked_environment_db(
     conn.execute(
         "INSERT OR REPLACE INTO account_link (singleton, service, account_id, linked_at, unlinked_at, account_name)
          VALUES (1, ?1, ?2, ?3, NULL, ?4)",
-        params![service_origin, account_id, now_unix_ms(), account_name],
+        params![service_origin, account_id, SystemClock.now().0, account_name],
     )
     .unwrap();
 }

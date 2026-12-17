@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::types::{AgentStatusState, TerminalListParams, TerminalState};
 use sigo_protocol::files::v1::{FilesAgentWrite, FilesWatchEventKind};
@@ -22,6 +22,7 @@ use tokio::sync::{Notify, mpsc};
 
 use crate::agents::inbox::AgentState;
 use crate::agents::projection::AgentProjectionManager;
+use crate::clock::now_ms_u64;
 use crate::files::paths::is_inside_root;
 use crate::files::watch::{LocalFilesWatcher, WatchNotification};
 use crate::streams::TerminalStreamManager;
@@ -31,13 +32,6 @@ pub const FILES_AGENT_WRITE_TTL_MS: u64 = 4_000;
 /// Maximum active agent-write marks carried in a single watch event.
 pub const FILES_WATCH_MAX_AGENT_WRITES: usize = 256;
 const MAX_AGENT_NAME_LENGTH: usize = 128;
-
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
-}
 
 fn sanitize_agent_name(raw: Option<&str>) -> Option<String> {
     let trimmed = raw?.trim();
@@ -285,7 +279,7 @@ fn ensure_expiry_task(inner: &Arc<TrackerInner>, root_path: &Path) {
                 let Some(state) = roots.get_mut(&root_owned) else {
                     return;
                 };
-                let now = now_unix_ms();
+                let now = now_ms_u64();
                 let before = state.active.len();
                 state.active.retain(|_, entry| entry.expires_at > now);
                 let removed = state.active.len() != before;
@@ -303,7 +297,7 @@ fn ensure_expiry_task(inner: &Arc<TrackerInner>, root_path: &Path) {
             let Some(earliest_ms) = next_expiry.1 else {
                 return;
             };
-            let now = now_unix_ms();
+            let now = now_ms_u64();
             let wait_ms = earliest_ms.saturating_sub(now).max(1);
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
@@ -387,7 +381,7 @@ impl FilesAgentWriteTracker {
         let Some(state) = roots.get(root_path) else {
             return Vec::new();
         };
-        let now = now_unix_ms();
+        let now = now_ms_u64();
         let mut entries: Vec<&ActiveWriteEntry> = state
             .active
             .values()
@@ -465,7 +459,7 @@ async fn process_watch_notification(inner: Arc<TrackerInner>, notification: Watc
         None
     };
 
-    let updated_at = now_unix_ms();
+    let updated_at = now_ms_u64();
     let expires_at = updated_at.saturating_add(FILES_AGENT_WRITE_TTL_MS);
 
     {

@@ -8,7 +8,7 @@
 //! Trusted device opens that terminal.
 
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::types::{TerminalListParams, TerminalState};
 use sigo_types::sync::MutexExt;
@@ -16,6 +16,7 @@ use tokio::sync::watch;
 
 use crate::agents::inbox::{InboxHandoff, TerminalReference};
 use crate::agents::projection::AgentProjectionManager;
+use crate::clock::now_ms_u64;
 use crate::streams::TerminalStreamManager;
 
 /// Minimum focus dwell duration before leaving produces a handoff entry (30 s).
@@ -55,13 +56,6 @@ struct DesktopHandoffInner {
     streams: Option<TerminalStreamManager>,
     state: Mutex<HandoffInnerState>,
     version_tx: watch::Sender<u64>,
-}
-
-fn system_now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
 }
 
 /// Transient Desktop handoff tracker shared across `InboxService`, `NotificationsManager`, and
@@ -187,7 +181,7 @@ impl DesktopHandoffTracker {
             return;
         }
         let expires_at = at.saturating_add(self.inner.ttl_ms);
-        if expires_at <= system_now_ms() {
+        if expires_at <= now_ms_u64() {
             drop(guard);
             if away_changed {
                 self.notify();
@@ -328,7 +322,7 @@ impl DesktopHandoffTracker {
         }
         guard.handoff = next.clone();
         if let Some(entry) = next {
-            let wait_ms = entry.expires_at.saturating_sub(system_now_ms());
+            let wait_ms = entry.expires_at.saturating_sub(now_ms_u64());
             let tracker = DesktopHandoffTracker {
                 inner: Arc::clone(inner),
             };
@@ -368,7 +362,7 @@ mod tests {
         // Never reported (CLI host) -> treated as away
         assert!(tracker.is_away());
 
-        let now = system_now_ms();
+        let now = now_ms_u64();
         tracker.presence(false, now);
         assert!(!tracker.is_away());
 

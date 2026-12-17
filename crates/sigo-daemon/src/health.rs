@@ -4,7 +4,6 @@ use std::cmp::Ordering;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
@@ -68,13 +67,6 @@ impl DaemonExitClass {
             Self::UsageError => 2,
         }
     }
-}
-
-pub fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
 }
 
 /// Reads `<state_dir>/daemon-health.json`, returning `Ok(None)` if absent or malformed.
@@ -274,6 +266,12 @@ fn parse_component(part: &str) -> Option<u32> {
 
 fn truncate_chars(value: &str, max_chars: usize) -> String {
     value.chars().take(max_chars).collect()
+}
+
+// SIGO-988 interim: `access` still imports this until SIGO-991 lands.
+pub(crate) fn now_unix_ms() -> i64 {
+    use sigo_types::time::{Clock, SystemClock};
+    SystemClock.now().0
 }
 
 #[cfg(test)]

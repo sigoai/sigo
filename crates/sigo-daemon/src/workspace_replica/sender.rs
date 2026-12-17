@@ -6,9 +6,10 @@ use std::time::Duration;
 
 use sigo_service_client::workspaces::WorkspaceMutateInput;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, watch};
 
-use super::store::{WorkspaceReplicaStore, now_unix_ms};
+use super::store::WorkspaceReplicaStore;
 use super::sync::ReplicaCredential;
 use super::types::{MOVE_TASK_MUTATION, MutationOutcome, WORKSPACE_MUTATION_RETENTION_MS};
 
@@ -94,7 +95,7 @@ pub async fn run_workspace_outbox<F>(
         };
 
         if let Some(first_attempt_at) = entry.first_attempt_at
-            && now_unix_ms() - first_attempt_at
+            && SystemClock.now().0 - first_attempt_at
                 >= WORKSPACE_MUTATION_RETENTION_MS - RETENTION_MARGIN_MS
         {
             let _ = store.finish_mutation(

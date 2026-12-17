@@ -17,7 +17,7 @@ use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::loopback::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, issue_local_owner_token,
-    now_unix_ms, read_local_owner_info,
+    read_local_owner_info,
 };
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_records::records::{
@@ -173,7 +173,10 @@ fn contains_marker(bytes: &[u8], marker: &[u8]) -> bool {
 
 async fn redeem_loopback_cookie(state_dir: &Path, origin: &str) -> String {
     let info = read_local_owner_info(state_dir).expect("local credential published");
-    let token = issue_local_owner_token(info.secret.expose_secret(), now_unix_ms());
+    let token = issue_local_owner_token(
+        info.secret.expose_secret(),
+        sigo_daemon::clock::now_ms_u64(),
+    );
     let addr = origin.strip_prefix("http://").expect("http origin");
     let body = serde_json::json!({ "token": token.expose_secret() }).to_string();
     let req = format!(

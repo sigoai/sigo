@@ -19,7 +19,7 @@ use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
 };
 use sigo_channel::crypto::{AwsLcCryptoProvider, CryptoProvider};
-use sigo_channel::error::MuxError;
+use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{
     DeviceAdmission, KeySelection, PeerAdmission, ResponderConfig, ResponderKeySelector,
     StaticEnvironmentKey,
@@ -43,6 +43,7 @@ use sigo_service_client::signing::{
 };
 use sigo_store::open_query_only_existing;
 use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
@@ -53,8 +54,8 @@ use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
 use crate::agents::inbox_service::{register_inbox_handlers, register_inbox_handlers_for_caller};
 use crate::conversations::register_conversations_handlers_for_caller;
+use crate::environment_store::EnvironmentStoreError;
 use crate::files::rpc::register_files_handlers;
-use crate::health::now_unix_ms;
 use crate::layout::{register_layout_handlers, register_layout_handlers_for_caller};
 use crate::live_preview::register_live_preview_rpc_handlers;
 use crate::notifications::rpc::register_notifications_handlers;
@@ -161,41 +162,82 @@ pub fn check_device_trust(state_dir: &Path, device_id: &str) -> ChannelDeviceTru
     }
 }
 
+/// Why this Computer's channel keys could not be loaded or rotated.
+#[derive(Debug, thiserror::Error)]
+pub enum ChannelKeyError {
+    #[error(transparent)]
+    Store(#[from] EnvironmentStoreError),
+
+    /// The stored private key is not a P-256 PKCS#8 document.
+    #[error("{0}")]
+    Pkcs8(&'static str),
+
+    #[error("invalid channel cert JSON: {0}")]
+    Certificate(#[source] serde_json::Error),
+
+    #[error("invalid channel key base64url: {0}")]
+    PublicKeyEncoding(#[source] base64::DecodeError),
+
+    #[error("channel public key must be 65 bytes")]
+    PublicKeyLength,
+
+    #[error("failed to derive channel public key: {0}")]
+    DerivePublicKey(#[source] HandshakeError),
+
+    #[error("channel private scalar does not match certificate public key")]
+    KeyMismatch,
+
+    #[error("missing environment channel key")]
+    Missing,
+}
+
 /// Extracts the 32-byte big-endian P-256 private scalar from RFC 5958 PKCS#8 DER
 /// (compatible with both `aws-lc-rs` and Node WebCrypto PKCS#8 exports).
-pub fn extract_p256_scalar_from_pkcs8(pkcs8_der: &[u8]) -> Result<SecretKey32, String> {
+pub fn extract_p256_scalar_from_pkcs8(pkcs8_der: &[u8]) -> Result<SecretKey32, ChannelKeyError> {
     let (tag, outer, rest) = read_der_tlv(pkcs8_der)?;
     if tag != 0x30 || !rest.is_empty() {
-        return Err("PKCS#8 outer structure must be a DER SEQUENCE".to_owned());
+        return Err(ChannelKeyError::Pkcs8(
+            "PKCS#8 outer structure must be a DER SEQUENCE",
+        ));
     }
     // version INTEGER (0)
     let (v_tag, _v_val, after_ver) = read_der_tlv(outer)?;
     if v_tag != 0x02 {
-        return Err("PKCS#8 missing version INTEGER".to_owned());
+        return Err(ChannelKeyError::Pkcs8("PKCS#8 missing version INTEGER"));
     }
     // privateKeyAlgorithm SEQUENCE
     let (alg_tag, _alg_val, after_alg) = read_der_tlv(after_ver)?;
     if alg_tag != 0x30 {
-        return Err("PKCS#8 missing AlgorithmIdentifier SEQUENCE".to_owned());
+        return Err(ChannelKeyError::Pkcs8(
+            "PKCS#8 missing AlgorithmIdentifier SEQUENCE",
+        ));
     }
     // privateKey OCTET STRING (wrapping RFC 5915 ECPrivateKey SEQUENCE)
     let (pk_tag, pk_val, _trailing) = read_der_tlv(after_alg)?;
     if pk_tag != 0x04 {
-        return Err("PKCS#8 missing privateKey OCTET STRING".to_owned());
+        return Err(ChannelKeyError::Pkcs8(
+            "PKCS#8 missing privateKey OCTET STRING",
+        ));
     }
     let (ec_tag, ec_inner, _) = read_der_tlv(pk_val)?;
     if ec_tag != 0x30 {
-        return Err("ECPrivateKey must be a DER SEQUENCE".to_owned());
+        return Err(ChannelKeyError::Pkcs8(
+            "ECPrivateKey must be a DER SEQUENCE",
+        ));
     }
     // ECPrivateKey.version INTEGER (1)
     let (ec_ver_tag, _ec_ver, after_ec_ver) = read_der_tlv(ec_inner)?;
     if ec_ver_tag != 0x02 {
-        return Err("ECPrivateKey missing version INTEGER".to_owned());
+        return Err(ChannelKeyError::Pkcs8(
+            "ECPrivateKey missing version INTEGER",
+        ));
     }
     // ECPrivateKey.privateKey OCTET STRING (up to 32 bytes, left-padded if leading zero stripped)
     let (scalar_tag, scalar_bytes, _) = read_der_tlv(after_ec_ver)?;
     if scalar_tag != 0x04 || scalar_bytes.is_empty() || scalar_bytes.len() > 32 {
-        return Err("ECPrivateKey scalar must be a 1..=32-byte OCTET STRING".to_owned());
+        return Err(ChannelKeyError::Pkcs8(
+            "ECPrivateKey scalar must be a 1..=32-byte OCTET STRING",
+        ));
     }
     SecretKey32::try_init(|scalar| {
         scalar[32 - scalar_bytes.len()..].copy_from_slice(scalar_bytes);
@@ -203,19 +245,19 @@ pub fn extract_p256_scalar_from_pkcs8(pkcs8_der: &[u8]) -> Result<SecretKey32, S
     })
 }
 
-fn read_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), String> {
+fn read_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), ChannelKeyError> {
     let (&tag, rest) = input
         .split_first()
-        .ok_or_else(|| "truncated DER tag".to_owned())?;
+        .ok_or(ChannelKeyError::Pkcs8("truncated DER tag"))?;
     let (&first_len, rest) = rest
         .split_first()
-        .ok_or_else(|| "truncated DER length".to_owned())?;
+        .ok_or(ChannelKeyError::Pkcs8("truncated DER length"))?;
     let (len, rest) = if first_len < 0x80 {
         (usize::from(first_len), rest)
     } else {
         let num_bytes = usize::from(first_len & 0x7f);
         if num_bytes == 0 || num_bytes > 4 || rest.len() < num_bytes {
-            return Err("unsupported DER length encoding".to_owned());
+            return Err(ChannelKeyError::Pkcs8("unsupported DER length encoding"));
         }
         let mut len = 0usize;
         for &b in &rest[..num_bytes] {
@@ -224,7 +266,7 @@ fn read_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), String> {
         (len, &rest[num_bytes..])
     };
     if rest.len() < len {
-        return Err("truncated DER value".to_owned());
+        return Err(ChannelKeyError::Pkcs8("truncated DER value"));
     }
     Ok((tag, &rest[..len], &rest[len..]))
 }
@@ -233,21 +275,21 @@ fn restore_channel_key(
     environment_id: &str,
     secret_pkcs8: &[u8],
     cert_json: &str,
-) -> Result<EnvironmentChannelKey, String> {
-    let certificate: ChannelKeyCertificate = serde_json::from_str(cert_json)
-        .map_err(|err| format!("invalid channel cert JSON: {err}"))?;
+) -> Result<EnvironmentChannelKey, ChannelKeyError> {
+    let certificate: ChannelKeyCertificate =
+        serde_json::from_str(cert_json).map_err(ChannelKeyError::Certificate)?;
     let decoded = URL_SAFE_NO_PAD
         .decode(&certificate.public_key)
-        .map_err(|err| format!("invalid channel key base64url: {err}"))?;
+        .map_err(ChannelKeyError::PublicKeyEncoding)?;
     let public_key: [u8; POINT_SIZE] = decoded
         .try_into()
-        .map_err(|_| "channel public key must be 65 bytes".to_owned())?;
+        .map_err(|_| ChannelKeyError::PublicKeyLength)?;
     let private_scalar = extract_p256_scalar_from_pkcs8(secret_pkcs8)?;
     let derived_pub = AwsLcCryptoProvider
         .public_point_from_scalar(private_scalar.expose_secret())
-        .map_err(|err| format!("failed to derive channel public key: {err}"))?;
+        .map_err(ChannelKeyError::DerivePublicKey)?;
     if derived_pub != public_key {
-        return Err("channel private scalar does not match certificate public key".to_owned());
+        return Err(ChannelKeyError::KeyMismatch);
     }
     Ok(EnvironmentChannelKey {
         static_key: StaticEnvironmentKey {
@@ -265,10 +307,9 @@ pub fn load_or_rotate_channel_keys(
     state_dir: &Path,
     environment_id: &str,
     identity: &EnvironmentSigner,
-) -> Result<ChannelKeySet, String> {
+) -> Result<ChannelKeySet, ChannelKeyError> {
     let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    let conn = Connection::open(&db_path)
-        .map_err(|err| format!("failed to open environment.sqlite: {err}"))?;
+    let conn = Connection::open(&db_path).map_err(EnvironmentStoreError::Open)?;
     let _ = conn.busy_timeout(Duration::from_secs(5));
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS relay_channel_keys (
@@ -279,9 +320,9 @@ pub fn load_or_rotate_channel_keys(
             PRIMARY KEY (identity_pin, not_after)
         );",
     )
-    .map_err(|err| err.to_string())?;
+    .map_err(EnvironmentStoreError::from)?;
 
-    let now = now_unix_ms();
+    let now = SystemClock.now().0;
     let pin = identity.public_key_b64u();
     let rotate_at = now + CHANNEL_KEY_ROTATE_BEFORE_MS;
     let _ = conn.execute(
@@ -289,38 +330,35 @@ pub fn load_or_rotate_channel_keys(
         params![now],
     );
 
-    let read_top_two = |conn: &Connection| -> Result<Vec<(i64, SecretBytes, String)>, String> {
-        let mut stmt = conn
-            .prepare(
+    let read_top_two =
+        |conn: &Connection| -> Result<Vec<(i64, SecretBytes, String)>, rusqlite::Error> {
+            let mut stmt = conn.prepare(
                 "SELECT not_after, secret, certificate FROM relay_channel_keys
                  WHERE identity_pin = ?1 AND not_after > ?2
                  ORDER BY not_after DESC LIMIT 2",
-            )
-            .map_err(|err| err.to_string())?;
-        let rows = stmt
-            .query_map(params![pin, now], |row| {
+            )?;
+            let rows = stmt.query_map(params![pin, now], |row| {
                 Ok((row.get(0)?, SecretBytes::new(row.get(1)?), row.get(2)?))
-            })
-            .map_err(|err| err.to_string())?;
-        let mut out = Vec::new();
-        for r in rows {
-            out.push(r.map_err(|err| err.to_string())?);
-        }
-        Ok(out)
-    };
+            })?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r?);
+            }
+            Ok(out)
+        };
 
-    let existing = read_top_two(&conn)?;
+    let existing = read_top_two(&conn).map_err(EnvironmentStoreError::from)?;
     let newest_not_after = existing.first().map(|r| r.0).unwrap_or(0);
     if newest_not_after <= rotate_at {
-        let channel_key = EnvironmentSigner::generate().map_err(|err| err.to_string())?;
+        let channel_key = EnvironmentSigner::generate().map_err(EnvironmentStoreError::from)?;
         let cert = ChannelKeyCertificate::sign(
             identity,
             environment_id,
             channel_key.public_key_b64u(),
             now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
         )
-        .map_err(|err| err.to_string())?;
-        let cert_json = serde_json::to_string(&cert).map_err(|err| err.to_string())?;
+        .map_err(EnvironmentStoreError::from)?;
+        let cert_json = serde_json::to_string(&cert).map_err(EnvironmentStoreError::from)?;
         conn.execute(
             "INSERT INTO relay_channel_keys (identity_pin, not_after, secret, certificate)
              SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
@@ -334,13 +372,11 @@ pub fn load_or_rotate_channel_keys(
                 rotate_at
             ],
         )
-        .map_err(|err| err.to_string())?;
+        .map_err(EnvironmentStoreError::from)?;
     }
 
-    let rows = read_top_two(&conn)?;
-    let first = rows
-        .first()
-        .ok_or_else(|| "missing environment channel key".to_owned())?;
+    let rows = read_top_two(&conn).map_err(EnvironmentStoreError::from)?;
+    let first = rows.first().ok_or(ChannelKeyError::Missing)?;
     let current = restore_channel_key(environment_id, first.1.expose_secret(), &first.2)?;
     let previous = rows
         .get(1)
@@ -524,7 +560,7 @@ pub async fn accept_relay_channel(
 
     let selector_keys = key_set.clone();
     let select_fn = Box::new(move |selector: &[u8; POINT_SIZE]| -> KeySelection {
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let candidates =
             std::iter::once(&selector_keys.current).chain(selector_keys.previous.iter());
         for candidate in candidates {
@@ -1345,7 +1381,8 @@ fn local_ws_carrier(stream: TcpStream) -> Result<CarrierParts, MuxError> {
                     }
                     usize::from(u16::from_be_bytes(ext))
                 }
-                127 => {
+                // 127; the 7-bit mask above leaves no larger value.
+                _ => {
                     let mut ext = [0u8; 8];
                     if reader.read_exact(&mut ext).await.is_err() {
                         r_closer.close("truncated websocket frame length");
@@ -1360,7 +1397,6 @@ fn local_ws_carrier(stream: TcpStream) -> Result<CarrierParts, MuxError> {
                         }
                     }
                 }
-                _ => unreachable!(),
             };
             if payload_len > LOCAL_CHANNEL_FRAME_BYTES {
                 r_closer.close("local websocket frame exceeds limit");

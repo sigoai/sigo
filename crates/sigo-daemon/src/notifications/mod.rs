@@ -17,7 +17,7 @@ pub mod transport;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::types::TerminalReadParams;
 use serde_json::json;
@@ -29,6 +29,7 @@ use crate::access::AccessManager;
 use crate::agents::inbox::{AgentState, InboxEntry, InboxRequest, InboxResolution, ProjectedInbox};
 use crate::agents::inbox_store::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
 use crate::agents::projection::{AgentProjectionManager, ProjectionOrigin};
+use crate::clock::now_ms_u64;
 use crate::notifications::crypto::{
     BotPushCategory, BotPushOption, BotPushTarget, MAX_PUSH_PLAINTEXT_BYTES,
     PUSH_PLACEHOLDER_TITLE, PUSH_TTL_SECONDS, PushAlertState, PushContent, PushContentState,
@@ -37,10 +38,12 @@ use crate::notifications::crypto::{
 };
 use crate::notifications::handoff::DesktopHandoffTracker;
 use crate::notifications::store::{
-    DeliveryRecord, DeliveryState, NotificationsStore, OpenTarget, PushRegistrationInput,
+    DeliveryRecord, DeliveryState, NotificationsStore, NotificationsStoreError, OpenTarget,
+    PushRegistrationInput,
 };
 use crate::notifications::transport::{
-    BotLiveActivitySummary, PushTransport, PushTransportConfig, RECEIPT_MIN_WAIT_MS,
+    BotLiveActivitySummary, PushDeliveryError, PushTransport, PushTransportConfig,
+    RECEIPT_MIN_WAIT_MS,
 };
 use crate::streams::TerminalStreamManager;
 
@@ -104,13 +107,6 @@ struct NotificationsInner {
     baseline: Mutex<BaselineState>,
     bot_source: Mutex<Option<Arc<dyn BotPushSource>>>,
     wake: Notify,
-}
-
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
 }
 
 fn base_alert(entry: &InboxEntry) -> Option<Alert> {
@@ -261,10 +257,7 @@ impl NotificationsManager {
         handoff: DesktopHandoffTracker,
     ) -> Self {
         let store = Arc::new(NotificationsStore::new(state_dir));
-        let transport = Arc::new(
-            PushTransport::new(transport_config, Arc::clone(&store))
-                .expect("push HTTP client initialization"),
-        );
+        let transport = Arc::new(PushTransport::new(transport_config, Arc::clone(&store)));
         let mgr = Self {
             inner: Arc::new(NotificationsInner {
                 store,
@@ -332,7 +325,7 @@ impl NotificationsManager {
         &self,
         device_id: &str,
         input: &PushRegistrationInput,
-    ) -> Result<(), String> {
+    ) -> Result<(), NotificationsStoreError> {
         let store_creds = self.inner.transport.gateway_credentials_enabled();
         self.inner.store.register(device_id, input, store_creds)?;
         self.inner.wake.notify_one();
@@ -444,7 +437,7 @@ impl NotificationsManager {
                 let next_wake = mgr.next_wake_ms();
                 match next_wake {
                     Some(at_ms) => {
-                        let wait_ms = at_ms.saturating_sub(now_unix_ms()).max(RECEIPT_MIN_WAIT_MS);
+                        let wait_ms = at_ms.saturating_sub(now_ms_u64()).max(RECEIPT_MIN_WAIT_MS);
                         let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
                         tokio::select! {
                             _ = tokio::time::sleep_until(deadline) => {}
@@ -517,7 +510,7 @@ impl NotificationsManager {
         if !self.inner.store.db_exists() {
             return None;
         }
-        let cutoff = now_unix_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
+        let cutoff = now_ms_u64().saturating_sub(PUSH_TTL_SECONDS * 1000);
         let receipt = self.inner.store.earliest_receipt_due(cutoff);
         let live_activity = self.inner.transport.next_live_activity_wake_ms();
         match (receipt, live_activity) {
@@ -576,7 +569,7 @@ impl NotificationsManager {
         let entries = decorated_entries.unwrap_or_default();
         self.sync_projection_baseline(&projected, origin);
 
-        let cutoff = now_unix_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
+        let cutoff = now_ms_u64().saturating_sub(PUSH_TTL_SECONDS * 1000);
         self.inner.store.record_handled_blocked(cutoff, |req| {
             projected.resolve_request(req) == InboxResolution::Handled
         });
@@ -608,7 +601,7 @@ impl NotificationsManager {
         if active_groups.is_empty() {
             return 0;
         }
-        let cutoff = now_unix_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
+        let cutoff = now_ms_u64().saturating_sub(PUSH_TTL_SECONDS * 1000);
         let delivered = self.inner.store.unread_blocked_keys(device, cutoff);
         active_groups
             .values()
@@ -622,7 +615,7 @@ impl NotificationsManager {
         projected: &ProjectedInbox,
         trusted: &HashSet<String>,
     ) {
-        let cutoff = now_unix_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
+        let cutoff = now_ms_u64().saturating_sub(PUSH_TTL_SECONDS * 1000);
         let rows = self.inner.store.list_withdrawable_blocked(cutoff);
         if rows.is_empty() {
             return;
@@ -636,7 +629,7 @@ impl NotificationsManager {
             if !is_withdrawn(&projected.resolve_request(&request)) {
                 continue;
             }
-            self.inner.store.mark_replaced(&row.id, now_unix_ms());
+            self.inner.store.mark_replaced(&row.id, now_ms_u64());
             if !trusted.contains(&row.recipient.device) {
                 continue;
             }
@@ -684,7 +677,7 @@ impl NotificationsManager {
                 .transport
                 .deliver(&row.recipient, &msg, &forward_id)
                 .await
-                && err == "device_not_registered"
+                && matches!(err, PushDeliveryError::DeviceNotRegistered)
             {
                 should_wake = true;
             }
@@ -719,7 +712,7 @@ impl NotificationsManager {
                     )
                     .await;
                 let present = alert.state == PushAlertState::Done && !self.inner.handoff.is_away();
-                let now = now_unix_ms();
+                let now = now_ms_u64();
                 let target_json = serialize_target(&alert.target);
                 let mut due = Vec::new();
 
@@ -828,14 +821,14 @@ impl NotificationsManager {
             .filter(|a| !a.resolved)
             .map(|a| a.key)
             .collect();
-        let cutoff = now_unix_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
+        let cutoff = now_ms_u64().saturating_sub(PUSH_TTL_SECONDS * 1000);
         let rows = self.inner.store.list_withdrawable_bots(cutoff);
         let badge = active_keys.len() as u32;
         for row in rows {
             if active_keys.contains(&row.request_key) {
                 continue;
             }
-            self.inner.store.mark_bot_replaced(&row.id, now_unix_ms());
+            self.inner.store.mark_bot_replaced(&row.id, now_ms_u64());
             if !trusted.contains(&row.recipient.device) {
                 continue;
             }
@@ -918,7 +911,7 @@ impl NotificationsManager {
             };
             let target_json = serde_json::to_string(&target).unwrap_or_default();
             let alert_tag = format!("bot:{}", alert.category.as_str());
-            let now = now_unix_ms();
+            let now = now_ms_u64();
             for recipient in &recipients {
                 let id = Uuid::new_v4().to_string();
                 let reserved = self.inner.store.reserve_delivery(

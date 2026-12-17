@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::events::CoreEventType;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
@@ -33,6 +33,7 @@ use crate::agents::inbox::{
     AgentState, CoreMachineInfo, CoreTerminals, InboxEntry, InboxRequest, InboxResolution,
     ProjectedInbox, TerminalReference, entry_to_proto, project_inbox,
 };
+use crate::clock::now_ms_u64;
 use crate::core_probe::CoreConfig;
 use crate::environment_projection::{SharedCoreFeedEvent, SharedFeedOrigin};
 use crate::streams::TerminalStreamManager;
@@ -78,11 +79,11 @@ const CACHE_COALESCE_DELAY: Duration = Duration::from_millis(50);
 /// Bounded takeover/reply handler history size.
 const MAX_HANDLER_RECORDS: usize = 512;
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
+/// A reply whose input already passed validation.
+#[derive(Clone, Copy)]
+enum AgentReply<'a> {
+    Key(&'a str),
+    Text(&'a str),
 }
 
 /// Validates a Quick reply text string against `contexts/terminals/src/quick-reply.ts` rules:
@@ -352,7 +353,7 @@ impl AgentProjectionManager {
         }
         if let Err(err) = write_local_agents_cache(
             &self.inner.state_dir,
-            now_unix_ms(),
+            now_ms_u64(),
             &projected.inbox.entries,
         ) {
             tracing::debug!(error = %err, "failed to update local-agents.json cache");
@@ -1219,7 +1220,7 @@ impl AgentProjectionManager {
         };
         let input_kind =
             ReplyInputKind::try_from(req.input_kind).unwrap_or(ReplyInputKind::Unspecified);
-        match input_kind {
+        let reply = match input_kind {
             ReplyInputKind::Key => {
                 if !is_valid_quick_reply_key(&req.input_value) {
                     return ReplyAgentResponse {
@@ -1228,6 +1229,7 @@ impl AgentProjectionManager {
                         agent: None,
                     };
                 }
+                AgentReply::Key(&req.input_value)
             }
             ReplyInputKind::Text => {
                 if !is_valid_quick_reply_text(&req.input_value) {
@@ -1237,6 +1239,7 @@ impl AgentProjectionManager {
                         agent: None,
                     };
                 }
+                AgentReply::Text(&req.input_value)
             }
             ReplyInputKind::Unspecified => {
                 return ReplyAgentResponse {
@@ -1245,7 +1248,7 @@ impl AgentProjectionManager {
                     agent: None,
                 };
             }
-        }
+        };
 
         let reference = TerminalReference {
             environment_id: pref.environment_id,
@@ -1295,9 +1298,7 @@ impl AgentProjectionManager {
             }
         }
 
-        let result = self
-            .execute_verified_reply(&inbox_request, input_kind, &req.input_value)
-            .await;
+        let result = self.execute_verified_reply(&inbox_request, reply).await;
 
         self.inner.in_flight_replies.lock().await.remove(&dedup_key);
         result
@@ -1306,8 +1307,7 @@ impl AgentProjectionManager {
     async fn execute_verified_reply(
         &self,
         request: &InboxRequest,
-        input_kind: ReplyInputKind,
-        input_value: &str,
+        reply: AgentReply<'_>,
     ) -> ReplyAgentResponse {
         let Some((projected, sessions)) = self.read_inbox_fresh().await else {
             return ReplyAgentResponse {
@@ -1355,27 +1355,27 @@ impl AgentProjectionManager {
         let previous_handler = self.record_handler(
             &request.reference.core_id,
             &request.reference.address,
-            now_unix_ms(),
+            now_ms_u64(),
         );
 
         let input_opts = CoreRpcCallOptions {
             timeout: Some(CORE_INPUT_TIMEOUT),
             write: true,
         };
-        let send_res = match input_kind {
-            ReplyInputKind::Key => session
+        let send_res = match reply {
+            AgentReply::Key(key) => session
                 .call_typed::<_, KeysResult>(
                     METHOD_TERMINAL_KEYS,
                     &TerminalKeysParams {
                         caller: None,
-                        keys: vec![input_value.to_owned()],
+                        keys: vec![key.to_owned()],
                         terminal: request.reference.address.clone(),
                     },
                     input_opts,
                 )
                 .await
                 .map(|_| ()),
-            ReplyInputKind::Text => session
+            AgentReply::Text(text) => session
                 .call_typed::<_, SendResult>(
                     METHOD_TERMINAL_SEND,
                     &TerminalSendParams {
@@ -1383,7 +1383,7 @@ impl AgentProjectionManager {
                         force: Some(true),
                         condition: None,
                         terminal: request.reference.address.clone(),
-                        text: input_value.to_owned(),
+                        text: text.to_owned(),
                         timeout: None,
                         wait: Some(false),
                     },
@@ -1391,7 +1391,6 @@ impl AgentProjectionManager {
                 )
                 .await
                 .map(|_| ()),
-            ReplyInputKind::Unspecified => unreachable!(),
         };
 
         if let Err(err) = send_res {
@@ -1543,7 +1542,7 @@ impl AgentProjectionManager {
             .await
         {
             Ok(result) => {
-                let _ = self.record_handler(&reference.core_id, &reference.address, now_unix_ms());
+                let _ = self.record_handler(&reference.core_id, &reference.address, now_ms_u64());
                 if result.outcome == InterruptOutcome::Stopped {
                     StopAgentResponse {
                         stopped: true,

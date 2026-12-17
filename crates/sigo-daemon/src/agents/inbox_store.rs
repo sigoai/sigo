@@ -9,12 +9,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use rusqlite::{OptionalExtension, params};
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreConfig, StoreError};
 use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, watch};
 
 use crate::agents::inbox::{
@@ -22,6 +23,7 @@ use crate::agents::inbox::{
     TerminalReference,
 };
 use crate::agents::projection::AgentProjectionManager;
+use crate::clock::unsigned_ms;
 use crate::supervisor::SupervisionRegistry;
 
 /// SQLite filename shared with the Host daemon notifications store (`inbox-marks.ts`).
@@ -165,13 +167,6 @@ fn from_sql_opt_u64(val: Option<i64>) -> Option<u64> {
     val.and_then(|v| u64::try_from(v).ok())
 }
 
-fn system_now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
-}
-
 /// Parses optional `SIGO_INBOX_SNOOZE_MS` environment variable (positive integer milliseconds).
 pub fn snooze_ms_from_env() -> u64 {
     std::env::var("SIGO_INBOX_SNOOZE_MS")
@@ -180,9 +175,6 @@ pub fn snooze_ms_from_env() -> u64 {
         .filter(|&ms| ms > 0)
         .unwrap_or(DEFAULT_SNOOZE_MS)
 }
-
-/// Clock source for deterministic tests.
-pub type ClockFn = Arc<dyn Fn() -> u64 + Send + Sync>;
 
 struct StoreState {
     store: Option<SqliteStore>,
@@ -193,7 +185,7 @@ struct InboxMarksInner {
     db_path: PathBuf,
     environment_id: String,
     snooze_ms: u64,
-    clock: ClockFn,
+    clock: Arc<dyn Clock>,
     supervision: SupervisionRegistry,
     state: Mutex<StoreState>,
     version_tx: watch::Sender<u64>,
@@ -228,7 +220,7 @@ impl InboxMarksStore {
             environment_id,
             supervision,
             snooze_ms,
-            Arc::new(system_now_ms),
+            Arc::new(SystemClock),
         )
     }
 
@@ -237,7 +229,7 @@ impl InboxMarksStore {
         environment_id: String,
         supervision: SupervisionRegistry,
         snooze_ms: u64,
-        clock: ClockFn,
+        clock: Arc<dyn Clock>,
     ) -> Self {
         let db_path = state_dir.join(NOTIFICATIONS_DB_FILE);
         let (version_tx, _) = watch::channel(0u64);
@@ -268,7 +260,7 @@ impl InboxMarksStore {
     }
 
     fn now_ms(&self) -> u64 {
-        (self.inner.clock)()
+        unsigned_ms(self.inner.clock.now())
     }
 
     fn ensure_open(&self) -> Result<SqliteStore, StoreError> {
@@ -701,9 +693,9 @@ fn apply_marks_to_entry(entry: &InboxEntry, rows: &[&MarkRow]) -> InboxMark {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::sync::atomic::{AtomicU64, Ordering};
 
     use herdr_client::types::Terminal as CoreTerminal;
+    use sigo_types::time::{FakeClock, UnixMs};
     use uuid::Uuid;
 
     use super::*;
@@ -771,14 +763,13 @@ mod tests {
     #[test]
     fn read_mark_tracks_entry_identity_and_resets_on_new_turn_or_state() {
         let dir = temp_dir("read-id");
-        let now = Arc::new(AtomicU64::new(10_000));
-        let now_clone = Arc::clone(&now);
+        let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
         let store = InboxMarksStore::with_options(
             &dir,
             "env-1".to_owned(),
             SupervisionRegistry::new(),
             60_000,
-            Arc::new(move || now_clone.load(Ordering::SeqCst)),
+            Arc::clone(&clock) as Arc<dyn Clock>,
         );
 
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
@@ -811,14 +802,13 @@ mod tests {
     #[test]
     fn snooze_hides_until_due_then_returns_unread_with_reminded_at_and_discards_when_handled() {
         let dir = temp_dir("snooze");
-        let now = Arc::new(AtomicU64::new(10_000));
-        let now_clone = Arc::clone(&now);
+        let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
         let store = InboxMarksStore::with_options(
             &dir,
             "env-1".to_owned(),
             SupervisionRegistry::new(),
             60_000,
-            Arc::new(move || now_clone.load(Ordering::SeqCst)),
+            Arc::clone(&clock) as Arc<dyn Clock>,
         );
 
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);
@@ -833,7 +823,7 @@ mod tests {
         assert_eq!(store.next_due_ms(), Some(70_000));
 
         // 1ms before due: still snoozed.
-        now.store(69_999, Ordering::SeqCst);
+        clock.set(UnixMs(69_999));
         assert!(!store.settle(&p1).unwrap());
         assert_eq!(
             store.decorate(&p1.inbox).entries[0].mark.snoozed_until,
@@ -841,7 +831,7 @@ mod tests {
         );
 
         // At due time: returns unread + reminded_at set, next_due_ms becomes None (zero idle timer).
-        now.store(70_000, Ordering::SeqCst);
+        clock.set(UnixMs(70_000));
         assert!(store.settle(&p1).unwrap());
         let after = store.decorate(&p1.inbox);
         assert!(!after.entries[0].mark.read);
@@ -871,7 +861,7 @@ mod tests {
             "env-1".to_owned(),
             SupervisionRegistry::new(),
             60_000,
-            Arc::new(|| 1_000),
+            Arc::new(FakeClock::new(UnixMs(1_000))),
         );
 
         let p1 = projected_from(vec![make_terminal("t1", "blocked", 1, 100, 1000)]);

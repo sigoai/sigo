@@ -23,10 +23,10 @@ use sigo_service_client::cloud::{CloudHeartbeatRequest, CloudHibernateRequest};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use crate::health::now_unix_ms;
 use crate::relay_link::read_environment_snapshot;
 use crate::runtime_supervisor::RuntimeSupervisor;
 
@@ -48,9 +48,6 @@ const CLOUD_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Optional async callback invoked before hibernation when daily Cloud quota hits 100%.
 pub type QuotaFlushHook = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
-/// Optional clock function for deterministic unit tests.
-pub type ClockFn = Arc<dyn Fn() -> i64 + Send + Sync>;
-
 /// Configuration for [`CloudHostReporter`].
 #[derive(Clone)]
 pub struct CloudHostConfig {
@@ -61,8 +58,7 @@ pub struct CloudHostConfig {
     pub service_origin_override: Option<String>,
     /// Optional hook run during quota exhaustion flush BEFORE `/hibernate` is posted.
     pub on_quota_exhausted: Option<QuotaFlushHook>,
-    /// Optional custom clock (defaults to wall-clock `now_unix_ms`).
-    pub clock: Option<ClockFn>,
+    pub clock: Arc<dyn Clock>,
 }
 
 impl std::fmt::Debug for CloudHostConfig {
@@ -99,7 +95,7 @@ impl CloudHostConfig {
             idle_hibernate_after,
             service_origin_override: None,
             on_quota_exhausted: None,
-            clock: None,
+            clock: Arc::new(SystemClock),
         }
     }
 }
@@ -132,7 +128,7 @@ pub struct CloudHostReporter {
 
 impl CloudHostReporter {
     pub fn new(state_dir: PathBuf, runtime: RuntimeSupervisor, config: CloudHostConfig) -> Self {
-        let now = config.clock.as_ref().map_or_else(now_unix_ms, |c| c());
+        let now = config.clock.now().0;
         let (stop_tx, _) = watch::channel(false);
         Self {
             inner: Arc::new(CloudHostInner {
@@ -369,11 +365,7 @@ impl CloudHostReporter {
     }
 
     fn now_ms(&self) -> i64 {
-        self.inner
-            .config
-            .clock
-            .as_ref()
-            .map_or_else(now_unix_ms, |c| c())
+        self.inner.config.clock.now().0
     }
 
     fn load_signed_client(&self) -> Option<(ServiceClient, String, EnvironmentSigner)> {
@@ -422,6 +414,7 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     use rusqlite::{Connection, params};
+    use sigo_types::time::{FakeClock, UnixMs};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
@@ -624,7 +617,7 @@ mod tests {
                 idle_hibernate_after: None,
                 service_origin_override: None,
                 on_quota_exhausted: None,
-                clock: None,
+                clock: Arc::new(SystemClock),
             },
         );
         let (_tx, rx) = watch::channel(false);
@@ -654,7 +647,7 @@ mod tests {
         )
         .await;
         let env_id = seed_linked_environment(&state, &origin);
-        let future_wake = now_unix_ms() + 3_600_000;
+        let future_wake = SystemClock.now().0 + 3_600_000;
         seed_future_routine(&state, future_wake);
 
         // Point runtime executable at a missing path so ANY accidental spawn fails/degrades loudly!
@@ -692,7 +685,7 @@ mod tests {
                 idle_hibernate_after: None,
                 service_origin_override: None,
                 on_quota_exhausted: Some(hook),
-                clock: None,
+                clock: Arc::new(SystemClock),
             },
         );
 
@@ -760,8 +753,7 @@ mod tests {
         .await;
         let _env_id = seed_linked_environment(&state, &origin);
 
-        let clock_ms = Arc::new(AtomicI64::new(1_700_000_000_000));
-        let clock_ref = Arc::clone(&clock_ms);
+        let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let runtime = RuntimeSupervisor::new(
             RuntimeSupervisorConfig {
                 state_dir: state.clone(),
@@ -782,7 +774,7 @@ mod tests {
                 idle_hibernate_after: Some(Duration::from_secs(30)),
                 service_origin_override: None,
                 on_quota_exhausted: None,
-                clock: Some(Arc::new(move || clock_ref.load(Ordering::Acquire))),
+                clock: Arc::clone(&clock) as Arc<dyn Clock>,
             },
         );
 
@@ -790,7 +782,7 @@ mod tests {
         reporter.spawn(shutdown_rx);
 
         // Advance virtual clock beyond the 30s idle window so the next tick triggers hibernation.
-        clock_ms.fetch_add(35_000, Ordering::AcqRel);
+        clock.advance(Duration::from_secs(35));
         tokio::time::timeout(Duration::from_secs(2), reporter.wait_stop())
             .await
             .expect("idle hibernation should trigger clean stop");

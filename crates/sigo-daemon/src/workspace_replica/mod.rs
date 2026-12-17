@@ -13,6 +13,7 @@ pub mod types;
 
 use crate::paths::sha256_hex;
 use sigo_types::secret::SecretString;
+use sigo_types::time::{Clock, SystemClock};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -39,7 +40,6 @@ use tokio::sync::{Notify, watch};
 
 use self::projects::{project_progress_to_proto, project_to_proto};
 use self::sender::run_workspace_outbox;
-use self::store::now_unix_ms;
 pub use self::store::{
     EnqueueResult, ReadContentError, SyncResult, WorkspaceReplicaStore,
     forget_stopped_workspace_replica, pending_services_if_exists,
@@ -1169,7 +1169,7 @@ impl WorkspaceReplicaManager {
         {
             snapshot.document = live_doc.with_defaults();
             snapshot.cache = CacheInfo {
-                synced_at: now_unix_ms(),
+                synced_at: SystemClock.now().0,
                 age_ms: 0,
             };
         }

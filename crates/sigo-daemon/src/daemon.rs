@@ -10,6 +10,7 @@ use sigo_platform::fd::InheritableFd;
 use sigo_protocol::environment::v1::{CoreDiagnostics, DegradedCapabilityCode};
 use sigo_protocol::terminal::v1::PrepareRestartResponse;
 use sigo_store::{AcquireOutcome, HolderRecord, InstanceLock, verify_existing_wal_database};
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{mpsc, watch};
 
 use crate::access::AccessManager;
@@ -26,7 +27,7 @@ use crate::handoff::{
     write_handoff_file,
 };
 use crate::health::{
-    DaemonExitClass, StartupHealth, now_unix_ms, record_startup_failure, record_startup_serving,
+    DaemonExitClass, StartupHealth, record_startup_failure, record_startup_serving,
     startup_retry_delay_ms,
 };
 use crate::layout::LayoutManager;
@@ -554,7 +555,11 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
 
     // 5. Record serving health in managed mode.
     if options.managed {
-        let _ = record_startup_serving(&options.state_dir, &options.app_version, now_unix_ms());
+        let _ = record_startup_serving(
+            &options.state_dir,
+            &options.app_version,
+            SystemClock.now().0,
+        );
     }
 
     // 6. Supervise non-core SQLite stores, clean up any legacy local-pairing access schema,
@@ -639,7 +644,7 @@ pub async fn record_failure_and_backoff(
     let Ok(StartupHealth::Failed {
         consecutive_failures,
         ..
-    }) = record_startup_failure(state_dir, version, Some(code), message, now_unix_ms())
+    }) = record_startup_failure(state_dir, version, Some(code), message, SystemClock.now().0)
     else {
         return;
     };

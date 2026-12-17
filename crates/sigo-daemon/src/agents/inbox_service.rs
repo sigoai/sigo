@@ -6,7 +6,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::labels::{
     is_pinned, mark_unread_patch, parse_seen_turn, pin_label_patch, seen_label_patch,
@@ -59,6 +59,7 @@ use crate::agents::projection::{
     ANSWER_KEY_PAUSE_MS, AgentProjectionManager, is_valid_quick_reply_key,
     is_valid_quick_reply_keys, is_valid_quick_reply_text,
 };
+use crate::clock::now_ms_u64;
 use crate::notifications::NotificationsManager;
 use crate::notifications::handoff::DesktopHandoffTracker;
 use crate::operation_approvals::{
@@ -395,11 +396,12 @@ impl InboxDisplayReplay {
     }
 }
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
+/// A quick reply whose input already passed validation.
+#[derive(Clone, Copy)]
+enum QuickReply<'a> {
+    Key(&'a str),
+    Text(&'a str),
+    Keys(&'a [String]),
 }
 
 fn truncate_code_points(text: &str, max: usize) -> String {
@@ -1459,7 +1461,7 @@ impl InboxService {
             key,
             InboxHandlerRecord {
                 holder,
-                at: now_unix_ms(),
+                at: now_ms_u64(),
                 input: None,
             },
         );
@@ -1473,7 +1475,7 @@ impl InboxService {
             address,
             InboxHandlerRecord {
                 holder,
-                at: now_unix_ms(),
+                at: now_ms_u64(),
                 input: None,
             },
         );
@@ -1614,7 +1616,7 @@ impl InboxService {
         };
         let input_kind = InboxQuickReplyInputKind::try_from(input.kind)
             .unwrap_or(InboxQuickReplyInputKind::Unspecified);
-        match input_kind {
+        let reply = match input_kind {
             InboxQuickReplyInputKind::Key => {
                 if !is_valid_quick_reply_key(&input.value) {
                     return Err(Trailer::error(
@@ -1623,6 +1625,7 @@ impl InboxService {
                         "Key is not in quick reply allowlist.",
                     ));
                 }
+                QuickReply::Key(&input.value)
             }
             InboxQuickReplyInputKind::Text => {
                 if !is_valid_quick_reply_text(&input.value) {
@@ -1632,6 +1635,7 @@ impl InboxService {
                         "Text failed quick reply validation.",
                     ));
                 }
+                QuickReply::Text(&input.value)
             }
             InboxQuickReplyInputKind::Keys => {
                 if !is_valid_quick_reply_keys(&input.keys) {
@@ -1641,6 +1645,7 @@ impl InboxService {
                         "Key sequence failed quick reply validation.",
                     ));
                 }
+                QuickReply::Keys(&input.keys)
             }
             InboxQuickReplyInputKind::Unspecified => {
                 return Err(Trailer::error(
@@ -1649,7 +1654,7 @@ impl InboxService {
                     "Unknown quick reply input kind.",
                 ));
             }
-        }
+        };
 
         if request.reference.environment_id != self.agents.local_environment_id() {
             return Ok(ReplyInboxResponse {
@@ -1739,17 +1744,16 @@ impl InboxService {
             ));
         };
 
-        let recorded_input = if input_kind == InboxQuickReplyInputKind::Keys {
-            None
-        } else {
-            Some(input.clone())
+        let recorded_input = match reply {
+            QuickReply::Keys(_) => None,
+            QuickReply::Key(_) | QuickReply::Text(_) => Some(input.clone()),
         };
         let previous_handler = self.record_handler(
             &request.reference.core_id,
             &request.reference.address,
             InboxHandlerRecord {
                 holder,
-                at: now_unix_ms(),
+                at: now_ms_u64(),
                 input: recorded_input,
             },
         );
@@ -1759,27 +1763,27 @@ impl InboxService {
             write: true,
         };
         let pressed = AtomicUsize::new(0);
-        let send_timeout = if input_kind == InboxQuickReplyInputKind::Keys {
-            QUICK_REPLY_TIMEOUT
-                + Duration::from_millis(ANSWER_KEY_PAUSE_MS * input.keys.len() as u64)
-        } else {
-            QUICK_REPLY_TIMEOUT
+        let send_timeout = match reply {
+            QuickReply::Keys(keys) => {
+                QUICK_REPLY_TIMEOUT + Duration::from_millis(ANSWER_KEY_PAUSE_MS * keys.len() as u64)
+            }
+            QuickReply::Key(_) | QuickReply::Text(_) => QUICK_REPLY_TIMEOUT,
         };
         let send_fut = async {
-            match input_kind {
-                InboxQuickReplyInputKind::Key => session
+            match reply {
+                QuickReply::Key(key) => session
                     .call_typed::<_, KeysResult>(
                         METHOD_TERMINAL_KEYS,
                         &TerminalKeysParams {
                             caller: None,
-                            keys: vec![input.value.clone()],
+                            keys: vec![key.to_owned()],
                             terminal: request.reference.address.clone(),
                         },
                         input_opts,
                     )
                     .await
                     .map(|_| ()),
-                InboxQuickReplyInputKind::Text => session
+                QuickReply::Text(text) => session
                     .call_typed::<_, SendResult>(
                         METHOD_TERMINAL_SEND,
                         &TerminalSendParams {
@@ -1787,7 +1791,7 @@ impl InboxService {
                             force: Some(true),
                             condition: None,
                             terminal: request.reference.address.clone(),
-                            text: input.value.clone(),
+                            text: text.to_owned(),
                             timeout: None,
                             wait: Some(false),
                         },
@@ -1795,8 +1799,8 @@ impl InboxService {
                     )
                     .await
                     .map(|_| ()),
-                InboxQuickReplyInputKind::Keys => {
-                    for (idx, key) in input.keys.iter().enumerate() {
+                QuickReply::Keys(keys) => {
+                    for (idx, key) in keys.iter().enumerate() {
                         if idx > 0 {
                             tokio::time::sleep(Duration::from_millis(ANSWER_KEY_PAUSE_MS)).await;
                         }
@@ -1814,9 +1818,6 @@ impl InboxService {
                         pressed.fetch_add(1, Ordering::Relaxed);
                     }
                     Ok(())
-                }
-                InboxQuickReplyInputKind::Unspecified => {
-                    unreachable!()
                 }
             }
         };

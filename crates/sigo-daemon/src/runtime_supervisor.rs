@@ -10,6 +10,7 @@
 //!   `Trailer(Unavailable, "runtime_unavailable")` without disturbing resident daemon terminal streams.
 
 use sigo_types::secret::SecretKey32;
+use sigo_types::time::{Clock, SystemClock};
 use std::collections::HashMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -50,7 +51,7 @@ use tokio::process::Command as TokioCommand;
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
 use crate::health::{
-    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, now_unix_ms, startup_retry_delay_ms_with_bounds,
+    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, startup_retry_delay_ms_with_bounds,
 };
 use crate::live_preview::LivePreviewBroker;
 use crate::relay_link::read_environment_snapshot;
@@ -802,7 +803,7 @@ impl RuntimeSupervisor {
 
     /// Reconciles durable Runtime demand at daemon startup without spawning Runtime when unused.
     pub fn reconcile_startup_demand(&self) {
-        let demand = inspect_runtime_demand(&self.inner.config.state_dir, now_unix_ms());
+        let demand = inspect_runtime_demand(&self.inner.config.state_dir, SystemClock.now().0);
         {
             let mut st = self.inner.state.lock_unpoisoned();
             st.last_known_next_wake_at_ms = demand.next_wake_at_ms;
@@ -837,7 +838,7 @@ impl RuntimeSupervisor {
         if cached.is_some() {
             return cached;
         }
-        inspect_runtime_demand(&self.inner.config.state_dir, now_unix_ms()).next_wake_at_ms
+        inspect_runtime_demand(&self.inner.config.state_dir, SystemClock.now().0).next_wake_at_ms
     }
 
     /// Arms or cancels the single supervisor wake timer (never uses periodic polling).
@@ -853,7 +854,7 @@ impl RuntimeSupervisor {
         let Some(target_ms) = wake_at_ms else {
             return;
         };
-        let delay_ms = target_ms.saturating_sub(now_unix_ms()).max(0) as u64;
+        let delay_ms = target_ms.saturating_sub(SystemClock.now().0).max(0) as u64;
         let sup = self.clone();
         st.wake_task = Some(tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
@@ -1018,7 +1019,7 @@ impl RuntimeSupervisor {
     /// Refreshes the supervisor wake timer from persisted `bots.sqlite` Routine schedules without
     /// spawning Runtime (zero-boot compliant).
     pub fn refresh_wake_schedule_from_db(&self) {
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let demand = inspect_runtime_demand(&self.inner.config.state_dir, now);
         if demand.wake_now {
             self.schedule_wake_at(Some(now.saturating_add(50)));
@@ -1350,7 +1351,7 @@ impl RuntimeSupervisor {
             if let Some(ref rt) = st.active {
                 return Ok(Arc::clone(rt));
             }
-            let now = now_unix_ms();
+            let now = SystemClock.now().0;
             if let Some(not_before) = st.retry_not_before_ms
                 && now < not_before
             {
@@ -1566,7 +1567,7 @@ impl RuntimeSupervisor {
             RuntimeExitClass::FatalConfig => {
                 st.consecutive_failures = st.consecutive_failures.saturating_add(1);
                 let delay_ms = self.inner.config.retry_max_ms;
-                st.retry_not_before_ms = Some(now_unix_ms().saturating_add(delay_ms as i64));
+                st.retry_not_before_ms = Some(SystemClock.now().0.saturating_add(delay_ms as i64));
                 drop(st);
                 self.inner.supervision.degrade(
                     RUNTIME_MODULE_NAME,
@@ -1586,7 +1587,7 @@ impl RuntimeSupervisor {
                     self.inner.config.retry_max_ms,
                 );
                 st.retry_not_before_ms =
-                    (delay_ms > 0).then(|| now_unix_ms().saturating_add(delay_ms as i64));
+                    (delay_ms > 0).then(|| SystemClock.now().0.saturating_add(delay_ms as i64));
                 drop(st);
                 self.inner.supervision.degrade(
                     RUNTIME_MODULE_NAME,
@@ -1622,7 +1623,7 @@ impl RuntimeSupervisor {
             )
         };
         if delay_ms > 0 {
-            st.retry_not_before_ms = Some(now_unix_ms().saturating_add(delay_ms as i64));
+            st.retry_not_before_ms = Some(SystemClock.now().0.saturating_add(delay_ms as i64));
         }
         drop(st);
 
@@ -1713,7 +1714,7 @@ mod tests {
     #[test]
     fn empty_state_dir_has_zero_runtime_demand_and_creates_no_files() {
         let dir = temp_state_dir("sigo-rt-demand");
-        let demand = inspect_runtime_demand(&dir, now_unix_ms());
+        let demand = inspect_runtime_demand(&dir, SystemClock.now().0);
         assert!(!demand.wake_now);
         assert_eq!(demand.next_wake_at_ms, None);
         assert!(!dir.join(BOTS_SQLITE_FILE).exists());

@@ -27,10 +27,11 @@ use sigo_service_client::webhooks::{
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::open_query_only_existing;
 use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, mpsc, watch};
 
 use crate::computer::mark_account_link_unlinked_cas;
-use crate::health::now_unix_ms;
+use crate::environment_store::EnvironmentStoreError;
 use crate::live_preview::{
     PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
 };
@@ -161,13 +162,12 @@ impl RelayState {
 /// files are readable without mutating the database.
 pub fn read_environment_snapshot(
     state_dir: &Path,
-) -> Result<Option<LinkedEnvironmentSnapshot>, String> {
+) -> Result<Option<LinkedEnvironmentSnapshot>, EnvironmentStoreError> {
     let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
     if !db_path.exists() {
         return Ok(None);
     }
-    let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2))
-        .map_err(|err| err.to_string())?;
+    let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2))?;
 
     let link = conn
         .query_row(
@@ -528,7 +528,7 @@ async fn verify_link_removed(
                 &snapshot.service_origin,
                 &snapshot.account_id,
                 snapshot.linked_at,
-                now_unix_ms(),
+                SystemClock.now().0,
             );
             true
         }

@@ -4,10 +4,10 @@
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sigo_types::time::{Clock, SystemClock};
 use uuid::Uuid;
 
 use super::projects::{is_strict_uuid, is_valid_short_id, slugify_link_reference};
@@ -74,18 +74,27 @@ fn midpoint_between(before: &str, after: &str) -> String {
     }
 }
 
+/// No sort key fits because `before` is not ordered before `after`.
+#[derive(Debug, thiserror::Error)]
+#[error("Sort key bounds must satisfy before < after ({before} vs {after}).")]
+pub struct SortKeyBoundsError {
+    before: String,
+    after: String,
+}
+
 /// Generates a jittered lexicographical fractional-index string strictly between `before` and `after`
 /// (matching `generateSortKeyBetween` in `contexts/workspaces/src/contract/sort-key.ts`).
 pub fn generate_sort_key_between(
     before: Option<&str>,
     after: Option<&str>,
-) -> Result<String, String> {
+) -> Result<String, SortKeyBoundsError> {
     let lo = before.unwrap_or("");
     let hi = after.unwrap_or("");
     if !lo.is_empty() && !hi.is_empty() && lo >= hi {
-        return Err(format!(
-            "Sort key bounds must satisfy before < after ({lo} vs {hi})."
-        ));
+        return Err(SortKeyBoundsError {
+            before: lo.to_owned(),
+            after: hi.to_owned(),
+        });
     }
 
     let base = if lo.is_empty() && hi.is_empty() {
@@ -140,11 +149,7 @@ pub fn create_document_id_at(now_ms: i64) -> String {
 
 /// Generates an RFC 9562 UUIDv7 using the current system clock.
 pub fn create_document_id() -> String {
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
-    create_document_id_at(now_ms)
+    create_document_id_at(SystemClock.now().0)
 }
 
 /// Derives a Document's canonical 12-hex-character `shortId` from the trailing 48 bits of its UUID.

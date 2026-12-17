@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
@@ -31,6 +31,7 @@ use super::types::{
     WorkspaceSyncMetadata, effective_task_project_id, format_task_identifier,
     optimistic_task_comments, optimistic_task_rows, queued_documents, select_task_rows,
 };
+use sigo_types::time::{Clock, SystemClock};
 
 fn invalid_data(msg: String) -> StoreError {
     StoreError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, msg))
@@ -246,13 +247,6 @@ pub enum ReadContentError {
     ProjectNotFound,
 }
 
-pub fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 /// Checks whether `workspace-replica.sqlite` already exists and has pending outbox services
 /// without creating the database or spawning a writer thread.
 pub fn pending_services_if_exists(state_dir: &Path) -> Vec<String> {
@@ -378,7 +372,7 @@ impl WorkspaceReplicaStore {
                     .map_err(|err| invalid_data(format!("invalid workspace row: {err}")))?;
                 workspaces.push(ws);
             }
-            let age_ms = (now_unix_ms() - synced_at).max(0);
+            let age_ms = (SystemClock.now().0 - synced_at).max(0);
             Ok(Some(CatalogSnapshot {
                 workspaces,
                 default_id,
@@ -405,7 +399,7 @@ impl WorkspaceReplicaStore {
                     tx.execute(
                         "INSERT INTO replica_scopes (id, service, synced_at) VALUES (?1, ?2, ?3)
                          ON CONFLICT (id) DO UPDATE SET synced_at = excluded.synced_at",
-                        params![scope_id, service, now_unix_ms()],
+                        params![scope_id, service, SystemClock.now().0],
                     )?;
                     let retained: HashSet<&str> = rows.iter().map(|r| r.id.as_str()).collect();
                     let existing_ids: Vec<String> = {
@@ -775,7 +769,7 @@ impl WorkspaceReplicaStore {
             };
             let cache = CacheInfo {
                 synced_at,
-                age_ms: (now_unix_ms() - synced_at).max(0),
+                age_ms: (SystemClock.now().0 - synced_at).max(0),
             };
             let overlay = if workspace.role == WorkspaceRole::Guest {
                 Vec::new()
@@ -837,7 +831,7 @@ impl WorkspaceReplicaStore {
             };
             let cache = CacheInfo {
                 synced_at,
-                age_ms: (now_unix_ms() - synced_at).max(0),
+                age_ms: (SystemClock.now().0 - synced_at).max(0),
             };
             let overlay = if workspace.role == WorkspaceRole::Guest {
                 Vec::new()
@@ -1002,7 +996,7 @@ impl WorkspaceReplicaStore {
             };
             let cache = CacheInfo {
                 synced_at,
-                age_ms: (now_unix_ms() - synced_at).max(0),
+                age_ms: (SystemClock.now().0 - synced_at).max(0),
             };
             let overlay = if workspace.role == WorkspaceRole::Guest {
                 Vec::new()
@@ -1068,7 +1062,7 @@ impl WorkspaceReplicaStore {
             };
             let cache = CacheInfo {
                 synced_at,
-                age_ms: (now_unix_ms() - synced_at).max(0),
+                age_ms: (SystemClock.now().0 - synced_at).max(0),
             };
             let raw: Option<String> = conn
                 .query_row(
@@ -1129,7 +1123,7 @@ impl WorkspaceReplicaStore {
             };
             let cache = CacheInfo {
                 synced_at,
-                age_ms: (now_unix_ms() - synced_at).max(0),
+                age_ms: (SystemClock.now().0 - synced_at).max(0),
             };
             let mut projects: Vec<WorkspaceProject> =
                 read_projected_project_rows(conn, &scope_id, &account_id, &workspace, seq, None)?
@@ -1169,7 +1163,7 @@ impl WorkspaceReplicaStore {
             };
             let cache = CacheInfo {
                 synced_at,
-                age_ms: (now_unix_ms() - synced_at).max(0),
+                age_ms: (SystemClock.now().0 - synced_at).max(0),
             };
             let projects =
                 read_projected_project_rows(conn, &scope_id, &account_id, &workspace, seq, None)?;
@@ -1261,7 +1255,7 @@ impl WorkspaceReplicaStore {
                     workspace_id,
                     mutation.mutation_id,
                     serialized,
-                    now_unix_ms()
+                    SystemClock.now().0
                 ],
             )?;
             tx.commit()?;
@@ -1327,7 +1321,7 @@ impl WorkspaceReplicaStore {
             let changed = tx.execute(
                 "UPDATE replica_outbox SET first_attempt_at = coalesce(first_attempt_at, ?1)
                  WHERE scope_id = ?2 AND workspace_id = ?3 AND mutation_id = ?4 AND finished_at IS NULL",
-                params![now_unix_ms(), scope_id, workspace_id, mutation_id],
+                params![SystemClock.now().0, scope_id, workspace_id, mutation_id],
             )?;
             tx.commit()?;
             Ok(changed == 1)
@@ -1543,7 +1537,7 @@ fn write_task_checkpoint(
         "INSERT INTO replica_sync (scope_id, workspace_id, seq, synced_at) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT (scope_id, workspace_id) DO UPDATE
            SET seq = excluded.seq, synced_at = excluded.synced_at",
-        params![scope_id, workspace_id, seq, now_unix_ms()],
+        params![scope_id, workspace_id, seq, SystemClock.now().0],
     )?;
     Ok(())
 }
@@ -1921,7 +1915,7 @@ fn upgrade_task_outbox_tx(conn: &Connection) -> Result<(), StoreError> {
     }
     let archived_result = serde_json::to_string(LEGACY_TASK_MOVE_MESSAGE)
         .map_err(|err| invalid_data(format!("serialize legacy task move message: {err}")))?;
-    let now = now_unix_ms();
+    let now = SystemClock.now().0;
     for (position, raw_mutation) in pending {
         let Ok(mutation) = serde_json::from_str::<ReplicaMutation>(&raw_mutation) else {
             continue;
@@ -2002,7 +1996,7 @@ fn finish_mutation_tx(
          SET finished_at = ?1, ack_seq = ?2, result = ?3, error_code = ?4
          WHERE scope_id = ?5 AND workspace_id = ?6 AND mutation_id = ?7 AND finished_at IS NULL",
         params![
-            now_unix_ms(),
+            SystemClock.now().0,
             ack_seq,
             result_json,
             error_code,
@@ -2015,7 +2009,7 @@ fn finish_mutation_tx(
 }
 
 fn prune_mutations_tx(conn: &Connection, scope_id: &str) -> Result<(), StoreError> {
-    let cutoff = now_unix_ms() - 24 * 60 * 60 * 1000;
+    let cutoff = SystemClock.now().0 - 24 * 60 * 60 * 1000;
     conn.execute(
         "DELETE FROM replica_outbox AS item
          WHERE scope_id = ?1 AND finished_at < ?2 AND archived = 0
@@ -3058,7 +3052,7 @@ mod tests {
                  DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 6;",
             )
             .unwrap();
-            let now = now_unix_ms();
+            let now = SystemClock.now().0;
             conn.execute(
                 "INSERT INTO replica_outbox (scope_id, workspace_id, mutation_id, mutation, queued_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)",

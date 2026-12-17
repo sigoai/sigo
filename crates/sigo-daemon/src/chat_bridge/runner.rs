@@ -360,47 +360,40 @@ impl BridgeState {
                         let Some(text) = chunk else {
                             return;
                         };
-                        let kind = if session_update == "agent_message_chunk" {
-                            StreamKind::Assistant
+                        let is_thinking = session_update == "agent_thought_chunk";
+                        let (kind, prefix, heading) = if is_thinking {
+                            (StreamKind::Thinking, "thinking", "\n(thinking) ")
                         } else {
-                            StreamKind::Thinking
+                            (StreamKind::Assistant, "assistant", "\n")
                         };
                         let continues = self.streaming == Some(kind);
                         if !continues {
-                            self.write(if kind == StreamKind::Thinking {
-                                "\n(thinking) "
-                            } else {
-                                "\n"
-                            });
+                            self.write(heading);
                         }
-                        let prefix = if kind == StreamKind::Thinking {
-                            "thinking"
-                        } else {
-                            "assistant"
-                        };
                         let id = format!("{prefix}-{}", self.next_id());
-                        let entry = match kind {
-                            StreamKind::Assistant => ConversationEntry {
-                                kind: Some(conversation_entry::Kind::Message(MessageEntry {
-                                    id,
-                                    kind: MessageKind::Assistant as i32,
-                                    text: text.to_owned(),
-                                    at: Some(now_iso_utc()),
-                                    usage: None,
-                                    continues,
-                                    ask: None,
-                                })),
-                            },
-                            StreamKind::Thinking => ConversationEntry {
-                                kind: Some(conversation_entry::Kind::Thinking(ThinkingEntry {
-                                    id,
-                                    text: text.to_owned(),
-                                    at: Some(now_iso_utc()),
-                                    usage: None,
-                                    continues,
-                                })),
-                            },
-                            StreamKind::User => unreachable!(),
+                        let text_owned = text.to_owned();
+                        let at = Some(now_iso_utc());
+                        let entry_kind = if is_thinking {
+                            conversation_entry::Kind::Thinking(ThinkingEntry {
+                                id,
+                                text: text_owned,
+                                at,
+                                usage: None,
+                                continues,
+                            })
+                        } else {
+                            conversation_entry::Kind::Message(MessageEntry {
+                                id,
+                                kind: MessageKind::Assistant as i32,
+                                text: text_owned,
+                                at,
+                                usage: None,
+                                continues,
+                                ask: None,
+                            })
+                        };
+                        let entry = ConversationEntry {
+                            kind: Some(entry_kind),
                         };
                         self.add_entry(entry);
                         self.streaming = Some(kind);

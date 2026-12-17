@@ -16,13 +16,13 @@ use sigo_protocol::conversations::v1::{
     UnavailableReason, conversation_entry,
 };
 use sigo_types::sync::MutexExt;
+use sigo_types::time::{UnixMs, format_rfc3339_millis};
 use tokio::sync::{mpsc, watch};
 
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
 use crate::conversations::claude::{
     FeedEvent, OpenFeed, TOOL_OUTPUT_MAX_CHARS, TOOL_OUTPUT_MAX_LINES, cut_output,
-    first_string_value, format_unix_ms_iso, input_lines, kept_hunks, now_iso_utc,
-    parse_ask_question, version_within,
+    first_string_value, input_lines, kept_hunks, now_iso_utc, parse_ask_question, version_within,
 };
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
 use crate::conversations::{ASK_MAX_QUESTIONS, PERMISSION_MAX_FILES};
@@ -1146,7 +1146,7 @@ pub fn codex_permission_entry(
         Some(_) => return None,
     };
     let id = format!("codex-permission-{at_ms}");
-    let at = Some(format_unix_ms_iso(at_ms));
+    let at = Some(format_rfc3339_millis(UnixMs(at_ms)));
 
     if tool == "apply_patch" {
         let patch = obj
