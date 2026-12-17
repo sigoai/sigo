@@ -173,10 +173,23 @@ async fn invoke_http_provider(
     event_tx: mpsc::UnboundedSender<ProviderStreamEvent>,
     mut cancel_rx: watch::Receiver<bool>,
 ) -> ProviderStepOutcome {
-    let client = crate::model_access::probe::build_http_client();
-
     let trimmed_base = base_url.trim_end_matches('/');
     let is_anthropic = protocol == "anthropic-messages" || provider == "anthropic";
+
+    let client = match crate::model_access::probe::build_http_client() {
+        Ok(client) => client,
+        Err(err) => {
+            return ProviderStepOutcome::Failed(ProviderFailure {
+                failure_code: "model_error".to_owned(),
+                summary: format!("Model request failed: {err}"),
+                agent_name: Some(provider.to_owned()),
+                agent_label: None,
+                output_tail: Vec::new(),
+                is_quota_exhausted: false,
+                resets_at: None,
+            });
+        }
+    };
 
     let (url, request_builder) = if is_anthropic {
         let endpoint = if trimmed_base.ends_with("/v1") {

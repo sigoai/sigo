@@ -4,9 +4,10 @@
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::Value;
+use sigo_types::time::{Clock, SystemClock};
 use uuid::Uuid;
 
 use super::compaction::truncate_tool_output;
@@ -302,7 +303,7 @@ pub async fn execute_builtin_tool(
                     tainted_output: false,
                 };
             }
-            let now_ms = now_unix_ms();
+            let now_ms = SystemClock.now().0;
             let (content, added_line) = match files.append_memory_entry(bot_id, entry) {
                 Ok(pair) => pair,
                 Err(err) => {
@@ -498,8 +499,7 @@ pub async fn execute_builtin_tool(
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(ToOwned::to_owned);
-            match coordinator
-                .create_task_from_tool(bot_id, title, criteria, command)
+            match Box::pin(coordinator.create_task_from_tool(bot_id, title, criteria, command))
                 .await
             {
                 Ok(task) => ExecutedToolOutcome {
@@ -539,10 +539,4 @@ pub async fn execute_builtin_tool(
             tainted_output: false,
         },
     }
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
