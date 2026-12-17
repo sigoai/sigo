@@ -1,7 +1,9 @@
 import { join } from "node:path";
 
 import { runHostDaemon } from "../host-daemon-fixture.ts";
+import { CORE_OWNER_ROUTES } from "../proto-backend/core-owner.ts";
 import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "../proto-backend/index.ts";
+import { rpcErrorResponse } from "../proto-backend/rpc-http-reply.ts";
 import { workbenchClient, type WorkbenchTransport, type WorkbenchWire } from "./harness.ts";
 import { protoOwnerWire } from "./owner-wire.ts";
 
@@ -20,13 +22,23 @@ function protoLoopbackWire(origin: string, cookie: string): WorkbenchWire {
     });
   const owner = protoOwnerWire(
     (signal) => connectProtoLoopbackDaemon(origin, cookie, signal),
-    gateway,
+    async (path, body, signal, { rpc }) => {
+      const route = CORE_OWNER_ROUTES[path];
+      if (!route) return gateway(path, body, signal);
+      const call = route(body ? JSON.parse(body) : {});
+      if (!call) return Response.json({ error: "invalid_request" }, { status: 400 });
+      try {
+        return Response.json(await call(rpc, signal));
+      } catch (error) {
+        return rpcErrorResponse(error);
+      }
+    },
   );
   return {
     async post(path, body, signal) {
-      // The gateway enforces the HTTP body limit.
+      // Loopback HTTP enforces the 4096-byte JSON body limit on `/api/local/session` (ADR-0083/0084 removed other `/api/*` HTTP POST routes).
       if (path.startsWith("/api/layout") && Buffer.byteLength(body, "utf8") > 4096)
-        return { response: await gateway(path, body, signal) };
+        return { response: await gateway("/api/local/session", body, signal) };
       return owner.post(path, body, signal);
     },
   };

@@ -66,11 +66,27 @@ const BANNED_STRING_PATTERNS = [
   /\/api\/channel\/ping\b/,
   /\/api\/channel\/topics\/inbox\b/,
   /\/api\/inbox\/stream\b/,
-  /\/sigo\.terminal\.v1\./,
-  /\/sigo\.environment\.v1\.(?:ComputerService|RemoteComputerService|RemoteComputerTargetService)\b/,
+  /\bsigo\.terminal\.v1\b/,
+  /\bsigo\.environment\.v1\.(?:ComputerService|RemoteComputerService|RemoteComputerTargetService)\b/,
+  /\bRemoteComputer(?:Target)?Service\b/,
   /(?:^|\/)channel-worker-proto(?:\.ts)?$/,
   /(?:^|\/)channel-stream(?:\.ts)?$/,
 ];
+
+/** Retired Protobuf service symbols banned when imported from protocol/generated modules. */
+const BANNED_PROTO_IMPORT_SPECIFIERS = new Set([
+  "ComputerService",
+  "RemoteComputerService",
+  "RemoteComputerTargetService",
+]);
+
+function isProtoModuleSource(source) {
+  return (
+    source === "@sigo/daemon-protocol" ||
+    source.startsWith("@sigo/daemon-protocol/") ||
+    /_pb(?:\.[cm]?[jt]s)?$/.test(source)
+  );
+}
 
 /** Return a violation message when a production identifier re-introduces a deleted shim, or null. */
 export function pseudoHttpShimIdentifierReason(root, file, name) {
@@ -95,6 +111,23 @@ export function pseudoHttpShimStringReason(root, file, text) {
   return null;
 }
 
+/** Return a violation message when a production import pulls a retired proto service symbol, or null. */
+export function pseudoHttpShimImportSpecifierReason(root, file, source, importedName) {
+  if (
+    typeof source !== "string" ||
+    typeof importedName !== "string" ||
+    source.length === 0 ||
+    importedName.length === 0
+  ) {
+    return null;
+  }
+  if (!isProduction(repoPath(root, file))) return null;
+  if (isProtoModuleSource(source) && BANNED_PROTO_IMPORT_SPECIFIERS.has(importedName)) {
+    return `\`${importedName}\` from \`${source}\` belongs to a retired Protobuf service; use the consolidated ADR-0084 service instead (ADR-0084).`;
+  }
+  return null;
+}
+
 export const noPseudoHttpShimRule = {
   meta: { schema: [], messages: { shim: "{{reason}}" } },
   create(context) {
@@ -110,11 +143,32 @@ export const noPseudoHttpShimRule = {
     function checkSource(node) {
       if (node && typeof node.value === "string") checkText(node, node.value);
     }
+    function checkSpecifiers(node) {
+      const source = node.source?.value;
+      if (typeof source !== "string" || !Array.isArray(node.specifiers)) return;
+      for (const spec of node.specifiers) {
+        const imported = spec.imported ?? spec.local;
+        const name = imported?.type === "Identifier" ? imported.name : imported?.value;
+        const reason = pseudoHttpShimImportSpecifierReason(
+          context.cwd,
+          context.filename,
+          source,
+          name,
+        );
+        if (reason) context.report({ node: spec, messageId: "shim", data: { reason } });
+      }
+    }
     return {
       Identifier: (node) => checkName(node, node.name),
       PrivateIdentifier: (node) => checkName(node, node.name),
-      ImportDeclaration: (node) => checkSource(node.source),
-      ExportNamedDeclaration: (node) => checkSource(node.source),
+      ImportDeclaration(node) {
+        checkSource(node.source);
+        checkSpecifiers(node);
+      },
+      ExportNamedDeclaration(node) {
+        checkSource(node.source);
+        checkSpecifiers(node);
+      },
       ExportAllDeclaration: (node) => checkSource(node.source),
       ImportExpression: (node) => checkSource(node.source),
       Literal(node) {

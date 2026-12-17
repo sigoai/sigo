@@ -134,7 +134,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       expect(directory.environmentId).toBe(env.environmentId);
       const core = directory.cores.find((each) => each.coreId === coreId);
       expect(core?.terminals).toContainEqual(
-        expect.objectContaining({ address: "t7", name: PROBE, state: "live" }),
+        expect.objectContaining({ terminalId: "t7", name: PROBE, state: "live" }),
       );
     },
   },
@@ -158,7 +158,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       expect(projected?.localCore.state).toBe("connected");
       expect(
         projected?.directory.cores.find((each) => each.coreId === coreId)?.terminals,
-      ).toContainEqual(expect.objectContaining({ address: "t7", state: "live" }));
+      ).toContainEqual(expect.objectContaining({ terminalId: "t7", state: "live" }));
 
       // Create and then kill a temporary Terminal: the stream pushes created and finished states in order.
       const createdAddress = await createTerminal(

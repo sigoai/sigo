@@ -75,7 +75,7 @@ test("desktop handoff: brief glance emits nothing; focusing over 30s then lockin
           ?.coreId ?? "";
       expect(coreId).not.toBe("");
     }).toPass({ timeout: 20_000 });
-    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const reference = { environmentId: target.environmentId, coreId, terminalId: "t7" };
 
     // Phone's Inbox stream: updates local Inbox in the background from events.
     const inboxProof = await proveDevice(target, phone, "inbox", session);

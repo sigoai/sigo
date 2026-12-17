@@ -15,33 +15,33 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../
 const WAIVER_REL = "proto/ADR-0081-BREAKING-CUTOVER.json";
 const ALLOWED_ADR = "0081";
 
-function git(...args) {
+function git(cwd, ...args) {
   return execFileSync("git", args, {
-    cwd: repoRoot,
+    cwd,
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 }
 
-function hasRef(ref) {
+function hasRef(cwd, ref) {
   try {
-    git("rev-parse", "--verify", "--quiet", ref);
+    git(cwd, "rev-parse", "--verify", "--quiet", ref);
     return true;
   } catch {
     return false;
   }
 }
 
-function resolveTargetRef() {
-  const explicit = process.env.SIGO_PROTO_BREAKING_REF?.trim();
+function resolveTargetRef(cwd = repoRoot, env = process.env) {
+  const explicit = env.SIGO_PROTO_BREAKING_REF?.trim();
   if (explicit) {
-    if (!hasRef(explicit)) {
+    if (!hasRef(cwd, explicit)) {
       throw new Error(`SIGO_PROTO_BREAKING_REF=${explicit} does not exist in git.`);
     }
     return explicit;
   }
-  if (hasRef("origin/main")) return "origin/main";
-  if (hasRef("main")) return "main";
+  if (hasRef(cwd, "origin/main")) return "origin/main";
+  if (hasRef(cwd, "main")) return "main";
   throw new Error(
     "Cannot run buf breaking: neither origin/main nor main exists. Fetch main first or set SIGO_PROTO_BREAKING_REF.",
   );
@@ -52,8 +52,12 @@ function resolveBufBin() {
   return path.join(repoRoot, "node_modules", ".bin", `buf${ext}`);
 }
 
-function readAdrWaiver() {
-  const envAdr = process.env.SIGO_PROTO_BREAKING_ALLOW_ADR?.trim();
+export function readAdrWaiver({
+  cwd = repoRoot,
+  env = process.env,
+  waiverPath = path.join(cwd, WAIVER_REL),
+} = {}) {
+  const envAdr = env.SIGO_PROTO_BREAKING_ALLOW_ADR?.trim();
   if (envAdr === ALLOWED_ADR) {
     return {
       source: `SIGO_PROTO_BREAKING_ALLOW_ADR=${ALLOWED_ADR}`,
@@ -62,8 +66,7 @@ function readAdrWaiver() {
       removeIn: "post-cutover",
     };
   }
-  const waiverPath = path.join(repoRoot, WAIVER_REL);
-  if (!existsSync(waiverPath)) return null;
+  if (!waiverPath || !existsSync(waiverPath)) return null;
   let parsed;
   try {
     parsed = JSON.parse(readFileSync(waiverPath, "utf8"));
@@ -86,31 +89,49 @@ function readAdrWaiver() {
   };
 }
 
-const targetRef = resolveTargetRef();
-const trackedProto = git("ls-tree", "-r", "--name-only", targetRef, "--", "proto");
-if (!trackedProto) {
-  console.log(`Skipping buf breaking: ${targetRef} does not contain proto/ yet.`);
-  process.exit(0);
+export function runProtoBreaking({
+  cwd = repoRoot,
+  env = process.env,
+  targetRef = resolveTargetRef(cwd, env),
+  waiverPath = path.join(cwd, WAIVER_REL),
+  stdio = "inherit",
+  runBuf = (ref) =>
+    spawnSync(resolveBufBin(), ["breaking", "--against", `.git#ref=${ref}`], {
+      cwd,
+      stdio,
+    }),
+  log = (msg) => console.log(msg),
+  warn = (msg) => console.warn(msg),
+} = {}) {
+  const trackedProto = git(cwd, "ls-tree", "-r", "--name-only", targetRef, "--", "proto");
+  if (!trackedProto) {
+    log(`Skipping buf breaking: ${targetRef} does not contain proto/ yet.`);
+    return { exitCode: 0, bufStatus: 0, targetRef, waiver: null };
+  }
+
+  const waiver = readAdrWaiver({ cwd, env, waiverPath });
+  const result = runBuf(targetRef);
+  if (result.error) throw result.error;
+  const bufStatus = result.status ?? 1;
+  if (bufStatus === 0) {
+    if (waiver) {
+      warn(
+        `[proto:breaking] ${waiver.source} is present but no breaking changes remain against ${targetRef}; remove it now.`,
+      );
+    }
+    return { exitCode: 0, bufStatus, targetRef, waiver };
+  }
+  if (waiver) {
+    warn(
+      `[proto:breaking] Allowed breaking changes under explicit ADR-${waiver.adr} cutover marker (${waiver.source}, ${waiver.ticket}; remove in ${waiver.removeIn}).`,
+    );
+    return { exitCode: 0, bufStatus, targetRef, waiver };
+  }
+  return { exitCode: bufStatus, bufStatus, targetRef, waiver };
 }
 
-const waiver = readAdrWaiver();
-const result = spawnSync(resolveBufBin(), ["breaking", "--against", `.git#ref=${targetRef}`], {
-  cwd: repoRoot,
-  stdio: "inherit",
-});
-if (result.error) throw result.error;
-if (result.status === 0) {
-  if (waiver) {
-    console.warn(
-      `[proto:breaking] ${waiver.source} is present but no breaking changes remain against ${targetRef}; remove it now.`,
-    );
-  }
-  process.exit(0);
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const { exitCode } = runProtoBreaking();
+  process.exit(exitCode);
 }
-if (waiver) {
-  console.warn(
-    `[proto:breaking] Allowed breaking changes under explicit ADR-${waiver.adr} cutover marker (${waiver.source}, ${waiver.ticket}; remove in ${waiver.removeIn}).`,
-  );
-  process.exit(0);
-}
-process.exit(result.status ?? 1);
