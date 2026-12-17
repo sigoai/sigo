@@ -6,21 +6,48 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Leaf crates enable only the zero-weight POSIX primitives below. Subsystems with heavier
-# dependencies get their own opt-in features and must never be reachable from these three.
+# Leaf crates enable only the zero-weight POSIX primitives `fd`, `host`, and `process`. Subsystems
+# with heavier dependencies get their own opt-in features and must never be reachable from these three.
 [features]
 default = []
 fd = ["dep:libc", "dep:sigo-types"]
+fs-watch = ["dep:libc"]
+handoff = ["fd"]
 host = ["dep:libc"]
+keychain = ["dep:libc", "dep:secret-service", "dep:sigo-types", "dep:tokio"]
+local-time = ["dep:libc", "dep:sigo-types"]
+net = ["dep:libc"]
+peer-auth = ["process"]
 process = ["dep:libc"]
+service = ["host", "process"]
+tty = ["dep:libc"]
+# In-memory fakes of the trait boundaries. Enable it only from [dev-dependencies].
+test-support = ["dep:sigo-types"]
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true, optional = true }
 sigo-types = { workspace = true, optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { workspace = true, features = ["rt-tokio", "crypto-rust"], optional = true }
+tokio = { workspace = true, features = ["rt"], optional = true }
+
 [dev-dependencies]
 # Enables the optional features for this crate's own tests only.
-sigo-platform = { workspace = true, features = ["fd", "host", "process"] }
+sigo-platform = { workspace = true, features = [
+  "fd",
+  "fs-watch",
+  "handoff",
+  "host",
+  "keychain",
+  "local-time",
+  "net",
+  "peer-auth",
+  "process",
+  "service",
+  "test-support",
+  "tty",
+] }
 
 [lints]
 workspace = true

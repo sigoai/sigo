@@ -16,6 +16,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use sigo_daemon::client::LocalDaemonClient;
+use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     BotAvatar, CompactBotContextRequest, CompactBotContextResponse, CreateBotRequest,
     CreateBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
@@ -81,10 +82,7 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
 }
 
 fn sigkill_pid(pid: u32) {
-    // SAFETY: `pid` is a child Runtime process spawned by this test's daemon.
-    unsafe {
-        libc::kill(pid as libc::pid_t, libc::SIGKILL);
-    }
+    let _ = signal_process(pid, Signal::Kill);
 }
 
 async fn wait_for_runtime_exit(parent_pid: u32, dead_pid: u32) {
@@ -152,10 +150,7 @@ impl SpawnedDaemon {
     }
 
     fn stop(mut self) {
-        // SAFETY: `self.pid` is owned by this test.
-        unsafe {
-            libc::kill(self.pid as libc::pid_t, libc::SIGTERM);
-        }
+        let _ = signal_process(self.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             if let Ok(Some(_)) = self.child.try_wait() {

@@ -91,18 +91,10 @@ pub fn resolve_environment_name() -> String {
 
 fn read_hostname() -> String {
     #[cfg(unix)]
+    if let Ok(name) = sigo_platform::host::hostname()
+        && !name.trim().is_empty()
     {
-        let mut buf = [0u8; 256];
-        // SAFETY: `buf` is a valid writable buffer of `buf.len()` bytes.
-        let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) };
-        if rc == 0 {
-            let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-            if let Ok(s) = std::str::from_utf8(&buf[..len])
-                && !s.trim().is_empty()
-            {
-                return s.trim().to_owned();
-            }
-        }
+        return name.trim().to_owned();
     }
     std::env::var("HOSTNAME").unwrap_or_else(|_| "Sigo".to_owned())
 }

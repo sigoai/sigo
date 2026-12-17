@@ -264,12 +264,6 @@ for line in sys.stdin:
         "probe never reported blocked state + foreground to hc"
     );
 
-    // Use short snooze window (400 ms) so Remind-later firing is verified end-to-end.
-    // SAFETY: test runs in isolated process; SIGO_INBOX_SNOOZE_MS is read once at store init.
-    unsafe {
-        std::env::set_var("SIGO_INBOX_SNOOZE_MS", "400");
-    }
-
     let StartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.1.0-test".to_owned(),
@@ -281,6 +275,8 @@ for line in sys.stdin:
             sockets: vec![hc_socket.clone()],
         },
         handoff_path: None,
+        // Short enough to verify end to end that Remind later fires.
+        inbox_snooze_ms: 400,
         replica_credential_reader: None,
     })
     .await
@@ -623,6 +619,7 @@ for line in sys.stdin:
             sockets: vec![hc_socket.clone()],
         },
         handoff_path: None,
+        inbox_snooze_ms: sigo_daemon::agents::inbox_store::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await

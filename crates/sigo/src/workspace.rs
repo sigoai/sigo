@@ -28,6 +28,8 @@ use sigo_daemon::workspace_replica::types::{
     project_context_from_proto, select_task_rows, status_from_proto, task_from_proto,
     workspace_from_proto,
 };
+#[cfg(unix)]
+use sigo_platform::tty::{RawMode, RawTerminalGuard};
 use sigo_protocol::workspaces::v1::{
     CatalogRequest, GetDocumentRequest, GetProjectRequest, GetTaskRequest, ListDocumentsRequest,
     ListProjectsRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,
@@ -273,8 +275,7 @@ pub fn read_workspace_default(state_dir: &Path, service: &str, account_id: &str)
     }
     #[cfg(unix)]
     {
-        // SAFETY: `getuid` has no preconditions and always succeeds.
-        if meta.uid() != unsafe { libc::getuid() } {
+        if meta.uid() != sigo_platform::host::real_user_id() {
             return None;
         }
     }
@@ -1467,45 +1468,6 @@ fn filter_options<'a>(options: &'a [PickerOption], query: &str) -> Vec<&'a Picke
         .collect()
 }
 
-#[cfg(unix)]
-pub(crate) struct RawModeGuard {
-    fd: std::os::fd::RawFd,
-    original: libc::termios,
-}
-
-#[cfg(unix)]
-impl RawModeGuard {
-    pub(crate) fn enter(fd: std::os::fd::RawFd) -> std::io::Result<Self> {
-        let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
-        // SAFETY: `fd` is stdin's open file descriptor and `original` is valid writable storage.
-        if unsafe { libc::tcgetattr(fd, original.as_mut_ptr()) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        // SAFETY: `tcgetattr` succeeded, so `original` is initialized.
-        let original = unsafe { original.assume_init() };
-        let mut raw = original;
-        raw.c_lflag &= !(libc::ICANON | libc::ECHO);
-        raw.c_cc[libc::VMIN] = 1;
-        raw.c_cc[libc::VTIME] = 0;
-        // SAFETY: `raw` is a valid modified copy of `original`.
-        if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &raw) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        Ok(Self { fd, original })
-    }
-}
-
-#[cfg(unix)]
-impl Drop for RawModeGuard {
-    fn drop(&mut self) {
-        // SAFETY: Restores the exact `termios` captured on `enter()`. Using `TCSAFLUSH` (rather
-        // than `TCSANOW`) clears macOS `PENDIN` so `termios.tcgetattr` matches bit-for-bit.
-        unsafe {
-            let _ = libc::tcsetattr(self.fd, libc::TCSAFLUSH, &self.original);
-        }
-    }
-}
-
 pub fn choose_reference(
     subject: &str,
     options: &[PickerOption],
@@ -1520,16 +1482,14 @@ pub fn choose_reference(
     }
 
     #[cfg(unix)]
-    let _raw_guard = {
-        use std::os::fd::AsRawFd;
-        RawModeGuard::enter(std::io::stdin().as_raw_fd()).map_err(|_| {
+    let _raw_guard =
+        RawTerminalGuard::enter(std::io::stdin(), RawMode::KeysWithSignals).map_err(|_| {
             CliError::new(
                 ErrorCode::Failed,
                 "Could not open interactive selector.",
                 next,
             )
-        })?
-    };
+        })?;
 
     let mut stderr = std::io::stderr();
     let mut stdin = std::io::stdin();

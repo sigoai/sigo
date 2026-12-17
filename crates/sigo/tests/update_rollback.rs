@@ -16,6 +16,7 @@ use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::health::{STARTUP_HEALTH_FILE, StartupHealth, read_startup_health};
 use sigo_daemon::paths::runtime_store_dir;
 use sigo_daemon::updater::INTERNAL_MIGRATE_ARGUMENT;
+use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
     TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
@@ -322,10 +323,7 @@ impl Drop for IsolatedHc {
 
 fn stop_daemon_in_state_dir(state_dir: &Path) {
     if let Ok(Some(holder)) = read_instance_holder(state_dir, false) {
-        // SAFETY: terminating our own isolated test daemon PID.
-        unsafe {
-            libc::kill(holder.pid as libc::pid_t, libc::SIGTERM);
-        }
+        let _ = signal_process(holder.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
             if read_instance_holder(state_dir, false)

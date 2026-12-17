@@ -20,6 +20,8 @@ use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use serde::{Deserialize, Serialize};
 use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::remote_computer::ATTACH_NOTICE_SENTINEL;
+#[cfg(unix)]
+use sigo_platform::tty::{RawMode, RawTerminalGuard, read_timeout, terminal_size};
 use sigo_protocol::terminals::v1::GetCatalogResponse;
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, InputRejection,
@@ -55,6 +57,9 @@ const INPUT_QUEUE_LIFETIME: Duration = Duration::from_secs(10);
 const RECONNECT_WINDOW: Duration = Duration::from_secs(30);
 const RECONNECT_DELAYS_MS: &[u64] = &[0, 100, 250, 500, 1_000, 2_000];
 const RESIZE_DEBOUNCE: Duration = Duration::from_millis(25);
+/// How often the stdin reader checks whether it must stop.
+#[cfg(unix)]
+const STDIN_POLL_INTERVAL: Duration = Duration::from_millis(25);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 const CLOUD_READINESS_WAIT: Duration = Duration::from_secs(30);
 const CLOUD_PROBE_WAIT: Duration = Duration::from_secs(2);
@@ -92,70 +97,37 @@ struct AttachDaemonNotice {
     code: Option<String>,
 }
 
-/// RAII guard that switches stdin into raw mode and unconditionally restores the original
-/// `termios` state on drop (ensuring `cli-attach-pty.py` never observes residual raw mode).
+/// Standard stream whose terminal supplies the grid size.
 #[cfg(unix)]
-struct RawModeGuard {
-    fd: libc::c_int,
-    saved: libc::termios,
+#[derive(Debug, Clone, Copy)]
+enum GeometrySource {
+    Stdin,
+    Stdout,
+    Stderr,
 }
 
 #[cfg(unix)]
-impl RawModeGuard {
-    fn enter(fd: libc::c_int) -> std::io::Result<Self> {
-        // SAFETY: `termios` is a plain C struct safe to zero-initialize.
-        let mut saved = unsafe { std::mem::zeroed::<libc::termios>() };
-        // SAFETY: `tcgetattr` writes into our stack-allocated `saved` for a valid TTY fd.
-        if unsafe { libc::tcgetattr(fd, &mut saved) } != 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let mut raw = saved;
-        // SAFETY: `cfmakeraw` mutates our local copy; `tcsetattr` applies it atomically.
-        unsafe {
-            libc::cfmakeraw(&mut raw);
-            if libc::tcsetattr(fd, libc::TCSANOW, &raw) != 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-        }
-        Ok(Self { fd, saved })
-    }
-}
-
-#[cfg(unix)]
-impl Drop for RawModeGuard {
-    fn drop(&mut self) {
-        // SAFETY: Restores the exact `termios` captured on `enter()`. Using `TCSAFLUSH` (rather
-        // than `TCSANOW`) clears macOS `PENDIN` so `termios.tcgetattr` matches bit-for-bit.
-        unsafe {
-            let _ = libc::tcsetattr(self.fd, libc::TCSAFLUSH, &self.saved);
+impl GeometrySource {
+    fn detect() -> Self {
+        if std::io::stdout().is_terminal() {
+            Self::Stdout
+        } else if std::io::stderr().is_terminal() {
+            Self::Stderr
+        } else {
+            Self::Stdin
         }
     }
-}
 
-#[cfg(unix)]
-fn read_tty_grid(fd: libc::c_int) -> TerminalGrid {
-    // SAFETY: `winsize` is a plain C struct safe to zero-initialize.
-    let mut ws = unsafe { std::mem::zeroed::<libc::winsize>() };
-    // SAFETY: `ioctl(TIOCGWINSZ)` writes into our stack-allocated `winsize`.
-    let ok = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) } == 0;
-    if ok && ws.ws_col > 0 && ws.ws_row > 0 {
-        TerminalGrid {
-            cols: ws.ws_col,
-            rows: ws.ws_row,
-        }
-    } else {
-        TerminalGrid { cols: 80, rows: 24 }
-    }
-}
-
-#[cfg(unix)]
-fn geometry_fd() -> libc::c_int {
-    if std::io::stdout().is_terminal() {
-        libc::STDOUT_FILENO
-    } else if std::io::stderr().is_terminal() {
-        libc::STDERR_FILENO
-    } else {
-        libc::STDIN_FILENO
+    fn grid(self) -> TerminalGrid {
+        let size = match self {
+            Self::Stdin => terminal_size(std::io::stdin()),
+            Self::Stdout => terminal_size(std::io::stdout()),
+            Self::Stderr => terminal_size(std::io::stderr()),
+        };
+        size.map_or(TerminalGrid { cols: 80, rows: 24 }, |size| TerminalGrid {
+            cols: size.columns,
+            rows: size.rows,
+        })
     }
 }
 
@@ -670,7 +642,7 @@ pub fn run_attach(reference: Option<String>, output: &mut OutputWriter<'_>) -> E
             Err(err) => return output.failure(&err),
         };
 
-        let raw_guard = match RawModeGuard::enter(libc::STDIN_FILENO) {
+        let raw_guard = match RawTerminalGuard::enter(std::io::stdin(), RawMode::Full) {
             Ok(g) => g,
             Err(err) => {
                 return output.failure(&CliError::new(
@@ -716,43 +688,13 @@ impl StdinReaderHandle {
             .spawn(move || {
                 let mut buf = [0u8; 4096];
                 while !stop_flag.load(Ordering::Relaxed) {
-                    let mut pfd = libc::pollfd {
-                        fd: libc::STDIN_FILENO,
-                        events: libc::POLLIN,
-                        revents: 0,
-                    };
-                    // SAFETY: `poll` on a single stack-allocated `pollfd` with short timeout.
-                    let rc = unsafe { libc::poll(&mut pfd, 1, 25) };
-                    if rc < 0 {
-                        let err = std::io::Error::last_os_error();
-                        if err.kind() == std::io::ErrorKind::Interrupted {
-                            continue;
-                        }
-                        break;
-                    }
-                    if rc == 0 {
-                        continue;
-                    }
-                    if (pfd.revents & (libc::POLLERR | libc::POLLNVAL)) != 0 {
-                        break;
-                    }
-                    if (pfd.revents & (libc::POLLIN | libc::POLLHUP)) != 0 {
-                        // SAFETY: `read` into our stack buffer from fd 0.
-                        let n = unsafe {
-                            libc::read(libc::STDIN_FILENO, buf.as_mut_ptr().cast(), buf.len())
-                        };
-                        if n < 0 {
-                            let err = std::io::Error::last_os_error();
-                            if err.kind() == std::io::ErrorKind::Interrupted {
-                                continue;
+                    match read_timeout(std::io::stdin(), &mut buf, STDIN_POLL_INTERVAL) {
+                        Ok(None) => {}
+                        Ok(Some(0)) | Err(_) => break,
+                        Ok(Some(len)) => {
+                            if tx.send(buf[..len].to_vec()).is_err() {
+                                break;
                             }
-                            break;
-                        }
-                        if n == 0 {
-                            break;
-                        }
-                        if tx.send(buf[..n as usize].to_vec()).is_err() {
-                            break;
                         }
                     }
                 }
@@ -792,12 +734,12 @@ struct AttachState {
     queue: VecDeque<Vec<u8>>,
     queued_bytes: usize,
     queue_expires: Option<Instant>,
-    geom_fd: libc::c_int,
+    geometry: GeometrySource,
 }
 
 #[cfg(unix)]
 impl AttachState {
-    fn new(geom_fd: libc::c_int) -> Self {
+    fn new(geometry: GeometrySource) -> Self {
         Self {
             cursor: None,
             mounted_ever: false,
@@ -813,7 +755,7 @@ impl AttachState {
             queue: VecDeque::new(),
             queued_bytes: 0,
             queue_expires: None,
-            geom_fd,
+            geometry,
         }
     }
 
@@ -935,7 +877,7 @@ impl AttachState {
     fn build_take(&mut self, resume: bool) -> UpstreamRecord {
         self.take_id = self.take_id.saturating_add(1).max(1);
         self.pending_take = Some((self.take_id, resume));
-        let grid = read_tty_grid(self.geom_fd);
+        let grid = self.geometry.grid();
         self.sent_size = Some(grid);
         UpstreamRecord::Take {
             mount_id: MOUNT_ID,
@@ -948,7 +890,7 @@ impl AttachState {
 
     fn build_resize_if_changed(&mut self) -> Option<UpstreamRecord> {
         let epoch = self.epoch?;
-        let grid = read_tty_grid(self.geom_fd);
+        let grid = self.geometry.grid();
         if self.sent_size == Some(grid) {
             return None;
         }
@@ -985,7 +927,7 @@ async fn run_attach_loop(
     let mut sigwinch = signal(SignalKind::window_change()).ok();
 
     let (mut stdin_handle, mut stdin_rx) = StdinReaderHandle::spawn();
-    let mut state = AttachState::new(geometry_fd());
+    let mut state = AttachState::new(GeometrySource::detect());
 
     let mut attempts: usize = 0;
     let mut reconnect_deadline: Option<Instant> = None;
@@ -1545,7 +1487,7 @@ mod tests {
         let mut stdout = Vec::new();
         let mut stderr = Vec::new();
         let mut writer = OutputWriter::new(true, false, true, &mut stdout, &mut stderr);
-        let mut state = AttachState::new(libc::STDIN_FILENO);
+        let mut state = AttachState::new(GeometrySource::Stdin);
         state.ready = true;
         state.epoch = Some(2);
         state.enqueue_input(b"secret".to_vec(), &mut writer);

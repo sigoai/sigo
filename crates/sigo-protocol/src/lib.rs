@@ -1,5 +1,7 @@
 //! Generated Protobuf control-plane types and service method paths for Sigo (ADR-0072).
 
+#![forbid(unsafe_code)]
+
 pub mod access {
     pub mod v1 {
         include!(concat!(env!("OUT_DIR"), "/sigo.access.v1.rs"));

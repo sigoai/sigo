@@ -1268,6 +1268,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
+            claude_home: crate::conversations::rpc::resolve_claude_home(),
         })
     }
 

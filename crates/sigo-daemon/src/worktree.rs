@@ -3484,18 +3484,11 @@ fn parent_directory_of_file(file_path: &str) -> String {
 
 fn login_shell() -> String {
     #[cfg(unix)]
+    if let Ok(Some(user)) = sigo_platform::host::current_user()
+        && let Some(shell) = user.shell.to_str()
+        && !shell.is_empty()
     {
-        // SAFETY: `getuid` and `getpwuid` return a process-owned static passwd entry pointer.
-        unsafe {
-            let pw = libc::getpwuid(libc::getuid());
-            if !pw.is_null()
-                && !(*pw).pw_shell.is_null()
-                && let Ok(s) = std::ffi::CStr::from_ptr((*pw).pw_shell).to_str()
-                && !s.is_empty()
-            {
-                return s.to_owned();
-            }
-        }
+        return shell.to_owned();
     }
     if let Ok(shell) = std::env::var("SHELL")
         && !shell.is_empty()

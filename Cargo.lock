@@ -2284,12 +2284,12 @@ dependencies = [
  "reqwest",
  "rusqlite",
  "rustls",
- "secret-service",
  "serde",
  "serde_json",
  "sha2",
  "sigo-channel",
  "sigo-daemon",
+ "sigo-platform",
  "sigo-protocol",
  "sigo-records",
  "sigo-release",
@@ -2339,6 +2339,7 @@ dependencies = [
  "sha2",
  "sigo-channel",
  "sigo-explainer-capture",
+ "sigo-platform",
  "sigo-protocol",
  "sigo-records",
  "sigo-release",
@@ -2377,8 +2378,10 @@ name = "sigo-platform"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "secret-service",
  "sigo-platform",
  "sigo-types",
+ "tokio",
 ]
 
 [[package]]
@@ -2449,7 +2452,6 @@ dependencies = [
  "aws-lc-rs",
  "base64 0.22.1",
  "herdr-client",
- "libc",
  "prost",
  "reqwest",
  "rusqlite",
@@ -2458,6 +2460,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
+ "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",
  "sigo-service-client",

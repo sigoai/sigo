@@ -147,15 +147,8 @@ fn local_home_dir() -> Option<String> {
 
 fn local_hostname() -> String {
     #[cfg(unix)]
-    {
-        let mut buf = [0u8; 256];
-        // SAFETY: `buf` is valid writable memory of length `buf.len()`.
-        if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } == 0 {
-            let end = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
-            if let Ok(s) = std::str::from_utf8(&buf[..end]) {
-                return s.trim().to_ascii_lowercase();
-            }
-        }
+    if let Ok(name) = sigo_platform::host::hostname() {
+        return name.trim().to_ascii_lowercase();
     }
     String::new()
 }

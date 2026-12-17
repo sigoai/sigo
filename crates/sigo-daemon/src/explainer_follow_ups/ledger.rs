@@ -79,8 +79,7 @@ pub(super) fn directory(state: &Path) -> io::Result<PathBuf> {
             return Err(error);
         }
         let metadata = fs::symlink_metadata(&dir)?;
-        // SAFETY: geteuid has no preconditions.
-        let effective_uid = unsafe { libc::geteuid() };
+        let effective_uid = sigo_platform::host::effective_user_id();
         if !metadata.is_dir() || metadata.mode() & 0o077 != 0 || metadata.uid() != effective_uid {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
