@@ -2,7 +2,6 @@ import { z } from "zod";
 
 import {
   channelPortOutputSchema,
-  operationOutput,
   type ChannelPortInput,
 } from "../src/features/environment/channel-port.ts";
 
@@ -47,6 +46,7 @@ const result = z.union([
   z.object({ watching: z.literal(true) }),
   z.object({ released: z.number() }),
 ]);
+const encoder = new TextEncoder();
 for (const [operation, name] of [
   ["watch", "Watch"],
   ["read", "Read released count"],
@@ -57,23 +57,26 @@ for (const [operation, name] of [
     const channel = new MessageChannel();
     worker.port.postMessage(
       {
-        kind: "request",
+        kind: "proto-stream",
         id,
-        path: `/api/fixture/${operation}`,
-        body: {},
         priority: "metadata",
+        metadata: Array.from(encoder.encode(operation)),
       } satisfies ChannelPortInput,
       [channel.port2],
     );
     channel.port1.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-      const message = operationOutput.parse(data);
-      if (message.kind === "head") channel.port1.postMessage({ kind: "pull" }, []);
-      if (message.kind === "data") {
-        const state = result.parse(JSON.parse(new TextDecoder().decode(message.bytes)));
-        if ("watching" in state) output.dataset.watching = String(state.watching);
-        else output.dataset.released = String(state.released);
-        channel.port1.postMessage({ kind: "pull" }, []);
-      }
+      if (
+        typeof data !== "object" ||
+        data === null ||
+        !("type" in data) ||
+        data.type !== "data" ||
+        !("bytes" in data) ||
+        !(data.bytes instanceof Uint8Array)
+      )
+        return;
+      const state = result.parse(JSON.parse(new TextDecoder().decode(data.bytes)));
+      if ("watching" in state) output.dataset.watching = String(state.watching);
+      else output.dataset.released = String(state.released);
     });
     channel.port1.start();
   });

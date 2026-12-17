@@ -10,7 +10,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import ky from "ky";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -95,7 +94,6 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
       rpc: noRpc,
       connection: baseWorkbench.client.connection,
       channel: baseWorkbench.client.channel,
-      api: ky,
       topic,
     };
     const workbench = { ...baseWorkbench, client };
@@ -364,7 +362,6 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
       rpc: noRpc,
       connection: baseWorkbench.client.connection,
       channel: baseWorkbench.client.channel,
-      api: ky,
       topic,
     };
     const workbench = { ...baseWorkbench, client };

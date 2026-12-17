@@ -22,6 +22,7 @@ import { boundaryRule } from "./boundaries.mjs";
 import { deriveFromSchemaRule } from "./derive-from-schema-rule.mjs";
 import { designDecisionRules } from "./design-decision-rules.mjs";
 import { motionRule } from "./motion-rule.mjs";
+import { noPseudoHttpShimRule } from "./no-pseudo-http-shim-rule.mjs";
 import { sqliteReaderRule } from "./sqlite-reader-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
 import { terminologyRule } from "./terminology-rule.mjs";
@@ -259,6 +260,7 @@ export default {
     "ui-copy": uiCopyRule,
     "derive-from-schema": deriveFromSchemaRule,
     "no-test-doubles": noTestDoublesRule,
+    "no-pseudo-http-shim": noPseudoHttpShimRule,
     terminology: terminologyRule,
     "sqlite-reader": sqliteReaderRule,
     ...designDecisionRules,

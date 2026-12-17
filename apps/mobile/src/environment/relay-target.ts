@@ -6,15 +6,11 @@ import {
   RelayCloseError,
   type ChannelState,
   type ChannelTopic,
-  type ProtoStreamOpen,
   topicUpdates,
 } from "@sigo/relay/channel-client";
 import type { ChannelManager } from "@sigo/relay/channel-client";
-import {
-  CHANNEL_PING_PATH,
-  RELAY_V2_CLOSE,
-  type ChannelKeyCertificate,
-} from "@sigo/relay/contract";
+import { RELAY_V2_CLOSE, type ChannelKeyCertificate } from "@sigo/relay/contract";
+import type { Stream } from "@sigo/secure-channel";
 import { remoteEnvironmentKey } from "@sigo/state";
 import { openProtoTerminalRecordsStream } from "@sigo/terminals/client";
 import { MAX_TERMINAL_RECORDS_MESSAGE_BYTES } from "@sigo/terminals/contract";
@@ -51,17 +47,17 @@ export function channelKey(service: URL, environmentId: string) {
 }
 
 /** Bound both directions of a message-framed stream, and end it when its reader stops. */
-function recordsTunnel({ stream, opened }: ProtoStreamOpen, maxBytes: number): RecordsTunnel {
+function recordsTunnel(stream: Stream, maxBytes: number): RecordsTunnel {
   function checkSize(bytes: Uint8Array) {
     if (bytes.byteLength > maxBytes)
       throw new Error("Secure channel record exceeds the route limit.");
   }
   return {
-    head: opened.head,
+    head: { status: 200 },
     body: {
       async *[Symbol.asyncIterator]() {
         try {
-          for await (const bytes of opened.body) {
+          for await (const bytes of stream.messages) {
             checkSize(bytes);
             yield bytes;
           }
@@ -191,7 +187,7 @@ export function makeTarget(
       );
     },
     async join(signal) {
-      await run(signal, (active) => manager.request(id, CHANNEL_PING_PATH, {}, { signal: active }));
+      await run(signal, (active) => manager.ping(id, active));
     },
     enableEnrollment() {
       if (!target.trusted && !speculative.has(id)) target.enroll = true;

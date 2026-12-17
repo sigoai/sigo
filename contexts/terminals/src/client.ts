@@ -82,4 +82,7 @@ export {
 
 export { followOfflineInbox } from "./offline-inbox-topic.ts";
 
-export { openProtoTerminalRecordsStream } from "./client/terminal-records.ts";
+export {
+  openProtoTerminalRecordsStream,
+  terminalRecordsStreamOptions,
+} from "./client/terminal-records.ts";

@@ -6,11 +6,9 @@ export {
   createChannelManager,
   type ChannelManager,
   type ChannelManagerOptions,
-  type ChannelRequestOptions,
   type ChannelState,
   type ChannelStatus,
   type ConnectedChannel,
-  type ProtoStreamOpen,
 } from "./channel-manager.ts";
 export {
   createCertifiedChannelConnector,

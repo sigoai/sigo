@@ -9,13 +9,11 @@ import { z } from "zod";
 import { environmentTopic } from "../../contexts/environment/src/client.ts";
 import { environmentStreamEventSchema } from "../../contexts/environment/src/contract.ts";
 import { layoutsTopic, parseLayoutViews } from "../../contexts/layout/src/client.ts";
-import { readTopicFrames, type TopicState } from "../../contexts/relay/src/channel-client.ts";
+import { type TopicState } from "../../contexts/relay/src/channel-client.ts";
 import { bootstrapGrantPath } from "../../contexts/relay/src/contract.ts";
 import { terminalPreviewsTopic } from "../../contexts/terminals/src/client.ts";
-import {
-  TERMINAL_PREVIEWS_PATH,
-  terminalPreviewKey,
-} from "../../contexts/terminals/src/contract.ts";
+import { terminalPreviewKey } from "../../contexts/terminals/src/contract.ts";
+import { TerminalDirectoryService } from "../../packages/daemon-protocol/src/index.ts";
 import { signInAs, startAccountWebHost } from "./account-fixture.ts";
 import { captureScreen, coreRpc, layoutRpc, seedSinglePaneSpace } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
@@ -585,25 +583,26 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
         const changedBytes = changedFlight.toBrowser;
         expect(changedBytes).toBeLessThan(initialBytes / 2);
 
-        const read = await client.openRequest(id, TERMINAL_PREVIEWS_PATH, {
-          ...previewParameters,
-          subscription: true,
-          cursor: before.previews,
-        });
-        const previewFrames = readTopicFrames(read.body);
+        const previewStream = client.rpc.serverStream(
+          TerminalDirectoryService.method.streamTerminalPreviews,
+          {
+            references: previewParameters.references,
+            lines: previewParameters.lines,
+            resumeCursor: before.previews,
+          },
+        );
+        const previewFrames = previewStream[Symbol.asyncIterator]();
         try {
-          expect(read.head.status).toBe(200);
-          expect((await previewFrames.next()).value).toMatchObject({
-            kind: "changes",
-            from: before.previews,
-            cursor: previews?.cursor,
-          });
-          expect((await previewFrames.next()).value).toEqual({
-            kind: "caught-up",
-            cursor: previews?.cursor,
-          });
+          const first = await previewFrames.next();
+          expect(first.done).toBe(false);
+          expect(first.value?.event.case).toBe("delta");
+          expect(first.value?.cursor).toEqual(previews?.cursor);
+          const second = await previewFrames.next();
+          expect(second.done).toBe(false);
+          expect(second.value?.event.case).toBe("caughtUp");
+          expect(second.value?.cursor).toEqual(previews?.cursor);
         } finally {
-          await previewFrames.return(undefined);
+          await previewFrames.return?.(undefined);
         }
 
         await restartDestination(to);

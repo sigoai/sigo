@@ -33,7 +33,7 @@ test("terminal record bytes stay on a single transferred stream and preserve mes
   const { peer, link, received, opens, closes } = fixture();
   expect(opens()).toBe(0);
   let request = nextMessage(peer);
-  peer.postMessage({ kind: "head", status: 200, headers: {} }, []);
+  peer.postMessage({ kind: "open" }, []);
   await expect(request).resolves.toEqual({ kind: "pull" });
   expect(opens()).toBe(1);
 
@@ -58,7 +58,7 @@ test("terminal record bytes stay on a single transferred stream and preserve mes
 test("a rejected stream closes without opening the terminal connection", async () => {
   const { peer, opens, closes } = fixture();
   const request = nextMessage(peer);
-  peer.postMessage({ kind: "head", status: 403, headers: {} }, []);
+  peer.postMessage({ kind: "error", error: "revoked" }, []);
   await expect(request).resolves.toEqual({ kind: "cancel" });
   expect(opens()).toBe(0);
   expect(closes()).toBe(1);

@@ -1,7 +1,7 @@
 import { useId } from "react";
 
 import { Button } from "../../ui/button.tsx";
-import type { ConsentChoice } from "./explainer-publication-consent-proto.ts";
+import type { ConsentChoice } from "./explainer-publication-consent-rpc.ts";
 
 export function ExplainerPublicationConsentCard({
   title,

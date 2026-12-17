@@ -10,7 +10,6 @@ import {
   type ChannelManagerOptions,
 } from "@sigo/relay/channel-client";
 import type { ChannelManager } from "@sigo/relay/channel-client";
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 
 import { accountApi, AccountSessionExpired, GrantRefused } from "../account/account-api.ts";
 import { readBearer } from "../account/account-client.ts";
@@ -194,7 +193,7 @@ export function createMobileConnector(
     );
     // A waiting screen can release its subscription without retiring the channel that owns its code.
     void readManager()
-      .request(key, CHANNEL_PING_PATH, {}, { signal: active })
+      .ping(key, active)
       .catch(() => undefined);
     return { ...connected, earlyAccepted: false, approval };
   };

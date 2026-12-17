@@ -1,15 +1,11 @@
-import {
-  followUpResponderProbePath,
-  followUpResponderProbeResponseSchema,
-  type ExplainerOrigin,
-  type FollowUpResponderProbeResponse,
-} from "@sigo/explainers/contract";
+import type { ExplainerOrigin, FollowUpResponderProbeResponse } from "@sigo/explainers/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useQuery } from "@tanstack/react-query";
 
 import { environmentClient } from "../environment/environment-api.ts";
 import { canUseWebLease } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
+import { probeExplainerFollowUpResponder } from "./source-comparison-rpc.ts";
 import type { FollowUpComputer, useFollowUpComputers } from "./use-explainer-follow-ups.ts";
 
 export function useFollowUpResponderProbe(
@@ -70,22 +66,16 @@ export function useFollowUpResponderProbe(
       });
       const release = client.retainRoute?.();
       try {
-        const response = await client.api.post(followUpResponderProbePath, {
-          json: {
+        return await probeExplainerFollowUpResponder(
+          client.rpc,
+          {
             coreId: terminal.coreId,
             terminalAddress: terminal.address,
             agent: conversation.agent,
             conversationId: conversation.id,
           },
-          signal: AbortSignal.any([signal, lease.signal, AbortSignal.timeout(6_000)]),
-          retry: 0,
-          timeout: 6_000,
-          throwHttpErrors: false,
-        });
-        if (!response.ok) return null;
-        const value: unknown = await response.json().catch(() => undefined);
-        const parsed = followUpResponderProbeResponseSchema.safeParse(value);
-        return parsed.success ? parsed.data : null;
+          AbortSignal.any([signal, lease.signal, AbortSignal.timeout(6_000)]),
+        );
       } finally {
         release?.();
       }

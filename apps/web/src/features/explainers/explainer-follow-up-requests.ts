@@ -2,8 +2,6 @@ import {
   EXPLAINERS_PATH,
   explainerVersionSchema,
   followUpAuthorizationBytes,
-  followUpAuthorizationPath,
-  followUpAuthorizationResponseSchema,
   followUpHash,
   followUpLaunchSource,
   followUpSchema,
@@ -20,13 +18,14 @@ import {
   type SelectionAnchor,
   type SignedFollowUp,
 } from "@sigo/explainers/contract";
-import { z } from "zod";
 
 import type { AccountTransport } from "../account/account-transport.ts";
 import { devicePublicKey } from "../environment/device-key.ts";
 import { environmentClient } from "../environment/environment-api.ts";
+import { RemoteAccessRefused } from "../environment/remote-refusal.ts";
 import { canUseWebLease, type WebAccessLease } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
+import { authorizeExplainerFollowUp, FollowUpAuthorizationError } from "./source-comparison-rpc.ts";
 import type { FollowUpComputer, useFollowUpComputers } from "./use-explainer-follow-ups.ts";
 
 export interface AccountFollowUpAccess {
@@ -70,8 +69,6 @@ export function followUpQueueRequest(
     }),
   );
 }
-
-const authorizationErrorSchema = z.object({ code: z.string() });
 
 async function signFollowUp(
   accountId: string,
@@ -142,25 +139,20 @@ async function authorizeFollowUpLaunch(
   });
   const release = client.retainRoute?.();
   try {
-    const response = await client.api.post(followUpAuthorizationPath, {
-      json: { accountId: access.accountId, intentDigest, ...source },
-      signal: AbortSignal.any([access.lease.signal, AbortSignal.timeout(11_000)]),
-      retry: 0,
-      timeout: 11_000,
-      throwHttpErrors: false,
-    });
-    const value: unknown = await response.json().catch(() => undefined);
-    if (!response.ok) {
-      const parsedError = authorizationErrorSchema.safeParse(value);
-      throw new Error(
-        authorizationFailureMessage(
-          computer.name,
-          parsedError.success ? parsedError.data.code : undefined,
-        ),
-      );
-    }
-    const { capability } = followUpAuthorizationResponseSchema.parse(value);
+    const { capability } = await authorizeExplainerFollowUp(
+      client.rpc,
+      { accountId: access.accountId, intentDigest, ...source },
+      AbortSignal.any([access.lease.signal, AbortSignal.timeout(11_000)]),
+    );
     return { capability, ...source };
+  } catch (error) {
+    const code =
+      error instanceof FollowUpAuthorizationError
+        ? error.code
+        : error instanceof RemoteAccessRefused
+          ? error.reason
+          : undefined;
+    throw new Error(authorizationFailureMessage(computer.name, code), { cause: error });
   } finally {
     release?.();
   }

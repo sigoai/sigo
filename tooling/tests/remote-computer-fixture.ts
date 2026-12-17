@@ -15,12 +15,13 @@ import {
   createCertifiedChannelConnector,
   createChannelManager,
   openRelayCarrier,
-  type ChannelManagerOptions,
-  type ChannelRead,
+  type ChannelManager,
 } from "../../contexts/relay/src/channel-client.ts";
-import { CHANNEL_PING_PATH, readEnvironmentLinkETag } from "../../contexts/relay/src/contract.ts";
-import { TERMINAL_RECORDS_PATH } from "../../contexts/terminals/src/contract.ts";
-import { encodeOpenHeader } from "../../packages/daemon-protocol/src/index.ts";
+import { readEnvironmentLinkETag } from "../../contexts/relay/src/contract.ts";
+import {
+  createDaemonRpcSession,
+  type DaemonRpcClient,
+} from "../../packages/daemon-protocol/src/index.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
@@ -32,11 +33,6 @@ import {
   type TestDevice,
 } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
-import {
-  isProtoTestBackend,
-  protoEnvironmentFetch,
-  TERMINAL_RECORDS_MUX_METHOD,
-} from "./proto-backend/index.ts";
 
 const catalog = z.object({
   computers: z.array(z.object({ id: z.string(), online: z.boolean(), local: z.boolean() })),
@@ -103,7 +99,6 @@ export async function fixtureSecureChannel(
   const [directory, token] = await Promise.all([api.readEnvironments(), api.readAccountToken()]);
   const environment = directory.environments.find(({ id }) => id === environmentId);
   if (!environment?.channelKeyCertificate) throw new Error("Missing Environment certificate.");
-  const useProto = isProtoTestBackend();
   const connect = createCertifiedChannelConnector({
     environmentId,
     identityPin: environment.publicKey,
@@ -142,73 +137,21 @@ export async function fixtureSecureChannel(
         ),
     }),
   });
-  const protoOptions: Pick<ChannelManagerOptions, "openProtoRequest" | "openProtoStream"> = useProto
-    ? {
-        openProtoRequest(session, path, body, options) {
-          if (path === CHANNEL_PING_PATH) return undefined;
-          return (async (): Promise<ChannelRead> => {
-            const { response } = await protoEnvironmentFetch(
-              path,
-              JSON.stringify(body ?? {}),
-              session,
-              options.signal ?? new AbortController().signal,
-            );
-            const headers: Record<string, string> = {};
-            response.headers.forEach((value, key) => {
-              headers[key] = value;
-            });
-            return {
-              head: { status: response.status, headers },
-              body: {
-                async *[Symbol.asyncIterator]() {
-                  const reader = response.body?.getReader();
-                  if (!reader) return;
-                  try {
-                    while (true) {
-                      const next = await reader.read();
-                      if (next.done) break;
-                      yield new Uint8Array(next.value);
-                    }
-                  } finally {
-                    await reader.cancel().catch(() => undefined);
-                    reader.releaseLock();
-                  }
-                },
-              },
-            };
-          })();
-        },
-        openProtoStream(session, path, options, signal) {
-          if (path !== TERMINAL_RECORDS_PATH) return undefined;
-          return Promise.resolve().then(() => {
-            signal?.throwIfAborted();
-            const stream = session.openStream({
-              ...options,
-              compressible: false,
-              metadata: encodeOpenHeader({
-                method: TERMINAL_RECORDS_MUX_METHOD,
-                deadlineMs: 0,
-                traceId: "",
-              }),
-            });
-            const cancel = () => stream.reset();
-            signal?.addEventListener("abort", cancel, { once: true });
-            void stream.finished.then(() => signal?.removeEventListener("abort", cancel));
-            return {
-              stream,
-              opened: {
-                head: { status: 200, headers: {} },
-                body: stream.messages,
-              },
-            };
-          });
-        },
-      }
-    : {};
-  return createChannelManager({
+  const manager = createChannelManager({
     connect: (_id, early, signal) => connect(early, signal),
-    ...protoOptions,
   });
+  const rpcSession = createDaemonRpcSession({
+    open: (options, signal) => manager.openRawStream(environmentId, options, signal),
+    isGateError: () => false,
+  });
+  return {
+    ...manager,
+    rpc: rpcSession.rpc,
+    dispose() {
+      rpcSession.close();
+      manager.dispose();
+    },
+  } satisfies ChannelManager & { readonly rpc: DaemonRpcClient };
 }
 
 export async function withComputers(

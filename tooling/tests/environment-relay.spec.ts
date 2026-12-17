@@ -9,6 +9,7 @@ import { accountEnvironmentsSchema } from "#test-fixtures/relay-contract";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createEnvironment, link, readLinkTag } from "../../apps/server/test/environments.ts";
 import { normalizeComputerName } from "../../contexts/environment/src/contract.ts";
+import { EnvironmentStreamService } from "../../packages/daemon-protocol/src/index.ts";
 import { signInAs, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { captureScreen, coreRpc, readProbe, startCore } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
@@ -136,9 +137,8 @@ test("unlinking through the CLI removes the computer and preserves its running t
       await createDevice(),
       true,
     );
-    const witnessResponse = await witness.openRequest(environmentId, "/api/environment/stream", {});
-    expect(witnessResponse.head.status).toBe(200);
-    const frames = witnessResponse.body[Symbol.asyncIterator]();
+    const stream = witness.rpc.serverStream(EnvironmentStreamService.method.streamEnvironment, {});
+    const frames = stream[Symbol.asyncIterator]();
     expect((await frames.next()).done).toBe(false);
     const closed = (async () => {
       while (!(await frames.next()).done) {
