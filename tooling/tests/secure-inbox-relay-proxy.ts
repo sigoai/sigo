@@ -108,7 +108,12 @@ export async function shapeSecureInboxRelay(
         }
         write(host, frame);
       });
-      write(host, request.subarray(0, end + delimiter.length));
+      // permessage-deflate shares one dictionary between messages, so holding a frame while later
+      // ones pass would corrupt them. Without the extension, every frame stands alone.
+      const head = request
+        .toString("latin1", 0, end + delimiter.length)
+        .replace(/\r\nSec-WebSocket-Extensions:[^\r]*/gi, "");
+      write(host, Buffer.from(head, "latin1"));
       outbound(request.subarray(end + delimiter.length));
       browser.on("data", outbound);
       let firstServerFrame = true;

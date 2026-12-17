@@ -65,7 +65,10 @@ describe("reading", () => {
         repositoriesJson: {
           s1: JSON.stringify({
             commonDir: "/repo/.git",
-            checkout: { path: "/repo", branch: "main", head: null, linked: false },
+            branch: "main",
+            head: "abc1234",
+            behind: 0,
+            checkout: { path: "/repo", branch: "main", head: null, behind: 0, linked: false },
             worktrees: [],
           }),
           s3: "{not json",
