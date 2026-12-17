@@ -12,7 +12,7 @@ pub mod store;
 pub mod sync;
 pub mod types;
 
-use crate::paths::sha256_hex;
+use sigo_host_core::{EnvironmentStore, sha256_hex};
 use sigo_types::secret::SecretString;
 use sigo_types::time::{Clock, SystemClock};
 use std::collections::{HashMap, HashSet};
@@ -32,7 +32,6 @@ use sigo_protocol::workspaces::v1::{
 use sigo_service_client::pat::parse_personal_access_token;
 use sigo_service_client::workspaces::WorkspaceQueryInput;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
-use sigo_store::open_query_only_existing;
 use sigo_types::error::codes;
 use tokio::sync::{Notify, watch};
 
@@ -58,7 +57,6 @@ const MAX_IDLE_TIMEOUT_MS: u64 = 3_600_000;
 const DEFAULT_REFRESH_INTERVAL_MS: u64 = 15_000;
 const DEFAULT_SERVICE_DEADLINE_MS: u64 = 2_500;
 const MUTATION_WAIT_MS: u64 = 2_000;
-const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 
 /// Stored account credential returned by the CLI credential store callback.
 #[derive(Debug, Clone)]
@@ -1408,33 +1406,12 @@ struct ActiveAccountLink {
 }
 
 fn read_active_account_link(state_dir: &Path) -> Option<ActiveAccountLink> {
-    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    if !db_path.exists() {
-        return None;
-    }
-    let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2)).ok()?;
-    let has_table: bool = conn
-        .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'account_link'",
-            [],
-            |_| Ok(true),
-        )
-        .unwrap_or(false);
-    if !has_table {
-        return None;
-    }
-    let (service, account_id, unlinked_at): (String, String, Option<i64>) = conn
-        .query_row(
-            "SELECT service, account_id, unlinked_at FROM account_link WHERE singleton = 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
-        .ok()?;
-    if unlinked_at.is_some() {
-        return None;
-    }
+    let link = EnvironmentStore::new(state_dir)
+        .read_active_account_link()
+        .ok()
+        .flatten()?;
     Some(ActiveAccountLink {
-        service,
-        account_id,
+        service: link.service,
+        account_id: link.account_id,
     })
 }

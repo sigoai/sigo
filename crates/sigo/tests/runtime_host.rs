@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sigo_daemon::client::LocalDaemonClient;
+use sigo_host_core::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     BotAvatar, BotImports, BotsServiceClient, CreateBotRequest, DeleteBotRequest,

@@ -8,9 +8,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use sigo_daemon::client::LocalDaemonClient;
-use sigo_daemon::clock::now_ms_u64;
-use sigo_daemon::loopback::{issue_local_owner_token, read_local_owner_info};
+use sigo_host_core::{
+    LocalDaemonClient, issue_local_owner_token, now_ms_u64, read_local_owner_info,
+};
 use sigo_protocol::terminals::v1::{EnvironmentCatalog, ReadScreenRequest, TerminalRef};
 use sigo_records::reference::{
     ReferenceComputer, ReferenceContext, ReferenceLocation, ReferencePane, ReferenceResolution,
@@ -493,9 +493,7 @@ async fn resolve_service_web_origin(service: &ServiceOrigin) -> Option<String> {
     }
 }
 
-fn read_running_local_owner_info(
-    state_dir: &Path,
-) -> Option<sigo_daemon::loopback::LocalOwnerInfo> {
+fn read_running_local_owner_info(state_dir: &Path) -> Option<sigo_host_core::LocalOwnerInfo> {
     let holder = read_instance_holder(state_dir, false).ok().flatten();
     holder.and_then(|_| read_local_owner_info(state_dir))
 }

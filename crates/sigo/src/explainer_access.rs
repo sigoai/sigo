@@ -2,7 +2,7 @@ use std::io::{self, IsTerminal};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
+use sigo_host_core::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::conversations::v1::{
     NativeExplainerAction, NativeExplainerServiceExecuteRequest,
 };

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::agents::inbox::{AgentState, InboxEntry, InboxGroup};
-use crate::paths::ensure_private_socket_dir;
+use sigo_host_core::ensure_private_socket_dir;
 
 pub const CLI_CACHE_DIR: &str = "cli-cache";
 pub const LOCAL_AGENT_CACHE_FILE: &str = "local-agents.json";

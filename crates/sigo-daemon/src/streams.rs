@@ -48,11 +48,11 @@ use crate::handoff::{
 };
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot, SizeEvent};
-use crate::supervisor::SupervisionRegistry;
 use crate::terminal_images::{
     LandingChunk, LandingKind, MachineLandingTarget, MountImages, MountLandingCallbacks,
     TerminalLandingRoute,
 };
+use sigo_host_core::SupervisionRegistry;
 
 /// Detached streams keep draining and retaining their 256 KiB resume ring for 30 seconds.
 const DETACH_GRACE: Duration = Duration::from_secs(30);
@@ -1301,7 +1301,7 @@ impl TerminalStreamManager {
     /// Handles `TerminalService/SendInput` RPC (delivers exact UTF-8 bytes without pressing Enter).
     pub async fn send_input(&self, req: SendInputRequest) -> SendInputResponse {
         tracing::debug!(
-            payload = %crate::logging::RedactedTerminalPayload(req.data.len()),
+            payload = %sigo_host_core::RedactedTerminalPayload(req.data.len()),
             "forwarding terminal input RPC"
         );
         let Some(reference) = req.reference else {

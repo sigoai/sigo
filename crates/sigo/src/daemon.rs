@@ -7,7 +7,6 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use serde::Serialize;
-use sigo_daemon::clock::now_ms_u64;
 use sigo_daemon::core_probe::{
     CoreConfig, CoreReportJson, describe_core_human, format_core_report_json,
 };
@@ -15,14 +14,13 @@ use sigo_daemon::daemon::{
     DaemonOptions, ReplicaCredentialProvider, StartOutcome, record_failure_and_backoff,
     start_daemon,
 };
-use sigo_daemon::handoff::ENV_HANDOFF_PATH;
-use sigo_daemon::loopback::{issue_local_owner_token, local_workbench_url, read_local_owner_info};
-use sigo_daemon::service::{
-    ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState, daemon_registration,
-    install_service, query_service_status, read_service_logs, restart_service, start_service,
+use sigo_daemon::workspace_replica::StoredReplicaCredential;
+use sigo_host_core::{
+    ENV_HANDOFF_PATH, ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState,
+    daemon_registration, install_service, issue_local_owner_token, local_workbench_url, now_ms_u64,
+    query_service_status, read_local_owner_info, read_service_logs, restart_service, start_service,
     stop_service, uninstall_service,
 };
-use sigo_daemon::workspace_replica::StoredReplicaCredential;
 use sigo_store::{HolderRecord, read_instance_holder};
 use tokio::sync::watch;
 
@@ -209,7 +207,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
     }
 
     let state_dir = cli_state_dir();
-    let _ = sigo_daemon::logging::init_daemon_logging(&state_dir);
+    let _ = sigo_host_core::init_daemon_logging(&state_dir);
     let managed = std::env::var("SIGO_DAEMON_MANAGED").as_deref() == Ok("1");
     let handoff_path = std::env::var_os(ENV_HANDOFF_PATH)
         .filter(|v| !v.is_empty())
@@ -256,7 +254,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
         };
         let _remote_updater_guard = if crate::update::resolve_release_feed_config().is_some() {
             let update_state_dir = state_dir.clone();
-            Some(sigo_daemon::updater::register_remote_updater(
+            Some(sigo_host_core::register_remote_updater(
                 &state_dir,
                 Arc::new(move |listening_port| {
                     let dir = update_state_dir.clone();

@@ -1179,14 +1179,10 @@ mod tests {
             trusted_devices: 1,
         };
         {
-            let env_db = rusqlite::Connection::open(state_dir.join("environment.sqlite")).unwrap();
-            env_db
-                .execute_batch(
-                    "CREATE TABLE environment (singleton INTEGER PRIMARY KEY, id TEXT NOT NULL);
-                     CREATE TABLE account_link (singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL, linked_at INTEGER NOT NULL, unlinked_at INTEGER);
-                     INSERT INTO environment (singleton, id) VALUES (1, 'test-env');
-                     INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at) VALUES (1, 'http://127.0.0.1:1', 'test-account', 1000, NULL);",
-                )
+            let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+            env_store.set_environment_id("test-env").unwrap();
+            env_store
+                .save_account_link_at("http://127.0.0.1:1", "test-account", 1000, None, None)
                 .unwrap();
         }
         let scope = ledger::scope(&link);

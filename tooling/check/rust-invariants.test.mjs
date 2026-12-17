@@ -16,6 +16,9 @@ const WORKSPACE_MANIFEST = `[workspace]
 resolver = "3"
 members = ["crates/*"]
 
+[workspace.lints.clippy]
+unwrap_used = "deny"
+
 [workspace.dependencies]
 libc = "0.2"
 serde = "1"
@@ -27,9 +30,9 @@ afterEach(() => {
 });
 
 /** A crate manifest with workspace lints; `extra` adds tables before `[lints]`. */
-function crateManifest(extra = "") {
+function crateManifest(name = "sigo-store", extra = "") {
   return `[package]
-name = "fixture"
+name = "${name}"
 version = "0.1.0"
 edition = "2024"
 ${extra}
@@ -44,10 +47,10 @@ function check(files = {}) {
   roots.push(root);
   const sources = {
     "Cargo.toml": WORKSPACE_MANIFEST,
-    "crates/sigo-platform/Cargo.toml": crateManifest(),
+    "crates/sigo-platform/Cargo.toml": crateManifest("sigo-platform"),
     "crates/sigo-platform/src/lib.rs": `//! Quarantine.\n\n${PLATFORM_DENIES}\npub mod fd;\n`,
     "crates/sigo-platform/tests/fd.rs": "fn raw() { unsafe { close(3) } }\n",
-    "crates/sigo/Cargo.toml": crateManifest(),
+    "crates/sigo/Cargo.toml": crateManifest("sigo"),
     "crates/sigo/src/lib.rs": FORBID,
     "crates/sigo/src/main.rs": `#![cfg_attr(
     not(all(target_os = "linux", target_env = "musl")),
@@ -55,7 +58,7 @@ function check(files = {}) {
 )]
 fn main() { unsafe { configure() } }
 `,
-    "crates/sigo-store/Cargo.toml": crateManifest(),
+    "crates/sigo-store/Cargo.toml": crateManifest("sigo-store"),
     "crates/sigo-store/src/lib.rs": `//! Storage.\n\n${FORBID}\npub mod db;\n`,
     "crates/sigo-store/tests/db.rs": "#[test]\nfn opens() {}\n",
     ...files,
@@ -141,14 +144,14 @@ test("a URL literal does not hide unsafe code after it", () => {
 });
 
 test.each([
-  ["missing", '[package]\nname = "fixture"\nversion = "0.1.0"\nedition = "2024"\n'],
+  ["missing", '[package]\nname = "sigo-store"\nversion = "0.1.0"\nedition = "2024"\n'],
   [
     "disabled",
-    '[package]\nname = "fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[lints]\nworkspace = false\n',
+    '[package]\nname = "sigo-store"\nversion = "0.1.0"\nedition = "2024"\n\n[lints]\nworkspace = false\n',
   ],
   [
     "an interim lint table",
-    '[package]\nname = "fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[lints.clippy]\nunwrap_used = "deny"\n',
+    '[package]\nname = "sigo-store"\nversion = "0.1.0"\nedition = "2024"\n\n[lints.clippy]\nunwrap_used = "deny"\n',
   ],
 ])("a crate manifest with %s workspace lints fails", (_name, manifest) => {
   const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": manifest });
@@ -162,14 +165,17 @@ test.each([
 });
 
 test("a crate manifest inheriting workspace dependencies passes", () => {
-  const manifest = crateManifest(`[dependencies]
+  const manifest = crateManifest(
+    "sigo-store",
+    `[dependencies]
 serde = { workspace = true, features = [
   "derive",
 ] }
 
 [dev-dependencies]
 libc.workspace = true
-`);
+`,
+  );
   const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": manifest });
   assert.equal(status, 0, stderr);
 });
@@ -206,20 +212,25 @@ test.each([
     "dependency 'unknown' is not listed in [workspace.dependencies]",
   ],
 ])("a crate manifest declaring %s fails", (_name, extra, message) => {
-  const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": crateManifest(extra) });
+  const { status, stderr } = check({
+    "crates/sigo-store/Cargo.toml": crateManifest("sigo-store", extra),
+  });
   assert.equal(status, 1);
   assert.ok(stderr.includes(message), stderr);
   assert.match(stderr, /crates\/sigo-store\/Cargo\.toml:\d+: /);
 });
 
 test("a dependency subtable inherits workspace versions", () => {
-  const manifest = crateManifest('[dependencies.serde]\nworkspace = true\nfeatures = ["derive"]\n');
+  const manifest = crateManifest(
+    "sigo-store",
+    '[dependencies.serde]\nworkspace = true\nfeatures = ["derive"]\n',
+  );
   const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": manifest });
   assert.equal(status, 0, stderr);
 });
 
 test("a dependency subtable with a direct version fails", () => {
-  const manifest = crateManifest('[dependencies.serde]\nversion = "1"\n');
+  const manifest = crateManifest("sigo-store", '[dependencies.serde]\nversion = "1"\n');
   const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": manifest });
   assert.equal(status, 1);
   assert.ok(
@@ -233,14 +244,17 @@ test("array tables after dependencies and quoted or subtable workspace dependenc
 [workspace.dependencies.thiserror]
 version = "2"
 `;
-  const manifest = crateManifest(`[dependencies]
+  const manifest = crateManifest(
+    "sigo-store",
+    `[dependencies]
 "serde".workspace = true
 thiserror.workspace = true
 
 [[bin]]
 name = "store-tool"
 path = "src/bin/store_tool.rs"
-`);
+`,
+  );
   const { status, stderr } = check({
     "Cargo.toml": workspace,
     "crates/sigo-store/Cargo.toml": manifest,
@@ -629,4 +643,198 @@ test("raw spawn shrink-only ratchet allows exact counts and rejects increases or
     staleEntry.stderr.includes("remove stale ratchet entry 'crates/sigo-store/src/lib.rs'"),
     staleEntry.stderr,
   );
+});
+
+/** Builds a synthetic multi-crate workspace with workspace path dependencies for Cargo DAG tests. */
+function checkDag(crateDefs) {
+  const workspaceDeps = Object.keys(crateDefs)
+    .map((name) => `${name} = { version = "0.1.0", path = "crates/${name}" }`)
+    .join("\n");
+  const files = {
+    "Cargo.toml": `${WORKSPACE_MANIFEST}${workspaceDeps}\n`,
+  };
+  if ("sigo-types" in crateDefs) {
+    files["proto/sigo/rpc/v1/domain_codes.json"] =
+      `${JSON.stringify({ codes: ["alpha_error"] }, null, 2)}\n`;
+    files["crates/sigo-types/src/error/codes.rs"] = [
+      "// @generated from proto/sigo/rpc/v1/domain_codes.json by tooling/check/domain-codes.mjs.",
+      "// Do not edit by hand; run `node tooling/check/domain-codes.mjs --write`.",
+      "",
+      "//! Canonical Sigo domain error codes (ADR-0081 section 5).",
+      "",
+      'pub const ALPHA_ERROR: &str = "alpha_error";',
+      "",
+      "/// Every canonical domain error code in sorted order.",
+      "pub const ALL: &[&str] = &[",
+      "    ALPHA_ERROR,",
+      "];",
+      "",
+    ].join("\n");
+  }
+  for (const [name, deps] of Object.entries(crateDefs)) {
+    const depLines =
+      deps.length > 0
+        ? `[dependencies]\n${deps.map((d) => `${d}.workspace = true`).join("\n")}\n`
+        : "";
+    files[`crates/${name}/Cargo.toml`] = crateManifest(name, depLines);
+    if (name === "sigo-platform") {
+      files[`crates/${name}/src/lib.rs`] = `${PLATFORM_DENIES}\n`;
+    } else if (name !== "sigo") {
+      files[`crates/${name}/src/lib.rs`] = FORBID;
+    }
+  }
+  return check(files);
+}
+
+test("Cargo DAG allows downward edges and ADR-0082 allowlisted intra-layer edges", () => {
+  const result = checkDag({
+    "sigo-types": [],
+    "sigo-platform": ["sigo-types"],
+    "sigo-channel": ["sigo-types"],
+    "sigo-rpc": ["sigo-channel", "sigo-types"],
+    "sigo-store": ["sigo-types", "sigo-platform"],
+    "sigo-protocol": ["sigo-rpc", "sigo-types"],
+    "sigo-host-core": ["sigo-protocol", "sigo-store", "sigo-platform", "sigo-types"],
+    "sigo-terminal-streams": ["sigo-host-core"],
+    "sigo-workbench": ["sigo-terminal-streams", "sigo-host-core"],
+    "sigo-inbox": ["sigo-host-core"],
+    "sigo-notifications": ["sigo-inbox", "sigo-host-core"],
+    "sigo-model-access": ["sigo-host-core"],
+    "sigo-connectors": ["sigo-host-core"],
+    "sigo-routines": ["sigo-host-core"],
+    "sigo-skills": ["sigo-host-core"],
+    "sigo-bots": [
+      "sigo-model-access",
+      "sigo-connectors",
+      "sigo-routines",
+      "sigo-skills",
+      "sigo-host-core",
+    ],
+    "sigo-daemon": ["sigo-workbench", "sigo-notifications", "sigo-host-core"],
+    "sigo-runtime": ["sigo-bots", "sigo-host-core"],
+    "sigo-cli": ["sigo-host-core", "sigo-inbox"],
+    sigo: ["sigo-cli", "sigo-daemon", "sigo-runtime", "sigo-host-core"],
+  });
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test.each([
+  [
+    "upward Layer 0 -> Layer 1",
+    { "sigo-types": ["sigo-store"], "sigo-store": [] },
+    "sigo-types -> sigo-store",
+  ],
+  [
+    "upward Layer 1 -> Layer 2",
+    { "sigo-store": ["sigo-host-core"], "sigo-host-core": [] },
+    "sigo-store -> sigo-host-core",
+  ],
+  [
+    "upward Layer 2 -> Layer 3",
+    { "sigo-host-core": ["sigo-access"], "sigo-access": [] },
+    "sigo-host-core -> sigo-access",
+  ],
+  [
+    "upward Layer 3 -> Layer 4",
+    { "sigo-access": ["sigo-daemon"], "sigo-daemon": [] },
+    "sigo-access -> sigo-daemon",
+  ],
+  [
+    "disallowed Layer 1 sibling",
+    { "sigo-store": ["sigo-channel"], "sigo-channel": [] },
+    "sigo-store -> sigo-channel",
+  ],
+  [
+    "reversed Layer 2 sibling",
+    { "sigo-protocol": ["sigo-host-core"], "sigo-host-core": [] },
+    "sigo-protocol -> sigo-host-core",
+  ],
+  [
+    "disallowed Layer 3 sibling",
+    { "sigo-access": ["sigo-notifications"], "sigo-notifications": [] },
+    "sigo-access -> sigo-notifications",
+  ],
+  [
+    "reversed Layer 3 allowlisted edge",
+    { "sigo-inbox": ["sigo-notifications"], "sigo-notifications": [] },
+    "sigo-inbox -> sigo-notifications",
+  ],
+  [
+    "forbidden sigo-daemon -> sigo-runtime",
+    { "sigo-daemon": ["sigo-runtime"], "sigo-runtime": [] },
+    "sigo-daemon -> sigo-runtime",
+  ],
+  [
+    "forbidden sigo-daemon -> sigo-bots",
+    { "sigo-daemon": ["sigo-bots"], "sigo-bots": [] },
+    "sigo-daemon -> sigo-bots",
+  ],
+  [
+    "forbidden sigo-daemon -> runtime domain",
+    { "sigo-daemon": ["sigo-model-access"], "sigo-model-access": [] },
+    "sigo-daemon -> sigo-model-access",
+  ],
+  [
+    "forbidden sigo-daemon -> sigo-cli",
+    { "sigo-daemon": ["sigo-cli"], "sigo-cli": [] },
+    "sigo-daemon -> sigo-cli",
+  ],
+  [
+    "forbidden sigo-cli -> sigo-daemon",
+    { "sigo-cli": ["sigo-daemon"], "sigo-daemon": [] },
+    "sigo-cli -> sigo-daemon",
+  ],
+  [
+    "forbidden sigo-cli -> sigo-runtime",
+    { "sigo-cli": ["sigo-runtime"], "sigo-runtime": [] },
+    "sigo-cli -> sigo-runtime",
+  ],
+  [
+    "forbidden sigo-runtime -> sigo-daemon",
+    { "sigo-runtime": ["sigo-daemon"], "sigo-daemon": [] },
+    "sigo-runtime -> sigo-daemon",
+  ],
+  [
+    "forbidden sigo-runtime -> sigo-cli",
+    { "sigo-runtime": ["sigo-cli"], "sigo-cli": [] },
+    "sigo-runtime -> sigo-cli",
+  ],
+])("Cargo DAG rejects %s", (_name, crateDefs, expectedEdge) => {
+  const { status, stderr } = checkDag(crateDefs);
+  assert.equal(status, 1);
+  assert.ok(stderr.includes(expectedEdge), stderr);
+});
+
+test("Cargo DAG rejects unclassified native crates", () => {
+  const { status, stderr } = checkDag({ "sigo-mystery": [] });
+  assert.equal(status, 1);
+  assert.ok(stderr.includes("sigo-mystery"), stderr);
+});
+
+test("Cargo DAG shrink-only ratchet allows listed legacy edge and fails when stale", async () => {
+  const { validateCargoDagGraph } = await import("./rust-invariants.mjs");
+  const graphWithLegacyEdge = {
+    crates: [
+      { name: "sigo-store", manifest: "crates/sigo-store/Cargo.toml", deps: ["sigo-channel"] },
+      { name: "sigo-channel", manifest: "crates/sigo-channel/Cargo.toml", deps: [] },
+    ],
+  };
+  assert.deepEqual(
+    validateCargoDagGraph(graphWithLegacyEdge, {
+      ratchetEdges: new Set(["sigo-store -> sigo-channel"]),
+    }),
+    [],
+  );
+
+  const graphAfterRemoval = {
+    crates: [
+      { name: "sigo-store", manifest: "crates/sigo-store/Cargo.toml", deps: [] },
+      { name: "sigo-channel", manifest: "crates/sigo-channel/Cargo.toml", deps: [] },
+    ],
+  };
+  const stale = validateCargoDagGraph(graphAfterRemoval, {
+    ratchetEdges: new Set(["sigo-store -> sigo-channel"]),
+  });
+  assert.equal(stale.length, 1);
+  assert.ok(stale[0].includes("stale DAG ratchet entry 'sigo-store -> sigo-channel'"), stale[0]);
 });

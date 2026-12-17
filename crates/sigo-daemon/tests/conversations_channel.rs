@@ -21,16 +21,15 @@ use sigo_daemon::chat_bridge::{
 };
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::layout::LayoutManager;
-use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_daemon::peer::{PeerCredentials, identify_unix_peer, read_process_identity};
 use sigo_daemon::relay_link::RelayState;
 use sigo_daemon::rpc_router::DaemonRouter;
 use sigo_daemon::rpc_server::DaemonRpcState;
 use sigo_daemon::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use sigo_daemon::streams::TerminalStreamManager;
-use sigo_daemon::supervisor::SupervisionRegistry;
 use sigo_daemon::workspace_replica::WorkspaceReplicaManager;
 use sigo_daemon::worktree::WorktreeManager;
+use sigo_host_core::{EnvironmentStore, SupervisionRegistry, ensure_private_socket_dir};
 use sigo_protocol::conversations::v1::{
     ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConfigFailureReason,
     ConversationsServiceClient, GetCallerContextRequest, ImageCancel, ImageSlice, ListCommands,
@@ -498,23 +497,11 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
 
     let publisher_account = "publisher-test-account";
     let publisher_service = "https://publisher.test";
-    sigo_daemon::account_link::load_or_create_environment_id(&state_dir).unwrap();
-    let environment_db = rusqlite::Connection::open(state_dir.join("environment.sqlite")).unwrap();
-    environment_db
-        .execute_batch(
-            "CREATE TABLE account_link (
-            singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL,
-            linked_at INTEGER NOT NULL, unlinked_at INTEGER
-        );",
-        )
+    let env_store = EnvironmentStore::new(&state_dir);
+    env_store.load_or_create_environment_id().unwrap();
+    env_store
+        .save_account_link_at(publisher_service, publisher_account, 1, None, None)
         .unwrap();
-    environment_db
-        .execute(
-            "INSERT INTO account_link VALUES (1, ?1, ?2, 1, NULL)",
-            [publisher_service, publisher_account],
-        )
-        .unwrap();
-    drop(environment_db);
     let rpc_state = build_rpc_state(state_dir.clone(), core_socket, claude_home.clone());
     let env_id = rpc_state.environment_id();
 

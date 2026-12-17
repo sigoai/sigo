@@ -11,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, params};
 use serde::Deserialize;
 use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
@@ -20,16 +19,15 @@ use sigo_channel::crypto::AwsLcDeviceSigner;
 use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::loopback::{issue_local_owner_token, read_local_owner_info};
-use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_daemon::relay_link::read_environment_snapshot;
 use sigo_daemon::relay_responder::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL,
     load_or_rotate_channel_keys, relay_data_channel_to_carrier,
 };
+use sigo_host_core::{EnvironmentStore, LocalDaemonClient, ensure_private_socket_dir};
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, PingRequest, PingResponse, RelayHealthState,
@@ -439,43 +437,18 @@ fn seed_linked_environment_db(
     account_name: &str,
     signer: &EnvironmentSigner,
 ) {
-    let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS environment (
-            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-            id TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS relay_identity (
-            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-            secret BLOB NOT NULL,
-            public TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS account_link (
-            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-            service TEXT NOT NULL,
-            account_id TEXT NOT NULL,
-            linked_at INTEGER NOT NULL,
-            unlinked_at INTEGER,
-            account_name TEXT
-        );",
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT OR REPLACE INTO environment (singleton, id) VALUES (1, ?1)",
-        params![environment_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT OR REPLACE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-        params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT OR REPLACE INTO account_link (singleton, service, account_id, linked_at, unlinked_at, account_name)
-         VALUES (1, ?1, ?2, ?3, NULL, ?4)",
-        params![service_origin, account_id, SystemClock.now().0, account_name],
-    )
-    .unwrap();
+    let env_store = EnvironmentStore::new(state_dir);
+    env_store.set_environment_id(environment_id).unwrap();
+    env_store.save_relay_identity(signer).unwrap();
+    env_store
+        .save_account_link_at(
+            service_origin,
+            account_id,
+            SystemClock.now().0,
+            None,
+            Some(account_name),
+        )
+        .unwrap();
 }
 
 #[tokio::test]

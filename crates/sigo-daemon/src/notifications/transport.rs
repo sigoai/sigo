@@ -3,7 +3,7 @@
 //! (ADR-0007, SIGO-80, SIGO-81, SIGO-82, SIGO-83, SIGO-862).
 
 use crate::clock::now_ms_u64;
-use crate::paths::sha256_hex;
+use sigo_host_core::sha256_hex;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;

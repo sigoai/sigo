@@ -4,62 +4,19 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use sigo_service_client::signing::EnvironmentSigner;
+use sigo_host_core::{EnvironmentStore, LinkedEnvironmentSigner};
+use sigo_service_client::ServiceClient;
 use sigo_service_client::webhooks::{RegisterWebhookRouteRequest, SealedWebhookDeliveryJson};
-use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_store::open_query_only_existing;
-use sigo_types::secret::SecretBytes;
 
 use crate::routines::crypto::build_webhook_hooks_origin;
 
-const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(8);
 
-#[derive(Debug, Clone)]
-struct EnvironmentLinkCredentials {
-    environment_id: String,
-    service_origin: ServiceOrigin,
-    signer: std::sync::Arc<EnvironmentSigner>,
-}
-
-fn read_environment_credentials(state_dir: &Path) -> Option<EnvironmentLinkCredentials> {
-    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    if !db_path.exists() {
-        return None;
-    }
-    let conn = open_query_only_existing(&db_path, -1024, Duration::from_millis(500)).ok()?;
-
-    let environment_id: String = conn
-        .query_row("SELECT id FROM environment WHERE singleton = 1", [], |r| {
-            r.get(0)
-        })
-        .ok()?;
-    let (service_origin_str, unlinked_at): (String, Option<i64>) = conn
-        .query_row(
-            "SELECT service, unlinked_at FROM account_link WHERE singleton = 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .ok()?;
-    if unlinked_at.is_some() {
-        return None;
-    }
-    let pkcs8 = conn
-        .query_row(
-            "SELECT secret FROM relay_identity WHERE singleton = 1",
-            [],
-            |r| r.get(0).map(SecretBytes::new),
-        )
-        .ok()?;
-
-    let service_origin = ServiceOrigin::parse(&service_origin_str).ok()?;
-    let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
-
-    Some(EnvironmentLinkCredentials {
-        environment_id,
-        service_origin,
-        signer: std::sync::Arc::new(signer),
-    })
+fn read_environment_credentials(state_dir: &Path) -> Option<LinkedEnvironmentSigner> {
+    EnvironmentStore::new(state_dir)
+        .read_linked_signer()
+        .ok()
+        .flatten()
 }
 
 /// Thin Relay webhook HTTP bridge reading environment link metadata on demand.

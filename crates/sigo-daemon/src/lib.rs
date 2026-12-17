@@ -7,7 +7,6 @@ pub mod account_link;
 pub mod agent_context;
 pub mod agents;
 pub mod chat_bridge;
-pub mod client;
 pub mod clock;
 pub mod cloud_host;
 pub mod computer;
@@ -17,21 +16,17 @@ pub mod core_probe;
 pub mod daemon;
 pub mod environment_projection;
 pub mod environment_service;
-pub mod environment_store;
 pub mod explainer_follow_ups;
 mod explainer_native;
 pub mod explainer_outbox;
 pub mod explainer_sources;
 pub mod files;
 pub mod handoff;
-pub mod health;
 pub mod layout;
 pub mod live_preview;
-pub mod logging;
 pub mod loopback;
 pub mod notifications;
 pub mod operation_approvals;
-pub mod paths;
 pub mod peer;
 pub mod relay_link;
 pub mod relay_responder;
@@ -41,12 +36,9 @@ pub mod rpc_auth;
 pub mod rpc_router;
 pub mod rpc_server;
 pub mod runtime_supervisor;
-pub mod service;
 pub mod streams;
-pub mod supervisor;
 pub mod terminal_directory;
 pub mod terminal_images;
-pub mod updater;
 pub mod workbench;
 pub mod workspace_replica;
 pub mod worktree;
@@ -67,16 +59,16 @@ mod tests {
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
-    use crate::client::{LocalClientError, LocalDaemonClient};
     use crate::core_probe::CoreConfig;
     use crate::daemon::{DaemonOptions, StartOutcome, start_daemon};
-    use crate::paths::ensure_private_socket_dir;
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
     use crate::relay_responder::serve_mux_session;
     use crate::rpc_router::DaemonRouter;
     use crate::rpc_server::DaemonRpcState;
-    use crate::supervisor::SupervisionRegistry;
+    use sigo_host_core::{
+        LocalClientError, LocalDaemonClient, SupervisionRegistry, ensure_private_socket_dir,
+    };
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(

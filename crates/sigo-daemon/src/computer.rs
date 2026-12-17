@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use rusqlite::{Connection, params};
+use rusqlite::params;
 use sigo_protocol::access::v1::{
     ListOwnerDevicesResponse, PendingApproval, RevokedDevice, TrustedDevice,
 };
@@ -17,11 +17,11 @@ use sigo_store::open_query_only_existing;
 use sigo_types::error::codes;
 use sigo_types::time::{Clock, SystemClock};
 
-use crate::environment_store::{EnvironmentStoreError, acquire_account_link_lock};
 use crate::relay_link::{RelayState, read_environment_snapshot};
+use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 
-const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
+const ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(12);
 
 fn error_response(code: &str) -> MutateEnvironmentResponse {
     MutateEnvironmentResponse {
@@ -39,18 +39,12 @@ pub fn mark_account_link_unlinked_cas(
     linked_at: i64,
     unlinked_at_ms: i64,
 ) -> Result<bool, EnvironmentStoreError> {
-    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    if !db_path.exists() {
-        return Ok(false);
-    }
-    let conn = Connection::open(&db_path)?;
-    let _ = conn.busy_timeout(Duration::from_secs(5));
-    let updated = conn.execute(
-        "UPDATE account_link SET unlinked_at = ?1
-         WHERE singleton = 1 AND service = ?2 AND account_id = ?3 AND linked_at = ?4 AND unlinked_at IS NULL",
-        params![unlinked_at_ms, service, account_id, linked_at],
-    )?;
-    Ok(updated > 0)
+    EnvironmentStore::new(state_dir).mark_account_link_unlinked_cas(
+        service,
+        account_id,
+        linked_at,
+        unlinked_at_ms,
+    )
 }
 
 /// Executes `EnvironmentService/MutateEnvironment` (rename/unlink with remote-write gating).
@@ -99,9 +93,11 @@ pub async fn handle_mutate_environment(
     }
 
     // Acquire account-link.lock on a blocking worker thread so we never stall Tokio workers.
-    let lock_dir = state_dir.to_path_buf();
-    let Ok(Ok(_lock)) =
-        tokio::task::spawn_blocking(move || acquire_account_link_lock(&lock_dir)).await
+    let lock_store = EnvironmentStore::new(state_dir);
+    let Ok(Ok(_lock)) = tokio::task::spawn_blocking(move || {
+        lock_store.acquire_account_link_lock(ACCOUNT_LINK_LOCK_TIMEOUT)
+    })
+    .await
     else {
         return error_response(codes::FAILED);
     };

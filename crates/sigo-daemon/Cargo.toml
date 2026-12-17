@@ -18,9 +18,9 @@ serde_json.workspace = true
 sha2.workspace = true
 sigo-channel.workspace = true
 sigo-explainer-capture.workspace = true
+sigo-host-core.workspace = true
 sigo-protocol.workspace = true
 sigo-records.workspace = true
-sigo-release.workspace = true
 sigo-rpc.workspace = true
 sigo-service-client.workspace = true
 sigo-store.workspace = true
@@ -39,7 +39,6 @@ tokio = { workspace = true, features = [
 tokio-tungstenite = { workspace = true, features = ["handshake"] }
 tokio-util.workspace = true
 tracing.workspace = true
-tracing-subscriber = { workspace = true, features = ["fmt", "registry", "std"] }
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 zeroize.workspace = true
@@ -54,7 +53,6 @@ sigo-platform = { workspace = true, features = [
   "net",
   "peer-auth",
   "process",
-  "service",
   "tty",
 ] }
 

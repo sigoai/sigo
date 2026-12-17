@@ -30,10 +30,9 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::client::{LocalClientError, LocalDaemonClient};
-use crate::handoff::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE};
 use crate::health::record_startup_failure;
-use crate::loopback::read_local_owner_info;
-use crate::paths::{current_euid, runtime_store_dir};
+use crate::local_owner::read_local_owner_info;
+use crate::paths::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE, current_euid, runtime_store_dir};
 use crate::service::{resolve_current_runtime, verify_runtime_signature};
 
 /// Internal CLI flag invoked on the staged candidate executable to rehearse store migrations on a copy.

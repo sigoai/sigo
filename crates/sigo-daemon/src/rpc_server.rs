@@ -38,17 +38,18 @@ use crate::notifications::NotificationsManager;
 use crate::operation_approvals::{
     ApprovalExecutionOutcome, OperationApprovalFacts, OperationApprovals,
 };
-use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_socket_endpoint};
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
-use crate::supervisor::SupervisionRegistry;
 use crate::terminal_directory::TerminalDirectoryManager;
 use crate::workspace_replica::WorkspaceReplicaManager;
 use crate::worktree::WorktreeManager;
+use sigo_host_core::{
+    SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
+};
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
 pub struct RestartRequest {

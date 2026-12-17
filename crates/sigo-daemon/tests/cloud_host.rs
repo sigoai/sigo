@@ -11,9 +11,8 @@ use std::time::Duration;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use sigo_daemon::cloud_host::{CloudHostConfig, CloudHostReporter, QuotaFlushHook};
-use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_daemon::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
-use sigo_daemon::supervisor::SupervisionRegistry;
+use sigo_host_core::{EnvironmentStore, SupervisionRegistry, ensure_private_socket_dir};
 use sigo_service_client::cloud::{CloudEnvironmentState, CloudWakeOutcome};
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
@@ -44,29 +43,12 @@ fn seed_environment_sqlite(
     account_id: &str,
     signer: &EnvironmentSigner,
 ) {
-    let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE environment (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);
-         CREATE TABLE account_link (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), service TEXT NOT NULL, account_id TEXT NOT NULL, linked_at INTEGER NOT NULL, unlinked_at INTEGER);
-         CREATE TABLE relay_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), secret BLOB NOT NULL, public TEXT NOT NULL);",
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO environment (singleton, id) VALUES (1, ?1)",
-        params![env_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at)
-         VALUES (1, ?1, ?2, ?3, NULL)",
-        params![service_origin, account_id, SystemClock.now().0],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-        params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
-    )
-    .unwrap();
+    let env_store = EnvironmentStore::new(state_dir);
+    env_store.set_environment_id(env_id).unwrap();
+    env_store
+        .save_account_link_at(service_origin, account_id, SystemClock.now().0, None, None)
+        .unwrap();
+    env_store.save_relay_identity(signer).unwrap();
 }
 
 fn seed_scheduled_routine(state_dir: &Path, next_run_at_ms: i64) {

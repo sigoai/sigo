@@ -12,7 +12,7 @@ use sigo_daemon::agents::inbox::{AgentState, InboxEntry, entry_from_proto};
 use sigo_daemon::agents::projection::{
     MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
 };
-use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
+use sigo_host_core::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::access::v1::{
     ApproveOwnerDeviceRequest, PendingApproval, RevokedDevice, TrustedDevice,
 };

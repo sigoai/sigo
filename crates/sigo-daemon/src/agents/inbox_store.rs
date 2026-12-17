@@ -24,7 +24,7 @@ use crate::agents::inbox::{
 };
 use crate::agents::projection::AgentProjectionManager;
 use crate::clock::unsigned_ms;
-use crate::supervisor::SupervisionRegistry;
+use sigo_host_core::SupervisionRegistry;
 
 /// SQLite filename shared with the Host daemon notifications store (`inbox-marks.ts`).
 pub const NOTIFICATIONS_DB_FILE: &str = "notifications.sqlite";
@@ -700,7 +700,7 @@ mod tests {
 
     use super::*;
     use crate::agents::inbox::{CoreTerminals, project_inbox};
-    use crate::paths::ensure_private_socket_dir;
+    use sigo_host_core::ensure_private_socket_dir;
 
     fn temp_dir(label: &str) -> PathBuf {
         let dir =

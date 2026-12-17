@@ -8,7 +8,7 @@ use sigo_protocol::environment::v1::{
     CoreDiagnostics, CoreHealthState, CoreSourceKind, DegradedCapabilityCode,
 };
 
-use crate::supervisor::SupervisionRegistry;
+use sigo_host_core::SupervisionRegistry;
 
 const CORE_PROBE_TIMEOUT: Duration = Duration::from_millis(1_500);
 

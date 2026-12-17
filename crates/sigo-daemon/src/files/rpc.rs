@@ -1110,14 +1110,14 @@ pub(crate) mod tests {
     use crate::agents::projection::AgentProjectionManager;
     use crate::core_probe::CoreConfig;
     use crate::files::local_source::ResolvedLocalRoot;
-    use crate::paths::ensure_private_socket_dir;
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
     use crate::rpc_router::DaemonRouter;
     use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
     use crate::streams::TerminalStreamManager;
-    use crate::supervisor::SupervisionRegistry;
     use crate::workspace_replica::WorkspaceReplicaManager;
+    use sigo_host_core::SupervisionRegistry;
+    use sigo_host_core::ensure_private_socket_dir;
 
     fn spawn_router_dispatch(
         session: MuxSession,

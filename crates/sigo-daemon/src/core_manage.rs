@@ -13,7 +13,7 @@ use std::os::unix::fs::FileTypeExt;
 
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalListParams;
-use rusqlite::params;
+use sigo_host_core::{EnvironmentStore, EnvironmentStoreError, SupervisionRegistry};
 use sigo_protocol::environment::v1::{
     CoreCandidate, CoreDiagnostics, CoreHealthState, CoreLogEntry, CoreManagementService,
     CorePowerEventKind, CorePowerState, CoreReport, CoreSelectOutcome, CoreSource, CoreSourceKind,
@@ -24,7 +24,6 @@ use sigo_protocol::environment::v1::{
     ReportCorePowerResponse, SelectCoreRequest, SelectCoreResponse,
 };
 use sigo_rpc::{StatusCode, Trailer};
-use sigo_store::open_query_only_existing;
 use sigo_types::error::codes;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
@@ -34,12 +33,9 @@ use tokio::sync::watch;
 
 use crate::account_link::AccountLinkError;
 use crate::core_probe::CoreConfig;
-use crate::environment_store::{EnvironmentStoreError, open_environment_db_rw};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_server::DaemonRpcState;
-use crate::supervisor::SupervisionRegistry;
 
-const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const MAX_CORE_SOCKET_PATH: usize = 4096;
 const MAX_LOG_ENTRIES: usize = 200;
 const MAX_LOG_SOCKET_LEN: usize = 256;
@@ -140,7 +136,7 @@ pub fn scan_local_core_sockets() -> Vec<PathBuf> {
     }
     #[cfg(target_os = "linux")]
     {
-        let run_user = PathBuf::from(format!("/run/user/{}", crate::paths::current_euid()));
+        let run_user = PathBuf::from(format!("/run/user/{}", sigo_host_core::current_euid()));
         if !runtime_roots.contains(&run_user) {
             runtime_roots.push(run_user);
         }
@@ -242,48 +238,17 @@ fn is_candidate_socket(path: &Path) -> bool {
 
 /// Reads the persisted core selection from `<state_dir>/environment.sqlite` without mutating disk.
 pub fn read_saved_core_selection(state_dir: &Path) -> Option<PathBuf> {
-    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    if !db_path.exists() {
-        return None;
-    }
-    let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2)).ok()?;
-    let has_table: bool = conn
-        .query_row(
-            "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'core_selection'",
-            [],
-            |_| Ok(true),
-        )
-        .unwrap_or(false);
-    if !has_table {
-        return None;
-    }
-    let socket: String = conn
-        .query_row(
-            "SELECT socket FROM core_selection WHERE singleton = 1",
-            [],
-            |row| row.get(0),
-        )
-        .ok()?;
+    let socket = EnvironmentStore::new(state_dir)
+        .read_core_selection()
+        .ok()
+        .flatten()?;
     validate_core_socket_path(&socket).ok().map(PathBuf::from)
 }
 
 /// Persists the selected core socket into `<state_dir>/environment.sqlite`.
 pub fn save_core_selection(state_dir: &Path, socket: &str) -> Result<(), SelectCoreError> {
     let validated = validate_core_socket_path(socket).map_err(SelectCoreError::InvalidRequest)?;
-    let conn = open_environment_db_rw(state_dir)?;
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS core_selection (
-            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-            socket TEXT NOT NULL,
-            selected_at INTEGER NOT NULL
-        );",
-    )
-    .map_err(EnvironmentStoreError::from)?;
-    conn.execute(
-        "INSERT OR REPLACE INTO core_selection (singleton, socket, selected_at) VALUES (1, ?1, ?2)",
-        params![validated, SystemClock.now().0],
-    )
-    .map_err(EnvironmentStoreError::from)?;
+    EnvironmentStore::new(state_dir).save_core_selection(&validated)?;
     Ok(())
 }
 
@@ -1033,7 +998,7 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
-    use crate::paths::ensure_private_socket_dir;
+    use sigo_host_core::ensure_private_socket_dir;
 
     fn temp_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -1445,7 +1410,7 @@ mod tests {
                 SessionOptions::default(),
             );
             let local_peer = crate::peer::PeerCredentials {
-                uid: crate::paths::current_euid(),
+                uid: sigo_host_core::current_euid(),
                 pid: std::process::id(),
                 start_time_us: 1,
                 is_local_owner: true,

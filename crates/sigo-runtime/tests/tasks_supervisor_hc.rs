@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use rusqlite::{Connection, params};
 use serde_json::Value;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_host_core::EnvironmentStore;
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, BotAvatar, BotsServiceClient, CorrectDelegatedAnswerRequest,
     CreateBotRequest, CreateBotTaskRequest, GetBotInboxRequest, GetBotRequest, ListBotTasksRequest,
@@ -86,20 +86,9 @@ impl Drop for IsolatedCore {
 }
 
 fn write_core_selection(state_dir: &Path, socket: &Path) {
-    let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS core_selection (
-            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-            socket TEXT NOT NULL,
-            selected_at INTEGER NOT NULL
-        );",
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT OR REPLACE INTO core_selection (singleton, socket, selected_at) VALUES (1, ?1, 1000)",
-        params![socket.to_string_lossy().as_ref()],
-    )
-    .unwrap();
+    EnvironmentStore::new(state_dir)
+        .save_core_selection(&socket.to_string_lossy())
+        .unwrap();
 }
 
 async fn poll_until<F, Fut, T>(timeout: Duration, mut f: F) -> T

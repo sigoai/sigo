@@ -2289,6 +2289,7 @@ dependencies = [
  "sha2",
  "sigo-channel",
  "sigo-daemon",
+ "sigo-host-core",
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",
@@ -2340,10 +2341,10 @@ dependencies = [
  "sha2",
  "sigo-channel",
  "sigo-explainer-capture",
+ "sigo-host-core",
  "sigo-platform",
  "sigo-protocol",
  "sigo-records",
- "sigo-release",
  "sigo-rpc",
  "sigo-service-client",
  "sigo-store",
@@ -2353,7 +2354,6 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "tracing",
- "tracing-subscriber",
  "url",
  "uuid",
  "zeroize",
@@ -2373,6 +2373,34 @@ dependencies = [
  "tokio",
  "url",
  "webpki-roots",
+]
+
+[[package]]
+name = "sigo-host-core"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "prost",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-release",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "zeroize",
 ]
 
 [[package]]
@@ -2464,6 +2492,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sigo-channel",
+ "sigo-host-core",
  "sigo-platform",
  "sigo-protocol",
  "sigo-rpc",

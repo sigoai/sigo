@@ -1,0 +1,76 @@
+//! Shared Layer 2 host infrastructure for Sigo (ADR-0082).
+//!
+//! Owns the canonical `environment.sqlite` schema and queries, host path and socket inspection,
+//! owner-only startup health records, module supervision registry, Local owner credentials and
+//! web-assets resolution, redacting rotating log initialization, Unix-socket `LocalDaemonClient`,
+//! OS service management facade, and signed release updater primitives.
+
+#![forbid(unsafe_code)]
+
+mod client;
+mod environment_store;
+mod health;
+mod local_owner;
+mod logging;
+mod paths;
+mod service;
+mod supervisor;
+mod updater;
+
+pub use client::{LocalClientError, LocalDaemonClient};
+pub use environment_store::{
+    AccountLinkLock, AccountLinkRecord, ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN,
+    EnvironmentLinkSnapshot, EnvironmentStore, EnvironmentStoreError, LinkedEnvironmentSigner,
+    StoredChannelKey, StoredChannelKeyPair, StoredRelayIdentity, normalize_environment_name,
+    resolve_environment_name,
+};
+pub use health::{
+    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DaemonExitClass, RuntimeVersion,
+    STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, record_startup_failure,
+    record_startup_serving, startup_retry_delay_ms, startup_retry_delay_ms_with_bounds,
+};
+pub use local_owner::{
+    LOCAL_CREDENTIAL_FILE, LOCAL_OWNER_KEY_FILE, LOCAL_TOKEN_TTL_MS, LocalOwnerAuth,
+    LocalOwnerInfo, is_loopback_origin, issue_local_owner_token, load_or_create_local_owner_secret,
+    local_owner_cookie_name, local_workbench_url, read_local_owner_info,
+    resolve_runtime_store_web_assets_in, resolve_web_assets_dir,
+};
+pub use logging::{
+    DAEMON_LOG_DIR_NAME, DAEMON_LOG_FILE_NAME, DEFAULT_MAX_LOG_FILE_BYTES, DEFAULT_MAX_LOG_FILES,
+    LogRotationConfig, MAX_LOG_LINE_BYTES, RUNTIME_LOG_FILE_NAME, RedactedTerminalPayload,
+    RedactingEventWriter, RotatingOwnerLogWriter, build_daemon_subscriber, daemon_log_path,
+    init_daemon_logging, init_runtime_logging, parse_log_filter, read_daemon_log_tail,
+    redact_log_message, rotated_log_path, runtime_log_path,
+};
+#[cfg(unix)]
+pub use paths::current_euid;
+pub use paths::{
+    DAEMON_SOCKET_FILE, DEFAULT_STATE_DIR_NAME, ENV_HANDOFF_PATH, HANDOFF_STATE_FILE,
+    MAX_DIRECT_SOCKET_PATH_BYTES, SocketEndpoint, SocketPermissionError, canonical_path,
+    default_state_dir, ensure_private_socket_dir, fallback_socket_dir, inspect_native_socket,
+    now_ms_u64, resolve_socket_endpoint, runtime_store_dir, sha256_hex,
+};
+pub use service::{
+    ASSOCIATED_BUNDLE_ID, InstallServiceOutcome, LEGACY_TS_SERVICE_PREFIX, RUST_SERVICE_PREFIX,
+    ServiceController, ServiceError, ServiceManagerKind, ServiceRegistration, ServiceState,
+    ServiceStatus, daemon_registration, ensure_interactive_definition, has_service_definition,
+    install_service, query_service_status, query_systemd_linger, read_service_logs,
+    render_launchd_plist, render_systemd_unit, resolve_current_runtime, restart_service,
+    start_service, stop_service, systemd_user_dir, uninstall_service,
+    unregister_legacy_ts_services, unregister_legacy_ts_services_with, verify_runtime_signature,
+    verify_runtime_signature_with, write_service_definition,
+};
+pub use supervisor::{DegradedCode, SupervisionRegistry, degraded_code_str};
+pub use updater::{
+    ActivationOutcome, CutoverOptions, ENV_CUTOVER_FALLBACK_EXE, INTERNAL_CUTOVER_ARGUMENT,
+    INTERNAL_MIGRATE_ARGUMENT, MIGRATION_PROGRESS_PREFIX, MigrationRehearsalOptions,
+    MigrationRehearsalResult, PlatformVerifier, REHEARSED_SQLITE_STORES,
+    REMOTE_RUNTIME_UPDATE_FEATURE, RemoteUpdateCallback, RemoteUpdateError, RemoteUpdaterGuard,
+    RuntimeInstallResult, RuntimeStoreTransaction, StagedCandidateHandoff, UpdateError,
+    activate_staged_candidate, default_platform_verifier, get_remote_updater, has_remote_updater,
+    install_bundled_runtime, install_verified_archive_release, installed_runtime_version,
+    is_valid_version_link, noop_platform_verifier, register_remote_updater,
+    rehearse_store_migrations_on_copy, run_internal_runtime_cutover,
+    spawn_detached_runtime_cutover, stage_and_rehearse_verified_archive, stage_bundled_release,
+    stage_verified_archive, swap_symlink, unregister_remote_updater,
+};

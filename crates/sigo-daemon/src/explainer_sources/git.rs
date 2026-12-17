@@ -6,7 +6,7 @@ use url::Url;
 
 use crate::files::local_source::{GitRunOutcome, run_local_git_full};
 use crate::files::remote_machine::build_hardened_readonly_git_args;
-use crate::paths::sha256_hex;
+use sigo_host_core::sha256_hex;
 
 use super::{SourceError, is_oid};
 

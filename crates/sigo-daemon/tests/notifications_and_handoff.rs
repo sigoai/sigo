@@ -32,7 +32,7 @@ use sigo_daemon::relay_link::RelayState;
 use sigo_daemon::rpc_router::DaemonRouter;
 use sigo_daemon::rpc_server::DaemonRpcState;
 use sigo_daemon::streams::TerminalStreamManager;
-use sigo_daemon::supervisor::SupervisionRegistry;
+use sigo_host_core::{EnvironmentStore, SupervisionRegistry};
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::notifications::v1::{
     HandoffTerminalTarget, InboxOpenStatus, NotificationsServiceClient, OpenInboxFromPushRequest,
@@ -349,43 +349,12 @@ fn seed_trusted_device(state_dir: &Path, device_id: &str) {
 
 fn seed_linked_environment(state_dir: &Path, env_id: &str, service_origin: &str) {
     let signer = EnvironmentSigner::generate().unwrap();
-    let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE IF NOT EXISTS environment (
-           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-           id TEXT NOT NULL
-         );
-         CREATE TABLE IF NOT EXISTS relay_identity (
-           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-           secret BLOB NOT NULL,
-           public TEXT NOT NULL
-         );
-         CREATE TABLE IF NOT EXISTS account_link (
-           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-           service TEXT NOT NULL,
-           account_id TEXT NOT NULL,
-           account_name TEXT,
-           linked_at INTEGER NOT NULL,
-           unlinked_at INTEGER
-         );",
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT OR REPLACE INTO environment (singleton, id) VALUES (1, ?1)",
-        params![env_id],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT OR REPLACE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-        params![signer.pkcs8_der().expose_secret(), signer.public_key_b64u()],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT OR REPLACE INTO account_link (singleton, service, account_id, account_name, linked_at, unlinked_at)
-         VALUES (1, ?1, 'acct-1', 'Ada', ?2, NULL)",
-        params![service_origin, now_ms() as i64],
-    )
-    .unwrap();
+    let env_store = EnvironmentStore::new(state_dir);
+    env_store.set_environment_id(env_id).unwrap();
+    env_store.save_relay_identity(&signer).unwrap();
+    env_store
+        .save_account_link_at(service_origin, "acct-1", now_ms() as i64, None, Some("Ada"))
+        .unwrap();
 }
 
 fn build_rpc_state(

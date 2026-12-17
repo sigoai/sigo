@@ -732,7 +732,6 @@ pub(crate) mod tests {
 
     use base64::Engine as _;
     use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    use rusqlite::{Connection, params};
     use sha2::{Digest, Sha256};
     use sigo_channel::carrier::memory_carrier_pair;
     use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner};
@@ -754,7 +753,6 @@ pub(crate) mod tests {
 
     use crate::access::AccessManager;
     use crate::core_probe::CoreConfig;
-    use crate::paths::ensure_private_socket_dir;
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
     use crate::relay_responder::{
@@ -764,7 +762,8 @@ pub(crate) mod tests {
     use crate::rpc_router::DaemonRouter;
     use crate::rpc_server::DaemonRpcState;
     use crate::streams::TerminalStreamManager;
-    use crate::supervisor::SupervisionRegistry;
+    use sigo_host_core::SupervisionRegistry;
+    use sigo_host_core::ensure_private_socket_dir;
 
     pub(crate) fn make_rpc_state(state_dir: &Path, env_id: &str) -> Arc<DaemonRpcState> {
         let core_config = CoreConfig {
@@ -863,25 +862,9 @@ pub(crate) mod tests {
 
         // Persist environment.id and relay_identity to verify QR payload field parity.
         {
-            let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-            conn.execute_batch(
-                "CREATE TABLE environment (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);
-                 CREATE TABLE relay_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), secret BLOB NOT NULL, public TEXT NOT NULL);",
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO environment (singleton, id) VALUES (1, ?1)",
-                params![env_id],
-            )
-            .unwrap();
-            conn.execute(
-                "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-                params![
-                    identity.pkcs8_der().expose_secret(),
-                    identity.public_key_b64u()
-                ],
-            )
-            .unwrap();
+            let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+            env_store.set_environment_id(&env_id).unwrap();
+            env_store.save_relay_identity(&identity).unwrap();
         }
         let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
         let router = DaemonRouter::new(make_rpc_state(&state_dir, &env_id));

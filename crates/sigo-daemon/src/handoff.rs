@@ -11,11 +11,7 @@ use std::os::unix::fs::{PermissionsExt, symlink};
 
 use prost::Message;
 
-/// Owner-only Protobuf handoff state filename inside `<stateDir>`.
-pub const HANDOFF_STATE_FILE: &str = "handoff.pb";
-
-/// Environment variable pointing a newly spawned daemon process to its handoff state file.
-pub const ENV_HANDOFF_PATH: &str = "SIGO_HANDOFF_PATH";
+pub use sigo_host_core::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE};
 
 /// Current handoff file format version.
 pub const HANDOFF_FORMAT_VERSION: u32 = 1;
@@ -175,7 +171,7 @@ pub fn take_handoff_file(path: &Path) -> io::Result<HandoffEnvelope> {
                 "handoff file must be a regular file",
             ));
         }
-        if meta.uid() != crate::paths::current_euid() {
+        if meta.uid() != sigo_host_core::current_euid() {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "handoff file has wrong owner",
@@ -320,7 +316,7 @@ mod tests {
         let stable = dir.join("daemon.sock");
         let (_listener, gen_path) = bind_atomic_generation_socket(&stable).unwrap();
         assert!(gen_path.exists());
-        let inspected = crate::paths::inspect_native_socket(&dir).unwrap();
+        let inspected = sigo_host_core::inspect_native_socket(&dir).unwrap();
         assert_eq!(inspected.path, stable);
         let _ = fs::remove_dir_all(&dir);
     }

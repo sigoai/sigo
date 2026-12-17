@@ -12,8 +12,7 @@ use sigo_daemon::agents::inbox::{
 use sigo_daemon::agents::projection::{
     MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
 };
-use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
-use sigo_daemon::clock::now_ms_u64;
+use sigo_host_core::{LocalClientError, LocalDaemonClient, now_ms_u64};
 use sigo_protocol::environment::v1::PeerEnvironmentOutcome;
 use sigo_protocol::terminals::v1::{
     AgentRequest as ProtoAgentRequest, ReplyAgentRequest, ReplyInputKind, StopAgentRequest,

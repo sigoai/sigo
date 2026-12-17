@@ -7,7 +7,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
-use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
+use sigo_host_core::{LocalClientError, LocalDaemonClient};
 use sigo_protocol::access::v1::ListOwnerDevicesResponse;
 use sigo_protocol::environment::v1::{
     EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
@@ -836,7 +836,7 @@ async fn resolve_computer_web_url(
     computer: &ComputerView,
 ) -> Result<String, CliError> {
     if computer.local
-        && let Some(owner) = sigo_daemon::loopback::read_local_owner_info(state_dir)
+        && let Some(owner) = sigo_host_core::read_local_owner_info(state_dir)
     {
         return Ok(format!(
             "{}/computers/{}",

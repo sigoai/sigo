@@ -10,13 +10,13 @@ use sigo_channel::carrier::{
 };
 use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::loopback::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, LOCAL_CREDENTIAL_FILE,
     LOCAL_OWNER_KEY_FILE, issue_local_owner_token, read_local_owner_info,
 };
+use sigo_host_core::{EnvironmentStore, LocalDaemonClient, ensure_private_socket_dir};
 use sigo_protocol::conversations::v1::{ConversationsServiceClient, GetCallerContextRequest};
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
@@ -435,26 +435,16 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
     const DECIDE_PATH: &str = explainer_publication_service::methods::DECIDE_PUBLICATION_CONSENT;
     let root = temp_dir("sigo-explainer-consent");
     let state = root.join("state");
-    sigo_daemon::paths::ensure_private_socket_dir(&state).unwrap();
+    ensure_private_socket_dir(&state).unwrap();
     let service_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .unwrap();
     let service = format!("http://{}", service_listener.local_addr().unwrap());
-    sigo_daemon::account_link::load_or_create_environment_id(&state).unwrap();
-    let db = rusqlite::Connection::open(state.join("environment.sqlite")).unwrap();
-    db.execute_batch(
-        "CREATE TABLE account_link (
-             singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL,
-             linked_at INTEGER NOT NULL, unlinked_at INTEGER
-         );",
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO account_link VALUES (1, ?1, 'fixture-account', 1, NULL)",
-        [&service],
-    )
-    .unwrap();
-    drop(db);
+    let env_store = EnvironmentStore::new(&state);
+    env_store.load_or_create_environment_id().unwrap();
+    env_store
+        .save_account_link_at(&service, "fixture-account", 1, None, None)
+        .unwrap();
     let opts = DaemonOptions {
         state_dir: state.clone(),
         app_version: "0.1.0".to_owned(),

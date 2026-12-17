@@ -1,6 +1,7 @@
-// Static source rules for the native Rust crates, run first by `pnpm rust:check` (ADR-0079, ADR-0080).
+// Static source rules for the native Rust crates, run first by `pnpm rust:check` (ADR-0079, ADR-0080, ADR-0082).
 // Usage: node tooling/check/rust-invariants.mjs [workspace root]
-// It reads source text only, so it must stay under 50 ms. Add a rule by appending to RULES.
+// It reads source text and `cargo metadata --no-deps` only. Add a rule by appending to RULES.
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
@@ -803,39 +804,232 @@ function checkRawTokioSpawn({ crates, path, read, root }) {
   return violations;
 }
 
+/** Strict 5-layer Cargo crate hierarchy for native `crates/*` members (ADR-0082 section 1). */
+const CRATE_LAYERS = {
+  // Layer 0 -- Foundation (ADR-0079)
+  "sigo-types": 0,
+  "sigo-platform": 0,
+
+  // Layer 1 -- Transport, Framing, Storage, and External Clients
+  "herdr-client": 1,
+  "sigo-channel": 1,
+  "sigo-explainer-capture": 1,
+  "sigo-records": 1,
+  "sigo-release": 1,
+  "sigo-rpc": 1,
+  "sigo-service-client": 1,
+  "sigo-store": 1,
+
+  // Layer 2 -- Control-Plane Contract and Shared Host Core
+  "sigo-protocol": 2,
+  "sigo-host-core": 2,
+
+  // Layer 3 -- Bounded-Context Domain Crates (Host-daemon and Runtime)
+  "sigo-access": 3,
+  "sigo-workspace-replica": 3,
+  "sigo-terminal-streams": 3,
+  "sigo-workbench": 3,
+  "sigo-files": 3,
+  "sigo-conversations": 3,
+  "sigo-inbox": 3,
+  "sigo-notifications": 3,
+  "sigo-peer-environment": 3,
+  "sigo-model-access": 3,
+  "sigo-connectors": 3,
+  "sigo-routines": 3,
+  "sigo-skills": 3,
+  "sigo-bots": 3,
+
+  // Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint
+  "sigo-daemon": 4,
+  "sigo-runtime": 4,
+  "sigo-cli": 4,
+  sigo: 4,
+};
+
+/** On-demand Runtime domain crates that `sigo-daemon` may never depend on (ADR-0082 section 1). */
+const RUNTIME_DOMAIN_CRATES = [
+  "sigo-model-access",
+  "sigo-connectors",
+  "sigo-routines",
+  "sigo-skills",
+  "sigo-bots",
+];
+
+/** Explicitly forbidden cross-process and cross-boundary edges (ADR-0082 sections 1 & 5). */
+const FORBIDDEN_DAG_EDGES = new Set([
+  "sigo-daemon -> sigo-runtime",
+  "sigo-daemon -> sigo-cli",
+  "sigo-daemon -> sigo",
+  ...RUNTIME_DOMAIN_CRATES.map((crate) => `sigo-daemon -> ${crate}`),
+  "sigo-runtime -> sigo-daemon",
+  "sigo-runtime -> sigo-cli",
+  "sigo-runtime -> sigo",
+  "sigo-cli -> sigo-daemon",
+  "sigo-cli -> sigo-runtime",
+  "sigo-cli -> sigo",
+]);
+
+/** Allowlisted unidirectional intra-layer edges (ADR-0082 sections 1 & 5). */
+const ALLOWED_SAME_LAYER_EDGES = new Set([
+  // Layer 0b -> Layer 0a
+  "sigo-platform -> sigo-types",
+  // Layer 1 transport stack
+  "sigo-rpc -> sigo-channel",
+  // Layer 2 host core on top of protocol contracts
+  "sigo-host-core -> sigo-protocol",
+  // Layer 3 allowlisted unidirectional domain edges
+  "sigo-workbench -> sigo-terminal-streams",
+  "sigo-notifications -> sigo-inbox",
+  "sigo-bots -> sigo-model-access",
+  "sigo-bots -> sigo-connectors",
+  "sigo-bots -> sigo-routines",
+  "sigo-bots -> sigo-skills",
+  // Layer 4 binary entrypoint dispatching to shells
+  "sigo -> sigo-cli",
+  "sigo -> sigo-daemon",
+  "sigo -> sigo-runtime",
+]);
+
+/**
+ * Shrink-only ratchet for legacy Cargo edges awaiting extraction (cleared by thin `sigo-daemon`).
+ * Never add new entries here; removing a legacy edge requires removing its entry too.
+ * @type {Set<string>}
+ */
+const DAG_RATCHET_EDGES = new Set();
+
+/** Validates a native workspace crate dependency graph against ADR-0082 layering rules. */
+export function validateCargoDagGraph({ crates }, { ratchetEdges = DAG_RATCHET_EDGES } = {}) {
+  const violations = [];
+  const present = new Set(crates.map((crate) => crate.name));
+  const usedRatchet = new Set();
+
+  for (const crate of crates) {
+    const fromLayer = CRATE_LAYERS[crate.name];
+    if (fromLayer === undefined) {
+      violations.push(
+        `${crate.manifest}:1: native crate '${crate.name}' is not assigned a layer in CRATE_LAYERS (ADR-0082)`,
+      );
+      continue;
+    }
+    for (const dep of crate.deps) {
+      if (dep === crate.name) continue;
+      const toLayer = CRATE_LAYERS[dep];
+      if (toLayer === undefined) continue;
+      const edge = `${crate.name} -> ${dep}`;
+      if (FORBIDDEN_DAG_EDGES.has(edge)) {
+        if (ratchetEdges.has(edge)) {
+          usedRatchet.add(edge);
+        } else {
+          violations.push(`${crate.manifest}:1: forbidden Cargo DAG edge '${edge}' (ADR-0082)`);
+        }
+        continue;
+      }
+      if (fromLayer > toLayer) continue;
+      if (fromLayer === toLayer && ALLOWED_SAME_LAYER_EDGES.has(edge)) continue;
+      if (ratchetEdges.has(edge)) {
+        usedRatchet.add(edge);
+        continue;
+      }
+      violations.push(
+        `${crate.manifest}:1: Cargo DAG violation '${edge}' (Layer ${fromLayer} -> Layer ${toLayer} is not allowed; ADR-0082)`,
+      );
+    }
+  }
+
+  for (const edge of ratchetEdges) {
+    const [from] = edge.split(" -> ");
+    if (present.has(from) && !usedRatchet.has(edge)) {
+      violations.push(
+        `tooling/check/rust-invariants.mjs:1: stale DAG ratchet entry '${edge}' no longer exists; remove it`,
+      );
+    }
+  }
+  return violations;
+}
+
+/** Enforces the 5-layer Cargo workspace DAG via `cargo metadata --no-deps` (ADR-0082 section 5). */
+function checkCargoDag({ root, path }) {
+  let metadata;
+  try {
+    metadata = JSON.parse(
+      execFileSync("cargo", ["metadata", "--no-deps", "--offline", "--format-version", "1"], {
+        cwd: root,
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      }),
+    );
+  } catch (error) {
+    const detail = error.stderr?.trim() || error.message;
+    return [`Cargo.toml:1: cargo metadata --no-deps failed while checking Cargo DAG: ${detail}`];
+  }
+
+  const normalize = (file) => relative(metadata.workspace_root, file).split(sep).join("/");
+  const nativePackages = metadata.packages.filter((pkg) =>
+    normalize(pkg.manifest_path).startsWith("crates/"),
+  );
+  const nameByDir = new Map(
+    nativePackages.map((pkg) => [dirname(normalize(pkg.manifest_path)), pkg.name]),
+  );
+  const crates = nativePackages.map((pkg) => {
+    const deps = new Set();
+    for (const dep of pkg.dependencies) {
+      if (!dep.path) continue;
+      const target = nameByDir.get(normalize(dep.path));
+      if (target) deps.add(target);
+    }
+    return {
+      name: pkg.name,
+      manifest: path(pkg.manifest_path),
+      deps: [...deps].toSorted((a, b) => a.localeCompare(b)),
+    };
+  });
+
+  return validateCargoDagGraph({ crates });
+}
 const RULES = [
   checkCrateRoots,
   checkAuxiliaryTargets,
   checkManifestGovernance,
+  checkCargoDag,
   checkStringResults,
   checkCrateLintAllows,
   checkDomainCodesSync,
   checkRawTokioSpawn,
 ];
 
-const root = resolve(process.argv[2] ?? fileURLToPath(new URL("../..", import.meta.url)));
-const cratesDirectory = join(root, "crates");
-const crates = readdirSync(cratesDirectory)
-  .map((name) => join(cratesDirectory, name))
-  .filter((crate) => existsSync(join(crate, "Cargo.toml")));
-if (crates.length === 0) throw new Error(`No crates found in ${cratesDirectory}`);
+function runCli() {
+  const root = resolve(process.argv[2] ?? fileURLToPath(new URL("../..", import.meta.url)));
+  const cratesDirectory = join(root, "crates");
+  const crates = readdirSync(cratesDirectory)
+    .map((name) => join(cratesDirectory, name))
+    .filter((crate) => existsSync(join(crate, "Cargo.toml")));
+  if (crates.length === 0) throw new Error(`No crates found in ${cratesDirectory}`);
 
-const cache = new Map();
-const workspace = {
-  root,
-  crates,
-  path: (file) => relative(root, file).split(sep).join("/"),
-  read: (file) => {
-    let source = cache.get(file);
-    if (source === undefined) {
-      source = readFileSync(file, "utf8");
-      cache.set(file, source);
-    }
-    return source;
-  },
-};
-const violations = RULES.flatMap((rule) => rule(workspace));
-if (violations.length > 0) {
-  console.error(`Rust source rules failed (ADR-0079, ADR-0080):\n${violations.join("\n")}`);
-  process.exitCode = 1;
+  const cache = new Map();
+  const workspace = {
+    root,
+    crates,
+    path: (file) => relative(root, file).split(sep).join("/"),
+    read: (file) => {
+      let source = cache.get(file);
+      if (source === undefined) {
+        source = readFileSync(file, "utf8");
+        cache.set(file, source);
+      }
+      return source;
+    },
+  };
+  const violations = RULES.flatMap((rule) => rule(workspace));
+  if (violations.length > 0) {
+    console.error(
+      `Rust source rules failed (ADR-0079, ADR-0080, ADR-0082):\n${violations.join("\n")}`,
+    );
+    process.exitCode = 1;
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  runCli();
 }

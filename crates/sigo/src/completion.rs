@@ -23,7 +23,6 @@ const MAX_TIMESTAMP: u64 = 8_640_000_000_000_000;
 const DEFAULT_SERVICE_ORIGIN: &str = "https://api.sigo.sh";
 const LOCAL_AGENT_CACHE_FILE: &str = "local-agents.json";
 const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
-const ENVIRONMENT_DATABASE_FILE: &str = "environment.sqlite";
 
 const VALUE_OPTIONS: &[&str] = &[
     "--computer",
@@ -180,7 +179,7 @@ pub(crate) fn run_in_state_dir(state: &Path, args: &[String], stdout: &mut dyn W
 }
 
 fn cli_state_dir() -> PathBuf {
-    sigo_daemon::paths::default_state_dir()
+    sigo_host_core::default_state_dir()
 }
 
 fn parse_target(words: &[String]) -> Option<TargetRequest> {
@@ -373,12 +372,7 @@ fn active_completion_scope(state: &Path) -> Option<(CompletionScope, CompletionS
     }
 
     let (mut scope, stamp) = read_completion_scope_snapshot(state, &service)?;
-    let env_db = state.join(ENVIRONMENT_DATABASE_FILE);
-    if !env_db.exists() {
-        return Some((scope, stamp));
-    }
-
-    let link = read_account_link_snapshot(&env_db)?;
+    let link = sigo_host_core::EnvironmentStore::new(state).read_account_link_snapshot_fast()?;
     let Some(link) = link else {
         return Some((scope, stamp));
     };
@@ -531,41 +525,6 @@ fn read_remote_agents(
         return Vec::new();
     }
     parsed.agents
-}
-
-struct AccountLinkRow {
-    service: String,
-    account_id: String,
-    linked_at: i64,
-    unlinked_at: Option<i64>,
-}
-
-/// Returns `Some(Some(row))` if a link row exists, `Some(None)` if the table/row is absent,
-/// or `None` on I/O / schema / permission errors (matching TS `readAccountLinkSnapshot` throwing).
-fn read_account_link_snapshot(path: &Path) -> Option<Option<AccountLinkRow>> {
-    let info = fs::symlink_metadata(path).ok()?;
-    if !info.is_file() {
-        return None;
-    }
-    read_sqlite_snapshot(path, &info, |conn| {
-        match conn.query_row(
-            "SELECT service, account_id, linked_at, unlinked_at FROM account_link WHERE singleton = 1",
-            [],
-            |row| {
-                Ok(AccountLinkRow {
-                    service: row.get(0)?,
-                    account_id: row.get(1)?,
-                    linked_at: row.get(2)?,
-                    unlinked_at: row.get(3)?,
-                })
-            },
-        ) {
-            Ok(row) => Ok(Some(row)),
-            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
-            Err(err) if err.to_string().contains("no such table: account_link") => Ok(None),
-            Err(err) => Err(err),
-        }
-    })
 }
 
 fn completion_receipt_revoked(state: &Path, scope: &CompletionScope) -> bool {

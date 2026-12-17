@@ -31,10 +31,6 @@ use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
     write_handoff_file,
 };
-use crate::health::{
-    DaemonExitClass, StartupHealth, record_startup_failure, record_startup_serving,
-    startup_retry_delay_ms,
-};
 use crate::layout::LayoutManager;
 use crate::loopback::{RunningLoopback, bind_loopback_listener};
 use crate::notifications::NotificationsManager;
@@ -49,10 +45,13 @@ use crate::rpc_server::{
 };
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
-use crate::supervisor::SupervisionRegistry;
 use crate::terminal_directory::TerminalDirectoryManager;
 use crate::workspace_replica::{ReplicaCredentialReader, WorkspaceReplicaManager};
 use crate::worktree::WorktreeManager;
+use sigo_host_core::{
+    DaemonExitClass, StartupHealth, SupervisionRegistry, record_startup_failure,
+    record_startup_serving, startup_retry_delay_ms,
+};
 
 /// Wrapper around [`ReplicaCredentialReader`] so [`DaemonOptions`] can derive `Debug`.
 #[derive(Clone)]
@@ -566,8 +565,8 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         "workspace-replica".to_owned(),
         "worktree".to_owned(),
     ];
-    if crate::updater::has_remote_updater(&options.state_dir) {
-        features.push(crate::updater::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
+    if sigo_host_core::has_remote_updater(&options.state_dir) {
+        features.push(sigo_host_core::REMOTE_RUNTIME_UPDATE_FEATURE.to_owned());
     }
     let rpc_state = Arc::new(DaemonRpcState {
         state_dir: options.state_dir.clone(),

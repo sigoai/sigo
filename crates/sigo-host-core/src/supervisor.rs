@@ -4,7 +4,8 @@ use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, RwLock};
 
-use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
+use sigo_protocol::environment::v1::DegradedCapability;
+pub use sigo_protocol::environment::v1::DegradedCapabilityCode as DegradedCode;
 use sigo_types::sync::RwLockExt;
 
 type DegradationProbe = Arc<dyn Fn() -> Vec<DegradedCapability> + Send + Sync>;
@@ -29,7 +30,7 @@ impl SupervisionRegistry {
     pub fn degrade(
         &self,
         module: impl Into<String>,
-        code: DegradedCapabilityCode,
+        code: DegradedCode,
         message: impl Into<String>,
         recovery_action: impl Into<String>,
     ) {
@@ -84,7 +85,7 @@ impl SupervisionRegistry {
     pub fn supervise_sync<T, E, F>(
         &self,
         module: &str,
-        code: DegradedCapabilityCode,
+        code: DegradedCode,
         recovery_action: &str,
         f: F,
     ) -> Option<T>
@@ -114,15 +115,15 @@ impl SupervisionRegistry {
     }
 }
 
-/// Stable snake_case diagnostic code string for `DegradedCapabilityCode`.
+/// Stable snake_case diagnostic code string for `DegradedCode`.
 pub fn degraded_code_str(code: i32) -> &'static str {
-    match DegradedCapabilityCode::try_from(code) {
-        Ok(DegradedCapabilityCode::CoreUnavailable) => "core_unavailable",
-        Ok(DegradedCapabilityCode::RelayDisconnected) => "relay_disconnected",
-        Ok(DegradedCapabilityCode::CredentialUnavailable) => "credential_unavailable",
-        Ok(DegradedCapabilityCode::StoreDegraded) => "store_degraded",
-        Ok(DegradedCapabilityCode::WatcherDegraded) => "watcher_degraded",
-        Ok(DegradedCapabilityCode::RuntimeUnavailable) => "runtime_unavailable",
+    match DegradedCode::try_from(code) {
+        Ok(DegradedCode::CoreUnavailable) => "core_unavailable",
+        Ok(DegradedCode::RelayDisconnected) => "relay_disconnected",
+        Ok(DegradedCode::CredentialUnavailable) => "credential_unavailable",
+        Ok(DegradedCode::StoreDegraded) => "store_degraded",
+        Ok(DegradedCode::WatcherDegraded) => "watcher_degraded",
+        Ok(DegradedCode::RuntimeUnavailable) => "runtime_unavailable",
         _ => "degraded",
     }
 }
@@ -137,7 +138,7 @@ mod tests {
 
         let err_res: Option<()> = reg.supervise_sync(
             "bots_store",
-            DegradedCapabilityCode::StoreDegraded,
+            DegradedCode::StoreDegraded,
             "sigo doctor",
             || Err("corrupt sqlite header"),
         );
@@ -146,7 +147,7 @@ mod tests {
 
         let panic_res: Option<()> = reg.supervise_sync(
             "watcher",
-            DegradedCapabilityCode::WatcherDegraded,
+            DegradedCode::WatcherDegraded,
             "sigo daemon restart",
             || -> Result<(), &str> { panic!("boom") },
         );
@@ -154,7 +155,7 @@ mod tests {
 
         let healthy = reg.supervise_sync(
             "healthy_mod",
-            DegradedCapabilityCode::StoreDegraded,
+            DegradedCode::StoreDegraded,
             "sigo doctor",
             || -> Result<u32, &str> { Ok(42) },
         );
@@ -164,7 +165,7 @@ mod tests {
         let snap = reg.snapshot();
         assert_eq!(snap.len(), 2);
         assert_eq!(snap[0].module, "bots_store");
-        assert_eq!(snap[0].code, DegradedCapabilityCode::StoreDegraded as i32);
+        assert_eq!(snap[0].code, DegradedCode::StoreDegraded as i32);
         assert_eq!(snap[0].recovery_action, "sigo doctor");
         assert_eq!(snap[1].module, "watcher");
 

@@ -51,12 +51,12 @@ use tokio::sync::{Mutex as AsyncMutex, oneshot};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-use crate::health::{
-    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, startup_retry_delay_ms_with_bounds,
-};
 use crate::live_preview::LivePreviewBroker;
 use crate::relay_link::read_environment_snapshot;
-use crate::supervisor::SupervisionRegistry;
+use sigo_host_core::{
+    DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, SupervisionRegistry,
+    startup_retry_delay_ms_with_bounds,
+};
 
 /// Default Runtime idle exit window (7 minutes — within the ADR-0072 5..10 min range).
 pub const DEFAULT_RUNTIME_IDLE_MS: u64 = 7 * 60 * 1000;

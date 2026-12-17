@@ -13,15 +13,14 @@ use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_daemon::account_link::load_or_create_environment_id;
-use sigo_daemon::client::LocalDaemonClient;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, RunningDaemon, StartOutcome, start_daemon};
-use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_daemon::peer::PeerCredentials;
 use sigo_daemon::relay_responder::{
     accept_relay_channel_with_token, identify_channel_device, load_or_rotate_channel_keys,
 };
 use sigo_daemon::rpc_server::serve_authenticated_mux_session_with_token;
+use sigo_host_core::{LocalDaemonClient, ensure_private_socket_dir};
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, PingRequest, PingResponse, environment_service,
