@@ -57,7 +57,7 @@ test("uses the existing push base even without a fetchable origin", () => {
     });
     assert.equal(
       output,
-      'jobs=["static"]\nforce=false\ndocs-only=true\ntest-web-shards=[1]\ne2e-shards=[1,2,3]\ne2e-real-core-shards=[1,2,3,4,5]\nmobile-bundle-shards=["ios","android"]\nsigo-bin-platforms=[]\n',
+      'jobs=["static"]\nforce=false\ndocs-only=true\ntest-web-shards=[1]\ne2e-shards=[1,2,3,4,5]\ne2e-real-core-shards=[1,2,3,4,5,6,7]\nmobile-bundle-shards=["ios","android"]\nsigo-bin-platforms=[]\n',
     );
   } finally {
     rmSync(cwd, { recursive: true, force: true });

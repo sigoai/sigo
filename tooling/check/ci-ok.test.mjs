@@ -139,3 +139,41 @@ test("requires sigo-bin platform proofs matching selected binary consumers", () 
   expect(omittedSigoBin.status).toBe(1);
   expect(omittedSigoBin.stderr).toContain("plan must include sigo-bin");
 });
+
+test("requires all 5 e2e shards and all 7 e2e-real-core shards when selected", () => {
+  const allProofs = [
+    ["sigo-bin", "ubuntu-24.04"],
+    ["sigo-bin", "macos-15"],
+    ...[1, 2, 3, 4, 5].map((shard) => ["e2e", shard]),
+    ...[1, 2, 3, 4, 5, 6, 7].map((shard) => ["e2e-real-core", shard]),
+  ];
+  const fullPass = replay({
+    selected: ["static", "sigo-bin", "e2e", "e2e-real-core"],
+    recorded: [],
+    extraProofs: allProofs,
+    updates: {
+      "test-discovery": { result: "skipped" },
+      "test-web": { result: "skipped" },
+      "sigo-bin": { result: "success" },
+      e2e: { result: "success" },
+      "e2e-real-core": { result: "success" },
+    },
+  });
+  expect(fullPass.stderr).toBe("");
+  expect(fullPass.status).toBe(0);
+
+  const missingSeventh = replay({
+    selected: ["static", "sigo-bin", "e2e", "e2e-real-core"],
+    recorded: [],
+    extraProofs: allProofs.filter(([job, shard]) => !(job === "e2e-real-core" && shard === 7)),
+    updates: {
+      "test-discovery": { result: "skipped" },
+      "test-web": { result: "skipped" },
+      "sigo-bin": { result: "success" },
+      e2e: { result: "success" },
+      "e2e-real-core": { result: "success" },
+    },
+  });
+  expect(missingSeventh.status).toBe(1);
+  expect(missingSeventh.stderr).toContain("e2e-real-core/7: missing success proof");
+});

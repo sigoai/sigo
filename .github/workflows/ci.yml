@@ -552,7 +552,7 @@ jobs:
     # e2e-real-core runs the Web project against an isolated core when selected.
     needs: [plan, test-discovery, sigo-bin]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'e2e')
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
@@ -560,6 +560,8 @@ jobs:
       TURBO_TEAM: sigo
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
       CI_TEST_COVERAGE: ${{ needs.test-discovery.outputs.coverage || '{}' }}
+    container:
+      image: mcr.microsoft.com/playwright:v1.65.1-noble
     strategy:
       fail-fast: false
       matrix:
@@ -569,7 +571,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-      - run: pnpm exec playwright install --with-deps chromium
+        with:
+          playwright-cache: "false"
+          playwright-image: "true"
+      - uses: ./.github/actions/setup-playwright-image
       - name: Download prepared sigo release binary
         uses: actions/download-artifact@v4
         with:

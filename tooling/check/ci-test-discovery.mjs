@@ -4,10 +4,12 @@ import { promisify } from "node:util";
 
 import { plannedShardIds } from "./ci-shard-plan.mjs";
 import { readPlannedJobs, selectSuite, shardFlags, suiteEnv, suites } from "./ci-test-suites.mjs";
+import { balanceE2eShards, loadE2eSuiteTimings } from "./e2e-shard-balance.mjs";
 import {
   auditShardCoverage,
   coverageDigest,
   playwrightEntries,
+  playwrightSpecGroups,
   vitestEntries,
 } from "./test-shards.mjs";
 
@@ -27,7 +29,13 @@ async function list(suite, flags) {
     maxBuffer: 16 * 1024 * 1024,
   });
   const report = JSON.parse(stdout);
-  return playwright ? playwrightEntries(report) : vitestEntries(report);
+  if (playwright) {
+    return {
+      entries: playwrightEntries(report),
+      specGroups: playwrightSpecGroups(report),
+    };
+  }
+  return { entries: vitestEntries(report), specGroups: null };
 }
 
 async function main() {
@@ -44,7 +52,7 @@ async function main() {
     });
   const requests = selected.flatMap(({ name, suite, count }) => [
     { name, suite, index: 0, count },
-    ...(count > 1
+    ...(count > 1 && suite.sharding !== "lpt"
       ? Array.from({ length: count }, (_, index) => ({ name, suite, index: index + 1, count }))
       : []),
   ]);
@@ -60,17 +68,37 @@ async function main() {
     }),
   );
   const coverage = {};
-  for (const { name, count } of selected) {
-    const expected = results.get(`${name}/0`);
-    const shards =
-      count === 1
-        ? [expected]
-        : Array.from({ length: count }, (_, index) => results.get(`${name}/${index + 1}`));
-    const problems = auditShardCoverage(expected, shards);
+  for (const { name, suite, count } of selected) {
+    const full = results.get(`${name}/0`);
+    const expected = full.entries;
+    let shards;
+    let shardSummary;
+    let allowEmptyShards = false;
+    if (count === 1) {
+      shards = [expected];
+      shardSummary = `${expected.length}`;
+    } else if (suite.sharding === "lpt") {
+      const timings = loadE2eSuiteTimings(name);
+      const balanced = balanceE2eShards(full.specGroups, count, timings);
+      shards = balanced.map((shard) => shard.entries);
+      allowEmptyShards = full.specGroups.length < count;
+      shardSummary = balanced
+        .map(
+          (shard) => `${shard.entries.length} (${shard.files.length}f, ${shard.estimatedSeconds}s)`,
+        )
+        .join(", ");
+    } else {
+      shards = Array.from(
+        { length: count },
+        (_, index) => results.get(`${name}/${index + 1}`).entries,
+      );
+      shardSummary = shards.map((shard) => shard.length).join(", ");
+    }
+    const problems = auditShardCoverage(expected, shards, { allowEmptyShards });
     if (problems.length) throw new Error(`${name} shard coverage failed:\n${problems.join("\n")}`);
     coverage[name] = shards.map(coverageDigest);
     console.error(
-      `${name}: ${expected.length} identities across ${count} shard(s) [${shards.map((shard) => shard.length).join(", ")}]`,
+      `${name}: ${expected.length} identities across ${count} shard(s) [${shardSummary}]`,
     );
   }
 
