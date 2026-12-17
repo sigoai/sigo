@@ -63,12 +63,5 @@ sigo-types = { workspace = true, features = ["test-support"] }
 [target.'cfg(unix)'.dev-dependencies]
 sigo-platform = { workspace = true, features = ["test-support"] }
 
-# Not on the workspace lints yet: production panics remain. SIGO-988 restores `workspace = true`.
-[lints.clippy]
-await_holding_lock = "deny"
-await_holding_refcell_ref = "deny"
-undocumented_unsafe_blocks = "deny"
-dbg_macro = "warn"
-todo = "warn"
-unimplemented = "warn"
-redundant_clone = "warn"
+[lints]
+workspace = true
