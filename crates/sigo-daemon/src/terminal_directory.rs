@@ -625,7 +625,7 @@ impl TerminalDirectoryManager {
         &self,
         req: ReadFinishedScreenRequest,
         environment_id: &str,
-        mut revocation_rx: Option<watch::Receiver<bool>>,
+        ctx: &RpcContext,
     ) -> Result<ReadFinishedScreenResponse, Trailer> {
         let reference = validate_terminal_ref(req.reference.as_ref())?;
         if reference.environment_id != environment_id {
@@ -664,21 +664,27 @@ impl TerminalDirectoryManager {
             }
         };
 
-        if let Some(ref mut rx) = revocation_rx {
-            if *rx.borrow() {
-                return Err(session_required_trailer());
-            }
-            let out = tokio::select! {
-                res = fut => res,
-                _ = rx.wait_for(|&revoked| revoked) => return Err(session_required_trailer()),
-            };
-            if *rx.borrow() {
-                Err(session_required_trailer())
+        if ctx.is_cancelled() {
+            return Err(if ctx.is_revoked() {
+                session_required_trailer()
             } else {
-                out
+                Trailer::error(StatusCode::Cancelled, "", "Request cancelled.")
+            });
+        }
+        let out = tokio::select! {
+            res = fut => res,
+            () = ctx.cancelled() => {
+                return Err(if ctx.is_revoked() {
+                    session_required_trailer()
+                } else {
+                    Trailer::error(StatusCode::Cancelled, "", "Request cancelled.")
+                });
             }
+        };
+        if ctx.is_revoked() {
+            Err(session_required_trailer())
         } else {
-            fut.await
+            out
         }
     }
 
@@ -705,9 +711,6 @@ impl TerminalDirectoryManager {
         caller: SessionCaller,
     ) -> Result<(), Trailer> {
         caller.require_workbench_access(&state.access)?;
-        let mut revocation_rx = caller
-            .relay_context()
-            .and_then(|relay| relay.revocation_receiver());
 
         let Some(first) = req
             .recv_bytes()
@@ -726,8 +729,12 @@ impl TerminalDirectoryManager {
         let mut current = self
             .fetch_preview_map(&targets, &environment_id, max_lines)
             .await;
-        if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
-            return Err(session_required_trailer());
+        if ctx.is_cancelled() {
+            return if ctx.is_revoked() {
+                Err(session_required_trailer())
+            } else {
+                Ok(())
+            };
         }
 
         let topic_mode = parsed.resume_cursor.is_some();
@@ -845,30 +852,34 @@ impl TerminalDirectoryManager {
 
         let stream_result = loop {
             if ctx.is_cancelled() {
-                break Ok(());
-            }
-            if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
-                break Err(session_required_trailer());
-            }
-
-            let wait_revoked = async {
-                if let Some(ref mut rx) = revocation_rx {
-                    let _ = rx.wait_for(|&revoked| revoked).await;
+                break if ctx.is_revoked() {
+                    Err(session_required_trailer())
                 } else {
-                    std::future::pending::<()>().await;
-                }
-            };
+                    Ok(())
+                };
+            }
 
             tokio::select! {
-                _ = ctx.cancelled() => break Ok(()),
-                _ = wait_revoked => break Err(session_required_trailer()),
+                _ = ctx.cancelled() => {
+                    break if ctx.is_revoked() {
+                        Err(session_required_trailer())
+                    } else {
+                        Ok(())
+                    };
+                }
                 _ = invalidation.notified() => {
                     // Coalesce bursty PTY output before re-reading plain screen text.
                     tokio::select! {
-                        _ = ctx.cancelled() => break Ok(()),
+                        _ = ctx.cancelled() => {
+                            break if ctx.is_revoked() {
+                                Err(session_required_trailer())
+                            } else {
+                                Ok(())
+                            };
+                        }
                         _ = tokio::time::sleep(PREVIEW_REFRESH_DELAY) => {}
                     }
-                    if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+                    if ctx.is_revoked() {
                         break Err(session_required_trailer());
                     }
                     let next = self
@@ -1102,7 +1113,7 @@ pub fn register_terminal_directory_handlers_for_caller(
         let caller = caller.clone();
         server.handle_unary_bytes(
             METHOD_TERMINAL_DIRECTORY_READ_FINISHED_SCREEN,
-            move |body, _ctx| {
+            move |body, ctx| {
                 let state = Arc::clone(&state);
                 let caller = caller.clone();
                 async move {
@@ -1113,13 +1124,10 @@ pub fn register_terminal_directory_handlers_for_caller(
                                 "Invalid ReadFinishedScreenRequest: {err}"
                             ))
                         })?;
-                    let revocation_rx = caller
-                        .relay_context()
-                        .and_then(|relay| relay.revocation_receiver());
                     let env_id = state.environment_id();
                     let resp = state
                         .terminal_directory
-                        .read_finished_screen(req, &env_id, revocation_rx)
+                        .read_finished_screen(req, &env_id, &ctx)
                         .await?;
                     Ok(resp.encode_to_vec())
                 }

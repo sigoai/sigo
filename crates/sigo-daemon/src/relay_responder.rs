@@ -27,10 +27,7 @@ use sigo_channel::handshake::{
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::terminals::v1::InboxCursor;
-use sigo_protocol::{
-    METHOD_INBOX_STREAM, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS, METHOD_TERMINAL_RECORDS,
-};
-use sigo_records::records::ControlHolder;
+use sigo_protocol::METHOD_INBOX_STREAM;
 use sigo_rpc::{RpcServer, decode_open_header};
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
@@ -784,72 +781,13 @@ async fn serve_relay_mux_session(
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
-    let dispatch_state = Arc::clone(&rpc_state);
-    let dispatch_relay = Arc::clone(&relay_ctx);
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
             if is_channel_ping_route(&mux_stream.options().metadata) {
                 tokio::spawn(handle_channel_ping_stream(mux_stream));
                 continue;
             }
-            if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
-                if hdr.method == METHOD_TERMINAL_RECORDS {
-                    if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
-                        mux_stream.reset();
-                        continue;
-                    }
-                    let streams = dispatch_state.streams.clone();
-                    let revocation = dispatch_relay.revocation_receiver();
-                    let store = dispatch_state.access.store();
-                    let enrollment = store
-                        .device_enrollment(&dispatch_relay.device_id)
-                        .flatten()
-                        .unwrap_or(0);
-                    let device_name = store
-                        .list_devices()
-                        .into_iter()
-                        .find(|d| d.id == dispatch_relay.device_id)
-                        .and_then(|d| d.name);
-                    let resume_scope = format!("device:{}:{enrollment}", dispatch_relay.device_id);
-                    tokio::spawn(async move {
-                        streams
-                            .handle_records_stream_scoped(
-                                mux_stream,
-                                ControlHolder::Device { name: device_name },
-                                resume_scope,
-                                revocation,
-                            )
-                            .await;
-                    });
-                    continue;
-                }
-                if hdr.method == METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS {
-                    if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
-                        mux_stream.reset();
-                        continue;
-                    }
-                    let streams = dispatch_state.streams.clone();
-                    let revocation = dispatch_relay.revocation_receiver();
-                    let allow_control = dispatch_state.allow_remote_writes;
-                    let store = dispatch_state.access.store();
-                    let enrollment = store
-                        .device_enrollment(&dispatch_relay.device_id)
-                        .flatten()
-                        .unwrap_or(0);
-                    let resume_scope = format!("device:{}:{enrollment}", dispatch_relay.device_id);
-                    tokio::spawn(async move {
-                        streams
-                            .handle_records_stream_scoped_with_control(
-                                mux_stream,
-                                ControlHolder::Computer,
-                                resume_scope,
-                                revocation,
-                                allow_control,
-                            )
-                            .await;
-                    });
-                    continue;
-                }
+            if decode_open_header(&mux_stream.options().metadata).is_ok() {
                 let (router, caller, server) = (
                     Arc::clone(&router),
                     Arc::clone(&dispatch_caller),
@@ -972,27 +910,14 @@ pub async fn serve_mux_session(
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
-    let dispatch_state = Arc::clone(&rpc_state);
-    let dispatch_caller = Arc::new(SessionCaller::Local(peer.clone()));
-    let dispatch_peer = peer;
+    let dispatch_caller = Arc::new(SessionCaller::Local(peer));
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
             if is_channel_ping_route(&mux_stream.options().metadata) {
                 tokio::spawn(handle_channel_ping_stream(mux_stream));
                 continue;
             }
-            if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
-                if hdr.method == METHOD_TERMINAL_RECORDS {
-                    if !dispatch_peer.is_local_owner {
-                        mux_stream.reset();
-                        continue;
-                    }
-                    let streams = dispatch_state.streams.clone();
-                    tokio::spawn(async move {
-                        streams.handle_records_stream(mux_stream).await;
-                    });
-                    continue;
-                }
+            if decode_open_header(&mux_stream.options().metadata).is_ok() {
                 let (router, caller, server) = (
                     Arc::clone(&router),
                     Arc::clone(&dispatch_caller),

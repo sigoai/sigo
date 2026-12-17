@@ -36,8 +36,9 @@ use sigo_records::records::{
     TakeResult, TerminalGrid, TerminalReference, TerminalResumeCursor, UnmountReason,
     UpstreamRecord, encode_downstream_into,
 };
+use sigo_rpc::RpcContext;
 use sigo_types::sync::MutexExt;
-use tokio::sync::{Mutex, Notify, mpsc, oneshot, watch};
+use tokio::sync::{Mutex, Notify, mpsc, oneshot};
 
 use crate::account_link::{AccountLinker, read_environment_id_if_exists};
 use crate::core_manage::CoreManager;
@@ -1577,35 +1578,6 @@ impl TerminalStreamManager {
         }
     }
 
-    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records as the Local owner.
-    pub async fn handle_records_stream(&self, stream: MuxStream) {
-        self.handle_records_stream_scoped(
-            stream,
-            ControlHolder::Computer,
-            "local".to_owned(),
-            None,
-        )
-        .await;
-    }
-
-    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with an explicit
-    /// `ControlHolder` identity and optional revocation watcher (for Trusted devices over Relay).
-    pub async fn handle_records_stream_as(
-        &self,
-        stream: MuxStream,
-        holder: ControlHolder,
-        revocation_rx: Option<watch::Receiver<bool>>,
-    ) {
-        self.handle_records_stream_scoped_with_control(
-            stream,
-            holder,
-            "relay".to_owned(),
-            revocation_rx,
-            true,
-        )
-        .await;
-    }
-
     /// Evicts and closes all retained resumable terminal streams belonging to `resume_scope`
     /// (fencing pre-revocation cursors immediately when a device is revoked).
     pub async fn evict_resume_scope(&self, resume_scope: &str) {
@@ -1623,58 +1595,19 @@ impl TerminalStreamManager {
         }
     }
 
-    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with an explicit
-    /// `ControlHolder` identity, resume-cursor isolation scope, and optional revocation watcher.
-    pub async fn handle_records_stream_scoped(
-        &self,
-        stream: MuxStream,
-        holder: ControlHolder,
-        resume_scope: String,
-        revocation_rx: Option<watch::Receiver<bool>>,
-    ) {
-        self.handle_records_stream_scoped_with_control(
-            stream,
-            holder,
-            resume_scope,
-            revocation_rx,
-            true,
-        )
-        .await;
-    }
-
     /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with explicit
+    /// `ControlHolder` identity, resume-cursor isolation scope, per-call cancellation context, and
     /// control-takeover authorization (`allow_control = false` blocks `Take` for write-disabled
     /// CLI-originated Relay streams while keeping observation live).
-    pub async fn handle_records_stream_with_control(
-        &self,
-        stream: MuxStream,
-        holder: ControlHolder,
-        revocation_rx: Option<watch::Receiver<bool>>,
-        allow_control: bool,
-    ) {
-        self.handle_records_stream_scoped_with_control(
-            stream,
-            holder,
-            "relay".to_owned(),
-            revocation_rx,
-            allow_control,
-        )
-        .await;
-    }
-
-    /// Runs a dedicated raw mux stream speaking revision 7 binary terminal records with explicit
-    /// `ControlHolder` identity, resume-cursor isolation scope, revocation watcher, and
-    /// control-takeover authorization.
     pub async fn handle_records_stream_scoped_with_control(
         &self,
-        stream: MuxStream,
+        stream: Arc<MuxStream>,
         holder: ControlHolder,
         resume_scope: String,
-        mut revocation_rx: Option<watch::Receiver<bool>>,
+        ctx: RpcContext,
         allow_control: bool,
     ) {
         tracing::debug!("opened terminal records stream");
-        let stream = Arc::new(stream);
         let channel_session_id = self
             .inner
             .next_channel_session_id
@@ -1883,48 +1816,39 @@ impl TerminalStreamManager {
         let mut revoked_access = false;
         let mut close_reason: Option<ChannelEndReason> = None;
         loop {
-            if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
-                revoked_access = true;
-                close_reason = Some(ChannelEndReason::AccessRevoked);
-                send_record(
-                    &DownstreamRecord::End {
-                        reason: ChannelEndReason::AccessRevoked,
-                    },
-                    &mut encode_scratch,
-                    &out_tx,
-                );
+            if ctx.is_cancelled() {
+                if ctx.is_revoked() {
+                    revoked_access = true;
+                    close_reason = Some(ChannelEndReason::AccessRevoked);
+                    send_record(
+                        &DownstreamRecord::End {
+                            reason: ChannelEndReason::AccessRevoked,
+                        },
+                        &mut encode_scratch,
+                        &out_tx,
+                    );
+                }
                 break;
             }
 
-            let mut clear_revocation = false;
-            let next_chunk = if let Some(ref mut rx) = revocation_rx {
-                tokio::select! {
-                    biased;
-                    revoked = rx.wait_for(|&v| v) => {
-                        if revoked.is_ok() {
-                            revoked_access = true;
-                            close_reason = Some(ChannelEndReason::AccessRevoked);
-                            send_record(
-                                &DownstreamRecord::End {
-                                    reason: ChannelEndReason::AccessRevoked,
-                                },
-                                &mut encode_scratch,
-                                &out_tx,
-                            );
-                            break;
-                        }
-                        clear_revocation = true;
-                        Ok(None)
+            let next_chunk = tokio::select! {
+                biased;
+                () = ctx.cancelled() => {
+                    if ctx.is_revoked() {
+                        revoked_access = true;
+                        close_reason = Some(ChannelEndReason::AccessRevoked);
+                        send_record(
+                            &DownstreamRecord::End {
+                                reason: ChannelEndReason::AccessRevoked,
+                            },
+                            &mut encode_scratch,
+                            &out_tx,
+                        );
                     }
-                    item = stream.recv() => item,
+                    break;
                 }
-            } else {
-                stream.recv().await
+                item = stream.recv() => item,
             };
-            if clear_revocation {
-                revocation_rx = None;
-                continue;
-            }
 
             let Ok(Some(chunk)) = next_chunk else {
                 break;

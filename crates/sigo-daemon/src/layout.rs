@@ -1004,7 +1004,6 @@ impl LayoutManager {
         req: WatchLayoutRequest,
         resp: &RpcResponseWriter,
         ctx: &RpcContext,
-        mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
         if req.core_ids.is_empty() || req.core_ids.len() > MAX_WATCH_CORES {
             return Err(Trailer::error(
@@ -1221,13 +1220,6 @@ impl LayoutManager {
         loop {
             tokio::select! {
                 _ = ctx.cancelled() => break,
-                _ = async {
-                    if let Some(ref mut rx) = revocation_rx {
-                        let _ = rx.wait_for(|&revoked| revoked).await;
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                }, if revocation_rx.is_some() => break,
                 _ = repo_tick.tick(), if !local_core_ids.is_empty() => {
                     let mut send_failed = false;
                     for core_id in &local_core_ids {
@@ -1462,9 +1454,6 @@ async fn handle_watch_layout_rpc(
     caller: SessionCaller,
 ) -> Result<(), Trailer> {
     caller.require_workbench_access(&state.access)?;
-    let revocation_rx = caller
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
     let Some(first) = req
         .recv_bytes()
         .await
@@ -1483,10 +1472,7 @@ async fn handle_watch_layout_rpc(
             format!("Invalid WatchLayoutRequest: {err}"),
         )
     })?;
-    state
-        .layout
-        .watch_layout(parsed, &resp, &ctx, revocation_rx)
-        .await
+    state.layout.watch_layout(parsed, &resp, &ctx).await
 }
 
 async fn read_layout_doc(

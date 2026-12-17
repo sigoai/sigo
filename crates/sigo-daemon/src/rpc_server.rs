@@ -39,17 +39,16 @@ use sigo_protocol::{
     DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SIGN_IN_REQUIRED, DOMAIN_CODE_SYNC_PENDING,
     DOMAIN_CODE_USAGE, METHOD_AGENT_LIST, METHOD_AGENT_REPLY, METHOD_AGENT_STOP, METHOD_AGENT_WAIT,
     METHOD_COMPUTER_LIST_LOCAL_DEVICES, METHOD_COMPUTER_MUTATE, METHOD_COMPUTER_REFRESH_LINK,
-    METHOD_ENVIRONMENT_STREAM, METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_EXEC_PROGRAM,
-    METHOD_TERMINAL_LIST_CATALOG, METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_RECORDS,
-    METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG, METHOD_WORKBENCH_READ_SCREEN,
-    METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET, METHOD_WORKSPACES_GET_DOCUMENT,
-    METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK, METHOD_WORKSPACES_LIST_DOCUMENTS,
-    METHOD_WORKSPACES_LIST_PROJECTS, METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE,
-    METHOD_WORKSPACES_SELECT, SUPPORTED_PROTOCOL_VERSIONS,
+    METHOD_ENVIRONMENT_STREAM, METHOD_TERMINAL_EXEC_PROGRAM, METHOD_TERMINAL_LIST_CATALOG,
+    METHOD_TERMINAL_PREPARE_RESTART, METHOD_TERMINAL_SEND_INPUT, METHOD_WORKBENCH_GET_CATALOG,
+    METHOD_WORKBENCH_READ_SCREEN, METHOD_WORKSPACES_CATALOG, METHOD_WORKSPACES_FORGET,
+    METHOD_WORKSPACES_GET_DOCUMENT, METHOD_WORKSPACES_GET_PROJECT, METHOD_WORKSPACES_GET_TASK,
+    METHOD_WORKSPACES_LIST_DOCUMENTS, METHOD_WORKSPACES_LIST_PROJECTS,
+    METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
+    SUPPORTED_PROTOCOL_VERSIONS,
 };
 use sigo_rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-    decode_open_header,
 };
 use sigo_types::error::DomainError;
 use sigo_types::time::{Clock, SystemClock};
@@ -78,8 +77,7 @@ use crate::paths::{SocketPermissionError, ensure_private_socket_dir, resolve_soc
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::remote_computer::{
-    handle_remote_attach_stream, register_remote_computer_handlers,
-    register_remote_computer_target_handlers,
+    register_remote_computer_handlers, register_remote_computer_target_handlers,
 };
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
@@ -401,51 +399,21 @@ pub async fn serve_authenticated_mux_session_with_options(
 
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
-    let dispatch_state = Arc::clone(&state);
-    let dispatch_caller = Arc::new(SessionCaller::Local(peer.clone()));
-    let dispatch_peer = peer;
+    let dispatch_caller = Arc::new(SessionCaller::Local(peer));
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
             if is_channel_ping_route(&mux_stream.options().metadata) {
                 tokio::spawn(handle_channel_ping_stream(mux_stream));
                 continue;
             }
-            let decoded_header = decode_open_header(&mux_stream.options().metadata).ok();
-            if decoded_header
-                .as_ref()
-                .is_some_and(|hdr| hdr.method == METHOD_TERMINAL_RECORDS)
-            {
-                if !dispatch_peer.is_local_owner {
-                    mux_stream.reset();
-                    continue;
-                }
-                let streams = dispatch_state.streams.clone();
-                tokio::spawn(async move {
-                    streams.handle_records_stream(mux_stream).await;
-                });
-            } else if decoded_header
-                .as_ref()
-                .is_some_and(|hdr| hdr.method == METHOD_REMOTE_COMPUTER_ATTACH)
-            {
-                if !dispatch_peer.is_local_owner {
-                    mux_stream.reset();
-                    continue;
-                }
-                let attach_state = Arc::clone(&dispatch_state);
-                let attach_peer = dispatch_peer.clone();
-                tokio::spawn(async move {
-                    handle_remote_attach_stream(mux_stream, attach_state, attach_peer).await;
-                });
-            } else {
-                let (router, caller, server) = (
-                    Arc::clone(&router),
-                    Arc::clone(&dispatch_caller),
-                    Arc::clone(&dispatch_server),
-                );
-                tokio::spawn(async move {
-                    router.dispatch_stream(mux_stream, &caller, &server).await;
-                });
-            }
+            let (router, caller, server) = (
+                Arc::clone(&router),
+                Arc::clone(&dispatch_caller),
+                Arc::clone(&dispatch_server),
+            );
+            tokio::spawn(async move {
+                router.dispatch_stream(mux_stream, &caller, &server).await;
+            });
         }
     });
 
@@ -571,9 +539,6 @@ async fn handle_environment_stream_rpc(
     caller: SessionCaller,
 ) -> Result<(), Trailer> {
     caller.require_workbench_access(&state.access)?;
-    let mut revocation_rx = caller
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
     let Some(first) = req
         .recv_bytes()
         .await
@@ -629,13 +594,6 @@ async fn handle_environment_stream_rpc(
                     break;
                 }
             }
-            _ = async {
-                if let Some(ref mut rx) = revocation_rx {
-                    let _ = rx.wait_for(|&revoked| revoked).await;
-                } else {
-                    std::future::pending::<()>().await;
-                }
-            }, if revocation_rx.is_some() => break,
             _ = heartbeat.tick() => {
                 let hb = StreamEnvironmentResponse {
                     event: Some(stream_environment_response::Event::Heartbeat(

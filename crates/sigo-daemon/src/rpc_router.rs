@@ -7,13 +7,19 @@ use sigo_channel::session::MuxStream;
 use sigo_protocol::access::v1::{DeviceAccessServiceServer, OwnerAccessServiceServer};
 use sigo_protocol::bots::v1::bots_service;
 use sigo_protocol::environment::v1::EnvironmentServiceServer;
-use sigo_protocol::is_runtime_method;
-use sigo_rpc::{RpcRouter, RpcServer, decode_open_header, encode_trailer_frame};
+use sigo_protocol::{
+    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+    METHOD_TERMINAL_RECORDS, is_runtime_method,
+};
+use sigo_records::records::ControlHolder;
+use sigo_rpc::{AuthPolicy, RpcRouter, RpcServer, decode_open_header, encode_trailer_frame};
 
 use crate::access::SessionCaller;
 use crate::access::rpc::{DeviceAccess, OwnerAccess};
 use crate::environment_service::Environment;
 use crate::live_preview::LivePreviewDispatcher;
+use crate::peer::PeerCredentials;
+use crate::remote_computer::handle_remote_attach_stream;
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::DaemonRpcState;
 
@@ -47,7 +53,7 @@ impl DaemonRouter {
 
     fn services(state: &Arc<DaemonRpcState>) -> RpcRouter<DaemonAuthorizer> {
         let authorizer = DaemonAuthorizer::new(state.access.clone(), state.allow_remote_writes);
-        RpcRouter::new(authorizer)
+        let mut router = RpcRouter::new(authorizer)
             .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
                 state,
             ))))
@@ -57,7 +63,103 @@ impl DaemonRouter {
             .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(Arc::clone(
                 state,
             ))))
-            .with_service(LivePreviewDispatcher::new(Arc::clone(state)))
+            .with_service(LivePreviewDispatcher::new(Arc::clone(state)));
+        Self::register_raw_streams(&mut router, state);
+        router
+    }
+
+    fn register_raw_streams(router: &mut RpcRouter<DaemonAuthorizer>, state: &Arc<DaemonRpcState>) {
+        let records_state = Arc::clone(state);
+        router.register_raw_stream(
+            METHOD_TERMINAL_RECORDS,
+            AuthPolicy::Workbench,
+            move |stream, caller, ctx| {
+                let state = Arc::clone(&records_state);
+                let caller = caller.clone();
+                async move {
+                    let (holder, resume_scope) = match &caller {
+                        SessionCaller::Local(_) => (ControlHolder::Computer, "local".to_owned()),
+                        SessionCaller::Relay(relay) => {
+                            let store = state.access.store();
+                            let enrollment = store
+                                .device_enrollment(&relay.device_id)
+                                .flatten()
+                                .unwrap_or(0);
+                            let device_name = store
+                                .list_devices()
+                                .into_iter()
+                                .find(|d| d.id == relay.device_id)
+                                .and_then(|d| d.name);
+                            (
+                                ControlHolder::Device { name: device_name },
+                                format!("device:{}:{enrollment}", relay.device_id),
+                            )
+                        }
+                    };
+                    state
+                        .streams
+                        .handle_records_stream_scoped_with_control(
+                            stream,
+                            holder,
+                            resume_scope,
+                            ctx,
+                            true,
+                        )
+                        .await;
+                }
+            },
+        );
+
+        let attach_state = Arc::clone(state);
+        router.register_raw_stream(
+            METHOD_REMOTE_COMPUTER_ATTACH,
+            AuthPolicy::LocalOwner,
+            move |stream, caller, ctx| {
+                let state = Arc::clone(&attach_state);
+                let peer = match caller {
+                    SessionCaller::Local(peer) => peer.clone(),
+                    SessionCaller::Relay(_) => PeerCredentials::non_owner(),
+                };
+                async move {
+                    handle_remote_attach_stream(stream, state, peer, ctx).await;
+                }
+            },
+        );
+
+        let target_state = Arc::clone(state);
+        router.register_raw_stream(
+            METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+            AuthPolicy::TrustedRelayDevice,
+            move |stream, caller, ctx| {
+                let state = Arc::clone(&target_state);
+                let caller = caller.clone();
+                async move {
+                    let resume_scope = match &caller {
+                        SessionCaller::Relay(relay) => {
+                            let enrollment = state
+                                .access
+                                .store()
+                                .device_enrollment(&relay.device_id)
+                                .flatten()
+                                .unwrap_or(0);
+                            format!("device:{}:{enrollment}", relay.device_id)
+                        }
+                        SessionCaller::Local(_) => "local".to_owned(),
+                    };
+                    let allow_control = state.allow_remote_writes;
+                    state
+                        .streams
+                        .handle_records_stream_scoped_with_control(
+                            stream,
+                            ControlHolder::Computer,
+                            resume_scope,
+                            ctx,
+                            allow_control,
+                        )
+                        .await;
+                }
+            },
+        );
     }
 
     pub fn state(&self) -> &Arc<DaemonRpcState> {

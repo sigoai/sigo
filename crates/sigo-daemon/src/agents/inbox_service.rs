@@ -1267,7 +1267,6 @@ impl InboxService {
         req: StreamInboxRequest,
         writer: RpcResponseWriter,
         ctx: RpcContext,
-        mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
         let enable_resume = req.enable_resume || req.resume_cursor.is_some();
         let checkpoint = req
@@ -1288,7 +1287,7 @@ impl InboxService {
             ));
         };
 
-        if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+        if ctx.is_cancelled() {
             return Ok(());
         }
 
@@ -1310,13 +1309,6 @@ impl InboxService {
         loop {
             tokio::select! {
                 _ = ctx.cancelled() => return Ok(()),
-                _ = async {
-                    if let Some(ref mut rx) = revocation_rx {
-                        let _ = rx.wait_for(|&revoked| revoked).await;
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                }, if revocation_rx.is_some() => return Ok(()),
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -1897,7 +1889,6 @@ impl InboxService {
         req: StreamInboxDisplayRequest,
         writer: RpcResponseWriter,
         ctx: RpcContext,
-        mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
         let saved = req
             .resume_cursor
@@ -1915,7 +1906,7 @@ impl InboxService {
             ));
         };
 
-        if revocation_rx.as_ref().is_some_and(|rx| *rx.borrow()) {
+        if ctx.is_cancelled() {
             return Ok(());
         }
 
@@ -1944,13 +1935,6 @@ impl InboxService {
         loop {
             tokio::select! {
                 _ = ctx.cancelled() => return Ok(()),
-                _ = async {
-                    if let Some(ref mut rx) = revocation_rx {
-                        let _ = rx.wait_for(|&revoked| revoked).await;
-                    } else {
-                        std::future::pending::<()>().await;
-                    }
-                }, if revocation_rx.is_some() => return Ok(()),
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -2203,9 +2187,6 @@ pub fn register_inbox_handlers_for_caller(
                     let caller = caller.clone();
                     Box::pin(async move {
                         caller.require_workbench_access(&state.access)?;
-                        let revocation_rx = caller
-                            .relay_context()
-                            .and_then(|relay| relay.revocation_receiver());
                         let Some(first) = req.recv_bytes().await.map_err(|err| {
                             Trailer::error(StatusCode::Internal, "", err.to_string())
                         })?
@@ -2224,10 +2205,7 @@ pub fn register_inbox_handlers_for_caller(
                                     format!("Invalid StreamInboxRequest: {err}"),
                                 )
                             })?;
-                        state
-                            .inbox
-                            .stream_inbox(parsed, resp, ctx, revocation_rx)
-                            .await
+                        state.inbox.stream_inbox(parsed, resp, ctx).await
                     })
                 },
             ),
@@ -2391,9 +2369,6 @@ pub fn register_inbox_handlers_for_caller(
                     let caller = caller.clone();
                     Box::pin(async move {
                         caller.require_workbench_access(&state.access)?;
-                        let revocation_rx = caller
-                            .relay_context()
-                            .and_then(|relay| relay.revocation_receiver());
                         let Some(first) = req.recv_bytes().await.map_err(|err| {
                             Trailer::error(StatusCode::Internal, "", err.to_string())
                         })?
@@ -2412,10 +2387,7 @@ pub fn register_inbox_handlers_for_caller(
                                     format!("Invalid StreamInboxDisplayRequest: {err}"),
                                 )
                             })?;
-                        state
-                            .inbox
-                            .stream_inbox_display(parsed, resp, ctx, revocation_rx)
-                            .await
+                        state.inbox.stream_inbox_display(parsed, resp, ctx).await
                     })
                 },
             ),

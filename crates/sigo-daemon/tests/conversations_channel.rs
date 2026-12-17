@@ -851,7 +851,8 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         SessionOptions::default(),
     )
     .unwrap();
-    let r_server = RpcServer::new(r_server_session);
+    let r_server =
+        RpcServer::new(r_server_session).with_revocation(relay_ctx.revocation_receiver());
     register_conversations_handlers_for_caller(
         &r_server,
         Arc::clone(&rpc_state),

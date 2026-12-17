@@ -12,21 +12,42 @@ const GUARD = fileURLToPath(new URL("rust-invariants.mjs", import.meta.url));
 const FORBID = "#![forbid(unsafe_code)]\n";
 const PLATFORM_DENIES =
   "#![deny(clippy::undocumented_unsafe_blocks)]\n#![deny(unsafe_op_in_unsafe_fn)]\n";
+const WORKSPACE_MANIFEST = `[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.dependencies]
+libc = "0.2"
+serde = "1"
+`;
 const roots = [];
 
 afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
+/** A crate manifest with workspace lints; `extra` adds tables before `[lints]`. */
+function crateManifest(extra = "") {
+  return `[package]
+name = "fixture"
+version = "0.1.0"
+edition = "2024"
+${extra}
+[lints]
+workspace = true
+`;
+}
+
 /** A workspace that satisfies every rule; `files` adds or replaces sources. */
 function check(files = {}) {
   const root = mkdtempSync(join(tmpdir(), "sigo-rust-invariants-"));
   roots.push(root);
   const sources = {
-    "crates/sigo-platform/Cargo.toml": "",
+    "Cargo.toml": WORKSPACE_MANIFEST,
+    "crates/sigo-platform/Cargo.toml": crateManifest(),
     "crates/sigo-platform/src/lib.rs": `//! Quarantine.\n\n${PLATFORM_DENIES}\npub mod fd;\n`,
     "crates/sigo-platform/tests/fd.rs": "fn raw() { unsafe { close(3) } }\n",
-    "crates/sigo/Cargo.toml": "",
+    "crates/sigo/Cargo.toml": crateManifest(),
     "crates/sigo/src/lib.rs": FORBID,
     "crates/sigo/src/main.rs": `#![cfg_attr(
     not(all(target_os = "linux", target_env = "musl")),
@@ -34,7 +55,7 @@ function check(files = {}) {
 )]
 fn main() { unsafe { configure() } }
 `,
-    "crates/sigo-store/Cargo.toml": "",
+    "crates/sigo-store/Cargo.toml": crateManifest(),
     "crates/sigo-store/src/lib.rs": `//! Storage.\n\n${FORBID}\npub mod db;\n`,
     "crates/sigo-store/tests/db.rs": "#[test]\nfn opens() {}\n",
     ...files,
@@ -117,4 +138,309 @@ const RAW: &str = r#"unsafe " { }"#;
 test("a URL literal does not hide unsafe code after it", () => {
   const source = `const URL: &str = "https://sigo.test"; fn raw() { unsafe { f() } }\n`;
   assert.equal(check({ "crates/sigo-store/tests/db.rs": source }).status, 1);
+});
+
+test.each([
+  ["missing", '[package]\nname = "fixture"\nversion = "0.1.0"\nedition = "2024"\n'],
+  [
+    "disabled",
+    '[package]\nname = "fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[lints]\nworkspace = false\n',
+  ],
+  [
+    "an interim lint table",
+    '[package]\nname = "fixture"\nversion = "0.1.0"\nedition = "2024"\n\n[lints.clippy]\nunwrap_used = "deny"\n',
+  ],
+])("a crate manifest with %s workspace lints fails", (_name, manifest) => {
+  const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": manifest });
+  assert.equal(status, 1);
+  assert.ok(
+    stderr.includes(
+      "crates/sigo-store/Cargo.toml:1: Cargo.toml must declare [lints] workspace = true",
+    ),
+    stderr,
+  );
+});
+
+test("a crate manifest inheriting workspace dependencies passes", () => {
+  const manifest = crateManifest(`[dependencies]
+serde = { workspace = true, features = [
+  "derive",
+] }
+
+[dev-dependencies]
+libc.workspace = true
+`);
+  const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": manifest });
+  assert.equal(status, 0, stderr);
+});
+
+test.each([
+  [
+    "a direct version",
+    '[dependencies]\nserde = "1"\n',
+    "dependency 'serde' must inherit from [workspace.dependencies]",
+  ],
+  [
+    "a direct version in a table",
+    '[dependencies]\nserde = { version = "1" }\n',
+    "dependency 'serde' must inherit from [workspace.dependencies]",
+  ],
+  [
+    "a path dependency",
+    '[dependencies]\nserde = { path = "../serde" }\n',
+    "dependency 'serde' must inherit from [workspace.dependencies]",
+  ],
+  [
+    "a dev dependency",
+    '[dev-dependencies]\nserde = "1"\n',
+    "dependency 'serde' must inherit from [workspace.dependencies]",
+  ],
+  [
+    "a target dependency",
+    "[target.'cfg(unix)'.dependencies]\nlibc = \"0.2\"\n",
+    "dependency 'libc' must inherit from [workspace.dependencies]",
+  ],
+  [
+    "an unlisted workspace dependency",
+    "[dependencies]\nunknown.workspace = true\n",
+    "dependency 'unknown' is not listed in [workspace.dependencies]",
+  ],
+])("a crate manifest declaring %s fails", (_name, extra, message) => {
+  const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": crateManifest(extra) });
+  assert.equal(status, 1);
+  assert.ok(stderr.includes(message), stderr);
+  assert.match(stderr, /crates\/sigo-store\/Cargo\.toml:\d+: /);
+});
+
+test("a dependency subtable inherits workspace versions", () => {
+  const manifest = crateManifest('[dependencies.serde]\nworkspace = true\nfeatures = ["derive"]\n');
+  const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": manifest });
+  assert.equal(status, 0, stderr);
+});
+
+test("a dependency subtable with a direct version fails", () => {
+  const manifest = crateManifest('[dependencies.serde]\nversion = "1"\n');
+  const { status, stderr } = check({ "crates/sigo-store/Cargo.toml": manifest });
+  assert.equal(status, 1);
+  assert.ok(
+    stderr.includes("dependency 'serde' must inherit from [workspace.dependencies]"),
+    stderr,
+  );
+});
+
+test("array tables after dependencies and quoted or subtable workspace dependencies pass", () => {
+  const workspace = `${WORKSPACE_MANIFEST}
+[workspace.dependencies.thiserror]
+version = "2"
+`;
+  const manifest = crateManifest(`[dependencies]
+"serde".workspace = true
+thiserror.workspace = true
+
+[[bin]]
+name = "store-tool"
+path = "src/bin/store_tool.rs"
+`);
+  const { status, stderr } = check({
+    "Cargo.toml": workspace,
+    "crates/sigo-store/Cargo.toml": manifest,
+    "crates/sigo-store/src/bin/store_tool.rs": `${FORBID}fn main() {}\n`,
+  });
+  assert.equal(status, 0, stderr);
+});
+
+test("every native crate manifest is checked", () => {
+  const { status, stderr } = check({
+    "crates/sigo/Cargo.toml": '[package]\nname = "sigo"\nversion = "0.1.0"\nedition = "2024"\n',
+  });
+  assert.equal(status, 1);
+  assert.ok(
+    stderr.includes("crates/sigo/Cargo.toml:1: Cargo.toml must declare [lints] workspace = true"),
+    stderr,
+  );
+});
+
+test("Result<..., String> in production code fails", () => {
+  const { status, stderr } = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn load() -> Result<(), String> { Ok(()) }\n`,
+  });
+  assert.equal(status, 1);
+  assert.ok(
+    stderr.includes(
+      "crates/sigo-store/src/lib.rs:2: production code must not return Result<..., String>",
+    ),
+    stderr,
+  );
+});
+
+test("qualified and multiline Result<..., String> signatures in modules fail", () => {
+  const lib = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn load() -> std::result::Result<(), String> { Ok(()) }\n`,
+  });
+  assert.equal(lib.status, 1);
+  assert.ok(lib.stderr.includes("crates/sigo-store/src/lib.rs:2:"), lib.stderr);
+
+  const module = check({
+    "crates/sigo-store/src/db.rs": `pub fn load() -> Result<
+    Option<String>,
+    String,
+> {
+    Ok(None)
+}
+`,
+  });
+  assert.equal(module.status, 1);
+  assert.ok(module.stderr.includes("crates/sigo-store/src/db.rs:1:"), module.stderr);
+
+  const commented = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn load() -> Result<(), /* failure */ String> { Ok(()) }\n`,
+  });
+  assert.equal(commented.status, 1);
+  assert.ok(commented.stderr.includes("crates/sigo-store/src/lib.rs:2:"), commented.stderr);
+
+  const turbofish = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn load() { let _ = Result::<(), std::string::\nString>::Ok(()); }\n`,
+  });
+  assert.equal(turbofish.status, 1);
+  assert.ok(turbofish.stderr.includes("crates/sigo-store/src/lib.rs:2:"), turbofish.stderr);
+});
+
+test("Result<..., String> inside cfg(test) items passes", () => {
+  const source = `${FORBID}#[cfg(test)]
+mod tests {
+    fn helper() -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[cfg(all(test, unix))]
+mod unix_tests {
+    fn helper() -> Result<Option<String>, String> {
+        Ok(None)
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod non_windows_tests {
+    fn helper() -> Result<(), String> {
+        Ok(())
+    }
+}
+`;
+  const { status, stderr } = check({ "crates/sigo-store/src/lib.rs": source });
+  assert.equal(status, 0, stderr);
+});
+
+test.each([
+  ["not(test)", "#[cfg(not(test))]\npub fn load() -> Result<(), String> { Ok(()) }\n"],
+  [
+    "all(unix, not(test))",
+    "#[cfg(all(unix, not(test)))]\npub fn load() -> Result<(), String> { Ok(()) }\n",
+  ],
+  ["any(test, unix)", "#[cfg(any(test, unix))]\npub fn load() -> Result<(), String> { Ok(()) }\n"],
+])("Result<..., String> under production cfg %s fails", (_name, snippet) => {
+  const { status, stderr } = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}${snippet}`,
+  });
+  assert.equal(status, 1);
+  assert.ok(stderr.includes("crates/sigo-store/src/lib.rs:3:"), stderr);
+});
+
+test("external cfg(test) module files are treated as test code", () => {
+  const { status, stderr } = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub mod db;\n#[cfg(test)]\nmod lib_tests;\n`,
+    "crates/sigo-store/src/db.rs": "pub fn open() {}\n#[cfg(test)]\nmod prop_tests;\n",
+    "crates/sigo-store/src/lib_tests.rs":
+      "#![allow(clippy::unwrap_used)]\nfn helper() -> Result<(), String> { Ok(()) }\n",
+    "crates/sigo-store/src/db/prop_tests.rs":
+      "#![allow(clippy::expect_used)]\nfn helper() -> Result<(), String> { Ok(()) }\n",
+  });
+  assert.equal(status, 0, stderr);
+});
+
+test("a String in the Ok type and non-String errors pass", () => {
+  const source = `${FORBID}pub fn load() -> Result<Option<String>, &'static str> { Ok(None) }
+pub fn other() -> Option<Result<String, ()>> { Some(Ok(String::new())) }
+`;
+  const { status, stderr } = check({ "crates/sigo-store/src/lib.rs": source });
+  assert.equal(status, 0, stderr);
+});
+
+test("Result<..., String> in comments and literals does not count", () => {
+  const source = `${FORBID}// pub fn old() -> Result<(), String> { Ok(()) }
+/* pub fn old() -> Result<(), String> { Ok(()) } */
+const TEXT: &str = "Result<(), String>";
+const RAW: &str = r#"Result<Option<String>, String>"#;
+`;
+  const { status, stderr } = check({ "crates/sigo-store/src/lib.rs": source });
+  assert.equal(status, 0, stderr);
+});
+
+test.each([
+  ["clippy::unwrap_used", "#![allow(clippy::unwrap_used)]\n"],
+  ["clippy::expect_used", "#![allow(clippy::expect_used)]\n"],
+  ["clippy::panic", "#![allow(clippy::panic)]\n"],
+  ["multiple panic lints", "#![allow(clippy::expect_used, clippy::panic)]\n"],
+  ["a cfg_attr allow", "#![cfg_attr(not(test), allow(clippy::unwrap_used))]\n"],
+])("a crate-level allow for %s fails", (_name, attribute) => {
+  const { status, stderr } = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}${attribute}pub mod db;\n`,
+  });
+  assert.equal(status, 1);
+  assert.ok(
+    stderr.includes(
+      "crates/sigo-store/src/lib.rs:2: production code must not declare #![allow(...)]",
+    ),
+    stderr,
+  );
+});
+
+test("a module-level inner allow or expect fails", () => {
+  const allow = check({
+    "crates/sigo-store/src/db.rs": "#![allow(clippy::panic)]\npub fn load() {}\n",
+  });
+  assert.equal(allow.status, 1);
+  assert.ok(
+    allow.stderr.includes(
+      "crates/sigo-store/src/db.rs:1: production code must not declare #![allow(...)]",
+    ),
+    allow.stderr,
+  );
+
+  const expect = check({
+    "crates/sigo-store/src/db.rs":
+      '#! [expect(clippy::expect_used, reason = "crate wide")]\npub fn load() {}\n',
+  });
+  assert.equal(expect.status, 1);
+  assert.ok(
+    expect.stderr.includes(
+      "crates/sigo-store/src/db.rs:1: production code must not declare #![expect(...)]",
+    ),
+    expect.stderr,
+  );
+});
+
+test("local expect reasons and test-only allows pass", () => {
+  const source = `${FORBID}#[expect(clippy::expect_used, reason = "static invariant")]
+pub fn load() -> &'static str { "ok" }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+}
+
+const TEXT: &str = "#![allow(clippy::unwrap_used)]";
+// #![allow(clippy::panic)]
+`;
+  const { status, stderr } = check({ "crates/sigo-store/src/lib.rs": source });
+  assert.equal(status, 0, stderr);
+});
+
+test("allowing or denying other lints passes", () => {
+  const source = `${FORBID}#![allow(dead_code)]
+#![deny(clippy::unwrap_used)]
+pub mod db;
+`;
+  const { status, stderr } = check({ "crates/sigo-store/src/lib.rs": source });
+  assert.equal(status, 0, stderr);
 });
