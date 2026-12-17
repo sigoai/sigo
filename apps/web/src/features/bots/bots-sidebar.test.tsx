@@ -16,7 +16,13 @@ import { WorkbenchContext, type Workbench } from "../workbench/workbench-context
 import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
 import { BotsSidebarContent } from "./bots-sidebar.tsx";
 
-function renderInWorkbench(ui: React.ReactNode, { signedIn = false } = {}) {
+function renderInWorkbench(
+  ui: React.ReactNode,
+  {
+    signedIn = false,
+    desktop = {},
+  }: { signedIn?: boolean; desktop?: Partial<DesktopWorkbench> } = {},
+) {
   const queryClient = createTestQueryClient();
   const host = {
     titleBar: "native" as const,
@@ -36,6 +42,7 @@ function renderInWorkbench(ui: React.ReactNode, { signedIn = false } = {}) {
             official: true,
             providers: ["github", "google"],
           },
+    ...desktop,
   } as unknown as DesktopWorkbench;
 
   const workbench: Workbench = {
@@ -132,4 +139,31 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
     fireEvent.click(settingsLink);
     expect(router.state.location.search).toEqual({ settings: "general" });
   });
+
+  test.each([true, false])(
+    "a degraded module of this computer puts a dot on Settings (signed in: %s)",
+    async (signedIn) => {
+      const hello = {
+        protocolVersion: 1,
+        appVersion: "1.2.3",
+        features: [],
+        degraded: [{ module: "bots_store", code: 4, message: "Damaged", recoveryAction: "" }],
+      };
+      renderInWorkbench(<WorkbenchFooter noticeCount={0} addPhone />, {
+        signedIn,
+        desktop: {
+          onDaemonStateChange: () => () => undefined,
+          daemon: {
+            state: async () => ({ status: "connected", generation: 1, hello }),
+            diagnostics: async () => ({ degraded: hello.degraded }),
+          } as unknown as NonNullable<DesktopWorkbench["daemon"]>,
+        },
+      });
+
+      const settings = await screen.findByRole("link", {
+        name: "Settings, this computer needs attention",
+      });
+      expect(settings.querySelector('[data-slot="notice-dot"]')).not.toBeNull();
+    },
+  );
 });

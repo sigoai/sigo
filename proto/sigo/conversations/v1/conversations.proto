@@ -2,19 +2,30 @@ syntax = "proto3";
 
 package sigo.conversations.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 // Bidirectional multiplexed Chat channel for observing and interacting with
 // Claude Code and Codex conversations running in local herdr-core terminals
 // (ADR-0012, ADR-0072, SIGO-845).
 service ConversationsService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc Channel(stream ChannelRequest) returns (stream ChannelResponse);
   // Resolves the native Unix socket caller. Available only to the local owner.
-  rpc GetCallerContext(GetCallerContextRequest) returns (GetCallerContextResponse);
+  rpc GetCallerContext(GetCallerContextRequest) returns (GetCallerContextResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_LOCAL_OWNER;
+  }
 }
 
 // Native owner-only CLI procedures. The daemon can attribute Unix socket peers
 // to a terminal and signs the Service request only after admission.
 service NativeExplainerService {
-  rpc Execute(NativeExplainerServiceExecuteRequest) returns (NativeExplainerServiceExecuteResponse);
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  rpc Execute(NativeExplainerServiceExecuteRequest) returns (NativeExplainerServiceExecuteResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
 }
 
 enum NativeExplainerAction {

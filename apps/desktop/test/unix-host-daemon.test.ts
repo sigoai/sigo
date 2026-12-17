@@ -142,6 +142,25 @@ test("a crashed child shows the restart at once and is spawned again with backof
   expect(children).toHaveLength(3);
 });
 
+test("going online again starts a new startup period and spawns without waiting for the backoff", async () => {
+  host.launch();
+  await vi.advanceTimersByTimeAsync(0);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    children.at(-1)?.end(1);
+    await vi.advanceTimersByTimeAsync(11_000);
+  }
+  children.at(-1)?.end(1);
+  expect(connection.state.status).toBe("unavailable");
+  const spawned = children.length;
+  host.retry();
+  expect(connection.state.status).toBe("connecting");
+  await vi.advanceTimersByTimeAsync(0);
+  expect(children).toHaveLength(spawned + 1);
+  daemon.serve({ pid: 100 + spawned, host: "desktop" });
+  await vi.advanceTimersByTimeAsync(100);
+  expect(host.state).toEqual({ state: "running" });
+});
+
 test("stopping ends the child and launching again hosts a new one", async () => {
   await launchChild();
   const stopping = host.stop();

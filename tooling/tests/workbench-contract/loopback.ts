@@ -69,6 +69,10 @@ export const loopbackOwner: WorkbenchTransport = {
       }
       return {
         environmentId,
+        async rpcCallers() {
+          const { session } = await connectProtoLoopbackDaemon(origin, cookie);
+          return [{ kind: "local-owner", session }];
+        },
         async client() {
           const clientCookie = await redeemProtoLocalOwnerCookie(stateDirectory, origin);
           return workbenchClient(protoLoopbackWire(origin, clientCookie), { kind: "computer" });

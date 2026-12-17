@@ -38,7 +38,7 @@ use crate::live_preview::{
 use crate::relay_responder::{
     accept_relay_channel, load_or_rotate_channel_keys, relay_data_channel_to_carrier,
 };
-use crate::rpc_server::DaemonRpcState;
+use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
@@ -225,17 +225,18 @@ fn read_trusted_device_count(state_dir: &Path, env_conn: &rusqlite::Connection) 
 ///
 /// Strictly dormant (zero timers, zero wakeups, zero `aws-lc-rs` init) when the computer is not
 /// linked to an account; wakes immediately when `relay_state.notify_link_changed()` is called.
-pub fn spawn_relay_supervisor(rpc_state: Arc<DaemonRpcState>, shutdown: watch::Receiver<bool>) {
-    spawn_relay_supervisor_with_timing(rpc_state, RelayTimingConfig::default(), shutdown);
+pub fn spawn_relay_supervisor(router: Arc<DaemonRouter>, shutdown: watch::Receiver<bool>) {
+    spawn_relay_supervisor_with_timing(router, RelayTimingConfig::default(), shutdown);
 }
 
 /// Variant of [`spawn_relay_supervisor`] accepting custom [`RelayTimingConfig`] for deterministic
 /// wake/reconnect integration tests and benchmarks.
 pub fn spawn_relay_supervisor_with_timing(
-    rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     timing: RelayTimingConfig,
     mut shutdown: watch::Receiver<bool>,
 ) {
+    let rpc_state = Arc::clone(router.state());
     tokio::spawn(async move {
         loop {
             if *shutdown.borrow() {
@@ -320,7 +321,7 @@ pub fn spawn_relay_supervisor_with_timing(
             };
 
             run_linked_relay_loop(
-                Arc::clone(&rpc_state),
+                &router,
                 snapshot,
                 service_origin,
                 signer,
@@ -339,13 +340,14 @@ pub fn spawn_relay_supervisor_with_timing(
 /// - Maintains the authenticated `sigo-v2` Relay control socket with fast wake/network-change reconnect
 ///   and Noise NK + mux data tunnel termination.
 async fn run_linked_relay_loop(
-    rpc_state: Arc<DaemonRpcState>,
+    router: &Arc<DaemonRouter>,
     snapshot: LinkedEnvironmentSnapshot,
     service_origin: ServiceOrigin,
     signer: Arc<EnvironmentSigner>,
     timing: &RelayTimingConfig,
     shutdown: &mut watch::Receiver<bool>,
 ) {
+    let rpc_state = router.state();
     let client = match ServiceClient::with_timeout(service_origin.clone(), timing.connect_timeout) {
         Ok(c) => c,
         Err(err) => {
@@ -399,7 +401,7 @@ async fn run_linked_relay_loop(
         }
 
         let outcome = connect_and_hold(
-            &rpc_state,
+            router,
             &client,
             &snapshot,
             Arc::clone(&signer),
@@ -575,7 +577,7 @@ async fn publish_channel_keys_loop(
 }
 
 async fn connect_and_hold(
-    rpc_state: &Arc<DaemonRpcState>,
+    router: &Arc<DaemonRouter>,
     client: &ServiceClient,
     snapshot: &LinkedEnvironmentSnapshot,
     signer: Arc<EnvironmentSigner>,
@@ -583,6 +585,7 @@ async fn connect_and_hold(
     timing: &RelayTimingConfig,
     shutdown: &mut watch::Receiver<bool>,
 ) -> HoldOutcome {
+    let rpc_state = router.state();
     // Resolve Relay origin via Service discovery (ADR-0040); fall back to cached origin only if
     // discovery succeeds we refresh it so a moved Relay is always picked up.
     let relay_origin = match tokio::select! {
@@ -767,7 +770,7 @@ async fn connect_and_hold(
                             snapshot.environment_id.clone(),
                             ticket,
                             true,
-                            Arc::clone(rpc_state),
+                            Arc::clone(router),
                             Arc::clone(&signer),
                             conn_disc_rx.clone(),
                         );
@@ -779,7 +782,7 @@ async fn connect_and_hold(
                             snapshot.environment_id.clone(),
                             ticket,
                             false,
-                            Arc::clone(rpc_state),
+                            Arc::clone(router),
                             Arc::clone(&signer),
                             conn_disc_rx.clone(),
                         );
@@ -900,7 +903,7 @@ fn spawn_relay_data_tunnel(
     environment_id: String,
     ticket: String,
     pooled: bool,
-    rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     identity: Arc<EnvironmentSigner>,
     mut conn_disc_rx: watch::Receiver<bool>,
 ) {
@@ -944,7 +947,7 @@ fn spawn_relay_data_tunnel(
             }
         };
         if paired_ok && let Ok(carrier) = relay_data_channel_to_carrier(data_channel) {
-            accept_relay_channel(carrier, rpc_state, environment_id, identity, conn_disc_rx).await;
+            accept_relay_channel(carrier, router, environment_id, identity, conn_disc_rx).await;
         }
 
         cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);

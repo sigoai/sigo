@@ -2,22 +2,32 @@ syntax = "proto3";
 
 package sigo.terminals.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 // Worktree catalog & entry, Scratch terminal lifecycle, coding-agent availability,
 // and local Agent limits RPCs served directly by `sigo-daemon` without waking `sigo-runtime`
 // (ADR-0008, ADR-0009, ADR-0053, ADR-0057, ADR-0072, Decision 0113).
 service WorktreeService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc GetWorktreeCatalog(GetWorktreeCatalogRequest) returns (GetWorktreeCatalogResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  rpc EnterWorktree(EnterWorktreeRequest) returns (EnterWorktreeResponse);
+  rpc EnterWorktree(EnterWorktreeRequest) returns (EnterWorktreeResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc GetAgentAvailability(GetAgentAvailabilityRequest) returns (GetAgentAvailabilityResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
   rpc GetAgentLimits(GetAgentLimitsRequest) returns (GetAgentLimitsResponse) {
     option idempotency_level = NO_SIDE_EFFECTS;
   }
-  rpc SummonScratch(SummonScratchRequest) returns (SummonScratchResponse);
-  rpc RemoveScratch(RemoveScratchRequest) returns (RemoveScratchResponse);
+  rpc SummonScratch(SummonScratchRequest) returns (SummonScratchResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc RemoveScratch(RemoveScratchRequest) returns (RemoveScratchResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
 }
 
 message WorktreeSource {

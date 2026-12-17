@@ -2,10 +2,21 @@ syntax = "proto3";
 
 package sigo.terminal.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 service TerminalService {
-  rpc ListCatalog(ListCatalogRequest) returns (ListCatalogResponse);
-  rpc SendInput(SendInputRequest) returns (SendInputResponse);
-  rpc ExecProgram(ExecProgramRequest) returns (ExecProgramResponse);
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  rpc ListCatalog(ListCatalogRequest) returns (ListCatalogResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_WORKBENCH;
+  }
+  rpc SendInput(SendInputRequest) returns (SendInputResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ExecProgram(ExecProgramRequest) returns (ExecProgramResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
   rpc PrepareRestart(PrepareRestartRequest) returns (PrepareRestartResponse);
 }
 

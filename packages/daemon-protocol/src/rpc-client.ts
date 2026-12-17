@@ -109,15 +109,16 @@ async function* readResponseStream<O extends Message>(
   let sawTrailer = false;
   try {
     for await (const raw of stream.messages) {
+      if (sawTrailer) {
+        stream.reset();
+        throw new DaemonRpcError(
+          StatusCode.INTERNAL,
+          "",
+          "Received a frame after the RPC trailer.",
+        );
+      }
       const frame = decodeResponseFrame(method.output, raw);
       if (frame.kind === "message") {
-        if (sawTrailer) {
-          throw new DaemonRpcError(
-            StatusCode.INTERNAL,
-            "",
-            "Received message frame after RPC trailer.",
-          );
-        }
         yield frame.value;
       } else {
         sawTrailer = true;

@@ -2,6 +2,7 @@ import {
   createDevice,
   environmentFetch,
   environmentRequest,
+  openTestChannel,
   type TestEnvironmentChannel,
 } from "../environment-client.ts";
 import { startLinkedEnvironment } from "../linked-environment.ts";
@@ -36,6 +37,15 @@ export const relayDevice: WorkbenchTransport = {
       environmentId: target.environmentId,
       async untrustedRequest(path, body) {
         return (await environmentRequest(target, path, body)).status;
+      },
+      async rpcCallers() {
+        const device = await createDevice();
+        const trusted = await linked.trust(device, { name: "contract-rpc", kind: "computer" });
+        const untrusted = await openTestChannel(target, await createDevice());
+        return [
+          { kind: "trusted-device", session: trusted },
+          { kind: "untrusted-device", session: untrusted.session },
+        ];
       },
       async client(label) {
         const session = await trust(label);

@@ -1,7 +1,12 @@
+use std::error::Error;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use prost::Message as _;
+use service_generator::SigoServiceGenerator;
+
+#[path = "codegen/service_generator.rs"]
+mod service_generator;
 
 fn collect_proto_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     println!("cargo:rerun-if-changed={}", dir.display());
@@ -20,25 +25,58 @@ fn collect_proto_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()
     Ok(())
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
-    let proto_root = manifest_dir.join("../../proto");
-    let sigo_root = proto_root.join("sigo");
-    println!("cargo:rerun-if-changed={}", proto_root.display());
+/// Generates the messages and services of `protos` into `out_dir` and returns their descriptors.
+fn generate(
+    protos: &[PathBuf],
+    includes: &[&Path],
+    out_dir: &Path,
+) -> Result<prost_types::FileDescriptorSet, Box<dyn Error>> {
+    let mut compiler = protox::Compiler::new(includes)?;
+    compiler.include_imports(true).include_source_info(true);
+    compiler.open_files(protos)?;
+    let services = SigoServiceGenerator::new(&compiler.descriptor_pool())?;
 
-    let mut proto_files = Vec::new();
-    collect_proto_files(&sigo_root, &mut proto_files)?;
-    proto_files.sort();
-
-    let fds = protox::compile(&proto_files, [&proto_root])?;
-
-    let out_dir = PathBuf::from(std::env::var("OUT_DIR")?);
-    let descriptor_path = out_dir.join("file_descriptor_set.bin");
-    fs::write(&descriptor_path, fds.encode_to_vec())?;
+    let mut descriptors = compiler.file_descriptor_set();
+    // Only the option declarations in `rpc.proto` import it, and those exist at build time only.
+    descriptors
+        .file
+        .retain(|file| file.name() != "google/protobuf/descriptor.proto");
 
     prost_build::Config::new()
+        .out_dir(out_dir)
         // `sigo-rpc` is the only compiler of `rpc.proto` (ADR-0081).
         .extern_path(".sigo.rpc.v1", "::sigo_rpc::wire")
-        .compile_fds(fds)?;
+        .service_generator(Box::new(services))
+        .compile_fds(descriptors.clone())?;
+    Ok(descriptors)
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
+    let out_dir = PathBuf::from(std::env::var("OUT_DIR")?);
+    let proto_root = manifest_dir.join("../../proto");
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=codegen");
+
+    let mut protos = Vec::new();
+    collect_proto_files(&proto_root.join("sigo"), &mut protos)?;
+    protos.sort();
+    let mut descriptors = generate(&protos, &[&proto_root], &out_dir)?;
+    // The binary embeds these descriptors, and nothing reads comments or positions at run time.
+    for file in &mut descriptors.file {
+        file.source_code_info = None;
+    }
+    fs::write(
+        out_dir.join("file_descriptor_set.bin"),
+        descriptors.encode_to_vec(),
+    )?;
+
+    // A service with every policy and call shape. Only `tests/generated_service.rs` includes it.
+    let fixtures = manifest_dir.join("tests/fixtures");
+    let fixture = fixtures.join("fixture.proto");
+    println!("cargo:rerun-if-changed={}", fixture.display());
+    let fixture_out = out_dir.join("fixture");
+    fs::create_dir_all(&fixture_out)?;
+    generate(&[fixture], &[&fixtures, &proto_root], &fixture_out)?;
     Ok(())
 }
