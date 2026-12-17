@@ -9,8 +9,8 @@ use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_rpc::{
-    MethodTable, RequestStream, ResponseSink, RpcAuthorizer, RpcCallOptions, RpcCapability,
-    RpcClient, RpcContext, RpcError, RpcRouter, StatusCode, Trailer,
+    RequestStream, ResponseSink, RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient,
+    RpcContext, RpcError, RpcRouter, StatusCode, Trailer,
 };
 
 #[expect(dead_code, reason = "Some methods are only called by their path.")]
@@ -210,8 +210,8 @@ struct Connection {
     service: Service,
 }
 
-/// Connects `caller` to a router that serves only the fixture, plus `unmigrated` methods.
-fn connect(caller: Caller, unmigrated: MethodTable) -> Connection {
+/// Connects `caller` to a router that serves only the generated fixture service.
+fn connect(caller: Caller) -> Connection {
     let (client, server) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
     let client = MuxSession::open_local(client, SessionRole::Initiator, SessionOptions::default());
     let server = MuxSession::open_local(server, SessionRole::Responder, SessionOptions::default());
@@ -219,17 +219,7 @@ fn connect(caller: Caller, unmigrated: MethodTable) -> Connection {
     let router = Arc::new(
         RpcRouter::new(Authorizer).with_service(FixtureServiceServer::new(service.clone())),
     );
-    tokio::spawn(async move {
-        while let Some(stream) = server.accept_stream().await {
-            let (router, caller, unmigrated) =
-                (Arc::clone(&router), caller.clone(), unmigrated.clone());
-            tokio::spawn(async move {
-                router
-                    .dispatch_stream(stream, &caller, Some(&unmigrated))
-                    .await;
-            });
-        }
-    });
+    router.spawn_dispatch(server, Arc::new(caller));
     Connection {
         client: FixtureServiceClient::new(RpcClient::new(client.clone())),
         session: client,
@@ -242,7 +232,7 @@ fn connect_with(allowed: &'static [&'static str]) -> Connection {
         allowed,
         ..Default::default()
     };
-    connect(caller, MethodTable::new())
+    connect(caller)
 }
 
 fn ping(text: &str) -> Ping {
@@ -359,7 +349,7 @@ async fn access_lost_while_the_request_is_withheld_stops_the_call() {
         ..Default::default()
     };
     let revoked = Arc::clone(&caller.revoked);
-    let connection = connect(caller, MethodTable::new());
+    let connection = connect(caller);
     let client = RpcClient::new(connection.session.clone());
     for path in [
         fixture_service::methods::WORKBENCH,
@@ -431,18 +421,10 @@ async fn a_method_that_runs_to_completion_outlives_its_deadline() {
 }
 
 #[tokio::test]
-async fn unknown_methods_fail_closed_and_only_unregistered_services_fall_back() {
-    let unmigrated = MethodTable::new();
-    for path in ["/sigo.fixture.v1.FixtureService/Unknown", "/legacy/Call"] {
-        unmigrated.handle_unary_bytes(path, |_body, _ctx| async { Ok(Vec::new()) });
-    }
-    let connection = connect(Caller::default(), unmigrated);
-    assert_eq!(
-        call(&connection, "/legacy/Call").await.unwrap(),
-        Pong::default()
-    );
+async fn unknown_methods_and_unregistered_services_fail_closed() {
+    let connection = connect(Caller::default());
     for path in [
-        // A registered service never reaches the old table.
+        "/legacy/Call",
         "/sigo.fixture.v1.FixtureService/Unknown",
         "/sigo.fixture.v1.FixtureService/",
         "/sigo.fixture.v1.FixtureService",

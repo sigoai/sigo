@@ -3,35 +3,28 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use prost::Message as _;
 use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_protocol::explainers::v1::{AnswerRequest, AnswerResponse, ExplainerService};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder};
 
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};
 use crate::agent_context::{AgentContext, classify_native_caller};
 use crate::files::remote_machine::build_hardened_readonly_git_args;
 use crate::peer::{PeerCredentials, PeerOrigin};
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_server::DaemonRpcState;
 
-pub const ANSWER_METHOD: &str = "/sigo.explainers.v1.ExplainerService/Answer";
-
-#[derive(Clone, PartialEq, prost::Message)]
-pub struct AnswerRequest {
-    #[prost(string, tag = "1")]
-    pub answer: String,
-    #[prost(bool, tag = "2")]
-    pub needs_you: bool,
-    #[prost(string, repeated, tag = "3")]
-    pub choices: Vec<String>,
-    #[prost(bool, tag = "4")]
-    pub checked: bool,
+/// Generated `sigo.explainers.v1.ExplainerService` implementation mounted on `DaemonRouter`
+/// (ADR-0081).
+pub(crate) struct ExplainerFollowUps {
+    state: Arc<DaemonRpcState>,
 }
 
-#[derive(Clone, PartialEq, prost::Message)]
-pub struct AnswerResponse {
-    #[prost(string, tag = "1")]
-    pub follow_up_id: String,
+impl ExplainerFollowUps {
+    pub(crate) fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
 }
 
 pub(crate) struct ExplainerAssignment {
@@ -181,97 +174,97 @@ async fn current_repo_head(repo: &Path) -> Option<String> {
     }
 }
 
-pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, peer: PeerCredentials) {
-    server.handle_unary_bytes(ANSWER_METHOD, move |body, _ctx| {
-        let state = Arc::clone(&state);
-        let peer = peer.clone();
-        async move {
-            if peer.origin != PeerOrigin::UnixSocket || !peer.is_local_owner {
+impl ExplainerService<DaemonAuthorizer> for ExplainerFollowUps {
+    async fn answer(
+        &self,
+        caller: LocalOwnerCtx,
+        request: AnswerRequest,
+    ) -> Result<AnswerResponse, Trailer> {
+        let peer = caller.peer();
+        if peer.origin != PeerOrigin::UnixSocket {
+            return Err(permission_denied());
+        }
+        let answer = request.answer.trim();
+        if answer.is_empty() || answer.encode_utf16().count() > 8000 {
+            return Err(invalid_answer());
+        }
+        if request.checked && request.needs_you {
+            return Err(invalid_answer());
+        }
+        let choices = validate_choices(&request.choices, request.needs_you)?;
+        for _ in 0..5 {
+            let (scope, attempt) = find_assignment(&self.state, peer)
+                .await?
+                .ok_or_else(permission_denied)?;
+            if request.checked && !attempt.is_code_check {
+                return Err(invalid_answer());
+            }
+            let db = ledger::open(&self.state.state_dir).map_err(|_| unavailable())?;
+            let response = AnswerResponse {
+                follow_up_id: attempt.claim.follow_up_id.clone(),
+            };
+            if !request.needs_you
+                && let Some(FollowUpOutcome::Answered {
+                    answer: prior,
+                    checked: prior_checked,
+                    ..
+                }) = &attempt.outcome
+                && prior == answer
+                && *prior_checked == request.checked
+            {
+                return Ok(response);
+            }
+            if request.needs_you
+                && let Some(FollowUpOutcome::NeedsYou {
+                    question: prior,
+                    choices: prior_choices,
+                    ..
+                }) = &attempt.outcome
+                && prior == answer
+                && *prior_choices == choices
+            {
+                return Ok(response);
+            }
+            if !matches!(
+                attempt.phase,
+                ledger::Phase::Active | ledger::Phase::SendingToOriginal
+            ) {
                 return Err(permission_denied());
             }
-            let request = AnswerRequest::decode(body.as_slice()).map_err(|_| invalid_answer())?;
-            let answer = request.answer.trim();
-            if answer.is_empty() || answer.encode_utf16().count() > 8000 {
-                return Err(invalid_answer());
-            }
-            if request.checked && request.needs_you {
-                return Err(invalid_answer());
-            }
-            let choices = validate_choices(&request.choices, request.needs_you)?;
-            for _ in 0..5 {
-                let (scope, attempt) = find_assignment(&state, &peer)
-                    .await?
-                    .ok_or_else(permission_denied)?;
-                if request.checked && !attempt.is_code_check {
-                    return Err(invalid_answer());
-                }
-                let db = ledger::open(&state.state_dir).map_err(|_| unavailable())?;
-                let response = AnswerResponse {
-                    follow_up_id: attempt.claim.follow_up_id.clone(),
-                };
-                if !request.needs_you
-                    && let Some(FollowUpOutcome::Answered {
-                        answer: prior,
-                        checked: prior_checked,
-                        ..
-                    }) = &attempt.outcome
-                    && prior == answer
-                    && *prior_checked == request.checked
-                {
-                    return Ok(response.encode_to_vec());
-                }
-                if request.needs_you
-                    && let Some(FollowUpOutcome::NeedsYou {
-                        question: prior,
-                        choices: prior_choices,
-                        ..
-                    }) = &attempt.outcome
-                    && prior == answer
-                    && *prior_choices == choices
-                {
-                    return Ok(response.encode_to_vec());
-                }
-                if !matches!(
-                    attempt.phase,
-                    ledger::Phase::Active | ledger::Phase::SendingToOriginal
-                ) {
-                    return Err(permission_denied());
-                }
-                let checked_commit = if request.checked {
-                    if let Some(source) = &attempt.source {
-                        current_repo_head(&source.repo).await
-                    } else {
-                        None
-                    }
+            let checked_commit = if request.checked {
+                if let Some(source) = &attempt.source {
+                    current_repo_head(&source.repo).await
                 } else {
                     None
-                };
-                let responder = Some(attempt.responder.unwrap_or(FollowUpResponder::NewAgent));
-                let mut result = attempt.clone();
-                result.phase = ledger::Phase::Settled;
-                result.reported = false;
-                result.outcome = Some(if request.needs_you {
-                    FollowUpOutcome::NeedsYou {
-                        question: answer.to_owned(),
-                        choices: choices.clone(),
-                        responder,
-                    }
-                } else {
-                    FollowUpOutcome::Answered {
-                        answer: answer.to_owned(),
-                        responder,
-                        checked: request.checked,
-                        checked_commit,
-                    }
-                });
-                if ledger::save(&db, &scope, &attempt, &result).map_err(|_| unavailable())? {
-                    let _ = clean_bundle(&state.state_dir, &scope, &result);
-                    return Ok(response.encode_to_vec());
                 }
+            } else {
+                None
+            };
+            let responder = Some(attempt.responder.unwrap_or(FollowUpResponder::NewAgent));
+            let mut result = attempt.clone();
+            result.phase = ledger::Phase::Settled;
+            result.reported = false;
+            result.outcome = Some(if request.needs_you {
+                FollowUpOutcome::NeedsYou {
+                    question: answer.to_owned(),
+                    choices: choices.clone(),
+                    responder,
+                }
+            } else {
+                FollowUpOutcome::Answered {
+                    answer: answer.to_owned(),
+                    responder,
+                    checked: request.checked,
+                    checked_commit,
+                }
+            });
+            if ledger::save(&db, &scope, &attempt, &result).map_err(|_| unavailable())? {
+                let _ = clean_bundle(&self.state.state_dir, &scope, &result);
+                return Ok(response);
             }
-            Err(unavailable())
         }
-    });
+        Err(unavailable())
+    }
 }
 
 fn permission_denied() -> Trailer {

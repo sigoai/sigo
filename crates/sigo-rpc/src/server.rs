@@ -1,10 +1,8 @@
-//! Server half of the RPC engine: method table, frame handles, and the only dispatch core, which owns
-//! deadlines, cancellation, tracing, and the final trailer.
+//! Server half of the RPC engine: frame handles, server-initiated push streams, and the only
+//! dispatch core, which owns deadlines, cancellation, tracing, and the final trailer.
 
-use std::collections::HashMap;
-use std::future::Future;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use prost::Message;
@@ -12,7 +10,6 @@ use sigo_channel::carrier::BoxFuture;
 use sigo_channel::error::MuxError;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream};
-use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
@@ -20,11 +17,8 @@ use crate::error::RpcError;
 use crate::framing::{
     decode_open_header, encode_message_frame, encode_open_header, encode_trailer_frame,
 };
-use crate::trace::{in_rpc_span, new_trace_id, outgoing_trace_id, run_to_completion};
+use crate::trace::{in_rpc_span, new_trace_id, outgoing_trace_id};
 use crate::wire::{OpenHeader, StatusCode, Trailer};
-
-/// Caller kind recorded for a server that did not name one.
-const UNSPECIFIED_CALLER: &str = "unspecified";
 
 /// Grace period after device revocation before a non-cooperative handler is dropped.
 const REVOCATION_GRACE: Duration = Duration::from_millis(200);
@@ -283,6 +277,32 @@ pub struct ServerPushStream {
 }
 
 impl ServerPushStream {
+    /// Opens a server-initiated push stream using an even stream ID (e.g. ADR-0066 early data).
+    pub fn open(
+        session: &MuxSession,
+        method: impl Into<String>,
+        trace_id: impl Into<String>,
+        priority: StreamPriority,
+        compressible: bool,
+    ) -> Result<Self, RpcError> {
+        let header = OpenHeader {
+            method: method.into(),
+            deadline_ms: 0,
+            trace_id: outgoing_trace_id(trace_id.into()),
+        };
+        let stream = session.open_stream(
+            StreamOptions::new(priority)
+                .with_compressible(compressible)
+                .with_metadata(encode_open_header(&header)),
+        )?;
+        Ok(Self {
+            frames: Arc::new(ResponseFrames {
+                stream: Arc::new(stream),
+                unfinished: tokio::sync::Mutex::new(None),
+            }),
+        })
+    }
+
     pub fn stream_id(&self) -> u32 {
         self.frames.stream.id()
     }
@@ -324,213 +344,6 @@ impl ServerPushStream {
         RpcResponseWriter {
             frames: self.frames,
         }
-    }
-}
-
-pub type RpcHandlerFn =
-    Arc<dyn Fn(RpcRequestReader, RpcResponseWriter, RpcContext) -> RpcHandlerFuture + Send + Sync>;
-
-type ErasedUnaryBytesHandler =
-    Arc<dyn Fn(Vec<u8>, RpcContext) -> BoxFuture<'static, Result<Vec<u8>, Trailer>> + Send + Sync>;
-
-/// Table of handlers registered one by one under their method path, for the services that do not use
-/// the generated traits yet. It knows nothing about authorization. Clones share the same table.
-#[derive(Clone, Default)]
-pub struct MethodTable {
-    handlers: Arc<Mutex<HashMap<String, RpcHandlerFn>>>,
-}
-
-impl MethodTable {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Registers a general RPC handler for `method` (works for unary, server-streaming,
-    /// client-streaming, and bidi-streaming calls).
-    pub fn handle(&self, method: impl Into<String>, handler: RpcHandlerFn) {
-        self.handlers
-            .lock_unpoisoned()
-            .insert(method.into(), handler);
-    }
-
-    /// Registers a unary handler operating on raw protobuf bytes.
-    pub fn handle_unary_bytes<F, Fut>(&self, method: impl Into<String>, handler: F)
-    where
-        F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
-    {
-        let handler: ErasedUnaryBytesHandler =
-            Arc::new(move |body, ctx| Box::pin(handler(body, ctx)));
-        self.handle_unary_bytes_erased(method.into(), handler);
-    }
-
-    /// Registers a unary handler that changes several things in turn and must not stop halfway. It
-    /// finishes even if the deadline ends the call first; see [`run_to_completion`].
-    pub fn handle_unary_bytes_to_completion<F, Fut>(&self, method: impl Into<String>, handler: F)
-    where
-        F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
-    {
-        self.handle_unary_bytes(method, move |body, ctx| {
-            run_to_completion(handler(body, ctx))
-        });
-    }
-
-    fn handle_unary_bytes_erased(&self, method: String, handler: ErasedUnaryBytesHandler) {
-        self.handle(
-            method,
-            Arc::new(move |req, resp, ctx| {
-                let handler = Arc::clone(&handler);
-                Box::pin(async move {
-                    let body = req.recv_single_bytes().await?;
-                    let reply = handler(body, ctx).await?;
-                    resp.send_single_bytes(&reply).await
-                })
-            }),
-        );
-    }
-
-    /// Serves a single incoming client-opened RPC stream to completion. `caller_kind` names the kind
-    /// of peer in the tracing span, such as `local` or `relay`.
-    pub async fn dispatch_stream(&self, stream: MuxStream, caller_kind: &'static str) {
-        self.dispatch_stream_with_revocation(stream, caller_kind, None)
-            .await;
-    }
-
-    /// Serves a single incoming client-opened RPC stream with an optional revocation watch channel.
-    pub async fn dispatch_stream_with_revocation(
-        &self,
-        stream: MuxStream,
-        caller_kind: &'static str,
-        revocation: Option<watch::Receiver<bool>>,
-    ) {
-        dispatch_rpc_stream(stream, caller_kind, revocation, &|call, _| {
-            Ok(self.resolve(call).map(ResolvedStream::Rpc))
-        })
-        .await;
-    }
-
-    pub(crate) fn resolve(&self, call: RpcCall) -> Option<RpcHandlerFuture> {
-        let handler = {
-            self.handlers
-                .lock_unpoisoned()
-                .get(&call.context.method)
-                .cloned()
-        }?;
-        Some(handler(call.requests, call.responses, call.context))
-    }
-}
-
-/// Generic ADR-0072 RPC server running over a `MuxSession`.
-pub struct RpcServer {
-    session: MuxSession,
-    methods: MethodTable,
-    caller_kind: &'static str,
-    revocation: Option<watch::Receiver<bool>>,
-}
-
-impl RpcServer {
-    pub fn new(session: MuxSession) -> Self {
-        Self {
-            session,
-            methods: MethodTable::new(),
-            caller_kind: UNSPECIFIED_CALLER,
-            revocation: None,
-        }
-    }
-
-    /// Names the kind of peer on this session for the tracing span, such as `local` or `relay`.
-    pub fn with_caller_kind(mut self, caller_kind: &'static str) -> Self {
-        self.caller_kind = caller_kind;
-        self
-    }
-
-    /// Wires a caller revocation watch into every call served by this server.
-    pub fn with_revocation(mut self, revocation: Option<watch::Receiver<bool>>) -> Self {
-        self.revocation = revocation;
-        self
-    }
-
-    /// Registers a general RPC handler; see [`MethodTable::handle`].
-    pub fn handle(&self, method: impl Into<String>, handler: RpcHandlerFn) {
-        self.methods.handle(method, handler);
-    }
-
-    /// Registers a unary handler operating on raw protobuf bytes.
-    pub fn handle_unary_bytes<F, Fut>(&self, method: impl Into<String>, handler: F)
-    where
-        F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
-    {
-        self.methods.handle_unary_bytes(method, handler);
-    }
-
-    /// Registers a unary handler that outlives the deadline; see
-    /// [`MethodTable::handle_unary_bytes_to_completion`].
-    pub fn handle_unary_bytes_to_completion<F, Fut>(&self, method: impl Into<String>, handler: F)
-    where
-        F: Fn(Vec<u8>, RpcContext) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<Vec<u8>, Trailer>> + Send + 'static,
-    {
-        self.methods
-            .handle_unary_bytes_to_completion(method, handler);
-    }
-
-    /// Opens a server-initiated push stream using an even stream ID (e.g. ADR-0066 early data).
-    pub fn open_server_stream(
-        &self,
-        method: impl Into<String>,
-        trace_id: impl Into<String>,
-        priority: StreamPriority,
-        compressible: bool,
-    ) -> Result<ServerPushStream, RpcError> {
-        let header = OpenHeader {
-            method: method.into(),
-            deadline_ms: 0,
-            trace_id: outgoing_trace_id(trace_id.into()),
-        };
-        let stream = self.session.open_stream(
-            StreamOptions::new(priority)
-                .with_compressible(compressible)
-                .with_metadata(encode_open_header(&header)),
-        )?;
-        Ok(ServerPushStream {
-            frames: Arc::new(ResponseFrames {
-                stream: Arc::new(stream),
-                unfinished: tokio::sync::Mutex::new(None),
-            }),
-        })
-    }
-
-    /// The handlers registered on this server.
-    pub fn methods(&self) -> &MethodTable {
-        &self.methods
-    }
-
-    /// Dispatches a single incoming client-opened RPC stream.
-    pub async fn dispatch_stream(&self, stream: MuxStream) {
-        self.methods
-            .dispatch_stream_with_revocation(stream, self.caller_kind, self.revocation.clone())
-            .await;
-    }
-
-    /// Starts dispatching incoming client-opened RPC streams on this session until the session closes.
-    pub fn spawn_dispatch(&self) -> tokio::task::JoinHandle<()> {
-        let session = self.session.clone();
-        let methods = self.methods.clone();
-        let caller_kind = self.caller_kind;
-        let revocation = self.revocation.clone();
-        tokio::spawn(async move {
-            while let Some(stream) = session.accept_stream().await {
-                let methods = methods.clone();
-                let revocation = revocation.clone();
-                tokio::spawn(async move {
-                    methods
-                        .dispatch_stream_with_revocation(stream, caller_kind, revocation)
-                        .await;
-                });
-            }
-        })
     }
 }
 

@@ -21,7 +21,7 @@ use sigo_channel::session::{MuxSession, MuxStream, SessionOptions};
 use sigo_protocol::access::v1::{
     ApprovalState, DeviceAccessServiceClient, DeviceLabel, GetApprovalStatusRequest,
     GetApprovalStatusResponse, ListDevicesRequest, RedeemGrantOutcome, RedeemGrantRequest,
-    RedeemGrantResponse,
+    RedeemGrantResponse, device_access_service,
 };
 use sigo_protocol::environment::v1::call_remote_workbench_request::Operation as WorkbenchOp;
 use sigo_protocol::environment::v1::{
@@ -53,8 +53,7 @@ use sigo_protocol::terminals::v1::{
 use sigo_protocol::{
     DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_LINK_CHANGED,
     DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SESSION_REQUIRED,
-    DOMAIN_CODE_UPDATE_UNAVAILABLE, METHOD_DEVICE_ACCESS_GET_APPROVAL_STATUS,
-    METHOD_DEVICE_ACCESS_REDEEM_GRANT, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
+    DOMAIN_CODE_UPDATE_UNAVAILABLE, METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS,
     SUPPORTED_PROTOCOL_VERSIONS,
 };
 use sigo_records::records::{
@@ -610,7 +609,7 @@ async fn enroll_new_peer(
         ..Default::default()
     };
     let resp: RedeemGrantResponse = rpc
-        .unary(METHOD_DEVICE_ACCESS_REDEEM_GRANT, &req, opts)
+        .unary(device_access_service::methods::REDEEM_GRANT, &req, opts)
         .await
         .map_err(|err| {
             session.close("redeem failed");
@@ -799,7 +798,7 @@ async fn prepare_peer(
             match peer
                 .rpc
                 .unary::<GetApprovalStatusRequest, GetApprovalStatusResponse>(
-                    METHOD_DEVICE_ACCESS_GET_APPROVAL_STATUS,
+                    device_access_service::methods::GET_APPROVAL_STATUS,
                     &GetApprovalStatusRequest {},
                     opts,
                 )
@@ -3292,7 +3291,7 @@ mod tests {
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::{DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY};
-    use sigo_rpc::{RpcClient, RpcServer, StatusCode};
+    use sigo_rpc::{RpcClient, StatusCode};
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
@@ -3313,17 +3312,12 @@ mod tests {
         caller: SessionCaller,
     ) -> tokio::task::JoinHandle<()> {
         let router = DaemonRouter::new(rpc_state);
-        let server = Arc::new(RpcServer::new(session.clone()));
         let caller = Arc::new(caller);
         tokio::spawn(async move {
             while let Some(stream) = session.accept_stream().await {
-                let (router, caller, server) = (
-                    Arc::clone(&router),
-                    Arc::clone(&caller),
-                    Arc::clone(&server),
-                );
+                let (router, caller) = (Arc::clone(&router), Arc::clone(&caller));
                 tokio::spawn(async move {
-                    router.dispatch_stream(stream, &caller, &server).await;
+                    router.dispatch_stream(stream, &caller).await;
                 });
             }
         })

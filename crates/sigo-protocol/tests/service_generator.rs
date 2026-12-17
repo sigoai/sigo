@@ -101,3 +101,31 @@ fn a_service_default_covers_its_methods() {
     );
     assert_eq!(error, None);
 }
+
+#[test]
+fn a_proto_file_without_importing_rpc_options_still_fails_the_build() {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("no_rpc_import");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("no_rpc_import.proto");
+    std::fs::write(
+        &file,
+        "syntax = \"proto3\";\npackage sigo.broken.v1;\nmessage Empty {}\n\
+         service Unprotected { rpc Leak(Empty) returns (Empty); }\n",
+    )
+    .unwrap();
+    let proto_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../proto");
+    let rpc_proto = proto_root.join("sigo/rpc/v1/rpc.proto");
+    let mut compiler = protox::Compiler::new([dir, proto_root]).unwrap();
+    compiler
+        .include_imports(true)
+        .open_files([file, rpc_proto])
+        .unwrap();
+    let error = SigoServiceGenerator::new(&compiler.descriptor_pool())
+        .err()
+        .expect("missing AuthPolicy must fail build")
+        .to_string();
+    assert!(
+        error.contains("/sigo.broken.v1.Unprotected/Leak"),
+        "{error}"
+    );
+}

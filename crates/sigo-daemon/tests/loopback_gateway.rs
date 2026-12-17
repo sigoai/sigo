@@ -17,12 +17,13 @@ use sigo_daemon::loopback::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, LOCAL_CREDENTIAL_FILE,
     LOCAL_OWNER_KEY_FILE, issue_local_owner_token, read_local_owner_info,
 };
+use sigo_protocol::DOMAIN_CODE_CORE_UNAVAILABLE;
 use sigo_protocol::conversations::v1::{ConversationsServiceClient, GetCallerContextRequest};
+use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, StreamEnvironmentRequest,
     StreamEnvironmentResponse, environment_stream_service::methods as env_stream_methods,
 };
-use sigo_protocol::{DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_ENVIRONMENT_HELLO};
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -272,7 +273,7 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     let client = RpcClient::new(session.clone());
     let hello: HelloResponse = client
         .unary(
-            METHOD_ENVIRONMENT_HELLO,
+            environment_service::methods::HELLO,
             &HelloRequest {
                 protocol_versions: vec![1],
                 app_version: "0.1.0".to_owned(),
@@ -397,20 +398,17 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
 #[tokio::test]
 async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication() {
     use sigo_daemon::daemon::ReplicaCredentialProvider;
-    use sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION;
     use sigo_daemon::workspace_replica::StoredReplicaCredential;
     use sigo_protocol::explainers::v1::{
         DecidePublicationConsentRequest, DecidePublicationConsentResponse,
         GetPublicationConsentRequest, GetPublicationConsentResponse, SubmitPublicationRequest,
         SubmitPublicationResponse, decide_publication_consent_request::Choice,
-        submit_publication_response::Outcome,
+        explainer_publication_service, submit_publication_response::Outcome,
     };
     use std::sync::Arc;
 
-    const CONSENT_PATH: &str =
-        "/sigo.explainers.v1.ExplainerPublicationService/GetPublicationConsent";
-    const DECIDE_PATH: &str =
-        "/sigo.explainers.v1.ExplainerPublicationService/DecidePublicationConsent";
+    const CONSENT_PATH: &str = explainer_publication_service::methods::GET_PUBLICATION_CONSENT;
+    const DECIDE_PATH: &str = explainer_publication_service::methods::DECIDE_PUBLICATION_CONSENT;
     let root = temp_dir("sigo-explainer-consent");
     let state = root.join("state");
     sigo_daemon::paths::ensure_private_socket_dir(&state).unwrap();
@@ -475,7 +473,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
     let first: SubmitPublicationResponse = native
         .rpc()
         .unary(
-            METHOD_SUBMIT_EXPLAINER_PUBLICATION,
+            explainer_publication_service::methods::SUBMIT_PUBLICATION,
             &request,
             RpcCallOptions::default(),
         )
@@ -576,7 +574,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
     let second: SubmitPublicationResponse = native
         .rpc()
         .unary(
-            METHOD_SUBMIT_EXPLAINER_PUBLICATION,
+            explainer_publication_service::methods::SUBMIT_PUBLICATION,
             &request,
             RpcCallOptions::default(),
         )

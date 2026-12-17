@@ -347,7 +347,7 @@ pub async fn serve_runtime_unix_stream(
             while let Some(mux_stream) = session.accept_stream().await {
                 let router = Arc::clone(&router);
                 tokio::spawn(async move {
-                    router.dispatch_stream(mux_stream, &DaemonPeer, None).await;
+                    router.dispatch_stream(mux_stream, &DaemonPeer).await;
                 });
             }
         })

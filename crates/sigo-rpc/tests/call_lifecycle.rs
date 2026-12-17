@@ -6,10 +6,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_rpc::{
-    ResponseFrame, RpcCallOptions, RpcClient, RpcServer, StatusCode, current_trace_id,
-    run_to_completion,
+    ResponseFrame, RpcCallOptions, RpcClient, StatusCode, current_trace_id, run_to_completion,
 };
-use support::{METHOD, open_raw_call, read_frames, session_pair};
+use support::{
+    METHOD, SERVICE, TestService, open_raw_call, read_frames, session_pair, test_router,
+};
 use tokio::sync::mpsc;
 
 /// Reports when a handler future is dropped.
@@ -34,21 +35,23 @@ fn statuses(frames: &[ResponseFrame]) -> Vec<Option<StatusCode>> {
 #[tokio::test(start_paused = true)]
 async fn expiry_drops_the_handler_and_sends_only_a_deadline_trailer() {
     let (client, server_session) = session_pair();
-    let server = RpcServer::new(server_session);
     let (events_tx, mut events) = mpsc::unbounded_channel();
-    server.handle_unary_bytes(METHOD, move |_request, ctx| {
-        let events = events_tx.clone();
-        async move {
-            let _probe = DropProbe(events.clone());
-            let child_ctx = ctx.clone();
-            tokio::spawn(async move {
-                child_ctx.cancelled().await;
-                let _ = events.send("cancelled");
-            });
-            std::future::pending().await
-        }
-    });
-    let _dispatch = server.spawn_dispatch();
+    let router = test_router(TestService::new(SERVICE).handle_unary_bytes(
+        "Call",
+        move |_request, ctx| {
+            let events = events_tx.clone();
+            async move {
+                let _probe = DropProbe(events.clone());
+                let child_ctx = ctx.clone();
+                tokio::spawn(async move {
+                    child_ctx.cancelled().await;
+                    let _ = events.send("cancelled");
+                });
+                std::future::pending().await
+            }
+        },
+    ));
+    let _dispatch = router.spawn_dispatch(server_session, Arc::new("test"));
 
     let started = tokio::time::Instant::now();
     let stream = open_raw_call(&client, 100, "expiry").await;
@@ -63,17 +66,14 @@ async fn expiry_drops_the_handler_and_sends_only_a_deadline_trailer() {
 #[tokio::test(start_paused = true)]
 async fn a_handler_that_stops_on_cancellation_cannot_turn_expiry_into_ok() {
     let (client, server_session) = session_pair();
-    let server = RpcServer::new(server_session);
-    server.handle(
-        METHOD,
-        Arc::new(|_request, _response, ctx| {
-            Box::pin(async move {
-                ctx.cancelled().await;
-                Ok(())
-            })
-        }),
-    );
-    let _dispatch = server.spawn_dispatch();
+    let router = test_router(TestService::new(SERVICE).handle(
+        "Call",
+        |_request, _response, ctx| async move {
+            ctx.cancelled().await;
+            Ok(())
+        },
+    ));
+    let _dispatch = router.spawn_dispatch(server_session, Arc::new("test"));
 
     let stream = open_raw_call(&client, 50, "").await;
     let frames = read_frames(&stream).await;
@@ -84,18 +84,15 @@ async fn a_handler_that_stops_on_cancellation_cannot_turn_expiry_into_ok() {
 async fn the_deadline_trailer_follows_a_frame_that_was_waiting_for_credit() {
     const LARGE: usize = 1024 * 1024;
     let (client, server_session) = session_pair();
-    let server = RpcServer::new(server_session);
-    server.handle(
-        METHOD,
-        Arc::new(|_request, response, _ctx| {
-            Box::pin(async move {
-                loop {
-                    let _ = response.send_bytes(&vec![7; LARGE]).await;
-                }
-            })
-        }),
-    );
-    let _dispatch = server.spawn_dispatch();
+    let router = test_router(TestService::new(SERVICE).handle(
+        "Call",
+        |_request, response, _ctx| async move {
+            loop {
+                let _ = response.send_bytes(&vec![7; LARGE]).await;
+            }
+        },
+    ));
+    let _dispatch = router.spawn_dispatch(server_session, Arc::new("test"));
 
     let stream = open_raw_call(&client, 100, "").await;
     tokio::time::sleep(Duration::from_millis(500)).await;
@@ -114,18 +111,20 @@ async fn the_deadline_trailer_follows_a_frame_that_was_waiting_for_credit() {
 #[tokio::test]
 async fn dropping_a_client_call_cancels_the_server_handler() {
     let (client_session, server_session) = session_pair();
-    let server = RpcServer::new(server_session);
     let (events_tx, mut events) = mpsc::unbounded_channel();
-    server.handle_unary_bytes(METHOD, move |_request, ctx| {
-        let events = events_tx.clone();
-        async move {
-            let _ = events.send("started");
-            ctx.cancelled().await;
-            let _ = events.send("cancelled");
-            Ok(Vec::new())
-        }
-    });
-    let _dispatch = server.spawn_dispatch();
+    let router = test_router(TestService::new(SERVICE).handle_unary_bytes(
+        "Call",
+        move |_request, ctx| {
+            let events = events_tx.clone();
+            async move {
+                let _ = events.send("started");
+                ctx.cancelled().await;
+                let _ = events.send("cancelled");
+                Ok(Vec::new())
+            }
+        },
+    ));
+    let _dispatch = router.spawn_dispatch(server_session, Arc::new("test"));
     let client = RpcClient::new(client_session);
 
     let mut call = Box::pin(client.unary_bytes(METHOD, Vec::new(), RpcCallOptions::default()));
@@ -141,27 +140,30 @@ async fn dropping_a_client_call_cancels_the_server_handler() {
 #[tokio::test]
 async fn calls_without_a_trace_id_get_one_and_nested_calls_inherit_it() {
     let (inner_client, inner_session) = session_pair();
-    let inner_server = RpcServer::new(inner_session);
-    inner_server.handle_unary_bytes(METHOD, |_request, ctx| async move {
-        Ok(ctx.trace_id.into_bytes())
-    });
-    let _inner = inner_server.spawn_dispatch();
+    let inner_router = test_router(
+        TestService::new(SERVICE).handle_unary_bytes("Call", |_request, ctx| async move {
+            Ok(ctx.trace_id.into_bytes())
+        }),
+    );
+    let _inner = inner_router.spawn_dispatch(inner_session, Arc::new("test"));
     let inner_client = Arc::new(RpcClient::new(inner_client));
 
     let (client_session, outer_session) = session_pair();
-    let outer_server = RpcServer::new(outer_session);
-    outer_server.handle_unary_bytes(METHOD, move |_request, ctx| {
-        let inner_client = Arc::clone(&inner_client);
-        async move {
-            let inner = inner_client
-                .unary_bytes(METHOD, Vec::new(), RpcCallOptions::default())
-                .await
-                .unwrap();
-            assert_eq!(inner, ctx.trace_id.as_bytes());
-            Ok(inner)
-        }
-    });
-    let _outer = outer_server.spawn_dispatch();
+    let outer_router = test_router(TestService::new(SERVICE).handle_unary_bytes(
+        "Call",
+        move |_request, ctx| {
+            let inner_client = Arc::clone(&inner_client);
+            async move {
+                let inner = inner_client
+                    .unary_bytes(METHOD, Vec::new(), RpcCallOptions::default())
+                    .await
+                    .unwrap();
+                assert_eq!(inner, ctx.trace_id.as_bytes());
+                Ok(inner)
+            }
+        },
+    ));
+    let _outer = outer_router.spawn_dispatch(outer_session, Arc::new("test"));
 
     let is_generated = |id: &[u8]| id.len() == 16 && id.iter().all(u8::is_ascii_hexdigit);
 
@@ -193,17 +195,19 @@ async fn calls_without_a_trace_id_get_one_and_nested_calls_inherit_it() {
 #[tokio::test(start_paused = true)]
 async fn work_run_to_completion_outlives_the_deadline() {
     let (client, server_session) = session_pair();
-    let server = RpcServer::new(server_session);
     let (events_tx, mut events) = mpsc::unbounded_channel();
-    server.handle_unary_bytes(METHOD, move |_request, _ctx| {
-        let events = events_tx.clone();
-        run_to_completion(async move {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            let _ = events.send(current_trace_id());
-            Ok(Vec::new())
-        })
-    });
-    let _dispatch = server.spawn_dispatch();
+    let router = test_router(TestService::new(SERVICE).handle_unary_bytes(
+        "Call",
+        move |_request, _ctx| {
+            let events = events_tx.clone();
+            run_to_completion(async move {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                let _ = events.send(current_trace_id());
+                Ok(Vec::new())
+            })
+        },
+    ));
+    let _dispatch = router.spawn_dispatch(server_session, Arc::new("test"));
 
     let stream = open_raw_call(&client, 100, "durable").await;
     let frames = read_frames(&stream).await;

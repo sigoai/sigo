@@ -6,10 +6,10 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sigo_daemon::client::LocalDaemonClient;
-use sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION;
 use sigo_daemon::explainer_sources::read_source_origin;
 use sigo_daemon::files::remote_machine::build_hardened_readonly_git_args;
 use sigo_daemon::paths::sha256_hex;
+use sigo_protocol::explainers::v1::explainer_publication_service;
 use sigo_protocol::explainers::v1::{
     SubmitPublicationRequest, SubmitPublicationResponse, submit_publication_response::Outcome,
 };
@@ -219,7 +219,7 @@ async fn publish(
     let result: Result<SubmitPublicationResponse, _> = client
         .rpc()
         .unary(
-            METHOD_SUBMIT_EXPLAINER_PUBLICATION,
+            explainer_publication_service::methods::SUBMIT_PUBLICATION,
             &request,
             RpcCallOptions {
                 deadline_ms: 75_000,

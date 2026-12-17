@@ -408,6 +408,7 @@ struct RelayDeviceMutable {
     pending_receipt: Option<SecretString>,
     approval_granted: bool,
     session_watch: Option<DeviceSessionWatch>,
+    explainer_scope: Option<crate::explainer_outbox::store::Scope>,
 }
 
 /// Live per-connection state for a remote device authenticated over a Relay Noise NK channel.
@@ -454,6 +455,7 @@ impl RelayDeviceContext {
                 pending_receipt: None,
                 approval_granted: false,
                 session_watch,
+                explainer_scope: None,
             }),
             logout_tx,
             revocation_rx_tx,
@@ -492,6 +494,17 @@ impl RelayDeviceContext {
             DOMAIN_CODE_SESSION_REQUIRED,
             "Trusted device session required.",
         ))
+    }
+
+    /// Records the Computer's linked Explainer scope at connection establishment so a stale Relay
+    /// session cannot read or decide consent after the Computer unlinks or re-links.
+    pub fn set_explainer_scope(&self, scope: Option<crate::explainer_outbox::store::Scope>) {
+        self.state.lock_unpoisoned().explainer_scope = scope;
+    }
+
+    /// Returns the Explainer scope captured when this Relay session was established.
+    pub fn explainer_scope(&self) -> Option<crate::explainer_outbox::store::Scope> {
+        self.state.lock_unpoisoned().explainer_scope.clone()
     }
 
     /// Clones a `watch::Receiver<bool>` for the active revocation channel (for child streams).

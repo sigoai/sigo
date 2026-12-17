@@ -1364,7 +1364,7 @@ mod tests {
         use sigo_protocol::environment::v1::{
             CoreManagementServiceClient, core_management_service::methods as core_methods,
         };
-        use sigo_rpc::{RpcClient, RpcServer};
+        use sigo_rpc::RpcClient;
         use tokio::net::UnixStream;
 
         let dir = temp_dir("sigo-core-rpc-acl");
@@ -1521,7 +1521,6 @@ mod tests {
                 SessionRole::Responder,
                 SessionOptions::default(),
             );
-            let empty_server = Arc::new(RpcServer::new(server_session.clone()));
             let (relay_ctx, _logout_rx, _rev_rx) = crate::access::RelayDeviceContext::new(
                 "trusted-device-1".to_owned(),
                 [0x04; sigo_channel::limits::POINT_SIZE],
@@ -1534,9 +1533,9 @@ mod tests {
             let r = Arc::clone(&router);
             let srv_task = tokio::spawn(async move {
                 while let Some(stream) = server_session.accept_stream().await {
-                    let (r, c, s) = (Arc::clone(&r), caller.clone(), Arc::clone(&empty_server));
+                    let (r, c) = (Arc::clone(&r), caller.clone());
                     tokio::spawn(async move {
-                        r.dispatch_stream(stream, &c, &s).await;
+                        r.dispatch_stream(stream, &c).await;
                     });
                 }
             });
@@ -1580,7 +1579,6 @@ mod tests {
                 SessionRole::Responder,
                 SessionOptions::default(),
             );
-            let empty_server = Arc::new(RpcServer::new(server_session.clone()));
             let local_peer = crate::peer::PeerCredentials {
                 uid: crate::paths::current_euid(),
                 pid: std::process::id(),
@@ -1592,9 +1590,9 @@ mod tests {
             let r = Arc::clone(&router);
             let srv_task = tokio::spawn(async move {
                 while let Some(stream) = server_session.accept_stream().await {
-                    let (r, c, s) = (Arc::clone(&r), caller.clone(), Arc::clone(&empty_server));
+                    let (r, c) = (Arc::clone(&r), caller.clone());
                     tokio::spawn(async move {
-                        r.dispatch_stream(stream, &c, &s).await;
+                        r.dispatch_stream(stream, &c).await;
                     });
                 }
             });

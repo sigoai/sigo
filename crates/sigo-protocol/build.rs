@@ -25,12 +25,8 @@ fn collect_proto_files(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()
     Ok(())
 }
 
-/// Generates the messages and services of `protos` into `out_dir` and returns their descriptors.
-fn generate(
-    protos: &[PathBuf],
-    includes: &[&Path],
-    out_dir: &Path,
-) -> Result<prost_types::FileDescriptorSet, Box<dyn Error>> {
+/// Generates the messages and services of `protos` into `out_dir`.
+fn generate(protos: &[PathBuf], includes: &[&Path], out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let mut compiler = protox::Compiler::new(includes)?;
     compiler.include_imports(true).include_source_info(true);
     compiler.open_files(protos)?;
@@ -47,8 +43,8 @@ fn generate(
         // `sigo-rpc` is the only compiler of `rpc.proto` (ADR-0081).
         .extern_path(".sigo.rpc.v1", "::sigo_rpc::wire")
         .service_generator(Box::new(services))
-        .compile_fds(descriptors.clone())?;
-    Ok(descriptors)
+        .compile_fds(descriptors)?;
+    Ok(())
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -61,15 +57,21 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut protos = Vec::new();
     collect_proto_files(&proto_root.join("sigo"), &mut protos)?;
     protos.sort();
-    let mut descriptors = generate(&protos, &[&proto_root], &out_dir)?;
-    // Internal daemon <-> runtime definitions are never exposed via `sigo api`.
-    descriptors
-        .file
-        .retain(|file| file.name() != "sigo/runtime/v1/internal.proto");
-    // The binary embeds these descriptors, and nothing reads comments or positions at run time.
-    for file in &mut descriptors.file {
-        file.source_code_info = None;
-    }
+    generate(&protos, &[&proto_root], &out_dir)?;
+
+    // Export the embedded runtime descriptor without source info and without external imports
+    // (ADR-0081 section 2), excluding internal daemon <-> runtime definitions.
+    let public_protos: Vec<PathBuf> = protos
+        .iter()
+        .filter(|path| !path.ends_with(Path::new("sigo/runtime/v1/internal.proto")))
+        .cloned()
+        .collect();
+    let mut runtime_compiler = protox::Compiler::new([&proto_root])?;
+    runtime_compiler
+        .include_imports(false)
+        .include_source_info(false);
+    runtime_compiler.open_files(&public_protos)?;
+    let descriptors = runtime_compiler.file_descriptor_set();
     fs::write(
         out_dir.join("file_descriptor_set.bin"),
         descriptors.encode_to_vec(),

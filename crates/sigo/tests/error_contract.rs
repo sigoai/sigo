@@ -23,7 +23,10 @@ use sigo_protocol as proto;
 use sigo_protocol::environment::v1 as env_v1;
 use sigo_protocol::terminal::v1 as term_v1;
 use sigo_protocol::terminals::v1 as terms_v1;
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::{
+    RpcAuthorizer, RpcCall, RpcCapability, RpcContext, RpcHandlerFuture, RpcRouter,
+    ServiceDispatcher, StatusCode, Trailer, generated,
+};
 use sigo_service_client::pat::generate_personal_access_token;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixListener};
@@ -37,9 +40,9 @@ const EXPLAINER: &str = "11111111-1111-4111-8111-111111111111";
 const DOCUMENT: &str = "22222222-2222-4222-8222-222222222222";
 
 const FAKED_METHODS: &[&str] = &[
-    proto::METHOD_ENVIRONMENT_HELLO,
-    proto::METHOD_ENVIRONMENT_STATUS,
-    proto::METHOD_ENVIRONMENT_DIAGNOSTICS,
+    env_v1::environment_service::methods::HELLO,
+    env_v1::environment_service::methods::STATUS,
+    env_v1::environment_service::methods::DIAGNOSTICS,
     proto::terminals::v1::workbench_service::methods::GET_CATALOG,
     proto::terminals::v1::workbench_service::methods::READ_SCREEN,
     proto::terminal::v1::terminal_service::methods::SEND_INPUT,
@@ -48,18 +51,98 @@ const FAKED_METHODS: &[&str] = &[
     proto::terminals::v1::agent_service::methods::WAIT_AGENT,
     proto::terminals::v1::agent_service::methods::REPLY_AGENT,
     proto::terminals::v1::agent_service::methods::STOP_AGENT,
-    proto::METHOD_OWNER_ACCESS_LIST_DEVICES,
-    proto::METHOD_OWNER_ACCESS_SET_POLICY,
-    proto::METHOD_OWNER_ACCESS_REVOKE_DEVICE,
+    proto::access::v1::owner_access_service::methods::LIST_OWNER_DEVICES,
+    proto::access::v1::owner_access_service::methods::SET_OWNER_POLICY,
+    proto::access::v1::owner_access_service::methods::REVOKE_OWNER_DEVICE,
     env_v1::computer_service::methods::MUTATE_COMPUTER,
     env_v1::remote_computer_service::methods::CONNECT_REMOTE_COMPUTER,
     env_v1::remote_computer_service::methods::LIST_REMOTE_DEVICES,
     env_v1::remote_computer_service::methods::CALL_REMOTE_WORKBENCH,
     proto::workspaces::v1::workspace_replica_service::methods::CATALOG,
     proto::workspaces::v1::workspace_replica_service::methods::MUTATE,
-    proto::METHOD_NATIVE_EXPLAINER_EXECUTE,
-    sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION,
+    proto::conversations::v1::native_explainer_service::methods::EXECUTE,
+    proto::explainers::v1::explainer_publication_service::methods::SUBMIT_PUBLICATION,
 ];
+
+struct FakeCap;
+
+impl RpcCapability for FakeCap {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+struct FakeAuth;
+
+impl RpcAuthorizer for FakeAuth {
+    type Caller = ();
+    type PublicCtx = FakeCap;
+    type LocalOwnerCtx = FakeCap;
+    type RelayDeviceCtx = FakeCap;
+    type TrustedRelayCtx = FakeCap;
+    type WorkbenchCtx = FakeCap;
+    type RuntimeInternalCtx = FakeCap;
+
+    fn caller_kind(&self, _: &()) -> &'static str {
+        "fake"
+    }
+    fn authorize_public(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+        Ok(FakeCap)
+    }
+    fn authorize_local_owner(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+        Ok(FakeCap)
+    }
+    fn authorize_relay_device(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+        Ok(FakeCap)
+    }
+    fn authorize_trusted_relay(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+        Ok(FakeCap)
+    }
+    fn authorize_workbench(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+        Ok(FakeCap)
+    }
+    fn authorize_runtime_internal(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+        Ok(FakeCap)
+    }
+    fn authorize_remote_write(&self, _: &()) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+struct FakeService {
+    service_name: &'static str,
+    replies: HashMap<&'static str, Reply>,
+}
+
+impl ServiceDispatcher<FakeAuth> for FakeService {
+    fn service_name(&self) -> &'static str {
+        self.service_name
+    }
+
+    fn dispatch(
+        &self,
+        method: &str,
+        _authorizer: &FakeAuth,
+        _caller: &(),
+        call: RpcCall,
+    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
+        let Some(reply) = self.replies.get(method).cloned() else {
+            return Ok(None);
+        };
+        let RpcCall {
+            requests,
+            responses,
+            ..
+        } = call;
+        Ok(Some(Box::pin(async move {
+            let _ = generated::read_request(&requests).await?;
+            match reply {
+                Reply::Message(bytes) => generated::send_response(&responses, &bytes).await,
+                Reply::Fail(trailer) => Err(trailer),
+            }
+        })))
+    }
+}
 
 #[derive(Clone)]
 enum Reply {
@@ -95,7 +178,24 @@ impl Daemon {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         let listener = UnixListener::bind(&path).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
-        let daemon = Arc::new(self);
+        let mut by_service: HashMap<&'static str, HashMap<&'static str, Reply>> = HashMap::new();
+        for &full_path in FAKED_METHODS {
+            let reply = match (self.replies.get(full_path), &self.fallback) {
+                (Some(reply), _) => reply.clone(),
+                (None, Some(trailer)) => Reply::Fail(trailer.clone()),
+                (None, None) => continue,
+            };
+            let (service, method) = full_path.rsplit_once('/').unwrap();
+            by_service.entry(service).or_default().insert(method, reply);
+        }
+        let mut router = RpcRouter::new(FakeAuth);
+        for (service_name, replies) in by_service {
+            router = router.with_service(FakeService {
+                service_name,
+                replies,
+            });
+        }
+        let router = Arc::new(router);
         tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let session = MuxSession::open_local_unix(
@@ -104,25 +204,9 @@ impl Daemon {
                     SessionOptions::default(),
                 )
                 .unwrap();
-                let server = RpcServer::new(session);
-                for &method in FAKED_METHODS {
-                    let reply = match (daemon.replies.get(method), &daemon.fallback) {
-                        (Some(reply), _) => reply.clone(),
-                        (None, Some(trailer)) => Reply::Fail(trailer.clone()),
-                        (None, None) => continue,
-                    };
-                    server.handle_unary_bytes(method, move |_, _| {
-                        let reply = reply.clone();
-                        async move {
-                            match reply {
-                                Reply::Message(bytes) => Ok(bytes),
-                                Reply::Fail(trailer) => Err(trailer),
-                            }
-                        }
-                    });
-                }
+                let router = Arc::clone(&router);
                 tokio::spawn(async move {
-                    let _ = server.spawn_dispatch().await;
+                    let _ = router.spawn_dispatch(session, Arc::new(())).await;
                 });
             }
         });
@@ -642,7 +726,7 @@ async fn local_daemon_failures_after_a_successful_catalog_read() {
                     &blocked_agents(),
                 )
                 .ok(
-                    proto::METHOD_OWNER_ACCESS_LIST_DEVICES,
+                    proto::access::v1::owner_access_service::methods::LIST_OWNER_DEVICES,
                     &proto::access::v1::ListOwnerDevicesResponse {
                         policy: "approve".to_owned(),
                         devices: vec![proto::access::v1::TrustedDevice {
@@ -838,7 +922,7 @@ async fn remote_computer_failures() {
             .daemon(
                 Daemon::default()
                     .ok(
-                        proto::METHOD_ENVIRONMENT_HELLO,
+                        env_v1::environment_service::methods::HELLO,
                         &env_v1::HelloResponse::default(),
                     )
                     .ok(

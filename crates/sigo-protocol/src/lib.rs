@@ -105,49 +105,6 @@ pub mod workspaces {
     }
 }
 
-/// Fully qualified RPC method paths for `sigo.access.v1.DeviceAccessService`.
-pub const METHOD_DEVICE_ACCESS_REDEEM_GRANT: &str =
-    "/sigo.access.v1.DeviceAccessService/RedeemGrant";
-pub const METHOD_DEVICE_ACCESS_REDEEM_TICKET: &str =
-    "/sigo.access.v1.DeviceAccessService/RedeemTicket";
-pub const METHOD_DEVICE_ACCESS_GET_APPROVAL_STATUS: &str =
-    "/sigo.access.v1.DeviceAccessService/GetApprovalStatus";
-pub const METHOD_DEVICE_ACCESS_LIST_DEVICES: &str =
-    "/sigo.access.v1.DeviceAccessService/ListDevices";
-pub const METHOD_DEVICE_ACCESS_SET_POLICY: &str = "/sigo.access.v1.DeviceAccessService/SetPolicy";
-pub const METHOD_DEVICE_ACCESS_APPROVE_DEVICE: &str =
-    "/sigo.access.v1.DeviceAccessService/ApproveDevice";
-pub const METHOD_DEVICE_ACCESS_DENY_DEVICE: &str = "/sigo.access.v1.DeviceAccessService/DenyDevice";
-pub const METHOD_DEVICE_ACCESS_CONFIRM_DEVICE: &str =
-    "/sigo.access.v1.DeviceAccessService/ConfirmDevice";
-pub const METHOD_DEVICE_ACCESS_REVOKE_DEVICE: &str =
-    "/sigo.access.v1.DeviceAccessService/RevokeDevice";
-pub const METHOD_DEVICE_ACCESS_LOGOUT: &str = "/sigo.access.v1.DeviceAccessService/Logout";
-
-/// Fully qualified RPC method paths for `sigo.access.v1.OwnerAccessService`.
-pub const METHOD_OWNER_ACCESS_LIST_DEVICES: &str =
-    "/sigo.access.v1.OwnerAccessService/ListOwnerDevices";
-pub const METHOD_OWNER_ACCESS_SET_POLICY: &str =
-    "/sigo.access.v1.OwnerAccessService/SetOwnerPolicy";
-pub const METHOD_OWNER_ACCESS_APPROVE_DEVICE: &str =
-    "/sigo.access.v1.OwnerAccessService/ApproveOwnerDevice";
-pub const METHOD_OWNER_ACCESS_DENY_DEVICE: &str =
-    "/sigo.access.v1.OwnerAccessService/DenyOwnerDevice";
-pub const METHOD_OWNER_ACCESS_CONFIRM_DEVICE: &str =
-    "/sigo.access.v1.OwnerAccessService/ConfirmOwnerDevice";
-pub const METHOD_OWNER_ACCESS_REVOKE_DEVICE: &str =
-    "/sigo.access.v1.OwnerAccessService/RevokeOwnerDevice";
-pub const METHOD_OWNER_ACCESS_RESTORE_DEVICE: &str =
-    "/sigo.access.v1.OwnerAccessService/RestoreOwnerDevice";
-pub const METHOD_OWNER_ACCESS_ISSUE_TICKET: &str = "/sigo.access.v1.OwnerAccessService/IssueTicket";
-pub const METHOD_OWNER_ACCESS_GET_TICKET_STATUS: &str =
-    "/sigo.access.v1.OwnerAccessService/GetTicketStatus";
-pub const METHOD_OWNER_ACCESS_CANCEL_TICKET: &str =
-    "/sigo.access.v1.OwnerAccessService/CancelTicket";
-
-pub const METHOD_NATIVE_EXPLAINER_EXECUTE: &str =
-    "/sigo.conversations.v1.NativeExplainerService/Execute";
-
 /// Service names owned by the on-demand `sigo-runtime` process and transparently forwarded by
 /// `sigo-daemon` over the private daemon <-> runtime mux. Never includes `RuntimeInternalService`.
 pub const RUNTIME_SERVICE_NAMES: &[&str] = &[
@@ -166,12 +123,6 @@ pub fn is_runtime_method(method: &str) -> bool {
         .is_some_and(|(service, _)| RUNTIME_SERVICE_NAMES.contains(&service))
 }
 
-/// Fully qualified RPC method paths for `sigo.environment.v1.EnvironmentService`.
-pub const METHOD_ENVIRONMENT_HELLO: &str = "/sigo.environment.v1.EnvironmentService/Hello";
-pub const METHOD_ENVIRONMENT_STATUS: &str = "/sigo.environment.v1.EnvironmentService/Status";
-pub const METHOD_ENVIRONMENT_DIAGNOSTICS: &str =
-    "/sigo.environment.v1.EnvironmentService/Diagnostics";
-
 /// Dedicated raw local Unix socket stream for remote CLI terminal attach bridged over Relay.
 pub const METHOD_REMOTE_COMPUTER_ATTACH: &str =
     "/sigo.environment.v1.RemoteComputerService/AttachTerminal";
@@ -179,16 +130,6 @@ pub const METHOD_REMOTE_COMPUTER_ATTACH: &str =
 /// Dedicated raw Relay mux stream for CLI-originated remote terminal attach (`device_only`, write-gated).
 pub const METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS: &str =
     "/sigo.environment.v1.RemoteComputerTargetService/TerminalRecords";
-
-/// Fully qualified RPC method paths for `sigo.files.v1.SourceComparisonService`.
-pub const METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP: &str =
-    "/sigo.files.v1.SourceComparisonService/AuthorizeFollowUp";
-pub const METHOD_PROBE_EXPLAINER_FOLLOW_UP_RESPONDER: &str =
-    "/sigo.files.v1.SourceComparisonService/ProbeFollowUpResponder";
-pub const METHOD_COMPARE_EXPLAINER_SOURCES: &str =
-    "/sigo.files.v1.SourceComparisonService/CompareSources";
-pub const METHOD_READ_EXPLAINER_SOURCE_DIFF: &str =
-    "/sigo.files.v1.SourceComparisonService/ReadSourceDiff";
 
 /// Dedicated raw mux stream path for revision 7 binary terminal records (`InteractiveTerminal`, uncompressed).
 pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminal.v1.TerminalService/Records";
@@ -456,6 +397,19 @@ mod tests {
             descriptor::DescriptorRegistry::load()
                 .resolve_method(runtime::v1::runtime_internal_service::methods::WAKE)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn raw_binary_stream_paths_stay_aligned_with_generated_service_names() {
+        assert!(METHOD_TERMINAL_RECORDS.starts_with(terminal::v1::terminal_service::SERVICE_NAME));
+        assert!(
+            METHOD_REMOTE_COMPUTER_ATTACH
+                .starts_with(environment::v1::remote_computer_service::SERVICE_NAME)
+        );
+        assert!(
+            METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS
+                .starts_with(environment::v1::remote_computer_target_service::SERVICE_NAME)
         );
     }
 }

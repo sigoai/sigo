@@ -5,12 +5,11 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use sigo_channel::session::MuxStream;
+use sigo_channel::session::{MuxSession, MuxStream};
 
 use crate::authorize::{RpcAuthorizer, authorize_policy};
 use crate::server::{
-    MethodTable, RawStreamFuture, ResolvedStream, RpcCall, RpcContext, RpcHandlerFuture,
-    dispatch_rpc_stream,
+    RawStreamFuture, ResolvedStream, RpcCall, RpcContext, RpcHandlerFuture, dispatch_rpc_stream,
 };
 use crate::wire::{AuthPolicy, Trailer};
 
@@ -100,21 +99,31 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
     }
 
     /// Serves a single incoming client-opened RPC or raw stream to completion.
-    ///
-    /// `unmigrated` serves the services that have no generated implementation yet. A method of a
-    /// registered service or raw stream never reaches it.
-    pub async fn dispatch_stream(
-        &self,
-        stream: MuxStream,
-        caller: &A::Caller,
-        unmigrated: Option<&MethodTable>,
-    ) {
+    pub async fn dispatch_stream(&self, stream: MuxStream, caller: &A::Caller) {
         let caller_kind = self.authorizer.caller_kind(caller);
         let revocation = self.authorizer.revocation_signal(caller);
         dispatch_rpc_stream(stream, caller_kind, revocation, &|call, raw_stream| {
-            self.resolve(call, raw_stream, caller, unmigrated)
+            self.resolve(call, raw_stream, caller)
         })
         .await;
+    }
+
+    /// Starts dispatching incoming client-opened streams on `session` until the session closes.
+    pub fn spawn_dispatch(
+        self: &Arc<Self>,
+        session: MuxSession,
+        caller: Arc<A::Caller>,
+    ) -> tokio::task::JoinHandle<()> {
+        let router = Arc::clone(self);
+        tokio::spawn(async move {
+            while let Some(stream) = session.accept_stream().await {
+                let router = Arc::clone(&router);
+                let caller = Arc::clone(&caller);
+                tokio::spawn(async move {
+                    router.dispatch_stream(stream, &caller).await;
+                });
+            }
+        })
     }
 
     fn resolve(
@@ -122,7 +131,6 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
         call: RpcCall,
         raw_stream: &Arc<MuxStream>,
         caller: &A::Caller,
-        unmigrated: Option<&MethodTable>,
     ) -> Result<Option<ResolvedStream>, Trailer> {
         // The call owns the path, and the dispatcher takes the call.
         let path = call.context.method.clone();
@@ -143,8 +151,6 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
                 .dispatch(method, &self.authorizer, caller, call)
                 .map(|opt| opt.map(ResolvedStream::Rpc));
         }
-        Ok(unmigrated
-            .and_then(|methods| methods.resolve(call))
-            .map(ResolvedStream::Rpc))
+        Ok(None)
     }
 }

@@ -44,7 +44,7 @@ use sigo_protocol::terminals::v1::{
     InboxMarkAction, InboxServiceClient, MarkInboxRequest,
 };
 use sigo_protocol::{DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_OWNER_ONLY};
-use sigo_rpc::{RpcClient, RpcServer, StatusCode};
+use sigo_rpc::{RpcClient, StatusCode};
 use sigo_service_client::signing::EnvironmentSigner;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
@@ -604,18 +604,13 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         origin: sigo_daemon::peer::PeerOrigin::UnixSocket,
     };
     let router = DaemonRouter::new(Arc::clone(&rpc_state));
-    let owner_server = Arc::new(RpcServer::new(owner_srv_sess.clone()));
     let owner_caller = SessionCaller::Local(owner_peer);
     let owner_router = Arc::clone(&router);
     let owner_dispatch = tokio::spawn(async move {
         while let Some(stream) = owner_srv_sess.accept_stream().await {
-            let (r, c, s) = (
-                Arc::clone(&owner_router),
-                owner_caller.clone(),
-                Arc::clone(&owner_server),
-            );
+            let (r, c) = (Arc::clone(&owner_router), owner_caller.clone());
             tokio::spawn(async move {
-                r.dispatch_stream(stream, &c, &s).await;
+                r.dispatch_stream(stream, &c).await;
             });
         }
     });
@@ -1187,18 +1182,13 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     let cli_sess =
         MuxSession::open_local_unix(cli_sock, SessionRole::Initiator, SessionOptions::default())
             .unwrap();
-    let empty_server = Arc::new(RpcServer::new(srv_sess.clone()));
     let non_owner_caller = SessionCaller::Local(PeerCredentials::non_owner());
     let non_owner_router = DaemonRouter::new(Arc::clone(&rpc_state));
     let dispatch = tokio::spawn(async move {
         while let Some(stream) = srv_sess.accept_stream().await {
-            let (r, c, s) = (
-                Arc::clone(&non_owner_router),
-                non_owner_caller.clone(),
-                Arc::clone(&empty_server),
-            );
+            let (r, c) = (Arc::clone(&non_owner_router), non_owner_caller.clone());
             tokio::spawn(async move {
-                r.dispatch_stream(stream, &c, &s).await;
+                r.dispatch_stream(stream, &c).await;
             });
         }
     });

@@ -35,9 +35,7 @@ use original::{
 };
 
 pub use ledger::record_publication;
-pub(crate) use rpc::assignment_for_caller;
-pub(crate) use rpc::register;
-pub use rpc::{ANSWER_METHOD, AnswerRequest, AnswerResponse};
+pub(crate) use rpc::{ExplainerFollowUps, assignment_for_caller};
 
 const LABEL: &str = "sigo.explainer.follow-up";
 const CORE_TIMEOUT: Duration = Duration::from_secs(4);

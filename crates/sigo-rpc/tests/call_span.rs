@@ -8,8 +8,8 @@ mod support;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
-use sigo_rpc::{RpcServer, run_to_completion};
-use support::{METHOD, open_raw_call, read_frames, session_pair};
+use sigo_rpc::run_to_completion;
+use support::{SERVICE, TestService, open_raw_call, read_frames, session_pair, test_router};
 use tracing::instrument::WithSubscriber;
 
 #[derive(Clone, Default)]
@@ -36,20 +36,22 @@ async fn handlers_log_inside_a_span_that_identifies_the_call() {
         .finish();
 
     let (client, server_session) = session_pair();
-    let server = RpcServer::new(server_session.clone()).with_caller_kind("local");
-    server.handle_unary_bytes(METHOD, |_request, _ctx| async move {
-        tracing::info!("direct");
-        run_to_completion(async {
-            tracing::info!("detached");
-            Ok(())
-        })
-        .await?;
-        Ok(Vec::new())
-    });
+    let router = test_router(TestService::new(SERVICE).handle_unary_bytes(
+        "Call",
+        |_request, _ctx| async move {
+            tracing::info!("direct");
+            run_to_completion(async {
+                tracing::info!("detached");
+                Ok(())
+            })
+            .await?;
+            Ok(Vec::new())
+        },
+    ));
     let long_trace_id = format!("line\nbreak{}", "x".repeat(500));
     let serving = async {
         let stream = server_session.accept_stream().await.unwrap();
-        server.dispatch_stream(stream).await;
+        router.dispatch_stream(stream, &"local").await;
     }
     .with_subscriber(subscriber);
     let calling = async {
@@ -160,7 +162,7 @@ async fn handlers_log_inside_a_span_that_identifies_the_call() {
     let (raw_client, raw_server) = session_pair();
     let serving_raw = async {
         let stream = raw_server.accept_stream().await.unwrap();
-        router.dispatch_stream(stream, &Caller::Owner, None).await;
+        router.dispatch_stream(stream, &Caller::Owner).await;
     }
     .with_subscriber(raw_subscriber);
     let calling_raw = async {
@@ -201,7 +203,7 @@ async fn handlers_log_inside_a_span_that_identifies_the_call() {
     let (guest_client, guest_server) = session_pair();
     let serving_guest = async {
         let stream = guest_server.accept_stream().await.unwrap();
-        router.dispatch_stream(stream, &Caller::Guest, None).await;
+        router.dispatch_stream(stream, &Caller::Guest).await;
     };
     let calling_guest = async {
         let meta = encode_open_header(&OpenHeader {

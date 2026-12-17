@@ -10,13 +10,15 @@ use proptest::collection::{hash_map, vec};
 use proptest::prelude::*;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_rpc::{
-    AuthPolicy, MethodTable, OpenHeader, ResponseFrame, RpcAuthorizer, RpcCallOptions,
-    RpcCapability, RpcClient, RpcContext, RpcError, RpcRouter, RpcServer, StatusCode, Trailer,
-    decode_open_header, decode_response_frame, encode_message_frame, encode_open_header,
-    encode_trailer_frame,
+    AuthPolicy, OpenHeader, ResponseFrame, RpcAuthorizer, RpcCall, RpcCallOptions, RpcCapability,
+    RpcClient, RpcContext, RpcError, RpcHandlerFuture, RpcRouter, ServiceDispatcher, StatusCode,
+    Trailer, decode_open_header, decode_response_frame, encode_message_frame, encode_open_header,
+    encode_trailer_frame, generated,
 };
 use sigo_types::test_support::PropTier;
-use support::{METHOD, open_raw_call, read_frames, session_pair};
+use support::{
+    METHOD, SERVICE, TestService, open_raw_call, read_frames, session_pair, test_router,
+};
 use tokio::sync::watch;
 
 fn trailer() -> impl Strategy<Value = Trailer> {
@@ -188,22 +190,24 @@ proptest! {
     ) {
         simulate(async {
             let (client, server_session) = session_pair();
-            let server = RpcServer::new(server_session);
             let work_ms: u64 = steps.iter().sum();
-            server.handle(METHOD, Arc::new(move |_request, response, ctx| {
-                let steps = steps.clone();
-                Box::pin(async move {
-                    for step in steps {
-                        tokio::select! {
-                            () = tokio::time::sleep(Duration::from_millis(step)) => {}
-                            () = ctx.cancelled(), if stops_on_cancel => return Ok(()),
+            let router = test_router(TestService::new(SERVICE).handle(
+                "Call",
+                move |_request, response, ctx| {
+                    let steps = steps.clone();
+                    async move {
+                        for step in steps {
+                            tokio::select! {
+                                () = tokio::time::sleep(Duration::from_millis(step)) => {}
+                                () = ctx.cancelled(), if stops_on_cancel => return Ok(()),
+                            }
+                            let _ = response.send_bytes(&[1]).await;
                         }
-                        let _ = response.send_bytes(&[1]).await;
+                        Ok(())
                     }
-                    Ok(())
-                })
-            }));
-            let _dispatch = server.spawn_dispatch();
+                },
+            ));
+            let _dispatch = router.spawn_dispatch(server_session, Arc::new("test"));
 
             let stream = open_raw_call(&client, deadline_ms, "").await;
             let frames = read_frames(&stream).await;
@@ -254,9 +258,7 @@ proptest! {
                 let caller = TestCaller { revocation: rev_rx };
                 tokio::spawn(async move {
                     if let Some(stream) = server_session.accept_stream().await {
-                        router
-                            .dispatch_stream(stream, &caller, Some(&router.methods))
-                            .await;
+                        router.dispatch_stream(stream, &caller).await;
                     }
                 })
             };
@@ -520,21 +522,116 @@ impl RpcAuthorizer for TestAuth {
     }
 }
 
-struct CleanupFixture {
-    router: RpcRouter<TestAuth>,
-    methods: MethodTable,
+struct CleanupService {
+    shape: StreamShape,
+    cooperative: bool,
+    trigger: Interrupt,
+    live_tasks: Arc<AtomicUsize>,
+    started_tx: tokio::sync::mpsc::UnboundedSender<()>,
 }
 
-impl CleanupFixture {
-    async fn dispatch_stream(
+impl ServiceDispatcher<TestAuth> for CleanupService {
+    fn service_name(&self) -> &'static str {
+        "/sigo.prop.v1.Svc"
+    }
+
+    fn dispatch(
         &self,
-        stream: sigo_channel::session::MuxStream,
-        caller: &TestCaller,
-        unmigrated: Option<&MethodTable>,
-    ) {
-        self.router
-            .dispatch_stream(stream, caller, unmigrated)
-            .await;
+        method: &str,
+        _authorizer: &TestAuth,
+        _caller: &TestCaller,
+        call: RpcCall,
+    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
+        let RpcCall {
+            requests: req,
+            responses: resp,
+            context: ctx,
+        } = call;
+        let live = Arc::clone(&self.live_tasks);
+        let started = self.started_tx.clone();
+        let cooperative = self.cooperative;
+        let trigger = self.trigger;
+        match (self.shape, method) {
+            (StreamShape::Unary, "Unary") => Ok(Some(Box::pin(async move {
+                let _body = generated::read_request(&req).await?;
+                let _guard = TaskGuard::enter(&live);
+                spawn_cancel_helper(&ctx, &live);
+                let _ = started.send(());
+                if cooperative || matches!(trigger, Interrupt::ClientCancel) {
+                    ctx.cancelled().await;
+                    generated::send_response(&resp, &[]).await
+                } else {
+                    std::future::pending().await
+                }
+            }))),
+            (StreamShape::ServerStream, "ServerStream") => Ok(Some(Box::pin(async move {
+                let _guard = TaskGuard::enter(&live);
+                spawn_cancel_helper(&ctx, &live);
+                let _ = req.recv_bytes().await;
+                let _ = started.send(());
+                let _ = resp.send_bytes(&[1, 2, 3]).await;
+                if cooperative {
+                    ctx.cancelled().await;
+                    Ok(())
+                } else if matches!(trigger, Interrupt::ClientCancel) {
+                    loop {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                        if resp.send_bytes(&[1, 2, 3]).await.is_err() {
+                            return Ok(());
+                        }
+                    }
+                } else {
+                    std::future::pending().await
+                }
+            }))),
+            (StreamShape::ClientStream, "ClientStream") => Ok(Some(Box::pin(async move {
+                let _guard = TaskGuard::enter(&live);
+                spawn_cancel_helper(&ctx, &live);
+                let _ = started.send(());
+                loop {
+                    let next = if cooperative {
+                        tokio::select! {
+                            () = ctx.cancelled() => return Ok(()),
+                            item = req.recv_bytes() => item,
+                        }
+                    } else {
+                        req.recv_bytes().await
+                    };
+                    match next {
+                        Ok(Some(_)) => {}
+                        Ok(None) => {
+                            let _ = resp.send_bytes(&[42]).await;
+                            return Ok(());
+                        }
+                        Err(_) => return Ok(()),
+                    }
+                }
+            }))),
+            (StreamShape::BidiStream, "BidiStream") => Ok(Some(Box::pin(async move {
+                let _guard = TaskGuard::enter(&live);
+                spawn_cancel_helper(&ctx, &live);
+                let _ = started.send(());
+                loop {
+                    let next = if cooperative {
+                        tokio::select! {
+                            () = ctx.cancelled() => return Ok(()),
+                            item = req.recv_bytes() => item,
+                        }
+                    } else {
+                        req.recv_bytes().await
+                    };
+                    match next {
+                        Ok(Some(bytes)) => {
+                            if resp.send_bytes(&bytes).await.is_err() {
+                                return Ok(());
+                            }
+                        }
+                        Ok(None) | Err(_) => return Ok(()),
+                    }
+                }
+            }))),
+            _ => Ok(None),
+        }
     }
 }
 
@@ -553,170 +650,54 @@ fn build_cleanup_router(
     trigger: Interrupt,
     live_tasks: Arc<AtomicUsize>,
     started_tx: tokio::sync::mpsc::UnboundedSender<()>,
-) -> CleanupFixture {
+) -> RpcRouter<TestAuth> {
     let mut router = RpcRouter::new(TestAuth);
-    let methods = MethodTable::new();
 
-    match shape {
-        StreamShape::Unary => {
-            let live = Arc::clone(&live_tasks);
-            let started = started_tx;
-            methods.handle_unary_bytes(shape.method(), move |_body, ctx| {
+    if matches!(shape, StreamShape::RawStream) {
+        let live = Arc::clone(&live_tasks);
+        let started = started_tx;
+        router.register_raw_stream(
+            shape.method(),
+            AuthPolicy::Workbench,
+            move |stream, _caller, ctx| {
                 let live = Arc::clone(&live);
                 let started = started.clone();
                 async move {
                     let _guard = TaskGuard::enter(&live);
                     spawn_cancel_helper(&ctx, &live);
                     let _ = started.send(());
-                    if cooperative || matches!(trigger, Interrupt::ClientCancel) {
-                        ctx.cancelled().await;
-                        Ok(Vec::new())
-                    } else {
-                        std::future::pending().await
-                    }
-                }
-            });
-        }
-        StreamShape::ServerStream => {
-            let live = Arc::clone(&live_tasks);
-            let started = started_tx;
-            methods.handle(
-                shape.method(),
-                Arc::new(move |req, resp, ctx| {
-                    let live = Arc::clone(&live);
-                    let started = started.clone();
-                    Box::pin(async move {
-                        let _guard = TaskGuard::enter(&live);
-                        spawn_cancel_helper(&ctx, &live);
-                        let _ = req.recv_bytes().await;
-                        let _ = started.send(());
-                        let _ = resp.send_bytes(&[1, 2, 3]).await;
-                        if cooperative {
-                            ctx.cancelled().await;
-                            Ok(())
-                        } else if matches!(trigger, Interrupt::ClientCancel) {
-                            // Keep streaming without checking `ctx.cancelled()`; mux RESET
-                            // must still terminate the send loop and clean up.
-                            loop {
-                                tokio::time::sleep(Duration::from_millis(5)).await;
-                                if resp.send_bytes(&[1, 2, 3]).await.is_err() {
-                                    return Ok(());
+                    loop {
+                        let next = if cooperative {
+                            tokio::select! {
+                                () = ctx.cancelled() => {
+                                    stream.close();
+                                    return;
                                 }
+                                item = stream.recv() => item,
                             }
                         } else {
-                            std::future::pending().await
-                        }
-                    })
-                }),
-            );
-        }
-        StreamShape::ClientStream => {
-            let live = Arc::clone(&live_tasks);
-            let started = started_tx;
-            methods.handle(
-                shape.method(),
-                Arc::new(move |req, resp, ctx| {
-                    let live = Arc::clone(&live);
-                    let started = started.clone();
-                    Box::pin(async move {
-                        let _guard = TaskGuard::enter(&live);
-                        spawn_cancel_helper(&ctx, &live);
-                        let _ = started.send(());
-                        loop {
-                            let next = if cooperative {
-                                tokio::select! {
-                                    () = ctx.cancelled() => return Ok(()),
-                                    item = req.recv_bytes() => item,
+                            stream.recv().await
+                        };
+                        match next {
+                            Ok(Some(bytes)) => {
+                                if stream.send(bytes).await.is_err() {
+                                    return;
                                 }
-                            } else {
-                                req.recv_bytes().await
-                            };
-                            match next {
-                                Ok(Some(_)) => {}
-                                Ok(None) => {
-                                    let _ = resp.send_bytes(&[42]).await;
-                                    return Ok(());
-                                }
-                                Err(_) => return Ok(()),
                             }
-                        }
-                    })
-                }),
-            );
-        }
-        StreamShape::BidiStream => {
-            let live = Arc::clone(&live_tasks);
-            let started = started_tx;
-            methods.handle(
-                shape.method(),
-                Arc::new(move |req, resp, ctx| {
-                    let live = Arc::clone(&live);
-                    let started = started.clone();
-                    Box::pin(async move {
-                        let _guard = TaskGuard::enter(&live);
-                        spawn_cancel_helper(&ctx, &live);
-                        let _ = started.send(());
-                        loop {
-                            let next = if cooperative {
-                                tokio::select! {
-                                    () = ctx.cancelled() => return Ok(()),
-                                    item = req.recv_bytes() => item,
-                                }
-                            } else {
-                                req.recv_bytes().await
-                            };
-                            match next {
-                                Ok(Some(bytes)) => {
-                                    if resp.send_bytes(&bytes).await.is_err() {
-                                        return Ok(());
-                                    }
-                                }
-                                Ok(None) | Err(_) => return Ok(()),
-                            }
-                        }
-                    })
-                }),
-            );
-        }
-        StreamShape::RawStream => {
-            let live = Arc::clone(&live_tasks);
-            let started = started_tx;
-            router.register_raw_stream(
-                shape.method(),
-                AuthPolicy::Workbench,
-                move |stream, _caller, ctx| {
-                    let live = Arc::clone(&live);
-                    let started = started.clone();
-                    async move {
-                        let _guard = TaskGuard::enter(&live);
-                        spawn_cancel_helper(&ctx, &live);
-                        let _ = started.send(());
-                        loop {
-                            let next = if cooperative {
-                                tokio::select! {
-                                    () = ctx.cancelled() => {
-                                        stream.close();
-                                        return;
-                                    }
-                                    item = stream.recv() => item,
-                                }
-                            } else {
-                                stream.recv().await
-                            };
-                            match next {
-                                Ok(Some(bytes)) => {
-                                    if stream.send(bytes).await.is_err() {
-                                        return;
-                                    }
-                                }
-                                Ok(None) | Err(_) => return,
-                            }
+                            Ok(None) | Err(_) => return,
                         }
                     }
-                },
-            );
-        }
+                }
+            },
+        );
+        return router;
     }
 
-    CleanupFixture { router, methods }
+    router.with_service(CleanupService {
+        shape,
+        cooperative,
+        trigger,
+        live_tasks,
+        started_tx,
+    })
 }

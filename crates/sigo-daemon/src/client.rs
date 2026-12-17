@@ -11,10 +11,11 @@ use sigo_protocol::access::v1::{
     ConfirmOwnerDeviceResponse, DenyOwnerDeviceRequest, DenyOwnerDeviceResponse,
     ListOwnerDevicesRequest, ListOwnerDevicesResponse, RestoreOwnerDeviceRequest,
     RestoreOwnerDeviceResponse, RevokeOwnerDeviceRequest, RevokeOwnerDeviceResponse,
-    SetOwnerPolicyRequest, SetOwnerPolicyResponse,
+    SetOwnerPolicyRequest, SetOwnerPolicyResponse, owner_access_service,
 };
 use sigo_protocol::conversations::v1::{
     ConversationsServiceClient, GetCallerContextRequest, GetCallerContextResponse,
+    native_explainer_service,
 };
 use sigo_protocol::environment::v1::{
     CallRemoteWorkbenchRequest, CallRemoteWorkbenchResponse, ComputerServiceClient,
@@ -28,7 +29,9 @@ use sigo_protocol::environment::v1::{
     SendRemoteTerminalInputRequest, SendRemoteTerminalInputResponse, StatusRequest, StatusResponse,
     StopRemoteAgentRequest, StopRemoteAgentResponse, UpdateRemoteComputerRequest,
     UpdateRemoteComputerResponse, WaitRemoteAgentRequest, WaitRemoteAgentResponse,
+    environment_service,
 };
+use sigo_protocol::explainers::v1::{AnswerRequest, AnswerResponse, explainer_service};
 use sigo_protocol::terminal::v1::{
     ExecProgramRequest, ExecProgramResponse, ListCatalogRequest, ListCatalogResponse,
     PrepareRestartRequest, PrepareRestartResponse, SendInputRequest, SendInputResponse,
@@ -48,12 +51,8 @@ use sigo_protocol::workspaces::v1::{
     SelectWorkspaceResponse, WorkspaceReplicaServiceClient,
 };
 use sigo_protocol::{
-    DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_ENVIRONMENT_DIAGNOSTICS,
-    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS, METHOD_OWNER_ACCESS_APPROVE_DEVICE,
-    METHOD_OWNER_ACCESS_CONFIRM_DEVICE, METHOD_OWNER_ACCESS_DENY_DEVICE,
-    METHOD_OWNER_ACCESS_LIST_DEVICES, METHOD_OWNER_ACCESS_RESTORE_DEVICE,
-    METHOD_OWNER_ACCESS_REVOKE_DEVICE, METHOD_OWNER_ACCESS_SET_POLICY,
-    METHOD_REMOTE_COMPUTER_ATTACH, METHOD_TERMINAL_RECORDS, SUPPORTED_PROTOCOL_VERSIONS,
+    DOMAIN_CODE_UPDATE_CLIENT, DOMAIN_CODE_UPDATE_DAEMON, METHOD_REMOTE_COMPUTER_ATTACH,
+    METHOD_TERMINAL_RECORDS, SUPPORTED_PROTOCOL_VERSIONS,
 };
 use sigo_rpc::{
     OpenHeader, RpcCallOptions, RpcCallStream, RpcClient, RpcError, ServerResponseStream,
@@ -144,7 +143,7 @@ impl LocalDaemonClient {
             ..Default::default()
         };
         self.rpc
-            .unary(METHOD_ENVIRONMENT_HELLO, &req, opts)
+            .unary(environment_service::methods::HELLO, &req, opts)
             .await
             .map_err(map_rpc_error)
     }
@@ -172,15 +171,14 @@ impl LocalDaemonClient {
         choices: Vec<String>,
         checked: bool,
         timeout: Duration,
-    ) -> Result<crate::explainer_follow_ups::AnswerResponse, LocalClientError> {
-        use crate::explainer_follow_ups::{ANSWER_METHOD, AnswerRequest};
+    ) -> Result<AnswerResponse, LocalClientError> {
         let options = RpcCallOptions {
             deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
             ..Default::default()
         };
         self.rpc
             .unary(
-                ANSWER_METHOD,
+                explainer_service::methods::ANSWER,
                 &AnswerRequest {
                     answer,
                     needs_you,
@@ -206,11 +204,7 @@ impl LocalDaemonClient {
             ..Default::default()
         };
         self.rpc
-            .unary(
-                sigo_protocol::METHOD_NATIVE_EXPLAINER_EXECUTE,
-                request,
-                options,
-            )
+            .unary(native_explainer_service::methods::EXECUTE, request, options)
             .await
             .map_err(map_rpc_error)
     }
@@ -224,7 +218,11 @@ impl LocalDaemonClient {
             ..Default::default()
         };
         self.rpc
-            .unary(METHOD_ENVIRONMENT_STATUS, &StatusRequest {}, opts)
+            .unary(
+                environment_service::methods::STATUS,
+                &StatusRequest {},
+                opts,
+            )
             .await
             .map_err(map_rpc_error)
     }
@@ -239,7 +237,11 @@ impl LocalDaemonClient {
             ..Default::default()
         };
         self.rpc
-            .unary(METHOD_ENVIRONMENT_DIAGNOSTICS, &DiagnosticsRequest {}, opts)
+            .unary(
+                environment_service::methods::DIAGNOSTICS,
+                &DiagnosticsRequest {},
+                opts,
+            )
             .await
             .map_err(map_rpc_error)
     }
@@ -651,7 +653,7 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(
-                METHOD_OWNER_ACCESS_LIST_DEVICES,
+                owner_access_service::methods::LIST_OWNER_DEVICES,
                 &ListOwnerDevicesRequest {},
                 opts,
             )
@@ -671,7 +673,7 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(
-                METHOD_OWNER_ACCESS_SET_POLICY,
+                owner_access_service::methods::SET_OWNER_POLICY,
                 &SetOwnerPolicyRequest {
                     policy: policy.to_owned(),
                 },
@@ -692,7 +694,11 @@ impl LocalDaemonClient {
             ..Default::default()
         };
         self.rpc
-            .unary(METHOD_OWNER_ACCESS_APPROVE_DEVICE, req, opts)
+            .unary(
+                owner_access_service::methods::APPROVE_OWNER_DEVICE,
+                req,
+                opts,
+            )
             .await
             .map_err(map_rpc_error)
     }
@@ -709,7 +715,7 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(
-                METHOD_OWNER_ACCESS_DENY_DEVICE,
+                owner_access_service::methods::DENY_OWNER_DEVICE,
                 &DenyOwnerDeviceRequest {
                     device_id: device_id.to_owned(),
                 },
@@ -731,7 +737,7 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(
-                METHOD_OWNER_ACCESS_CONFIRM_DEVICE,
+                owner_access_service::methods::CONFIRM_OWNER_DEVICE,
                 &ConfirmOwnerDeviceRequest {
                     device_id: device_id.to_owned(),
                 },
@@ -753,7 +759,7 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(
-                METHOD_OWNER_ACCESS_REVOKE_DEVICE,
+                owner_access_service::methods::REVOKE_OWNER_DEVICE,
                 &RevokeOwnerDeviceRequest {
                     device_id: device_id.to_owned(),
                 },
@@ -775,7 +781,7 @@ impl LocalDaemonClient {
         };
         self.rpc
             .unary(
-                METHOD_OWNER_ACCESS_RESTORE_DEVICE,
+                owner_access_service::methods::RESTORE_OWNER_DEVICE,
                 &RestoreOwnerDeviceRequest {
                     device_id: device_id.to_owned(),
                 },

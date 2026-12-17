@@ -6,12 +6,13 @@ use std::sync::Arc;
 use sigo_channel::session::MuxStream;
 use sigo_protocol::access::v1::{DeviceAccessServiceServer, OwnerAccessServiceServer};
 use sigo_protocol::bots::v1::bots_service;
-use sigo_protocol::conversations::v1::ConversationsServiceServer;
+use sigo_protocol::conversations::v1::{ConversationsServiceServer, NativeExplainerServiceServer};
 use sigo_protocol::environment::v1::{
     ComputerServiceServer, CoreManagementServiceServer, EnvironmentServiceServer,
     EnvironmentStreamServiceServer, RemoteComputerServiceServer, RemoteComputerTargetServiceServer,
 };
-use sigo_protocol::files::v1::FilesServiceServer;
+use sigo_protocol::explainers::v1::{ExplainerPublicationServiceServer, ExplainerServiceServer};
+use sigo_protocol::files::v1::{FilesServiceServer, SourceComparisonServiceServer};
 use sigo_protocol::layout::v1::LayoutServiceServer;
 use sigo_protocol::notifications::v1::NotificationsServiceServer;
 use sigo_protocol::terminal::v1::TerminalServiceServer;
@@ -25,7 +26,7 @@ use sigo_protocol::{
     METHOD_TERMINAL_RECORDS, is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
-use sigo_rpc::{AuthPolicy, RpcRouter, RpcServer, decode_open_header, encode_trailer_frame};
+use sigo_rpc::{AuthPolicy, RpcRouter, decode_open_header, encode_trailer_frame};
 
 use crate::access::SessionCaller;
 use crate::access::rpc::{DeviceAccess, OwnerAccess};
@@ -34,7 +35,10 @@ use crate::computer::Computer;
 use crate::conversations::Conversations;
 use crate::core_manage::CoreManagement;
 use crate::environment_service::{Environment, EnvironmentStream};
-use crate::files::rpc::Files;
+use crate::explainer_follow_ups::ExplainerFollowUps;
+use crate::explainer_native::NativeExplainer;
+use crate::explainer_outbox::ExplainerPublicationRpc;
+use crate::files::rpc::{Files, SourceComparison};
 use crate::layout::LayoutRpcService;
 use crate::live_preview::LivePreviewDispatcher;
 use crate::notifications::rpc::NotificationsRpcService;
@@ -100,6 +104,18 @@ impl DaemonRouter {
                 Arc::clone(state),
             )))
             .with_service(FilesServiceServer::new(Files::new(Arc::clone(state))))
+            .with_service(SourceComparisonServiceServer::new(SourceComparison::new(
+                Arc::clone(state),
+            )))
+            .with_service(ExplainerPublicationServiceServer::new(
+                ExplainerPublicationRpc::new(Arc::clone(state)),
+            ))
+            .with_service(NativeExplainerServiceServer::new(NativeExplainer::new(
+                Arc::clone(state),
+            )))
+            .with_service(ExplainerServiceServer::new(ExplainerFollowUps::new(
+                Arc::clone(state),
+            )))
             .with_service(RemoteComputerServiceServer::new(RemoteComputer::new(
                 Arc::clone(state),
             )))
@@ -236,14 +252,8 @@ impl DaemonRouter {
         &self.state
     }
 
-    /// Serves one stream of a connection. `connection` holds the handlers of the services that still
-    /// register themselves for each connection (SIGO-1003 removes it).
-    pub async fn dispatch_stream(
-        &self,
-        stream: MuxStream,
-        caller: &SessionCaller,
-        connection: &RpcServer,
-    ) {
+    /// Serves one incoming client-opened RPC or raw stream on the global router.
+    pub async fn dispatch_stream(&self, stream: MuxStream, caller: &SessionCaller) {
         if let Ok(hdr) = decode_open_header(&stream.options().metadata)
             && is_forwarded_runtime_method(&hdr.method)
         {
@@ -261,8 +271,6 @@ impl DaemonRouter {
                 .await;
             return;
         }
-        self.services
-            .dispatch_stream(stream, caller, Some(connection.methods()))
-            .await;
+        self.services.dispatch_stream(stream, caller).await;
     }
 }

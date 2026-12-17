@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package sigo.explainers.v1;
+
+import "sigo/rpc/v1/rpc.proto";
+
+service ExplainerService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  // Records a follow-up answer from the local native agent terminal assigned to an Explainer.
+  rpc Answer(AnswerRequest) returns (AnswerResponse);
+}
+
+message AnswerRequest {
+  string answer = 1;
+  bool needs_you = 2;
+  repeated string choices = 3;
+  bool checked = 4;
+}
+
+message AnswerResponse {
+  string follow_up_id = 1;
+}

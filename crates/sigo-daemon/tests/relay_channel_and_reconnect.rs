@@ -31,10 +31,11 @@ use sigo_daemon::relay_responder::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL,
     load_or_rotate_channel_keys, relay_data_channel_to_carrier,
 };
+use sigo_protocol::DOMAIN_CODE_OWNER_ONLY;
+use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, RelayHealthState, StatusRequest, StatusResponse,
 };
-use sigo_protocol::{DOMAIN_CODE_OWNER_ONLY, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS};
 use sigo_rpc::RpcClient;
 use sigo_rpc::RpcError;
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
@@ -332,7 +333,7 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
     let rpc = RpcClient::new(session.clone());
     let hello: HelloResponse = rpc
         .unary(
-            METHOD_ENVIRONMENT_HELLO,
+            environment_service::methods::HELLO,
             &HelloRequest {
                 protocol_versions: vec![1],
                 app_version: "0.1.0".to_owned(),
@@ -346,7 +347,7 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
 
     let status: StatusResponse = rpc
         .unary(
-            METHOD_ENVIRONMENT_STATUS,
+            environment_service::methods::STATUS,
             &StatusRequest {},
             Default::default(),
         )
@@ -670,7 +671,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         let rpc = RpcClient::new(session.clone());
         let hello: HelloResponse = rpc
             .unary(
-                METHOD_ENVIRONMENT_HELLO,
+                environment_service::methods::HELLO,
                 &HelloRequest {
                     protocol_versions: vec![1],
                     app_version: "0.1.0".to_owned(),
@@ -685,7 +686,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         // Privileged RPC rejected for untrusted device
         let status_err = rpc
             .unary::<StatusRequest, StatusResponse>(
-                METHOD_ENVIRONMENT_STATUS,
+                environment_service::methods::STATUS,
                 &StatusRequest {},
                 Default::default(),
             )

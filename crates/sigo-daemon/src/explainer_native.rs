@@ -1,19 +1,17 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use prost::Message;
 use serde_json::{Value, json};
+use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
 use sigo_protocol::conversations::v1::{
-    ConversationTerminalRef, NativeExplainerAction, NativeExplainerServiceExecuteRequest,
-    NativeExplainerServiceExecuteResponse,
+    ConversationTerminalRef, NativeExplainerAction, NativeExplainerService,
+    NativeExplainerServiceExecuteRequest, NativeExplainerServiceExecuteResponse,
 };
-use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, METHOD_NATIVE_EXPLAINER_EXECUTE};
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use uuid::Uuid;
 
-use crate::access::SessionCaller;
 use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
 use crate::conversations::rpc::caller_conversation;
 use crate::operation_approvals::{
@@ -22,40 +20,50 @@ use crate::operation_approvals::{
 };
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_server::DaemonRpcState;
 
-pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: SessionCaller) {
-    server.handle_unary_bytes_to_completion(METHOD_NATIVE_EXPLAINER_EXECUTE, move |body, _ctx| {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        async move {
-            let peer = caller.require_owner_peer()?;
-            if peer.origin != PeerOrigin::UnixSocket {
-                return Err(Trailer::error(
-                    StatusCode::PermissionDenied,
-                    DOMAIN_CODE_PERMISSION_DENIED,
-                    "Explainer commands require a native Unix socket.",
-                ));
-            }
-            let request = NativeExplainerServiceExecuteRequest::decode(body.as_slice())
-                .map_err(|_| invalid("Invalid Explainer command."))?;
-            let action = NativeExplainerAction::try_from(request.action)
-                .map_err(|_| invalid("Invalid Explainer action."))?;
-            let service = NativeExplainerService::new(&state.state_dir, &request)?;
-            let context =
-                classify_native_caller(peer, &state.streams, &service.environment_id).await;
-            check_caller_context(&context)?;
-            let result = execute(&state, service, request, action, context, peer).await?;
-            Ok(NativeExplainerServiceExecuteResponse {
-                result_json: result.to_string().into_bytes(),
-            }
-            .encode_to_vec())
+/// Generated `sigo.conversations.v1.NativeExplainerService` implementation mounted on
+/// `DaemonRouter` (ADR-0081).
+pub struct NativeExplainer {
+    state: Arc<DaemonRpcState>,
+}
+
+impl NativeExplainer {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self { state }
+    }
+}
+
+impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
+    async fn execute(
+        &self,
+        caller: LocalOwnerCtx,
+        request: NativeExplainerServiceExecuteRequest,
+    ) -> Result<NativeExplainerServiceExecuteResponse, Trailer> {
+        let peer = caller.peer();
+        if peer.origin != PeerOrigin::UnixSocket {
+            return Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                DOMAIN_CODE_PERMISSION_DENIED,
+                "Explainer commands require a native Unix socket.",
+            ));
         }
-    });
+        let action = NativeExplainerAction::try_from(request.action)
+            .map_err(|_| invalid("Invalid Explainer action."))?;
+        let service = NativeExplainerClient::new(&self.state.state_dir, &request)?;
+        let context =
+            classify_native_caller(peer, &self.state.streams, &service.environment_id).await;
+        check_caller_context(&context)?;
+        let result = execute(&self.state, service, request, action, context, peer).await?;
+        Ok(NativeExplainerServiceExecuteResponse {
+            result_json: result.to_string().into_bytes(),
+        })
+    }
 }
 
 #[derive(Clone)]
-struct NativeExplainerService {
+struct NativeExplainerClient {
     state_dir: PathBuf,
     environment_id: String,
     scope: String,
@@ -63,7 +71,7 @@ struct NativeExplainerService {
     signer: Arc<EnvironmentSigner>,
 }
 
-impl NativeExplainerService {
+impl NativeExplainerClient {
     fn new(
         state_dir: &Path,
         request: &NativeExplainerServiceExecuteRequest,
@@ -105,7 +113,7 @@ impl NativeExplainerService {
 
 async fn execute(
     state: &DaemonRpcState,
-    service: NativeExplainerService,
+    service: NativeExplainerClient,
     request: NativeExplainerServiceExecuteRequest,
     action: NativeExplainerAction,
     context: AgentContext,

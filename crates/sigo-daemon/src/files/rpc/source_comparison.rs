@@ -13,14 +13,10 @@ use sigo_protocol::files::v1::{
     CompareSourcesResponse, FilesDiffStatus, FilesFileDiffMeta, FollowUpResponderKind,
     ProbeFollowUpResponderRequest, ProbeFollowUpResponderResponse, ReadSourceDiffRequest,
     ReadSourceDiffResponse, SourceChange as ProtoSourceChange,
-    SourceChangeKind as ProtoSourceChangeKind, SourceComparisonOrigin,
+    SourceChangeKind as ProtoSourceChangeKind, SourceComparisonOrigin, SourceComparisonService,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_PERMISSION_DENIED,
-    METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP, METHOD_COMPARE_EXPLAINER_SOURCES,
-    METHOD_PROBE_EXPLAINER_FOLLOW_UP_RESPONDER, METHOD_READ_EXPLAINER_SOURCE_DIFF,
-};
-use sigo_rpc::{RpcServer, StatusCode, Trailer};
+use sigo_protocol::{DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_PERMISSION_DENIED};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::explainer_delivery::FollowUpResponder;
 use tokio::sync::{Semaphore, watch};
 
@@ -33,328 +29,306 @@ use crate::explainer_sources::{
 use crate::files::paths::is_sensitive_file_path;
 use crate::files::{FILES_MAX_FRAME_BYTES, FilesError, FilesManager, terminal_effective_cwd};
 use crate::relay_link::read_environment_snapshot;
+use crate::rpc_auth::{DaemonAuthorizer, TrustedRelayCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 
-use super::run_guarded;
+use super::run_cancellable;
 
 const MAX_CORES: usize = 4;
 const MAX_ROOTS: usize = 8;
 const DEADLINE: Duration = Duration::from_secs(10);
 
-pub(super) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: SessionCaller) {
-    let limit = Arc::new(Semaphore::new(2));
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        let limit = Arc::clone(&limit);
-        server.handle_unary_bytes(METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP, move |body, ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            let limit = Arc::clone(&limit);
-            async move {
-                let request = decode::<AuthorizeFollowUpRequest>(&body)?;
-                let relay = caller.require_trusted_relay_device(&state.access)?.clone();
-                if !state.allow_remote_writes {
-                    return Err(Trailer::error(
-                        StatusCode::PermissionDenied,
-                        DOMAIN_CODE_PERMISSION_DENIED,
-                        "Remote writes are disabled on this Computer.",
-                    ));
-                }
-                validate_authorization_request(&request)?;
-                let device_id = relay.device_id.clone();
-                let machine = Arc::clone(&state);
-                run_guarded(
-                    &state,
-                    &caller,
-                    &ctx,
-                    &request.operation_id,
-                    DEADLINE,
-                    move |mut cancel| {
-                        Box::pin(async move {
-                            let _permit = limit.try_acquire().map_err(|_| {
-                                FilesError::limit_exceeded("Source comparison is busy.")
-                            })?;
-                            let linked = read_environment_snapshot(&machine.state_dir)
-                                .ok()
-                                .flatten()
-                                .filter(|link| link.unlinked_at.is_none());
-                            if !linked.is_some_and(|link| link.account_id == request.account_id) {
-                                return Err(FilesError {
+/// Generated `sigo.files.v1.SourceComparisonService` implementation mounted on `DaemonRouter`
+/// (ADR-0081).
+pub struct SourceComparison {
+    state: Arc<DaemonRpcState>,
+    limit: Arc<Semaphore>,
+}
+
+impl SourceComparison {
+    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+        Self {
+            state,
+            limit: Arc::new(Semaphore::new(2)),
+        }
+    }
+}
+
+impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
+    async fn authorize_follow_up(
+        &self,
+        caller: TrustedRelayCtx,
+        request: AuthorizeFollowUpRequest,
+    ) -> Result<AuthorizeFollowUpResponse, Trailer> {
+        validate_authorization_request(&request)?;
+        let relay = Arc::clone(caller.device());
+        let session_caller = SessionCaller::Relay(Arc::clone(&relay));
+        let device_id = relay.device_id.clone();
+        let machine = Arc::clone(&self.state);
+        let limit = Arc::clone(&self.limit);
+        run_cancellable(
+            &self.state,
+            &session_caller,
+            caller.call(),
+            &request.operation_id,
+            DEADLINE,
+            move |mut cancel| {
+                Box::pin(async move {
+                    let _permit = limit
+                        .try_acquire()
+                        .map_err(|_| FilesError::limit_exceeded("Source comparison is busy."))?;
+                    let linked = read_environment_snapshot(&machine.state_dir)
+                        .ok()
+                        .flatten()
+                        .filter(|link| link.unlinked_at.is_none());
+                    if !linked.is_some_and(|link| link.account_id == request.account_id) {
+                        return Err(FilesError {
+                            status: StatusCode::PermissionDenied,
+                            code: DOMAIN_CODE_PERMISSION_DENIED,
+                            message: "This Computer is not linked to that Account.".into(),
+                        });
+                    }
+                    let candidates = authorization_checkouts(&machine, &mut cancel).await?;
+                    let mut unavailable = SourceError::RepositoryUnavailable;
+                    for (core_id, checkout) in candidates {
+                        match verify_repository_checkout(
+                            &checkout,
+                            &request.repository_identity,
+                            &request.commit,
+                            &mut cancel,
+                        )
+                        .await
+                        {
+                            Ok(canonical_root) => {
+                                if !relay.is_active_trusted(&machine.access) {
+                                    return Err(FilesError {
+                                        status: StatusCode::Unauthenticated,
+                                        code: DOMAIN_CODE_DEVICE_REVOKED,
+                                        message: "Device was revoked.".into(),
+                                    });
+                                }
+                                let capability = save_authorization(
+                                    &machine.state_dir,
+                                    &request.account_id,
+                                    &device_id,
+                                    &request.intent_digest,
+                                    &request.repository_identity,
+                                    &request.commit,
+                                    &request.agent,
+                                    canonical_root,
+                                    core_id,
+                                )
+                                .map_err(|_| {
+                                    FilesError::unavailable(
+                                        "Could not persist follow-up authorization.",
+                                    )
+                                })?
+                                .ok_or_else(|| FilesError {
                                     status: StatusCode::PermissionDenied,
                                     code: DOMAIN_CODE_PERMISSION_DENIED,
                                     message: "This Computer is not linked to that Account.".into(),
+                                })?;
+                                return Ok(AuthorizeFollowUpResponse { capability });
+                            }
+                            Err(SourceError::Cancelled) => {
+                                return Err(files_error(SourceError::Cancelled));
+                            }
+                            Err(SourceError::RepositoryUnavailable) => {}
+                            Err(err) => unavailable = err,
+                        }
+                    }
+                    Err(files_error(unavailable))
+                })
+            },
+        )
+        .await
+    }
+
+    async fn probe_follow_up_responder(
+        &self,
+        caller: WorkbenchCtx,
+        request: ProbeFollowUpResponderRequest,
+    ) -> Result<ProbeFollowUpResponderResponse, Trailer> {
+        if request.core_id.is_empty()
+            || request.core_id.len() > 256
+            || request.terminal_address.is_empty()
+            || request.terminal_address.len() > 256
+            || request.terminal_address.contains('/')
+            || !matches!(request.agent.as_str(), "claude-code" | "codex")
+            || request.conversation_id.is_empty()
+            || request.conversation_id.len() > 256
+        {
+            return Err(
+                FilesError::invalid_request("Invalid follow-up responder probe request.")
+                    .into_trailer(),
+            );
+        }
+        let machine = Arc::clone(&self.state);
+        let limit = Arc::clone(&self.limit);
+        run_cancellable(
+            &self.state,
+            caller.caller(),
+            caller.call(),
+            &request.operation_id,
+            DEADLINE,
+            move |_cancel| {
+                Box::pin(async move {
+                    let _permit = limit
+                        .try_acquire()
+                        .map_err(|_| FilesError::limit_exceeded("Source comparison is busy."))?;
+                    let (responder, busy) = probe_responder(
+                        &machine,
+                        &request.core_id,
+                        &request.terminal_address,
+                        &request.agent,
+                        &request.conversation_id,
+                    )
+                    .await;
+                    let kind = match responder {
+                        FollowUpResponder::OriginalConversation => {
+                            FollowUpResponderKind::OriginalConversation
+                        }
+                        FollowUpResponder::NewAgent => FollowUpResponderKind::NewAgent,
+                    };
+                    Ok(ProbeFollowUpResponderResponse {
+                        responder: kind.into(),
+                        busy,
+                    })
+                })
+            },
+        )
+        .await
+    }
+
+    async fn compare_sources(
+        &self,
+        caller: WorkbenchCtx,
+        request: CompareSourcesRequest,
+    ) -> Result<CompareSourcesResponse, Trailer> {
+        let origin = checked_origin(request.origin)?;
+        let machine = Arc::clone(&self.state);
+        let limit = Arc::clone(&self.limit);
+        run_cancellable(
+            &self.state,
+            caller.caller(),
+            caller.call(),
+            &request.operation_id,
+            DEADLINE,
+            move |mut cancel| {
+                Box::pin(async move {
+                    let _permit = limit
+                        .try_acquire()
+                        .map_err(|_| FilesError::limit_exceeded("Source comparison is busy."))?;
+                    let mut unavailable = SourceError::RepositoryUnavailable;
+                    for checkout in checkouts(&machine, &origin, &mut cancel).await {
+                        match compare_sources(&checkout, &origin, &mut cancel).await {
+                            Ok(result) => {
+                                return Ok(CompareSourcesResponse {
+                                    target_commit: result.target_commit,
+                                    branch: result.branch,
+                                    total: result.total as u32,
+                                    changes: result
+                                        .changes
+                                        .into_iter()
+                                        .map(|file| {
+                                            let kind = match file.kind {
+                                                SourceChangeKind::Modified => {
+                                                    ProtoSourceChangeKind::Modified
+                                                }
+                                                SourceChangeKind::Renamed => {
+                                                    ProtoSourceChangeKind::Renamed
+                                                }
+                                                SourceChangeKind::Deleted => {
+                                                    ProtoSourceChangeKind::Deleted
+                                                }
+                                                SourceChangeKind::TypeChanged => {
+                                                    ProtoSourceChangeKind::TypeChanged
+                                                }
+                                            };
+                                            ProtoSourceChange {
+                                                path: file.path,
+                                                new_path: file.new_path,
+                                                kind: kind.into(),
+                                                added: file.added,
+                                                removed: file.removed,
+                                            }
+                                        })
+                                        .collect(),
                                 });
                             }
-                            let candidates = authorization_checkouts(&machine, &mut cancel).await?;
-                            let mut unavailable = SourceError::RepositoryUnavailable;
-                            for (core_id, checkout) in candidates {
-                                match verify_repository_checkout(
-                                    &checkout,
-                                    &request.repository_identity,
-                                    &request.commit,
-                                    &mut cancel,
-                                )
-                                .await
-                                {
-                                    Ok(canonical_root) => {
-                                        if !relay.is_active_trusted(&machine.access) {
-                                            return Err(FilesError {
-                                                status: StatusCode::Unauthenticated,
-                                                code: DOMAIN_CODE_DEVICE_REVOKED,
-                                                message: "Device was revoked.".into(),
-                                            });
-                                        }
-                                        let capability = save_authorization(
-                                            &machine.state_dir,
-                                            &request.account_id,
-                                            &device_id,
-                                            &request.intent_digest,
-                                            &request.repository_identity,
-                                            &request.commit,
-                                            &request.agent,
-                                            canonical_root,
-                                            core_id,
-                                        )
-                                        .map_err(|_| {
-                                            FilesError::unavailable(
-                                                "Could not persist follow-up authorization.",
-                                            )
-                                        })?
-                                        .ok_or_else(|| FilesError {
-                                            status: StatusCode::PermissionDenied,
-                                            code: DOMAIN_CODE_PERMISSION_DENIED,
-                                            message: "This Computer is not linked to that Account."
-                                                .into(),
-                                        })?;
-                                        return Ok(AuthorizeFollowUpResponse { capability }
-                                            .encode_to_vec());
-                                    }
-                                    Err(SourceError::Cancelled) => {
-                                        return Err(files_error(SourceError::Cancelled));
-                                    }
-                                    Err(SourceError::RepositoryUnavailable) => {}
-                                    Err(err) => unavailable = err,
-                                }
-                            }
-                            Err(files_error(unavailable))
-                        })
-                    },
-                )
-                .await
-            }
-        });
-    }
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        let limit = Arc::clone(&limit);
-        server.handle_unary_bytes(
-            METHOD_PROBE_EXPLAINER_FOLLOW_UP_RESPONDER,
-            move |body, ctx| {
-                let state = Arc::clone(&state);
-                let caller = caller.clone();
-                let limit = Arc::clone(&limit);
-                async move {
-                    let request = decode::<ProbeFollowUpResponderRequest>(&body)?;
-                    caller.require_workbench_access(&state.access)?;
-                    if request.core_id.is_empty()
-                        || request.core_id.len() > 256
-                        || request.terminal_address.is_empty()
-                        || request.terminal_address.len() > 256
-                        || request.terminal_address.contains('/')
-                        || !matches!(request.agent.as_str(), "claude-code" | "codex")
-                        || request.conversation_id.is_empty()
-                        || request.conversation_id.len() > 256
-                    {
-                        return Err(FilesError::invalid_request(
-                            "Invalid follow-up responder probe request.",
-                        )
-                        .into_trailer());
-                    }
-                    let machine = Arc::clone(&state);
-                    run_guarded(
-                        &state,
-                        &caller,
-                        &ctx,
-                        &request.operation_id,
-                        DEADLINE,
-                        move |_cancel| {
-                            Box::pin(async move {
-                                let _permit = limit.try_acquire().map_err(|_| {
-                                    FilesError::limit_exceeded("Source comparison is busy.")
-                                })?;
-                                let (responder, busy) = probe_responder(
-                                    &machine,
-                                    &request.core_id,
-                                    &request.terminal_address,
-                                    &request.agent,
-                                    &request.conversation_id,
-                                )
-                                .await;
-                                let kind = match responder {
-                                    FollowUpResponder::OriginalConversation => {
-                                        FollowUpResponderKind::OriginalConversation
-                                    }
-                                    FollowUpResponder::NewAgent => FollowUpResponderKind::NewAgent,
-                                };
-                                Ok(ProbeFollowUpResponderResponse {
-                                    responder: kind.into(),
-                                    busy,
-                                }
-                                .encode_to_vec())
-                            })
-                        },
-                    )
-                    .await
-                }
-            },
-        );
-    }
-    {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        let limit = Arc::clone(&limit);
-        server.handle_unary_bytes(METHOD_COMPARE_EXPLAINER_SOURCES, move |body, ctx| {
-            let state = Arc::clone(&state);
-            let caller = caller.clone();
-            let limit = Arc::clone(&limit);
-            async move {
-                let request = decode::<CompareSourcesRequest>(&body)?;
-                let origin = checked_origin(request.origin)?;
-                let machine = Arc::clone(&state);
-                run_guarded(
-                    &state,
-                    &caller,
-                    &ctx,
-                    &request.operation_id,
-                    DEADLINE,
-                    move |mut cancel| {
-                        Box::pin(async move {
-                            let _permit = limit.try_acquire().map_err(|_| {
-                                FilesError::limit_exceeded("Source comparison is busy.")
-                            })?;
-                            let mut unavailable = SourceError::RepositoryUnavailable;
-                            for checkout in checkouts(&machine, &origin, &mut cancel).await {
-                                match compare_sources(&checkout, &origin, &mut cancel).await {
-                                    Ok(result) => {
-                                        return Ok(CompareSourcesResponse {
-                                            target_commit: result.target_commit,
-                                            branch: result.branch,
-                                            total: result.total as u32,
-                                            changes: result
-                                                .changes
-                                                .into_iter()
-                                                .map(|file| {
-                                                    let kind = match file.kind {
-                                                        SourceChangeKind::Modified => {
-                                                            ProtoSourceChangeKind::Modified
-                                                        }
-                                                        SourceChangeKind::Renamed => {
-                                                            ProtoSourceChangeKind::Renamed
-                                                        }
-                                                        SourceChangeKind::Deleted => {
-                                                            ProtoSourceChangeKind::Deleted
-                                                        }
-                                                        SourceChangeKind::TypeChanged => {
-                                                            ProtoSourceChangeKind::TypeChanged
-                                                        }
-                                                    };
-                                                    ProtoSourceChange {
-                                                        path: file.path,
-                                                        new_path: file.new_path,
-                                                        kind: kind.into(),
-                                                        added: file.added,
-                                                        removed: file.removed,
-                                                    }
-                                                })
-                                                .collect(),
-                                        }
-                                        .encode_to_vec());
-                                    }
-                                    Err(SourceError::RepositoryUnavailable) => {}
-                                    Err(err) => unavailable = err,
-                                }
-                            }
-                            Err(files_error(unavailable))
-                        })
-                    },
-                )
-                .await
-            }
-        });
-    }
-    server.handle_unary_bytes(METHOD_READ_EXPLAINER_SOURCE_DIFF, move |body, ctx| {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        let limit = Arc::clone(&limit);
-        async move {
-            let request = decode::<ReadSourceDiffRequest>(&body)?;
-            let origin = checked_origin(request.origin)?;
-            let machine = Arc::clone(&state);
-            run_guarded(
-                &state,
-                &caller,
-                &ctx,
-                &request.operation_id,
-                DEADLINE,
-                move |mut cancel| {
-                    Box::pin(async move {
-                        let _permit = limit.try_acquire().map_err(|_| {
-                            FilesError::limit_exceeded("Source comparison is busy.")
-                        })?;
-                        let mut unavailable = SourceError::RepositoryUnavailable;
-                        for checkout in checkouts(&machine, &origin, &mut cancel).await {
-                            match read_source_diff(
-                                &checkout,
-                                &origin,
-                                &request.target_commit,
-                                &request.path,
-                                &mut cancel,
-                            )
-                            .await
-                            {
-                                Ok(diff) => {
-                                    let meta = FilesFileDiffMeta {
-                                        root: "explainer-source".into(),
-                                        path: request.path.clone(),
-                                        status: FilesDiffStatus::Modified.into(),
-                                        added: diff.added,
-                                        removed: diff.removed,
-                                        binary: diff.binary,
-                                        oversized: false,
-                                        untracked: false,
-                                        sensitive: is_sensitive_file_path(&request.path),
-                                        revision: 0,
-                                    };
-                                    let response = ReadSourceDiffResponse {
-                                        meta: Some(meta),
-                                        hunks: diff.hunks,
-                                    };
-                                    if response.encoded_len() > FILES_MAX_FRAME_BYTES as usize {
-                                        return Err(files_error(SourceError::TooLarge));
-                                    }
-                                    return Ok(response.encode_to_vec());
-                                }
-                                Err(SourceError::RepositoryUnavailable) => {}
-                                Err(err) => unavailable = err,
-                            }
+                            Err(SourceError::RepositoryUnavailable) => {}
+                            Err(err) => unavailable = err,
                         }
-                        Err(files_error(unavailable))
-                    })
-                },
-            )
-            .await
-        }
-    });
-}
-
-fn decode<T: Message + Default>(body: &[u8]) -> Result<T, Trailer> {
-    if body.len() > 256 * 1024 {
-        return Err(FilesError::limit_exceeded("Source request is too large.").into_trailer());
+                    }
+                    Err(files_error(unavailable))
+                })
+            },
+        )
+        .await
     }
-    T::decode(body)
-        .map_err(|_| FilesError::invalid_request("Invalid source request.").into_trailer())
+
+    async fn read_source_diff(
+        &self,
+        caller: WorkbenchCtx,
+        request: ReadSourceDiffRequest,
+    ) -> Result<ReadSourceDiffResponse, Trailer> {
+        let origin = checked_origin(request.origin)?;
+        let machine = Arc::clone(&self.state);
+        let limit = Arc::clone(&self.limit);
+        run_cancellable(
+            &self.state,
+            caller.caller(),
+            caller.call(),
+            &request.operation_id,
+            DEADLINE,
+            move |mut cancel| {
+                Box::pin(async move {
+                    let _permit = limit
+                        .try_acquire()
+                        .map_err(|_| FilesError::limit_exceeded("Source comparison is busy."))?;
+                    let mut unavailable = SourceError::RepositoryUnavailable;
+                    for checkout in checkouts(&machine, &origin, &mut cancel).await {
+                        match read_source_diff(
+                            &checkout,
+                            &origin,
+                            &request.target_commit,
+                            &request.path,
+                            &mut cancel,
+                        )
+                        .await
+                        {
+                            Ok(diff) => {
+                                let meta = FilesFileDiffMeta {
+                                    root: "explainer-source".into(),
+                                    path: request.path.clone(),
+                                    status: FilesDiffStatus::Modified.into(),
+                                    added: diff.added,
+                                    removed: diff.removed,
+                                    binary: diff.binary,
+                                    oversized: false,
+                                    untracked: false,
+                                    sensitive: is_sensitive_file_path(&request.path),
+                                    revision: 0,
+                                };
+                                let response = ReadSourceDiffResponse {
+                                    meta: Some(meta),
+                                    hunks: diff.hunks,
+                                };
+                                if response.encoded_len() > FILES_MAX_FRAME_BYTES as usize {
+                                    return Err(files_error(SourceError::TooLarge));
+                                }
+                                return Ok(response);
+                            }
+                            Err(SourceError::RepositoryUnavailable) => {}
+                            Err(err) => unavailable = err,
+                        }
+                    }
+                    Err(files_error(unavailable))
+                })
+            },
+        )
+        .await
+    }
 }
 
 fn validate_authorization_request(request: &AuthorizeFollowUpRequest) -> Result<(), Trailer> {
@@ -565,13 +539,15 @@ mod tests {
     use std::fs;
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-    use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED};
+    use sigo_protocol::files::v1::source_comparison_service;
+    use sigo_protocol::{DOMAIN_CODE_REMOTE_WRITE_DISABLED, DOMAIN_CODE_SESSION_REQUIRED};
     use sigo_rpc::RpcClient;
     use sigo_rpc::RpcError;
     use tokio::net::UnixStream;
 
     use crate::access::RelayDeviceContext;
     use crate::paths::ensure_private_socket_dir;
+    use crate::rpc_router::DaemonRouter;
 
     #[test]
     fn merge_authorization_checkouts_prioritizes_registered_over_many_live_cwds_deterministically()
@@ -625,6 +601,8 @@ mod tests {
         let state = super::super::tests::make_test_rpc_state(&state_dir);
         assert!(!state.allow_remote_writes);
 
+        let router = DaemonRouter::new(Arc::clone(&state));
+
         // 1. An untrusted/pending Relay device must get session_required (Unauthenticated),
         //    never probing allow_remote_writes (PermissionDenied).
         let (untrusted_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
@@ -636,20 +614,23 @@ mod tests {
             None,
         );
         let (server_sock, client_sock) = UnixStream::pair().unwrap();
-        let server = RpcServer::new(
-            MuxSession::open_local_unix(
-                server_sock,
-                SessionRole::Responder,
-                SessionOptions::default(),
-            )
-            .unwrap(),
-        );
-        register(
-            &server,
-            Arc::clone(&state),
-            SessionCaller::Relay(Arc::clone(&untrusted_ctx)),
-        );
-        let dispatch = server.spawn_dispatch();
+        let server_session = MuxSession::open_local_unix(
+            server_sock,
+            SessionRole::Responder,
+            SessionOptions::default(),
+        )
+        .unwrap();
+        let untrusted_router = Arc::clone(&router);
+        let untrusted_caller = Arc::new(SessionCaller::Relay(Arc::clone(&untrusted_ctx)));
+        let dispatch = tokio::spawn(async move {
+            while let Some(stream) = server_session.accept_stream().await {
+                let router = Arc::clone(&untrusted_router);
+                let caller = Arc::clone(&untrusted_caller);
+                tokio::spawn(async move {
+                    router.dispatch_stream(stream, &caller).await;
+                });
+            }
+        });
         let client = RpcClient::new(
             MuxSession::open_local_unix(
                 client_sock,
@@ -668,7 +649,7 @@ mod tests {
         };
         let err = client
             .unary::<_, AuthorizeFollowUpResponse>(
-                METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP,
+                source_comparison_service::methods::AUTHORIZE_FOLLOW_UP,
                 &request,
                 Default::default(),
             )
@@ -683,8 +664,9 @@ mod tests {
         drop(client);
         dispatch.abort();
 
-        // 2. A trusted Relay device gets PermissionDenied on allow_remote_writes = false,
-        //    and after Logout it immediately drops back to session_required.
+        // 2. A trusted Relay device gets PermissionDenied / remote_write_disabled on
+        //    allow_remote_writes = false, and after Logout it immediately drops back to
+        //    session_required.
         let device_id = "trusted-device-1";
         let (ticket, _) = state.access.store().issue_ticket().unwrap();
         state.access.redeem_channel_ticket(device_id, &ticket, None);
@@ -699,20 +681,23 @@ mod tests {
             Some((watch, added_at)),
         );
         let (server_sock, client_sock) = UnixStream::pair().unwrap();
-        let server = RpcServer::new(
-            MuxSession::open_local_unix(
-                server_sock,
-                SessionRole::Responder,
-                SessionOptions::default(),
-            )
-            .unwrap(),
-        );
-        register(
-            &server,
-            Arc::clone(&state),
-            SessionCaller::Relay(Arc::clone(&trusted_ctx)),
-        );
-        let dispatch = server.spawn_dispatch();
+        let server_session = MuxSession::open_local_unix(
+            server_sock,
+            SessionRole::Responder,
+            SessionOptions::default(),
+        )
+        .unwrap();
+        let trusted_router = Arc::clone(&router);
+        let trusted_caller = Arc::new(SessionCaller::Relay(Arc::clone(&trusted_ctx)));
+        let dispatch = tokio::spawn(async move {
+            while let Some(stream) = server_session.accept_stream().await {
+                let router = Arc::clone(&trusted_router);
+                let caller = Arc::clone(&trusted_caller);
+                tokio::spawn(async move {
+                    router.dispatch_stream(stream, &caller).await;
+                });
+            }
+        });
         let client = RpcClient::new(
             MuxSession::open_local_unix(
                 client_sock,
@@ -723,7 +708,7 @@ mod tests {
         );
         let err = client
             .unary::<_, AuthorizeFollowUpResponse>(
-                METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP,
+                source_comparison_service::methods::AUTHORIZE_FOLLOW_UP,
                 &request,
                 Default::default(),
             )
@@ -733,14 +718,14 @@ mod tests {
             err,
             RpcError::Status { status, ref domain_code, .. }
                 if status == StatusCode::PermissionDenied as i32
-                    && domain_code == DOMAIN_CODE_PERMISSION_DENIED
+                    && domain_code == DOMAIN_CODE_REMOTE_WRITE_DISABLED
         ));
 
         assert!(trusted_ctx.logout(&state.access));
         assert!(!trusted_ctx.is_active_trusted(&state.access));
         let err = client
             .unary::<_, AuthorizeFollowUpResponse>(
-                METHOD_AUTHORIZE_EXPLAINER_FOLLOW_UP,
+                source_comparison_service::methods::AUTHORIZE_FOLLOW_UP,
                 &request,
                 Default::default(),
             )

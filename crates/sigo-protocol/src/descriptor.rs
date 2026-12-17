@@ -1481,4 +1481,33 @@ mod tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn embedded_descriptor_omits_source_info_external_imports_and_internal_runtime() {
+        let fds = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET_BYTES).unwrap();
+        assert!(!fds.file.is_empty());
+        for file in &fds.file {
+            assert!(
+                file.source_code_info.is_none(),
+                "{} must not carry source_code_info",
+                file.name()
+            );
+            assert!(
+                !file.name().starts_with("google/protobuf/"),
+                "external import {} must not be embedded",
+                file.name()
+            );
+            assert_ne!(
+                file.name(),
+                "sigo/runtime/v1/internal.proto",
+                "internal runtime proto must not be embedded"
+            );
+        }
+        let reg = DescriptorRegistry::load();
+        let answer = reg
+            .resolve_method("/sigo.explainers.v1.ExplainerService/Answer")
+            .unwrap();
+        assert_eq!(answer.input_type, "sigo.explainers.v1.AnswerRequest");
+        assert_eq!(answer.output_type, "sigo.explainers.v1.AnswerResponse");
+    }
 }

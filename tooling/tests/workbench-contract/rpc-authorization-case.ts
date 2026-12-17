@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 
+import * as daemonProtocol from "../../../packages/daemon-protocol/src/index.ts";
 import {
   AgentService,
   BotSnapshotsService,
@@ -14,16 +15,20 @@ import {
   encodeProto,
   EnvironmentService,
   EnvironmentStreamService,
+  ExplainerPublicationService,
+  ExplainerService,
   FilesService,
   InboxService,
   LayoutService,
   ModelAccessService,
+  NativeExplainerService,
   NotificationsService,
   OwnerAccessService,
   RemoteComputerService,
   RemoteComputerTargetService,
   RoutinesService,
   SkillsService,
+  SourceComparisonService,
   StatusCode,
   TerminalDirectoryService,
   TerminalService,
@@ -79,7 +84,11 @@ const MIGRATED_SERVICES = [
   DeviceAccessService,
   OwnerAccessService,
   FilesService,
+  SourceComparisonService,
   ConversationsService,
+  NativeExplainerService,
+  ExplainerPublicationService,
+  ExplainerService,
   WorkspaceReplicaService,
   ComputerService,
   RemoteComputerService,
@@ -99,6 +108,11 @@ const RUNTIME_INTERNAL_METHODS = [
   "/sigo.runtime.v1.RuntimeInternalService/Wake",
   "/sigo.runtime.v1.RuntimeInternalService/IdleCheck",
   "/sigo.runtime.v1.RuntimeInternalService/Drain",
+  "/sigo.runtime.v1.RuntimeInternalService/WebhookDeliver",
+  "/sigo.runtime.v1.RuntimeInternalService/RelaySync",
+  "/sigo.runtime.v1.RuntimeInternalService/PrepareLivePreview",
+  "/sigo.runtime.v1.RuntimeInternalService/FlushSnapshots",
+  "/sigo.runtime.v1.RuntimeInternalService/BotEvents",
 ] as const;
 
 function allMethods(
@@ -111,12 +125,30 @@ function allMethods(
 const environment = EnvironmentService.method;
 const device = DeviceAccessService.method;
 const conversations = ConversationsService.method;
+const nativeExplainer = NativeExplainerService.method;
+const explainerPublication = ExplainerPublicationService.method;
+const explainer = ExplainerService.method;
 const files = FilesService.method;
+const sourceComparison = SourceComparisonService.method;
 const terminal = TerminalService.method;
 const directory = TerminalDirectoryService.method;
 const notifications = NotificationsService.method;
 
-/** Policy of every method of every migrated service (`device.logout` stays last). */
+/** Local-owner RPCs that additionally require a native Unix socket (not loopback WS). */
+const NATIVE_UNIX_ONLY_METHODS = new Set<ProtoMethodSpec>([
+  conversations.getCallerContext,
+  explainerPublication.submitPublication,
+  nativeExplainer.execute,
+  explainer.answer,
+]);
+
+/** Workbench RPCs that additionally reject native Unix socket callers (loopback or Relay only). */
+const HUMAN_WORKBENCH_ORIGIN_METHODS = new Set<ProtoMethodSpec>([
+  explainerPublication.getPublicationConsent,
+  explainerPublication.decidePublicationConsent,
+]);
+
+/** Policy of every method of every public service (`device.logout` stays last). */
 const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [environment.hello, PUBLIC],
   [environment.status, LOCAL_OWNER],
@@ -134,8 +166,17 @@ const POLICIES = new Map<ProtoMethodSpec, Policy>([
   [device.revokeDevice, TRUSTED_RELAY_DEVICE],
   ...allMethods(OwnerAccessService, LOCAL_OWNER),
   ...allMethods(FilesService, WORKBENCH),
+  [sourceComparison.authorizeFollowUp, TRUSTED_RELAY_DEVICE],
+  [sourceComparison.probeFollowUpResponder, WORKBENCH],
+  [sourceComparison.compareSources, WORKBENCH],
+  [sourceComparison.readSourceDiff, WORKBENCH],
   [conversations.channel, WORKBENCH],
   [conversations.getCallerContext, LOCAL_OWNER],
+  ...allMethods(NativeExplainerService, LOCAL_OWNER),
+  [explainerPublication.submitPublication, LOCAL_OWNER],
+  [explainerPublication.getPublicationConsent, WORKBENCH],
+  [explainerPublication.decidePublicationConsent, WORKBENCH],
+  ...allMethods(ExplainerService, LOCAL_OWNER),
   ...allMethods(WorkspaceReplicaService, LOCAL_OWNER),
   ...allMethods(ComputerService, LOCAL_OWNER),
   ...allMethods(RemoteComputerService, LOCAL_OWNER),
@@ -225,10 +266,30 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
   id: "rpc-authorization",
   title: "生成的 RPC 服务：每个方法按声明的策略接受或拒绝每种调用方，拒绝时不等请求体",
   async run({ env }) {
+    // Every exported Protobuf service must be covered by the declarative auth matrix.
+    const exportedServiceNames = Object.values<unknown>(daemonProtocol).flatMap((value) =>
+      typeof value === "object" &&
+      value !== null &&
+      "typeName" in value &&
+      "method" in value &&
+      "desc" in value &&
+      typeof value.typeName === "string"
+        ? [value.typeName]
+        : [],
+    );
+    expect(new Set(MIGRATED_SERVICES.map((service) => service.typeName))).toEqual(
+      new Set(exportedServiceNames),
+    );
+
     const declared = MIGRATED_SERVICES.flatMap((service): ProtoMethodSpec[] =>
       Object.values(service.method),
     );
     expect(new Set(POLICIES.keys())).toEqual(new Set(declared));
+    // All 5 external AuthPolicy levels must be exercised, plus AUTH_POLICY_INTERNAL_RUNTIME below.
+    const coveredPolicies = new Set(POLICIES.values());
+    for (const policy of [PUBLIC, LOCAL_OWNER, RELAY_DEVICE, TRUSTED_RELAY_DEVICE, WORKBENCH]) {
+      expect(coveredPolicies.has(policy)).toBe(true);
+    }
 
     for (const { kind, session } of await env.rpcCallers()) {
       try {
@@ -250,11 +311,21 @@ export const RPC_AUTHORIZATION_CASE: ContractCase = {
           // Logout itself requires a session or a pending request.
           if (method === device.logout && kind === "untrusted-device")
             expect({ status, domainCode }, label).toEqual(SESSION_REQUIRED);
-          // GetCallerContext passes LOCAL_OWNER auth, then requires a native Unix socket (not loopback).
-          else if (method === conversations.getCallerContext && kind === "local-owner") {
+          // Native Unix-only RPCs pass LOCAL_OWNER auth, then reject loopback with permission_denied.
+          else if (NATIVE_UNIX_ONLY_METHODS.has(method) && kind === "local-owner") {
             if (status === StatusCode.PERMISSION_DENIED)
               expect(domainCode, label).toBe("permission_denied");
-            else expect(status, label).toBe(StatusCode.OK);
+            else
+              expect(
+                [StatusCode.OK, StatusCode.INVALID_ARGUMENT, StatusCode.FAILED_PRECONDITION],
+                label,
+              ).toContain(status);
+          }
+          // Human-workbench consent RPCs pass WORKBENCH auth, then reject native Unix socket callers.
+          else if (HUMAN_WORKBENCH_ORIGIN_METHODS.has(method) && kind === "local-owner") {
+            if (status === StatusCode.PERMISSION_DENIED)
+              expect(domainCode, label).toBe("permission_denied");
+            else expect([StatusCode.OK, StatusCode.INVALID_ARGUMENT], label).toContain(status);
           } else if (method === files.openRootForFile || method === files.openRootForSpace)
             expect({ status, domainCode }, label).toEqual({
               status: StatusCode.NOT_FOUND,

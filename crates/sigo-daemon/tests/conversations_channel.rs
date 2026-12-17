@@ -39,7 +39,7 @@ use sigo_protocol::conversations::v1::{
     conversation_entry,
 };
 use sigo_protocol::environment::v1::CoreSourceKind;
-use sigo_rpc::{BidiStream, RpcCallOptions, RpcClient, RpcServer};
+use sigo_rpc::{BidiStream, RpcCallOptions, RpcClient};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::Mutex;
@@ -327,17 +327,12 @@ fn spawn_router_dispatch(
     caller: SessionCaller,
 ) -> tokio::task::JoinHandle<()> {
     let router = DaemonRouter::new(rpc_state);
-    let server = Arc::new(RpcServer::new(session.clone()));
     let caller = Arc::new(caller);
     tokio::spawn(async move {
         while let Some(stream) = session.accept_stream().await {
-            let (router, caller, server) = (
-                Arc::clone(&router),
-                Arc::clone(&caller),
-                Arc::clone(&server),
-            );
+            let (router, caller) = (Arc::clone(&router), Arc::clone(&caller));
             tokio::spawn(async move {
-                router.dispatch_stream(stream, &caller, &server).await;
+                router.dispatch_stream(stream, &caller).await;
             });
         }
     })

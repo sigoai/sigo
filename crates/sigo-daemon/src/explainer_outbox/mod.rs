@@ -19,9 +19,7 @@ use self::store::{Entry, Outbox, Pending, Publication, Scope, Stage, SubmitOutco
 use crate::relay_link::read_environment_snapshot;
 use crate::workspace_replica::ReplicaCredentialReader;
 
-pub use self::rpc::{
-    SUBMIT as METHOD_SUBMIT_EXPLAINER_PUBLICATION, register_explainer_outbox_handlers,
-};
+pub use self::rpc::ExplainerPublicationRpc;
 
 const RETRY_MS: i64 = 30_000;
 const DRAIN_INTERVAL: Duration = Duration::from_secs(5);
@@ -72,7 +70,7 @@ impl ExplainerOutbox {
         Ok(outbox)
     }
 
-    fn scope(&self) -> Option<Scope> {
+    pub(crate) fn scope(&self) -> Option<Scope> {
         read_environment_snapshot(&self.0.state_dir)
             .ok()
             .flatten()

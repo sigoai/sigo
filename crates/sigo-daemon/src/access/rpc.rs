@@ -761,12 +761,11 @@ pub(crate) mod tests {
         CancelTicketRequest, CancelTicketResponse, DeviceLabel, GetTicketStatusRequest,
         GetTicketStatusResponse, IssueTicketRequest, IssueTicketResponse, ListDevicesRequest,
         ListDevicesResponse, RedeemTicketRequest, RedeemTicketResponse, TicketState,
+        device_access_service, owner_access_service,
     };
     use sigo_protocol::{
         DOMAIN_CODE_DEVICE_ONLY, DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_INVALID_REQUEST,
-        DOMAIN_CODE_INVALID_TICKET, DOMAIN_CODE_OWNER_ONLY, METHOD_DEVICE_ACCESS_LIST_DEVICES,
-        METHOD_DEVICE_ACCESS_REDEEM_TICKET, METHOD_OWNER_ACCESS_CANCEL_TICKET,
-        METHOD_OWNER_ACCESS_GET_TICKET_STATUS, METHOD_OWNER_ACCESS_ISSUE_TICKET,
+        DOMAIN_CODE_INVALID_TICKET, DOMAIN_CODE_OWNER_ONLY,
     };
     use sigo_rpc::{RpcClient, RpcError, StatusCode};
     use sigo_service_client::relay::RELAY_V2_MAX_FRAME;
@@ -932,7 +931,7 @@ pub(crate) mod tests {
         // Local owner cannot call DeviceAccessService/RedeemTicket (`device_only`).
         let device_only_err = owner_rpc
             .unary::<RedeemTicketRequest, RedeemTicketResponse>(
-                METHOD_DEVICE_ACCESS_REDEEM_TICKET,
+                device_access_service::methods::REDEEM_TICKET,
                 &RedeemTicketRequest {
                     ticket: "A".repeat(43),
                     device: None,
@@ -951,7 +950,7 @@ pub(crate) mod tests {
         // Issue -> Waiting -> Cancel -> Expired, plus invalid ticket -> InvalidArgument.
         let cancelled_ticket: IssueTicketResponse = owner_rpc
             .unary(
-                METHOD_OWNER_ACCESS_ISSUE_TICKET,
+                owner_access_service::methods::ISSUE_TICKET,
                 &IssueTicketRequest {},
                 Default::default(),
             )
@@ -965,7 +964,7 @@ pub(crate) mod tests {
 
         let waiting: GetTicketStatusResponse = owner_rpc
             .unary(
-                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                owner_access_service::methods::GET_TICKET_STATUS,
                 &GetTicketStatusRequest {
                     ticket: cancelled_ticket.ticket.clone(),
                 },
@@ -978,7 +977,7 @@ pub(crate) mod tests {
 
         let cancelled: CancelTicketResponse = owner_rpc
             .unary(
-                METHOD_OWNER_ACCESS_CANCEL_TICKET,
+                owner_access_service::methods::CANCEL_TICKET,
                 &CancelTicketRequest {
                     ticket: cancelled_ticket.ticket.clone(),
                 },
@@ -990,7 +989,7 @@ pub(crate) mod tests {
 
         let expired: GetTicketStatusResponse = owner_rpc
             .unary(
-                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                owner_access_service::methods::GET_TICKET_STATUS,
                 &GetTicketStatusRequest {
                     ticket: cancelled_ticket.ticket.clone(),
                 },
@@ -1002,7 +1001,7 @@ pub(crate) mod tests {
 
         let bad_ticket_err = owner_rpc
             .unary::<GetTicketStatusRequest, GetTicketStatusResponse>(
-                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                owner_access_service::methods::GET_TICKET_STATUS,
                 &GetTicketStatusRequest {
                     ticket: "x".to_owned(),
                 },
@@ -1020,7 +1019,7 @@ pub(crate) mod tests {
         // 2. Issue a fresh ticket; untrusted Relay device redeems it over Noise NK mux.
         let issued: IssueTicketResponse = owner_rpc
             .unary(
-                METHOD_OWNER_ACCESS_ISSUE_TICKET,
+                owner_access_service::methods::ISSUE_TICKET,
                 &IssueTicketRequest {},
                 Default::default(),
             )
@@ -1055,9 +1054,9 @@ pub(crate) mod tests {
 
         // Remote Relay device cannot call OwnerAccessService/{Issue,GetTicketStatus,Cancel}.
         for method in [
-            METHOD_OWNER_ACCESS_ISSUE_TICKET,
-            METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
-            METHOD_OWNER_ACCESS_CANCEL_TICKET,
+            owner_access_service::methods::ISSUE_TICKET,
+            owner_access_service::methods::GET_TICKET_STATUS,
+            owner_access_service::methods::CANCEL_TICKET,
         ] {
             let owner_only = phone1_rpc
                 .unary::<IssueTicketRequest, IssueTicketResponse>(
@@ -1079,7 +1078,7 @@ pub(crate) mod tests {
         let cjk_phone_name = "\u{5C0F}\u{660E}\u{7684} iPhone";
         let redeemed: RedeemTicketResponse = phone1_rpc
             .unary(
-                METHOD_DEVICE_ACCESS_REDEEM_TICKET,
+                device_access_service::methods::REDEEM_TICKET,
                 &RedeemTicketRequest {
                     ticket: issued.ticket.clone(),
                     device: Some(DeviceLabel {
@@ -1096,7 +1095,7 @@ pub(crate) mod tests {
         // Immediately usable as a Trusted device on the SAME live channel without reconnecting!
         let devices: ListDevicesResponse = phone1_rpc
             .unary(
-                METHOD_DEVICE_ACCESS_LIST_DEVICES,
+                device_access_service::methods::LIST_DEVICES,
                 &ListDevicesRequest {},
                 Default::default(),
             )
@@ -1112,7 +1111,7 @@ pub(crate) mod tests {
         // Owner polls ticket status -> Redeemed with CJK name and kind.
         let status: GetTicketStatusResponse = owner_rpc
             .unary(
-                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                owner_access_service::methods::GET_TICKET_STATUS,
                 &GetTicketStatusRequest {
                     ticket: issued.ticket.clone(),
                 },
@@ -1130,7 +1129,7 @@ pub(crate) mod tests {
         //    and if revoked mid-session before redeeming a fresh ticket -> device_revoked without consuming it!
         let fresh: IssueTicketResponse = owner_rpc
             .unary(
-                METHOD_OWNER_ACCESS_ISSUE_TICKET,
+                owner_access_service::methods::ISSUE_TICKET,
                 &IssueTicketRequest {},
                 Default::default(),
             )
@@ -1163,7 +1162,7 @@ pub(crate) mod tests {
 
         let replay_err = phone2_rpc
             .unary::<RedeemTicketRequest, RedeemTicketResponse>(
-                METHOD_DEVICE_ACCESS_REDEEM_TICKET,
+                device_access_service::methods::REDEEM_TICKET,
                 &RedeemTicketRequest {
                     ticket: issued.ticket.clone(),
                     device: None,
@@ -1183,7 +1182,7 @@ pub(crate) mod tests {
         router.state().access.revoke_device(&phone2_id).unwrap();
         let revoked_err = phone2_rpc
             .unary::<RedeemTicketRequest, RedeemTicketResponse>(
-                METHOD_DEVICE_ACCESS_REDEEM_TICKET,
+                device_access_service::methods::REDEEM_TICKET,
                 &RedeemTicketRequest {
                     ticket: fresh.ticket.clone(),
                     device: None,
@@ -1200,7 +1199,7 @@ pub(crate) mod tests {
         ));
         let still_waiting: GetTicketStatusResponse = owner_rpc
             .unary(
-                METHOD_OWNER_ACCESS_GET_TICKET_STATUS,
+                owner_access_service::methods::GET_TICKET_STATUS,
                 &GetTicketStatusRequest {
                     ticket: fresh.ticket,
                 },

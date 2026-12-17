@@ -25,7 +25,7 @@ use sigo_protocol::terminals::v1::{
     StopAgentRequest, StopAgentResponse, WaitAgentRequest, WaitAgentResponse,
 };
 use sigo_protocol::{DOMAIN_CODE_REMOTE_WRITE_DISABLED, SUPPORTED_PROTOCOL_VERSIONS};
-use sigo_rpc::{ResponseSink, RpcServer, StatusCode, Trailer};
+use sigo_rpc::{ResponseSink, StatusCode, Trailer};
 use sigo_types::error::DomainError;
 use tokio::net::UnixListener;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -36,7 +36,6 @@ use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::CoreConfig;
 use crate::daemon::RestartError;
 use crate::files::FilesManager;
-use crate::files::rpc::register_source_comparison_handlers;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
 use crate::layout::LayoutManager;
@@ -313,34 +312,16 @@ pub async fn serve_authenticated_mux_session_with_options(
     early_inbox: bool,
 ) {
     let state = Arc::clone(router.state());
-    let server = Arc::new(RpcServer::new(session.clone()));
-    register_source_comparison_handlers(
-        &server,
-        Arc::clone(&state),
-        SessionCaller::Local(peer.clone()),
-    );
-    crate::explainer_outbox::register_explainer_outbox_handlers(
-        &server,
-        Arc::clone(&state),
-        SessionCaller::Local(peer.clone()),
-    );
-    crate::explainer_native::register(
-        &server,
-        Arc::clone(&state),
-        SessionCaller::Local(peer.clone()),
-    );
-    crate::explainer_follow_ups::register(&server, Arc::clone(&state), peer.clone());
 
     let early_inbox_task = if early_inbox && peer.is_local_owner {
         state
             .inbox
-            .spawn_early_subscribe(&server, close_clients_rx.clone())
+            .spawn_early_subscribe(&session, close_clients_rx.clone())
     } else {
         None
     };
 
     let dispatch_session = session.clone();
-    let dispatch_server = Arc::clone(&server);
     let dispatch_caller = Arc::new(SessionCaller::Local(peer));
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
@@ -348,13 +329,9 @@ pub async fn serve_authenticated_mux_session_with_options(
                 tokio::spawn(handle_channel_ping_stream(mux_stream));
                 continue;
             }
-            let (router, caller, server) = (
-                Arc::clone(&router),
-                Arc::clone(&dispatch_caller),
-                Arc::clone(&dispatch_server),
-            );
+            let (router, caller) = (Arc::clone(&router), Arc::clone(&dispatch_caller));
             tokio::spawn(async move {
-                router.dispatch_stream(mux_stream, &caller, &server).await;
+                router.dispatch_stream(mux_stream, &caller).await;
             });
         }
     });

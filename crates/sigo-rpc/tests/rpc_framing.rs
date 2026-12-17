@@ -1,3 +1,5 @@
+mod support;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,10 +9,11 @@ use sigo_channel::limits::MAX_SECURE_CHANNEL_FRAME;
 use sigo_channel::mux_frames::StreamPriority;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_rpc::{
-    MethodTable, OpenHeader, RpcCallOptions, RpcClient, RpcError, RpcServer, StatusCode, Trailer,
+    OpenHeader, RpcCallOptions, RpcClient, RpcError, ServerPushStream, StatusCode, Trailer,
     decode_open_header, decode_response_frame, encode_message_frame, encode_open_header,
     encode_trailer_frame,
 };
+use support::{SERVICE, TestService, test_router};
 use tokio::sync::oneshot;
 
 #[test]
@@ -61,38 +64,37 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
         SessionOptions::default(),
     );
 
-    let server = RpcServer::new(server_session);
     let client = RpcClient::new(client_session);
 
-    // 1. Unary echo + trace_id verification.
-    server.handle_unary_bytes("/sigo.test.v1.Test/Echo", |req, ctx| async move {
-        assert_eq!(ctx.trace_id, "trace-echo");
-        assert_eq!(ctx.deadline_ms, 5000);
-        let mut out = b"echo:".to_vec();
-        out.extend_from_slice(&req);
-        Ok(out)
-    });
+    // 5. Cancellation via mux RESET.
+    let (started_tx, started_rx) = oneshot::channel();
+    let (cancelled_tx, cancelled_rx) = oneshot::channel();
+    let started_tx = Arc::new(std::sync::Mutex::new(Some(started_tx)));
+    let cancelled_tx = Arc::new(std::sync::Mutex::new(Some(cancelled_tx)));
 
-    // 2. Structured error Trailer with domain_code and details.
-    server.handle_unary_bytes(
-        "/sigo.test.v1.Test/NeedsApproval",
-        |_req, _ctx| async move {
-            let mut details = HashMap::new();
-            details.insert("approval_id".into(), "apr-99".into());
-            Err(Trailer::error(
-                StatusCode::PermissionDenied,
-                "approval_required",
-                "Device approval required.",
-            )
-            .with_details(details))
-        },
-    );
-
-    // 3. Server streaming.
-    server.handle(
-        "/sigo.test.v1.Test/Count",
-        Arc::new(|req, resp, _ctx| {
-            Box::pin(async move {
+    let router = test_router(
+        TestService::new(SERVICE)
+            // 1. Unary echo + trace_id verification.
+            .handle_unary_bytes("Echo", |req, ctx| async move {
+                assert_eq!(ctx.trace_id, "trace-echo");
+                assert_eq!(ctx.deadline_ms, 5000);
+                let mut out = b"echo:".to_vec();
+                out.extend_from_slice(&req);
+                Ok(out)
+            })
+            // 2. Structured error Trailer with domain_code and details.
+            .handle_unary_bytes("NeedsApproval", |_req, _ctx| async move {
+                let mut details = HashMap::new();
+                details.insert("approval_id".into(), "apr-99".into());
+                Err(Trailer::error(
+                    StatusCode::PermissionDenied,
+                    "approval_required",
+                    "Device approval required.",
+                )
+                .with_details(details))
+            })
+            // 3. Server streaming.
+            .handle("Count", |req, resp, _ctx| async move {
                 let body = req.recv_bytes().await.unwrap().unwrap();
                 let count = body[0];
                 for i in 0..count {
@@ -100,14 +102,8 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
                 }
                 Ok(())
             })
-        }),
-    );
-
-    // 4. Bidirectional streaming.
-    server.handle(
-        "/sigo.test.v1.Test/BidiUpper",
-        Arc::new(|req, resp, _ctx| {
-            Box::pin(async move {
+            // 4. Bidirectional streaming.
+            .handle("BidiUpper", |req, resp, _ctx| async move {
                 while let Some(chunk) = req.recv_bytes().await.unwrap() {
                     let upper: Vec<u8> =
                         chunk.into_iter().map(|b| b.to_ascii_uppercase()).collect();
@@ -115,34 +111,24 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
                 }
                 Ok(())
             })
-        }),
+            .handle("WaitForever", move |req, _resp, ctx| {
+                let started_tx = Arc::clone(&started_tx);
+                let cancelled_tx = Arc::clone(&cancelled_tx);
+                async move {
+                    let _ = req.recv_bytes().await;
+                    if let Some(tx) = started_tx.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                    ctx.cancelled().await;
+                    if let Some(tx) = cancelled_tx.lock().unwrap().take() {
+                        let _ = tx.send(());
+                    }
+                    Err(Trailer::error(StatusCode::Cancelled, "", "cancelled"))
+                }
+            }),
     );
 
-    // 5. Cancellation via mux RESET.
-    let (started_tx, started_rx) = oneshot::channel();
-    let (cancelled_tx, cancelled_rx) = oneshot::channel();
-    let started_tx = Arc::new(std::sync::Mutex::new(Some(started_tx)));
-    let cancelled_tx = Arc::new(std::sync::Mutex::new(Some(cancelled_tx)));
-    server.handle(
-        "/sigo.test.v1.Test/WaitForever",
-        Arc::new(move |req, _resp, ctx| {
-            let started_tx = Arc::clone(&started_tx);
-            let cancelled_tx = Arc::clone(&cancelled_tx);
-            Box::pin(async move {
-                let _ = req.recv_bytes().await;
-                if let Some(tx) = started_tx.lock().unwrap().take() {
-                    let _ = tx.send(());
-                }
-                ctx.cancelled().await;
-                if let Some(tx) = cancelled_tx.lock().unwrap().take() {
-                    let _ = tx.send(());
-                }
-                Err(Trailer::error(StatusCode::Cancelled, "", "cancelled"))
-            })
-        }),
-    );
-
-    let _dispatch = server.spawn_dispatch();
+    let _dispatch = router.spawn_dispatch(server_session.clone(), Arc::new("test"));
 
     // Test unary OK.
     let reply = client
@@ -242,14 +228,14 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
         .unwrap();
 
     // Test server-initiated push stream (even stream ID = 2).
-    let push = server
-        .open_server_stream(
-            "/sigo.inbox.v1.InboxService/Watch",
-            "early-trace",
-            StreamPriority::Metadata,
-            false,
-        )
-        .unwrap();
+    let push = ServerPushStream::open(
+        &server_session,
+        "/sigo.inbox.v1.InboxService/Watch",
+        "early-trace",
+        StreamPriority::Metadata,
+        false,
+    )
+    .unwrap();
     assert_eq!(push.stream_id() % 2, 0);
     assert_eq!(push.stream_id(), 2);
     let push_task = tokio::spawn(async move {
@@ -278,10 +264,8 @@ async fn unary_streaming_bidi_structured_trailer_reset_cancel_and_server_push() 
 
 #[tokio::test]
 async fn one_router_serves_streams_from_independent_sessions() {
-    let router = MethodTable::new();
-    router.handle_unary_bytes(
-        "/sigo.test.v1.Test/Echo",
-        |req, _ctx| async move { Ok(req) },
+    let router = test_router(
+        TestService::new(SERVICE).handle_unary_bytes("Echo", |req, _ctx| async move { Ok(req) }),
     );
 
     for payload in [b"first".to_vec(), b"second".to_vec()] {
@@ -296,10 +280,10 @@ async fn one_router_serves_streams_from_independent_sessions() {
             SessionRole::Responder,
             SessionOptions::default(),
         );
-        let router = router.clone();
+        let router = Arc::clone(&router);
         let serving = tokio::spawn(async move {
             let stream = server_session.accept_stream().await.unwrap();
-            router.dispatch_stream(stream, "test").await;
+            router.dispatch_stream(stream, &"test").await;
             server_session
         });
         let reply = client
@@ -329,16 +313,15 @@ async fn response_sink_from_push_sends_typed_messages_on_server_initiated_stream
         SessionOptions::default(),
     );
     let client = RpcClient::new(client_session);
-    let server = RpcServer::new(server_session);
 
-    let push = server
-        .open_server_stream(
-            "/sigo.terminals.v1.InboxService/StreamInbox",
-            "push-trace",
-            StreamPriority::Metadata,
-            false,
-        )
-        .unwrap();
+    let push = ServerPushStream::open(
+        &server_session,
+        "/sigo.terminals.v1.InboxService/StreamInbox",
+        "push-trace",
+        StreamPriority::Metadata,
+        false,
+    )
+    .unwrap();
     let sink = sigo_rpc::ResponseSink::<sigo_rpc::OpenHeader>::from_push(push.clone());
     let expected = sigo_rpc::OpenHeader {
         method: "/sigo.terminals.v1.InboxService/StreamInbox".to_owned(),

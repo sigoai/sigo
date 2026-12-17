@@ -27,7 +27,7 @@ use sigo_channel::handshake::{
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_protocol::terminals::v1::{InboxCursor, inbox_service};
-use sigo_rpc::{RpcServer, decode_open_header};
+use sigo_rpc::decode_open_header;
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
 };
@@ -46,7 +46,6 @@ use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
 use crate::environment_store::EnvironmentStoreError;
-use crate::files::rpc::register_source_comparison_handlers;
 use crate::peer::PeerCredentials;
 use crate::rpc_router::DaemonRouter;
 
@@ -651,8 +650,13 @@ pub async fn accept_relay_channel(
         commitment,
         initial_watch,
     );
+    relay_ctx.set_explainer_scope(
+        rpc_state
+            .inbox
+            .explainer_outbox()
+            .and_then(|outbox| outbox.scope()),
+    );
 
-    let server = Arc::new(RpcServer::new(session.clone()));
     let (early_close_tx, early_close_rx) = watch::channel(false);
     let early_task = if peer_device.admission == PeerAdmission::Trusted
         && relay_ctx.is_active_trusted(&rpc_state.access)
@@ -661,7 +665,7 @@ pub async fn accept_relay_channel(
         // ADR-0066: push initial Inbox snapshot/resume on server-initiated even stream ID 2
         // immediately after Flight 2 (before waiting for initiator AUTH_ACK).
         rpc_state.inbox.spawn_early_subscribe_with_cursor(
-            &server,
+            &session,
             resume_cursor,
             early_close_rx,
             true,
@@ -703,7 +707,6 @@ pub async fn accept_relay_channel(
 
     serve_relay_mux_session(
         session,
-        server,
         router,
         relay_ctx,
         logout_rx,
@@ -720,7 +723,6 @@ pub async fn accept_relay_channel(
 #[allow(clippy::too_many_arguments)]
 async fn serve_relay_mux_session(
     session: MuxSession,
-    server: Arc<RpcServer>,
     router: Arc<DaemonRouter>,
     relay_ctx: Arc<RelayDeviceContext>,
     mut logout_rx: watch::Receiver<bool>,
@@ -730,17 +732,9 @@ async fn serve_relay_mux_session(
     early_task: Option<tokio::task::JoinHandle<()>>,
 ) {
     let rpc_state = Arc::clone(router.state());
-    let caller = SessionCaller::Relay(Arc::clone(&relay_ctx));
-    let dispatch_caller = Arc::new(caller.clone());
-    register_source_comparison_handlers(&server, Arc::clone(&rpc_state), caller.clone());
-    crate::explainer_outbox::register_explainer_outbox_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        caller,
-    );
+    let dispatch_caller = Arc::new(SessionCaller::Relay(Arc::clone(&relay_ctx)));
 
     let dispatch_session = session.clone();
-    let dispatch_server = Arc::clone(&server);
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
             if is_channel_ping_route(&mux_stream.options().metadata) {
@@ -748,13 +742,9 @@ async fn serve_relay_mux_session(
                 continue;
             }
             if decode_open_header(&mux_stream.options().metadata).is_ok() {
-                let (router, caller, server) = (
-                    Arc::clone(&router),
-                    Arc::clone(&dispatch_caller),
-                    Arc::clone(&dispatch_server),
-                );
+                let (router, caller) = (Arc::clone(&router), Arc::clone(&dispatch_caller));
                 tokio::spawn(async move {
-                    router.dispatch_stream(mux_stream, &caller, &server).await;
+                    router.dispatch_stream(mux_stream, &caller).await;
                 });
                 continue;
             }
@@ -834,16 +824,7 @@ pub async fn serve_mux_session(
     peer: PeerCredentials,
     mut disconnect_rx: watch::Receiver<bool>,
 ) {
-    let rpc_state = Arc::clone(router.state());
-    let server = Arc::new(RpcServer::new(session.clone()));
-    register_source_comparison_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(peer.clone()),
-    );
-
     let dispatch_session = session.clone();
-    let dispatch_server = Arc::clone(&server);
     let dispatch_caller = Arc::new(SessionCaller::Local(peer));
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
@@ -852,13 +833,9 @@ pub async fn serve_mux_session(
                 continue;
             }
             if decode_open_header(&mux_stream.options().metadata).is_ok() {
-                let (router, caller, server) = (
-                    Arc::clone(&router),
-                    Arc::clone(&dispatch_caller),
-                    Arc::clone(&dispatch_server),
-                );
+                let (router, caller) = (Arc::clone(&router), Arc::clone(&dispatch_caller));
                 tokio::spawn(async move {
-                    router.dispatch_stream(mux_stream, &caller, &server).await;
+                    router.dispatch_stream(mux_stream, &caller).await;
                 });
                 continue;
             }
@@ -1353,11 +1330,10 @@ mod tests {
     use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner};
     use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
     use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
+    use sigo_protocol::DOMAIN_CODE_OWNER_ONLY;
+    use sigo_protocol::access::v1::{device_access_service, owner_access_service};
     use sigo_protocol::environment::v1::{
-        HelloRequest, HelloResponse, StatusRequest, StatusResponse,
-    };
-    use sigo_protocol::{
-        DOMAIN_CODE_OWNER_ONLY, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
+        HelloRequest, HelloResponse, StatusRequest, StatusResponse, environment_service,
     };
     use sigo_rpc::RpcClient;
     use uuid::Uuid;
@@ -1530,7 +1506,7 @@ mod tests {
         let rpc = RpcClient::new(client_session.clone());
         let hello: HelloResponse = rpc
             .unary(
-                METHOD_ENVIRONMENT_HELLO,
+                environment_service::methods::HELLO,
                 &HelloRequest {
                     protocol_versions: vec![1],
                     app_version: "0.1.0".to_owned(),
@@ -1545,7 +1521,7 @@ mod tests {
         // 3. Privileged RPC (`Status`) is rejected for untrusted device.
         let status_err = rpc
             .unary::<StatusRequest, StatusResponse>(
-                METHOD_ENVIRONMENT_STATUS,
+                environment_service::methods::STATUS,
                 &StatusRequest {},
                 Default::default(),
             )
@@ -1693,7 +1669,7 @@ mod tests {
         let rpc = RpcClient::new(client_session.clone());
         let listed: sigo_protocol::access::v1::ListDevicesResponse = rpc
             .unary(
-                sigo_protocol::METHOD_DEVICE_ACCESS_LIST_DEVICES,
+                device_access_service::methods::LIST_DEVICES,
                 &sigo_protocol::access::v1::ListDevicesRequest {},
                 Default::default(),
             )
@@ -1708,7 +1684,7 @@ mod tests {
                 sigo_protocol::access::v1::ListOwnerDevicesRequest,
                 sigo_protocol::access::v1::ListOwnerDevicesResponse,
             >(
-                sigo_protocol::METHOD_OWNER_ACCESS_LIST_DEVICES,
+                owner_access_service::methods::LIST_OWNER_DEVICES,
                 &sigo_protocol::access::v1::ListOwnerDevicesRequest {},
                 Default::default(),
             )
@@ -1841,7 +1817,7 @@ mod tests {
         let rpc = RpcClient::new(client_session.clone());
         let listed: sigo_protocol::access::v1::ListOwnerDevicesResponse = rpc
             .unary(
-                sigo_protocol::METHOD_OWNER_ACCESS_LIST_DEVICES,
+                owner_access_service::methods::LIST_OWNER_DEVICES,
                 &sigo_protocol::access::v1::ListOwnerDevicesRequest {},
                 Default::default(),
             )
@@ -1851,7 +1827,7 @@ mod tests {
 
         let set_policy: sigo_protocol::access::v1::SetOwnerPolicyResponse = rpc
             .unary(
-                sigo_protocol::METHOD_OWNER_ACCESS_SET_POLICY,
+                owner_access_service::methods::SET_OWNER_POLICY,
                 &sigo_protocol::access::v1::SetOwnerPolicyRequest {
                     policy: "approve".to_owned(),
                 },
@@ -1866,7 +1842,7 @@ mod tests {
                 sigo_protocol::access::v1::ListDevicesRequest,
                 sigo_protocol::access::v1::ListDevicesResponse,
             >(
-                sigo_protocol::METHOD_DEVICE_ACCESS_LIST_DEVICES,
+                device_access_service::methods::LIST_DEVICES,
                 &sigo_protocol::access::v1::ListDevicesRequest {},
                 Default::default(),
             )

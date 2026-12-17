@@ -59,11 +59,9 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+    use sigo_protocol::DOMAIN_CODE_OWNER_ONLY;
     use sigo_protocol::environment::v1::{
-        DegradedCapabilityCode, HelloRequest, HelloResponse, StatusRequest,
-    };
-    use sigo_protocol::{
-        DOMAIN_CODE_OWNER_ONLY, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
+        DegradedCapabilityCode, HelloRequest, HelloResponse, StatusRequest, environment_service,
     };
     use sigo_rpc::RpcClient;
     use tokio::net::UnixStream;
@@ -343,7 +341,7 @@ mod tests {
         let client = RpcClient::new(client_session);
         let hello: HelloResponse = client
             .unary(
-                METHOD_ENVIRONMENT_HELLO,
+                environment_service::methods::HELLO,
                 &HelloRequest {
                     protocol_versions: vec![1],
                     app_version: "0.1.0".to_owned(),
@@ -357,7 +355,7 @@ mod tests {
 
         let status_err = client
             .unary::<StatusRequest, sigo_protocol::environment::v1::StatusResponse>(
-                METHOD_ENVIRONMENT_STATUS,
+                environment_service::methods::STATUS,
                 &StatusRequest {},
                 Default::default(),
             )

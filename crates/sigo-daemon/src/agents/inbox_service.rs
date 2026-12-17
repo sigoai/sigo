@@ -40,7 +40,7 @@ use sigo_protocol::{
     DOMAIN_CODE_REQUEST_UNAVAILABLE, DOMAIN_CODE_SESSION_ENDED, DOMAIN_CODE_SESSION_REQUIRED,
 };
 use sigo_records::records::ControlHolder;
-use sigo_rpc::{ResponseSink, RpcContext, RpcServer, ServerPushStream, StatusCode, Trailer};
+use sigo_rpc::{ResponseSink, RpcContext, ServerPushStream, StatusCode, Trailer};
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
@@ -1960,30 +1960,30 @@ impl InboxService {
     /// pushing the current decorated Inbox snapshot and subsequent deltas immediately upon mux open.
     pub fn spawn_early_subscribe(
         &self,
-        server: &RpcServer,
+        session: &sigo_channel::session::MuxSession,
         close_rx: watch::Receiver<bool>,
     ) -> Option<tokio::task::JoinHandle<()>> {
-        self.spawn_early_subscribe_with_cursor(server, None, close_rx, false, false)
+        self.spawn_early_subscribe_with_cursor(session, None, close_rx, false, false)
     }
 
     /// Spawns a server-initiated early-subscribe push stream with optional Flight 1 resume cursor
     /// and compression flag (used by Relay responder for 1-RTT Inbox delivery on even stream ID 2).
     pub fn spawn_early_subscribe_with_cursor(
         &self,
-        server: &RpcServer,
+        session: &sigo_channel::session::MuxSession,
         resume_cursor: Option<InboxCursor>,
         mut close_rx: watch::Receiver<bool>,
         compressible: bool,
         fail_if_no_core: bool,
     ) -> Option<tokio::task::JoinHandle<()>> {
-        let push = server
-            .open_server_stream(
-                inbox_service::methods::STREAM_INBOX,
-                "early-subscribe",
-                StreamPriority::Metadata,
-                compressible,
-            )
-            .ok()?;
+        let push = ServerPushStream::open(
+            session,
+            inbox_service::methods::STREAM_INBOX,
+            "early-subscribe",
+            StreamPriority::Metadata,
+            compressible,
+        )
+        .ok()?;
         let service = self.clone();
         Some(tokio::spawn(async move {
             service

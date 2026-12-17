@@ -1312,15 +1312,13 @@ async fn router_per_call_cancellation_terminates_raw_and_rpc_streams_directly_on
         SessionRole::Initiator,
         SessionOptions::default(),
     );
-    let server = Arc::new(sigo_rpc::RpcServer::new(server_session.clone()));
     let router = Arc::clone(&daemon.router);
     let dispatch = tokio::spawn(async move {
         while let Some(stream) = server_session.accept_stream().await {
             let router = Arc::clone(&router);
             let caller = Arc::clone(&caller);
-            let server = Arc::clone(&server);
             tokio::spawn(async move {
-                router.dispatch_stream(stream, &caller, &server).await;
+                router.dispatch_stream(stream, &caller).await;
             });
         }
     });
@@ -1385,4 +1383,152 @@ async fn router_per_call_cancellation_terminates_raw_and_rpc_streams_directly_on
     );
 
     dispatch.abort();
+}
+
+#[tokio::test]
+async fn every_public_proto_method_is_served_by_singleton_router_and_internal_runtime_is_unimplemented()
+ {
+    let daemon = Daemon::start(true);
+    let (client, _session) = daemon.connect(Caller::UntrustedDevice).await;
+
+    let methods = sigo_protocol::descriptor::DescriptorRegistry::load().methods();
+    assert!(!methods.is_empty());
+    for method in methods {
+        let mut call_stream = client
+            .open_call(&method.full_path, RpcCallOptions::default())
+            .unwrap();
+        call_stream
+            .send_request_bytes(vec![0xff, 0xff])
+            .await
+            .unwrap();
+        call_stream.close_requests();
+        let err = call_stream.recv_response_bytes().await.unwrap_err();
+        match err {
+            RpcError::Status { status, .. } => {
+                assert_ne!(
+                    status,
+                    StatusCode::Unimplemented as i32,
+                    "public proto method {} is not mounted or forwarded on DaemonRouter",
+                    method.full_path
+                );
+            }
+            other => panic!("unexpected error for {}: {other:?}", method.full_path),
+        }
+    }
+
+    for internal in [
+        runtime_internal_service::methods::WAKE,
+        runtime_internal_service::methods::IDLE_CHECK,
+        runtime_internal_service::methods::DRAIN,
+        runtime_internal_service::methods::WEBHOOK_DELIVER,
+        runtime_internal_service::methods::RELAY_SYNC,
+        runtime_internal_service::methods::PREPARE_LIVE_PREVIEW,
+        runtime_internal_service::methods::FLUSH_SNAPSHOTS,
+        runtime_internal_service::methods::BOT_EVENTS,
+    ] {
+        let (status, domain_code) = call(&client, internal).await;
+        assert_eq!(status, StatusCode::Unimplemented, "{internal}");
+        assert_eq!(domain_code, "", "{internal}");
+    }
+}
+
+#[tokio::test]
+async fn explainer_publication_consent_rejects_stale_relay_session_after_account_relink() {
+    use sigo_protocol::explainers::v1::{
+        GetPublicationConsentRequest, GetPublicationConsentResponse, explainer_publication_service,
+    };
+
+    let root = PathBuf::from("/tmp").join(format!("sigo-rpc-outbox-relink-{}", Uuid::new_v4()));
+    let state_dir = root.join("state");
+    ensure_private_socket_dir(&state_dir).unwrap();
+    let env_id = crate::account_link::load_or_create_environment_id(&state_dir).unwrap();
+    let db = rusqlite::Connection::open(state_dir.join("environment.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE account_link (
+             singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL,
+             linked_at INTEGER NOT NULL, unlinked_at INTEGER
+         );",
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO account_link VALUES (1, 'https://service.example', 'acct-1', 1, NULL)",
+        [],
+    )
+    .unwrap();
+    drop(db);
+
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let mut state = make_rpc_state(&state_dir, &env_id);
+    let outbox =
+        crate::explainer_outbox::ExplainerOutbox::start(&state_dir, None, stop_rx.clone()).unwrap();
+    state.inbox.attach_explainer_outbox(outbox);
+    Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
+    let router = DaemonRouter::new(Arc::clone(&state));
+
+    let identity = Arc::new(EnvironmentSigner::generate().unwrap());
+    let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
+    let device = AwsLcDeviceSigner::generate().unwrap();
+    let device_id = identify_channel_device(&device.public_key());
+    let (ticket, _) = state.access.store().issue_ticket().unwrap();
+    state
+        .access
+        .redeem_channel_ticket(&device_id, &ticket, None);
+
+    let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
+    let server_task = tokio::spawn(accept_relay_channel(
+        server_carrier,
+        Arc::clone(&router),
+        env_id.clone(),
+        identity,
+        stop_rx,
+    ));
+    let mut config = InitiatorConfig::new(
+        EnvironmentKey {
+            environment_id: env_id,
+            public_key: keys.current.static_key.public_key,
+        },
+        device,
+    );
+    config.request_certificate_refresh = true;
+    let client_session =
+        MuxSession::open_initiator(client_carrier, config, SessionOptions::default())
+            .await
+            .unwrap();
+    client_session.authenticated().await.unwrap();
+    let client = RpcClient::new(client_session.clone());
+
+    let ok: GetPublicationConsentResponse = client
+        .unary(
+            explainer_publication_service::methods::GET_PUBLICATION_CONSENT,
+            &GetPublicationConsentRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    assert!(ok.pending.is_none());
+
+    // Re-link the Computer to another Account while the old Relay session stays open.
+    let db = rusqlite::Connection::open(state_dir.join("environment.sqlite")).unwrap();
+    db.execute("UPDATE account_link SET account_id = 'acct-2'", [])
+        .unwrap();
+    drop(db);
+
+    let err = client
+        .unary::<_, GetPublicationConsentResponse>(
+            explainer_publication_service::methods::GET_PUBLICATION_CONSENT,
+            &GetPublicationConsentRequest {},
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(
+        err,
+        RpcError::Status { status, ref domain_code, .. }
+            if status == StatusCode::PermissionDenied as i32 && domain_code == "permission_denied"
+    ));
+
+    let _ = stop_tx.send(true);
+    client_session.close("done");
+    let _ = tokio::time::timeout(Duration::from_secs(2), server_task).await;
+    let _ = std::fs::remove_dir_all(&root);
 }

@@ -16,8 +16,9 @@ use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_channel::transport::RekeyConfig;
 use sigo_rpc::{
-    OpenHeader, ResponseFrame, RpcCallOptions, RpcClient, RpcError, RpcServer, StatusCode, Trailer,
-    decode_response_frame, encode_open_header,
+    OpenHeader, ResponseFrame, RpcAuthorizer, RpcCall, RpcCallOptions, RpcCapability, RpcClient,
+    RpcContext, RpcError, RpcHandlerFuture, RpcRouter, ServerPushStream, ServiceDispatcher,
+    StatusCode, Trailer, decode_response_frame, encode_open_header, generated,
 };
 
 #[derive(Deserialize)]
@@ -600,68 +601,145 @@ async fn expect_peer_deadline_trailer(session: &MuxSession) -> Result<(), String
     Ok(())
 }
 
-async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), String> {
-    if cfg.role == "responder" {
-        session
-            .authenticated()
-            .await
-            .map_err(|e| format!("rpc responder auth failed: {e}"))?;
-        let server = RpcServer::new(session.clone());
-        server.handle_unary_bytes("/sigo.interop.v1.Test/Echo", |req, ctx| async move {
-            let request = HelloRequest::decode(req.as_slice())
-                .map_err(|e| Trailer::error(StatusCode::InvalidArgument, "", e.to_string()))?;
-            Ok(HelloResponse {
-                app_version: request.app_version,
-                features: vec![ctx.trace_id],
-                ..Default::default()
-            }
-            .encode_to_vec())
-        });
-        server.handle_unary_bytes("/sigo.interop.v1.Test/Fail", |_req, _ctx| async move {
-            let mut details = HashMap::new();
-            details.insert("reason".into(), "policy".into());
-            Err(Trailer::error(
-                StatusCode::PermissionDenied,
-                "approval_required",
-                "Approval needed.",
-            )
-            .with_details(details))
-        });
-        server.handle_unary_bytes("/sigo.interop.v1.Test/Hang", |_req, _ctx| {
-            std::future::pending()
-        });
-        server.handle(
-            "/sigo.interop.v1.Test/Stream",
-            Arc::new(|req, resp, _ctx| {
-                Box::pin(async move {
-                    let request = req
-                        .recv::<HelloRequest>()
-                        .await
-                        .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?
-                        .unwrap_or_default();
-                    for protocol_version in 0..3 {
-                        resp.send(&HelloResponse {
+struct InteropCap;
+
+impl RpcCapability for InteropCap {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+struct InteropAuthorizer;
+
+impl RpcAuthorizer for InteropAuthorizer {
+    type Caller = ();
+    type PublicCtx = InteropCap;
+    type LocalOwnerCtx = InteropCap;
+    type RelayDeviceCtx = InteropCap;
+    type TrustedRelayCtx = InteropCap;
+    type WorkbenchCtx = InteropCap;
+    type RuntimeInternalCtx = InteropCap;
+
+    fn caller_kind(&self, _: &()) -> &'static str {
+        "interop"
+    }
+
+    fn authorize_public(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+        Ok(InteropCap)
+    }
+
+    fn authorize_local_owner(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+        Ok(InteropCap)
+    }
+
+    fn authorize_relay_device(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+        Ok(InteropCap)
+    }
+
+    fn authorize_trusted_relay(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+        Ok(InteropCap)
+    }
+
+    fn authorize_workbench(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+        Ok(InteropCap)
+    }
+
+    fn authorize_runtime_internal(&self, _: &(), _: RpcContext) -> Result<InteropCap, Trailer> {
+        Ok(InteropCap)
+    }
+
+    fn authorize_remote_write(&self, _: &()) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+struct InteropService;
+
+impl ServiceDispatcher<InteropAuthorizer> for InteropService {
+    fn service_name(&self) -> &'static str {
+        "/sigo.interop.v1.Test"
+    }
+
+    fn dispatch(
+        &self,
+        method: &str,
+        _authorizer: &InteropAuthorizer,
+        _caller: &(),
+        call: RpcCall,
+    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
+        let RpcCall {
+            requests,
+            responses,
+            context,
+        } = call;
+        match method {
+            "Echo" => Ok(Some(Box::pin(async move {
+                let req = generated::read_request(&requests).await?;
+                let request = HelloRequest::decode(req.as_slice())
+                    .map_err(|e| Trailer::error(StatusCode::InvalidArgument, "", e.to_string()))?;
+                let reply = HelloResponse {
+                    app_version: request.app_version,
+                    features: vec![context.trace_id],
+                    ..Default::default()
+                }
+                .encode_to_vec();
+                generated::send_response(&responses, &reply).await
+            }))),
+            "Fail" => Ok(Some(Box::pin(async move {
+                let _ = generated::read_request(&requests).await?;
+                let mut details = HashMap::new();
+                details.insert("reason".into(), "policy".into());
+                Err(Trailer::error(
+                    StatusCode::PermissionDenied,
+                    "approval_required",
+                    "Approval needed.",
+                )
+                .with_details(details))
+            }))),
+            "Hang" => Ok(Some(Box::pin(async move {
+                let _ = generated::read_request(&requests).await?;
+                std::future::pending().await
+            }))),
+            "Stream" => Ok(Some(Box::pin(async move {
+                let request = requests
+                    .recv::<HelloRequest>()
+                    .await
+                    .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?
+                    .unwrap_or_default();
+                for protocol_version in 0..3 {
+                    responses
+                        .send(&HelloResponse {
                             protocol_version,
                             app_version: request.app_version.clone(),
                             ..Default::default()
                         })
                         .await
                         .map_err(|e| Trailer::error(StatusCode::Internal, "", e.to_string()))?;
-                    }
-                    Ok(())
-                })
-            }),
-        );
-        let dispatch = server.spawn_dispatch();
+                }
+                Ok(())
+            }))),
+            _ => Ok(None),
+        }
+    }
+}
+
+async fn run_rpc_mode(cfg: &InteropConfig, session: MuxSession) -> Result<(), String> {
+    if cfg.role == "responder" {
+        session
+            .authenticated()
+            .await
+            .map_err(|e| format!("rpc responder auth failed: {e}"))?;
+        let router = Arc::new(RpcRouter::new(InteropAuthorizer).with_service(InteropService));
+        let dispatch = router.spawn_dispatch(session.clone(), Arc::new(()));
         // Also open a server-initiated push stream (even ID = 2).
-        let push = server
-            .open_server_stream(
-                "/sigo.interop.v1.Test/Push",
-                "push-trace",
-                StreamPriority::Metadata,
-                false,
-            )
-            .map_err(|e| e.to_string())?;
+        let push = ServerPushStream::open(
+            &session,
+            "/sigo.interop.v1.Test/Push",
+            "push-trace",
+            StreamPriority::Metadata,
+            false,
+        )
+        .map_err(|e| e.to_string())?;
         let push_task = tokio::spawn(async move {
             let _ = push
                 .send(&HelloResponse {

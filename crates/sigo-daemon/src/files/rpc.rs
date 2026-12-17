@@ -20,7 +20,7 @@ use sigo_protocol::files::v1::{
     WatchChangesResponse, WatchEventFrame, WatchReadyFrame, WatchRequest, WatchResponse,
     read_diff_response, read_file_response, watch_changes_response, watch_response,
 };
-use sigo_rpc::{ResponseSink, RpcContext, RpcServer, StatusCode, Trailer};
+use sigo_rpc::{ResponseSink, RpcContext, StatusCode, Trailer};
 use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 
@@ -41,14 +41,7 @@ use crate::rpc_server::DaemonRpcState;
 
 mod source_comparison;
 
-/// Registers the still-unmigrated `SourceComparisonService` handlers on `server`.
-pub fn register_source_comparison_handlers(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    source_comparison::register(server, state, caller);
-}
+pub use source_comparison::SourceComparison;
 
 fn resolve_session_id(requested: &str, caller: &SessionCaller) -> String {
     if !requested.is_empty() {
@@ -157,25 +150,6 @@ where
             Err(cancelled_trailer(ctx))
         }
     }
-}
-
-/// Authorizes and runs a cancellable Files future for legacy unmigrated `SourceComparisonService`.
-async fn run_guarded<T, F>(
-    state: &DaemonRpcState,
-    caller: &SessionCaller,
-    ctx: &RpcContext,
-    operation_id: &str,
-    deadline: Duration,
-    make_fut: F,
-) -> Result<T, Trailer>
-where
-    F: FnOnce(
-        watch::Receiver<bool>,
-    )
-        -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, FilesError>> + Send>>,
-{
-    caller.require_workbench_access(&state.access)?;
-    run_cancellable(state, caller, ctx, operation_id, deadline, make_fut).await
 }
 
 /// Generated `sigo.files.v1.FilesService` implementation mounted on `DaemonRouter`.
@@ -1130,7 +1104,7 @@ pub(crate) mod tests {
         DOMAIN_CODE_DEVICE_REVOKED, DOMAIN_CODE_FILES_INVALID_PATH, DOMAIN_CODE_FILES_OUTSIDE_ROOT,
         DOMAIN_CODE_SESSION_REQUIRED,
     };
-    use sigo_rpc::{RpcClient, RpcError, RpcServer, StatusCode};
+    use sigo_rpc::{RpcClient, RpcError, StatusCode};
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
@@ -1154,17 +1128,12 @@ pub(crate) mod tests {
         caller: SessionCaller,
     ) -> tokio::task::JoinHandle<()> {
         let router = DaemonRouter::new(state);
-        let server = Arc::new(RpcServer::new(session.clone()));
         let caller = Arc::new(caller);
         tokio::spawn(async move {
             while let Some(stream) = session.accept_stream().await {
-                let (router, caller, server) = (
-                    Arc::clone(&router),
-                    Arc::clone(&caller),
-                    Arc::clone(&server),
-                );
+                let (router, caller) = (Arc::clone(&router), Arc::clone(&caller));
                 tokio::spawn(async move {
-                    router.dispatch_stream(stream, &caller, &server).await;
+                    router.dispatch_stream(stream, &caller).await;
                 });
             }
         })
