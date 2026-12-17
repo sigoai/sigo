@@ -10,7 +10,6 @@ use tokio_util::task::TaskTracker;
 use crate::access_ports::daemon_access;
 use crate::agents::projection::AgentProjectionManager;
 use crate::core_probe::CoreConfig;
-use crate::layout::LayoutManager;
 use crate::relay_link::RelayState;
 use crate::rpc_server::DaemonRpcState;
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
@@ -27,9 +26,15 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         core_config.clone(),
         streams.clone(),
     );
-    let layout = LayoutManager::new(streams.clone(), agents.clone());
-    let terminal_directory =
-        crate::terminal_directory::TerminalDirectoryManager::new(streams.clone(), layout.clone());
+    let wb_config = crate::workbench_wiring::workbench_config(
+        state_dir,
+        &streams,
+        &agents,
+        tokio_util::task::TaskTracker::new(),
+        false,
+    );
+    let (layout, terminal_directory, worktree) =
+        crate::workbench_wiring::build_managers(wb_config, &streams);
     let marks = crate::agents::inbox_store::InboxMarksStore::new(
         state_dir,
         "env-test".to_owned(),
@@ -48,12 +53,6 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
             agents.clone(),
             streams.clone(),
         ),
-    );
-    let worktree = crate::worktree::WorktreeManager::new(
-        state_dir.to_path_buf(),
-        streams.clone(),
-        agents.clone(),
-        layout.clone(),
     );
     let files =
         crate::files_wiring::new_files_manager(&streams, &agents, "env-test", TaskTracker::new());

@@ -92,15 +92,15 @@ fn make_rpc_state(
             streams.clone(),
         ),
     );
-    let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-    let terminal_directory =
-        crate::terminal_directory::TerminalDirectoryManager::new(streams.clone(), layout.clone());
-    let worktree = crate::worktree::WorktreeManager::new(
-        state_dir.to_path_buf(),
-        streams.clone(),
-        agents.clone(),
-        layout.clone(),
+    let wb_config = crate::workbench_wiring::workbench_config(
+        state_dir,
+        &streams,
+        &agents,
+        tokio_util::task::TaskTracker::new(),
+        false,
     );
+    let (layout, terminal_directory, worktree) =
+        crate::workbench_wiring::build_managers(wb_config, &streams);
     let files = crate::files_wiring::new_files_manager(
         &streams,
         &agents,

@@ -22,6 +22,11 @@ pub trait RpcCapability: Send + 'static {
 
 /// Capability context used by Workbench services that need the RPC context and session hooks.
 pub trait WorkbenchCall: RpcCapability + Sync {
+    /// True only for the local OS owner on the local Unix socket.
+    fn is_local_owner(&self) -> bool {
+        false
+    }
+
     fn rpc_context(&self) -> &RpcContext;
     fn record_activity(&self);
     fn session_id(&self) -> String;

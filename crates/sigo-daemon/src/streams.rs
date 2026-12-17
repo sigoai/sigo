@@ -27,9 +27,9 @@ use tokio::sync::watch;
 use crate::account_link::AccountLinker;
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
-use crate::environment_projection::EnvironmentProjectionHub;
 use crate::relay_link::RelayState;
 use sigo_host_core::SupervisionRegistry;
+use sigo_workbench::EnvironmentProjectionHub;
 
 struct DaemonCoreHostPort {
     core_manager: CoreManager,
@@ -94,7 +94,11 @@ impl TerminalStreamManager {
         core_manager: CoreManager,
         account_linker: AccountLinker,
     ) -> Self {
-        let environment_projection = EnvironmentProjectionHub::new();
+        let environment_projection = crate::workbench_wiring::new_environment_hub(
+            &state_dir,
+            &core_manager,
+            &account_linker,
+        );
         let host: Arc<dyn CoreHostPort> = Arc::new(DaemonCoreHostPort {
             core_manager: core_manager.clone(),
             environment_projection: environment_projection.clone(),

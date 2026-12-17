@@ -2425,6 +2425,7 @@ dependencies = [
  "sigo-store",
  "sigo-terminal-streams",
  "sigo-types",
+ "sigo-workbench",
  "sigo-workspace-replica",
  "thiserror",
  "tokio",
@@ -2788,6 +2789,30 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "zeroize",
+]
+
+[[package]]
+name = "sigo-workbench"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "herdr-client",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-channel",
+ "sigo-host-core",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-store",
+ "sigo-terminal-streams",
+ "sigo-types",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
