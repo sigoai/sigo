@@ -191,7 +191,7 @@ pub fn normalize_posix_path(path: &str) -> String {
         match seg {
             "" | "." => {}
             ".." => {
-                if !parts.is_empty() && *parts.last().unwrap() != ".." {
+                if parts.last().is_some_and(|last| *last != "..") {
                     parts.pop();
                 } else if !absolute {
                     parts.push("..");

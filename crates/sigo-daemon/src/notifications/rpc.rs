@@ -154,7 +154,13 @@ async fn handle_register_push(
     state
         .notifications
         .register_push(device_id, &input)
-        .map_err(|err| Trailer::error(StatusCode::Internal, DOMAIN_CODE_INVALID_REQUEST, err))?;
+        .map_err(|err| {
+            Trailer::error(
+                StatusCode::Internal,
+                DOMAIN_CODE_INVALID_REQUEST,
+                err.to_string(),
+            )
+        })?;
     Ok(RegisterPushResponse { registered: true })
 }
 

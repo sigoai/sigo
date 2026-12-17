@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::events::{CoreEventNotification, CoreEventType};
 use herdr_client::session::CoreSession;
@@ -27,6 +27,8 @@ use sigo_protocol::environment::v1::{
     ProjectedTerminal, StreamEnvironmentResponse, stream_environment_response,
 };
 use sigo_protocol::terminals::v1::ListDirectoryResponse;
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, broadcast, mpsc, watch};
 use uuid::Uuid;
 
@@ -76,12 +78,6 @@ const HISTORY_CAPACITY: usize = 64;
 const RETRY_DELAY: Duration = Duration::from_millis(250);
 const IDENTITY_MISMATCH_WHY: &str =
     "Remote machine permanent identity changed; refused to bind the new core at the same address.";
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
 
 #[derive(Debug, Clone)]
 struct TrackedMachine {
@@ -333,12 +329,12 @@ impl EnvironmentProjectionHub {
     /// `reconnecting` status update (before the supervisor blocks attempting a fresh reconnect).
     pub fn notify_core_lost(&self, stage: &str, code: &str) {
         let status_update = {
-            let mut g = self.inner.state.lock().expect("env projection lock");
+            let mut g = self.inner.state.lock_unpoisoned();
             g.last_error_stage = Some(stage.to_owned());
             g.last_error_code = Some(code.to_owned());
             if g.ready && g.had_connected {
                 g.ready = false;
-                let _ = self.inner.ready_tx.send(false);
+                self.inner.ready_tx.send_replace(false);
                 g.revision = g.revision.saturating_add(1);
                 g.reconnect_attempt = g.reconnect_attempt.saturating_add(1);
                 let rev = g.revision;
@@ -350,7 +346,7 @@ impl EnvironmentProjectionHub {
                     last_error_stage: g.last_error_stage.clone(),
                     last_error_code: g.last_error_code.clone(),
                     attempt: Some(g.reconnect_attempt),
-                    next_retry_at_ms: Some(now_unix_ms() + 1_000),
+                    next_retry_at_ms: Some(SystemClock.now().0 + 1_000),
                     suspended: Some(false),
                     last_recovered_at_ms: None,
                 };
@@ -378,11 +374,7 @@ impl EnvironmentProjectionHub {
     }
 
     fn emit_feed_event(&self, event: SharedCoreFeedEvent) {
-        let mut listeners = self
-            .inner
-            .feed_listeners
-            .lock()
-            .expect("feed listeners lock");
+        let mut listeners = self.inner.feed_listeners.lock_unpoisoned();
         listeners.retain(|tx| tx.send(event.clone()).is_ok());
     }
 
@@ -397,12 +389,8 @@ impl EnvironmentProjectionHub {
     ) -> mpsc::UnboundedReceiver<SharedCoreFeedEvent> {
         let (tx, rx) = mpsc::unbounded_channel();
         {
-            let state = self.inner.state.lock().expect("env projection lock");
-            let mut listeners = self
-                .inner
-                .feed_listeners
-                .lock()
-                .expect("feed listeners lock");
+            let state = self.inner.state.lock_unpoisoned();
+            let mut listeners = self.inner.feed_listeners.lock_unpoisoned();
             for host in state.hosts.values() {
                 if let Some(ref snap) = host.last_feed_snapshot {
                     let _ = tx.send(SharedCoreFeedEvent::Snapshot {
@@ -423,7 +411,7 @@ impl EnvironmentProjectionHub {
         let shutdown_tx = self.inner.shutdown_tx.clone();
         tokio::spawn(async move {
             let _ = shutdown.wait_for(|&v| v).await;
-            let _ = shutdown_tx.send(true);
+            shutdown_tx.send_replace(true);
         });
         self.ensure_started(streams, environment_id).await;
         rx
@@ -452,14 +440,8 @@ impl EnvironmentProjectionHub {
         // Subscribe BEFORE reading the current state so no intervening delta is missed.
         let rx = self.inner.tx.subscribe();
 
-        if !self.inner.state.lock().expect("env projection lock").ready {
-            let had_prev = self
-                .inner
-                .state
-                .lock()
-                .expect("env projection lock")
-                .last_snapshot
-                .is_some();
+        if !self.inner.state.lock_unpoisoned().ready {
+            let had_prev = self.inner.state.lock_unpoisoned().last_snapshot.is_some();
             if !had_prev {
                 if streams.live_core_sessions().await.is_empty() {
                     return None;
@@ -476,7 +458,7 @@ impl EnvironmentProjectionHub {
             }
         }
 
-        let g = self.inner.state.lock().expect("env projection lock");
+        let g = self.inner.state.lock_unpoisoned();
         if (!g.ready || g.hosts.is_empty()) && g.last_snapshot.is_none() {
             return None;
         }
@@ -493,7 +475,7 @@ impl EnvironmentProjectionHub {
                 last_error_stage: g.last_error_stage.clone(),
                 last_error_code: g.last_error_code.clone(),
                 attempt: Some(g.reconnect_attempt.max(1)),
-                next_retry_at_ms: Some(now_unix_ms() + 1_000),
+                next_retry_at_ms: Some(SystemClock.now().0 + 1_000),
                 suspended: Some(streams.core_manager().is_suspended()),
                 last_recovered_at_ms: None,
             };
@@ -620,7 +602,7 @@ impl EnvironmentProjectionHub {
         environment_id: &str,
         name: &str,
     ) -> Option<ListDirectoryResponse> {
-        let g = self.inner.state.lock().expect("env projection lock");
+        let g = self.inner.state.lock_unpoisoned();
         if !g.ready || g.hosts.is_empty() {
             return None;
         }
@@ -637,7 +619,7 @@ impl EnvironmentProjectionHub {
     /// and preserving all currently projected terminals/panes (ADR-0028, SIGO-259).
     fn set_host_syncing(&self, core_id: &str) {
         let resp = {
-            let mut g = self.inner.state.lock().expect("env projection lock");
+            let mut g = self.inner.state.lock_unpoisoned();
             let Some(host) = g.hosts.get_mut(core_id) else {
                 return;
             };
@@ -705,7 +687,7 @@ impl EnvironmentProjectionHub {
     /// terminals removed at `seq > backfill_seq` or overwriting newer concurrent event updates.
     fn merge_backfill(&self, host_core_id: &str, backfill_seq: u64, terminals: &[CoreTerminal]) {
         let deltas = {
-            let mut g = self.inner.state.lock().expect("env projection lock");
+            let mut g = self.inner.state.lock_unpoisoned();
             let Some(host) = g.hosts.get_mut(host_core_id) else {
                 return;
             };
@@ -816,7 +798,7 @@ impl EnvironmentProjectionHub {
         environment_id: &str,
         reason: EnvironmentSnapshotReason,
     ) -> Option<EnvironmentSnapshot> {
-        let g = self.inner.state.lock().expect("env projection lock");
+        let g = self.inner.state.lock_unpoisoned();
         if !g.ready || g.hosts.is_empty() {
             return None;
         }
@@ -825,14 +807,14 @@ impl EnvironmentProjectionHub {
 
     /// Stops any active shared watcher task (called during daemon shutdown).
     pub async fn stop(&self) {
-        let _ = self.inner.shutdown_tx.send(true);
+        self.inner.shutdown_tx.send_replace(true);
         if let Some(handle) = self.inner.watch_guard.lock().await.take() {
             handle.abort();
         }
-        let mut g = self.inner.state.lock().expect("env projection lock");
+        let mut g = self.inner.state.lock_unpoisoned();
         g.hosts.clear();
         g.ready = false;
-        let _ = self.inner.ready_tx.send(false);
+        self.inner.ready_tx.send_replace(false);
     }
 
     async fn ensure_started(&self, streams: &TerminalStreamManager, environment_id: String) {
@@ -884,12 +866,12 @@ impl EnvironmentProjectionHub {
                 }
                 streams.set_blocked_machines(&stale_id, HashSet::new());
                 let (removed, status_update) = {
-                    let mut g = self.inner.state.lock().expect("env projection lock");
+                    let mut g = self.inner.state.lock_unpoisoned();
                     let had = g.hosts.remove(&stale_id).is_some();
                     let was_ready = g.ready;
                     let status = if g.hosts.is_empty() {
                         g.ready = false;
-                        let _ = self.inner.ready_tx.send(false);
+                        self.inner.ready_tx.send_replace(false);
                         if was_ready && g.had_connected {
                             g.revision = g.revision.saturating_add(1);
                             g.reconnect_attempt = g.reconnect_attempt.saturating_add(1);
@@ -908,7 +890,7 @@ impl EnvironmentProjectionHub {
                                     .clone()
                                     .or_else(|| Some("closed".to_owned())),
                                 attempt: Some(g.reconnect_attempt),
-                                next_retry_at_ms: Some(now_unix_ms() + 1_000),
+                                next_retry_at_ms: Some(SystemClock.now().0 + 1_000),
                                 suspended: Some(streams.core_manager().is_suspended()),
                                 last_recovered_at_ms: None,
                             };
@@ -978,12 +960,12 @@ impl EnvironmentProjectionHub {
                 changed = selection_rx.changed() => {
                     if changed.is_ok() {
                         let old_ids: Vec<String> = {
-                            let mut g = self.inner.state.lock().expect("env projection lock");
+                            let mut g = self.inner.state.lock_unpoisoned();
                             let ids: Vec<String> = g.hosts.keys().cloned().collect();
                             g.hosts.clear();
                             g.ready = false;
                             g.generation = g.generation.saturating_add(1);
-                            let _ = self.inner.ready_tx.send(false);
+                            self.inner.ready_tx.send_replace(false);
                             ids
                         };
                         for (_, h) in active_watchers.drain() {
@@ -1212,9 +1194,9 @@ impl EnvironmentProjectionHub {
         environment_id: &str,
         reason: EnvironmentSnapshotReason,
     ) {
-        let now = now_unix_ms();
+        let now = SystemClock.now().0;
         let (blocked_names, snapshot, machine_ids) = {
-            let mut g = self.inner.state.lock().expect("env projection lock");
+            let mut g = self.inner.state.lock_unpoisoned();
             let host = g
                 .hosts
                 .entry(core_id.to_owned())
@@ -1286,7 +1268,7 @@ impl EnvironmentProjectionHub {
         };
 
         streams.set_blocked_machines(core_id, blocked_names);
-        let _ = self.inner.ready_tx.send(true);
+        self.inner.ready_tx.send_replace(true);
         let _ = self.inner.tx.send(StreamEnvironmentResponse {
             event: Some(stream_environment_response::Event::Snapshot(snapshot)),
         });
@@ -1344,7 +1326,7 @@ impl EnvironmentProjectionHub {
                     return None;
                 }
                 let resolved = {
-                    let g = self.inner.state.lock().expect("env projection lock");
+                    let g = self.inner.state.lock_unpoisoned();
                     let host = g.hosts.get(host_core_id)?;
                     if host.blocked_names.contains(machine_name) {
                         return None;
@@ -1359,7 +1341,7 @@ impl EnvironmentProjectionHub {
 
         if matches!(event_type, CoreEventType::Removed) {
             let delta = {
-                let mut g = self.inner.state.lock().expect("env projection lock");
+                let mut g = self.inner.state.lock_unpoisoned();
                 if let Some(host) = g.hosts.get_mut(host_core_id) {
                     host.removed_event_seqs.insert(terminal.clone(), seq);
                     host.terminal_event_seqs.insert(terminal.clone(), seq);
@@ -1402,7 +1384,7 @@ impl EnvironmentProjectionHub {
         {
             let cleaned = crate::terminal_directory::shown_title(raw_title);
             let delta = {
-                let mut g = self.inner.state.lock().expect("env projection lock");
+                let mut g = self.inner.state.lock_unpoisoned();
                 let host = g.hosts.get_mut(host_core_id)?;
                 host.terminal_event_seqs.insert(terminal.clone(), seq);
                 let list = if is_machine {
@@ -1472,7 +1454,7 @@ impl EnvironmentProjectionHub {
         };
 
         let delta = {
-            let mut g = self.inner.state.lock().expect("env projection lock");
+            let mut g = self.inner.state.lock_unpoisoned();
             let Some(host) = g.hosts.get_mut(host_core_id) else {
                 return raw_terminal;
             };
@@ -1719,6 +1701,22 @@ mod tests {
             chat_hook: false,
             scratch: None,
         }
+    }
+
+    #[tokio::test]
+    async fn stop_before_the_first_subscriber_keeps_the_watcher_from_starting() {
+        let hub = EnvironmentProjectionHub::new();
+        hub.stop().await;
+
+        let streams = TerminalStreamManager::new(
+            std::env::temp_dir().join(format!("sigo-env-stop-{}", Uuid::new_v4())),
+            crate::core_probe::CoreConfig {
+                source: sigo_protocol::environment::v1::CoreSourceKind::Explicit,
+                sockets: vec![],
+            },
+        );
+        hub.ensure_started(&streams, "env".to_owned()).await;
+        assert!(hub.inner.watch_guard.lock().await.is_none());
     }
 
     #[test]

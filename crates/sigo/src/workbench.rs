@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sigo_daemon::client::LocalDaemonClient;
+use sigo_daemon::clock::now_ms_u64;
 use sigo_daemon::loopback::{issue_local_owner_token, read_local_owner_info};
 use sigo_protocol::terminals::v1::{GetCatalogResponse, ReadScreenRequest, WorkbenchTerminalRef};
 use sigo_records::reference::{
@@ -19,7 +20,6 @@ use sigo_records::reference::{
 use sigo_rpc::RpcError;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::read_instance_holder;
-use sigo_types::time::{Clock, SystemClock};
 use url::Url;
 
 use crate::codes::{ErrorCode, ExitCode};
@@ -511,9 +511,8 @@ fn build_local_owner_urls(
         ));
     };
 
-    let now_ms = u64::try_from(SystemClock.now().0).unwrap_or(0);
     let signed_token = (!info.secret.expose_secret().is_empty())
-        .then(|| issue_local_owner_token(info.secret.expose_secret(), now_ms));
+        .then(|| issue_local_owner_token(info.secret.expose_secret(), now_ms_u64()));
 
     let mut base = Url::parse(&info.origin).map_err(|_| {
         CliError::new(

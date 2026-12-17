@@ -13,6 +13,7 @@ use sigo_protocol::conversations::v1::{
     ConfigFailureReason, ConfigOption, ConversationCommand, ConversationEntry, ImageFailureReason,
     SendFailureReason, StopFailureReason, UnavailableReason,
 };
+use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -60,17 +61,11 @@ impl BridgeFeedHandle {
     }
 
     pub fn commands(&self) -> Vec<ConversationCommand> {
-        self.shared
-            .lock()
-            .map(|g| g.commands.clone())
-            .unwrap_or_default()
+        self.shared.lock_unpoisoned().commands.clone()
     }
 
     pub fn config(&self) -> Vec<ConfigOption> {
-        self.shared
-            .lock()
-            .map(|g| g.config.clone())
-            .unwrap_or_default()
+        self.shared.lock_unpoisoned().config.clone()
     }
 
     /// Atomically transitions the bridge feed to live streaming mode, returning
@@ -87,9 +82,7 @@ impl BridgeFeedHandle {
         usize,
         Vec<ConfigOption>,
     ) {
-        let Ok(mut guard) = self.shared.lock() else {
-            return (Vec::new(), false, Vec::new(), 0, Vec::new());
-        };
+        let mut guard = self.shared.lock_unpoisoned();
         guard.opened = true;
         guard.event_tx = Some(event_tx);
         let history = guard.history.clone();
@@ -107,9 +100,7 @@ impl BridgeFeedHandle {
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = oneshot::channel();
         {
-            let Ok(mut guard) = self.shared.lock() else {
-                return Err(());
-            };
+            let mut guard = self.shared.lock_unpoisoned();
             if guard.closed {
                 return Err(());
             }
@@ -118,17 +109,13 @@ impl BridgeFeedHandle {
         let mut line = serialize_bridge_request(&make_req(seq));
         line.push('\n');
         if self.writer_tx.send(line).is_err() {
-            if let Ok(mut guard) = self.shared.lock() {
-                guard.receipts.remove(&seq);
-            }
+            self.shared.lock_unpoisoned().receipts.remove(&seq);
             return Err(());
         }
         match tokio::time::timeout(timeout, rx).await {
             Ok(Ok(ans)) => Ok(ans),
             _ => {
-                if let Ok(mut guard) = self.shared.lock() {
-                    guard.receipts.remove(&seq);
-                }
+                self.shared.lock_unpoisoned().receipts.remove(&seq);
                 Err(())
             }
         }
@@ -212,7 +199,7 @@ impl BridgeFeedHandle {
     }
 
     fn is_closed(&self) -> bool {
-        self.shared.lock().map(|g| g.closed).unwrap_or(true)
+        self.shared.lock_unpoisoned().closed
     }
 }
 
@@ -279,10 +266,9 @@ pub async fn connect_bridge_feed(
             }
             let _ = write_half.flush().await;
         }
-        if let Ok(mut guard) = shared_writer.lock() {
-            guard.closed = true;
-            guard.receipts.clear();
-        }
+        let mut guard = shared_writer.lock_unpoisoned();
+        guard.closed = true;
+        guard.receipts.clear();
     });
 
     let shared_reader = Arc::clone(&shared);
@@ -300,9 +286,7 @@ pub async fn connect_bridge_feed(
             let Some(msg) = parse_bridge_message(line.trim_end_matches(['\r', '\n'])) else {
                 continue;
             };
-            let Ok(mut guard) = shared_reader.lock() else {
-                break;
-            };
+            let mut guard = shared_reader.lock_unpoisoned();
             match msg {
                 BridgeMessage::Entries { entries } => {
                     guard.history.extend(entries.clone());
@@ -346,10 +330,9 @@ pub async fn connect_bridge_feed(
                 BridgeMessage::Hello { .. } | BridgeMessage::Unavailable { .. } => {}
             }
         }
-        if let Ok(mut guard) = shared_reader.lock() {
-            guard.closed = true;
-            guard.receipts.clear();
-        }
+        let mut guard = shared_reader.lock_unpoisoned();
+        guard.closed = true;
+        guard.receipts.clear();
     });
 
     // Yield once so immediately-following `config`/`commands` frames written right after `hello`

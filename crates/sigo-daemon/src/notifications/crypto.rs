@@ -357,20 +357,42 @@ pub fn fit_live_activity_front(
     front
 }
 
+/// Why a push payload could not be sealed for a device.
+#[derive(Debug, thiserror::Error)]
+pub enum SealError {
+    #[error("invalid encryption key base64")]
+    KeyEncoding,
+
+    #[error("invalid AES-256-GCM key length")]
+    KeyLength,
+
+    #[error("CSPRNG failure sealing push payload")]
+    Random,
+
+    #[error("AES-256-GCM seal failed")]
+    Seal,
+
+    #[error(transparent)]
+    Encode(#[from] serde_json::Error),
+}
+
 /// AES-256-GCM sealing: `iv (12) || ciphertext || tag (16)` encoded as standard base64.
-pub fn seal_with(key_b64: &str, associated_data: &str, plaintext: &str) -> Result<String, String> {
+pub fn seal_with(
+    key_b64: &str,
+    associated_data: &str,
+    plaintext: &str,
+) -> Result<String, SealError> {
     let key_bytes = STANDARD
         .decode(key_b64)
         .map(SecretBytes::new)
-        .map_err(|_| "invalid encryption key base64".to_owned())?;
+        .map_err(|_| SealError::KeyEncoding)?;
     let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.expose_secret())
-        .map_err(|_| "invalid AES-256-GCM key length".to_owned())?;
+        .map_err(|_| SealError::KeyLength)?;
     let key = LessSafeKey::new(unbound);
 
     let rng = SystemRandom::new();
     let mut iv = [0u8; 12];
-    rng.fill(&mut iv)
-        .map_err(|_| "CSPRNG failure sealing push payload".to_owned())?;
+    rng.fill(&mut iv).map_err(|_| SealError::Random)?;
 
     let mut in_out = plaintext.as_bytes().to_vec();
     key.seal_in_place_append_tag(
@@ -378,7 +400,7 @@ pub fn seal_with(key_b64: &str, associated_data: &str, plaintext: &str) -> Resul
         Aad::from(associated_data.as_bytes()),
         &mut in_out,
     )
-    .map_err(|_| "AES-256-GCM seal failed".to_owned())?;
+    .map_err(|_| SealError::Seal)?;
 
     let mut packet = Vec::with_capacity(12 + in_out.len());
     packet.extend_from_slice(&iv);
@@ -390,8 +412,8 @@ pub fn seal_push_content(
     registration: &str,
     encryption_key: &str,
     content: &PushContent,
-) -> Result<SealedEnvelope, String> {
-    let plaintext = serde_json::to_string(content).map_err(|err| err.to_string())?;
+) -> Result<SealedEnvelope, SealError> {
+    let plaintext = serde_json::to_string(content)?;
     let sealed = seal_with(
         encryption_key,
         &push_associated_data(registration),

@@ -418,7 +418,7 @@ fn build_rpc_state(
         env_id.clone(),
         supervision.clone(),
         snooze_ms,
-        Arc::new(now_ms),
+        Arc::new(sigo_types::time::SystemClock),
     );
     let handoff = DesktopHandoffTracker::new(env_id.clone(), agents.clone(), streams.clone());
     let _ = dwell_ms;

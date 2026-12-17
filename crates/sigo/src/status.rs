@@ -6,6 +6,7 @@ use serde::Serialize;
 use sigo_daemon::agents::cache::read_local_agents_cache;
 use sigo_daemon::agents::inbox::{InboxGroup, entry_from_proto};
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon::clock::now_ms_u64;
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::{HolderRecord, read_instance_holder};
@@ -388,7 +389,7 @@ pub fn run_overview(output: &mut OutputWriter<'_>) {
     let timestamp = snapshot.as_ref().map(|s| s.observed_at).or(link_time);
     let cache_updated_at =
         timestamp.map(|ts| format_iso_utc_ms(i64::try_from(ts).unwrap_or(i64::MAX)));
-    let now_ms = u64::try_from(SystemClock.now().0).unwrap_or(0);
+    let now_ms = now_ms_u64();
     let cache_age_ms = timestamp.map(|ts| now_ms.saturating_sub(ts));
     let needs_you: Option<Vec<String>> = snapshot.as_ref().map(|s| {
         s.agents

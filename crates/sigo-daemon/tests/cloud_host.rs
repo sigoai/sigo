@@ -11,7 +11,6 @@ use std::time::Duration;
 use rusqlite::{Connection, params};
 use serde::Deserialize;
 use sigo_daemon::cloud_host::{CloudHostConfig, CloudHostReporter, QuotaFlushHook};
-use sigo_daemon::health::now_unix_ms;
 use sigo_daemon::paths::ensure_private_socket_dir;
 use sigo_daemon::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use sigo_daemon::supervisor::SupervisionRegistry;
@@ -19,6 +18,7 @@ use sigo_service_client::cloud::{CloudEnvironmentState, CloudWakeOutcome};
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::time::{Clock, SystemClock};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::process::{Child, ChildStdin, Command};
@@ -59,7 +59,7 @@ fn seed_environment_sqlite(
     conn.execute(
         "INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at)
          VALUES (1, ?1, ?2, ?3, NULL)",
-        params![service_origin, account_id, now_unix_ms()],
+        params![service_origin, account_id, SystemClock.now().0],
     )
     .unwrap();
     conn.execute(
@@ -169,7 +169,7 @@ async fn cloud_host_reports_periodic_heartbeat_next_wake_and_shutdown_hibernate_
     let env_id = Uuid::new_v4().to_string();
     let signer = EnvironmentSigner::generate().unwrap();
     seed_environment_sqlite(&state, &env_id, &origin, "acc-cloud", &signer);
-    let wake_at = now_unix_ms() + 1_800_000;
+    let wake_at = SystemClock.now().0 + 1_800_000;
     seed_scheduled_routine(&state, wake_at);
 
     let supervision = SupervisionRegistry::new();
@@ -194,7 +194,7 @@ async fn cloud_host_reports_periodic_heartbeat_next_wake_and_shutdown_hibernate_
             idle_hibernate_after: None,
             service_origin_override: None,
             on_quota_exhausted: None,
-            clock: None,
+            clock: Arc::new(SystemClock),
         },
     );
     let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
@@ -362,7 +362,7 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
         &worker.fixture.account_id,
         &signer,
     );
-    let scheduled_wake_at = now_unix_ms() + 600_000;
+    let scheduled_wake_at = SystemClock.now().0 + 600_000;
     seed_scheduled_routine(&state, scheduled_wake_at);
 
     // 2. Upgrade plan to Pro (100s daily limit) and provision CloudEnvironmentDO.
@@ -446,7 +446,7 @@ async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero
             idle_hibernate_after: None,
             service_origin_override: None,
             on_quota_exhausted: Some(hook),
-            clock: None,
+            clock: Arc::new(SystemClock),
         },
     );
 

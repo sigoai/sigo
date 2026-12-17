@@ -13,19 +13,21 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use sigo_protocol::{
     DOMAIN_CODE_APPROVAL_REQUIRED, DOMAIN_CODE_APPROVAL_UNAVAILABLE,
     DOMAIN_CODE_CALLER_IDENTITY_UNAVAILABLE,
 };
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::account_link::resolve_environment_name;
 use crate::agent_context::{AgentContext, classify_native_caller};
 use crate::agents::inbox::TerminalReference;
+use crate::clock::now_ms_u64;
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
@@ -191,13 +193,6 @@ struct ApprovalsInner {
     shutdown: bool,
 }
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
-}
-
 /// Strips control sequences and Unicode bidi overrides while keeping localized names intact.
 pub fn sanitize_display(value: &str, fallback: &str) -> String {
     let cleaned: String = value
@@ -329,7 +324,7 @@ impl OperationApprovals {
 
     fn shutdown_clear(&self) {
         {
-            let mut guard = self.inner.lock().expect("operation approvals lock");
+            let mut guard = self.inner.lock_unpoisoned();
             guard.shutdown = true;
             for (_, mut entry) in guard.records.drain() {
                 if let Some(timer) = entry.timer.take() {
@@ -349,7 +344,7 @@ impl OperationApprovals {
 
     /// Returns all active and recently settled approvals, newest first.
     pub fn snapshot(&self) -> Vec<OperationApproval> {
-        let guard = self.inner.lock().expect("operation approvals lock");
+        let guard = self.inner.lock_unpoisoned();
         guard
             .order
             .iter()
@@ -358,14 +353,13 @@ impl OperationApprovals {
             .collect()
     }
 
-    fn settle_locked(
+    fn settle_entry(
         &self,
-        guard: &mut ApprovalsInner,
+        entry: &mut PendingEntry,
         id: &str,
         state: OperationApprovalState,
         decided_by: Option<String>,
-    ) -> Option<OperationApproval> {
-        let entry = guard.records.get_mut(id)?;
+    ) -> OperationApproval {
         if let Some(timer) = entry.timer.take() {
             timer.abort();
         }
@@ -384,12 +378,12 @@ impl OperationApprovals {
                 mgr.remove_record(&remove_id);
             }));
         }
-        Some(view)
+        view
     }
 
     fn remove_record(&self, id: &str) {
         let removed = {
-            let mut guard = self.inner.lock().expect("operation approvals lock");
+            let mut guard = self.inner.lock_unpoisoned();
             if let Some(mut entry) = guard.records.remove(id) {
                 if let Some(timer) = entry.timer.take() {
                     timer.abort();
@@ -407,16 +401,13 @@ impl OperationApprovals {
 
     fn expire_if_pending(&self, id: &str) {
         let changed = {
-            let mut guard = self.inner.lock().expect("operation approvals lock");
-            if guard
-                .records
-                .get(id)
-                .is_some_and(|e| e.view.state == OperationApprovalState::Pending)
-            {
-                self.settle_locked(&mut guard, id, OperationApprovalState::Expired, None);
-                true
-            } else {
-                false
+            let mut guard = self.inner.lock_unpoisoned();
+            match guard.records.get_mut(id) {
+                Some(entry) if entry.view.state == OperationApprovalState::Pending => {
+                    self.settle_entry(entry, id, OperationApprovalState::Expired, None);
+                    true
+                }
+                _ => false,
             }
         };
         if changed {
@@ -453,7 +444,8 @@ impl OperationApprovals {
 
         let captured_scope = (self.scope)();
         let context = (self.classifier)(peer.clone()).await;
-        self.admit_classified(context, captured_scope, facts, None, immediate, deferred)
+        // Boxed: this future holds `immediate`'s future a second time.
+        Box::pin(self.admit_classified(context, captured_scope, facts, None, immediate, deferred))
             .await
     }
 
@@ -482,7 +474,7 @@ impl OperationApprovals {
             AgentContext::Ordinary => Ok(immediate().await),
             AgentContext::Agent(pane) => {
                 let id = Uuid::new_v4().to_string();
-                let created_at = now_unix_ms();
+                let created_at = now_ms_u64();
                 let lifetime_ms =
                     self.request_lifetime.as_millis().min(u128::from(u64::MAX)) as u64;
                 let view = OperationApproval {
@@ -501,7 +493,7 @@ impl OperationApprovals {
                 let execute: ExecuteFn = Box::new(move || Box::pin(deferred()));
 
                 {
-                    let mut guard = self.inner.lock().expect("operation approvals lock");
+                    let mut guard = self.inner.lock_unpoisoned();
                     if guard.shutdown || guard.records.len() >= MAX_APPROVAL_REQUESTS {
                         return Err(OperationAdmissionError::ApprovalUnavailable);
                     }
@@ -546,7 +538,7 @@ impl OperationApprovals {
             return None;
         }
         let actor = sanitize_display(&authority.label, "Trusted device");
-        let now = now_unix_ms();
+        let now = now_ms_u64();
 
         enum Claimed {
             Immediate(Box<OperationApproval>),
@@ -558,7 +550,7 @@ impl OperationApprovals {
         }
 
         let claimed = {
-            let mut guard = self.inner.lock().expect("operation approvals lock");
+            let mut guard = self.inner.lock_unpoisoned();
             if guard.shutdown {
                 return None;
             }
@@ -566,19 +558,15 @@ impl OperationApprovals {
             if entry.view.state != OperationApprovalState::Pending {
                 Claimed::Immediate(Box::new(entry.view.clone()))
             } else if entry.view.expires_at <= now {
-                let view = self
-                    .settle_locked(&mut guard, id, OperationApprovalState::Expired, None)
-                    .expect("entry exists");
+                let view = self.settle_entry(entry, id, OperationApprovalState::Expired, None);
                 Claimed::Immediate(Box::new(view))
             } else if decision == OperationApprovalDecision::Decline {
-                let view = self
-                    .settle_locked(
-                        &mut guard,
-                        id,
-                        OperationApprovalState::Declined,
-                        Some(actor.clone()),
-                    )
-                    .expect("entry exists");
+                let view = self.settle_entry(
+                    entry,
+                    id,
+                    OperationApprovalState::Declined,
+                    Some(actor.clone()),
+                );
                 Claimed::Immediate(Box::new(view))
             } else if let Some(exec) = entry.execute.take() {
                 // Claim synchronously before the first await and discard the executable closure.
@@ -640,8 +628,11 @@ impl OperationApprovals {
                 };
 
                 let settled = {
-                    let mut guard = self.inner.lock().expect("operation approvals lock");
-                    self.settle_locked(&mut guard, id, final_state, Some(actor))
+                    let mut guard = self.inner.lock_unpoisoned();
+                    guard
+                        .records
+                        .get_mut(id)
+                        .map(|entry| self.settle_entry(entry, id, final_state, Some(actor)))
                 };
                 self.bump_version();
                 settled

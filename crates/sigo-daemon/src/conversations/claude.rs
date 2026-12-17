@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use sigo_protocol::conversations::v1::{
@@ -15,6 +15,8 @@ use sigo_protocol::conversations::v1::{
     PlanTaskStatus, ThinkingEntry, ToolCallEntry, ToolHunk, ToolInputPair, ToolKind,
     ToolResultEntry, ToolResultStatus, UnavailableReason, conversation_entry,
 };
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock, UnixMs, format_rfc3339_millis};
 use tokio::sync::{mpsc, watch};
 
 use crate::chat_bridge::acp::text_change_hunks;
@@ -1479,11 +1481,8 @@ impl OpenFeed {
         for handle in self.handles.drain(..) {
             handle.abort();
         }
-        if let Ok(mut guard) = self.tails.lock() {
-            for tail in guard.iter_mut() {
-                tail.stop();
-            }
-            guard.clear();
+        for mut tail in self.tails.lock_unpoisoned().drain(..) {
+            tail.stop();
         }
     }
 }
@@ -1495,32 +1494,7 @@ impl Drop for OpenFeed {
 }
 
 pub(crate) fn now_iso_utc() -> String {
-    let millis = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis());
-    format_unix_ms_iso(millis as i64)
-}
-
-pub(crate) fn format_unix_ms_iso(ms: i64) -> String {
-    let secs = ms.div_euclid(1000);
-    let rem_ms = ms.rem_euclid(1000);
-    let days = secs.div_euclid(86_400);
-    let sod = secs.rem_euclid(86_400);
-    let hour = sod / 3600;
-    let minute = (sod % 3600) / 60;
-    let second = sod % 60;
-    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = (yoe as i64) + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = if m <= 2 { y + 1 } else { y };
-    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}.{rem_ms:03}Z")
+    format_rfc3339_millis(SystemClock.now())
 }
 
 pub(crate) fn parse_iso_unix_ms(iso: &str) -> Option<i64> {
@@ -1667,7 +1641,7 @@ pub fn claude_permission_entry(
         key: "1".to_owned(),
         text: "Yes".to_owned(),
     }];
-    let at = Some(format_unix_ms_iso(at_ms));
+    let at = Some(format_rfc3339_millis(UnixMs(at_ms)));
     let file_path = input
         .get("file_path")
         .and_then(Value::as_str)
@@ -1840,9 +1814,7 @@ pub async fn start_claude_feed(
     )
     .await?;
 
-    if let Ok(mut guard) = tails.lock() {
-        guard.push(main_tail);
-    }
+    tails.lock_unpoisoned().push(main_tail);
 
     let mut opening_entries =
         latest_within_budget(&main_initial, latest_count, FRAME_ENTRIES_BUDGET);
@@ -1885,7 +1857,7 @@ pub async fn start_claude_feed(
                     tokio::select! {
                         _ = async { let _ = perm_stop.wait_for(|&v| v).await; } => break,
                         _ = ticker.tick() => {
-                            let cur = perm_session.lock().ok().map(|g| g.clone()).unwrap_or_default();
+                            let cur = perm_session.lock_unpoisoned().clone();
                             let pp = perm_path.clone();
                             if let Ok(Some((perm, _))) = tokio::task::spawn_blocking(move || {
                                 read_claude_permission(&pp, &cur)
@@ -1934,18 +1906,11 @@ pub async fn start_claude_feed(
                             continue;
                         }
                         current_session = found.session_id.clone();
-                        if let Ok(mut guard) = watch_session.lock() {
-                            *guard = current_session.clone();
+                        watch_session.lock_unpoisoned().clone_from(&current_session);
+                        for mut tail in watch_tails.lock_unpoisoned().drain(..) {
+                            tail.stop();
                         }
-                        if let Ok(mut guard) = watch_tails.lock() {
-                            for tail in guard.iter_mut() {
-                                tail.stop();
-                            }
-                            guard.clear();
-                        }
-                        if let Ok(mut guard) = watch_subs.lock() {
-                            guard.clear();
-                        }
+                        watch_subs.lock_unpoisoned().clear();
                         switches += 1;
                         let _ = watch_tx.send(FeedEvent::Entries(vec![ConversationEntry {
                             kind: Some(conversation_entry::Kind::Message(MessageEntry {
@@ -1985,9 +1950,7 @@ pub async fn start_claude_feed(
                                     )
                                     .await
                                 {
-                                    if let Ok(mut guard) = watch_tails.lock() {
-                                        guard.push(next_tail);
-                                    }
+                                    watch_tails.lock_unpoisoned().push(next_tail);
                                     if next_unreadable {
                                         let _ = watch_tx.send(FeedEvent::Unreadable);
                                         return;
@@ -2081,7 +2044,7 @@ async fn start_claude_conversation_tail(
                 tokio::spawn(async move {
                     let deadline = Instant::now() + FIND_SUBAGENT_TIMEOUT;
                     while Instant::now() < deadline && !*st.borrow() {
-                        if tr.lock().is_ok_and(|g| g.contains(&tool_use_id)) {
+                        if tr.lock_unpoisoned().contains(&tool_use_id) {
                             return;
                         }
                         let pc = p.clone();
@@ -2092,10 +2055,7 @@ async fn start_claude_conversation_tail(
                                 list.into_iter().find(|s| s.tool_use_id == tool_use_id)
                             });
                         if let Some(sub) = found {
-                            let inserted = tr
-                                .lock()
-                                .map(|mut g| g.insert(sub.tool_use_id.clone()))
-                                .unwrap_or(false);
+                            let inserted = tr.lock_unpoisoned().insert(sub.tool_use_id.clone());
                             if !inserted {
                                 return;
                             }
@@ -2116,8 +2076,8 @@ async fn start_claude_conversation_tail(
                                 }
                                 if sub.finished || *st.borrow() {
                                     sub_tail.stop();
-                                } else if let Ok(mut g) = t.lock() {
-                                    g.push(sub_tail);
+                                } else {
+                                    t.lock_unpoisoned().push(sub_tail);
                                 }
                             }
                             return;
@@ -2143,10 +2103,9 @@ async fn start_claude_conversation_tail(
         .unwrap_or_default();
     let mut nested_map: HashMap<String, Vec<ConversationEntry>> = HashMap::new();
     for sub in subagents {
-        let already = tracked_subagents
-            .lock()
-            .map(|mut g| !g.insert(sub.tool_use_id.clone()))
-            .unwrap_or(true);
+        let already = !tracked_subagents
+            .lock_unpoisoned()
+            .insert(sub.tool_use_id.clone());
         if already {
             continue;
         }
@@ -2165,8 +2124,8 @@ async fn start_claude_conversation_tail(
             nested_map.insert(sub.tool_use_id.clone(), sub_init);
             if sub.finished || *stop_rx.borrow() {
                 sub_tail.stop();
-            } else if let Ok(mut g) = tails.lock() {
-                g.push(sub_tail);
+            } else {
+                tails.lock_unpoisoned().push(sub_tail);
             }
         }
     }

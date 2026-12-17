@@ -7,6 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use serde::Serialize;
+use sigo_daemon::clock::now_ms_u64;
 use sigo_daemon::core_probe::{
     CoreConfig, CoreReportJson, describe_core_human, format_core_report_json,
 };
@@ -23,7 +24,6 @@ use sigo_daemon::service::{
 };
 use sigo_daemon::workspace_replica::StoredReplicaCredential;
 use sigo_store::{HolderRecord, read_instance_holder};
-use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 
 use crate::codes::{ErrorCode, ExitCode};
@@ -263,7 +263,7 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                     Box::pin(async move {
                         crate::update::trigger_remote_signed_update(dir, listening_port)
                             .await
-                            .map_err(|err| err.to_string())
+                            .map_err(Into::into)
                     })
                 }),
             ))
@@ -532,8 +532,7 @@ pub fn run_open(print_only: bool, output: &mut OutputWriter<'_>) -> ExitCode {
         ));
     };
 
-    let now_ms = u64::try_from(SystemClock.now().0).unwrap_or(0);
-    let token = issue_local_owner_token(info.secret.expose_secret(), now_ms);
+    let token = issue_local_owner_token(info.secret.expose_secret(), now_ms_u64());
     let url = local_workbench_url(&info.origin, token.expose_secret());
     let human = format!("Local workbench (single-use link):\n{url}");
     output.result(

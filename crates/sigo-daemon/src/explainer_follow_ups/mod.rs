@@ -11,7 +11,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::session::CoreSession;
 use herdr_client::types::{AgentStatusState, TerminalListParams, TerminalRunParams, TerminalState};
@@ -24,6 +24,7 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use crate::clock::now_ms_u64;
 use crate::files::remote_machine::build_hardened_readonly_git_args;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::rpc_server::DaemonRpcState;
@@ -62,12 +63,6 @@ pub(crate) fn spawn(state: Arc<DaemonRpcState>, mut shutdown: watch::Receiver<bo
             }
         }
     });
-}
-
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_millis() as u64)
 }
 
 fn current_link(state_dir: &Path) -> Option<LinkedEnvironmentSnapshot> {
@@ -216,7 +211,7 @@ async fn tick(state: &DaemonRpcState) -> Result<bool, Box<dyn std::error::Error 
             .pull_explainer_follow_up(&link.environment_id, &signer)
             .await?
     {
-        deliver(state, &client, &signer, &link, &scope, job).await?;
+        Box::pin(deliver(state, &client, &signer, &link, &scope, job)).await?;
     }
     let remaining = ledger::outstanding(&ledger::open(&state.state_dir)?, &scope)?;
     Ok(should_fast_poll(&remaining, state.allow_remote_writes))
@@ -450,7 +445,7 @@ async fn deliver(
                 waiting.responder = None;
                 waiting.original_conversation_id = Some(conversation_id.clone());
                 waiting.original_agent = Some(source.agent.clone());
-                waiting.wait_started_ms = Some(now_ms());
+                waiting.wait_started_ms = Some(now_ms_u64());
                 waiting.device_id = Some(device);
                 waiting.source = Some(source);
                 ledger::save(&ledger::open(&state.state_dir)?, scope, &attempt, &waiting)?;
@@ -549,8 +544,8 @@ async fn advance_waiting_original(
             .await?;
         }
         OriginalDeliveryState::Busy | OriginalDeliveryState::TransientError => {
-            let started = attempt.wait_started_ms.unwrap_or_else(now_ms);
-            if now_ms().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
+            let started = attempt.wait_started_ms.unwrap_or_else(now_ms_u64);
+            if now_ms_u64().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
                 launch_new_agent(state, scope, attempt, source, device, &bundle).await?;
             }
         }
@@ -591,7 +586,7 @@ async fn deliver_to_original_terminal(
         core_id: source.core.clone(),
         address: address.clone(),
     };
-    let wait_started_ms = prior.wait_started_ms.or_else(|| Some(now_ms()));
+    let wait_started_ms = prior.wait_started_ms.or_else(|| Some(now_ms_u64()));
     let mut sending = prior.clone();
     sending.phase = Phase::SendingToOriginal;
     sending.core_id = Some(source.core.clone());
@@ -623,8 +618,8 @@ async fn deliver_to_original_terminal(
             Ok(())
         }
         SendOriginalOutcome::RetryBusy => {
-            let started = wait_started_ms.unwrap_or_else(now_ms);
-            if now_ms().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
+            let started = wait_started_ms.unwrap_or_else(now_ms_u64);
+            if now_ms_u64().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
                 return launch_new_agent(state, scope, &sending, source, device, bundle).await;
             }
             let mut waiting = sending.clone();
@@ -1137,7 +1132,7 @@ mod tests {
             .unwrap();
         }
 
-        deliver(&state, &client, &signer, &link, &scope, job)
+        Box::pin(deliver(&state, &client, &signer, &link, &scope, job))
             .await
             .unwrap();
 
@@ -1225,7 +1220,7 @@ mod tests {
             responder: Some(FollowUpResponder::OriginalConversation),
             original_conversation_id: Some("conv-1".into()),
             original_agent: Some("claude-code".into()),
-            wait_started_ms: Some(now_ms()),
+            wait_started_ms: Some(now_ms_u64()),
             device_id: Some(device_id.into()),
             source: None,
             is_code_check: false,
@@ -1268,7 +1263,7 @@ mod tests {
             responder: None,
             original_conversation_id: Some("conv-1".into()),
             original_agent: Some("claude-code".into()),
-            wait_started_ms: Some(now_ms()),
+            wait_started_ms: Some(now_ms_u64()),
             device_id: Some(device_id.into()),
             source: Some(Provenance {
                 repo: base.clone(),

@@ -6,7 +6,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::labels::{
     is_pinned, mark_unread_patch, parse_seen_turn, pin_label_patch, seen_label_patch,
@@ -45,6 +45,7 @@ use sigo_rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, ServerPushStream, StatusCode,
     Trailer,
 };
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, watch};
 use uuid::Uuid;
 
@@ -58,6 +59,7 @@ use crate::agents::projection::{
     ANSWER_KEY_PAUSE_MS, AgentProjectionManager, is_valid_quick_reply_key,
     is_valid_quick_reply_keys, is_valid_quick_reply_text,
 };
+use crate::clock::now_ms_u64;
 use crate::notifications::NotificationsManager;
 use crate::notifications::handoff::DesktopHandoffTracker;
 use crate::operation_approvals::{
@@ -394,11 +396,12 @@ impl InboxDisplayReplay {
     }
 }
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
+/// A quick reply whose input already passed validation.
+#[derive(Clone, Copy)]
+enum QuickReply<'a> {
+    Key(&'a str),
+    Text(&'a str),
+    Keys(&'a [String]),
 }
 
 fn truncate_code_points(text: &str, max: usize) -> String {
@@ -736,57 +739,48 @@ impl InboxService {
     }
 
     pub(crate) fn attach_explainer_outbox(&self, outbox: crate::explainer_outbox::ExplainerOutbox) {
-        *self
-            .explainer_outbox
-            .lock()
-            .expect("inbox Explainer outbox lock") = Some(outbox);
+        *self.explainer_outbox.lock_unpoisoned() = Some(outbox);
     }
 
     pub(crate) fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
-        self.explainer_outbox
-            .lock()
-            .expect("inbox Explainer outbox lock")
-            .clone()
+        self.explainer_outbox.lock_unpoisoned().clone()
     }
 
     /// Attaches the Desktop handoff tracker so `GetInbox` and `StreamInbox` carry transient
     /// handoff entries without affecting push notifications.
     pub fn attach_handoff(&self, handoff: DesktopHandoffTracker) {
-        *self.handoff.lock().expect("inbox handoff lock") = Some(handoff);
+        *self.handoff.lock_unpoisoned() = Some(handoff);
     }
 
     /// Attaches `NotificationsManager` so `ReplyInbox` marks the replying device's push alerts as
     /// read before sending input (preventing "Handled elsewhere" on the replying device).
     pub fn attach_notifications(&self, notifications: NotificationsManager) {
-        *self.notifications.lock().expect("inbox notifications lock") = Some(notifications);
+        *self.notifications.lock_unpoisoned() = Some(notifications);
     }
 
     /// Attaches `OperationApprovals` so pending/settled Agent-context approval Requests surface
     /// in `GetInbox` and `StreamInbox` and can be decided via `DecideOperationApproval`.
     pub fn attach_operation_approvals(&self, approvals: OperationApprovals) {
-        *self.approvals.lock().expect("inbox approvals lock") = Some(approvals);
+        *self.approvals.lock_unpoisoned() = Some(approvals);
     }
 
     fn subscribe_handoff(&self) -> Option<watch::Receiver<u64>> {
         self.handoff
-            .lock()
-            .expect("inbox handoff lock")
+            .lock_unpoisoned()
             .as_ref()
             .map(DesktopHandoffTracker::subscribe)
     }
 
     fn subscribe_approvals(&self) -> Option<watch::Receiver<u64>> {
         self.approvals
-            .lock()
-            .expect("inbox approvals lock")
+            .lock_unpoisoned()
             .as_ref()
             .map(OperationApprovals::subscribe)
     }
 
     fn current_approvals(&self) -> Vec<OperationApproval> {
         self.approvals
-            .lock()
-            .expect("inbox approvals lock")
+            .lock_unpoisoned()
             .as_ref()
             .map(OperationApprovals::snapshot)
             .unwrap_or_default()
@@ -796,8 +790,7 @@ impl InboxService {
         let mut decorated = self.marks.decorate(inbox);
         decorated.handoff = self
             .handoff
-            .lock()
-            .expect("inbox handoff lock")
+            .lock_unpoisoned()
             .as_ref()
             .and_then(DesktopHandoffTracker::current);
         decorated.approvals = self.current_approvals();
@@ -974,7 +967,7 @@ impl InboxService {
 
     fn terminal_lock(&self, core_id: &str, address: &str) -> Arc<Mutex<()>> {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.seen_locks.lock().expect("seen_locks poisoned");
+        let mut guard = self.seen_locks.lock_unpoisoned();
         Arc::clone(guard.entry(key).or_insert_with(|| Arc::new(Mutex::new(()))))
     }
 
@@ -1217,7 +1210,7 @@ impl InboxService {
         reconnect: bool,
     ) -> Vec<StreamInboxResponse> {
         let cursor = if enable_resume {
-            Some(self.replay.lock().expect("replay lock").checkpoint(next))
+            Some(self.replay.lock_unpoisoned().checkpoint(next))
         } else {
             None
         };
@@ -1280,7 +1273,7 @@ impl InboxService {
         let checkpoint = req
             .resume_cursor
             .as_ref()
-            .and_then(|c| self.replay.lock().expect("replay lock").find(c));
+            .and_then(|c| self.replay.lock_unpoisoned().find(c));
 
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
@@ -1395,8 +1388,7 @@ impl InboxService {
     ) -> Option<InboxHandlerInfo> {
         let key = format!("{core_id}\0{address}");
         self.handlers
-            .lock()
-            .expect("handlers lock")
+            .lock_unpoisoned()
             .get(&key)
             .filter(|rec| rec.at >= blocked_at)
             .map(handler_to_proto)
@@ -1409,7 +1401,7 @@ impl InboxService {
         record: InboxHandlerRecord,
     ) -> Option<InboxHandlerRecord> {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.handlers.lock().expect("handlers lock");
+        let mut guard = self.handlers.lock_unpoisoned();
         if guard.len() >= MAX_HANDLER_RECORDS
             && !guard.contains_key(&key)
             && let Some(oldest_key) = guard
@@ -1429,7 +1421,7 @@ impl InboxService {
         previous: Option<InboxHandlerRecord>,
     ) {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.handlers.lock().expect("handlers lock");
+        let mut guard = self.handlers.lock_unpoisoned();
         match previous {
             Some(rec) => {
                 guard.insert(key, rec);
@@ -1450,7 +1442,7 @@ impl InboxService {
         since_ms: Option<u64>,
     ) -> Result<Option<InboxHandlerRecord>, ()> {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.handlers.lock().expect("handlers lock");
+        let mut guard = self.handlers.lock_unpoisoned();
         if let Some(since) = since_ms
             && guard.get(&key).is_some_and(|rec| rec.at >= since)
         {
@@ -1469,7 +1461,7 @@ impl InboxService {
             key,
             InboxHandlerRecord {
                 holder,
-                at: now_unix_ms(),
+                at: now_ms_u64(),
                 input: None,
             },
         );
@@ -1483,7 +1475,7 @@ impl InboxService {
             address,
             InboxHandlerRecord {
                 holder,
-                at: now_unix_ms(),
+                at: now_ms_u64(),
                 input: None,
             },
         );
@@ -1624,7 +1616,7 @@ impl InboxService {
         };
         let input_kind = InboxQuickReplyInputKind::try_from(input.kind)
             .unwrap_or(InboxQuickReplyInputKind::Unspecified);
-        match input_kind {
+        let reply = match input_kind {
             InboxQuickReplyInputKind::Key => {
                 if !is_valid_quick_reply_key(&input.value) {
                     return Err(Trailer::error(
@@ -1633,6 +1625,7 @@ impl InboxService {
                         "Key is not in quick reply allowlist.",
                     ));
                 }
+                QuickReply::Key(&input.value)
             }
             InboxQuickReplyInputKind::Text => {
                 if !is_valid_quick_reply_text(&input.value) {
@@ -1642,6 +1635,7 @@ impl InboxService {
                         "Text failed quick reply validation.",
                     ));
                 }
+                QuickReply::Text(&input.value)
             }
             InboxQuickReplyInputKind::Keys => {
                 if !is_valid_quick_reply_keys(&input.keys) {
@@ -1651,6 +1645,7 @@ impl InboxService {
                         "Key sequence failed quick reply validation.",
                     ));
                 }
+                QuickReply::Keys(&input.keys)
             }
             InboxQuickReplyInputKind::Unspecified => {
                 return Err(Trailer::error(
@@ -1659,7 +1654,7 @@ impl InboxService {
                     "Unknown quick reply input kind.",
                 ));
             }
-        }
+        };
 
         if request.reference.environment_id != self.agents.local_environment_id() {
             return Ok(ReplyInboxResponse {
@@ -1680,11 +1675,7 @@ impl InboxService {
         // Record that this device is replying before sending input so the push loop will not send
         // "Handled elsewhere" back to the replying device when the request transitions to handled.
         if let SessionCaller::Relay(ctx) = caller {
-            let notif = self
-                .notifications
-                .lock()
-                .expect("inbox notifications lock")
-                .clone();
+            let notif = self.notifications.lock_unpoisoned().clone();
             if let Some(notifications) = notif {
                 notifications.record_replied(&ctx.device_id, &request);
             }
@@ -1739,11 +1730,7 @@ impl InboxService {
         // Record that this device is replying before sending input so the push loop will not send
         // "Handled elsewhere" back to the replying device when the request transitions to handled.
         if let SessionCaller::Relay(ctx) = caller {
-            let notif = self
-                .notifications
-                .lock()
-                .expect("inbox notifications lock")
-                .clone();
+            let notif = self.notifications.lock_unpoisoned().clone();
             if let Some(notifications) = notif {
                 notifications.record_replied(&ctx.device_id, &request);
             }
@@ -1757,17 +1744,16 @@ impl InboxService {
             ));
         };
 
-        let recorded_input = if input_kind == InboxQuickReplyInputKind::Keys {
-            None
-        } else {
-            Some(input.clone())
+        let recorded_input = match reply {
+            QuickReply::Keys(_) => None,
+            QuickReply::Key(_) | QuickReply::Text(_) => Some(input.clone()),
         };
         let previous_handler = self.record_handler(
             &request.reference.core_id,
             &request.reference.address,
             InboxHandlerRecord {
                 holder,
-                at: now_unix_ms(),
+                at: now_ms_u64(),
                 input: recorded_input,
             },
         );
@@ -1777,27 +1763,27 @@ impl InboxService {
             write: true,
         };
         let pressed = AtomicUsize::new(0);
-        let send_timeout = if input_kind == InboxQuickReplyInputKind::Keys {
-            QUICK_REPLY_TIMEOUT
-                + Duration::from_millis(ANSWER_KEY_PAUSE_MS * input.keys.len() as u64)
-        } else {
-            QUICK_REPLY_TIMEOUT
+        let send_timeout = match reply {
+            QuickReply::Keys(keys) => {
+                QUICK_REPLY_TIMEOUT + Duration::from_millis(ANSWER_KEY_PAUSE_MS * keys.len() as u64)
+            }
+            QuickReply::Key(_) | QuickReply::Text(_) => QUICK_REPLY_TIMEOUT,
         };
         let send_fut = async {
-            match input_kind {
-                InboxQuickReplyInputKind::Key => session
+            match reply {
+                QuickReply::Key(key) => session
                     .call_typed::<_, KeysResult>(
                         METHOD_TERMINAL_KEYS,
                         &TerminalKeysParams {
                             caller: None,
-                            keys: vec![input.value.clone()],
+                            keys: vec![key.to_owned()],
                             terminal: request.reference.address.clone(),
                         },
                         input_opts,
                     )
                     .await
                     .map(|_| ()),
-                InboxQuickReplyInputKind::Text => session
+                QuickReply::Text(text) => session
                     .call_typed::<_, SendResult>(
                         METHOD_TERMINAL_SEND,
                         &TerminalSendParams {
@@ -1805,7 +1791,7 @@ impl InboxService {
                             force: Some(true),
                             condition: None,
                             terminal: request.reference.address.clone(),
-                            text: input.value.clone(),
+                            text: text.to_owned(),
                             timeout: None,
                             wait: Some(false),
                         },
@@ -1813,8 +1799,8 @@ impl InboxService {
                     )
                     .await
                     .map(|_| ()),
-                InboxQuickReplyInputKind::Keys => {
-                    for (idx, key) in input.keys.iter().enumerate() {
+                QuickReply::Keys(keys) => {
+                    for (idx, key) in keys.iter().enumerate() {
                         if idx > 0 {
                             tokio::time::sleep(Duration::from_millis(ANSWER_KEY_PAUSE_MS)).await;
                         }
@@ -1832,9 +1818,6 @@ impl InboxService {
                         pressed.fetch_add(1, Ordering::Relaxed);
                     }
                     Ok(())
-                }
-                InboxQuickReplyInputKind::Unspecified => {
-                    unreachable!()
                 }
             }
         };
@@ -1916,12 +1899,10 @@ impl InboxService {
         ctx: RpcContext,
         mut revocation_rx: Option<watch::Receiver<bool>>,
     ) -> Result<(), Trailer> {
-        let saved = req.resume_cursor.as_ref().and_then(|c| {
-            self.display_replay
-                .lock()
-                .expect("display replay lock")
-                .find(c)
-        });
+        let saved = req
+            .resume_cursor
+            .as_ref()
+            .and_then(|c| self.display_replay.lock_unpoisoned().find(c));
 
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
@@ -1939,11 +1920,7 @@ impl InboxService {
         }
 
         let mut previous = build_display_snapshot(&initial_inbox);
-        let initial_cursor = self
-            .display_replay
-            .lock()
-            .expect("display replay lock")
-            .checkpoint(&previous);
+        let initial_cursor = self.display_replay.lock_unpoisoned().checkpoint(&previous);
         let initial_frame = if saved.as_ref() == Some(&previous) {
             StreamInboxDisplayResponse {
                 cursor: Some(initial_cursor),
@@ -1995,11 +1972,7 @@ impl InboxService {
                 continue;
             }
             saw_outage = false;
-            let cursor = self
-                .display_replay
-                .lock()
-                .expect("display replay lock")
-                .checkpoint(&next);
+            let cursor = self.display_replay.lock_unpoisoned().checkpoint(&next);
             let frame = StreamInboxDisplayResponse {
                 cursor: Some(cursor),
                 event: Some(stream_inbox_display_response::Event::Snapshot(next.clone())),
@@ -2056,7 +2029,7 @@ impl InboxService {
     ) {
         let checkpoint = resume_cursor
             .as_ref()
-            .and_then(|c| self.replay.lock().expect("replay lock").find(c));
+            .and_then(|c| self.replay.lock_unpoisoned().find(c));
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
         let mut handoff_rx = self.subscribe_handoff();

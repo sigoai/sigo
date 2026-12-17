@@ -13,6 +13,7 @@ use sigo_daemon::agents::projection::{
     MAX_AGENT_WAIT_MS, is_valid_quick_reply_key, is_valid_quick_reply_text,
 };
 use sigo_daemon::client::{LocalClientError, LocalDaemonClient};
+use sigo_daemon::clock::now_ms_u64;
 use sigo_protocol::environment::v1::{
     RemoteAgentWaitEventKind, RemoteComputerOutcome, WaitRemoteAgentResponse,
 };
@@ -25,7 +26,6 @@ use sigo_records::reference::{
     ReferenceTab, ReferenceTarget, ResourceKind, is_reference_control_char, parse_reference,
     resolve_reference,
 };
-use sigo_types::time::{Clock, SystemClock};
 
 use crate::codes::{ErrorCode, ExitCode};
 use crate::completion::{CachedRemoteAgent, save_remote_agent_names};
@@ -368,7 +368,7 @@ async fn load_agents(
     if let Some(ref acct) = workbench.account
         && let Some(ref scope) = acct.completion_scope
     {
-        let observed = u64::try_from(SystemClock.now().0).unwrap_or(0);
+        let observed = now_ms_u64();
         for comp in &workbench.computers {
             if comp.local || !completed_computers.contains(&comp.id) {
                 continue;

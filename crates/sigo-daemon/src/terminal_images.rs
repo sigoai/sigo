@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
+use herdr_client::error::CoreError;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalState;
 use serde_json::json;
@@ -371,6 +372,17 @@ pub fn terminal_image_path_argument(path: &str, foreground: Option<&str>) -> Opt
 
 // ---- Core file landing RPCs (local `terminal.put_*` & machine `terminal.put`) ----
 
+/// Why a file could not be written next to a terminal's `herdr-core`.
+#[derive(Debug, thiserror::Error)]
+enum FileLandingError {
+    #[error(transparent)]
+    Core(#[from] CoreError),
+
+    /// The terminal was replaced, or the core sent an unusable reply.
+    #[error("{0}")]
+    Rejected(&'static str),
+}
+
 struct LocalCoreFileTransfer {
     session: CoreSession,
     address: String,
@@ -382,7 +394,11 @@ struct LocalCoreFileTransfer {
 }
 
 impl LocalCoreFileTransfer {
-    async fn open(route: &TerminalLandingRoute, name: &str, total: u32) -> Result<Self, String> {
+    async fn open(
+        route: &TerminalLandingRoute,
+        name: &str,
+        total: u32,
+    ) -> Result<Self, FileLandingError> {
         let opts = CoreSessionOptions {
             framed: true,
             require_framed: true,
@@ -391,9 +407,7 @@ impl LocalCoreFileTransfer {
             idle_heartbeat: None,
             ..Default::default()
         };
-        let session = CoreSession::connect(&route.socket_path, opts)
-            .await
-            .map_err(|e| e.to_string())?;
+        let session = CoreSession::connect(&route.socket_path, opts).await?;
         let mut transfer = Self {
             session,
             address: route.address.clone(),
@@ -419,32 +433,31 @@ impl LocalCoreFileTransfer {
                     write: true,
                 },
             )
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         if reply.get("transfer").and_then(|v| v.as_str()) != Some(transfer.transfer_id.as_str()) {
             transfer.close().await;
-            return Err("invalid terminal.put_begin reply".to_owned());
+            return Err(FileLandingError::Rejected(
+                "invalid terminal.put_begin reply",
+            ));
         }
         transfer.begun = true;
         Ok(transfer)
     }
 
-    async fn verify_instance(&self) -> Result<Option<String>, String> {
-        let term = self
-            .session
-            .terminal_get(&self.address)
-            .await
-            .map_err(|e| e.to_string())?;
+    async fn verify_instance(&self) -> Result<Option<String>, FileLandingError> {
+        let term = self.session.terminal_get(&self.address).await?;
         if term.state != TerminalState::Live
             || term.pid != Some(self.expected_pid)
             || term.created_ms != self.expected_created_ms
         {
-            return Err("terminal unavailable for file transfer".to_owned());
+            return Err(FileLandingError::Rejected(
+                "terminal unavailable for file transfer",
+            ));
         }
         Ok(term.foreground.map(|fg| fg.name))
     }
 
-    async fn chunk(&mut self, offset: u32, data: &[u8]) -> Result<(), String> {
+    async fn chunk(&mut self, offset: u32, data: &[u8]) -> Result<(), FileLandingError> {
         let reply = self
             .session
             .call_raw(
@@ -459,16 +472,17 @@ impl LocalCoreFileTransfer {
                     write: true,
                 },
             )
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         let expected_bytes = u64::from(offset) + data.len() as u64;
         if reply.get("bytes").and_then(|v| v.as_u64()) != Some(expected_bytes) {
-            return Err("invalid terminal.put_chunk reply".to_owned());
+            return Err(FileLandingError::Rejected(
+                "invalid terminal.put_chunk reply",
+            ));
         }
         Ok(())
     }
 
-    async fn finish(&mut self) -> Result<LandedTerminalFile, String> {
+    async fn finish(&mut self) -> Result<LandedTerminalFile, FileLandingError> {
         self.verify_instance().await?;
         let reply = self
             .session
@@ -480,8 +494,7 @@ impl LocalCoreFileTransfer {
                     write: true,
                 },
             )
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         self.begun = false;
         let bytes = reply.get("bytes").and_then(|v| v.as_u64());
         let path = reply
@@ -489,10 +502,14 @@ impl LocalCoreFileTransfer {
             .and_then(|v| v.as_str())
             .map(ToOwned::to_owned);
         let Some(path) = path else {
-            return Err("missing path in terminal.put_finish reply".to_owned());
+            return Err(FileLandingError::Rejected(
+                "missing path in terminal.put_finish reply",
+            ));
         };
         if bytes != Some(u64::from(self.total_bytes)) {
-            return Err("byte count mismatch in terminal.put_finish reply".to_owned());
+            return Err(FileLandingError::Rejected(
+                "byte count mismatch in terminal.put_finish reply",
+            ));
         }
         let foreground = self.verify_instance().await?;
         self.session.close("file transfer complete");
@@ -523,7 +540,7 @@ async fn put_machine_terminal_file(
     machine: &MachineLandingTarget,
     name: &str,
     bytes: &[u8],
-) -> Result<LandedTerminalFile, String> {
+) -> Result<LandedTerminalFile, FileLandingError> {
     let opts = CoreSessionOptions {
         framed: true,
         require_framed: true,
@@ -532,9 +549,7 @@ async fn put_machine_terminal_file(
         idle_heartbeat: None,
         ..Default::default()
     };
-    let session = CoreSession::connect(&route.socket_path, opts)
-        .await
-        .map_err(|e| e.to_string())?;
+    let session = CoreSession::connect(&route.socket_path, opts).await?;
     struct CloseSessionOnDrop(CoreSession);
     impl Drop for CloseSessionOnDrop {
         fn drop(&mut self) {
@@ -545,17 +560,14 @@ async fn put_machine_terminal_file(
     let terminal_param = format!("{}/{}", route.core_id, route.address);
     let expected_address = format!("{}/{}", machine.machine_name, route.address);
 
-    let verify = async |session: &CoreSession| -> Result<Option<String>, String> {
-        let term = session
-            .terminal_get(&terminal_param)
-            .await
-            .map_err(|e| e.to_string())?;
+    let verify = async |session: &CoreSession| -> Result<Option<String>, FileLandingError> {
+        let term = session.terminal_get(&terminal_param).await?;
         if term.address != expected_address
             || term.state != TerminalState::Live
             || term.pid != Some(route.pid)
             || term.created_ms != route.created_ms
         {
-            return Err("machine terminal unavailable".to_owned());
+            return Err(FileLandingError::Rejected("machine terminal unavailable"));
         }
         Ok(term.foreground.map(|fg| fg.name))
     };
@@ -575,18 +587,21 @@ async fn put_machine_terminal_file(
                     write: true,
                 },
             )
-            .await
-            .map_err(|e| e.to_string())?;
+            .await?;
         let landed_bytes = reply.get("bytes").and_then(|v| v.as_u64());
         let Some(path) = reply
             .get("path")
             .and_then(|v| v.as_str())
             .map(ToOwned::to_owned)
         else {
-            return Err("missing path in machine terminal.put reply".to_owned());
+            return Err(FileLandingError::Rejected(
+                "missing path in machine terminal.put reply",
+            ));
         };
         if landed_bytes != Some(bytes.len() as u64) {
-            return Err("byte count mismatch in machine terminal.put reply".to_owned());
+            return Err(FileLandingError::Rejected(
+                "byte count mismatch in machine terminal.put reply",
+            ));
         }
         let foreground = verify(&session).await?;
         Ok(LandedTerminalFile { path, foreground })
@@ -704,13 +719,15 @@ impl MountImages {
                 existing.is_file_upload && existing.upload_name.as_deref() == Some(name.as_str())
             }
         };
-        let next_received = chunk.offset.checked_add(chunk.data.len() as u32);
-        if chunk.offset != existing.received
-            || chunk.total != existing.total
-            || chunk.epoch != existing.epoch
-            || !kind_matches
-            || next_received.is_none_or(|n| n > chunk.total)
-        {
+        let continues_transfer = chunk.offset == existing.received
+            && chunk.total == existing.total
+            && chunk.epoch == existing.epoch
+            && kind_matches;
+        let next_received = chunk
+            .offset
+            .checked_add(chunk.data.len() as u32)
+            .filter(|next| continues_transfer && *next <= chunk.total);
+        let Some(received) = next_received else {
             if let Some(bad) = self.transfers.remove(&chunk.paste_id) {
                 Self::stop_transfer(bad, false);
             }
@@ -722,9 +739,8 @@ impl MountImages {
                     .reply_paste(chunk.paste_id, PasteResult::Failed);
             }
             return;
-        }
+        };
 
-        let received = next_received.expect("checked");
         existing.received = received;
         let finish_bracketed = (received == chunk.total).then_some(match &chunk.kind {
             LandingKind::Image { bracketed, .. } => *bracketed,
@@ -1061,7 +1077,7 @@ async fn run_transfer_worker(
                         r = t.finish() => r,
                     }
                 } else {
-                    Err("missing transfer".to_owned())
+                    Err(FileLandingError::Rejected("missing transfer"))
                 };
 
                 let Ok(landed) = landed_res else {

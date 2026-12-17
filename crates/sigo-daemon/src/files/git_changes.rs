@@ -19,6 +19,7 @@ use sigo_protocol::files::v1::{
     FilesChangeEntry, FilesChangeStatus, FilesChangesSnapshot, FilesChangesSummary,
     FilesChangesUnavailableReason, FilesRootKind,
 };
+use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::files::local_source::{GitRunOutcome, ResolvedLocalRoot, run_readonly_git_full};
@@ -597,7 +598,7 @@ impl ChangesSubscription {
 
 impl Drop for ChangesSubscription {
     fn drop(&mut self) {
-        let mut entries = self.inner.entries.lock().expect("changes tracker lock");
+        let mut entries = self.inner.entries.lock_unpoisoned();
         if let Some(entry) = entries.get_mut(&self.root_path) {
             entry.listeners.remove(&self.listener_id);
             if entry.listeners.is_empty()
@@ -622,11 +623,7 @@ impl FilesChangesTracker {
     }
 
     pub fn active_root_count(&self) -> usize {
-        self.inner
-            .entries
-            .lock()
-            .expect("changes tracker lock")
-            .len()
+        self.inner.entries.lock_unpoisoned().len()
     }
 
     /// Subscribes to working-tree changes for a local root.
@@ -636,7 +633,7 @@ impl FilesChangesTracker {
         let root_path = resolved.root_path.clone();
 
         let should_spawn = {
-            let mut entries = self.inner.entries.lock().expect("changes tracker lock");
+            let mut entries = self.inner.entries.lock_unpoisoned();
             if let Some(existing) = entries.get_mut(&root_path) {
                 if let Some(ref cached) = existing.latest {
                     let mut cloned = cached.clone();
@@ -845,7 +842,7 @@ fn broadcast_changes_snapshot(
     snapshot: FilesChangesSnapshot,
 ) {
     let senders: Vec<mpsc::UnboundedSender<FilesChangesSnapshot>> = {
-        let mut entries = inner.entries.lock().expect("changes tracker lock");
+        let mut entries = inner.entries.lock_unpoisoned();
         let Some(entry) = entries.get_mut(root_path) else {
             return;
         };

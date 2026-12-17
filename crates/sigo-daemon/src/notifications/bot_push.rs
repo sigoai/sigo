@@ -12,12 +12,13 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use rusqlite::{Connection, params};
 use serde_json::Value;
 use sigo_store::open_query_only_existing;
 
+use crate::clock::now_ms_u64;
 use crate::notifications::BotPushAlert;
 use crate::notifications::BotPushSource;
 use crate::notifications::crypto::{BotPushCategory, BotPushOption, PUSH_TTL_SECONDS};
@@ -26,13 +27,6 @@ use crate::relay_link::read_environment_snapshot;
 
 const BOTS_SQLITE_FILE: &str = "bots.sqlite";
 const MAX_RETAINED_ROUTINE_ALERTS: i64 = 100;
-
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
-}
 
 fn table_exists(conn: &Connection, name: &str) -> bool {
     conn.query_row(
@@ -295,7 +289,7 @@ impl BotPushSource for SqliteBotPushSource {
                  LIMIT ?2",
             )
         {
-            let cutoff = now_unix_ms().saturating_sub(PUSH_TTL_SECONDS * 1000) as i64;
+            let cutoff = now_ms_u64().saturating_sub(PUSH_TTL_SECONDS * 1000) as i64;
             if let Ok(rows) = stmt.query_map(params![cutoff, MAX_RETAINED_ROUTINE_ALERTS], |row| {
                 Ok((
                     row.get::<_, String>(0)?,
@@ -493,7 +487,7 @@ mod tests {
         let dir = temp_dir("sigo-bot-push-full");
         let db = dir.join(BOTS_SQLITE_FILE);
         let conn = Connection::open(&db).unwrap();
-        let now = now_unix_ms() as i64;
+        let now = now_ms_u64() as i64;
         conn.execute_batch(
             "CREATE TABLE bot_bots (id TEXT PRIMARY KEY, name TEXT NOT NULL, status TEXT NOT NULL);
              CREATE TABLE bot_tasks (

@@ -19,6 +19,7 @@ use sigo_protocol::files::v1::{
     FilesEntryKind, FilesRootKind, FilesSearchEntry, FilesSearchMatchSpan, FilesWatchEventKind,
     SearchResponse,
 };
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, watch};
 
 use crate::files::FilesError;
@@ -507,10 +508,8 @@ impl IndexState {
         let generation = self.generations.entry(root_path.to_path_buf()).or_insert(0);
         *generation = generation.wrapping_add(1);
         self.cache.remove(root_path);
-        if let Some(flight) = self.in_flight.remove(root_path)
-            && let Ok(guard) = flight.lock()
-        {
-            let _ = guard.cancel_tx.send(true);
+        if let Some(flight) = self.in_flight.remove(root_path) {
+            let _ = flight.lock_unpoisoned().cancel_tx.send(true);
         }
     }
 }
@@ -531,25 +530,22 @@ impl FilesPathIndex {
         {
             let state_ev = Arc::clone(&state);
             watcher.on_event(Arc::new(move |notice| {
-                if let Ok(mut guard) = state_ev.lock() {
-                    let should_evict = should_invalidate_from_watch(notice)
-                        || guard.cache.get(&notice.root_path).is_some_and(|cached| {
-                            // macOS FSEvents coalesces create+write into `Update`; evict whenever
-                            // any touched path is absent from the cached index.
-                            notice.files.iter().any(|f| !cached.paths.contains(&f.path))
-                        });
-                    if should_evict {
-                        guard.evict_root(&notice.root_path);
-                    }
+                let mut guard = state_ev.lock_unpoisoned();
+                let should_evict = should_invalidate_from_watch(notice)
+                    || guard.cache.get(&notice.root_path).is_some_and(|cached| {
+                        // macOS FSEvents coalesces create+write into `Update`; evict whenever
+                        // any touched path is absent from the cached index.
+                        notice.files.iter().any(|f| !cached.paths.contains(&f.path))
+                    });
+                if should_evict {
+                    guard.evict_root(&notice.root_path);
                 }
             }));
         }
         {
             let state_rel = Arc::clone(&state);
             watcher.on_root_released(Arc::new(move |root_path| {
-                if let Ok(mut guard) = state_rel.lock() {
-                    guard.evict_root(root_path);
-                }
+                state_rel.lock_unpoisoned().evict_root(root_path);
             }));
         }
 
@@ -562,18 +558,11 @@ impl FilesPathIndex {
     }
 
     pub fn has_cached_index(&self, root_path: &Path) -> bool {
-        self.state
-            .lock()
-            .expect("path index lock poisoned")
-            .cache
-            .contains_key(root_path)
+        self.state.lock_unpoisoned().cache.contains_key(root_path)
     }
 
     pub fn invalidate(&self, root_path: &Path) {
-        self.state
-            .lock()
-            .expect("path index lock poisoned")
-            .evict_root(root_path);
+        self.state.lock_unpoisoned().evict_root(root_path);
     }
 
     fn should_retain_cache(&self, root_path: &Path) -> bool {
@@ -592,7 +581,7 @@ impl FilesPathIndex {
         let root_path = resolved.root_path.clone();
 
         let (flight, notify, result_slot) = {
-            let mut guard = self.state.lock().expect("path index lock poisoned");
+            let mut guard = self.state.lock_unpoisoned();
             if self.should_retain_cache(&root_path) {
                 if let Some(cached) = guard.cache.get(&root_path) {
                     return Ok(Arc::clone(cached));
@@ -602,7 +591,7 @@ impl FilesPathIndex {
             }
 
             if let Some(existing) = guard.in_flight.get(&root_path) {
-                let mut f = existing.lock().expect("in-flight lock poisoned");
+                let mut f = existing.lock_unpoisoned();
                 f.waiters += 1;
                 (
                     Arc::clone(existing),
@@ -644,7 +633,7 @@ impl FilesPathIndex {
                     .map(Arc::new);
 
                     {
-                        let mut guard = state_bg.lock().expect("path index lock poisoned");
+                        let mut guard = state_bg.lock_unpoisoned();
                         if let Ok(ref index) = built
                             && *guard.generations.get(&root_bg).unwrap_or(&0) == build_gen
                             && watcher_bg.listener_count(&root_bg) > 0
@@ -660,9 +649,7 @@ impl FilesPathIndex {
                         }
                     }
 
-                    if let Ok(mut slot) = result_bg.lock() {
-                        *slot = Some(built);
-                    }
+                    *result_bg.lock_unpoisoned() = Some(built);
                     notify_bg.notify_waiters();
                 });
 
@@ -679,7 +666,7 @@ impl FilesPathIndex {
         impl Drop for WaiterGuard {
             fn drop(&mut self) {
                 let should_cancel = {
-                    let mut f = self.flight.lock().expect("in-flight lock poisoned");
+                    let mut f = self.flight.lock_unpoisoned();
                     f.waiters = f.waiters.saturating_sub(1);
                     if f.waiters == 0 {
                         let _ = f.cancel_tx.send(true);
@@ -688,14 +675,15 @@ impl FilesPathIndex {
                         false
                     }
                 };
-                if should_cancel
-                    && let Ok(mut guard) = self.state.lock()
-                    && guard
+                if should_cancel {
+                    let mut guard = self.state.lock_unpoisoned();
+                    if guard
                         .in_flight
                         .get(&self.root_path)
                         .is_some_and(|cur| Arc::ptr_eq(cur, &self.flight))
-                {
-                    guard.in_flight.remove(&self.root_path);
+                    {
+                        guard.in_flight.remove(&self.root_path);
+                    }
                 }
             }
         }
@@ -707,12 +695,7 @@ impl FilesPathIndex {
 
         loop {
             let notified = notify.notified();
-            if let Some(res) = result_slot
-                .lock()
-                .expect("result slot lock poisoned")
-                .as_ref()
-                .cloned()
-            {
+            if let Some(res) = result_slot.lock_unpoisoned().as_ref().cloned() {
                 if *cancel.borrow() {
                     return Err(FilesError::cancelled());
                 }

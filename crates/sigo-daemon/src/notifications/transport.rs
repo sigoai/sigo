@@ -2,19 +2,21 @@
 //! sync, official push credentials, and Live Activity reports via `sigo-service-client::push`
 //! (ADR-0007, SIGO-80, SIGO-81, SIGO-82, SIGO-83, SIGO-862).
 
+use crate::clock::now_ms_u64;
 use crate::paths::sha256_hex;
 use sigo_types::secret::SecretString;
+use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
 use zeroize::Zeroizing;
 
 use serde_json::{Map, Value, json};
 use sigo_service_client::push::{
-    DEFAULT_EXPO_ORIGIN, GatewayHttpReply, HttpMethod, PushHttpClient, push_credential_path,
-    push_gateway_path, validate_expo_origin, validate_gateway_origin,
+    DEFAULT_EXPO_ORIGIN, GatewayHttpReply, HttpMethod, PushError, PushHttpClient,
+    push_credential_path, push_gateway_path, validate_expo_origin, validate_gateway_origin,
 };
 use sigo_service_client::signing::EnvironmentSigner;
 use url::Url;
@@ -43,13 +45,6 @@ pub struct BotLiveActivitySummary {
     pub front_title: Option<String>,
     pub front_message: Option<String>,
     pub front_since: Option<u64>,
-}
-
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
 }
 
 /// Local calendar date `"YYYY-M-D"` matching JS `localDay(now)`.
@@ -105,6 +100,40 @@ struct TransportMemory {
     credential_live_activity: HashMap<String, CredentialReport>,
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "DEFAULT_EXPO_ORIGIN is a constant, and a unit test parses it"
+)]
+fn default_expo_origin() -> Url {
+    Url::parse(DEFAULT_EXPO_ORIGIN).expect("default Expo origin is valid")
+}
+
+/// Why a push message was not accepted by its provider or gateway.
+#[derive(Debug, thiserror::Error)]
+pub enum PushDeliveryError {
+    #[error("invalid push message")]
+    InvalidMessage,
+
+    #[error(transparent)]
+    Encode(#[from] serde_json::Error),
+
+    #[error(transparent)]
+    Http(#[from] PushError),
+
+    #[error("Push gateway request failed ({0}).")]
+    GatewayCode(String),
+
+    #[error("Push gateway request failed ({0}).")]
+    GatewayStatus(u16),
+
+    #[error("Push gateway request failed.")]
+    Gateway,
+
+    /// The gateway no longer knows the device, so the caller must register it again.
+    #[error("device_not_registered")]
+    DeviceNotRegistered,
+}
+
 pub struct PushTransportConfig {
     pub state_dir: PathBuf,
     pub expo_origin: Url,
@@ -126,9 +155,7 @@ impl PushTransportConfig {
         let expo_origin = env_origin
             .as_deref()
             .and_then(|raw| validate_expo_origin(raw).ok())
-            .unwrap_or_else(|| {
-                Url::parse(DEFAULT_EXPO_ORIGIN).expect("default Expo origin is valid")
-            });
+            .unwrap_or_else(default_expo_origin);
         Self {
             state_dir,
             expo_origin,
@@ -140,23 +167,31 @@ impl PushTransportConfig {
 
 pub struct PushTransport {
     config: PushTransportConfig,
-    http: PushHttpClient,
+    http: OnceLock<PushHttpClient>,
     store: Arc<NotificationsStore>,
     memory: Mutex<TransportMemory>,
 }
 
 impl PushTransport {
-    pub fn new(
-        config: PushTransportConfig,
-        store: Arc<NotificationsStore>,
-    ) -> Result<Self, String> {
-        let http = PushHttpClient::new().map_err(|err| err.to_string())?;
-        Ok(Self {
+    pub fn new(config: PushTransportConfig, store: Arc<NotificationsStore>) -> Self {
+        Self {
             config,
-            http,
+            http: OnceLock::new(),
             store,
             memory: Mutex::new(TransportMemory::default()),
-        })
+        }
+    }
+
+    /// Builds the HTTP client on first use. A failure is returned to the caller and retried on
+    /// the next request, so a broken TLS setup disables push without stopping the daemon.
+    fn http(&self) -> Result<&PushHttpClient, PushError> {
+        if let Some(client) = self.http.get() {
+            return Ok(client);
+        }
+        let client = PushHttpClient::new().inspect_err(|error| {
+            tracing::warn!(%error, "could not initialize the push HTTP client");
+        })?;
+        Ok(self.http.get_or_init(|| client))
     }
 
     pub fn gateway_credentials_enabled(&self) -> bool {
@@ -164,22 +199,22 @@ impl PushTransport {
     }
 
     pub fn has_reported_live_activity(&self) -> bool {
-        let mem = self.memory.lock().expect("transport memory lock");
+        let mem = self.memory.lock_unpoisoned();
         mem.live_activity_reported.is_some() || !mem.credential_live_activity.is_empty()
     }
 
     fn supports_origin(&self, origin: &str) -> bool {
-        let mem = self.memory.lock().expect("transport memory lock");
+        let mem = self.memory.lock_unpoisoned();
         mem.unsupported
             .get(origin)
-            .is_none_or(|&until| until <= now_unix_ms())
+            .is_none_or(|&until| until <= now_ms_u64())
     }
 
     fn mark_unsupported(&self, origin: &str) {
-        let mut mem = self.memory.lock().expect("transport memory lock");
+        let mut mem = self.memory.lock_unpoisoned();
         mem.unsupported.insert(
             origin.to_owned(),
-            now_unix_ms().saturating_add(UNSUPPORTED_RETRY_MS),
+            now_ms_u64().saturating_add(UNSUPPORTED_RETRY_MS),
         );
     }
 
@@ -226,13 +261,10 @@ impl PushTransport {
         path: &str,
         body: Option<&Value>,
         timeout: Option<Duration>,
-    ) -> Result<GatewayHttpReply, String> {
-        let body_str = body
-            .map(serde_json::to_string)
-            .transpose()
-            .map_err(|e| e.to_string())?;
+    ) -> Result<GatewayHttpReply, PushDeliveryError> {
+        let body_str = body.map(serde_json::to_string).transpose()?;
         let reply = self
-            .http
+            .http()?
             .request_gateway_credential(
                 gateway,
                 credential,
@@ -241,8 +273,7 @@ impl PushTransport {
                 body_str.as_deref(),
                 timeout,
             )
-            .await
-            .map_err(|err| err.to_string())?;
+            .await?;
         match &reply {
             GatewayHttpReply::Unsupported => {
                 self.mark_unsupported(&gateway.origin().ascii_serialization());
@@ -265,14 +296,11 @@ impl PushTransport {
         path: &str,
         body: Option<&Value>,
         timeout: Option<Duration>,
-    ) -> Result<GatewayHttpReply, String> {
+    ) -> Result<GatewayHttpReply, PushDeliveryError> {
         let target = service_override.unwrap_or(&gw.service);
-        let body_str = body
-            .map(serde_json::to_string)
-            .transpose()
-            .map_err(|e| e.to_string())?;
+        let body_str = body.map(serde_json::to_string).transpose()?;
         let reply = self
-            .http
+            .http()?
             .request_gateway_signed(
                 target,
                 &gw.signer,
@@ -281,17 +309,28 @@ impl PushTransport {
                 body_str.as_deref(),
                 timeout,
             )
-            .await
-            .map_err(|err| err.to_string())?;
+            .await?;
         if matches!(reply, GatewayHttpReply::Unsupported) {
             self.mark_unsupported(&target.origin().ascii_serialization());
         }
         Ok(reply)
     }
 
+    async fn post_expo(&self, path: &str, body: &str) -> Result<Value, PushError> {
+        let token = self.config.expo_access_token.as_ref();
+        self.http()?
+            .post_expo(
+                &self.config.expo_origin,
+                token.map(SecretString::expose_secret),
+                path,
+                body,
+            )
+            .await
+    }
+
     fn forget_credential(&self, credential: &str) {
         self.store.delete_gateway_credential(credential);
-        let mut mem = self.memory.lock().expect("transport memory lock");
+        let mut mem = self.memory.lock_unpoisoned();
         mem.credential_live_activity
             .remove(&sha256_hex(credential.as_bytes()));
     }
@@ -428,10 +467,10 @@ impl PushTransport {
         recipient: &Recipient,
         message: &Value,
         forward_id: &str,
-    ) -> Result<(Value, String, bool), String> {
+    ) -> Result<(Value, String, bool), PushDeliveryError> {
         let mut sealed = match message {
             Value::Object(map) => map.clone(),
-            _ => return Err("invalid push message".to_owned()),
+            _ => return Err(PushDeliveryError::InvalidMessage),
         };
         sealed.remove("to");
         let sealed_val = Value::Object(sealed);
@@ -466,13 +505,13 @@ impl PushTransport {
                 GatewayHttpReply::Error {
                     error: Some(code), ..
                 } if code != "invalid_credential" => {
-                    return Err(format!("Push gateway request failed ({code})."));
+                    return Err(PushDeliveryError::GatewayCode(code));
                 }
                 GatewayHttpReply::Error {
                     error: None,
                     status,
                 } => {
-                    return Err(format!("Push gateway request failed ({status})."));
+                    return Err(PushDeliveryError::GatewayStatus(status));
                 }
                 _ => {}
             }
@@ -503,9 +542,9 @@ impl PushTransport {
                             self.store.delete_gateway_synced(&recipient.device);
                         }
                         return Err(if re_sync {
-                            "device_not_registered".to_owned()
+                            PushDeliveryError::DeviceNotRegistered
                         } else {
-                            "Push gateway request failed.".to_owned()
+                            PushDeliveryError::Gateway
                         });
                     }
                     GatewayHttpReply::Unsupported => {}
@@ -514,20 +553,8 @@ impl PushTransport {
         }
 
         // 3. Direct Expo Push.
-        let body_str = serde_json::to_string(message).map_err(|e| e.to_string())?;
-        let resp = self
-            .http
-            .post_expo(
-                &self.config.expo_origin,
-                self.config
-                    .expo_access_token
-                    .as_ref()
-                    .map(SecretString::expose_secret),
-                "send",
-                &body_str,
-            )
-            .await
-            .map_err(|err| err.to_string())?;
+        let body_str = serde_json::to_string(message)?;
+        let resp = self.post_expo("send", &body_str).await?;
         Ok((resp, String::new(), false))
     }
 
@@ -572,7 +599,7 @@ impl PushTransport {
                         delivery_id,
                         DeliveryState::Submitted,
                         Some(tid),
-                        Some(now_unix_ms()),
+                        Some(now_ms_u64()),
                         &via,
                     );
                 } else {
@@ -598,7 +625,7 @@ impl PushTransport {
                     None,
                     "",
                 );
-                err == "device_not_registered"
+                matches!(err, PushDeliveryError::DeviceNotRegistered)
             }
         }
     }
@@ -609,7 +636,7 @@ impl PushTransport {
         if !self.store.db_exists() {
             return;
         }
-        let now = now_unix_ms();
+        let now = now_ms_u64();
         let cutoff = now.saturating_sub(PUSH_TTL_SECONDS * 1000);
         let due = self.store.list_due_receipts(cutoff, now);
         if due.is_empty() {
@@ -641,18 +668,7 @@ impl PushTransport {
                 self.gateway_receipts(&route_key, &ticket_ids).await
             } else {
                 let payload = json!({ "ids": ticket_ids }).to_string();
-                self.http
-                    .post_expo(
-                        &self.config.expo_origin,
-                        self.config
-                            .expo_access_token
-                            .as_ref()
-                            .map(SecretString::expose_secret),
-                        "getReceipts",
-                        &payload,
-                    )
-                    .await
-                    .ok()
+                self.post_expo("getReceipts", &payload).await.ok()
             };
             let Some(resp) = body else {
                 continue;
@@ -749,7 +765,7 @@ impl PushTransport {
             return;
         }
 
-        let now = now_unix_ms();
+        let now = now_ms_u64();
         let visible: Vec<&InboxEntry> = entries.iter().filter(|e| !e.mark.muted).collect();
         let today = local_day(now);
         let done_keys: Vec<String> = visible
@@ -857,7 +873,7 @@ impl PushTransport {
             let credential_digest = sha256_hex(credential.expose_secret().as_bytes());
             let own_sig = format!("{base_sig}\n{}", row.installation);
             let skip = {
-                let mem = self.memory.lock().expect("transport memory lock");
+                let mem = self.memory.lock_unpoisoned();
                 mem.credential_live_activity
                     .get(&credential_digest)
                     .map(|report| &report.state)
@@ -884,7 +900,7 @@ impl PushTransport {
                 .await,
                 Ok(GatewayHttpReply::Ok(_))
             );
-            let mut mem = self.memory.lock().expect("transport memory lock");
+            let mut mem = self.memory.lock_unpoisoned();
             if ok {
                 mem.credential_live_activity.insert(
                     credential_digest,
@@ -927,7 +943,7 @@ impl PushTransport {
             .as_bytes(),
         );
         let skip = {
-            let mem = self.memory.lock().expect("transport memory lock");
+            let mem = self.memory.lock_unpoisoned();
             mem.live_activity_reported.as_ref().is_some_and(|r| {
                 r.origin == service_origin
                     && r.signature == full_sig
@@ -944,7 +960,7 @@ impl PushTransport {
                 .await,
             Ok(GatewayHttpReply::Ok(_))
         );
-        let mut mem = self.memory.lock().expect("transport memory lock");
+        let mut mem = self.memory.lock_unpoisoned();
         mem.live_activity_reported = ok.then_some(ReportedState {
             origin: service_origin,
             signature: full_sig,
@@ -954,7 +970,7 @@ impl PushTransport {
 
     /// Earliest Live Activity heartbeat timestamp (if any Live Activity report is active).
     pub fn next_live_activity_wake_ms(&self) -> Option<u64> {
-        let mem = self.memory.lock().expect("transport memory lock");
+        let mem = self.memory.lock_unpoisoned();
         let mut next: Option<u64> = None;
         if let Some(ref reported) = mem.live_activity_reported {
             let at = reported.at.saturating_add(LIVE_ACTIVITY_HEARTBEAT_MS);
@@ -964,13 +980,13 @@ impl PushTransport {
             let at = reported.state.at.saturating_add(LIVE_ACTIVITY_HEARTBEAT_MS);
             next = Some(next.map_or(at, |prev| prev.min(at)));
         }
-        next.map(|heartbeat| heartbeat.min(next_midnight_ms(now_unix_ms())))
+        next.map(|heartbeat| heartbeat.min(next_midnight_ms(now_ms_u64())))
     }
 
     /// Clears Live Activity reports from gateways on daemon shutdown (best-effort, 2 s timeout).
     pub async fn retire_live_activity(&self) {
         let (service_reported, cred_reported) = {
-            let mut mem = self.memory.lock().expect("transport memory lock");
+            let mut mem = self.memory.lock_unpoisoned();
             (
                 mem.live_activity_reported.take(),
                 std::mem::take(&mut mem.credential_live_activity),
@@ -980,8 +996,10 @@ impl PushTransport {
         for CredentialReport { credential, state } in cred_reported.into_values() {
             if let Ok(gateway) = Url::parse(&state.origin) {
                 let path = push_credential_path(Some("live-activity"));
-                let _ = self
-                    .http
+                let Ok(http) = self.http() else {
+                    continue;
+                };
+                let _ = http
                     .request_gateway_credential(
                         &gateway,
                         credential.expose_secret(),
@@ -1009,5 +1027,15 @@ impl PushTransport {
                 )
                 .await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_expo_origin_parses() {
+        assert_eq!(default_expo_origin().scheme(), "https");
     }
 }
