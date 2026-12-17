@@ -22,6 +22,7 @@ export const CAPABILITY_NAMES = [
   "playwright",
   "canvasSync",
   "designRender",
+  "remoteCache",
 ];
 
 // Canvas sync and design render data come from `design status --json` (tooling/design/src/status.ts), not from probes here.
@@ -53,6 +54,8 @@ export const FALLBACK_REMEDIES = {
   playwright: BROWSER_REMEDY,
   canvasSync: "pnpm design:sync",
   designRender: `${BROWSER_REMEDY} && ${FONTS_REMEDY}`,
+  remoteCache:
+    "Configure read-only Turbo and sccache R2 cache env vars (see docs/agents/remote-cache.md)",
 };
 
 const devCoreStatusSchema = z.object({
@@ -426,6 +429,75 @@ async function probeDesignRender(designStatus) {
   };
 }
 
+function hasEnvValue(env, key) {
+  return Boolean(env[key]?.trim());
+}
+
+/**
+ * Inspect local read-only remote cache env vars without ever echoing token or secret values.
+ */
+function probeRemoteCache(system) {
+  const env = system.env ?? {};
+
+  const turboRequired = ["TURBO_API", "TURBO_TEAM", "TURBO_TOKEN"];
+  const turboMissing = turboRequired.filter((key) => !hasEnvValue(env, key));
+  const turboEnabled = turboMissing.length === 0;
+  const turboPartial = !turboEnabled && turboMissing.length < turboRequired.length;
+
+  const hasSccacheWrapper = env.RUSTC_WRAPPER?.trim() === "sccache";
+  const hasSccacheBucket = hasEnvValue(env, "SCCACHE_BUCKET");
+  const hasSccacheEndpoint = hasEnvValue(env, "SCCACHE_ENDPOINT");
+  const sccacheReadOnly = env.SCCACHE_S3_RW_MODE?.trim() === "READ_ONLY";
+
+  const sccacheMissing = [
+    ...(hasSccacheWrapper ? [] : ["RUSTC_WRAPPER=sccache"]),
+    ...(hasSccacheBucket ? [] : ["SCCACHE_BUCKET"]),
+    ...(hasSccacheEndpoint ? [] : ["SCCACHE_ENDPOINT"]),
+  ];
+  const sccacheEnabled = sccacheMissing.length === 0;
+  const sccacheAny =
+    hasSccacheWrapper ||
+    hasSccacheBucket ||
+    hasSccacheEndpoint ||
+    hasEnvValue(env, "SCCACHE_S3_RW_MODE");
+
+  const turboSummary = turboEnabled
+    ? "Turbo: enabled"
+    : turboPartial
+      ? `Turbo: not configured (missing ${turboMissing.join(", ")})`
+      : "Turbo: not configured";
+
+  let sccacheSummary;
+  if (sccacheEnabled) {
+    sccacheSummary = sccacheReadOnly
+      ? "sccache: enabled (READ_ONLY)"
+      : "sccache: enabled (security warning: set SCCACHE_S3_RW_MODE=READ_ONLY on developer machines)";
+  } else if (sccacheAny) {
+    const readOnlyNote = sccacheReadOnly ? "" : "; also set SCCACHE_S3_RW_MODE=READ_ONLY";
+    sccacheSummary = `sccache: not configured (missing ${sccacheMissing.join(", ")}${readOnlyNote})`;
+  } else {
+    sccacheSummary = "sccache: not configured";
+  }
+
+  if (!turboEnabled && !sccacheEnabled) {
+    const detail =
+      !turboPartial && !sccacheAny
+        ? "Turbo and sccache remote caches are not configured"
+        : `${turboSummary}; ${sccacheSummary}`;
+    return {
+      available: false,
+      detail,
+      remedy: FALLBACK_REMEDIES.remoteCache,
+    };
+  }
+
+  return {
+    available: true,
+    detail: `${turboSummary}; ${sccacheSummary}`,
+    remedy: null,
+  };
+}
+
 export function createBuiltInProbes(system) {
   // Both design probes read one `design status --json` run, started lazily by whichever probe runs first. It runs under
   // its own deadline rather than the first probe's signal, so aborting that probe leaves the other one its result.
@@ -442,5 +514,6 @@ export function createBuiltInProbes(system) {
     devCore: (signal) => probeDevCore(system, signal),
     multica: (signal) => probeMultica(system, signal),
     playwright: (signal) => probePlaywright(system, signal),
+    remoteCache: () => probeRemoteCache(system),
   };
 }

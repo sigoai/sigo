@@ -43,6 +43,11 @@ function makeProbes(overrides = {}) {
       detail: "Chromium and 16 bundled font file(s) ready",
       remedy: null,
     }),
+    remoteCache: () => ({
+      available: true,
+      detail: "Turbo: enabled; sccache: enabled (READ_ONLY)",
+      remedy: null,
+    }),
     ...overrides,
   };
 }
@@ -68,6 +73,7 @@ test("status --json prints structured capability report and always exits 0", asy
     "playwright",
     "canvasSync",
     "designRender",
+    "remoteCache",
   ]);
   assert.deepEqual(parsed.capabilities.gui, {
     available: true,
@@ -675,4 +681,101 @@ test("canvasSync and designRender share one design CLI call", async () => {
     }),
   });
   assert.equal(calls, 1);
+});
+
+test("remoteCache probe reports full, partial, read-only warning, and unconfigured states without leaking secrets", async () => {
+  const secretToken = "ro-turbo-secret-value-999";
+  const secretEndpoint = "https://acct-secret.r2.cloudflarestorage.com";
+
+  const bothConfigured = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        TURBO_API: "https://turbo-cache.sigo.sh",
+        TURBO_TEAM: "sigo",
+        TURBO_TOKEN: secretToken,
+        RUSTC_WRAPPER: "sccache",
+        SCCACHE_BUCKET: "sigo-rust-sccache",
+        SCCACHE_ENDPOINT: secretEndpoint,
+        SCCACHE_S3_RW_MODE: "READ_ONLY",
+      },
+    }),
+  });
+  assert.equal(bothConfigured.remoteCache.available, true);
+  assert.match(bothConfigured.remoteCache.detail, /Turbo: enabled/);
+  assert.match(bothConfigured.remoteCache.detail, /sccache: enabled \(READ_ONLY\)/);
+  assert.equal(bothConfigured.remoteCache.remedy, null);
+  assert.doesNotMatch(bothConfigured.remoteCache.detail, new RegExp(secretToken));
+  assert.doesNotMatch(bothConfigured.remoteCache.detail, /acct-secret/);
+
+  const turboOnly = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        TURBO_API: "https://turbo-cache.sigo.sh",
+        TURBO_TEAM: "sigo",
+        TURBO_TOKEN: secretToken,
+      },
+    }),
+  });
+  assert.equal(turboOnly.remoteCache.available, true);
+  assert.match(turboOnly.remoteCache.detail, /Turbo: enabled/);
+  assert.match(turboOnly.remoteCache.detail, /sccache: not configured/);
+  assert.equal(turboOnly.remoteCache.remedy, null);
+  assert.doesNotMatch(turboOnly.remoteCache.detail, new RegExp(secretToken));
+
+  const sccacheOnlyReadOnly = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        RUSTC_WRAPPER: "sccache",
+        SCCACHE_BUCKET: "sigo-rust-sccache",
+        SCCACHE_ENDPOINT: secretEndpoint,
+        SCCACHE_S3_RW_MODE: "READ_ONLY",
+      },
+    }),
+  });
+  assert.equal(sccacheOnlyReadOnly.remoteCache.available, true);
+  assert.match(sccacheOnlyReadOnly.remoteCache.detail, /Turbo: not configured/);
+  assert.match(sccacheOnlyReadOnly.remoteCache.detail, /sccache: enabled \(READ_ONLY\)/);
+  assert.equal(sccacheOnlyReadOnly.remoteCache.remedy, null);
+
+  const sccacheWithoutReadOnly = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        RUSTC_WRAPPER: "sccache",
+        SCCACHE_BUCKET: "sigo-rust-sccache",
+        SCCACHE_ENDPOINT: secretEndpoint,
+      },
+    }),
+  });
+  assert.equal(sccacheWithoutReadOnly.remoteCache.available, true);
+  assert.match(sccacheWithoutReadOnly.remoteCache.detail, /sccache: enabled/);
+  assert.match(sccacheWithoutReadOnly.remoteCache.detail, /SCCACHE_S3_RW_MODE=READ_ONLY/);
+  assert.equal(sccacheWithoutReadOnly.remoteCache.remedy, null);
+
+  const partialOnly = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        TURBO_API: "https://turbo-cache.sigo.sh",
+        RUSTC_WRAPPER: "sccache",
+      },
+    }),
+  });
+  assert.equal(partialOnly.remoteCache.available, false);
+  assert.match(partialOnly.remoteCache.detail, /missing TURBO_TEAM, TURBO_TOKEN/);
+  assert.match(partialOnly.remoteCache.detail, /missing SCCACHE_BUCKET, SCCACHE_ENDPOINT/);
+  assert.match(partialOnly.remoteCache.detail, /SCCACHE_S3_RW_MODE=READ_ONLY/);
+  assert.match(partialOnly.remoteCache.remedy, /docs\/agents\/remote-cache\.md/);
+
+  const unconfigured = await runStatusJson({
+    system: makeSystem({
+      env: { HOME: "/Users/tester" },
+    }),
+  });
+  assert.equal(unconfigured.remoteCache.available, false);
+  assert.match(unconfigured.remoteCache.detail, /not configured/i);
+  assert.match(unconfigured.remoteCache.remedy, /docs\/agents\/remote-cache\.md/);
 });

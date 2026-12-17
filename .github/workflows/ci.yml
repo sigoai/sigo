@@ -812,6 +812,9 @@ jobs:
       ]
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v4
         with:
@@ -837,6 +840,12 @@ jobs:
           CI_WEB_SHARDS: ${{ inputs.web-shards || '3' }}
           CI_SHARD_PROOFS: ${{ runner.temp }}/sigo-ci-proofs
         run: node tooling/check/ci-ok.mjs
+      - name: Publish CI timing and budget summary
+        if: always()
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node tooling/check/ci-summary.mjs
   verification-shadow:
     # Report proposed checks while preserving the workflow conclusion used by manual release.
     if: ${{ !cancelled() }}
