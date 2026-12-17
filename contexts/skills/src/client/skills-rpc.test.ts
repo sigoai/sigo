@@ -230,7 +230,7 @@ test("a reply without its Skill or with an unknown source kind is rejected, and 
       skillRef: "skill-1",
       enabled: true,
     }),
-  ).rejects.toThrow();
+  ).rejects.toThrow("invalid_value");
   const refused = new Error("refused");
   const rpc = createFakeRpcClient(() => {
     throw refused;

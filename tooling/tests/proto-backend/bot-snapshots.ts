@@ -13,7 +13,8 @@ import {
 import { botErrorResponse } from "./bot-errors.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
 import { BOT_API_PATHS } from "./test-paths.ts";
-import { registerTypedDeviceRoutes, registerTypedRoutes, typedRoute } from "./typed-routes.ts";
+import { registerTypedDeviceRoutes } from "./typed-device-routes.ts";
+import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
 
 const anyBody = z.unknown();
 

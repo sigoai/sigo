@@ -102,17 +102,20 @@ export function readRpcStatus(path: string, bytes: readonly number[]): number {
   return result?.kind === "rejected" ? 400 : 200;
 }
 
-/** Response frame that answers a call the way the Host daemon does: a message, or a refusal. */
-export function encodeRpcReply(path: string, httpStatus: number, value: object): number[] {
+/** Frames that answer a call the way the Host daemon does: a message and its trailer, or a refusal. */
+export function encodeRpcReply(path: string, httpStatus: number, value: object): number[][] {
   if (httpStatus === 200) {
     const method = probedMethods.get(path);
     if (!method) throw new Error(`Unknown RPC ${path}.`);
-    return Array.from(encodeMessageFrame(method.output, createProto(method.output, value)));
+    return [
+      Array.from(encodeMessageFrame(method.output, createProto(method.output, value))),
+      Array.from(encodeTrailerFrame({ status: StatusCode.OK })),
+    ];
   }
   const fields = new Map<string, unknown>(Object.entries(value));
   const code = String(fields.get("error") ?? fields.get("code") ?? "");
   const status = [...HTTP_STATUS].find(([, value]) => value === httpStatus)?.[0];
   if (status === undefined) throw new Error(`No RPC status matches HTTP ${httpStatus}.`);
   const frame = encodeTrailerFrame({ status, domainCode: code, message: code });
-  return Array.from(frame);
+  return [Array.from(frame)];
 }

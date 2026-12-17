@@ -23,9 +23,9 @@ import {
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
 import { NOTIFICATIONS_PATHS } from "./test-paths.ts";
+import { registerTypedDeviceRoutes } from "./typed-device-routes.ts";
 import {
   callTypedRoute,
-  registerTypedDeviceRoutes,
   registerTypedRoutes,
   typedRoute,
   type TypedRoute,

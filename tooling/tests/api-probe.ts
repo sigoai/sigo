@@ -53,7 +53,7 @@ declare global {
     apiProbe?: ApiProbe;
     apiProbeReadRequest(path: string, bytes: number[]): Promise<unknown>;
     apiProbeReadStatus(path: string, bytes: number[]): Promise<number>;
-    apiProbeReply(path: string, status: number, value: object): Promise<number[]>;
+    apiProbeReply(path: string, status: number, value: object): Promise<number[][]>;
   }
 }
 
@@ -184,12 +184,12 @@ function probe({ config, rpcMethods }: { config: ApiProbeOptions; rpcMethods: re
       const body = JSON.stringify(record.body) ?? "";
       const rejected = rejection(path, body);
       if (rejected) {
-        const frame = await window.apiProbeReply(path, rejected.status, rejected.value);
+        const frames = await window.apiProbeReply(path, rejected.status, rejected.value);
         const respond = () => {
           record.status = rejected.status;
           toPage.push(
             { type: "sent" },
-            { type: "data", bytes: Uint8Array.from(frame) },
+            ...frames.map((frame) => ({ type: "data" as const, bytes: Uint8Array.from(frame) })),
             { type: "finished" },
           );
           reply();

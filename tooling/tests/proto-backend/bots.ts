@@ -60,12 +60,8 @@ import { createDevice, openTestChannel, type EnvironmentTarget } from "../enviro
 import { botErrorResponse } from "./bot-errors.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
 import { BOT_API_PATHS } from "./test-paths.ts";
-import {
-  isTestSession,
-  registerTypedDeviceRoutes,
-  registerTypedRoutes,
-  typedRoute,
-} from "./typed-routes.ts";
+import { isTestSession, registerTypedDeviceRoutes } from "./typed-device-routes.ts";
+import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
 
 const anyBody = z.unknown();
 
@@ -164,7 +160,7 @@ async function openBotEvents(rpc: DaemonRpcClient, botId: string | undefined, si
     const { status } = botErrorResponse(failure);
     return { status, lines: (async function* () {})() };
   }
-  async function* lines(): AsyncGenerator<unknown> {
+  async function* lines(): AsyncGenerator {
     while (true) {
       await waitForChange();
       const event = events.shift();
