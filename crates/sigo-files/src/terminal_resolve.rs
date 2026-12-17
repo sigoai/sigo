@@ -10,7 +10,7 @@ use herdr_client::session::CoreSession;
 use sigo_protocol::files::v1::{FilesTerminalPathTarget, FilesTerminalPathTargetKind};
 use tokio::sync::watch;
 
-use crate::files::FilesError;
+use crate::error::FilesError;
 
 // Constant POSIX shell script with zero user-input interpolation (matches `terminal-path-resolver.ts`):
 // $1 = stripped path (or home-relative tail when $3 = "1")

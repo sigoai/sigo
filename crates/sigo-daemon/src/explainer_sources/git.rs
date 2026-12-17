@@ -4,8 +4,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use url::Url;
 
-use crate::files::local_source::{GitRunOutcome, run_local_git_full};
-use crate::files::remote_machine::build_hardened_readonly_git_args;
+use crate::git_support::{GitRunOutcome, build_hardened_readonly_git_args, run_local_git_full};
 use sigo_host_core::sha256_hex;
 
 use super::{SourceError, is_oid};

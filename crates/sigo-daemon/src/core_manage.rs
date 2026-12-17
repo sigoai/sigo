@@ -1270,7 +1270,12 @@ mod tests {
             relay_state,
             supervision,
             access,
-            files: crate::files::FilesManager::new(),
+            files: crate::files_wiring::new_files_manager(
+                &streams,
+                &agents,
+                "env-test",
+                tokio_util::task::TaskTracker::new(),
+            ),
             streams: streams.clone(),
             agents,
             inbox,

@@ -22,19 +22,20 @@ use sigo_protocol::files::v1::{
 };
 use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
+use tokio_util::task::TaskTracker;
 
-use crate::files::ManagedFilesRoot;
-use crate::files::classification::FILES_TEXT_MAX_LINES;
-use crate::files::remote_machine::{
+use crate::ManagedFilesRoot;
+use crate::classification::FILES_TEXT_MAX_LINES;
+use crate::config::{CoreSessionRef, TerminalRootPort};
+use crate::remote_machine::{
     ConnectedRemoteMachine, CoreFileReadFailure, DEFAULT_REMOTE_EXEC_TIMEOUT_SECS, RemotePlatform,
     compute_remote_working_tree_changes, exec_hardened_remote_git, exec_on_machine,
     join_remote_path, read_core_file_on_machine,
 };
-use crate::files::watch::{
+use crate::watch::{
     FILES_WATCH_MAX_DIRS_PER_EVENT, FILES_WATCH_MAX_FILES_PER_EVENT, WatchNotification,
     parent_relative_dir,
 };
-use crate::streams::TerminalStreamManager;
 
 /// Fixed 2 s polling interval for remote `hc machine` roots while watched and visible (ADR-0038).
 pub const FILES_REMOTE_POLL_INTERVAL: Duration = Duration::from_secs(2);
@@ -136,20 +137,22 @@ impl Drop for RemoteChangesSubscription {
 pub struct RemoteFilesPoller {
     sessions: Arc<Mutex<SharedSessionState>>,
     roots: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<PollerCmd>>>>,
+    terminal_root: Arc<dyn TerminalRootPort>,
+    tasks: TaskTracker,
     poll_interval: Duration,
 }
 
-impl Default for RemoteFilesPoller {
-    fn default() -> Self {
-        Self::new(FILES_REMOTE_POLL_INTERVAL)
-    }
-}
-
 impl RemoteFilesPoller {
-    pub fn new(poll_interval: Duration) -> Self {
+    pub fn new(
+        poll_interval: Duration,
+        terminal_root: Arc<dyn TerminalRootPort>,
+        tasks: TaskTracker,
+    ) -> Self {
         Self {
             sessions: Arc::new(Mutex::new(SharedSessionState::default())),
             roots: Arc::new(Mutex::new(HashMap::new())),
+            terminal_root,
+            tasks,
             poll_interval,
         }
     }
@@ -201,11 +204,7 @@ impl RemoteFilesPoller {
         }
     }
 
-    fn ensure_root_cmd_tx(
-        &self,
-        managed: &ManagedFilesRoot,
-        streams: &TerminalStreamManager,
-    ) -> mpsc::UnboundedSender<PollerCmd> {
+    fn ensure_root_cmd_tx(&self, managed: &ManagedFilesRoot) -> mpsc::UnboundedSender<PollerCmd> {
         let key = format!(
             "remote:{}:{}",
             managed.machine_id.as_deref().unwrap_or(""),
@@ -219,12 +218,13 @@ impl RemoteFilesPoller {
         }
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         map.insert(key.clone(), cmd_tx.clone());
-        tokio::spawn(run_remote_root_coordinator(
+        self.tasks.spawn(run_remote_root_coordinator(
             key,
             managed.clone(),
-            streams.clone(),
+            Arc::clone(&self.terminal_root),
             Arc::clone(&self.sessions),
             Arc::clone(&self.roots),
+            self.tasks.clone(),
             self.poll_interval,
             cmd_tx.clone(),
             cmd_rx,
@@ -232,14 +232,9 @@ impl RemoteFilesPoller {
         cmd_tx
     }
 
-    pub fn watch(
-        &self,
-        session_id: String,
-        managed: &ManagedFilesRoot,
-        streams: &TerminalStreamManager,
-    ) -> RemoteWatchSubscription {
+    pub fn watch(&self, session_id: String, managed: &ManagedFilesRoot) -> RemoteWatchSubscription {
         let sub_id = NEXT_SUB_ID.fetch_add(1, Ordering::Relaxed);
-        let cmd_tx = self.ensure_root_cmd_tx(managed, streams);
+        let cmd_tx = self.ensure_root_cmd_tx(managed);
         let (tx, rx) = mpsc::unbounded_channel();
         let _ = cmd_tx.send(PollerCmd::AddWatch {
             sub_id,
@@ -253,10 +248,9 @@ impl RemoteFilesPoller {
         &self,
         session_id: String,
         managed: &ManagedFilesRoot,
-        streams: &TerminalStreamManager,
     ) -> RemoteChangesSubscription {
         let sub_id = NEXT_SUB_ID.fetch_add(1, Ordering::Relaxed);
-        let cmd_tx = self.ensure_root_cmd_tx(managed, streams);
+        let cmd_tx = self.ensure_root_cmd_tx(managed);
         let (tx, rx) = mpsc::unbounded_channel();
         let _ = cmd_tx.send(PollerCmd::AddChanges {
             sub_id,
@@ -316,11 +310,12 @@ fn build_unavailable_snapshot(
 }
 
 async fn resolve_connected_machine(
-    streams: &TerminalStreamManager,
+    terminal_root: &Arc<dyn TerminalRootPort>,
     machine_id: &str,
 ) -> Option<ConnectedRemoteMachine> {
-    let cores = streams.list_core_sessions().await;
-    for (_, _, session) in cores {
+    let cores: Vec<CoreSessionRef> = terminal_root.list_core_sessions().await;
+    for entry in cores {
+        let session = entry.session;
         if let Ok(machines) = session.machine_list().await
             && let Some(m) = machines
                 .machines
@@ -330,7 +325,6 @@ async fn resolve_connected_machine(
             if m.state == MachineState::Connected {
                 return Some(ConnectedRemoteMachine {
                     session,
-                    machine_id: m.id,
                     machine_name: m.name,
                 });
             }
@@ -401,7 +395,7 @@ async fn fingerprint_remote_file(
 #[allow(clippy::too_many_arguments)]
 async fn execute_poll_cycle(
     managed: ManagedFilesRoot,
-    streams: TerminalStreamManager,
+    terminal_root: Arc<dyn TerminalRootPort>,
     open_paths: Vec<String>,
     prev_snapshot: Option<FilesChangesSnapshot>,
     prev_entries_by_path: HashMap<String, FilesChangeEntry>,
@@ -421,7 +415,7 @@ async fn execute_poll_cycle(
     let machine = tokio::select! {
         biased;
         _ = cancel.wait_for(|&c| c) => return None,
-        m = resolve_connected_machine(&streams, machine_id) => m,
+        m = resolve_connected_machine(&terminal_root, machine_id) => m,
     };
     if *cancel.borrow() {
         return None;
@@ -626,9 +620,10 @@ async fn execute_poll_cycle(
 async fn run_remote_root_coordinator(
     key: String,
     managed: ManagedFilesRoot,
-    streams: TerminalStreamManager,
+    terminal_root: Arc<dyn TerminalRootPort>,
     sessions: Arc<Mutex<SharedSessionState>>,
     roots: Arc<Mutex<HashMap<String, mpsc::UnboundedSender<PollerCmd>>>>,
+    tasks: TaskTracker,
     poll_interval: Duration,
     self_tx: mpsc::UnboundedSender<PollerCmd>,
     mut cmd_rx: mpsc::UnboundedReceiver<PollerCmd>,
@@ -692,16 +687,17 @@ async fn run_remote_root_coordinator(
             *in_flight_cancel = Some(tx);
 
             let managed_c = managed.clone();
-            let streams_c = streams.clone();
+            let terminal_root_c = Arc::clone(&terminal_root);
             let snap_c = last_snapshot.clone();
             let entries_c = last_entries_by_path.clone();
             let branch_c = last_branch.clone();
             let fps_c = open_fingerprints.clone();
             let cycle_tx_c = cycle_tx.clone();
-            tokio::spawn(async move {
+            let tasks_c = tasks.clone();
+            tasks_c.spawn(async move {
                 let outcome = execute_poll_cycle(
                     managed_c,
-                    streams_c,
+                    terminal_root_c,
                     open_paths,
                     snap_c,
                     entries_c,
@@ -887,9 +883,24 @@ async fn run_remote_root_coordinator(
 mod tests {
     use super::*;
 
+    struct NoCore;
+
+    impl TerminalRootPort for NoCore {
+        fn list_core_sessions(
+            &self,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<CoreSessionRef>> + Send + '_>>
+        {
+            Box::pin(async { Vec::new() })
+        }
+    }
+
     #[test]
     fn visibility_and_open_files_tracking_respects_session_isolation() {
-        let poller = RemoteFilesPoller::new(Duration::from_millis(50));
+        let poller = RemoteFilesPoller::new(
+            Duration::from_millis(50),
+            Arc::new(NoCore),
+            TaskTracker::new(),
+        );
         assert!(poller.is_session_visible("s1"));
         poller.set_visibility("s1", false);
         assert!(!poller.is_session_visible("s1"));
