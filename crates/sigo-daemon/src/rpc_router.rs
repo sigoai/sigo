@@ -47,7 +47,6 @@ use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::{AgentRpcService, DaemonRpcState};
 use crate::source_comparison_rpc::SourceComparison;
 use crate::workbench::Workbench;
-use crate::workspace_replica::rpc::WorkspaceReplica;
 use sigo_workbench::LayoutRpcService;
 use sigo_workbench::TerminalDirectoryRpcService;
 use sigo_workbench::WorktreeRpcService;
@@ -134,9 +133,9 @@ impl DaemonRouter {
             .with_service(PeerEnvironmentTargetServiceServer::new(
                 PeerEnvironmentTargetRpc::new(Arc::clone(state)),
             ))
-            .with_service(WorkspaceReplicaServiceServer::new(WorkspaceReplica::new(
-                Arc::clone(state),
-            )))
+            .with_service(WorkspaceReplicaServiceServer::new(
+                sigo_workspace_replica::WorkspaceReplicaRpc::new(state.workspace_replica.clone()),
+            ))
             .with_service(TerminalServiceServer::new(
                 sigo_terminal_streams::TerminalRpcService::new(
                     state.streams.stream_handle(),

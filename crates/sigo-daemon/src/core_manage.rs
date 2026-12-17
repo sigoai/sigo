@@ -1223,8 +1223,7 @@ mod tests {
         );
         let (layout, terminal_directory, worktree) =
             crate::workbench_wiring::build_managers(wb_config, &streams);
-        let workspace_replica =
-            crate::workspace_replica::WorkspaceReplicaManager::new(dir.clone(), None);
+        let workspace_replica = crate::new_workspace_replica_manager(&dir, None);
         let runtime = crate::runtime_supervisor::RuntimeSupervisor::new(
             crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 dir.clone(),

@@ -4,11 +4,12 @@ mod forwarder;
 mod handlers;
 
 use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::{Duration, Instant};
 
-use herdr_client::framing::Grid as CoreGrid;
 use herdr_client::types::Display as CoreDisplay;
 use sigo_channel::session::MuxStream;
 use sigo_records::records::{
@@ -20,7 +21,7 @@ use sigo_rpc::RpcContext;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc};
 
-use crate::control::{TerminalControlGroup, ViewerEntry};
+use crate::control::TerminalControlGroup;
 use crate::manager::TerminalStreams;
 use crate::stream::SharedTerminalStream;
 use crate::terminal_images::{MountImages, MountLandingCallbacks};
@@ -87,20 +88,22 @@ struct MountCallbacksImpl {
 }
 
 impl MountLandingCallbacks for MountCallbacksImpl {
-    fn holds(&self, epoch: u32) -> bool {
-        self.control.holds(self.viewer_id, epoch).is_ok()
+    fn holds(&self, epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        let control = Arc::clone(&self.control);
+        let viewer_id = self.viewer_id;
+        Box::pin(async move { control.holds(viewer_id, epoch).await.is_ok() })
     }
 
-    fn write(&self, epoch: u32, bytes: &[u8]) -> bool {
-        let g = self.control.state.lock_unpoisoned();
-        match &g.lease {
-            Some(lease)
-                if lease.viewer_id == self.viewer_id && !lease.suspended && g.epoch == epoch =>
-            {
-                lease.writer.send_input(bytes).is_ok()
-            }
-            _ => false,
-        }
+    fn write(&self, epoch: u32, bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+        let control = Arc::clone(&self.control);
+        let viewer_id = self.viewer_id;
+        let bytes = bytes.to_vec();
+        Box::pin(async move {
+            control
+                .send_input(viewer_id, epoch, &bytes, false)
+                .await
+                .is_ok()
+        })
     }
 
     fn reply_paste(&self, paste_id: u32, result: PasteResult) {
@@ -398,18 +401,17 @@ impl TerminalStreams {
                             let mut sg = shared.state.lock_unpoisoned();
                             sg.active_viewers += 1;
                         }
-                        {
-                            let mut cg = control.state.lock_unpoisoned();
-                            cg.viewers.push(ViewerEntry {
+                        control
+                            .connect(
                                 viewer_id,
-                                presence_key: presence_key.clone(),
-                                mount_id,
-                                holder: holder.clone(),
+                                presence_key.clone(),
+                                holder.clone(),
                                 visible,
-                                control_tx: ctrl_tx,
-                                images: Arc::clone(&images),
-                            });
-                        }
+                                mount_id,
+                                ctrl_tx,
+                                Arc::clone(&images),
+                            )
+                            .await;
                         if matches!(holder, ControlHolder::Device { .. }) {
                             let cb = self.inner.on_device_observe.lock_unpoisoned().clone();
                             if let Some(callback) = cb {
@@ -458,15 +460,17 @@ impl TerminalStreams {
                                 &out_tx,
                             );
                         }
-                        let ctrl = control.control_snapshot_for(
-                            viewer_id,
-                            &presence_key,
-                            mount_id,
-                            0,
-                            TakeResult::None,
-                        );
+                        let ctrl = control
+                            .control_snapshot_for(
+                                viewer_id,
+                                &presence_key,
+                                mount_id,
+                                0,
+                                TakeResult::None,
+                            )
+                            .await;
                         send_record(&ctrl, &mut state.encode_scratch, &out_tx);
-                        control.broadcast_control(Some(viewer_id), false);
+                        control.broadcast_control(Some(viewer_id), false).await;
 
                         // Spawn output & control forwarder for this mount (reusing its frame buffer).
                         let visible_flag = Arc::new(AtomicBool::new(visible));
@@ -552,26 +556,8 @@ impl TerminalStreams {
                         } else {
                             m.visibility_notify.notify_one();
                         }
-                        let epoch_bumped = {
-                            let mut cg = m.control.state.lock_unpoisoned();
-                            if let Some(v) =
-                                cg.viewers.iter_mut().find(|v| v.viewer_id == m.viewer_id)
-                            {
-                                v.visible = visible;
-                            }
-                            if !visible
-                                && let Some(lease) = cg.lease.as_mut()
-                                && lease.viewer_id == m.viewer_id
-                                && !lease.suspended
-                            {
-                                lease.suspended = true;
-                                cg.epoch = cg.epoch.saturating_add(1);
-                                true
-                            } else {
-                                false
-                            }
-                        };
-                        m.control.broadcast_control(None, epoch_bumped);
+                        let epoch_bumped = m.control.set_visibility(m.viewer_id, visible).await;
+                        m.control.broadcast_control(None, epoch_bumped).await;
                     }
                     UpstreamRecord::Take {
                         mount_id,
@@ -611,13 +597,16 @@ impl TerminalStreams {
                             );
                         }
                         if !allow_control {
-                            let reply = m.control.control_snapshot_for(
-                                m.viewer_id,
-                                &presence_key,
-                                mount_id,
-                                take_id,
-                                TakeResult::Unavailable,
-                            );
+                            let reply = m
+                                .control
+                                .control_snapshot_for(
+                                    m.viewer_id,
+                                    &presence_key,
+                                    mount_id,
+                                    take_id,
+                                    TakeResult::Unavailable,
+                                )
+                                .await;
                             let pending = send_record(&reply, &mut state.encode_scratch, &out_tx);
                             if let Some(started) = started_at {
                                 let elapsed_ms = started.elapsed().as_millis();
@@ -646,13 +635,16 @@ impl TerminalStreams {
                                 &m.display,
                             )
                             .await;
-                        let reply = m.control.control_snapshot_for(
-                            m.viewer_id,
-                            &presence_key,
-                            mount_id,
-                            take_id,
-                            take_result,
-                        );
+                        let reply = m
+                            .control
+                            .control_snapshot_for(
+                                m.viewer_id,
+                                &presence_key,
+                                mount_id,
+                                take_id,
+                                take_result,
+                            )
+                            .await;
                         let pending = send_record(&reply, &mut state.encode_scratch, &out_tx);
                         if let Some(started) = started_at {
                             let elapsed_ms = started.elapsed().as_millis();
@@ -667,7 +659,7 @@ impl TerminalStreams {
                             );
                         }
                         if broadcast_change {
-                            m.control.broadcast_control(Some(m.viewer_id), true);
+                            m.control.broadcast_control(Some(m.viewer_id), true).await;
                         }
                     }
                     UpstreamRecord::Resize {
@@ -688,39 +680,28 @@ impl TerminalStreams {
                             continue;
                         };
                         let is_visible = m.visible.load(Ordering::Acquire);
-                        let accepted = {
-                            let g = m.control.state.lock_unpoisoned();
-                            match &g.lease {
-                                Some(lease)
-                                    if lease.viewer_id == m.viewer_id
-                                        && !lease.suspended
-                                        && g.epoch == epoch =>
-                                {
-                                    lease.writer.send_resize(CoreGrid { cols, rows }).is_ok()
-                                }
-                                Some(lease)
-                                    if !is_visible
-                                        && lease.viewer_id == m.viewer_id
-                                        && lease.suspended =>
-                                {
-                                    lease.writer.send_resize(CoreGrid { cols, rows }).is_ok()
-                                }
-                                _ => false,
-                            }
-                        };
+                        let accepted = m
+                            .control
+                            .resize(m.viewer_id, is_visible, epoch, cols, rows)
+                            .await;
                         if !accepted {
-                            let ctrl = m.control.control_snapshot_for(
-                                m.viewer_id,
-                                &presence_key,
-                                mount_id,
-                                0,
-                                TakeResult::None,
-                            );
+                            let ctrl = m
+                                .control
+                                .control_snapshot_for(
+                                    m.viewer_id,
+                                    &presence_key,
+                                    mount_id,
+                                    0,
+                                    TakeResult::None,
+                                )
+                                .await;
                             send_record(&ctrl, &mut state.encode_scratch, &out_tx);
                         }
                     }
                     record => {
-                        state.handle_data_record(record, self, &out_tx, &presence_key, now_ms);
+                        state
+                            .handle_data_record(record, self, &out_tx, &presence_key, now_ms)
+                            .await;
                     }
                 }
             }

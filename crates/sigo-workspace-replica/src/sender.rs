@@ -9,9 +9,10 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, watch};
 
-use super::store::WorkspaceReplicaStore;
-use super::sync::ReplicaCredential;
-use super::types::{MOVE_TASK_MUTATION, MutationOutcome, WORKSPACE_MUTATION_RETENTION_MS};
+use crate::mutations::MutationOutcome;
+use crate::store::WorkspaceReplicaStore;
+use crate::sync::ReplicaCredential;
+use crate::types::{MOVE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS};
 
 const MUTATE_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const INITIAL_RETRY_MS: u64 = 250;

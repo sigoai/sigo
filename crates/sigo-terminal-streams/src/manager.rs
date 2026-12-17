@@ -8,9 +8,7 @@ use std::time::{Duration, Instant};
 
 use herdr_client::session::{AttachFrame, CoreSession, CoreTerminalChannel};
 use herdr_client::types::{MachineState, TerminalAttachParams};
-use sigo_records::records::{
-    ControlHolder, TerminalGrid, TerminalReference, TerminalResumeCursor, UnmountReason,
-};
+use sigo_records::records::{TerminalGrid, TerminalReference, TerminalResumeCursor, UnmountReason};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, broadcast, oneshot};
@@ -143,10 +141,9 @@ impl TerminalStreams {
         reference: &TerminalReference,
     ) -> Arc<TerminalControlGroup> {
         let mut map = self.inner.controls.lock().await;
-        Arc::clone(
-            map.entry(reference.clone())
-                .or_insert_with(|| Arc::new(TerminalControlGroup::new(false))),
-        )
+        Arc::clone(map.entry(reference.clone()).or_insert_with(|| {
+            Arc::new(TerminalControlGroup::spawn(self.inner.tasks.clone(), false))
+        }))
     }
 
     pub fn tracer(&self) -> &Arc<LatencyTracer> {
@@ -179,10 +176,7 @@ impl TerminalStreams {
         let Some(group) = group else {
             return false;
         };
-        let cg = group.state.lock_unpoisoned();
-        cg.viewers
-            .iter()
-            .any(|v| v.visible && matches!(v.holder, ControlHolder::Device { .. }))
+        group.is_observed_by_device().await
     }
 
     pub fn daemon_id(&self) -> String {
@@ -602,34 +596,12 @@ impl TerminalStreams {
             sg.active_viewers = sg.active_viewers.saturating_sub(1);
             sg.active_viewers == 0
         };
-        let (released_lease, control_empty) = {
-            let mut cg = control.state.lock_unpoisoned();
-            cg.viewers.retain(|v| v.viewer_id != viewer_id);
-            let released = if cg.lease.as_ref().is_some_and(|l| l.viewer_id == viewer_id) {
-                let was_active = cg.lease.as_ref().is_some_and(|l| !l.suspended);
-                if was_active {
-                    cg.epoch = cg.epoch.saturating_add(1);
-                }
-                cg.lease.take()
-            } else {
-                None
-            };
-            (released, cg.viewers.is_empty())
-        };
-        if let Some(lease) = released_lease {
-            let was_active = !lease.suspended;
-            lease.close();
-            if !control_empty {
-                control.broadcast_control(None, was_active);
-            }
-        } else if !control_empty {
-            control.broadcast_control(None, false);
-        }
-        if control_empty {
+        let outcome = control.disconnect(viewer_id).await;
+        if outcome.viewers_empty && control.is_empty().await {
             let mut controls = self.inner.controls.lock().await;
             if controls
                 .get(&stream.reference)
-                .is_some_and(|c| c.state.lock_unpoisoned().viewers.is_empty())
+                .is_some_and(|existing| Arc::ptr_eq(existing, control))
             {
                 controls.remove(&stream.reference);
             }

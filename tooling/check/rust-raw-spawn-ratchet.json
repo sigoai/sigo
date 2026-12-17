@@ -15,7 +15,6 @@
     "crates/sigo-daemon/src/notifications/mod.rs": 1,
     "crates/sigo-daemon/src/remote_computer.rs": 5,
     "crates/sigo-daemon/src/runtime_supervisor.rs": 5,
-    "crates/sigo-daemon/src/workspace_replica/mod.rs": 5,
     "crates/sigo-rpc/src/client.rs": 1,
     "crates/sigo-rpc/src/trace.rs": 1,
     "crates/sigo-runtime/src/turns/adapters/mcp_bridge.rs": 2,

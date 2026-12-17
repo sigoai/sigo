@@ -42,7 +42,7 @@ use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
 use crate::streams::TerminalStreamManager;
-use crate::workspace_replica::WorkspaceReplicaManager;
+use sigo_workspace_replica::WorkspaceReplicaManager;
 use sigo_files::FilesManager;
 use sigo_host_core::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,

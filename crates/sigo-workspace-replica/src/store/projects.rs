@@ -1,0 +1,331 @@
+use std::collections::HashMap;
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::Value;
+use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_store::StoreError;
+use sigo_types::time::UnixMs;
+
+use super::helpers::*;
+use super::outbox::{is_receipt_revoked, read_mutation_overlay};
+use crate::model::{ProjectListSnapshot, ProjectViewSnapshot, ReadContentError};
+use crate::mutations::CacheInfo;
+use crate::optimistic::{effective_task_project_id, optimistic_task_rows};
+use crate::project_validation::{
+    can_restore_project, create_workspace_project_from_payload, update_fields_from_payload,
+};
+use crate::projects::{
+    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, RESTORE_PROJECT_MUTATION,
+    UPDATE_PROJECT_MUTATION,
+};
+use crate::projects::{
+    ProjectOverlay, WorkspaceProject, apply_project_overlay, matching_workspace_projects,
+    sort_workspace_projects, task_project_progress,
+};
+use crate::store::WorkspaceReplicaStore;
+use crate::store::invalid_data;
+use crate::types::{
+    CREATE_TASK_MUTATION, PROJECTS_COLLECTION, TaskRow, TaskStatusCategory, TaskStatusRow,
+    UPDATE_TASK_MUTATION, WorkspaceReplicaScope,
+};
+
+impl WorkspaceReplicaStore {
+    pub fn read_project_list(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+    ) -> Result<Result<ProjectListSnapshot, ReadContentError>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let account_id = scope.account_id.as_str().to_owned();
+        let workspace_id = workspace_id.to_owned();
+        self.backend.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            }
+            let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            };
+            let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+            else {
+                return Ok(Err(ReadContentError::SyncPending));
+            };
+            let cache = CacheInfo {
+                synced_at: UnixMs(synced_at),
+                age_ms: (self.now_ms() - synced_at).max(0),
+            };
+            let mut projects: Vec<WorkspaceProject> =
+                read_projected_project_rows(conn, &scope_id, &account_id, &workspace, seq, None)?
+                    .into_iter()
+                    .filter(|p| p.deleted_at.is_none())
+                    .collect();
+            sort_workspace_projects(&mut projects);
+            Ok(Ok(ProjectListSnapshot {
+                workspace,
+                projects,
+                cache,
+            }))
+        })
+    }
+    pub fn read_project_view(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        reference: &str,
+    ) -> Result<Result<ProjectViewSnapshot, ReadContentError>, StoreError> {
+        let scope_id = scope.scope_key();
+        let receipt_id = scope.receipt_id.clone();
+        let account_id = scope.account_id.as_str().to_owned();
+        let workspace_id = workspace_id.to_owned();
+        let reference = reference.to_owned();
+        self.backend.read(|conn| {
+            if is_receipt_revoked(conn, &scope_id, receipt_id.as_deref())? {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            }
+            let Some(workspace) = read_workspace_tx(conn, &scope_id, &workspace_id)? else {
+                return Ok(Err(ReadContentError::WorkspaceUnavailable));
+            };
+            let Some((seq, synced_at)) = read_task_checkpoint(conn, &scope_id, &workspace.id)?
+            else {
+                return Ok(Err(ReadContentError::SyncPending));
+            };
+            let cache = CacheInfo {
+                synced_at: UnixMs(synced_at),
+                age_ms: (self.now_ms() - synced_at).max(0),
+            };
+            let projects =
+                read_projected_project_rows(conn, &scope_id, &account_id, &workspace, seq, None)?;
+            let matches = matching_workspace_projects(&projects, &reference);
+            if matches.len() != 1 {
+                return Ok(Err(ReadContentError::ProjectNotFound));
+            }
+            let project = matches[0].clone();
+
+            let overlay = if workspace.role == WorkspaceRole::Guest {
+                Vec::new()
+            } else {
+                read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+            };
+            let statuses = read_task_statuses(conn, &scope_id, &workspace.id)?;
+            let raw_tasks = read_all_tasks(conn, &scope_id, &workspace)?;
+            let projected_tasks = optimistic_task_rows(raw_tasks, &statuses, &overlay, &account_id);
+            let effective_tasks = if projected_tasks.iter().any(|t| t.parent_task_id.is_some()) {
+                let by_id: HashMap<String, TaskRow> = projected_tasks
+                    .iter()
+                    .map(|t| (t.id.clone(), t.clone()))
+                    .collect();
+                let mut rows = Vec::with_capacity(projected_tasks.len());
+                for mut task in projected_tasks {
+                    if task.parent_task_id.is_some() {
+                        task.project_id =
+                            effective_task_project_id(&task, |id| by_id.get(id).cloned());
+                    }
+                    rows.push(task);
+                }
+                rows
+            } else {
+                projected_tasks
+            };
+            let progress = task_project_progress(&project.id, &effective_tasks, &statuses);
+
+            Ok(Ok(ProjectViewSnapshot {
+                workspace,
+                project,
+                progress,
+                cache,
+            }))
+        })
+    }
+}
+
+pub(super) fn read_projected_project_rows(
+    conn: &Connection,
+    scope_id: &str,
+    account_id: &str,
+    workspace: &Workspace,
+    seq: i64,
+    project_id: Option<&str>,
+) -> Result<Vec<WorkspaceProject>, StoreError> {
+    let mut projected: HashMap<String, WorkspaceProject> = HashMap::new();
+    if let Some(pid) = project_id {
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT data FROM replica_entities
+                 WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
+                params![scope_id, workspace.id, PROJECTS_COLLECTION, pid],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(text) = raw {
+            let project = serde_json::from_str::<WorkspaceProject>(&text)
+                .map_err(|err| invalid_data(format!("invalid project row: {err}")))?
+                .with_default_short_id();
+            projected.insert(project.id.clone(), project);
+        }
+    } else {
+        let mut stmt = conn.prepare(
+            "SELECT data FROM replica_entities
+             WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
+        )?;
+        let rows = stmt.query_map(params![scope_id, workspace.id, PROJECTS_COLLECTION], |r| {
+            r.get::<_, String>(0)
+        })?;
+        for raw in rows {
+            let text = raw?;
+            let project = serde_json::from_str::<WorkspaceProject>(&text)
+                .map_err(|err| invalid_data(format!("invalid project row: {err}")))?
+                .with_default_short_id();
+            projected.insert(project.id.clone(), project);
+        }
+    }
+
+    if workspace.role == WorkspaceRole::Guest {
+        return Ok(projected.into_values().collect());
+    }
+
+    let overlay = read_mutation_overlay(conn, scope_id, &workspace.id, seq)?;
+    if overlay.is_empty() {
+        return Ok(projected.into_values().collect());
+    }
+
+    let mut statuses: Option<Vec<TaskStatusRow>> = None;
+    let mut task_rows: HashMap<String, Option<TaskRow>> = HashMap::new();
+
+    for entry in &overlay {
+        let mtype = entry.mutation.mutation_type.as_str();
+        if mtype == CREATE_TASK_MUTATION || mtype == UPDATE_TASK_MUTATION {
+            if statuses.is_none() {
+                statuses = Some(read_task_statuses(conn, scope_id, &workspace.id)?);
+            }
+            let status_list = statuses.as_deref().unwrap_or(&[]);
+            let Some(tid) = entry.mutation.payload.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            let previous = load_cached_task(conn, scope_id, workspace, &mut task_rows, tid);
+            let seed = previous.clone().into_iter().collect();
+            let Some(next) =
+                optimistic_task_rows(seed, status_list, std::slice::from_ref(entry), account_id)
+                    .into_iter()
+                    .next()
+            else {
+                continue;
+            };
+            let prev_started = previous.as_ref().is_some_and(|p| {
+                status_list
+                    .iter()
+                    .find(|s| s.id == p.status_id)
+                    .is_some_and(|s| s.category == TaskStatusCategory::Started)
+            });
+            let next_started = status_list
+                .iter()
+                .find(|s| s.id == next.status_id)
+                .is_some_and(|s| s.category == TaskStatusCategory::Started);
+            task_rows.insert(next.id.clone(), Some(next.clone()));
+
+            if next.deleted_at.is_none() && !prev_started && next_started {
+                let target_pid = effective_task_project_id(&next, |parent_id| {
+                    load_cached_task(conn, scope_id, workspace, &mut task_rows, parent_id)
+                });
+                if let Some(pid) = target_pid
+                    && let Some(project) = projected.get(&pid).cloned()
+                {
+                    let updated = apply_project_overlay(
+                        &project,
+                        ProjectOverlay::AutoStart {
+                            now: next.updated_at,
+                        },
+                    );
+                    projected.insert(pid, updated);
+                }
+            }
+            continue;
+        }
+
+        if !matches!(
+            mtype,
+            CREATE_PROJECT_MUTATION
+                | UPDATE_PROJECT_MUTATION
+                | DELETE_PROJECT_MUTATION
+                | RESTORE_PROJECT_MUTATION
+        ) {
+            continue;
+        }
+        let Some(id) = entry.mutation.payload.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if let Some(filter_id) = project_id
+            && filter_id != id
+        {
+            continue;
+        }
+        let accepted: Option<WorkspaceProject> = entry
+            .result
+            .as_ref()
+            .and_then(|r| r.get("project"))
+            .and_then(|v| serde_json::from_value::<WorkspaceProject>(v.clone()).ok())
+            .map(WorkspaceProject::with_default_short_id);
+        let now = accepted
+            .as_ref()
+            .map(|p| p.updated_at)
+            .unwrap_or(entry.queued_at);
+        let existing = projected.get(id).cloned();
+
+        match mtype {
+            CREATE_PROJECT_MUTATION if existing.is_none() => {
+                if let Some(proj) = accepted.or_else(|| {
+                    create_workspace_project_from_payload(
+                        &entry.mutation.payload,
+                        Some(account_id),
+                        now,
+                    )
+                }) {
+                    projected.insert(id.to_owned(), proj);
+                }
+            }
+            UPDATE_PROJECT_MUTATION => {
+                if let Some(current) = existing
+                    && let Some(fields) = update_fields_from_payload(&entry.mutation.payload)
+                {
+                    projected.insert(
+                        id.to_owned(),
+                        apply_project_overlay(&current, ProjectOverlay::Update { now, fields }),
+                    );
+                }
+            }
+            DELETE_PROJECT_MUTATION => {
+                if let Some(current) = existing {
+                    let actor_id = accepted
+                        .as_ref()
+                        .and_then(|p| p.deleted_by.clone())
+                        .or_else(|| Some(account_id.to_owned()));
+                    let actor_name = accepted.as_ref().and_then(|p| p.deleted_by_name.clone());
+                    projected.insert(
+                        id.to_owned(),
+                        apply_project_overlay(
+                            &current,
+                            ProjectOverlay::Delete {
+                                now,
+                                actor_id,
+                                actor_name,
+                            },
+                        ),
+                    );
+                }
+            }
+            RESTORE_PROJECT_MUTATION => {
+                if let Some(current) = existing
+                    && (accepted.is_some()
+                        || can_restore_project(&current, Some(account_id), workspace.role, now))
+                {
+                    projected.insert(
+                        id.to_owned(),
+                        apply_project_overlay(&current, ProjectOverlay::Restore { now }),
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    Ok(projected.into_values().collect())
+}

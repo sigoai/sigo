@@ -7,13 +7,6 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
-use sigo_daemon::workspace_replica::sort_key::{
-    create_document_id, document_link_reference, find_linked_document, generate_trailing_sort_key,
-};
-use sigo_daemon::workspace_replica::types::{
-    CREATE_DOCUMENT_MUTATION, CacheInfo, ReplicaMutation, WorkspaceDocument,
-    WorkspaceDocumentListItem, validate_replica_mutation,
-};
 #[cfg(unix)]
 use sigo_platform::tty::{RawMode, RawTerminalGuard};
 use sigo_service_client::documents::{
@@ -22,6 +15,11 @@ use sigo_service_client::documents::{
 };
 use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
 use sigo_service_client::{ServiceClient, ServiceError};
+use sigo_workspace_replica::{
+    CREATE_DOCUMENT_MUTATION, CacheInfo, ReplicaMutation, WorkspaceDocument,
+    WorkspaceDocumentListItem, create_document_id, document_link_reference, find_linked_document,
+    generate_trailing_sort_key, validate_replica_mutation,
+};
 use uuid::Uuid;
 
 use crate::account::resolve_account;
@@ -828,7 +826,7 @@ mod tests {
     use super::*;
 
     fn sample_doc(id: &str, title: &str) -> WorkspaceDocumentListItem {
-        sigo_daemon::workspace_replica::types::create_workspace_document_list_item(
+        sigo_workspace_replica::create_workspace_document_list_item(
             id.to_owned(),
             title.to_owned(),
             None,

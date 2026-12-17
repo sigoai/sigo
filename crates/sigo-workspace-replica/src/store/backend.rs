@@ -1,0 +1,73 @@
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use rusqlite::Connection;
+use sigo_store::SqliteStore;
+use sigo_types::sync::MutexExt;
+
+use crate::schema::REPLICA_SCHEMA_PLAN;
+use crate::store::outbox;
+
+#[derive(Clone)]
+pub enum StoreBackend {
+    File(SqliteStore),
+    Memory(Arc<Mutex<Option<Connection>>>),
+}
+
+impl StoreBackend {
+    pub fn open_in_memory(now_ms: i64) -> Result<Self, sigo_store::StoreError> {
+        let mut conn = Connection::open_in_memory()?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA cache_size = -2048;")?;
+        let probe = std::env::temp_dir().join(format!(
+            "sigo-workspace-replica-rehearsal-{}.sqlite",
+            uuid::Uuid::new_v4()
+        ));
+        sigo_store::migrations::rehearse_and_apply(&probe, &mut conn, &REPLICA_SCHEMA_PLAN)?;
+        conn.execute_batch("PRAGMA secure_delete = ON;")?;
+        outbox::upgrade_task_outbox_tx(&conn, now_ms)?;
+        Ok(Self::Memory(Arc::new(Mutex::new(Some(conn)))))
+    }
+
+    pub fn read<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
+    where
+        F: FnOnce(&Connection) -> Result<R, sigo_store::StoreError>,
+    {
+        match self {
+            Self::File(store) => store.read(f),
+            Self::Memory(conn) => {
+                let guard = conn.lock_unpoisoned();
+                let Some(ref conn) = *guard else {
+                    return Err(sigo_store::StoreError::WriterClosed);
+                };
+                f(conn)
+            }
+        }
+    }
+
+    pub fn write<R, F>(&self, f: F) -> Result<R, sigo_store::StoreError>
+    where
+        R: Send + 'static,
+        F: FnOnce(&mut Connection) -> Result<R, sigo_store::StoreError> + Send + 'static,
+    {
+        match self {
+            Self::File(store) => store.write(f),
+            Self::Memory(conn) => {
+                let mut guard = conn.lock_unpoisoned();
+                let Some(ref mut conn) = *guard else {
+                    return Err(sigo_store::StoreError::WriterClosed);
+                };
+                f(conn)
+            }
+        }
+    }
+
+    pub fn close(&self) {
+        match self {
+            Self::File(store) => store.close(),
+            Self::Memory(conn) => {
+                let _ = conn.lock_unpoisoned().take();
+            }
+        }
+    }
+}
