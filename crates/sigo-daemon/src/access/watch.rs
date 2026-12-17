@@ -8,6 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
+use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 
 struct DeviceWatchSlot {
@@ -39,7 +40,7 @@ impl AccessRevocationWatch {
     /// session count (used for `online` status reporting). Calling [`DeviceSessionWatch::revoked`]
     /// resolves immediately when [`Self::notify_revoked`] is invoked for `device_id`.
     pub fn watch_device(&self, device_id: &str) -> DeviceSessionWatch {
-        let mut guard = self.inner.lock().expect("access watch lock poisoned");
+        let mut guard = self.inner.lock_unpoisoned();
         let next_gen = guard.next_generation.wrapping_add(1).max(1);
         guard.next_generation = next_gen;
 
@@ -81,7 +82,7 @@ impl AccessRevocationWatch {
     /// and re-enrolled, new sessions receive a clean un-triggered watch channel.
     pub fn notify_revoked(&self, device_id: &str) {
         let removed = {
-            let mut guard = self.inner.lock().expect("access watch lock poisoned");
+            let mut guard = self.inner.lock_unpoisoned();
             guard.slots.remove(device_id)
         };
         if let Some(slot) = removed {
@@ -91,7 +92,7 @@ impl AccessRevocationWatch {
 
     /// Returns the set of `device_id`s that currently hold at least one live session watch.
     pub fn online_device_ids(&self) -> HashSet<String> {
-        let guard = self.inner.lock().expect("access watch lock poisoned");
+        let guard = self.inner.lock_unpoisoned();
         guard
             .slots
             .iter()
@@ -104,7 +105,7 @@ impl AccessRevocationWatch {
         if generation == 0 {
             return;
         }
-        let mut guard = self.inner.lock().expect("access watch lock poisoned");
+        let mut guard = self.inner.lock_unpoisoned();
         let remove = if let Some(slot) = guard.slots.get_mut(device_id) {
             if slot.generation == generation {
                 slot.active_watchers = slot.active_watchers.saturating_sub(1);
