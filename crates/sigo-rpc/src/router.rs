@@ -1,13 +1,18 @@
-//! Router for generated services. One instance serves every connection of a process.
+//! Router for generated services and declarative raw binary streams. One instance serves every
+//! connection of a process.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::sync::Arc;
 
 use sigo_channel::session::MuxStream;
 
-use crate::authorize::RpcAuthorizer;
-use crate::server::{MethodTable, RpcCall, RpcHandlerFuture, dispatch_rpc_stream};
-use crate::wire::Trailer;
+use crate::authorize::{RpcAuthorizer, authorize_policy};
+use crate::server::{
+    MethodTable, RawStreamFuture, ResolvedStream, RpcCall, RpcContext, RpcHandlerFuture,
+    dispatch_rpc_stream,
+};
+use crate::wire::{AuthPolicy, Trailer};
 
 /// One generated service behind the only point where its type is erased.
 pub trait ServiceDispatcher<A: RpcAuthorizer>: Send + Sync + 'static {
@@ -27,12 +32,24 @@ pub trait ServiceDispatcher<A: RpcAuthorizer>: Send + Sync + 'static {
     ) -> Result<Option<RpcHandlerFuture>, Trailer>;
 }
 
-/// Generated services by name, with the authorizer that guards them.
+type ErasedRawStreamHandler<A> = Arc<
+    dyn Fn(Arc<MuxStream>, &<A as RpcAuthorizer>::Caller, RpcContext) -> RawStreamFuture
+        + Send
+        + Sync,
+>;
+
+struct RawStreamEntry<A: RpcAuthorizer> {
+    policy: AuthPolicy,
+    handler: ErasedRawStreamHandler<A>,
+}
+
+/// Generated services and declarative raw streams by name, with the authorizer that guards them.
 ///
 /// Build it once at startup and share it between connections. A connection adds only its caller.
 pub struct RpcRouter<A: RpcAuthorizer> {
     authorizer: A,
     services: HashMap<&'static str, Arc<dyn ServiceDispatcher<A>>>,
+    raw_streams: HashMap<&'static str, RawStreamEntry<A>>,
 }
 
 impl<A: RpcAuthorizer> RpcRouter<A> {
@@ -40,6 +57,7 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
         Self {
             authorizer,
             services: HashMap::new(),
+            raw_streams: HashMap::new(),
         }
     }
 
@@ -51,10 +69,35 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
         self
     }
 
-    /// Serves a single incoming client-opened RPC stream to completion.
+    /// Registers a raw binary stream (such as rev-7 terminal records) under its full method `path`
+    /// with a declarative [`AuthPolicy`]. The stream shares the router's authorization, revocation
+    /// cancellation, and tracing span pipeline, while owning raw mux framing after authorization.
+    pub fn register_raw_stream<F, Fut>(
+        &mut self,
+        path: &'static str,
+        policy: AuthPolicy,
+        handler: F,
+    ) -> &mut Self
+    where
+        F: Fn(Arc<MuxStream>, &A::Caller, RpcContext) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        self.raw_streams.insert(
+            path,
+            RawStreamEntry {
+                policy,
+                handler: Arc::new(move |stream, caller, ctx| {
+                    Box::pin(handler(stream, caller, ctx))
+                }),
+            },
+        );
+        self
+    }
+
+    /// Serves a single incoming client-opened RPC or raw stream to completion.
     ///
     /// `unmigrated` serves the services that have no generated implementation yet. A method of a
-    /// registered service never reaches it.
+    /// registered service or raw stream never reaches it.
     pub async fn dispatch_stream(
         &self,
         stream: MuxStream,
@@ -62,8 +105,9 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
         unmigrated: Option<&MethodTable>,
     ) {
         let caller_kind = self.authorizer.caller_kind(caller);
-        dispatch_rpc_stream(stream, caller_kind, &|call| {
-            self.resolve(call, caller, unmigrated)
+        let revocation = self.authorizer.revocation_signal(caller);
+        dispatch_rpc_stream(stream, caller_kind, revocation, &|call, raw_stream| {
+            self.resolve(call, raw_stream, caller, unmigrated)
         })
         .await;
     }
@@ -71,16 +115,31 @@ impl<A: RpcAuthorizer> RpcRouter<A> {
     fn resolve(
         &self,
         call: RpcCall,
+        raw_stream: &Arc<MuxStream>,
         caller: &A::Caller,
         unmigrated: Option<&MethodTable>,
-    ) -> Result<Option<RpcHandlerFuture>, Trailer> {
+    ) -> Result<Option<ResolvedStream>, Trailer> {
         // The call owns the path, and the dispatcher takes the call.
         let path = call.context.method.clone();
+        // Raw streams take precedence over generated services that share a service prefix
+        // (e.g. `TerminalService/Records` alongside `TerminalService` RPCs).
+        if let Some(raw) = self.raw_streams.get(path.as_str()) {
+            authorize_policy(&self.authorizer, raw.policy, caller, call.context.clone())?;
+            return Ok(Some(ResolvedStream::Raw((raw.handler)(
+                Arc::clone(raw_stream),
+                caller,
+                call.context,
+            ))));
+        }
         if let Some((service, method)) = path.rsplit_once('/')
             && let Some(dispatcher) = self.services.get(service)
         {
-            return dispatcher.dispatch(method, &self.authorizer, caller, call);
+            return dispatcher
+                .dispatch(method, &self.authorizer, caller, call)
+                .map(|opt| opt.map(ResolvedStream::Rpc));
         }
-        Ok(unmigrated.and_then(|methods| methods.resolve(call)))
+        Ok(unmigrated
+            .and_then(|methods| methods.resolve(call))
+            .map(ResolvedStream::Rpc))
     }
 }

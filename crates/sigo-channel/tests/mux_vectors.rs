@@ -650,3 +650,42 @@ async fn noise_session_rekeys_after_one_hour_and_continues_working() {
     s.send(b"after-1h-rekey".to_vec()).await.unwrap();
     assert_eq!(r.recv().await.unwrap().unwrap(), b"after-1h-rekey");
 }
+
+#[tokio::test]
+async fn dropped_recv_clears_reader_and_drains_cleanly_without_leaking_buffers() {
+    let (client, host) = memory_carrier_pair(MAX_SECURE_CHANNEL_FRAME);
+    let init = MuxSession::open_local(client, SessionRole::Initiator, SessionOptions::default());
+    let resp = MuxSession::open_local(host, SessionRole::Responder, SessionOptions::default());
+
+    let client_stream = init
+        .open_stream(StreamOptions::new(StreamPriority::Control))
+        .unwrap();
+    let server_stream = resp.accept_stream().await.unwrap();
+
+    // Start a pending recv() and cancel it before any data arrives.
+    let cancelled = tokio::time::timeout(Duration::from_millis(10), server_stream.recv()).await;
+    assert!(cancelled.is_err());
+
+    // Subsequent recv() must succeed (not InvalidData) and deliver the peer's message cleanly.
+    client_stream.send(b"after-cancel".to_vec()).await.unwrap();
+    client_stream.close();
+    assert_eq!(
+        server_stream.recv().await.unwrap().as_deref(),
+        Some(b"after-cancel".as_slice())
+    );
+    assert_eq!(server_stream.recv().await.unwrap(), None);
+    server_stream.close();
+    assert_eq!(client_stream.recv().await.unwrap(), None);
+
+    // Wait briefly for both sessions to retire the stream and release all buffered bytes.
+    for _ in 0..50 {
+        if init.active_stream_count() == 0 && resp.active_stream_count() == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(init.active_stream_count(), 0);
+    assert_eq!(resp.active_stream_count(), 0);
+    assert_eq!(init.buffered_bytes(), 0);
+    assert_eq!(resp.buffered_bytes(), 0);
+}

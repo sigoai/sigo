@@ -1,8 +1,10 @@
 //! Capability contexts: the proof of authorization that a generated handler receives (ADR-0081
 //! section 4).
 
+use tokio::sync::watch;
+
 use crate::server::RpcContext;
-use crate::wire::Trailer;
+use crate::wire::{AuthPolicy, StatusCode, Trailer};
 
 /// Proof that one caller passed one [`AuthPolicy`](crate::AuthPolicy).
 pub trait RpcCapability: Send + 'static {
@@ -34,6 +36,12 @@ pub trait RpcAuthorizer: Send + Sync + 'static {
 
     /// Kind of peer for the tracing span, such as `local` or `relay`. Never an identity.
     fn caller_kind(&self, caller: &Self::Caller) -> &'static str;
+
+    /// Optional revocation signal for `caller`. When the watched value becomes `true`, every active
+    /// call and raw stream of this caller is cancelled immediately.
+    fn revocation_signal(&self, _caller: &Self::Caller) -> Option<watch::Receiver<bool>> {
+        None
+    }
 
     fn authorize_public(
         &self,
@@ -73,4 +81,34 @@ pub trait RpcAuthorizer: Send + Sync + 'static {
 
     /// Extra check for a method with `requires_remote_write`, after its policy has passed.
     fn authorize_remote_write(&self, caller: &Self::Caller) -> Result<(), Trailer>;
+}
+
+/// Checks `caller` against a declarative [`AuthPolicy`] using `authorizer`.
+pub(crate) fn authorize_policy<A: RpcAuthorizer>(
+    authorizer: &A,
+    policy: AuthPolicy,
+    caller: &A::Caller,
+    context: RpcContext,
+) -> Result<(), Trailer> {
+    match policy {
+        AuthPolicy::Unspecified => Err(Trailer::error(
+            StatusCode::PermissionDenied,
+            "permission_denied",
+            "Unspecified authorization policy.",
+        )),
+        AuthPolicy::PublicNegotiation => authorizer.authorize_public(caller, context).map(|_| ()),
+        AuthPolicy::LocalOwner => authorizer
+            .authorize_local_owner(caller, context)
+            .map(|_| ()),
+        AuthPolicy::RelayDevice => authorizer
+            .authorize_relay_device(caller, context)
+            .map(|_| ()),
+        AuthPolicy::TrustedRelayDevice => authorizer
+            .authorize_trusted_relay(caller, context)
+            .map(|_| ()),
+        AuthPolicy::Workbench => authorizer.authorize_workbench(caller, context).map(|_| ()),
+        AuthPolicy::InternalRuntime => authorizer
+            .authorize_runtime_internal(caller, context)
+            .map(|_| ()),
+    }
 }
