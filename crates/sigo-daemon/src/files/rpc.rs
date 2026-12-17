@@ -107,21 +107,17 @@ fn revoked_trailer() -> Trailer {
     )
 }
 
-async fn wait_revoked(rx: &mut Option<watch::Receiver<bool>>) {
-    if let Some(rx) = rx {
-        let _ = rx.wait_for(|&revoked| revoked).await;
+fn cancelled_trailer(ctx: &RpcContext) -> Trailer {
+    if ctx.is_revoked() {
+        revoked_trailer()
     } else {
-        std::future::pending::<()>().await;
+        FilesError::cancelled().into_trailer()
     }
 }
 
-fn is_revoked_now(rx: &Option<watch::Receiver<bool>>) -> bool {
-    rx.as_ref().is_some_and(|r| *r.borrow())
-}
-
 /// Runs a cancellable Files future for an already-authorized `WorkbenchCtx` caller with combined
-/// mux cancellation (`ctx`), explicit `CancelOperation`, `AccessRevocationWatch` immediate
-/// teardown, and server deadline.
+/// mux cancellation (`ctx`, including automatic device revocation), explicit `CancelOperation`,
+/// and server deadline.
 async fn run_cancellable<T, F>(
     state: &DaemonRpcState,
     caller: &SessionCaller,
@@ -136,11 +132,8 @@ where
     )
         -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, FilesError>> + Send>>,
 {
-    let mut revocation_rx = caller
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
-    if is_revoked_now(&revocation_rx) {
-        return Err(revoked_trailer());
+    if ctx.is_cancelled() {
+        return Err(cancelled_trailer(ctx));
     }
     if let Some(relay) = caller.relay_context() {
         relay.record_activity(&state.access);
@@ -161,11 +154,7 @@ where
         },
         _ = ctx.cancelled() => {
             let _ = op_tx.send(true);
-            Err(FilesError::cancelled().into_trailer())
-        }
-        _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
-            let _ = op_tx.send(true);
-            Err(revoked_trailer())
+            Err(cancelled_trailer(ctx))
         }
     }
 }
@@ -512,12 +501,8 @@ async fn handle_read_file_stream(
     state: &DaemonRpcState,
 ) -> Result<(), Trailer> {
     let ctx = caller.call();
-    let mut revocation_rx = caller
-        .caller()
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
-    if is_revoked_now(&revocation_rx) {
-        return Err(revoked_trailer());
+    if ctx.is_cancelled() {
+        return Err(cancelled_trailer(ctx));
     }
     if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
@@ -560,14 +545,10 @@ async fn handle_read_file_stream(
             }
             _ = ctx.cancelled() => {
                 let _ = op_tx.send(true);
-                return Err(FilesError::cancelled().into_trailer());
+                return Err(cancelled_trailer(&ctx));
             }
             _ = op_rx.wait_for(|&c| c) => {
                 return Err(FilesError::cancelled().into_trailer());
-            }
-            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
-                let _ = op_tx.send(true);
-                return Err(revoked_trailer());
             }
         }
     };
@@ -580,16 +561,7 @@ async fn handle_read_file_stream(
             partial: prepared.partial,
         })),
     };
-    if send_guarded(
-        &resp,
-        &meta_frame,
-        ctx,
-        &mut op_rx,
-        &mut revocation_rx,
-        Some(deadline_at),
-    )
-    .await?
-    {
+    if send_guarded(&resp, &meta_frame, ctx, &mut op_rx, Some(deadline_at)).await? {
         return Ok(());
     }
 
@@ -600,10 +572,10 @@ async fn handle_read_file_stream(
             let mut offset = 0usize;
             let mut seq = 0u64;
             while offset < total_len {
-                if is_revoked_now(&revocation_rx) {
-                    return Err(revoked_trailer());
+                if ctx.is_cancelled() {
+                    return Err(cancelled_trailer(&ctx));
                 }
-                if *op_rx.borrow() || ctx.is_cancelled() {
+                if *op_rx.borrow() {
                     return Err(FilesError::cancelled().into_trailer());
                 }
                 let end = (offset + FILES_CHUNK_BYTES).min(total_len);
@@ -616,16 +588,7 @@ async fn handle_read_file_stream(
                         done,
                     })),
                 };
-                if send_guarded(
-                    &resp,
-                    &chunk_msg,
-                    ctx,
-                    &mut op_rx,
-                    &mut revocation_rx,
-                    Some(deadline_at),
-                )
-                .await?
-                {
+                if send_guarded(&resp, &chunk_msg, ctx, &mut op_rx, Some(deadline_at)).await? {
                     return Ok(());
                 }
                 offset = end;
@@ -637,26 +600,16 @@ async fn handle_read_file_stream(
             // Peek one chunk ahead so we can accurately mark `done = true` on the final chunk.
             let mut seq = 0u64;
             let mut offset = 0u64;
-            let mut current =
-                match recv_chunk_guarded(&mut rx, ctx, &mut op_rx, &mut revocation_rx, deadline_at)
-                    .await
-                {
-                    Ok(v) => v,
-                    Err(err) => {
-                        let _ = cancel_tx.send(true);
-                        return Err(err);
-                    }
-                };
+            let mut current = match recv_chunk_guarded(&mut rx, ctx, &mut op_rx, deadline_at).await
+            {
+                Ok(v) => v,
+                Err(err) => {
+                    let _ = cancel_tx.send(true);
+                    return Err(err);
+                }
+            };
             while let Some(chunk_bytes) = current {
-                let next = match recv_chunk_guarded(
-                    &mut rx,
-                    ctx,
-                    &mut op_rx,
-                    &mut revocation_rx,
-                    deadline_at,
-                )
-                .await
-                {
+                let next = match recv_chunk_guarded(&mut rx, ctx, &mut op_rx, deadline_at).await {
                     Ok(v) => v,
                     Err(err) => {
                         let _ = cancel_tx.send(true);
@@ -673,15 +626,8 @@ async fn handle_read_file_stream(
                         done,
                     })),
                 };
-                if let Err(err) = send_guarded(
-                    &resp,
-                    &chunk_msg,
-                    ctx,
-                    &mut op_rx,
-                    &mut revocation_rx,
-                    Some(deadline_at),
-                )
-                .await
+                if let Err(err) =
+                    send_guarded(&resp, &chunk_msg, ctx, &mut op_rx, Some(deadline_at)).await
                 {
                     let _ = cancel_tx.send(true);
                     return Err(err);
@@ -699,19 +645,17 @@ async fn recv_chunk_guarded(
     rx: &mut tokio::sync::mpsc::Receiver<Result<Vec<u8>, FilesError>>,
     ctx: &RpcContext,
     op_rx: &mut watch::Receiver<bool>,
-    revocation_rx: &mut Option<watch::Receiver<bool>>,
     deadline_at: tokio::time::Instant,
 ) -> Result<Option<Vec<u8>>, Trailer> {
-    if is_revoked_now(revocation_rx) {
-        return Err(revoked_trailer());
+    if ctx.is_cancelled() {
+        return Err(cancelled_trailer(ctx));
     }
-    if *op_rx.borrow() || ctx.is_cancelled() {
+    if *op_rx.borrow() {
         return Err(FilesError::cancelled().into_trailer());
     }
     tokio::select! {
         biased;
-        _ = wait_revoked(revocation_rx), if revocation_rx.is_some() => Err(revoked_trailer()),
-        _ = ctx.cancelled() => Err(FilesError::cancelled().into_trailer()),
+        _ = ctx.cancelled() => Err(cancelled_trailer(ctx)),
         _ = op_rx.wait_for(|&c| c) => Err(FilesError::cancelled().into_trailer()),
         _ = tokio::time::sleep_until(deadline_at) => {
             Err(FilesError::timeout("Operation timed out.").into_trailer())
@@ -724,7 +668,7 @@ async fn recv_chunk_guarded(
     }
 }
 
-/// Sends one typed response message after verifying revocation, cancellation, and optional deadline.
+/// Sends one typed response message after verifying cancellation and optional deadline.
 /// Never drops `resp.send` mid-flight because `MuxStream` keeps `outgoing = Some(..)` until the
 /// frame drains (dropping mid-send would prevent the final error trailer from being written).
 /// Returns `Ok(true)` if the peer closed/cancelled cleanly on send.
@@ -733,13 +677,12 @@ async fn send_guarded<T: Message>(
     msg: &T,
     ctx: &RpcContext,
     op_rx: &mut watch::Receiver<bool>,
-    revocation_rx: &mut Option<watch::Receiver<bool>>,
     deadline_at: Option<tokio::time::Instant>,
 ) -> Result<bool, Trailer> {
-    if is_revoked_now(revocation_rx) {
-        return Err(revoked_trailer());
+    if ctx.is_cancelled() {
+        return Err(cancelled_trailer(ctx));
     }
-    if *op_rx.borrow() || ctx.is_cancelled() {
+    if *op_rx.borrow() {
         return Err(FilesError::cancelled().into_trailer());
     }
     if deadline_at.is_some_and(|d| tokio::time::Instant::now() >= d) {
@@ -748,7 +691,7 @@ async fn send_guarded<T: Message>(
     match resp.send(msg).await {
         Ok(()) => Ok(false),
         Err(_) => {
-            if is_revoked_now(revocation_rx) {
+            if ctx.is_revoked() {
                 Err(revoked_trailer())
             } else {
                 Ok(true)
@@ -765,12 +708,8 @@ async fn handle_watch_stream(
     active_watches: &Arc<SessionSlots>,
 ) -> Result<(), Trailer> {
     let ctx = caller.call();
-    let mut revocation_rx = caller
-        .caller()
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
-    if is_revoked_now(&revocation_rx) {
-        return Err(revoked_trailer());
+    if ctx.is_cancelled() {
+        return Err(cancelled_trailer(ctx));
     }
     if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
@@ -801,14 +740,10 @@ async fn handle_watch_stream(
             res = start_fut => res.map_err(FilesError::into_trailer)?,
             _ = ctx.cancelled() => {
                 let _ = op_tx.send(true);
-                return Err(FilesError::cancelled().into_trailer());
+                return Err(cancelled_trailer(&ctx));
             }
             _ = op_rx.wait_for(|&c| c) => {
                 return Err(FilesError::cancelled().into_trailer());
-            }
-            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
-                let _ = op_tx.send(true);
-                return Err(revoked_trailer());
             }
         }
     };
@@ -819,16 +754,7 @@ async fn handle_watch_stream(
             root: req.root.clone(),
         })),
     };
-    if send_guarded(
-        &resp,
-        &ready_frame,
-        ctx,
-        &mut op_rx,
-        &mut revocation_rx,
-        None,
-    )
-    .await?
-    {
+    if send_guarded(&resp, &ready_frame, ctx, &mut op_rx, None).await? {
         return Ok(());
     }
 
@@ -862,7 +788,7 @@ async fn handle_watch_stream(
                     has_agent_writes: true,
                 })),
             };
-            if send_guarded(&resp, &frame, ctx, &mut op_rx, &mut revocation_rx, None).await? {
+            if send_guarded(&resp, &frame, ctx, &mut op_rx, None).await? {
                 return Ok(());
             }
         }
@@ -871,10 +797,13 @@ async fn handle_watch_stream(
     loop {
         let next_frame: Option<WatchResponse> = tokio::select! {
             biased;
-            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
-                return Err(revoked_trailer());
+            _ = ctx.cancelled() => {
+                return if ctx.is_revoked() {
+                    Err(revoked_trailer())
+                } else {
+                    Ok(())
+                };
             }
-            _ = ctx.cancelled() => return Ok(()),
             _ = op_rx.wait_for(|&c| c) => return Ok(()),
             maybe_notice = watch_sub.recv() => {
                 let Some(notice) = maybe_notice else { return Ok(()) };
@@ -954,7 +883,7 @@ async fn handle_watch_stream(
         };
 
         if let Some(frame) = next_frame
-            && send_guarded(&resp, &frame, ctx, &mut op_rx, &mut revocation_rx, None).await?
+            && send_guarded(&resp, &frame, ctx, &mut op_rx, None).await?
         {
             return Ok(());
         }
@@ -969,12 +898,8 @@ async fn handle_watch_changes_stream(
     active_changes: &Arc<SessionSlots>,
 ) -> Result<(), Trailer> {
     let ctx = caller.call();
-    let mut revocation_rx = caller
-        .caller()
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
-    if is_revoked_now(&revocation_rx) {
-        return Err(revoked_trailer());
+    if ctx.is_cancelled() {
+        return Err(cancelled_trailer(ctx));
     }
     if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
@@ -1004,16 +929,7 @@ async fn handle_watch_changes_stream(
             },
         )),
     };
-    if send_guarded(
-        &resp,
-        &ready_frame,
-        ctx,
-        &mut op_rx,
-        &mut revocation_rx,
-        None,
-    )
-    .await?
-    {
+    if send_guarded(&resp, &ready_frame, ctx, &mut op_rx, None).await? {
         return Ok(());
     }
 
@@ -1021,10 +937,13 @@ async fn handle_watch_changes_stream(
     loop {
         let snapshot = tokio::select! {
             biased;
-            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
-                return Err(revoked_trailer());
+            _ = ctx.cancelled() => {
+                return if ctx.is_revoked() {
+                    Err(revoked_trailer())
+                } else {
+                    Ok(())
+                };
             }
-            _ = ctx.cancelled() => return Ok(()),
             _ = op_rx.wait_for(|&c| c) => return Ok(()),
             maybe_snap = sub.recv() => {
                 let Some(snap) = maybe_snap else { return Ok(()) };
@@ -1041,7 +960,7 @@ async fn handle_watch_changes_stream(
                 },
             )),
         };
-        if send_guarded(&resp, &frame, ctx, &mut op_rx, &mut revocation_rx, None).await? {
+        if send_guarded(&resp, &frame, ctx, &mut op_rx, None).await? {
             return Ok(());
         }
     }
@@ -1057,12 +976,8 @@ async fn handle_read_diff_stream(
     state: &DaemonRpcState,
 ) -> Result<(), Trailer> {
     let ctx = caller.call();
-    let mut revocation_rx = caller
-        .caller()
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
-    if is_revoked_now(&revocation_rx) {
-        return Err(revoked_trailer());
+    if ctx.is_cancelled() {
+        return Err(cancelled_trailer(ctx));
     }
     if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
@@ -1089,14 +1004,10 @@ async fn handle_read_diff_stream(
             }
             _ = ctx.cancelled() => {
                 let _ = op_tx.send(true);
-                return Err(FilesError::cancelled().into_trailer());
+                return Err(cancelled_trailer(&ctx));
             }
             _ = op_rx.wait_for(|&c| c) => {
                 return Err(FilesError::cancelled().into_trailer());
-            }
-            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
-                let _ = op_tx.send(true);
-                return Err(revoked_trailer());
             }
         }
     };
@@ -1108,16 +1019,7 @@ async fn handle_read_diff_stream(
             done: done_with_meta,
         })),
     };
-    if send_guarded(
-        &resp,
-        &meta_frame,
-        ctx,
-        &mut op_rx,
-        &mut revocation_rx,
-        Some(deadline_at),
-    )
-    .await?
-    {
+    if send_guarded(&resp, &meta_frame, ctx, &mut op_rx, Some(deadline_at)).await? {
         return Ok(());
     }
 
@@ -1152,16 +1054,7 @@ async fn handle_read_diff_stream(
                 done,
             })),
         };
-        if send_guarded(
-            &resp,
-            &chunk_frame,
-            ctx,
-            &mut op_rx,
-            &mut revocation_rx,
-            Some(deadline_at),
-        )
-        .await?
-        {
+        if send_guarded(&resp, &chunk_frame, ctx, &mut op_rx, Some(deadline_at)).await? {
             return Ok(());
         }
     }
@@ -1176,12 +1069,8 @@ async fn handle_search_stream(
     state: &DaemonRpcState,
 ) -> Result<(), Trailer> {
     let ctx = caller.call();
-    let mut revocation_rx = caller
-        .caller()
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
-    if is_revoked_now(&revocation_rx) {
-        return Err(revoked_trailer());
+    if ctx.is_cancelled() {
+        return Err(cancelled_trailer(ctx));
     }
     if let Some(relay) = caller.caller().relay_context() {
         relay.record_activity(&state.access);
@@ -1208,29 +1097,16 @@ async fn handle_search_stream(
             }
             _ = ctx.cancelled() => {
                 let _ = op_tx.send(true);
-                return Err(FilesError::cancelled().into_trailer());
+                return Err(cancelled_trailer(&ctx));
             }
             _ = op_rx.wait_for(|&c| c) => {
                 return Err(FilesError::cancelled().into_trailer());
-            }
-            _ = wait_revoked(&mut revocation_rx), if revocation_rx.is_some() => {
-                let _ = op_tx.send(true);
-                return Err(revoked_trailer());
             }
         }
     };
 
     for chunk in chunks {
-        if send_guarded(
-            &resp,
-            &chunk,
-            ctx,
-            &mut op_rx,
-            &mut revocation_rx,
-            Some(deadline_at),
-        )
-        .await?
-        {
+        if send_guarded(&resp, &chunk, ctx, &mut op_rx, Some(deadline_at)).await? {
             return Ok(());
         }
     }

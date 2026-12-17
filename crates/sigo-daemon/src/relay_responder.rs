@@ -29,10 +29,8 @@ use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptio
 use sigo_protocol::terminals::v1::InboxCursor;
 use sigo_protocol::{
     DOMAIN_CODE_PERMISSION_DENIED, DOMAIN_CODE_SESSION_REQUIRED, METHOD_BOTS_OPEN_LIVE_PREVIEW,
-    METHOD_BOTS_WAKE_LIVE_PREVIEW, METHOD_INBOX_STREAM,
-    METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS, METHOD_TERMINAL_RECORDS, is_runtime_method,
+    METHOD_BOTS_WAKE_LIVE_PREVIEW, METHOD_INBOX_STREAM, is_runtime_method,
 };
-use sigo_records::records::ControlHolder;
 use sigo_rpc::{RpcServer, StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,
@@ -785,63 +783,6 @@ async fn serve_relay_mux_session(
                 continue;
             }
             if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
-                if hdr.method == METHOD_TERMINAL_RECORDS {
-                    if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
-                        mux_stream.reset();
-                        continue;
-                    }
-                    let streams = dispatch_state.streams.clone();
-                    let revocation = dispatch_relay.revocation_receiver();
-                    let store = dispatch_state.access.store();
-                    let enrollment = store
-                        .device_enrollment(&dispatch_relay.device_id)
-                        .flatten()
-                        .unwrap_or(0);
-                    let device_name = store
-                        .list_devices()
-                        .into_iter()
-                        .find(|d| d.id == dispatch_relay.device_id)
-                        .and_then(|d| d.name);
-                    let resume_scope = format!("device:{}:{enrollment}", dispatch_relay.device_id);
-                    tokio::spawn(async move {
-                        streams
-                            .handle_records_stream_scoped(
-                                mux_stream,
-                                ControlHolder::Device { name: device_name },
-                                resume_scope,
-                                revocation,
-                            )
-                            .await;
-                    });
-                    continue;
-                }
-                if hdr.method == METHOD_REMOTE_COMPUTER_TARGET_TERMINAL_RECORDS {
-                    if !dispatch_relay.is_active_trusted(&dispatch_state.access) {
-                        mux_stream.reset();
-                        continue;
-                    }
-                    let streams = dispatch_state.streams.clone();
-                    let revocation = dispatch_relay.revocation_receiver();
-                    let allow_control = dispatch_state.allow_remote_writes;
-                    let store = dispatch_state.access.store();
-                    let enrollment = store
-                        .device_enrollment(&dispatch_relay.device_id)
-                        .flatten()
-                        .unwrap_or(0);
-                    let resume_scope = format!("device:{}:{enrollment}", dispatch_relay.device_id);
-                    tokio::spawn(async move {
-                        streams
-                            .handle_records_stream_scoped_with_control(
-                                mux_stream,
-                                ControlHolder::Computer,
-                                resume_scope,
-                                revocation,
-                                allow_control,
-                            )
-                            .await;
-                    });
-                    continue;
-                }
                 if is_runtime_method(&hdr.method)
                     && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
                     && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW
@@ -990,17 +931,6 @@ pub async fn serve_mux_session(
                 continue;
             }
             if let Ok(hdr) = decode_open_header(&mux_stream.options().metadata) {
-                if hdr.method == METHOD_TERMINAL_RECORDS {
-                    if !dispatch_peer.is_local_owner {
-                        mux_stream.reset();
-                        continue;
-                    }
-                    let streams = dispatch_state.streams.clone();
-                    tokio::spawn(async move {
-                        streams.handle_records_stream(mux_stream).await;
-                    });
-                    continue;
-                }
                 if is_runtime_method(&hdr.method)
                     && hdr.method != METHOD_BOTS_OPEN_LIVE_PREVIEW
                     && hdr.method != METHOD_BOTS_WAKE_LIVE_PREVIEW

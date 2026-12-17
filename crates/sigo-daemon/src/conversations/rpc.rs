@@ -1,8 +1,8 @@
 //! Bidirectional `ConversationsService/Channel` RPC handler (ADR-0012, ADR-0072, SIGO-845).
 //!
 //! Guarantees:
-//! - Immediate revocation teardown: selects on `revocation_receiver()` from `SessionCaller::Relay`,
-//!   emits `EndEvent { reason: AccessRevoked }`, and stops all open feeds immediately.
+//! - Immediate revocation teardown: `sigo-rpc` cancels `ctx` on device revocation, so the
+//!   coordinator emits `EndEvent { reason: AccessRevoked }` and stops all open feeds immediately.
 //! - `MuxStream::send` cancel-safety: `resp.send(...)` runs sequentially in its own loop and is
 //!   NEVER dropped mid-message inside `tokio::select!`.
 //! - Zero idle wakeups: transcript/session watchers are spawned ONLY while a client has an active
@@ -756,9 +756,6 @@ pub async fn handle_conversations_channel(
     state: Arc<DaemonRpcState>,
     caller: SessionCaller,
 ) -> Result<(), Trailer> {
-    let revocation_rx = caller
-        .relay_context()
-        .and_then(|relay| relay.revocation_receiver());
     let claude_home = state.claude_home.clone();
     let codex_reports = state.state_dir.join("codex-chat");
     let bridges_dir = state.state_dir.join("chat-bridges");
@@ -790,7 +787,6 @@ pub async fn handle_conversations_channel(
             claude_home,
             codex_reports,
             bridges_dir,
-            revocation_rx,
             &mut writer_closed_rx,
             coord_out_tx,
         )
@@ -821,7 +817,6 @@ async fn run_channel_coordinator(
     claude_home: PathBuf,
     codex_reports: PathBuf,
     bridges_dir: PathBuf,
-    mut revocation_rx: Option<watch::Receiver<bool>>,
     writer_closed_rx: &mut watch::Receiver<bool>,
     out_tx: mpsc::UnboundedSender<ChannelResponse>,
 ) {
@@ -887,26 +882,19 @@ async fn run_channel_coordinator(
     let mut uploads = ChatImageUploads::new(out_tx.clone(), Some(save_fn));
 
     loop {
-        let revoked_fut = async {
-            if let Some(ref mut rx) = revocation_rx {
-                let _ = rx.wait_for(|&v| v).await;
-            } else {
-                std::future::pending::<()>().await;
-            }
-        };
-
         tokio::select! {
             biased;
-            _ = revoked_fut => {
-                let _ = out_tx.send(ChannelResponse {
-                    id: 0,
-                    payload: Some(channel_response::Payload::End(EndEvent {
-                        reason: ChannelEndReason::AccessRevoked as i32,
-                    })),
-                });
+            _ = ctx.cancelled() => {
+                if ctx.is_revoked() {
+                    let _ = out_tx.send(ChannelResponse {
+                        id: 0,
+                        payload: Some(channel_response::Payload::End(EndEvent {
+                            reason: ChannelEndReason::AccessRevoked as i32,
+                        })),
+                    });
+                }
                 break;
             }
-            _ = ctx.cancelled() => break,
             _ = writer_closed_rx.wait_for(|&v| v) => break,
             Some(internal) = internal_rx.recv() => {
                 match internal {
