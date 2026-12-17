@@ -16,7 +16,14 @@ sigo-rpc.workspace = true
 [build-dependencies]
 prost.workspace = true
 prost-build.workspace = true
+prost-types.workspace = true
 protox.workspace = true
+
+[dev-dependencies]
+prost-build.workspace = true
+protox.workspace = true
+sigo-channel.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "test-util", "time"] }
 
 [lints]
 workspace = true

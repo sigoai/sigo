@@ -36,6 +36,7 @@ use crate::notifications::bot_push::SqliteBotPushSource;
 use crate::notifications::handoff::DesktopHandoffTracker;
 use crate::operation_approvals::OperationApprovals;
 use crate::relay_link::{RelayState, spawn_relay_supervisor};
+use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{
     DaemonRpcState, ListenerStartMode, LocalRpcListener, RestartRequest,
     start_local_rpc_listener_with_mode,
@@ -535,9 +536,10 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         restart_tx: Some(restart_tx),
         allow_remote_writes,
     });
+    let router = DaemonRouter::new(Arc::clone(&rpc_state));
 
     let rpc_listener = match start_local_rpc_listener_with_mode(
-        Arc::clone(&rpc_state),
+        Arc::clone(&router),
         shutdown_rx.clone(),
         listener_mode,
     ) {
@@ -554,7 +556,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         }
     };
 
-    let loopback = bound_loopback.spawn(Arc::clone(&rpc_state), shutdown_rx.clone());
+    let loopback = bound_loopback.spawn(Arc::clone(&router), shutdown_rx.clone());
     let socket_path = rpc_listener.socket_path().to_path_buf();
 
     // 5. Record serving health in managed mode.
@@ -573,7 +575,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     runtime.reconcile_startup_demand();
     cloud_host.spawn(shutdown_rx.clone());
     crate::explainer_follow_ups::spawn(Arc::clone(&rpc_state), shutdown_rx.clone());
-    spawn_relay_supervisor(rpc_state, shutdown_rx);
+    spawn_relay_supervisor(router, shutdown_rx);
 
     // Log only the loopback origin and socket path, never the local owner secret or workbench URL.
     tracing::info!(

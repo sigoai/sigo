@@ -40,6 +40,7 @@ import type {
   WorkbenchClient,
   WorkbenchTransport,
 } from "./harness.ts";
+import { RPC_AUTHORIZATION_CASE } from "./rpc-authorization-case.ts";
 
 // Workbench API contract cases: written once here and parameterized by transport (registered in workbench-contract.spec.ts).
 // Assertions check external behavior only: status and error codes, reply/stream wire shapes, and core probe readings (`grid` / `keys`, plus `pid` for real core).
@@ -516,6 +517,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
     },
   },
   ...ACCESS_CASES,
+  RPC_AUTHORIZATION_CASE,
 ];
 
 /** Seeded contract Space: one Tab with one Pane showing probe t7. */

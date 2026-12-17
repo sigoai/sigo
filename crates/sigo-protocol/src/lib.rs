@@ -522,7 +522,6 @@ pub const DOMAIN_CODE_REMOTE_WRITE_DISABLED: &str = "remote_write_disabled";
 pub const DOMAIN_CODE_LINK_CHANGED: &str = "link_changed";
 pub const DOMAIN_CODE_UPDATE_UNAVAILABLE: &str = "update_unavailable";
 pub const DOMAIN_CODE_SESSION_REQUIRED: &str = "session_required";
-pub const DOMAIN_CODE_INVALID_PROOF: &str = "invalid_proof";
 pub const DOMAIN_CODE_INVALID_GRANT: &str = "invalid_grant";
 pub const DOMAIN_CODE_INVALID_TICKET: &str = "invalid_ticket";
 pub const DOMAIN_CODE_DEVICE_REVOKED: &str = "device_revoked";

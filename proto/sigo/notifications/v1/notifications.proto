@@ -2,21 +2,30 @@ syntax = "proto3";
 
 package sigo.notifications.v1;
 
+import "sigo/rpc/v1/rpc.proto";
 import "sigo/terminals/v1/agent.proto";
 
 // Push notification registration, alert-open verification, and Desktop handoff reporting
 // (ADR-0007, ADR-0014, ADR-0072).
 service NotificationsService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   // Trusted device only: register or update mobile push token, E2E encryption key,
   // optional Live Activity display key, and optional official gateway credential.
-  rpc RegisterPush(RegisterPushRequest) returns (RegisterPushResponse);
+  rpc RegisterPush(RegisterPushRequest) returns (RegisterPushResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_TRUSTED_RELAY_DEVICE;
+  }
   // Both Local owner and Trusted device: verify a push delivery (device only), Inbox request,
   // or terminal reference against live core state and record read/handled state.
   rpc OpenInboxFromPush(OpenInboxFromPushRequest) returns (OpenInboxFromPushResponse);
   // Local owner only: report the last focused terminal and focus start timestamp for Desktop handoff.
-  rpc ReportHandoffFocus(ReportHandoffFocusRequest) returns (ReportHandoffFocusResponse);
+  rpc ReportHandoffFocus(ReportHandoffFocusRequest) returns (ReportHandoffFocusResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_LOCAL_OWNER;
+  }
   // Local owner only: report computer away/return presence for Desktop handoff and Done-when-away suppression.
-  rpc ReportHandoffPresence(ReportHandoffPresenceRequest) returns (ReportHandoffPresenceResponse);
+  rpc ReportHandoffPresence(ReportHandoffPresenceRequest) returns (ReportHandoffPresenceResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_LOCAL_OWNER;
+  }
 }
 
 enum PushPlatform {

@@ -47,7 +47,6 @@ use tokio::net::TcpStream;
 use tokio::sync::{mpsc, watch};
 
 use crate::access::grant::{APPROVAL_LIFETIME_MS, is_valid_token};
-use crate::access::rpc::register_access_handlers;
 use crate::access::store::StoredDeviceTrust;
 use crate::access::{RelayDeviceContext, SessionCaller};
 use crate::agents::inbox_service::{register_inbox_handlers, register_inbox_handlers_for_caller};
@@ -61,8 +60,9 @@ use crate::peer::PeerCredentials;
 use crate::remote_computer::{
     register_remote_computer_handlers, register_remote_computer_target_handlers,
 };
+use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{
-    DaemonRpcState, register_computer_handlers, register_environment_handlers,
+    register_computer_handlers, register_environment_handlers,
     register_environment_handlers_for_caller, register_terminal_handlers,
     register_terminal_handlers_for_caller, register_workbench_handlers_for_caller,
     register_workspace_replica_handlers_for_caller,
@@ -73,7 +73,7 @@ use crate::terminal_directory::{
 use crate::worktree::register_worktree_handlers_for_caller;
 
 /// Caller kind recorded in RPC tracing spans.
-const RELAY_CALLER: &str = "relay";
+const RELAY_CALLER: &str = SessionCaller::RELAY_KIND;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
 const ACCESS_DB_FILE: &str = "access.sqlite";
@@ -498,11 +498,12 @@ fn parse_early_inbox_cursor(payload: &[u8]) -> Option<InboxCursor> {
 ///   and Runtime services for trusted devices).
 pub async fn accept_relay_channel(
     carrier: CarrierParts,
-    rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     environment_id: String,
     identity: Arc<EnvironmentSigner>,
     mut disconnect_rx: watch::Receiver<bool>,
 ) {
+    let rpc_state = Arc::clone(router.state());
     let key_set =
         match load_or_rotate_channel_keys(&rpc_state.state_dir, &environment_id, &identity) {
             Ok(set) => set,
@@ -644,7 +645,7 @@ pub async fn accept_relay_channel(
         initial_watch,
     );
 
-    let server = Arc::new(RpcServer::new(session.clone()).with_caller_kind(RELAY_CALLER));
+    let server = Arc::new(RpcServer::new(session.clone()));
     let (early_close_tx, early_close_rx) = watch::channel(false);
     let early_task = if peer_device.admission == PeerAdmission::Trusted
         && relay_ctx.is_active_trusted(&rpc_state.access)
@@ -696,7 +697,7 @@ pub async fn accept_relay_channel(
     serve_relay_mux_session(
         session,
         server,
-        rpc_state,
+        router,
         relay_ctx,
         logout_rx,
         revocation_rx_rx,
@@ -713,7 +714,7 @@ pub async fn accept_relay_channel(
 async fn serve_relay_mux_session(
     session: MuxSession,
     server: Arc<RpcServer>,
-    rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     relay_ctx: Arc<RelayDeviceContext>,
     mut logout_rx: watch::Receiver<bool>,
     mut revocation_rx_rx: watch::Receiver<Option<watch::Receiver<bool>>>,
@@ -721,8 +722,9 @@ async fn serve_relay_mux_session(
     early_close_tx: watch::Sender<bool>,
     early_task: Option<tokio::task::JoinHandle<()>>,
 ) {
+    let rpc_state = Arc::clone(router.state());
     let caller = SessionCaller::Relay(Arc::clone(&relay_ctx));
-    register_access_handlers(&server, Arc::clone(&rpc_state), caller.clone());
+    let dispatch_caller = Arc::new(caller.clone());
     register_conversations_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_environment_handlers_for_caller(&server, Arc::clone(&rpc_state), caller.clone());
     register_files_handlers(&server, Arc::clone(&rpc_state), caller.clone());
@@ -847,9 +849,13 @@ async fn serve_relay_mux_session(
                     });
                     continue;
                 }
-                let srv = Arc::clone(&dispatch_server);
+                let (router, caller, server) = (
+                    Arc::clone(&router),
+                    Arc::clone(&dispatch_caller),
+                    Arc::clone(&dispatch_server),
+                );
                 tokio::spawn(async move {
-                    srv.dispatch_stream(mux_stream).await;
+                    router.dispatch_stream(mux_stream, &caller, &server).await;
                 });
                 continue;
             }
@@ -925,17 +931,13 @@ async fn serve_relay_mux_session(
 /// Uses a dedicated spawned task per stream (never cancelling `MuxStream::recv()` in `tokio::select!`).
 pub async fn serve_mux_session(
     session: MuxSession,
-    rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     peer: PeerCredentials,
     mut disconnect_rx: watch::Receiver<bool>,
 ) {
+    let rpc_state = Arc::clone(router.state());
     let caller_kind = peer.origin.caller_kind();
-    let server = Arc::new(RpcServer::new(session.clone()).with_caller_kind(caller_kind));
-    register_access_handlers(
-        &server,
-        Arc::clone(&rpc_state),
-        SessionCaller::Local(peer.clone()),
-    );
+    let server = Arc::new(RpcServer::new(session.clone()));
     register_conversations_handlers_for_caller(
         &server,
         Arc::clone(&rpc_state),
@@ -976,6 +978,7 @@ pub async fn serve_mux_session(
     let dispatch_session = session.clone();
     let dispatch_server = Arc::clone(&server);
     let dispatch_state = Arc::clone(&rpc_state);
+    let dispatch_caller = Arc::new(SessionCaller::Local(peer.clone()));
     let dispatch_peer = peer;
     let dispatch = tokio::spawn(async move {
         while let Some(mux_stream) = dispatch_session.accept_stream().await {
@@ -1021,9 +1024,13 @@ pub async fn serve_mux_session(
                     });
                     continue;
                 }
-                let srv = Arc::clone(&dispatch_server);
+                let (router, caller, server) = (
+                    Arc::clone(&router),
+                    Arc::clone(&dispatch_caller),
+                    Arc::clone(&dispatch_server),
+                );
                 tokio::spawn(async move {
-                    srv.dispatch_stream(mux_stream).await;
+                    router.dispatch_stream(mux_stream, &caller, &server).await;
                 });
                 continue;
             }
@@ -1083,7 +1090,7 @@ pub async fn handle_local_channel_upgrade(
     raw_request: &str,
     expected_host: &str,
     expected_secret: &str,
-    rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     shutdown: watch::Receiver<bool>,
 ) -> std::io::Result<()> {
     let mut lines = raw_request.lines();
@@ -1178,7 +1185,7 @@ pub async fn handle_local_channel_upgrade(
     let session =
         MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
     let local_owner = PeerCredentials::loopback_owner(0);
-    serve_mux_session(session, rpc_state, local_owner, shutdown).await;
+    serve_mux_session(session, router, local_owner, shutdown).await;
     Ok(())
 }
 
@@ -1530,6 +1537,7 @@ mod tests {
     use crate::core_probe::CoreConfig;
     use crate::paths::ensure_private_socket_dir;
     use crate::relay_link::RelayState;
+    use crate::rpc_server::DaemonRpcState;
     use crate::streams::TerminalStreamManager;
     use crate::supervisor::SupervisionRegistry;
 
@@ -1653,7 +1661,7 @@ mod tests {
         let (disc_tx, disc_rx) = watch::channel(false);
         let responder_task = tokio::spawn(accept_relay_channel(
             server_carrier,
-            Arc::clone(&rpc_state),
+            DaemonRouter::new(Arc::clone(&rpc_state)),
             env_id.clone(),
             Arc::clone(&identity),
             disc_rx,
@@ -1831,7 +1839,7 @@ mod tests {
         let (disc_tx, disc_rx) = watch::channel(false);
         let responder_task = tokio::spawn(accept_relay_channel(
             server_carrier,
-            Arc::clone(&rpc_state),
+            DaemonRouter::new(Arc::clone(&rpc_state)),
             env_id.clone(),
             Arc::clone(&identity),
             disc_rx.clone(),
@@ -1994,7 +2002,7 @@ mod tests {
         let owner_peer = PeerCredentials::loopback_owner(0);
         let server_task = tokio::spawn(serve_mux_session(
             server_session,
-            Arc::clone(&rpc_state),
+            DaemonRouter::new(Arc::clone(&rpc_state)),
             owner_peer,
             disc_rx,
         ));
@@ -2171,7 +2179,7 @@ mod tests {
         let (disc_tx, disc_rx) = watch::channel(false);
         let responder_task = tokio::spawn(accept_relay_channel(
             server_carrier,
-            Arc::clone(&rpc_state),
+            DaemonRouter::new(Arc::clone(&rpc_state)),
             env_id.clone(),
             Arc::clone(&identity),
             disc_rx,
@@ -2213,7 +2221,7 @@ mod tests {
         let (u_disc_tx, u_disc_rx) = watch::channel(false);
         let u_responder = tokio::spawn(accept_relay_channel(
             u_server_carrier,
-            Arc::clone(&rpc_state),
+            DaemonRouter::new(Arc::clone(&rpc_state)),
             env_id.clone(),
             Arc::clone(&identity),
             u_disc_rx,

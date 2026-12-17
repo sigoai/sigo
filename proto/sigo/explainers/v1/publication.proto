@@ -2,13 +2,23 @@ syntax = "proto3";
 
 package sigo.explainers.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 service ExplainerPublicationService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   // Accepts one explicitly selected document from the local native client.
-  rpc SubmitPublication(SubmitPublicationRequest) returns (SubmitPublicationResponse);
+  rpc SubmitPublication(SubmitPublicationRequest) returns (SubmitPublicationResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_LOCAL_OWNER;
+  }
   // Returns a metadata-only consent request to an authorized Workbench.
-  rpc GetPublicationConsent(GetPublicationConsentRequest) returns (GetPublicationConsentResponse);
+  rpc GetPublicationConsent(GetPublicationConsentRequest) returns (GetPublicationConsentResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
   // Settles a consent request from an authorized Workbench.
-  rpc DecidePublicationConsent(DecidePublicationConsentRequest) returns (DecidePublicationConsentResponse);
+  rpc DecidePublicationConsent(DecidePublicationConsentRequest) returns (DecidePublicationConsentResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
 }
 
 message SubmitPublicationRequest {

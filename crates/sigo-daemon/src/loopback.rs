@@ -41,6 +41,7 @@ use crate::core_manage::{
 };
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
+use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session_with_options};
 use crate::terminal_directory::directory_response_to_json;
 
@@ -369,7 +370,7 @@ impl BoundLoopback {
     /// Starts serving HTTP & WebSocket mux traffic on the already-bound `127.0.0.1` listener.
     pub fn spawn(
         self,
-        rpc_state: Arc<DaemonRpcState>,
+        router: Arc<DaemonRouter>,
         shutdown: watch::Receiver<bool>,
     ) -> RunningLoopback {
         let (close_tx, close_rx) = watch::channel(false);
@@ -380,7 +381,8 @@ impl BoundLoopback {
             page_origins: self.page_origins,
             assets_root: self.assets_dir.and_then(|dir| fs::canonicalize(dir).ok()),
             page_headers: self.page_headers,
-            rpc_state,
+            rpc_state: Arc::clone(router.state()),
+            router,
         });
 
         let listener = self.listener;
@@ -420,6 +422,7 @@ struct GatewayContext {
     assets_root: Option<PathBuf>,
     page_headers: Arc<Vec<(String, String)>>,
     rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
 }
 
 /// Reads the published `local-credential.json` without creating files.
@@ -1646,7 +1649,7 @@ async fn handle_local_channel_upgrade(
         .is_some_and(|(_, query)| query.split('&').any(|pair| pair == "early=inbox"));
     serve_authenticated_mux_session_with_options(
         session,
-        Arc::clone(&ctx.rpc_state),
+        Arc::clone(&ctx.router),
         peer,
         close_rx,
         early_inbox,
