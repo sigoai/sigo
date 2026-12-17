@@ -12,12 +12,11 @@ use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::agents::inbox::{InboxRequest, TerminalReference};
-use crate::operation_approvals::{
-    ApprovalExecutionOutcome as OperationExecutionOutcome, OperationAdmissionError,
-    OperationApprovalFacts, OperationApprovals,
-};
 use crate::rpc_server::DaemonRpcState;
+use sigo_inbox::{
+    ApprovalExecutionOutcome as OperationExecutionOutcome, InboxRequest, OperationAdmissionError,
+    OperationApprovalFacts, OperationApprovals, TerminalReference,
+};
 
 /// Host daemon adapter for Environment identity and Account link reads.
 pub struct DaemonPeerIdentityPort {
