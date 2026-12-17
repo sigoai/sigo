@@ -1,0 +1,132 @@
+use sigo_store::{Migration, SchemaPlan};
+
+const MIG_1_CREATE_REPLICA: Migration = Migration {
+    version: 1,
+    name: "create_replica",
+    sql: "
+        CREATE TABLE replica_scopes (
+          id TEXT PRIMARY KEY,
+          service TEXT NOT NULL,
+          synced_at INTEGER NOT NULL,
+          default_id TEXT
+        );
+        CREATE TABLE replica_workspaces (
+          scope_id TEXT NOT NULL REFERENCES replica_scopes(id) ON DELETE CASCADE,
+          id TEXT NOT NULL,
+          data TEXT NOT NULL,
+          PRIMARY KEY (scope_id, id)
+        );
+        CREATE TABLE replica_revoked_receipts (
+          scope_id TEXT NOT NULL,
+          receipt_id TEXT NOT NULL,
+          PRIMARY KEY (scope_id, receipt_id)
+        );
+    ",
+};
+
+const MIG_2_REPLICATE_TASKS: Migration = Migration {
+    version: 2,
+    name: "replicate_tasks",
+    sql: "
+        CREATE TABLE replica_sync (
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          seq INTEGER NOT NULL,
+          synced_at INTEGER NOT NULL,
+          PRIMARY KEY (scope_id, workspace_id),
+          FOREIGN KEY (scope_id, workspace_id) REFERENCES replica_workspaces(scope_id, id)
+            ON DELETE CASCADE
+        );
+        CREATE TABLE replica_entities (
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          collection TEXT NOT NULL,
+          id TEXT NOT NULL,
+          number INTEGER,
+          data TEXT NOT NULL,
+          PRIMARY KEY (scope_id, workspace_id, collection, id),
+          FOREIGN KEY (scope_id, workspace_id) REFERENCES replica_sync(scope_id, workspace_id)
+            ON DELETE CASCADE
+        );
+        CREATE INDEX replica_entity_number
+          ON replica_entities(scope_id, workspace_id, collection, number);
+    ",
+};
+
+const MIG_3_QUEUE_MUTATIONS: Migration = Migration {
+    version: 3,
+    name: "queue_workspace_mutations",
+    sql: "
+        CREATE TABLE replica_outbox (
+          position INTEGER PRIMARY KEY AUTOINCREMENT,
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          mutation_id TEXT NOT NULL,
+          mutation TEXT NOT NULL,
+          queued_at INTEGER NOT NULL,
+          first_attempt_at INTEGER,
+          ack_seq INTEGER,
+          result TEXT,
+          error_code TEXT,
+          finished_at INTEGER,
+          UNIQUE (scope_id, workspace_id, mutation_id),
+          FOREIGN KEY (scope_id, workspace_id) REFERENCES replica_workspaces(scope_id, id)
+            ON DELETE CASCADE
+        );
+        CREATE INDEX replica_outbox_pending ON replica_outbox(scope_id, position)
+          WHERE finished_at IS NULL;
+    ",
+};
+
+const MIG_4_REFRESH_CONTENT_SNAPSHOT: Migration = Migration {
+    version: 4,
+    name: "refresh_workspace_content_snapshot",
+    sql: "
+        ALTER TABLE replica_sync ADD COLUMN needs_content_snapshot INTEGER NOT NULL DEFAULT 0;
+        UPDATE replica_sync SET needs_content_snapshot = 1;
+    ",
+};
+
+const MIG_5_STAGE_SNAPSHOTS: Migration = Migration {
+    version: 5,
+    name: "stage_workspace_snapshots",
+    sql: "
+        CREATE TABLE replica_snapshot_staging (
+          scope_id TEXT NOT NULL,
+          workspace_id TEXT NOT NULL,
+          collection TEXT NOT NULL,
+          id TEXT NOT NULL,
+          number INTEGER,
+          data TEXT NOT NULL,
+          PRIMARY KEY (scope_id, workspace_id, collection, id),
+          FOREIGN KEY (scope_id, workspace_id) REFERENCES replica_workspaces(scope_id, id)
+            ON DELETE CASCADE
+        );
+    ",
+};
+
+const MIG_6_REFRESH_ORDERED_TASK_SNAPSHOT: Migration = Migration {
+    version: 6,
+    name: "refresh_ordered_task_snapshot",
+    sql: "
+        ALTER TABLE replica_outbox ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+        UPDATE replica_entities
+        SET data = json_set(data, '$.sortKey',
+          CASE WHEN json_extract(data, '$.parentTaskId') IS NOT NULL
+            THEN printf('a%020dV', COALESCE(json_extract(data, '$.number'), 0)) END)
+        WHERE collection = 'tasks' AND json_extract(data, '$.sortKey') IS NULL;
+        UPDATE replica_sync SET needs_content_snapshot = 1;
+    ",
+};
+
+pub const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
+    namespace: "workspace_replica",
+    migrations: &[
+        MIG_1_CREATE_REPLICA,
+        MIG_2_REPLICATE_TASKS,
+        MIG_3_QUEUE_MUTATIONS,
+        MIG_4_REFRESH_CONTENT_SNAPSHOT,
+        MIG_5_STAGE_SNAPSHOTS,
+        MIG_6_REFRESH_ORDERED_TASK_SNAPSHOT,
+    ],
+};

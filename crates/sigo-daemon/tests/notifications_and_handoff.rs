@@ -438,10 +438,7 @@ fn build_rpc_state(
         layout,
         terminal_directory,
         worktree,
-        workspace_replica: sigo_daemon::workspace_replica::WorkspaceReplicaManager::new(
-            state_dir.to_path_buf(),
-            None,
-        ),
+        workspace_replica: sigo_daemon::new_workspace_replica_manager(state_dir, None),
         runtime: sigo_daemon::runtime_supervisor::RuntimeSupervisor::new(
             sigo_daemon::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 state_dir.to_path_buf(),
@@ -451,7 +448,7 @@ fn build_rpc_state(
         ),
         restart_tx: None,
         allow_remote_writes: false,
-        claude_home: sigo_daemon::conversations::rpc::resolve_claude_home(),
+        claude_home: sigo_conversations::resolve_claude_home(),
     })
 }
 

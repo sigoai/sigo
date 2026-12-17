@@ -6,11 +6,10 @@ pub mod access_ports;
 pub mod account_link;
 pub mod agent_context;
 pub mod agents;
-pub mod chat_bridge;
 pub mod clock;
 pub mod cloud_host;
 pub mod computer;
-pub mod conversations;
+mod conversations_port;
 pub mod core_manage;
 pub mod core_probe;
 pub mod daemon;
@@ -44,7 +43,8 @@ pub mod terminal_directory;
 #[cfg(test)]
 mod test_support;
 pub mod workbench;
-pub mod workspace_replica;
+mod workspace_replica_wiring;
+pub use workspace_replica_wiring::new_workspace_replica_manager;
 pub mod worktree;
 
 #[cfg(test)]
@@ -307,10 +307,7 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
-                state.clone(),
-                None,
-            ),
+            workspace_replica: crate::new_workspace_replica_manager(&state, None),
             runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
                 crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state.clone(),
@@ -320,7 +317,7 @@ mod tests {
             ),
             restart_tx: None,
             allow_remote_writes: false,
-            claude_home: crate::conversations::rpc::resolve_claude_home(),
+            claude_home: sigo_conversations::resolve_claude_home(),
         });
 
         let foreign_peer = PeerCredentials {

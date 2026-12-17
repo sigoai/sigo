@@ -1,0 +1,461 @@
+//! Black-box contract tests for the `sigo-model-access` Layer 3 crate public facade.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use sigo_model_access::{
+    ActivityLease, ActivityPort, BotExistsPort, Config, ModelAccessError, ModelAccessRpc,
+    ModelAccessServiceState, ResolvedModelTarget, SaveCredentialInput, WorkbenchCall,
+};
+use sigo_protocol::model_access::v1::{
+    ConnectCustomEndpointRequest, DiscoverCustomModelsRequest, GetOverviewRequest, GetQuotaRequest,
+    ModelAccessService, ModelSlotTarget, ReportQuotaRequest, UpdateSlotsRequest,
+};
+use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer};
+use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
+use sigo_types::error::{ErrorKind, IntoDomainError, codes};
+use sigo_types::id::{BotId, EnvironmentId};
+use sigo_types::time::{Clock, FakeClock, UnixMs};
+use tokio_util::task::TaskTracker;
+use uuid::Uuid;
+
+struct TestCaller;
+
+impl RpcCapability for TestCaller {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+impl WorkbenchCall for TestCaller {}
+
+struct TestAuthorizer;
+
+impl RpcAuthorizer for TestAuthorizer {
+    type Caller = ();
+    type PublicCtx = TestCaller;
+    type LocalOwnerCtx = TestCaller;
+    type RelayDeviceCtx = TestCaller;
+    type TrustedRelayCtx = TestCaller;
+    type WorkbenchCtx = TestCaller;
+    type RuntimeInternalCtx = TestCaller;
+
+    fn caller_kind(&self, _caller: &Self::Caller) -> &'static str {
+        "test"
+    }
+
+    fn authorize_public(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::PublicCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_local_owner(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::LocalOwnerCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_relay_device(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::RelayDeviceCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_trusted_relay(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::TrustedRelayCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_workbench(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::WorkbenchCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_runtime_internal(
+        &self,
+        _caller: &Self::Caller,
+        _context: RpcContext,
+    ) -> Result<Self::RuntimeInternalCtx, Trailer> {
+        Ok(TestCaller)
+    }
+
+    fn authorize_remote_write(&self, _caller: &Self::Caller) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+struct FakeBots {
+    present: Mutex<HashSet<BotId>>,
+}
+
+impl FakeBots {
+    fn new() -> Self {
+        let mut present = HashSet::new();
+        present.insert(BotId::try_from("bot_alpha".to_owned()).unwrap());
+        Self {
+            present: Mutex::new(present),
+        }
+    }
+}
+
+impl BotExistsPort for FakeBots {
+    fn bot_exists(&self, bot_id: &BotId) -> Result<bool, sigo_types::error::DomainError> {
+        Ok(self.present.lock().unwrap().contains(bot_id))
+    }
+}
+
+struct LeaseHandle {
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for LeaseHandle {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+struct ActivityStats {
+    active: Arc<AtomicUsize>,
+    max: Arc<AtomicUsize>,
+    next_wake: Arc<Mutex<Option<UnixMs>>>,
+}
+
+impl ActivityStats {
+    fn new() -> Self {
+        Self {
+            active: Arc::new(AtomicUsize::new(0)),
+            max: Arc::new(AtomicUsize::new(0)),
+            next_wake: Arc::new(Mutex::new(None)),
+        }
+    }
+}
+
+struct FakeActivity {
+    stats: Arc<ActivityStats>,
+}
+
+impl ActivityPort for FakeActivity {
+    fn acquire_lease(&self) -> ActivityLease {
+        let now = self.stats.active.fetch_add(1, Ordering::SeqCst) + 1;
+        self.stats.max.fetch_max(now, Ordering::SeqCst);
+        ActivityLease::new(LeaseHandle {
+            active: Arc::clone(&self.stats.active),
+        })
+    }
+
+    fn set_next_wake_at_ms(&self, wake_at: Option<UnixMs>) {
+        *self.stats.next_wake.lock().unwrap() = wake_at;
+    }
+}
+
+struct Fixture {
+    rpc: ModelAccessRpc,
+    state: Arc<ModelAccessServiceState>,
+    stats: Arc<ActivityStats>,
+    clock: Arc<FakeClock>,
+    bots: Arc<FakeBots>,
+    dir: PathBuf,
+    sqlite: SqliteStore,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let dir = std::env::temp_dir().join(format!("sigo-ma-contract-{}", Uuid::new_v4()));
+        ensure_private_dir(&dir).unwrap();
+        let sqlite =
+            SqliteStore::open(dir.join("bots.sqlite"), None, StoreConfig::default()).unwrap();
+        let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
+        let config = Config::new(
+            EnvironmentId::try_from("env-contract".to_owned()).unwrap(),
+            dir.clone(),
+            TaskTracker::new(),
+        )
+        .with_clock(clock.clone());
+        let stats = Arc::new(ActivityStats::new());
+        let bots = Arc::new(FakeBots::new());
+        let state = Arc::new(
+            ModelAccessServiceState::open(
+                config,
+                sqlite.clone(),
+                bots.clone(),
+                Arc::new(FakeActivity {
+                    stats: Arc::clone(&stats),
+                }),
+            )
+            .unwrap(),
+        );
+        Self {
+            rpc: ModelAccessRpc::new(Arc::clone(&state)),
+            state,
+            stats,
+            clock,
+            bots,
+            dir,
+            sqlite,
+        }
+    }
+
+    fn cleanup(self) {
+        self.state.shutdown();
+        self.sqlite.close();
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+async fn overview(
+    rpc: &ModelAccessRpc,
+    bot_id: &str,
+) -> sigo_protocol::model_access::v1::GetOverviewResponse {
+    ModelAccessService::<TestAuthorizer>::get_overview(
+        rpc,
+        TestCaller,
+        GetOverviewRequest {
+            bot_id: bot_id.to_owned(),
+        },
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
+    let fixture = Fixture::new();
+    let rpc = &fixture.rpc;
+
+    let initial = overview(rpc, "").await;
+    assert_eq!(initial.environment_id, "env-contract");
+    assert_eq!(initial.coding_plans.len(), 3);
+    assert!(initial.credentials.is_empty());
+    assert!(
+        fixture.stats.max.load(Ordering::SeqCst) >= 1,
+        "RPC handlers must acquire an activity lease through the injected port"
+    );
+    assert_eq!(*fixture.stats.next_wake.lock().unwrap(), None);
+
+    let target = ModelSlotTarget {
+        mode: "subscription_cli".to_owned(),
+        provider: "claude-agent-sdk".to_owned(),
+        model_id: "default".to_owned(),
+        credential_id: String::new(),
+        cli_kind: "claude-code".to_owned(),
+        effort: "xhigh".to_owned(),
+    };
+    let updated = ModelAccessService::<TestAuthorizer>::update_slots(
+        rpc,
+        TestCaller,
+        UpdateSlotsRequest {
+            bot_id: "bot_alpha".to_owned(),
+            brain: Some(target.clone()),
+            routine_cheap: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        updated
+            .slots
+            .as_ref()
+            .unwrap()
+            .brain
+            .as_ref()
+            .unwrap()
+            .effort,
+        "xhigh"
+    );
+    assert_eq!(updated.readiness.as_ref().unwrap().state, "not_found");
+
+    let missing_err = ModelAccessService::<TestAuthorizer>::update_slots(
+        rpc,
+        TestCaller,
+        UpdateSlotsRequest {
+            bot_id: "bot_unknown".to_owned(),
+            brain: Some(target),
+            routine_cheap: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(missing_err.status, StatusCode::NotFound as i32);
+    assert_eq!(missing_err.domain_code, codes::BOT_NOT_FOUND);
+
+    let resets_at = fixture.clock.now().0 + 60_000;
+    let reported = ModelAccessService::<TestAuthorizer>::report_quota(
+        rpc,
+        TestCaller,
+        ReportQuotaRequest {
+            subscription_key: "cli:claude-code".to_owned(),
+            has_resets_at: true,
+            resets_at,
+            reason: "Coding plan limit".to_owned(),
+            affected_bot_ids: vec!["bot_alpha".to_owned()],
+        },
+    )
+    .await
+    .unwrap();
+    let window = reported.window.unwrap();
+    assert_eq!(window.status, "exhausted");
+    assert_eq!(window.resets_at, resets_at);
+    assert_eq!(
+        *fixture.stats.next_wake.lock().unwrap(),
+        Some(UnixMs(resets_at)),
+        "quota wake scheduling must go through the activity port"
+    );
+
+    let quota =
+        ModelAccessService::<TestAuthorizer>::get_quota(rpc, TestCaller, GetQuotaRequest {})
+            .await
+            .unwrap();
+    assert_eq!(quota.windows.len(), 1);
+    assert!(quota.has_next_wake_at);
+    assert_eq!(quota.next_wake_at, resets_at);
+
+    fixture.clock.advance(Duration::from_millis(60_000));
+    let cleared = ModelAccessService::<TestAuthorizer>::clear_quota(
+        rpc,
+        TestCaller,
+        sigo_protocol::model_access::v1::ClearQuotaRequest {
+            subscription_key: "cli:claude-code".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(cleared.window.as_ref().unwrap().status, "ok");
+    assert_eq!(*fixture.stats.next_wake.lock().unwrap(), None);
+
+    let readiness = fixture
+        .state
+        .model_readiness(&BotId::try_from("bot_alpha".to_owned()).unwrap());
+    assert_eq!(readiness.state, "not_found");
+    let resolved = fixture
+        .state
+        .resolve_model_target(&BotId::try_from("bot_alpha".to_owned()).unwrap());
+    assert!(matches!(
+        resolved,
+        Err(sigo_model_access::ModelTargetError::PlanNotDetected(_))
+    ));
+
+    fixture.bots.present.lock().unwrap().clear();
+    let removed_err = ModelAccessService::<TestAuthorizer>::update_slots(
+        rpc,
+        TestCaller,
+        UpdateSlotsRequest {
+            bot_id: "bot_alpha".to_owned(),
+            brain: Some(ModelSlotTarget {
+                mode: "subscription_cli".to_owned(),
+                provider: "claude-agent-sdk".to_owned(),
+                model_id: "default".to_owned(),
+                credential_id: String::new(),
+                cli_kind: "claude-code".to_owned(),
+                effort: String::new(),
+            }),
+            routine_cheap: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(removed_err.domain_code, codes::BOT_NOT_FOUND);
+
+    fixture.cleanup();
+}
+
+#[tokio::test]
+async fn custom_endpoint_ssrf_guard_rejects_unsafe_urls_through_public_rpc() {
+    let fixture = Fixture::new();
+    let rpc = &fixture.rpc;
+
+    let cases = [
+        ("http://api.example.com/v1", "https_required"),
+        (
+            "https://user:pass@api.example.com/v1",
+            "endpoint_userinfo_forbidden",
+        ),
+        ("https://127.0.0.1:8443/v1", "private_ip_rejected"),
+        ("https://169.254.169.254/latest", "private_ip_rejected"),
+        ("https://10.0.0.5/v1", "private_ip_rejected"),
+        ("https://[::1]/v1", "private_ip_rejected"),
+    ];
+    for (url, expected_code) in cases {
+        let err = ModelAccessService::<TestAuthorizer>::discover_custom_models(
+            rpc,
+            TestCaller,
+            DiscoverCustomModelsRequest {
+                base_url: url.to_owned(),
+                protocol: "openai-completions".to_owned(),
+                api_key: "sk-test".to_owned(),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err.domain_code, expected_code, "url: {url}");
+        assert_eq!(err.status, StatusCode::InvalidArgument as i32, "url: {url}");
+
+        let connect_err = ModelAccessService::<TestAuthorizer>::connect_custom_endpoint(
+            rpc,
+            TestCaller,
+            ConnectCustomEndpointRequest {
+                base_url: url.to_owned(),
+                protocol: "openai-completions".to_owned(),
+                api_key: "sk-test".to_owned(),
+                model_id: "custom-model".to_owned(),
+                bot_id: String::new(),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(connect_err.domain_code, expected_code, "url: {url}");
+    }
+
+    fixture.cleanup();
+}
+
+#[test]
+fn exported_credentials_redact_secrets_and_errors_project_to_domain_error() {
+    let sentinel = "sentinel-model-secret";
+    let input = SaveCredentialInput {
+        provider: "openai".to_owned(),
+        mode: "byok_api".to_owned(),
+        api_key: sentinel.to_owned().into(),
+        base_url: None,
+        status: "ok".to_owned(),
+        checked_at: Some(UnixMs(1)),
+        region: None,
+        protocol: None,
+        now_ms: UnixMs(1),
+    };
+    let rendered = format!("{input:?} {input:#?}");
+    assert!(!rendered.contains(sentinel), "{rendered}");
+    assert!(rendered.contains("[REDACTED]"), "{rendered}");
+
+    let target = ResolvedModelTarget::HttpApi {
+        credential_id: "cred_1".to_owned(),
+        provider: "openai".to_owned(),
+        protocol: "openai-completions".to_owned(),
+        base_url: "http://127.0.0.1".to_owned(),
+        api_key: sentinel.to_owned().into(),
+        model_id: "m".to_owned(),
+    };
+    let rendered = format!("{target:?} {target:#?}");
+    assert!(!rendered.contains(sentinel), "{rendered}");
+    assert!(rendered.contains("[REDACTED]"), "{rendered}");
+
+    let domain = ModelAccessError::ProviderConflict("openai".to_owned()).into_domain_error();
+    assert_eq!(domain.kind, ErrorKind::FailedPrecondition);
+    assert_eq!(domain.code, "provider_already_connected");
+}

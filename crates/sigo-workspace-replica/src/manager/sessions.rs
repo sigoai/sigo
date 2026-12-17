@@ -1,0 +1,558 @@
+//! Live catalog refresh, workspace stream, outbox and freshness coordination.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::sync::MutexExt;
+use tokio::sync::{Notify, watch};
+
+use crate::error::ReplicaError;
+use crate::manager::{
+    ActiveScope, CatalogRefreshOutcome, LiveSession, LiveStreamEntry, OutboxEntryState, ScopeGuard,
+    WorkspaceReplicaManager,
+};
+use crate::sender::run_workspace_outbox;
+use crate::store::WorkspaceReplicaStore;
+use crate::sync::{PullOutcome, ReplicaCredential, pull_workspace_replica, sync_workspace_replica};
+
+impl WorkspaceReplicaManager {
+    pub(crate) fn ensure_live(
+        &self,
+        store: &WorkspaceReplicaStore,
+        credential: &ReplicaCredential,
+    ) -> bool {
+        if *self.inner.shutdown_rx.borrow()
+            || !self.link_matches(&credential.scope)
+            || store.receipt_revoked(&credential.scope).unwrap_or(true)
+        {
+            return false;
+        }
+        let key = credential.scope.scope_key();
+        let mut guard = self.inner.state.lock_unpoisoned();
+        let scope = guard
+            .scopes
+            .entry(key.clone())
+            .or_insert_with(|| ActiveScope {
+                credential: credential.clone(),
+                in_flight: 0,
+                live: None,
+                outbox: None,
+            });
+        if let Some(ref live) = scope.live
+            && !*live.cancel_tx.borrow()
+        {
+            live.idle_reset.notify_one();
+            return true;
+        }
+
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let idle_reset = Arc::new(Notify::new());
+        let roster_revision = Arc::new(AtomicU64::new(0));
+        scope.live = Some(LiveSession {
+            cancel_tx,
+            streams: HashMap::new(),
+            catalog_synced: false,
+            roster_revision,
+            idle_reset: Arc::clone(&idle_reset),
+        });
+        drop(guard);
+
+        // Spawn idle-pause timer task.
+        let mgr_idle = self.clone();
+        let key_idle = key;
+        let mut idle_cancel = cancel_rx.clone();
+        let mut shutdown_idle = self.inner.shutdown_rx.clone();
+        let idle_timeout = self.inner.idle_timeout;
+        let tasks = self.inner.tasks.clone();
+        tasks.spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(idle_timeout) => {
+                        let mut guard = mgr_idle.inner.state.lock_unpoisoned();
+                        let Some(scope) = guard.scopes.get_mut(&key_idle) else {
+                            return;
+                        };
+                        let same_live = scope
+                            .live
+                            .as_ref()
+                            .is_some_and(|l| Arc::ptr_eq(&l.idle_reset, &idle_reset));
+                        if !same_live {
+                            return;
+                        }
+                        if scope.in_flight > 0 {
+                            continue;
+                        }
+                        if let Some(mut live) = scope.live.take() {
+                            live.abort_all();
+                        }
+                        if scope.in_flight == 0 && scope.outbox.is_none() {
+                            guard.scopes.remove(&key_idle);
+                        }
+                        return;
+                    }
+                    _ = idle_reset.notified() => {
+                        continue;
+                    }
+                    _ = idle_cancel.wait_for(|&v| v) => return,
+                    _ = shutdown_idle.wait_for(|&v| v) => return,
+                }
+            }
+        });
+
+        // Spawn periodic catalog refresh task while live session is active.
+        let mgr_refresh = self.clone();
+        let store_refresh = store.clone();
+        let cred_refresh = credential.clone();
+        let mut refresh_cancel = cancel_rx;
+        let mut shutdown_refresh = self.inner.shutdown_rx.clone();
+        let refresh_interval = self.inner.refresh_interval;
+        let tasks = self.inner.tasks.clone();
+        tasks.spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = tokio::time::sleep(refresh_interval) => {}
+                    _ = refresh_cancel.wait_for(|&v| v) => return,
+                    _ = shutdown_refresh.wait_for(|&v| v) => return,
+                }
+                let _ = mgr_refresh
+                    .refresh_catalog_once(&store_refresh, &cred_refresh)
+                    .await;
+            }
+        });
+
+        true
+    }
+
+    pub(crate) fn ensure_workspace_stream(
+        &self,
+        store: &WorkspaceReplicaStore,
+        credential: &ReplicaCredential,
+        workspace_id: &str,
+    ) {
+        if !self.ensure_live(store, credential) {
+            return;
+        }
+        let key = credential.scope.scope_key();
+        let (stream_cancel_rx, caught_up, roster_revision) = {
+            let mut guard = self.inner.state.lock_unpoisoned();
+            let Some(scope) = guard.scopes.get_mut(&key) else {
+                return;
+            };
+            let Some(ref mut live) = scope.live else {
+                return;
+            };
+            if live.streams.contains_key(workspace_id) {
+                return;
+            }
+            let (tx, rx) = watch::channel(false);
+            let caught_up = Arc::new(AtomicBool::new(false));
+            let roster_rev = Arc::clone(&live.roster_revision);
+            live.streams.insert(
+                workspace_id.to_owned(),
+                LiveStreamEntry {
+                    cancel_tx: tx,
+                    caught_up: Arc::clone(&caught_up),
+                },
+            );
+            (rx, caught_up, roster_rev)
+        };
+
+        let mgr = self.clone();
+        let store_clone = store.clone();
+        let cred_clone = credential.clone();
+        let ws_id = workspace_id.to_owned();
+        let key_clone = key;
+
+        let tasks = self.inner.tasks.clone();
+        tasks.spawn(async move {
+            let roster_ref = Arc::clone(&roster_revision);
+            let caught_ref = Arc::clone(&caught_up);
+            let mgr_revoked = mgr.clone();
+            let store_revoked = store_clone.clone();
+            let cred_revoked = cred_clone.clone();
+            let ws_revoked = ws_id.clone();
+            let key_revoked = key_clone.clone();
+            let roster_revoked = Arc::clone(&roster_revision);
+
+            sync_workspace_replica(
+                store_clone.clone(),
+                cred_clone.clone(),
+                ws_id.clone(),
+                stream_cancel_rx,
+                move || {
+                    roster_ref.fetch_add(1, Ordering::Relaxed);
+                },
+                move || {
+                    caught_ref.store(true, Ordering::Release);
+                },
+                move || {
+                    roster_revoked.fetch_add(1, Ordering::Relaxed);
+                    {
+                        let mut guard = mgr_revoked.inner.state.lock_unpoisoned();
+                        if let Some(scope) = guard.scopes.get_mut(&key_revoked)
+                            && let Some(ref mut live) = scope.live
+                            && let Some(entry) = live.streams.remove(&ws_revoked)
+                        {
+                            let _ = entry.cancel_tx.send(true);
+                        }
+                    }
+                    let _ = store_revoked.remove_workspace(&cred_revoked.scope, &ws_revoked);
+                },
+            )
+            .await;
+
+            // Remove finished stream entry if still ours.
+            let mut guard = mgr.inner.state.lock_unpoisoned();
+            if let Some(scope) = guard.scopes.get_mut(&key_clone)
+                && let Some(ref mut live) = scope.live
+                && live
+                    .streams
+                    .get(&ws_id)
+                    .is_some_and(|e| Arc::ptr_eq(&e.caught_up, &caught_up))
+            {
+                live.streams.remove(&ws_id);
+            }
+        });
+    }
+
+    pub(crate) fn ensure_outbox(
+        &self,
+        store: &WorkspaceReplicaStore,
+        credential: &ReplicaCredential,
+    ) -> Option<watch::Receiver<bool>> {
+        if *self.inner.shutdown_rx.borrow()
+            || !self.link_matches(&credential.scope)
+            || store.receipt_revoked(&credential.scope).unwrap_or(true)
+        {
+            return None;
+        }
+        store.next_mutation(&credential.scope).ok().flatten()?;
+
+        let key = credential.scope.scope_key();
+        let (cancel_rx, wake) = {
+            let mut guard = self.inner.state.lock_unpoisoned();
+            let scope = guard
+                .scopes
+                .entry(key.clone())
+                .or_insert_with(|| ActiveScope {
+                    credential: credential.clone(),
+                    in_flight: 0,
+                    live: None,
+                    outbox: None,
+                });
+            if let Some(ref outbox) = scope.outbox
+                && !*outbox.cancel_tx.borrow()
+            {
+                outbox.wake.notify_one();
+                return Some(outbox.cancel_tx.subscribe());
+            }
+            let (tx, rx) = watch::channel(false);
+            let wake = Arc::new(Notify::new());
+            scope.outbox = Some(OutboxEntryState {
+                cancel_tx: tx,
+                wake: Arc::clone(&wake),
+            });
+            (rx, wake)
+        };
+
+        let mgr = self.clone();
+        let store_clone = store.clone();
+        let cred_clone = credential.clone();
+        let rx_for_caller = cancel_rx.clone();
+        let key_clone = key;
+
+        let tasks = self.inner.tasks.clone();
+        tasks.spawn(async move {
+            let mgr_can = mgr.clone();
+            let store_can = store_clone.clone();
+            let scope_can = cred_clone.scope.clone();
+            run_workspace_outbox(
+                store_clone.clone(),
+                cred_clone.clone(),
+                cancel_rx.clone(),
+                Arc::clone(&wake),
+                move || {
+                    !*mgr_can.inner.shutdown_rx.borrow()
+                        && mgr_can.link_matches(&scope_can)
+                        && !store_can.receipt_revoked(&scope_can).unwrap_or(true)
+                },
+            )
+            .await;
+
+            let mut restart_cred: Option<ReplicaCredential> = None;
+            {
+                let mut guard = mgr.inner.state.lock_unpoisoned();
+                if let Some(scope) = guard.scopes.get_mut(&key_clone) {
+                    let is_same = scope
+                        .outbox
+                        .as_ref()
+                        .is_some_and(|o| Arc::ptr_eq(&o.wake, &wake));
+                    if is_same {
+                        scope.outbox = None;
+                        if !*mgr.inner.shutdown_rx.borrow()
+                            && !*cancel_rx.borrow()
+                            && mgr.link_matches(&scope.credential.scope)
+                            && !store_clone
+                                .receipt_revoked(&scope.credential.scope)
+                                .unwrap_or(true)
+                            && store_clone
+                                .next_mutation(&scope.credential.scope)
+                                .ok()
+                                .flatten()
+                                .is_some()
+                        {
+                            restart_cred = Some(scope.credential.clone());
+                        } else if scope.in_flight == 0 && scope.live.is_none() {
+                            guard.scopes.remove(&key_clone);
+                        }
+                    }
+                }
+            }
+            if let Some(cred) = restart_cred {
+                mgr.ensure_outbox(&store_clone, &cred);
+            }
+        });
+
+        Some(rx_for_caller)
+    }
+
+    pub(crate) async fn refresh_catalog_once(
+        &self,
+        store: &WorkspaceReplicaStore,
+        credential: &ReplicaCredential,
+    ) -> CatalogRefreshOutcome {
+        let key = credential.scope.scope_key();
+        let generation = self.generation_of(&key);
+        if *self.inner.shutdown_rx.borrow()
+            || !self.link_matches(&credential.scope)
+            || store.receipt_revoked(&credential.scope).unwrap_or(true)
+        {
+            return CatalogRefreshOutcome::Unauthorized;
+        }
+        let roster_before = {
+            let guard = self.inner.state.lock_unpoisoned();
+            guard
+                .scopes
+                .get(&key)
+                .and_then(|s| s.live.as_ref())
+                .map(|l| {
+                    (
+                        Arc::clone(&l.roster_revision),
+                        l.roster_revision.load(Ordering::Relaxed),
+                    )
+                })
+        };
+
+        let Ok(origin) = ServiceOrigin::parse(&credential.scope.service) else {
+            return CatalogRefreshOutcome::Offline;
+        };
+        let Ok(client) = ServiceClient::with_timeout(origin, self.inner.service_deadline) else {
+            return CatalogRefreshOutcome::Offline;
+        };
+        let mut shutdown = self.inner.shutdown_rx.clone();
+        let resp = tokio::select! {
+            res = client.list_workspaces(credential.bearer.expose_secret()) => res,
+            _ = shutdown.wait_for(|&v| v) => return CatalogRefreshOutcome::Offline,
+        };
+        if *self.inner.shutdown_rx.borrow() || generation != self.generation_of(&key) {
+            return CatalogRefreshOutcome::Offline;
+        }
+        let rows = match resp {
+            Ok(rows) => rows,
+            Err(ServiceError::Unauthorized) => {
+                self.forget_scope(store, &credential.scope);
+                return CatalogRefreshOutcome::Unauthorized;
+            }
+            Err(_) => return CatalogRefreshOutcome::Offline,
+        };
+        if *self.inner.shutdown_rx.borrow() || generation != self.generation_of(&key) {
+            return CatalogRefreshOutcome::Offline;
+        }
+        if let Some((ref arc_before, rev_before)) = roster_before {
+            let guard = self.inner.state.lock_unpoisoned();
+            if let Some(live_after) = guard.scopes.get(&key).and_then(|s| s.live.as_ref())
+                && Arc::ptr_eq(&live_after.roster_revision, arc_before)
+                && live_after.roster_revision.load(Ordering::Relaxed) != rev_before
+            {
+                return CatalogRefreshOutcome::Synced;
+            }
+        }
+
+        let retained: HashSet<String> = rows.iter().map(|r| r.id.clone()).collect();
+        match store.save_catalog(&credential.scope, rows) {
+            Ok(true) => {}
+            Ok(false) => return CatalogRefreshOutcome::Unauthorized,
+            Err(_) => return CatalogRefreshOutcome::Offline,
+        }
+
+        {
+            let mut guard = self.inner.state.lock_unpoisoned();
+            if let Some(scope) = guard.scopes.get_mut(&key)
+                && let Some(ref mut live) = scope.live
+            {
+                let stale_ids: Vec<String> = live
+                    .streams
+                    .keys()
+                    .filter(|id| !retained.contains(*id))
+                    .cloned()
+                    .collect();
+                for id in stale_ids {
+                    if let Some(entry) = live.streams.remove(&id) {
+                        let _ = entry.cancel_tx.send(true);
+                    }
+                }
+                live.catalog_synced = true;
+            }
+        }
+        CatalogRefreshOutcome::Synced
+    }
+
+    pub(crate) async fn prepare_request(
+        &self,
+        service: &str,
+        token: &str,
+    ) -> Result<(WorkspaceReplicaStore, ReplicaCredential, ScopeGuard), ReplicaError> {
+        let store = self.ensure_store()?;
+        let credential = self.resolve_credential(service, token).await?;
+        if *self.inner.shutdown_rx.borrow() {
+            return Err(ReplicaError::sign_in_required());
+        }
+        if !self.link_matches(&credential.scope) {
+            return Err(ReplicaError::account_mismatch());
+        }
+        if store.receipt_revoked(&credential.scope).unwrap_or(true) {
+            return Err(ReplicaError::sign_in_required());
+        }
+        let key = self.begin_scope_request(&credential);
+        if store
+            .next_mutation(&credential.scope)
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            self.ensure_outbox(&store, &credential);
+        }
+        Ok((
+            store,
+            credential,
+            ScopeGuard {
+                manager: self.clone(),
+                key,
+            },
+        ))
+    }
+
+    pub(crate) async fn ensure_catalog_fresh(
+        &self,
+        store: &WorkspaceReplicaStore,
+        credential: &ReplicaCredential,
+        scope_key: &str,
+    ) -> Result<(), ReplicaError> {
+        let already_synced = {
+            let guard = self.inner.state.lock_unpoisoned();
+            guard
+                .scopes
+                .get(scope_key)
+                .and_then(|s| s.live.as_ref())
+                .is_some_and(|l| l.catalog_synced)
+        };
+        if !already_synced {
+            match self.refresh_catalog_once(store, credential).await {
+                CatalogRefreshOutcome::Unauthorized => return Err(ReplicaError::sign_in_required()),
+                CatalogRefreshOutcome::Synced => {
+                    if self.ensure_live(store, credential) {
+                        let mut guard = self.inner.state.lock_unpoisoned();
+                        if let Some(live) = guard
+                            .scopes
+                            .get_mut(scope_key)
+                            .and_then(|s| s.live.as_mut())
+                        {
+                            live.catalog_synced = true;
+                        }
+                    }
+                }
+                CatalogRefreshOutcome::Offline => {}
+            }
+        }
+        if *self.inner.shutdown_rx.borrow()
+            || store.receipt_revoked(&credential.scope).unwrap_or(true)
+        {
+            return Err(ReplicaError::sign_in_required());
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn ensure_workspace_fresh(
+        &self,
+        store: &WorkspaceReplicaStore,
+        credential: &ReplicaCredential,
+        scope_key: &str,
+        workspace_id: &str,
+    ) -> Result<(), ReplicaError> {
+        let stream_caught_up = {
+            let guard = self.inner.state.lock_unpoisoned();
+            guard
+                .scopes
+                .get(scope_key)
+                .and_then(|s| s.live.as_ref())
+                .and_then(|l| l.streams.get(workspace_id))
+                .is_some_and(|e| e.caught_up.load(Ordering::Acquire))
+        };
+        if !stream_caught_up {
+            let gen_before = self.generation_of(scope_key);
+            let mut pulled = pull_workspace_replica(
+                store,
+                credential,
+                workspace_id,
+                self.inner.service_deadline,
+                self.inner.shutdown_rx.clone(),
+            )
+            .await;
+            if *self.inner.shutdown_rx.borrow() || gen_before != self.generation_of(scope_key) {
+                pulled = PullOutcome::Offline;
+            }
+            if pulled == PullOutcome::Unavailable {
+                match self.refresh_catalog_once(store, credential).await {
+                    CatalogRefreshOutcome::Unauthorized => {
+                        return Err(ReplicaError::sign_in_required());
+                    }
+                    CatalogRefreshOutcome::Synced => {
+                        pulled = pull_workspace_replica(
+                            store,
+                            credential,
+                            workspace_id,
+                            self.inner.service_deadline,
+                            self.inner.shutdown_rx.clone(),
+                        )
+                        .await;
+                    }
+                    CatalogRefreshOutcome::Offline => {}
+                }
+            }
+            match pulled {
+                PullOutcome::Unauthorized => {
+                    self.forget_scope(store, &credential.scope);
+                    return Err(ReplicaError::sign_in_required());
+                }
+                PullOutcome::Revoked => {
+                    let _ = store.remove_workspace(&credential.scope, workspace_id);
+                    return Err(ReplicaError::unavailable_workspace());
+                }
+                PullOutcome::Synced { .. } => {
+                    self.ensure_workspace_stream(store, credential, workspace_id);
+                }
+                PullOutcome::Unavailable | PullOutcome::Offline => {}
+            }
+        }
+        if *self.inner.shutdown_rx.borrow()
+            || store.receipt_revoked(&credential.scope).unwrap_or(true)
+        {
+            return Err(ReplicaError::sign_in_required());
+        }
+        Ok(())
+    }
+
+    // ---- RPC Handlers ----
+}

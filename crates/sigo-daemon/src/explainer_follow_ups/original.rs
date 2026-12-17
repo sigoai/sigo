@@ -12,10 +12,8 @@ use herdr_client::types::{
 
 use super::CORE_TIMEOUT;
 use crate::agent_context::is_bot_owned_terminal;
-use crate::conversations::claude::resolve_claude_conversation;
-use crate::conversations::codex::{codex_report_path, resolve_codex_conversation};
-use crate::conversations::{CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL};
 use crate::rpc_server::DaemonRpcState;
+use sigo_conversations::{CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL};
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -133,29 +131,28 @@ pub(super) async fn verify_live_original_conversation(
             else {
                 return LiveOriginalLookup::Unavailable;
             };
-            let claude_home = state.claude_home.clone();
-            let Ok(Ok(conversation)) = tokio::task::spawn_blocking(move || {
-                resolve_claude_conversation(&claude_home, Some(pid))
-            })
-            .await
+            let catalog = crate::conversations_port::catalog(state);
+            let Ok(Ok(session_id)) =
+                tokio::task::spawn_blocking(move || catalog.claude_session_id(Some(pid))).await
             else {
                 return LiveOriginalLookup::Unavailable;
             };
-            conversation.session_id
+            session_id
         }
         CODEX_APP => {
             let Some(token) = term.labels.get(CODEX_CHAT_LABEL).filter(|s| !s.is_empty()) else {
                 return LiveOriginalLookup::Unavailable;
             };
-            let Some(path) = codex_report_path(&state.state_dir.join("codex-chat"), token) else {
+            let catalog = crate::conversations_port::catalog(state);
+            let Some(path) = catalog.codex_report_path(token) else {
                 return LiveOriginalLookup::Unavailable;
             };
-            let Ok(Ok(conversation)) =
-                tokio::task::spawn_blocking(move || resolve_codex_conversation(&path)).await
+            let Ok(Ok(session_id)) =
+                tokio::task::spawn_blocking(move || catalog.codex_session_id(&path)).await
             else {
                 return LiveOriginalLookup::Unavailable;
             };
-            conversation.session_id
+            session_id
         }
         _ => return LiveOriginalLookup::Unavailable,
     };

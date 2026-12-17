@@ -883,7 +883,7 @@ impl LayoutManager {
             if let Some(agent_name) = hook_agent {
                 let reports = dir.join("codex-chat");
                 if let Some(hook) =
-                    crate::conversations::hooks::prepare_agent_chat_hook(agent_name, &reports, &[])
+                    sigo_conversations::prepare_agent_chat_hook(agent_name, &reports, &[])
                 {
                     agent_extra_args = hook.args;
                     labels.insert(hook.label_key.to_owned(), hook.label_value);
@@ -1783,7 +1783,7 @@ fn terminal_argv(
             } else {
                 let quoted_args: Vec<String> = agent_extra_args
                     .iter()
-                    .map(|arg| crate::conversations::hooks::shell_quote(arg))
+                    .map(|arg| sigo_conversations::shell_quote(arg))
                     .collect();
                 target_login_argv(&format!(
                     "{} {} <&3 >&4 2>&5 3<&- 4>&- 5>&-",

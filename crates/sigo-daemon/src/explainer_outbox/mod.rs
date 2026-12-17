@@ -16,8 +16,8 @@ use tokio::sync::{Mutex, Notify, watch};
 use uuid::Uuid;
 
 use self::store::{Entry, Outbox, Pending, Publication, Scope, Stage, SubmitOutcome};
+use crate::daemon::ReplicaCredentialReader;
 use crate::relay_link::read_environment_snapshot;
-use crate::workspace_replica::ReplicaCredentialReader;
 
 pub use self::rpc::ExplainerPublicationRpc;
 

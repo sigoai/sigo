@@ -1,0 +1,101 @@
+//! Layer 3 Workspace replica domain crate (ADR-0082, ADR-0085).
+//!
+//! Owns the local-first Workspace, Task, Project, and Document replica in
+//! `workspace-replica.sqlite`, WebSocket sync, and the persistent outbox. The crate exports only
+//! the minimal service facade: service handles and constructors, `Config`, narrow Port traits,
+//! public DTOs and errors, `schema_plan()`, and the generated `WorkspaceReplicaService`
+//! implementation.
+
+#![forbid(unsafe_code)]
+
+mod config;
+mod documents;
+mod error;
+mod manager;
+mod model;
+mod mutations;
+mod optimistic;
+mod project_validation;
+mod projects;
+mod proto;
+mod schema;
+mod sender;
+mod service;
+mod sort_key;
+mod store;
+mod sync;
+mod types;
+
+pub use config::{
+    ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,
+    StoredReplicaCredential,
+};
+pub use documents::{create_workspace_document_list_item, queued_documents};
+pub use error::ReplicaError;
+pub use manager::WorkspaceReplicaManager;
+pub use model::{
+    CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
+    ProjectListSnapshot, ProjectViewSnapshot, ReadContentError, SyncResult, TaskListSnapshot,
+    TaskViewSnapshot,
+};
+pub use mutations::{
+    CacheInfo, MutationOutcome, OutboxEntry, ReplicaChange, ReplicaEntity, ReplicaMutation,
+    ReplicaValidationError, TaskFilters, WorkspaceSyncMetadata, parse_replica_entity,
+    validate_replica_mutation,
+};
+pub use optimistic::{
+    effective_task_project_id, optimistic_task_comments, optimistic_task_rows, select_task_rows,
+};
+pub use project_validation::{
+    can_restore_project, create_workspace_project_from_payload, deleted_project_message,
+    is_strict_uuid, is_valid_account_id, is_valid_project_icon, is_valid_project_name,
+    is_valid_project_summary, is_valid_short_id, is_valid_workspace_color,
+    normalize_create_project_payload, normalize_project_repositories, normalize_project_repository,
+    normalize_update_project_payload, project_restore_deadline, project_short_id,
+    update_fields_from_payload, validate_project_lifecycle_payload, validate_project_mutation,
+};
+pub use projects::{
+    CREATE_PROJECT_MUTATION, DELETE_PROJECT_MUTATION, MAX_PROJECT_BRIEF_BYTES,
+    MAX_PROJECT_REPOSITORIES, PROJECT_RESTORE_WINDOW_MS, ProjectLinkLookup, ProjectOverlay,
+    ProjectProgress, ProjectStatus, ProjectUpdateFields, RESTORE_PROJECT_MUTATION,
+    UPDATE_PROJECT_MUTATION, WorkspaceProject, apply_project_overlay, calculate_project_progress,
+    find_linked_project, matching_workspace_projects, parse_project_link_reference,
+    project_link_reference, sort_workspace_projects, task_project_progress,
+    update_workspace_project,
+};
+pub use proto::{
+    cache_from_proto, cache_to_proto, comment_from_proto, comment_to_proto, document_from_proto,
+    document_list_item_from_proto, document_list_item_to_proto, document_to_proto,
+    project_context_from_proto, project_context_to_proto, project_from_proto,
+    project_progress_from_proto, project_progress_to_proto, project_to_proto, status_from_proto,
+    status_to_proto, task_from_proto, task_to_proto, workspace_from_proto, workspace_role_from_str,
+    workspace_role_to_str, workspace_to_proto,
+};
+pub use service::WorkspaceReplicaRpc;
+pub use sort_key::{
+    DocumentLinkLookup, LEGACY_TASK_MOVE_MESSAGE, MoveTaskPositionInput, SortKeyBoundsError,
+    TaskMovePatch, TaskSibling, UpgradedOutboxMutation, compare_task_positions, create_document_id,
+    create_document_id_at, document_link_reference, document_short_id_from_id,
+    find_linked_document, generate_sort_key_between, generate_trailing_sort_key,
+    order_task_insertion, parse_document_link_reference, preview_task_move, task_siblings,
+    upgrade_workspace_outbox_mutation,
+};
+pub use store::{
+    WorkspaceReplicaStore, forget_stopped_workspace_replica, pending_services_if_exists,
+};
+pub use types::{
+    COMMENT_TASK_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION,
+    DEFAULT_NEW_TASK_STATUS_ID, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY, MOVE_TASK_MUTATION,
+    PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, REPLICA_DATABASE_FILE, StoredProjectProjection,
+    TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskListRow,
+    TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow,
+    UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument,
+    WorkspaceDocumentListItem, WorkspaceReplicaScope, default_task_statuses,
+    format_task_identifier, is_replica_collection, is_valid_iso_date, is_valid_workspace_key,
+    parse_task_identifier, workspace_scope_key,
+};
+
+/// The `workspace-replica.sqlite` schema plan owned by this crate.
+pub const fn schema_plan() -> &'static sigo_store::SchemaPlan {
+    &schema::REPLICA_SCHEMA_PLAN
+}

@@ -132,10 +132,7 @@ fn make_rpc_state(
         layout,
         terminal_directory,
         worktree,
-        workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
-            state_dir.to_path_buf(),
-            None,
-        ),
+        workspace_replica: crate::new_workspace_replica_manager(state_dir, None),
         runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
             crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 state_dir.to_path_buf(),
@@ -145,7 +142,7 @@ fn make_rpc_state(
         ),
         restart_tx: None,
         allow_remote_writes: false,
-        claude_home: crate::conversations::rpc::resolve_claude_home(),
+        claude_home: sigo_conversations::resolve_claude_home(),
     })
 }
 

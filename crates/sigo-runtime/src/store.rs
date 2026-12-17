@@ -338,17 +338,6 @@ pub fn apply_schema_plans(sqlite: &SqliteStore, plans: &[SchemaPlan]) -> Result<
     })
 }
 
-/// Runs the full `bots.sqlite` migration rehearsal (bots + routines + skills plans).
-pub fn rehearse_bots_schema_plans(path: &std::path::Path) -> Result<(), StoreError> {
-    let store = SqliteStore::open(path, Some(&BOTS_SCHEMA_PLAN), StoreConfig::default())?;
-    apply_schema_plans(
-        &store,
-        &[sigo_routines::schema_plan(), sigo_skills::schema_plan()],
-    )?;
-    store.close();
-    Ok(())
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct StoredGuardrailRule {

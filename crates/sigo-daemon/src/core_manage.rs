@@ -1219,8 +1219,7 @@ mod tests {
             streams.clone(),
             layout.clone(),
         );
-        let workspace_replica =
-            crate::workspace_replica::WorkspaceReplicaManager::new(dir.clone(), None);
+        let workspace_replica = crate::new_workspace_replica_manager(&dir, None);
         let runtime = crate::runtime_supervisor::RuntimeSupervisor::new(
             crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                 dir.clone(),
@@ -1287,7 +1286,7 @@ mod tests {
             runtime,
             restart_tx: None,
             allow_remote_writes: false,
-            claude_home: crate::conversations::rpc::resolve_claude_home(),
+            claude_home: sigo_conversations::resolve_claude_home(),
         });
         let router = crate::rpc_router::DaemonRouter::new(state);
 

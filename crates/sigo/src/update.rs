@@ -12,7 +12,6 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 
 use reqwest::redirect::Policy;
 use serde::Serialize;
-use sigo_daemon::workspace_replica::store::REPLICA_SCHEMA_PLAN;
 use sigo_host_core::{
     CutoverOptions, ENVIRONMENT_SCHEMA_PLAN, LocalClientError, LocalDaemonClient,
     MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES, RuntimeInstallResult, ServiceState,
@@ -26,11 +25,12 @@ use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
     VerifyOptions, verify_manifest,
 };
-use sigo_runtime::store::rehearse_bots_schema_plans;
 use sigo_store::{
-    SqliteStore, StoreConfig, StoreError, read_instance_holder, verify_existing_wal_database,
+    SqliteStore, StoreConfig, StoreError, read_instance_holder, rehearse_and_apply,
+    verify_existing_wal_database,
 };
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
+use sigo_workspace_replica::schema_plan;
 use url::Url;
 use uuid::Uuid;
 
@@ -980,9 +980,23 @@ pub fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
                 StoreConfig::default(),
             )
             .map(|store| store.close()),
-            "bots.sqlite" => rehearse_bots_schema_plans(&path),
+            "bots.sqlite" => (|| -> Result<(), StoreError> {
+                let store = SqliteStore::open(&path, None, StoreConfig::default())?;
+                let result: Result<(), StoreError> = (|| {
+                    for plan in sigo_runtime::schema_plans() {
+                        let db_path = path.clone();
+                        store.write(move |conn| {
+                            rehearse_and_apply(&db_path, conn, &plan)?;
+                            Ok(())
+                        })?;
+                    }
+                    Ok(())
+                })();
+                store.close();
+                result
+            })(),
             "workspace-replica.sqlite" => {
-                SqliteStore::open(&path, Some(&REPLICA_SCHEMA_PLAN), StoreConfig::default())
+                SqliteStore::open(&path, Some(schema_plan()), StoreConfig::default())
                     .map(|store| store.close())
             }
             "access.sqlite" => SqliteStore::open(

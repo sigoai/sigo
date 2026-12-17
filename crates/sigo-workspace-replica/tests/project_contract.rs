@@ -1,0 +1,204 @@
+//! Black-box contract tests for Workspace Project validation, overlays, links, and progress.
+
+use serde_json::json;
+use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_workspace_replica::*;
+
+#[test]
+fn normalizes_and_rejects_git_repository_remotes() {
+    assert_eq!(
+        normalize_project_repository("git@github.com:acme/pay.git"),
+        Some("github.com/acme/pay".to_owned())
+    );
+    assert_eq!(
+        normalize_project_repository("https://github.com/acme/pay.git/"),
+        Some("github.com/acme/pay".to_owned())
+    );
+    assert_eq!(
+        normalize_project_repository("github.com/acme/pay"),
+        Some("github.com/acme/pay".to_owned())
+    );
+    assert_eq!(
+        normalize_project_repository("ssh://git@gitlab.example.com:2222/team/app.git"),
+        Some("gitlab.example.com:2222/team/app".to_owned())
+    );
+    assert_eq!(
+        normalize_project_repository("http://localhost:3000/acme/pay"),
+        Some("localhost:3000/acme/pay".to_owned())
+    );
+    // Invalid remotes
+    assert_eq!(normalize_project_repository("/github.com/acme/local"), None);
+    assert_eq!(
+        normalize_project_repository("https://user@github.com/acme/pay"),
+        None
+    );
+    assert_eq!(
+        normalize_project_repository("ssh://git:secret@github.com/acme/pay"),
+        None
+    );
+    assert_eq!(
+        normalize_project_repository("https://github.com/acme/pay?a=1"),
+        None
+    );
+    assert_eq!(
+        normalize_project_repository("https://github.com/acme/pay#main"),
+        None
+    );
+    assert_eq!(
+        normalize_project_repository("https://intranet/acme/pay"),
+        None
+    );
+}
+
+#[test]
+fn project_link_reference_handles_uuid_shaped_names_and_diacritics() {
+    assert_eq!(
+        project_link_reference("Payments v2", "000000000001"),
+        "payments-v2-000000000001"
+    );
+    assert_eq!(
+        project_link_reference("12345678-1234-4234-8234", "000000000001"),
+        "project-12345678-1234-4234-8234-000000000001"
+    );
+    assert_eq!(
+        project_link_reference("Café résumé", "abcdef012345"),
+        "cafe-resume-abcdef012345"
+    );
+    assert_eq!(
+        project_link_reference("中文项目", "abcdef012345"),
+        "project-abcdef012345"
+    );
+}
+
+#[test]
+fn overlay_handles_update_delete_restore_and_auto_start() {
+    let id = "abcdef01-1234-4abc-8abc-123456789abc";
+    let created = create_workspace_project_from_payload(
+        &json!({ "id": id, "name": "Offline Project", "status": "backlog" }),
+        Some("acct_1"),
+        1000,
+    )
+    .expect("valid create payload");
+    assert_eq!(created.short_id, "abcdef011234");
+    assert_eq!(created.status, ProjectStatus::Backlog);
+    assert_eq!(created.lead_account_id.as_deref(), Some("acct_1"));
+
+    let auto_started = apply_project_overlay(&created, ProjectOverlay::AutoStart { now: 1500 });
+    assert_eq!(auto_started.status, ProjectStatus::InProgress);
+    assert_eq!(auto_started.started_at, Some(1500));
+
+    let deleted = apply_project_overlay(
+        &auto_started,
+        ProjectOverlay::Delete {
+            now: 2000,
+            actor_id: Some("acct_1".to_owned()),
+            actor_name: Some("Alice".to_owned()),
+        },
+    );
+    assert_eq!(deleted.deleted_at, Some(2000));
+    assert_eq!(
+        deleted_project_message(&deleted),
+        "Offline Project was deleted by Alice."
+    );
+
+    // Update on deleted project is ignored by overlay.
+    let update_ignored = apply_project_overlay(
+        &deleted,
+        ProjectOverlay::Update {
+            now: 2500,
+            fields: ProjectUpdateFields {
+                status: Some(ProjectStatus::Completed),
+                ..Default::default()
+            },
+        },
+    );
+    assert_eq!(update_ignored.status, ProjectStatus::InProgress);
+
+    // Restore rules
+    assert!(can_restore_project(
+        &deleted,
+        Some("acct_1"),
+        WorkspaceRole::Member,
+        2500
+    ));
+    assert!(!can_restore_project(
+        &deleted,
+        Some("acct_2"),
+        WorkspaceRole::Member,
+        2500
+    ));
+    assert!(can_restore_project(
+        &deleted,
+        Some("acct_2"),
+        WorkspaceRole::Owner,
+        2500
+    ));
+    assert!(!can_restore_project(
+        &deleted,
+        Some("acct_1"),
+        WorkspaceRole::Member,
+        2000 + PROJECT_RESTORE_WINDOW_MS
+    ));
+
+    let restored = apply_project_overlay(&deleted, ProjectOverlay::Restore { now: 3000 });
+    assert_eq!(restored.deleted_at, None);
+    assert_eq!(restored.deleted_by, None);
+}
+
+#[test]
+fn calculates_project_progress_excluding_canceled_and_deleted_tasks() {
+    let statuses = default_task_statuses();
+    let pid = "11111111-1111-4111-8111-111111111111";
+    let make_task = |id: &str, status_id: &str, deleted: Option<i64>| TaskRow {
+        id: id.to_owned(),
+        number: Some(1),
+        identifier: Some("PAY-1".to_owned()),
+        title: "t".to_owned(),
+        status_id: status_id.to_owned(),
+        priority: TaskPriority::None,
+        owner_id: None,
+        due_date: None,
+        description_markdown: String::new(),
+        description_source: "client".to_owned(),
+        project_id: Some(pid.to_owned()),
+        parent_task_id: None,
+        sort_key: None,
+        created_by: "acct_1".to_owned(),
+        created_at: 1,
+        updated_at: 1,
+        deleted_at: deleted,
+        deleted_by: None,
+    };
+    let tasks = vec![
+        make_task("t1", "status_accepted", None),
+        make_task("t2", "status_planned", None),
+        make_task("t3", "status_duplicate", None),
+        make_task("t4", "status_accepted", Some(999)),
+    ];
+    let progress = task_project_progress(pid, &tasks, &statuses);
+    assert_eq!(progress.completed, 1);
+    assert_eq!(progress.total, 2);
+    assert_eq!(progress.ratio, Some(0.5));
+}
+
+#[test]
+fn proto_roundtrip_preserves_all_project_fields() {
+    let project = create_workspace_project_from_payload(
+        &json!({
+            "id": "abcdef01-1234-4abc-8abc-123456789abc",
+            "name": "Payments v2",
+            "summary": "Reconcile payments",
+            "icon": "credit-card",
+            "color": "tile-3",
+            "status": "in_progress",
+            "targetDate": "2027-01-14",
+            "repositories": ["git@github.com:acme/pay.git"],
+            "briefMarkdown": "# Brief"
+        }),
+        Some("acct_1"),
+        1000,
+    )
+    .expect("project");
+    let roundtripped = project_from_proto(project_to_proto(&project));
+    assert_eq!(roundtripped, project);
+}

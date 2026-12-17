@@ -26,11 +26,11 @@ use self::claude::{
 };
 use self::codex::build_codex_args;
 use self::mcp_bridge::{CliMcpBridge, McpToolExecutor};
-use crate::model_access::discovery::login_shell_environment;
 use crate::turns::provider::{
     BrainMessage, ModelToolCall, ProviderFailure, ProviderInvokeRequest, ProviderStepOutcome,
     ProviderStreamEvent,
 };
+use sigo_model_access::ModelAccessServiceState;
 
 pub const STDERR_TAIL_LINES: usize = 20;
 pub const DISABLED_NATIVE_TOOLS: &str =
@@ -314,7 +314,7 @@ pub async fn invoke_coding_plan_cli(
         &prompt,
     );
 
-    let mut env = login_shell_environment();
+    let mut env = ModelAccessServiceState::login_shell_environment();
     if let Some(parent) = Path::new(executable_path).parent().and_then(|p| p.to_str()) {
         let base_path = env
             .get("PATH")

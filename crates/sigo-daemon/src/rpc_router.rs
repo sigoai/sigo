@@ -31,7 +31,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::access_ports::OperationApprovalGate;
 use crate::agents::inbox_service::InboxRpcService;
-use crate::conversations::Conversations;
+use crate::conversations_port::ConversationsPort;
 use crate::core_manage::CoreManagement;
 use crate::environment_service::{Environment, EnvironmentStream};
 use crate::explainer_follow_ups::ExplainerFollowUps;
@@ -49,7 +49,6 @@ use crate::rpc_server::{AgentRpcService, DaemonRpcState};
 use crate::source_comparison_rpc::SourceComparison;
 use crate::terminal_directory::TerminalDirectoryRpcService;
 use crate::workbench::Workbench;
-use crate::workspace_replica::rpc::WorkspaceReplica;
 use crate::worktree::WorktreeRpcService;
 
 /// Daemon state together with the services that run on it. Build it once at startup.
@@ -75,7 +74,16 @@ impl DaemonRouter {
     }
 
     fn services(state: &Arc<DaemonRpcState>) -> RpcRouter<DaemonAuthorizer> {
+        let conversations_port = Arc::new(ConversationsPort::new(state));
         let authorizer = DaemonAuthorizer::new(state.access.clone(), state.allow_remote_writes);
+        let conversations_terminal: Arc<dyn sigo_conversations::TerminalInputPort> =
+            conversations_port.clone();
+        let conversations_inbox: Arc<dyn sigo_conversations::InboxSeenPort> =
+            conversations_port.clone();
+        let conversations_access: Arc<dyn sigo_conversations::ConversationAccessPort> =
+            conversations_port.clone();
+        let conversations_context: Arc<dyn sigo_conversations::CallerContextPort> =
+            conversations_port.clone();
         let mut router = RpcRouter::new(authorizer)
             .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
                 state,
@@ -95,9 +103,15 @@ impl DaemonRouter {
                     state.operation_approvals.clone(),
                 )),
             )))
-            .with_service(ConversationsServiceServer::new(Conversations::new(
-                Arc::clone(state),
-            )))
+            .with_service(ConversationsServiceServer::new(
+                sigo_conversations::Conversations::new(
+                    conversations_port.config(),
+                    conversations_terminal,
+                    conversations_inbox,
+                    conversations_access,
+                    conversations_context,
+                ),
+            ))
             .with_service(FilesServiceServer::new(sigo_files::FilesRpc::new(
                 state.files.clone(),
             )))
@@ -119,9 +133,9 @@ impl DaemonRouter {
             .with_service(PeerEnvironmentTargetServiceServer::new(
                 PeerEnvironmentTargetRpc::new(Arc::clone(state)),
             ))
-            .with_service(WorkspaceReplicaServiceServer::new(WorkspaceReplica::new(
-                Arc::clone(state),
-            )))
+            .with_service(WorkspaceReplicaServiceServer::new(
+                sigo_workspace_replica::WorkspaceReplicaRpc::new(state.workspace_replica.clone()),
+            ))
             .with_service(TerminalServiceServer::new(
                 sigo_terminal_streams::TerminalRpcService::new(
                     state.streams.stream_handle(),

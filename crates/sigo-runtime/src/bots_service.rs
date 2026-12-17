@@ -28,7 +28,6 @@ use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use crate::files::BotFileStore;
-use crate::model_access::ModelAccessServiceState;
 use crate::presets::{
     BOT_CONVERSATION_PROTOCOL_VERSION, MAX_BOT_DOCUMENT_CHARS, MAX_BOT_IMPORT_CHARS,
     MAX_BOT_NAME_CHARS, MAX_BOT_RESPONSIBILITY_CHARS, build_initial_memory_markdown,
@@ -42,6 +41,7 @@ use crate::store::{BotStore, InsertBotRecord};
 use crate::tasks::TaskCoordinator;
 use crate::turns::TurnEngine;
 use crate::wake::RuntimeActivityTracker;
+use sigo_model_access::ModelAccessServiceState;
 use sigo_skills::SkillsServiceState;
 
 /// Shared state backing `BotsService` inside `sigo-runtime`.

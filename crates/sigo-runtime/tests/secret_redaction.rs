@@ -1,8 +1,4 @@
 use sigo_routines::{WebhookEndpointRecord, generate_webhook_crypto_material};
-use sigo_runtime::connectors::ConnectorVault;
-use sigo_runtime::connectors::http::generate_pkce_pair;
-use sigo_runtime::connectors::store::StoredConnectionSecret;
-use sigo_runtime::model_access::store::SaveCredentialInput;
 use sigo_runtime::snapshots::crypto::{SnapshotKeyMaterial, load_or_create_snapshot_key};
 use sigo_runtime::turns::provider::ResolvedBrainTarget;
 
@@ -19,18 +15,7 @@ fn sentinel<T: From<String>>() -> T {
 }
 
 #[test]
-fn model_credentials_never_render() {
-    assert_redacted(&SaveCredentialInput {
-        provider: "openai".to_owned(),
-        mode: "api_key".to_owned(),
-        api_key: sentinel(),
-        base_url: None,
-        status: "ready".to_owned(),
-        checked_at: None,
-        region: None,
-        protocol: None,
-        now_ms: 1,
-    });
+fn runtime_provider_target_secret_never_renders() {
     assert_redacted(&ResolvedBrainTarget::HttpApi {
         credential_id: "cred_1".to_owned(),
         provider: "openai".to_owned(),
@@ -39,23 +24,6 @@ fn model_credentials_never_render() {
         api_key: sentinel(),
         model_id: "m".to_owned(),
     });
-}
-
-#[test]
-fn connector_credentials_and_vault_key_never_render() {
-    assert_redacted(&StoredConnectionSecret {
-        access_token: Some(sentinel()),
-        refresh_token: Some(sentinel()),
-        token_type: Some("Bearer".to_owned()),
-        expires_at: None,
-        bearer_token: Some(sentinel()),
-    });
-    assert!(format!("{:?}", generate_pkce_pair().unwrap()).contains("code_verifier: [REDACTED]"));
-
-    let vault = ConnectorVault::from_bytes(&[0xA7; 32]).unwrap();
-    let rendered = format!("{vault:?}");
-    assert!(rendered.contains("[REDACTED]"), "{rendered}");
-    assert!(!rendered.contains("167"), "{rendered}");
 }
 
 #[test]

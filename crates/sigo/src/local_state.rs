@@ -12,7 +12,9 @@ pub use sigo_host_core::{
     resolve_environment_name as resolve_computer_name,
 };
 use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner};
+use sigo_types::id::AccountId;
 use sigo_types::time::{UnixMs, format_rfc3339_millis};
+use sigo_workspace_replica::{WorkspaceReplicaScope, forget_stopped_workspace_replica};
 
 const REPLICA_DB_FILE: &str = "workspace-replica.sqlite";
 const CLI_ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(15);
@@ -107,10 +109,13 @@ pub fn forget_local_replica_best_effort(
     if !replica_path.exists() {
         return;
     }
-    let scope = sigo_daemon::workspace_replica::types::WorkspaceReplicaScope {
+    let Ok(account_id) = AccountId::try_from(account_id.to_owned()) else {
+        return;
+    };
+    let scope = WorkspaceReplicaScope {
         service: service_origin.to_owned(),
-        account_id: account_id.to_owned(),
+        account_id,
         receipt_id: Some(receipt_id.to_owned()),
     };
-    let _ = sigo_daemon::workspace_replica::forget_stopped_workspace_replica(state_dir, &scope);
+    let _ = forget_stopped_workspace_replica(state_dir, &scope);
 }
