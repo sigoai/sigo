@@ -34,6 +34,7 @@ import {
   END_REASONS,
   ERROR_CODES,
   IMAGE_FAILURES,
+  NEEDS_TERMINAL_REASONS,
   SEND_FAILURES,
   STOP_FAILURES,
   UNAVAILABLE_REASONS,
@@ -62,7 +63,6 @@ export function decodeProtoConversationResponse(
         conversationId: ev.conversationId,
         entries: decodeProtoConversationEntries(ev.entries),
         ...(ev.more && { more: true as const }),
-        ...(ev.refusesImages && { images: false as const }),
         ...(ev.configFollows && { configFollows: true as const }),
         ...(ev.cursor && { cursor: { generation: ev.cursor.generation, seq: ev.cursor.seq } }),
         ...(ev.from && { from: { generation: ev.from.generation, seq: ev.from.seq } }),
@@ -128,6 +128,9 @@ export function decodeProtoConversationResponse(
         op: "send_failed",
         seq: response.payload.value.seq,
         reason: SEND_FAILURES[response.payload.value.reason] ?? "unknown",
+        ...(response.payload.value.draft !== undefined && {
+          draft: response.payload.value.draft,
+        }),
       };
     case "stopped":
       return { id, op: "stopped", seq: response.payload.value.seq };
@@ -204,6 +207,16 @@ export function decodeProtoConversationResponse(
         seq: response.payload.value.seq,
         reason: ANSWER_FAILURES[response.payload.value.reason] ?? "unknown",
       };
+    case "needsTerminal": {
+      const ev = response.payload.value;
+      const reason = ev.reason !== undefined ? NEEDS_TERMINAL_REASONS[ev.reason] : undefined;
+      return {
+        id,
+        op: "needs_terminal",
+        active: ev.active,
+        ...(ev.active && { reason: reason ?? "unrecognized_prompt" }),
+      };
+    }
     default:
       return undefined;
   }
@@ -276,7 +289,11 @@ export function encodeProtoConversationRequest(
           id: req.id,
           payload: {
             case: "send",
-            value: createProto(SendMessageSchema, { seq: req.seq, text: req.text }),
+            value: createProto(SendMessageSchema, {
+              seq: req.seq,
+              text: req.text,
+              replaceDraft: req.replaceDraft === true,
+            }),
           },
         }),
       };

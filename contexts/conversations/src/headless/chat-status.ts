@@ -3,6 +3,7 @@ import { chatAgent } from "../contract.ts";
 import type {
   ConversationAnswerFailure,
   ConversationImageFailure,
+  ConversationNeedsTerminalReason,
   ConversationSendFailure,
   ConversationConfigFailure,
   ConversationStopFailure,
@@ -22,8 +23,24 @@ export const CHAT_UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string
   transcript_not_found: "This conversation's transcript was not found",
   unsupported_agent_version: "This version of the agent is not supported by this version of Sigo",
   unreadable_transcript: "This conversation's transcript could not be read",
-  not_launched_by_sigo: "Chat works for Codex and Antigravity started from the Create menu",
-  agent_signed_out: "The agent is signed out. Its terminal shows how to sign in",
+  codex_daemon_mode:
+    "Codex is running in daemon mode, so Chat cannot match this terminal to its conversation. Start Codex from Sigo or run codex --no-daemon",
+};
+
+/** Banner heading shown when the agent terminal needs direct interaction before Chat can send input (ADR-0086). */
+export const CHAT_NEEDS_TERMINAL_TITLE = "Needs the terminal";
+
+/** Concise explanation for each blocking TUI state shown in the Needs-the-terminal banner across Web, Desktop, and Mobile. */
+export const CHAT_NEEDS_TERMINAL_COPY: Record<ConversationNeedsTerminalReason, string> = {
+  unrecognized_prompt:
+    "The agent is showing a prompt Chat does not recognize. Handle it in the terminal to continue.",
+  update_prompt:
+    "The agent is showing an update prompt. Handle it in the terminal before sending messages.",
+  trust_dialog:
+    "The agent is asking whether to trust this folder. Confirm it in the terminal to continue.",
+  picker:
+    "A terminal picker is open. Finish or close it in the terminal before continuing in Chat.",
+  sign_in: "The agent is waiting for you to sign in. Complete sign-in in the terminal to continue.",
 };
 
 export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
@@ -32,7 +49,15 @@ export const CHAT_SEND_FAILURE_COPY: Record<ConversationSendFailure, string> = {
   unavailable: "This terminal can no longer take input.",
   not_open: "Chat is not connected yet. Try again in a moment.",
   unknown: "Could not confirm the message reached the terminal. Check it before sending again.",
+  has_draft: "The terminal has unsent text. Replace it or open the terminal to keep it.",
 };
+
+/** Draft-protection confirmation dialog copy shared across Web, Desktop, and Mobile (ADR-0086, SIGO-1037). */
+export const CHAT_DRAFT_GUARD_TITLE = "Terminal has unsent text";
+export const CHAT_DRAFT_GUARD_DESCRIPTION =
+  "Sending from Chat will replace what is currently typed in the terminal input.";
+export const CHAT_DRAFT_GUARD_REPLACE = "Replace and send";
+export const CHAT_DRAFT_GUARD_OPEN_TERMINAL = "Open terminal";
 
 /** Why a picked option did not go in whole (decision 0131); the terminal shows where the question stands. */
 export const CHAT_ANSWER_FAILURE_COPY: Record<ConversationAnswerFailure, string> = {
@@ -67,9 +92,6 @@ export const CHAT_IMAGE_FAILURE_COPY: Record<ConversationImageFailure, string> =
   not_open: "Chat is not connected yet. Try again in a moment.",
   failed: "The image did not upload. Try again.",
 };
-
-/** Why attaching an image is greyed out: a Chat bridge whose agent declares no image input (decision 0107). */
-export const CHAT_IMAGES_REFUSED = "This agent doesn't take images in Chat.";
 
 /** Product names of the agents Chat knows, by the app their status reports (decision 0116). */
 /** How Chat names a terminal's agent (`Message Claude Code`), from the app its status reports. */

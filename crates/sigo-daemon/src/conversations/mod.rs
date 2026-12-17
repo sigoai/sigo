@@ -1,14 +1,19 @@
 //! Rust Conversations channel and Claude Code / Codex transcript + hook feeds
 //! (ADR-0012, ADR-0027, ADR-0072, SIGO-845).
 
-pub mod bridge;
+pub mod adapter;
+pub mod agy;
 pub mod budget;
 pub mod claude;
+pub mod claude_screen;
 pub mod codex;
+pub mod codex_screen;
 pub mod commands;
 pub mod hooks;
 pub mod images;
+pub mod proc_files;
 pub mod rpc;
+pub mod screen_common;
 pub mod tail;
 
 pub use rpc::{register_conversations_handlers, register_conversations_handlers_for_caller};
@@ -19,9 +24,7 @@ pub const CLAUDE_CODE_APP: &str = "claude-code";
 pub const CODEX_APP: &str = "codex";
 /// `status.app` reported by Antigravity TUI.
 pub const ANTIGRAVITY_APP: &str = "antigravity";
-/// `status.app` reported by Antigravity Chat bridge.
-pub const AGY_BRIDGE_APP: &str = "agy";
-/// Label attached to Codex terminals launched by Sigo with the SessionStart/PermissionRequest hook.
+/// Label attached to Codex terminals launched by Sigo with the PermissionRequest hook.
 pub const CODEX_CHAT_LABEL: &str = "sigo.codex-chat";
 /// Label attached to Claude Code terminals launched by Sigo with the PermissionRequest hook.
 pub const CLAUDE_CHAT_LABEL: &str = "sigo.claude-chat";

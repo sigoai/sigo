@@ -1,10 +1,15 @@
-import type { ConversationsClient, ConversationState } from "@sigo/conversations/client";
+import type {
+  ConversationSendOutcome,
+  ConversationsClient,
+  ConversationState,
+} from "@sigo/conversations/client";
 import type { InboxEntry, TerminalInbox } from "@sigo/terminals/contract";
 import { act, type ReactElement } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
 import { afterEach, expect, test, vi } from "vitest";
 
 import type { EnvironmentConnection } from "./environment/connection.ts";
+import { EnvironmentError } from "./environment/connection.ts";
 import { PageHeaderSlotProvider, type PageHeaderPatch } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { publishInto } from "./page-header/testing.ts";
@@ -29,7 +34,7 @@ const fake = vi.hoisted(() => ({
   attachmentChoice: 0,
   pick: vi.fn(),
   listeners: new Set<() => void>(),
-  send: vi.fn(async (): Promise<string> => "sent"),
+  send: vi.fn(async (): Promise<ConversationSendOutcome> => "sent"),
   inbox: undefined as TerminalInbox | undefined,
   preview: vi.fn(async () => ({ status: "current", tail: ["Advance?", "  1. Yes"], agent: null })),
   reply: vi.fn(async () => ({ status: "sent" })),
@@ -49,11 +54,18 @@ vi.mock("react-native", () => ({
     showActionSheetWithOptions: (_: unknown, choose: (choice: number) => void) =>
       choose(fake.attachmentChoice),
   },
+  Modal: "Modal",
+  ScrollView: "ScrollView",
+  Text: "Text",
   View: "View",
 }));
 vi.mock("expo-image-picker", () => ({ launchImageLibraryAsync: fake.pick }));
 vi.mock("expo-clipboard", () => ({ getImageAsync: vi.fn() }));
-vi.mock("./ui/index.ts", () => ({ Callout: "Callout", ChatThread: "ChatThread" }));
+vi.mock("./ui/index.ts", () => ({
+  Button: "Button",
+  Callout: "Callout",
+  ChatThread: "ChatThread",
+}));
 vi.mock("./inbox/inbox-screen.tsx", () => ({ useNow: () => 1_000 }));
 vi.mock("./conversations-channel.ts", () => {
   const client = {
@@ -115,7 +127,7 @@ function setState(state: ConversationState) {
 }
 
 async function render(node: ReactElement): Promise<Root> {
-  const renderer = createRoot({ textComponentTypes: ["Text", "Callout"] });
+  const renderer = createRoot({ textComponentTypes: ["Text", "Callout", "Button"] });
   await act(async () => renderer.render(node));
   return renderer;
 }
@@ -162,18 +174,17 @@ test("declares the Terminal native bar description to the stack host while mount
   expect(published.at(-1)).toBeUndefined();
 });
 
-test("agent-reported Claude Code has a Chat source, Codex only with Sigo's Chat hook", () => {
-  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true }, false)).toBe(true);
-  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: false }, false)).toBe(false);
-  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, true)).toBe(true);
-  expect(hasChatSource({ key: "codex", name: "Codex", agent: true }, false)).toBe(false);
-  expect(hasChatSource(undefined, true)).toBe(false);
+test("agent-reported Claude Code and Codex always have a Chat source", () => {
+  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: true })).toBe(true);
+  expect(hasChatSource({ key: "claude", name: "Claude Code", agent: false })).toBe(false);
+  expect(hasChatSource({ key: "codex", name: "Codex", agent: true })).toBe(true);
+  expect(hasChatSource(undefined)).toBe(false);
 });
 
-test("Antigravity has a Chat source only as the Chat bridge Sigo launched", () => {
+test("Antigravity has a Chat source whether hand-typed or launched from Create menu", () => {
   const antigravity = { key: "antigravity", name: "Antigravity", agent: true };
-  expect(hasChatSource(antigravity, true)).toBe(true);
-  expect(hasChatSource(antigravity, false)).toBe(false);
+  expect(hasChatSource(antigravity)).toBe(true);
+  expect(hasChatSource({ ...antigravity, agent: false })).toBe(false);
 });
 
 test("draws the conversation, its request card from the Inbox, and answers through Quick reply", async () => {
@@ -220,7 +231,7 @@ test("draws the conversation, its request card from the Inbox, and answers throu
 });
 
 test("names the terminal's own agent in the composer by its product name", async () => {
-  fake.inbox = { entries: [entry(reference, { agent: "agy" })], fallback: null };
+  fake.inbox = { entries: [entry(reference, { agent: "antigravity" })], fallback: null };
   const renderer = await screen();
   expect(thread(renderer).props.agentName).toBe("Antigravity");
   fake.inbox = { entries: [entry(reference, { agent: "claude-code" })], fallback: null };
@@ -228,10 +239,10 @@ test("names the terminal's own agent in the composer by its product name", async
   expect(thread(again).props.agentName).toBe("Claude Code");
 });
 
-test("a Chat bridge's permission request brings its options and the tool it asks about", async () => {
+test("a permission request brings its options and the tool it asks about", async () => {
   const question = "Allow Write hello.txt?";
   fake.inbox = {
-    entries: [entry(reference, { agent: "agy", kind: "permission", message: question })],
+    entries: [entry(reference, { agent: "antigravity", kind: "permission", message: question })],
     fallback: null,
   };
   const renderer = await screen();
@@ -309,7 +320,6 @@ test("offers @ files and the system paste button once Chat is open; a pasted ima
   fake.state = { status: "open", conversationId: "c1", entries: [] };
   const renderer = await screen();
   expect(thread(renderer).props.searchFiles).toBeTypeOf("function");
-  expect(thread(renderer).props.onAttachRefused).toBeUndefined();
   let upload: Promise<string | undefined> | undefined;
   const paste = thread(renderer).props.attach(
     (next: Promise<string | undefined>) => (upload = next),
@@ -374,14 +384,6 @@ test("iOS keeps selected photos outside the text and restores them when sending 
   } finally {
     fake.os = "android";
   }
-});
-
-test("greys out attaching for an agent that takes no images, and says why when tapped (decision 0107)", async () => {
-  fake.state = { status: "open", conversationId: "c1", entries: [], images: false };
-  const renderer = await screen();
-  expect(thread(renderer).props.attach).toBeUndefined();
-  act(() => thread(renderer).props.onAttachRefused());
-  expect(notice(renderer)).toBe("This agent doesn't take images in Chat.");
 });
 
 test("offers Stop only while the agent works; when core saw no stop it says so and offers the terminal (SIGO-511)", async () => {
@@ -564,4 +566,215 @@ test("preserves Chat draft per terminal across unmount/remount, keeps Terminal v
   } finally {
     terminalDrafts.clearAll();
   }
+});
+
+test("shows Needs-the-terminal callout with reason, triggers detour callback, and clears on ready (SIGO-1035)", async () => {
+  const onTerminal = vi.fn();
+  const onNeedsTerminalOpen = vi.fn();
+  const renderer = await render(
+    <TerminalChat
+      environment={{} as EnvironmentConnection}
+      reference={reference}
+      draftTarget={defaultDraftTarget}
+      active
+      onTerminal={onTerminal}
+      onNeedsTerminalOpen={onNeedsTerminalOpen}
+      onInbox={vi.fn()}
+    />,
+  );
+  await act(async () =>
+    setState({
+      status: "open",
+      conversationId: "c-needs",
+      entries: [{ kind: "user", id: "u1", text: "still visible" }],
+      needsTerminal: { reason: "trust_dialog" },
+    }),
+  );
+  const callout = renderer.container.queryAll(
+    (node) => node.type === "Callout" && node.props.testID === "chat-needs-terminal",
+  )[0];
+  expect(callout).toBeDefined();
+  expect(callout?.props.title).toBe("Needs the terminal");
+  expect(String(callout?.props.children)).toMatch(/trust this folder/i);
+  expect(callout?.props.action?.label).toBe("Open in terminal");
+
+  act(() => callout?.props.action.onPress());
+  expect(onNeedsTerminalOpen).toHaveBeenCalledOnce();
+  expect(onTerminal).not.toHaveBeenCalled();
+
+  await act(async () =>
+    setState({
+      status: "open",
+      conversationId: "c-needs",
+      entries: [{ kind: "user", id: "u1", text: "still visible" }],
+    }),
+  );
+  const cleared = renderer.container.queryAll(
+    (node) => node.type === "Callout" && node.props.testID === "chat-needs-terminal",
+  );
+  expect(cleared).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});
+
+test("renders agy screen permission card on Mobile, sends exact digit/esc keys, and explains view-only refusal (SIGO-1036)", async () => {
+  const blockedAt = Date.parse("2026-12-17T10:00:00Z");
+  const agyInbox = entry(reference, {
+    agent: "antigravity",
+    title: "agy",
+    message: null,
+    since: blockedAt,
+    request: { reference, createdAt: 1, turn: 2, blockedAt },
+  });
+  fake.inbox = { entries: [agyInbox], fallback: null };
+  fake.preview.mockClear();
+  fake.reply.mockClear();
+  fake.reply.mockResolvedValue({ status: "sent" });
+
+  const renderer = await screen();
+  await act(async () =>
+    setState({
+      status: "open",
+      conversationId: "agy-conv-1",
+      entries: [
+        {
+          kind: "permission",
+          id: "agy-permission-1",
+          toolUseId: "agy-permission-1",
+          question: "Run this command?",
+          command: "touch probe.txt",
+          options: [
+            { key: "1", text: "Yes, run command" },
+            {
+              key: "2",
+              text: "Yes, and always allow in this conversation for commands that start with 'touch'",
+            },
+            {
+              key: "3",
+              text: "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)",
+            },
+            { key: "4", text: "No, cancel" },
+          ],
+          escape: "Cancel",
+          at: "2026-12-17T10:00:00Z",
+        },
+      ],
+    }),
+  );
+
+  const props = thread(renderer).props;
+  expect(props.request).toMatchObject({
+    question: "Run this command?",
+    tool: { kind: "command", label: "touch probe.txt", defaultExpanded: true },
+    options: [
+      { key: "1", text: "Yes, run command" },
+      {
+        key: "2",
+        text: "Yes, and always allow in this conversation for commands that start with 'touch'",
+      },
+      {
+        key: "3",
+        text: "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)",
+      },
+      { key: "4", text: "No, cancel" },
+      { key: "esc", text: "Cancel" },
+    ],
+  });
+
+  await act(async () => props.onKey("4"));
+  expect(fake.reply).toHaveBeenCalledWith(
+    expect.anything(),
+    agyInbox.request,
+    { kind: "key", key: "4" },
+    expect.any(AbortSignal),
+    undefined,
+  );
+
+  await act(async () => props.onKey("esc"));
+  expect(fake.reply).toHaveBeenCalledWith(
+    expect.anything(),
+    agyInbox.request,
+    { kind: "key", key: "esc" },
+    expect.any(AbortSignal),
+    undefined,
+  );
+
+  // View-only refusal surfaces a clear reason on Mobile without warning about unknown delivery.
+  fake.reply.mockRejectedValueOnce(new EnvironmentError(403, "control_denied"));
+  await act(async () => props.onKey("1"));
+  expect(notice(renderer)).toBe("This device can view this terminal but not type into it.");
+
+  await act(async () => renderer.unmount());
+});
+
+test("shows draft confirmation modal on has_draft with Replace and send and Open terminal actions (SIGO-1037)", async () => {
+  fake.state = { status: "open", conversationId: "c-draft", entries: [] };
+  const onTerminal = vi.fn();
+  const renderer = await render(
+    <TerminalChat
+      environment={{} as EnvironmentConnection}
+      reference={reference}
+      draftTarget={defaultDraftTarget}
+      active
+      onTerminal={onTerminal}
+      onInbox={vi.fn()}
+    />,
+  );
+
+  // 1. Open terminal cancels send (keeps Chat composer draft) and switches to Terminal.
+  fake.send.mockResolvedValueOnce({
+    ok: false,
+    reason: "has_draft",
+    draft: "half typed on computer",
+  });
+  let openTerminalOutcome: boolean | undefined;
+  let sendPromise: Promise<boolean>;
+  await act(async () => {
+    sendPromise = thread(renderer).props.onSend("chat message");
+    await Promise.resolve();
+  });
+  const draftText = renderer.container.queryAll(
+    (node) => node.props.testID === "chat-draft-guard-text",
+  )[0];
+  expect(draftText?.props.children).toBe("half typed on computer");
+
+  const openBtn = renderer.container.queryAll(
+    (node) => node.props.testID === "chat-draft-guard-open-terminal",
+  )[0];
+  expect(openBtn?.props.children).toBe("Open terminal");
+  await act(async () => {
+    openBtn?.props.onPress();
+    openTerminalOutcome = await sendPromise!;
+  });
+  expect(openTerminalOutcome).toBe(false);
+  expect(onTerminal).toHaveBeenCalledOnce();
+  expect(
+    renderer.container.queryAll((node) => node.props.testID === "chat-draft-guard-dialog"),
+  ).toHaveLength(0);
+
+  // 2. Replace and send retries with { replaceDraft: true } and resolves true.
+  fake.send.mockResolvedValueOnce({
+    ok: false,
+    reason: "has_draft",
+    draft: "half typed on computer",
+  });
+  fake.send.mockResolvedValueOnce("sent");
+  let replaceOutcome: boolean | undefined;
+  await act(async () => {
+    sendPromise = thread(renderer).props.onSend("chat message");
+    await Promise.resolve();
+  });
+  const replaceBtn = renderer.container.queryAll(
+    (node) => node.props.testID === "chat-draft-guard-replace",
+  )[0];
+  expect(replaceBtn?.props.children).toBe("Replace and send");
+  await act(async () => {
+    replaceBtn?.props.onPress();
+    replaceOutcome = await sendPromise!;
+  });
+  expect(replaceOutcome).toBe(true);
+  expect(fake.send).toHaveBeenLastCalledWith(reference, "chat message", { replaceDraft: true });
+  expect(
+    renderer.container.queryAll((node) => node.props.testID === "chat-draft-guard-dialog"),
+  ).toHaveLength(0);
+  await act(async () => renderer.unmount());
 });

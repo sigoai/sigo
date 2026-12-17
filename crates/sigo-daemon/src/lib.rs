@@ -4,7 +4,6 @@ pub mod access;
 pub mod account_link;
 pub mod agent_context;
 pub mod agents;
-pub mod chat_bridge;
 pub mod client;
 pub mod cloud_host;
 pub mod computer;
@@ -308,6 +307,7 @@ mod tests {
                 ),
                 SupervisionRegistry::new(),
             ),
+            chat_adapters: Arc::new(crate::conversations::adapter::ChatAdapterRegistry::default()),
             restart_tx: None,
             allow_remote_writes: false,
         });

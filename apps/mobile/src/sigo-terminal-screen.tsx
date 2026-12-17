@@ -1,4 +1,5 @@
 // Mobile terminal detail screen: access refusal recovery, Chat/terminal view switch, and the observer handoff.
+import { useNeedsTerminalDetour } from "@sigo/conversations/headless";
 import { relativePathSchema } from "@sigo/files/contract";
 import { useStore } from "@sigo/state/react";
 import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
@@ -6,6 +7,7 @@ import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from
 import { Platform, View } from "react-native";
 
 import { ComputerUpdateCallout, refusalMessages } from "./account/computer-screen.tsx";
+import { conversationsClientFor } from "./conversations-channel.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
 import { AccessRefused, type AccessRefusal } from "./environment/join.ts";
@@ -97,6 +99,13 @@ export function TerminalScreen({
     networkEpoch,
     link.reference,
   );
+  const chatAvailable =
+    projection.terminal?.state === "live" && hasChatSource(projection.terminal.program);
+  const detour = useNeedsTerminalDetour(
+    active && chatAvailable ? conversationsClientFor(environment) : undefined,
+    link.reference,
+    active && chatAvailable && chosenView === "chat",
+  );
   // Terminal screen mounts per link; paste operations and notices stay on the screen, preserving feedback across disconnects and background switches.
   const latestPaste = useRef<TerminalClipboardOperation | undefined>(undefined);
   const folder = folderName(projection.terminal?.cwd ?? null);
@@ -106,6 +115,7 @@ export function TerminalScreen({
   const resetTransientState = useEffectEvent(() => {
     setReplyUnconfirmed(false);
     setPasteNotice("");
+    detour.clear();
     latestPaste.current = undefined;
   });
   useEffect(() => {
@@ -194,12 +204,12 @@ export function TerminalScreen({
     );
   }
 
-  const chatAvailable =
-    projection.terminal?.state === "live" &&
-    hasChatSource(projection.terminal.program, projection.terminal.chatHook === true);
   // A terminal with a Chat source defaults to Chat and remembers the chosen view (decision 0139).
-  const view: TerminalView = chatAvailable ? chosenView : "terminal";
-  const selectView = (next: TerminalView) => chooseTerminalView(link.reference, next);
+  const view: TerminalView = !chatAvailable || detour.active ? "terminal" : chosenView;
+  const selectView = (next: TerminalView) => {
+    detour.clear();
+    chooseTerminalView(link.reference, next);
+  };
   const viewTitle =
     projection.terminal?.name || shownTitle(projection.terminal?.title ?? "") || title;
   const shownPlace = folder ? { ...place, folder } : place;
@@ -227,6 +237,7 @@ export function TerminalScreen({
         terminalId={terminalToolId(link.reference, projection.state?.projection)}
         place={shownPlace}
         selectView={selectView}
+        onNeedsTerminalOpen={detour.enter}
         environment={environment}
         reference={link.reference}
         draftTarget={draftTarget}
@@ -312,14 +323,19 @@ function TerminalChatPage({
   place,
   pageHeader,
   selectView,
+  onNeedsTerminalOpen,
   destinations,
   ...chat
-}: Omit<ComponentProps<typeof TerminalChat>, "pageHeader" | "onTerminal"> & {
+}: Omit<
+  ComponentProps<typeof TerminalChat>,
+  "pageHeader" | "onTerminal" | "onNeedsTerminalOpen"
+> & {
   readonly href: string;
   readonly terminalId: string | undefined;
   readonly place: TerminalPlace | undefined;
   readonly pageHeader: PageHeader;
   readonly selectView: TerminalViewSwitch["onSelect"];
+  readonly onNeedsTerminalOpen: () => void;
   readonly destinations: TerminalDestinations;
 }) {
   const tools = useTerminalTools({
@@ -347,6 +363,7 @@ function TerminalChatPage({
         {...chat}
         pageHeader={{ ...pageHeader, right: [tools.barItem] }}
         onTerminal={() => selectView("terminal")}
+        onNeedsTerminalOpen={onNeedsTerminalOpen}
       />
     </View>
   );

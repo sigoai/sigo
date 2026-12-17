@@ -3,9 +3,9 @@ import { toolRow } from "./chat-tools.ts";
 import { callVerb } from "./chat-verbs.ts";
 import type { ChatTool } from "./chat-view-types.ts";
 
-/** A waiting permission request, for the request card (decisions 0106, 0131). */
+/** A waiting permission request, for the request card (decision 0131). */
 export interface ChatPermission {
-  /** As the adapter words it: the bridge's question, or one made from what a hook reported. */
+  /** As the adapter words it: from a permission hook or screen detector. */
   readonly question: string;
   /** The options in order, then what Esc answers; each key is typed into the terminal to answer. */
   readonly options: readonly ChatPromptOption[];
@@ -13,15 +13,54 @@ export interface ChatPermission {
   readonly tool?: ChatTool | undefined;
 }
 
+/** Structured permission prompt shape shared by Chat and Inbox request cards (ADR-0086, SIGO-1036). */
+export interface PermissionPromptInput {
+  readonly question: string;
+  readonly command?: string | undefined;
+  readonly options: readonly { readonly key: string; readonly text: string }[];
+  readonly escape?: string | undefined;
+}
+
+/**
+ * Formats a command-only permission prompt (from a hook or screen detector) into the canonical
+ * `ChatPermission` shape used by both Chat and Inbox `RequestCard` views (decision 0131, SIGO-1036).
+ */
+export function permissionPromptCard(
+  id: string,
+  permission: PermissionPromptInput,
+): ChatPermission {
+  const options = [
+    ...permission.options,
+    ...(permission.escape === undefined ? [] : [{ key: "esc", text: permission.escape }]),
+  ];
+  if (permission.command === undefined) return { question: permission.question, options };
+  // A hook or screen detector names no call, only the command: every line of it, open, so nothing
+  // that would run is out of sight.
+  const lines = permission.command.split("\n");
+  const tool: ChatTool = {
+    id: `${id}:command`,
+    kind: "command",
+    label: lines[0] ?? "",
+    block: {
+      label: "Command",
+      lines: lines.map((text, index) => ({
+        parts: [{ text: index === 0 ? "$ " : "  ", tone: "comment" as const }, { text }],
+      })),
+    },
+    defaultExpanded: true,
+  };
+  return { question: permission.question, options, tool };
+}
+
 /** How far a hook's permission report and core's blocked time may lie apart and still be the same request. */
 const ASKED_NEAR_MS = 30_000;
 
 /**
  * What the newest permission request offers, while the terminal's Inbox entry waits on it; undefined for any other
- * request, or one this conversation has not caught up with yet. A bridge reports its question as `status.msg`, so the
- * two match. An agent's hook cannot name it to core (Codex), so there nothing in the conversation may have happened
- * after it (an entry written late but dated before it does not count), and it must be asked within moments of core
- * seeing the agent blocked.
+ * request, or one this conversation has not caught up with yet. When core's `status.msg` matches the permission's
+ * question they pair directly; otherwise (for example a hook that cannot name it to core), nothing in the
+ * conversation may have happened after it (an entry written late but dated before it does not count), and it must be
+ * asked within moments of core seeing the agent blocked.
  */
 export function chatPermission(
   entries: readonly ConversationEntry[],
@@ -47,22 +86,7 @@ export function chatPermission(
   if (call?.kind !== "tool_call") {
     if (asked.files)
       return { question: asked.question, options, tool: filesTool(asked.id, asked.files) };
-    if (asked.command === undefined) return { question: asked.question, options };
-    // A hook names no call, only the command: every line of it, open, so nothing that would run is out of sight.
-    const lines = asked.command.split("\n");
-    const tool: ChatTool = {
-      id: `${asked.id}:command`,
-      kind: "command",
-      label: lines[0] ?? "",
-      block: {
-        label: "Command",
-        lines: lines.map((text, index) => ({
-          parts: [{ text: index === 0 ? "$ " : "  ", tone: "comment" as const }, { text }],
-        })),
-      },
-      defaultExpanded: true,
-    };
-    return { question: asked.question, options, tool };
+    return permissionPromptCard(asked.id, asked);
   }
   // The change is shown as if made: the row's diff body, without a status (the card is the status) or a way to open
   // the file, which does not have the change yet.
@@ -200,8 +224,8 @@ export interface ChatPromptQuestion {
 
 /**
  * The request card's content (decision 0131): one shape whichever agent asks. Each agent's adapter reports what it
- * knows as conversation entries (a bridge's or hook's `permission`, a question tool's `ask`); this is the only reading
- * of them, so clients draw the card without knowing the agent.
+ * knows as conversation entries (a hook's or screen detector's `permission`, a question tool's `ask`); this is the
+ * only reading of them, so clients draw the card without knowing the agent.
  */
 export interface ChatPrompt {
   readonly question: string;
@@ -239,11 +263,15 @@ export function chatPrompt(
     readonly message?: string | null | undefined;
     readonly title: string;
     readonly blockedAt?: number | undefined;
+    readonly permission?: PermissionPromptInput | undefined;
   },
 ): ChatPrompt {
   const said = inbox.message ?? inbox.title;
   const permission = entries && chatPermission(entries, inbox.message, inbox.blockedAt);
   if (permission) return permission;
+  if (inbox.permission) {
+    return permissionPromptCard(`inbox-permission-${inbox.blockedAt ?? 0}`, inbox.permission);
+  }
   const ask = entries && chatQuestion(entries);
   return ask ? questionPrompt(ask) : { question: said };
 }

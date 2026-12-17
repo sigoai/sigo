@@ -1,5 +1,6 @@
 import {
   AgentState as ProtoAgentState,
+  CONTROL_DENIED_DOMAIN_CODE,
   InboxGroup as ProtoInboxGroup,
   InboxMarkAction as ProtoInboxMarkAction,
   INVALID_REQUEST_DOMAIN_CODE,
@@ -12,6 +13,7 @@ import {
   type ProtoAgentTerminalRef,
   type ProtoInboxCursor,
   type ProtoInboxEntry,
+  type ProtoInboxPermissionPrompt,
   type ProtoInboxSnapshot,
   type ProtoOperationApproval,
   type ProtoStreamInboxResponse,
@@ -28,6 +30,7 @@ import {
   type InboxEntryIdentity,
   type InboxEvent,
   type InboxGroup,
+  type InboxPermissionPrompt,
   type InboxRequest,
   type TerminalInbox,
 } from "../inbox.ts";
@@ -49,6 +52,13 @@ export class ProtoInboxCoreUnavailableError extends Error {
   constructor(message = "Local core is unavailable.") {
     super(message);
     this.name = "ProtoInboxCoreUnavailableError";
+  }
+}
+
+export class ProtoInboxControlDeniedError extends Error {
+  constructor(message = "This device can view this terminal but not type into it.") {
+    super(message);
+    this.name = "ProtoInboxControlDeniedError";
   }
 }
 
@@ -160,9 +170,22 @@ function mapCursorFromProto(cursor: ProtoInboxCursor | undefined): InboxCursor |
   return { id: cursor.id, seq: cursor.seq };
 }
 
+export function mapPermissionPromptFromProto(
+  prompt: ProtoInboxPermissionPrompt | undefined,
+): InboxPermissionPrompt | undefined {
+  if (!prompt) return undefined;
+  return {
+    question: prompt.question,
+    ...(prompt.command !== undefined && { command: prompt.command }),
+    options: prompt.options.map((opt) => ({ key: opt.key, text: opt.text })),
+    ...(prompt.escape !== undefined && { escape: prompt.escape }),
+  };
+}
+
 /** Decode a Protobuf `InboxEntry` into a schema-validated contract `InboxEntry`. */
 export function decodeProtoInboxEntry(entry: ProtoInboxEntry): InboxEntry {
   const mark = entry.mark;
+  const permission = mapPermissionPromptFromProto(entry.permission);
   return inboxEntrySchema.parse({
     reference: mapRefFromProto(entry.reference),
     createdAt: entry.hasCreatedAt ? entry.createdAt : null,
@@ -186,6 +209,7 @@ export function decodeProtoInboxEntry(entry: ProtoInboxEntry): InboxEntry {
       muted: mark?.muted ?? false,
       ...(mark?.pinned ? { pinned: true as const } : {}),
     },
+    ...(permission && { permission }),
   });
 }
 
@@ -365,6 +389,11 @@ export function mapInboxRpcError(error: unknown): never {
       (error.status === StatusCode.UNAVAILABLE && error.domainCode === "")
     ) {
       throw new ProtoInboxCoreUnavailableError(error.message || "Local core is unavailable.");
+    }
+    if (error.domainCode === CONTROL_DENIED_DOMAIN_CODE) {
+      throw new ProtoInboxControlDeniedError(
+        error.message || "This device can view this terminal but not type into it.",
+      );
     }
     if (
       error.status === StatusCode.PERMISSION_DENIED ||

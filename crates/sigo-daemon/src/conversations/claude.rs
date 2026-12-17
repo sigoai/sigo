@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use sigo_protocol::conversations::v1::{
-    AskOption, AskQuestion, CommandEntry, CommandOutputEntry, ConfigOption, ConversationAsk,
+    AskOption, AskQuestion, CommandEntry, CommandOutputEntry, ConversationAsk, ConversationCommand,
     ConversationEntry, ConversationUsage, MessageEntry, MessageKind, NoticeEntry, NoticeTone,
     PermissionEntry, PermissionFile, PermissionFileChange, PermissionOption, PlanEntry, PlanTask,
     PlanTaskStatus, ThinkingEntry, ToolCallEntry, ToolHunk, ToolInputPair, ToolKind,
@@ -17,11 +17,19 @@ use sigo_protocol::conversations::v1::{
 };
 use tokio::sync::{mpsc, watch};
 
-use crate::chat_bridge::acp::text_change_hunks;
-use crate::conversations::bridge::BridgeFeedHandle;
+use crate::conversations::adapter::{
+    AdapterPaths, BoxFuture, ChatAdapter, ReadFeedRequest, ResolvedConversation, ResolvedSession,
+    ScreenState, TerminalFacts, VersionRange,
+};
+pub use crate::conversations::adapter::{FeedEvent, OpenFeed, version_within};
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
+use crate::conversations::claude_screen::{detect_claude_screen, read_claude_input_draft};
+use crate::conversations::commands::list_claude_commands;
+use crate::conversations::hooks::claude_permission_path;
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
-use crate::conversations::{ASK_MAX_QUESTIONS, PERMISSION_MAX_FILES};
+use crate::conversations::{
+    ASK_MAX_QUESTIONS, CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP, PERMISSION_MAX_FILES,
+};
 
 /// Lines of output, excerpt, or diff kept per tool result.
 pub const TOOL_OUTPUT_MAX_LINES: usize = 200;
@@ -41,31 +49,152 @@ const INPUT_MAX_KEYS: usize = 12;
 const NESTED_LINE_MAX_CHARS: usize = 500;
 const FIND_SUBAGENT_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Checks whether a semver string `major.minor.patch...` lies within `[from, below)`.
-pub fn version_within(version: &str, from: [u32; 3], below: [u32; 3]) -> bool {
-    let mut parts = version.split('.');
-    let Some(major) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
-        return false;
-    };
-    let Some(minor) = parts.next().and_then(|s| s.parse::<u32>().ok()) else {
-        return false;
-    };
-    let Some(patch_raw) = parts.next() else {
-        return false;
-    };
-    let patch_digits: String = patch_raw
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
-    let Ok(patch) = patch_digits.parse::<u32>() else {
-        return false;
-    };
-    let parsed = [major, minor, patch];
-    parsed >= from && parsed < below
-}
+/// Verified Claude Code semver range `[2.1.0, 3.0.0)`.
+pub const CLAUDE_VERSION_RANGE: VersionRange = VersionRange::new([2, 1, 0], [3, 0, 0]);
 
 pub fn supported_claude_version(version: &str) -> bool {
-    version_within(version, [2, 1, 0], [3, 0, 0])
+    CLAUDE_VERSION_RANGE.contains(version)
+}
+
+/// [`ChatAdapter`] implementation for native Claude Code terminals (ADR-0086).
+#[derive(Debug, Default, Clone)]
+pub struct ClaudeAdapter {
+    claude_home_override: Option<PathBuf>,
+}
+
+impl ClaudeAdapter {
+    pub const fn new() -> Self {
+        Self {
+            claude_home_override: None,
+        }
+    }
+
+    /// Creates a [`ClaudeAdapter`] pinned to an explicit Claude home directory for isolated tests.
+    pub fn with_claude_home(claude_home: PathBuf) -> Self {
+        Self {
+            claude_home_override: Some(claude_home),
+        }
+    }
+
+    fn claude_home(&self, paths: &AdapterPaths) -> PathBuf {
+        self.claude_home_override
+            .clone()
+            .unwrap_or_else(|| paths.claude_home.clone())
+    }
+}
+
+impl ChatAdapter for ClaudeAdapter {
+    fn app(&self) -> &str {
+        CLAUDE_CODE_APP
+    }
+
+    fn version_range(&self) -> VersionRange {
+        CLAUDE_VERSION_RANGE
+    }
+
+    fn hands_back(&self) -> bool {
+        true
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        terminal: &'a TerminalFacts,
+        paths: &'a AdapterPaths,
+    ) -> BoxFuture<'a, ResolvedConversation> {
+        let claude_home = self.claude_home(paths);
+        let pid = terminal.pid;
+        let range = self.version_range();
+        Box::pin(async move {
+            let res = tokio::task::spawn_blocking(move || {
+                let session = read_claude_session_file(&claude_home, pid)?;
+                range.check_optional(session.version.as_deref())?;
+                let Some(transcript_path) =
+                    find_claude_transcript(&claude_home, &session.session_id)
+                else {
+                    return Err(UnavailableReason::TranscriptNotFound);
+                };
+                Ok((session, transcript_path))
+            })
+            .await
+            .unwrap_or(Err(UnavailableReason::InvalidSessionFile));
+
+            match res {
+                Ok((session, transcript_path)) => {
+                    let conv = ClaudeConversation {
+                        pid: session.pid,
+                        session_id: session.session_id.clone(),
+                        transcript_path: transcript_path.clone(),
+                    };
+                    ResolvedConversation::Open(
+                        ResolvedSession::new(session.session_id)
+                            .with_version(session.version)
+                            .with_transcript_path(Some(transcript_path))
+                            .with_metadata(conv),
+                    )
+                }
+                Err(UnavailableReason::NoSessionForPid | UnavailableReason::TranscriptNotFound) => {
+                    ResolvedConversation::NotStarted
+                }
+                Err(reason) => ResolvedConversation::Unavailable(reason),
+            }
+        })
+    }
+
+    fn read<'a>(
+        &'a self,
+        request: ReadFeedRequest,
+    ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+        let claude_home = self.claude_home(&request.paths);
+        Box::pin(async move {
+            let Ok(conv) = request.resolved.metadata.downcast::<ClaudeConversation>() else {
+                return Err(UnavailableReason::InvalidSessionFile);
+            };
+            let permission_path = request
+                .terminal
+                .label(CLAUDE_CHAT_LABEL)
+                .and_then(|token| claude_permission_path(&request.paths.hook_reports_dir, token));
+            start_claude_feed(
+                claude_home,
+                *conv,
+                permission_path,
+                request.latest_count,
+                request.poll_interval,
+                request.event_tx,
+            )
+            .await
+            .map_err(|_| UnavailableReason::TranscriptNotFound)
+        })
+    }
+
+    fn commands<'a>(
+        &'a self,
+        terminal: &'a TerminalFacts,
+        paths: &'a AdapterPaths,
+    ) -> BoxFuture<'a, Vec<ConversationCommand>> {
+        let claude_home = self.claude_home(paths);
+        let pid = terminal.pid;
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || list_claude_commands(&claude_home, pid))
+                .await
+                .unwrap_or_default()
+        })
+    }
+
+    fn detect_screen(&self, screen_text: &str) -> ScreenState {
+        detect_claude_screen(screen_text)
+    }
+
+    fn read_input_draft(&self, screen_text: &str) -> Option<String> {
+        read_claude_input_draft(screen_text)
+    }
+
+    fn supports_suggestion(&self) -> bool {
+        true
+    }
+
+    fn suggestion(&self, screen_text: &str) -> Option<String> {
+        claude_suggestion(screen_text)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1445,55 +1574,6 @@ fn list_subagents(transcript_path: &Path) -> Vec<SubagentFile> {
     found
 }
 
-/// Live events emitted by an open Claude, Codex, or Chat bridge feed.
-pub enum FeedEvent {
-    Entries(Vec<ConversationEntry>),
-    Config(Vec<ConfigOption>),
-    Unreadable,
-}
-
-/// Shared feed state implemented by Claude, Codex, and Chat bridge conversations.
-pub struct OpenFeed {
-    pub conversation_id: String,
-    pub initial_entries: Vec<ConversationEntry>,
-    pub initial_more: bool,
-    pub unreadable: bool,
-    pub refuses_images: bool,
-    pub bridge: Option<BridgeFeedHandle>,
-    pub(crate) history: Vec<ConversationEntry>,
-    pub(crate) from: usize,
-    pub(crate) stop_tx: watch::Sender<bool>,
-    pub(crate) handles: Vec<tokio::task::JoinHandle<()>>,
-    pub(crate) tails: Arc<StdMutex<Vec<ActiveTail>>>,
-}
-
-impl OpenFeed {
-    pub fn older(&mut self, count: usize) -> (Vec<ConversationEntry>, bool) {
-        let page = latest_within_budget(&self.history[..self.from], count, FRAME_ENTRIES_BUDGET);
-        self.from = self.from.saturating_sub(page.len());
-        (page, self.from > 0)
-    }
-
-    pub fn stop(&mut self) {
-        let _ = self.stop_tx.send(true);
-        for handle in self.handles.drain(..) {
-            handle.abort();
-        }
-        if let Ok(mut guard) = self.tails.lock() {
-            for tail in guard.iter_mut() {
-                tail.stop();
-            }
-            guard.clear();
-        }
-    }
-}
-
-impl Drop for OpenFeed {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
 pub(crate) fn now_iso_utc() -> String {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1602,6 +1682,68 @@ fn parse_mcp_tool_name(tool: &str) -> Option<(&str, &str)> {
     let server = &rest[..sep];
     let name = &rest[sep + 2..];
     (!server.is_empty() && !name.is_empty()).then_some((server, name))
+}
+
+fn lines_of(text: &str) -> Vec<&str> {
+    if text.is_empty() {
+        Vec::new()
+    } else {
+        text.strip_suffix('\n')
+            .unwrap_or(text)
+            .split('\n')
+            .collect()
+    }
+}
+
+/// Computes diff hunks turning `old_text` into `new_text`.
+pub fn text_change_hunks(old_text: Option<&str>, new_text: &str) -> Vec<ToolHunk> {
+    let before = lines_of(old_text.unwrap_or(""));
+    let after = lines_of(new_text);
+    if old_text.is_none_or(str::is_empty) {
+        return if after.is_empty() {
+            Vec::new()
+        } else {
+            vec![ToolHunk {
+                old_start: 0,
+                new_start: 1,
+                lines: after.into_iter().map(|l| format!("+{l}")).collect(),
+            }]
+        };
+    }
+    let mut start = 0usize;
+    while start < before.len() && start < after.len() && before[start] == after[start] {
+        start += 1;
+    }
+    let mut end = 0usize;
+    while end < before.len() - start
+        && end < after.len() - start
+        && before[before.len() - 1 - end] == after[after.len() - 1 - end]
+    {
+        end += 1;
+    }
+    if start == before.len() && start == after.len() {
+        return Vec::new();
+    }
+    let from = start.saturating_sub(3);
+    let mut lines = Vec::new();
+    for line in &before[from..start] {
+        lines.push(format!(" {line}"));
+    }
+    for line in &before[start..before.len() - end] {
+        lines.push(format!("-{line}"));
+    }
+    for line in &after[start..after.len() - end] {
+        lines.push(format!("+{line}"));
+    }
+    let after_end = (before.len() - end + 3).min(before.len());
+    for line in &before[before.len() - end..after_end] {
+        lines.push(format!(" {line}"));
+    }
+    vec![ToolHunk {
+        old_start: (from + 1) as u32,
+        new_start: (from + 1) as u32,
+        lines,
+    }]
 }
 
 fn claude_change_file(path: String, before: Option<&str>, after: &str) -> PermissionFile {
@@ -2030,9 +2172,8 @@ pub async fn start_claude_feed(
         conversation_id: conversation.session_id,
         initial_entries: opening_entries,
         initial_more: from > 0,
+        initial_config: Vec::new(),
         unreadable,
-        refuses_images: false,
-        bridge: None,
         history: main_initial,
         from,
         stop_tx,
@@ -2368,5 +2509,19 @@ mod tests {
             "tool_input": {}
         });
         assert!(claude_permission_entry(&exit_plan, "s1", 1_700_000_000_000).is_none());
+    }
+
+    #[test]
+    fn computes_text_change_hunks_for_new_and_edited_files() {
+        let new_hunks = text_change_hunks(None, "hello\n");
+        assert_eq!(new_hunks.len(), 1);
+        assert_eq!(new_hunks[0].old_start, 0);
+        assert_eq!(new_hunks[0].new_start, 1);
+        assert_eq!(new_hunks[0].lines, vec!["+hello"]);
+
+        let edit_hunks = text_change_hunks(Some("a\nb\nc\n"), "a\nB\nc\n");
+        assert_eq!(edit_hunks.len(), 1);
+        assert_eq!(edit_hunks[0].old_start, 1);
+        assert_eq!(edit_hunks[0].lines, vec![" a", "-b", "+B", " c"]);
     }
 }

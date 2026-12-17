@@ -17,9 +17,6 @@ use sigo_channel::rpc::{RpcCallOptions, RpcClient, RpcServer};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_daemon::access::{AccessManager, RelayDeviceContext, SessionCaller};
 use sigo_daemon::agents::projection::AgentProjectionManager;
-use sigo_daemon::chat_bridge::{
-    ChatBridgeOptions, bridge_agent_at, lookup_bridge_agent, run_chat_bridge,
-};
 use sigo_daemon::conversations::register_conversations_handlers_for_caller;
 use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::layout::LayoutManager;
@@ -35,9 +32,8 @@ use sigo_daemon::worktree::WorktreeManager;
 use sigo_protocol::conversations::v1::{
     ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConfigFailureReason,
     ConversationTerminalRef, GetCallerContextRequest, GetCallerContextResponse, ImageCancel,
-    ImageSlice, ListCommands, LoadOlder, MessageKind, NoticeTone, OpenConversation, ReadSuggestion,
-    SendMessage, SetConfig, StopTurn, UnavailableReason, channel_request, channel_response,
-    conversation_entry,
+    ImageSlice, LoadOlder, MessageKind, NoticeTone, OpenConversation, ReadSuggestion, SendMessage,
+    SetConfig, StopTurn, UnavailableReason, channel_request, channel_response, conversation_entry,
 };
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::{METHOD_CONVERSATIONS_CHANNEL, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT};
@@ -241,7 +237,11 @@ async fn spawn_mock_core(
     })
 }
 
-fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcState> {
+fn build_rpc_state(
+    state_dir: PathBuf,
+    core_socket: PathBuf,
+    codex_home: Option<PathBuf>,
+) -> Arc<DaemonRpcState> {
     let core_config = CoreConfig {
         source: CoreSourceKind::Explicit,
         sockets: vec![core_socket],
@@ -312,6 +312,15 @@ fn build_rpc_state(state_dir: PathBuf, core_socket: PathBuf) -> Arc<DaemonRpcSta
             RuntimeSupervisorConfig::from_env(state_dir, "env-test".to_owned()),
             SupervisionRegistry::new(),
         ),
+        chat_adapters: Arc::new({
+            let mut registry = sigo_daemon::conversations::adapter::ChatAdapterRegistry::default();
+            if let Some(home) = codex_home {
+                registry.register(Arc::new(
+                    sigo_daemon::conversations::codex::CodexAdapter::with_codex_home(home),
+                ));
+            }
+            registry
+        }),
         restart_tx: None,
         allow_remote_writes: true,
     })
@@ -332,10 +341,13 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     let root = temp_dir("sigo-conv-int");
     let state_dir = root.join("state");
     let claude_home = root.join(".claude");
+    let codex_home = root.join(".codex");
+    let codex_sessions_day = codex_home.join("sessions/2026/12/17");
     let codex_reports = state_dir.join("codex-chat");
     let put_dir = root.join("staged");
     fs::create_dir_all(claude_home.join("sessions")).unwrap();
     fs::create_dir_all(claude_home.join("projects/-work-app")).unwrap();
+    fs::create_dir_all(&codex_sessions_day).unwrap();
     fs::create_dir_all(&codex_reports).unwrap();
     fs::create_dir_all(&put_dir).unwrap();
 
@@ -375,10 +387,12 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
     )
     .unwrap();
 
-    // Seed Codex rollout + SessionStart + PermissionRequest hooks.
+    // Seed Codex rollout (held open by this process to match process-based discovery) +
+    // PermissionRequest hook report.
     let codex_token = "019b0000-0000-7000-8000-000000000099";
     let codex_session = "019b0000-0000-7000-8000-0000000000aa";
-    let codex_rollout = root.join("codex.rollout.jsonl");
+    let codex_rollout =
+        codex_sessions_day.join(format!("rollout-2026-12-17T10-00-00-{codex_session}.jsonl"));
     fs::write(
         &codex_rollout,
         format!(
@@ -388,15 +402,16 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         ),
     )
     .unwrap();
-    fs::write(
-        codex_reports.join(format!("{codex_token}.json")),
-        serde_json::to_string(&json!({
-            "session_id": codex_session,
-            "transcript_path": codex_rollout.to_string_lossy(),
-        }))
-        .unwrap(),
-    )
-    .unwrap();
+    let _codex_rollout_fd = fs::File::open(&codex_rollout).unwrap();
+    let codex_rollout_for_child = fs::File::open(&codex_rollout).unwrap();
+    let mut codex_child = std::process::Command::new("/bin/sleep")
+        .arg("60")
+        .stdin(std::process::Stdio::from(codex_rollout_for_child))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("spawn codex rollout holder");
+    let codex_pid = codex_child.id();
     fs::write(
         codex_reports.join(format!("{codex_token}.permission.json")),
         serde_json::to_string(&json!({
@@ -433,15 +448,20 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
             json!({
                 "address": "t-codex",
                 "state": "live",
-                "pid": 1002,
+                "pid": codex_pid,
                 "created_ms": 1700000000001u64,
                 "cwd": "/work/app",
                 "cols": 80,
                 "rows": 24,
                 "screen": "exact",
-                "argv": ["codex"],
+                "argv": ["codex", "--no-daemon"],
                 "labels": { "sigo.codex-chat": codex_token },
-                "foreground": { "pid": 5252, "name": "codex", "cwd": "/work/app" },
+                "foreground": {
+                    "pid": codex_pid,
+                    "name": "codex",
+                    "argv": ["codex", "--no-daemon"],
+                    "cwd": "/work/app"
+                },
                 "status": { "state": "working", "app": "codex" }
             }),
             json!({
@@ -454,8 +474,14 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
                 "rows": 24,
                 "screen": "exact",
                 "reported": true,
+                "argv": ["codex", "--no-daemon"],
                 "labels": { "sigo.codex-chat": codex_token },
-                "foreground": { "pid": publisher.pid, "name": "codex", "cwd": "/work/app" },
+                "foreground": {
+                    "pid": publisher.pid,
+                    "name": "codex",
+                    "argv": ["codex", "--no-daemon"],
+                    "cwd": "/work/app"
+                },
                 "status": { "state": "working", "app": "codex" }
             }),
             json!({
@@ -475,7 +501,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         sent_texts: Mutex::new(Vec::new()),
         sent_keys: Mutex::new(Vec::new()),
         interrupt_outcome: Mutex::new("stopped".to_owned()),
-        screen_text: Mutex::new(format!("{rule}\n❯ run the tests\n{rule}\n")),
+        screen_text: Mutex::new(format!("{rule}\n❯\u{00a0}run the tests\n{rule}\n")),
         put_dir: put_dir.clone(),
         put_buffers: Mutex::new(std::collections::HashMap::new()),
     });
@@ -501,7 +527,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         )
         .unwrap();
     drop(environment_db);
-    let rpc_state = build_rpc_state(state_dir.clone(), core_socket);
+    let rpc_state = build_rpc_state(state_dir.clone(), core_socket, Some(codex_home));
     let env_id = rpc_state.environment_id();
 
     // 1. Local owner channel test: open, append, older, send, suggestion, stop, image_cancel, image, codex hooks.
@@ -622,12 +648,13 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         other => panic!("expected Entries, got {other:?}"),
     }
 
-    // Send message -> clears input + pastes text.
+    // Send message -> suggestion is not a user draft, so pastes text with zero clear keys.
     call.send_request(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 2,
             text: "hello agent".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -641,7 +668,7 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
         mock_core.sent_texts.lock().await.as_slice(),
         ["hello agent"]
     );
-    assert_eq!(mock_core.sent_keys.lock().await[0].len(), 64);
+    assert!(mock_core.sent_keys.lock().await.is_empty());
 
     // Suggestion reads screen text.
     call.send_request(&ChannelRequest {
@@ -899,78 +926,48 @@ async fn conversations_channel_supports_claude_codex_hooks_image_cancel_and_revo
 
     r_dispatch.abort();
     core_handle.abort();
+    let _ = codex_child.kill();
+    let _ = codex_child.wait();
     let _ = fs::remove_dir_all(&root);
 }
 
 #[tokio::test]
-async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
-    let root = temp_dir("sigo-conv-bridge");
+async fn legacy_agy_reports_unsupported_agent_and_set_config_returns_unavailable() {
+    let root = temp_dir("sigo-conv-agy-unavail");
     let state_dir = root.join("state");
-    let bridges_dir = state_dir.join("chat-bridges");
-    let bin_dir = root.join("bin");
-    fs::create_dir_all(&bridges_dir).unwrap();
-    fs::create_dir_all(&bin_dir).unwrap();
-
-    let fake_agent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../contexts/conversations/test/fixtures/fake-acp-agent.mjs");
-    let shim = bin_dir.join("agy");
-    fs::write(
-        &shim,
-        format!("#!/bin/sh\nexec node '{}' \"$@\"\n", fake_agent.display()),
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    let bridge_pid = 9191u32;
-    let bridge_sock = bridges_dir.join(format!("{bridge_pid}.sock"));
-    let conv_file = bridges_dir.join("conversations").join("c-test.json");
-    let (stdin_tx, stdin_rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
-    let agent = bridge_agent_at(
-        lookup_bridge_agent("agy").expect("agy bridge agent"),
-        &shim.to_string_lossy(),
-    );
-    let bridge_sock_bg = bridge_sock.clone();
-    let root_bg = root.clone();
-    let bridge_task = tokio::spawn(run_chat_bridge(ChatBridgeOptions {
-        agent,
-        socket_path: bridge_sock_bg,
-        cwd: root_bg,
-        conversation_file: Some(conv_file),
-        output: Arc::new(|_| {}),
-        stdin_rx: Some(stdin_rx),
-        handle_signals: false,
-    }));
-
-    // Wait for bridge Unix socket to come up.
-    for _ in 0..100 {
-        if bridge_sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(bridge_sock.exists(), "bridge socket should be listening");
+    fs::create_dir_all(&state_dir).unwrap();
 
     let core_socket = root.join("mock-core.sock");
     let mock_core = Arc::new(MockCoreState {
-        core_id: "core-bridge-1".to_owned(),
-        terminals: Mutex::new(vec![json!({
-            "address": "t-agy",
-            "state": "live",
-            "pid": bridge_pid,
-            "created_ms": 1700000000010u64,
-            "cwd": root.to_string_lossy(),
-            "cols": 80,
-            "rows": 24,
-            "screen": "exact",
-            "argv": ["sigo", "chat", "agy"],
-            "labels": { "sigo.chat-bridge": "agy" },
-            "foreground": { "pid": bridge_pid, "name": "sigo", "cwd": root.to_string_lossy() },
-            "status": { "state": "idle", "app": "agy" }
-        })]),
+        core_id: "core-agy-1".to_owned(),
+        terminals: Mutex::new(vec![
+            json!({
+                "address": "t-antigravity",
+                "state": "live",
+                "pid": 8001,
+                "created_ms": 1700000000010u64,
+                "cwd": root.to_string_lossy(),
+                "cols": 80,
+                "rows": 24,
+                "screen": "exact",
+                "argv": ["agy"],
+                "foreground": { "pid": 8001, "name": "agy", "cwd": root.to_string_lossy() },
+                "status": { "state": "idle", "app": "antigravity" }
+            }),
+            json!({
+                "address": "t-legacy-agy",
+                "state": "live",
+                "pid": 8002,
+                "created_ms": 1700000000020u64,
+                "cwd": root.to_string_lossy(),
+                "cols": 80,
+                "rows": 24,
+                "screen": "exact",
+                "argv": ["agy"],
+                "foreground": { "pid": 8002, "name": "agy", "cwd": root.to_string_lossy() },
+                "status": { "state": "idle", "app": "agy" }
+            }),
+        ]),
         sent_texts: Mutex::new(Vec::new()),
         sent_keys: Mutex::new(Vec::new()),
         interrupt_outcome: Mutex::new("stopped".to_owned()),
@@ -981,7 +978,7 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
     let core_handle = spawn_mock_core(core_socket.clone(), Arc::clone(&mock_core)).await;
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let rpc_state = build_rpc_state(state_dir.clone(), core_socket);
+    let rpc_state = build_rpc_state(state_dir.clone(), core_socket, None);
     let env_id = rpc_state.environment_id();
 
     let (server_sock, client_sock) = UnixStream::pair().unwrap();
@@ -1015,189 +1012,68 @@ async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
         .open_call(METHOD_CONVERSATIONS_CHANNEL, RpcCallOptions::default())
         .unwrap();
 
-    // Open bridge subscription.
+    // Native Antigravity is wired through AgyAdapter (SIGO-1033) and never returns
+    // UnsupportedAgent or NotLaunchedBySigo.
     call.send_request(&ChannelRequest {
         id: 1,
         payload: Some(channel_request::Payload::Open(OpenConversation {
             reference: Some(ConversationTerminalRef {
                 environment_id: env_id.clone(),
-                core_id: "core-bridge-1".to_owned(),
-                address: "t-agy".to_owned(),
+                core_id: "core-agy-1".to_owned(),
+                address: "t-antigravity".to_owned(),
             }),
             resume: None,
         })),
     })
     .await
     .unwrap();
+    let resp = recv_response(&mut call).await.unwrap();
+    assert!(matches!(
+        resp.payload,
+        Some(channel_response::Payload::Unavailable(ev))
+            if ev.reason != UnavailableReason::UnsupportedAgent as i32
+    ));
 
-    // Expect Opened + Config (with model and mode).
-    let mut saw_opened = false;
-    let mut saw_config = false;
-    for _ in 0..4 {
-        let resp = recv_response(&mut call).await.unwrap();
-        match resp.payload {
-            Some(channel_response::Payload::Opened(ev)) => {
-                assert!(!ev.conversation_id.is_empty());
-                assert!(ev.refuses_images);
-                saw_opened = true;
-            }
-            Some(channel_response::Payload::Config(ev)) => {
-                assert_eq!(ev.options.len(), 2);
-                assert_eq!(ev.options[0].id, "model");
-                assert_eq!(ev.options[1].id, "mode");
-                assert_eq!(ev.options[1].value, "default");
-                saw_config = true;
-            }
-            _ => {}
-        }
-        if saw_opened && saw_config {
-            break;
-        }
-    }
-    assert!(
-        saw_opened && saw_config,
-        "expected Opened and Config events"
-    );
-
-    // Request slash commands -> deduplicated compact + review with hint.
+    // Legacy `agy` app also returns UnsupportedAgent now that Chat bridge is removed.
     call.send_request(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::Commands(ListCommands { seq: 1 })),
+        id: 2,
+        payload: Some(channel_request::Payload::Open(OpenConversation {
+            reference: Some(ConversationTerminalRef {
+                environment_id: env_id,
+                core_id: "core-agy-1".to_owned(),
+                address: "t-legacy-agy".to_owned(),
+            }),
+            resume: None,
+        })),
     })
     .await
     .unwrap();
-    let cmds = recv_response(&mut call).await.unwrap();
-    match cmds.payload {
-        Some(channel_response::Payload::Commands(ev)) => {
-            assert_eq!(ev.seq, 1);
-            assert_eq!(ev.commands.len(), 2);
-            assert_eq!(ev.commands[0].name, "compact");
-            assert_eq!(ev.commands[1].name, "review");
-            assert_eq!(ev.commands[1].hint.as_deref(), Some("what to review"));
-        }
-        other => panic!("expected Commands, got {other:?}"),
-    }
+    let resp2 = recv_response(&mut call).await.unwrap();
+    assert!(matches!(
+        resp2.payload,
+        Some(channel_response::Payload::Unavailable(ev))
+            if ev.reason == UnavailableReason::UnsupportedAgent as i32
+    ));
 
-    // SetConfig mode=plan -> receives updated ConfigEvent + ConfigSetEvent.
+    // SetConfig on a closed/non-open subscription fails with NotOpen.
     call.send_request(&ChannelRequest {
-        id: 1,
+        id: 99,
         payload: Some(channel_request::Payload::SetConfig(SetConfig {
-            seq: 2,
+            seq: 1,
             config_id: "mode".to_owned(),
             value: "plan".to_owned(),
         })),
     })
     .await
     .unwrap();
-    let mut saw_plan = false;
-    let mut saw_set = false;
-    for _ in 0..4 {
-        let resp = recv_response(&mut call).await.unwrap();
-        match resp.payload {
-            Some(channel_response::Payload::Config(ev)) => {
-                if ev
-                    .options
-                    .iter()
-                    .any(|o| o.id == "mode" && o.value == "plan")
-                {
-                    saw_plan = true;
-                }
-            }
-            Some(channel_response::Payload::ConfigSet(ev)) if ev.seq == 2 => {
-                saw_set = true;
-            }
-            _ => {}
-        }
-        if saw_plan && saw_set {
-            break;
-        }
-    }
-    assert!(saw_plan && saw_set, "expected mode=plan Config + ConfigSet");
-
-    // Invalid config value fails cleanly.
-    call.send_request(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::SetConfig(SetConfig {
-            seq: 3,
-            config_id: "mode".to_owned(),
-            value: "nonexistent".to_owned(),
-        })),
-    })
-    .await
-    .unwrap();
-    let bad_cfg = recv_response(&mut call).await.unwrap();
+    let cfg_resp = recv_response(&mut call).await.unwrap();
     assert!(matches!(
-        bad_cfg.payload,
+        cfg_resp.payload,
         Some(channel_response::Payload::ConfigFailed(ev))
-            if ev.seq == 3 && ev.reason == ConfigFailureReason::Failed as i32
+            if ev.seq == 1 && ev.reason == ConfigFailureReason::NotOpen as i32
     ));
 
-    // Send slow prompt and Stop it through ACP `session/cancel`.
-    call.send_request(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::Send(SendMessage {
-            seq: 4,
-            text: "answer slowly".to_owned(),
-        })),
-    })
-    .await
-    .unwrap();
-    let mut saw_working = false;
-    for _ in 0..10 {
-        let resp = recv_response(&mut call).await.unwrap();
-        if let Some(channel_response::Payload::Entries(ev)) = resp.payload
-            && ev.entries.iter().any(|e| {
-                matches!(
-                    e.kind.as_ref(),
-                    Some(conversation_entry::Kind::Message(m)) if m.text.contains("Working on it")
-                )
-            })
-        {
-            saw_working = true;
-            break;
-        }
-    }
-    assert!(saw_working, "expected partial Working on it message");
-
-    call.send_request(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::Stop(StopTurn { seq: 5 })),
-    })
-    .await
-    .unwrap();
-    let mut saw_stopped_ack = false;
-    let mut saw_stopped_notice = false;
-    for _ in 0..8 {
-        let resp = recv_response(&mut call).await.unwrap();
-        match resp.payload {
-            Some(channel_response::Payload::Stopped(ev)) if ev.seq == 5 => {
-                saw_stopped_ack = true;
-            }
-            Some(channel_response::Payload::Entries(ev))
-                if ev.entries.iter().any(|e| {
-                    matches!(
-                        e.kind.as_ref(),
-                        Some(conversation_entry::Kind::Notice(n))
-                            if n.text == "Stopped" && n.tone == NoticeTone::Stopped as i32
-                    )
-                }) =>
-            {
-                saw_stopped_notice = true;
-            }
-            _ => {}
-        }
-        if saw_stopped_ack && saw_stopped_notice {
-            break;
-        }
-    }
-    assert!(
-        saw_stopped_ack && saw_stopped_notice,
-        "expected Stopped ack and Stopped notice"
-    );
-
     call.close_requests();
-    drop(stdin_tx);
-    let _ = tokio::time::timeout(Duration::from_secs(5), bridge_task).await;
     dispatch.abort();
     core_handle.abort();
     let _ = fs::remove_dir_all(&root);

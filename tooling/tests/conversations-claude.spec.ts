@@ -155,8 +155,8 @@ test("Chat for a Claude terminal shows the latest entries, streams appends, and 
     }
     channel.send({ id: 3, op: "open", reference: { ...(await refOf(claude)), address: codex } });
     await expect.poll(() => channel.frames.length, { timeout: 10_000 }).toBe(4);
-    // A Codex started without Sigo's Chat hook cannot say which conversation it is in.
-    expect(channel.frames[3]).toEqual({ id: 3, op: "unavailable", reason: "not_launched_by_sigo" });
+    // A Codex started in default daemon mode holds no open rollout file, so Chat reports codex_daemon_mode.
+    expect(channel.frames[3]).toEqual({ id: 3, op: "unavailable", reason: "codex_daemon_mode" });
     // Never guessed from the newest transcript on disk, even though one exists for this session.
     channel.send({
       id: 4,

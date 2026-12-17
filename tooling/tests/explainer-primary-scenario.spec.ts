@@ -127,6 +127,7 @@ function writeCodexFixture(params: {
   exitPublisher: string;
   publishStatus: string;
   ptyState: string;
+  rolloutPath: string;
 }) {
   writeFileSync(
     params.binPath,
@@ -145,6 +146,7 @@ def osc(st):
     os.write(1, f"\\x1b]7501;state={st}:app=codex\\x1b\\\\".encode())
 
 if "publish" in sys.argv:
+    rollout_fd = open(${JSON.stringify(params.rolloutPath)}, "rb")
     winches = 0
     pty_file = Path(${JSON.stringify(params.ptyState)})
     def record_pty(*_args):
@@ -335,6 +337,21 @@ test("completes the primary Explainer scenario end to end with default-on flag a
     const ptyState = join(home, "pty-state.json");
     const codexBin = join(bin, "codex");
     writeFileSync(pageV1, PAGE_V1);
+    const codexSession = crypto.randomUUID();
+    const codexSessionsDir = join(home, ".codex", "sessions", "2026", "12", "17");
+    mkdirSync(codexSessionsDir, { recursive: true });
+    const codexTranscript = join(
+      codexSessionsDir,
+      `rollout-2026-12-17T10-00-00-${codexSession}.jsonl`,
+    );
+    writeFileSync(
+      codexTranscript,
+      JSON.stringify({
+        type: "session_meta",
+        payload: { id: codexSession, cwd: repo, cli_version: "0.175.0" },
+      }) + "\n",
+    );
+
     writeCodexFixture({
       binPath: codexBin,
       root,
@@ -345,32 +362,13 @@ test("completes the primary Explainer scenario end to end with default-on flag a
       exitPublisher,
       publishStatus,
       ptyState,
+      rolloutPath: codexTranscript,
     });
 
-    const codexChat = crypto.randomUUID();
-    const codexSession = crypto.randomUUID();
-    const codexTranscript = join(home, "synthetic-rollout.jsonl");
-    writeFileSync(
-      codexTranscript,
-      JSON.stringify({
-        type: "session_meta",
-        payload: { id: codexSession, cwd: repo, cli_version: "0.175.0" },
-      }) + "\n",
-    );
-    mkdirSync(join(stateDir, "codex-chat"), { recursive: true });
-    writeFileSync(
-      join(stateDir, "codex-chat", `${codexChat}.json`),
-      JSON.stringify({
-        session_id: codexSession,
-        transcript_path: codexTranscript,
-      }),
-    );
-
     const launched = await coreRpc(core.socketPath, "terminal.run", {
-      argv: [codexBin, "publish"],
+      argv: [codexBin, "--no-daemon", "publish"],
       cwd: repo,
       no_parent: true,
-      labels: { "sigo.codex-chat": codexChat },
     });
     expect(launched?.error).toBeUndefined();
     const { address } = z.object({ address: z.string() }).parse(launched.result);
@@ -454,7 +452,6 @@ test("completes the primary Explainer scenario end to end with default-on flag a
     // End the initial publisher terminal and remove its conversation transcript (simulating returning
     // weeks later after the original conversation is gone) so follow-up delivery spawns a New agent.
     writeFileSync(exitPublisher, "");
-    rmSync(join(stateDir, "codex-chat", `${codexChat}.json`), { force: true });
     rmSync(codexTranscript, { force: true });
 
     // 3. Leave terminal and find the Explainer again via Explainers list, search, and Command Palette.

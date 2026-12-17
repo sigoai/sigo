@@ -532,6 +532,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         worktree,
         workspace_replica: workspace_replica.clone(),
         runtime: runtime.clone(),
+        chat_adapters: Arc::new(crate::conversations::adapter::ChatAdapterRegistry::default()),
         restart_tx: Some(restart_tx),
         allow_remote_writes,
     });

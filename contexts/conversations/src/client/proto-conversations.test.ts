@@ -5,8 +5,10 @@ import {
   ConfigFailureReason,
   createProto,
   MessageKind,
+  NeedsTerminalReason,
   NoticeTone,
   PermissionFileChange,
+  SendFailureReason,
   ToolKind,
   ToolResultStatus,
   UnavailableReason,
@@ -178,11 +180,11 @@ describe("proto conversations codec", () => {
         id: 2,
         payload: {
           case: "unavailable",
-          value: { reason: UnavailableReason.NOT_LAUNCHED_BY_SIGO },
+          value: { reason: UnavailableReason.CODEX_DAEMON_MODE },
         },
       }),
     );
-    expect(unavail).toEqual({ id: 2, op: "unavailable", reason: "not_launched_by_sigo" });
+    expect(unavail).toEqual({ id: 2, op: "unavailable", reason: "codex_daemon_mode" });
 
     const end = decodeProtoConversationResponse(
       createProto(ChannelResponseSchema, {
@@ -293,7 +295,6 @@ describe("proto conversations codec", () => {
             conversationId: "c1",
             entries: [],
             more: false,
-            refusesImages: true,
             configFollows: true,
           },
         },
@@ -304,7 +305,6 @@ describe("proto conversations codec", () => {
       op: "opened",
       conversationId: "c1",
       entries: [],
-      images: false,
       configFollows: true,
     });
   });
@@ -475,6 +475,110 @@ describe("proto conversations codec", () => {
           files: [{ path: "src/app.rs", change: "update", lines: ["-old", "+new1", "+new2"] }],
         },
       ],
+    });
+  });
+
+  it("decodes needs_terminal active and cleared events with every reason", () => {
+    const cases = [
+      [NeedsTerminalReason.UNRECOGNIZED_PROMPT, "unrecognized_prompt"],
+      [NeedsTerminalReason.UPDATE_PROMPT, "update_prompt"],
+      [NeedsTerminalReason.TRUST_DIALOG, "trust_dialog"],
+      [NeedsTerminalReason.PICKER, "picker"],
+      [NeedsTerminalReason.SIGN_IN, "sign_in"],
+    ] as const;
+
+    for (const [protoReason, expected] of cases) {
+      const active = decodeProtoConversationResponse(
+        createProto(ChannelResponseSchema, {
+          id: 4,
+          payload: {
+            case: "needsTerminal",
+            value: { active: true, reason: protoReason },
+          },
+        }),
+      );
+      expect(conversationsResponseSchema.safeParse(active).success).toBe(true);
+      expect(active).toEqual({
+        id: 4,
+        op: "needs_terminal",
+        active: true,
+        reason: expected,
+      });
+    }
+
+    const cleared = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 4,
+        payload: {
+          case: "needsTerminal",
+          value: { active: false },
+        },
+      }),
+    );
+    expect(conversationsResponseSchema.safeParse(cleared).success).toBe(true);
+    expect(cleared).toEqual({
+      id: 4,
+      op: "needs_terminal",
+      active: false,
+    });
+  });
+
+  it("encodes send replaceDraft and decodes has_draft send_failed with draft text (SIGO-1037)", () => {
+    const regular = encodeProtoConversationRequest({
+      id: 2,
+      op: "send",
+      seq: 11,
+      text: "hello",
+    });
+    expect(regular).toMatchObject({
+      kind: "proto",
+      message: {
+        id: 2,
+        payload: {
+          case: "send",
+          value: { seq: 11, text: "hello", replaceDraft: false },
+        },
+      },
+    });
+
+    const replacing = encodeProtoConversationRequest({
+      id: 2,
+      op: "send",
+      seq: 12,
+      text: "hello",
+      replaceDraft: true,
+    });
+    expect(replacing).toMatchObject({
+      kind: "proto",
+      message: {
+        id: 2,
+        payload: {
+          case: "send",
+          value: { seq: 12, text: "hello", replaceDraft: true },
+        },
+      },
+    });
+
+    const decoded = decodeProtoConversationResponse(
+      createProto(ChannelResponseSchema, {
+        id: 2,
+        payload: {
+          case: "sendFailed",
+          value: {
+            seq: 11,
+            reason: SendFailureReason.HAS_DRAFT,
+            draft: "unsent terminal line",
+          },
+        },
+      }),
+    );
+    expect(conversationsResponseSchema.safeParse(decoded).success).toBe(true);
+    expect(decoded).toEqual({
+      id: 2,
+      op: "send_failed",
+      seq: 11,
+      reason: "has_draft",
+      draft: "unsent terminal line",
     });
   });
 });

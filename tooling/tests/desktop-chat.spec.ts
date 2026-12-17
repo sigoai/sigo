@@ -127,14 +127,33 @@ test("Desktop Chat reads a Claude transcript over the hosted channel and survive
       .toBeGreaterThan(0);
 
     // Kill the managed Host daemon; Desktop restarts it and Chat reads the transcript again over a fresh channel.
-    // The workbench remounts panes after a restart, so the view returns to Terminal (remembering it is SIGO-495).
-    const hostDaemonPid = () =>
-      app!.evaluate(({ app: electronApp }) =>
+    const hostDaemonPid = async (): Promise<number[]> => {
+      const statusPid = await window
+        .evaluate(async () => {
+          const bridge = (
+            globalThis as {
+              desktopWorkbench?: {
+                daemon?: { status(): Promise<{ daemon?: { pid?: number } }> };
+              };
+            }
+          ).desktopWorkbench;
+          if (!bridge?.daemon) return undefined;
+          try {
+            const status = await bridge.daemon.status();
+            return status.daemon?.pid;
+          } catch {
+            return undefined;
+          }
+        })
+        .catch(() => undefined);
+      if (typeof statusPid === "number" && statusPid > 0) return [statusPid];
+      return app!.evaluate(({ app: electronApp }) =>
         electronApp
           .getAppMetrics()
           .filter((metric) => metric.type === "Utility" && metric.name === "Sigo Host daemon")
           .map(({ pid }) => pid),
       );
+    };
     const [before] = await hostDaemonPid();
     expect(before).toBeGreaterThan(0);
     process.kill(before!, "SIGKILL");

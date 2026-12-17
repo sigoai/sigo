@@ -1,13 +1,14 @@
 import type { ConversationState } from "@sigo/conversations/client";
 import type {
   ConversationEntry,
-  ConversationSendFailure,
+  ConversationNeedsTerminalReason,
   ConversationUnavailableReason,
 } from "@sigo/conversations/contract";
 import {
   CHAT_CONFIG_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
-  CHAT_IMAGES_REFUSED,
+  CHAT_NEEDS_TERMINAL_COPY,
+  CHAT_NEEDS_TERMINAL_TITLE,
   CHAT_SEND_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   CHAT_UNAVAILABLE_COPY,
@@ -16,13 +17,16 @@ import {
   toChatEntries,
   useAgentSettings,
   useAgentSuggestion,
+  useDraftGuard,
 } from "@sigo/conversations/headless";
 import type { ReadChatImage } from "@sigo/files/client";
 import { terminalImageTypeSchema } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
+import { SquareTerminal } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import {
+  Button,
   ChatThread,
   toast,
   type ChatActivity,
@@ -35,6 +39,7 @@ import {
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyText } from "../files/file-view-shared.tsx";
 import { MarkdownContent } from "../files/markdown-preview.tsx";
+import { ChatDraftGuardDialog } from "./chat-draft-guard-dialog.tsx";
 import { HighlightedToolLines } from "./chat-tool-lines.tsx";
 import type { ChatRequestState } from "./use-chat-request.ts";
 import type { usePaneChatView } from "./use-pane-chat-view.ts";
@@ -59,17 +64,6 @@ async function attachImage(
   // The user removed it: nothing to explain.
   if (!signal.aborted) toast.error(CHAT_IMAGE_FAILURE_COPY[outcome]);
   return undefined;
-}
-
-/** Sends a composer message; anything but `sent` is explained, and the text goes back into the composer. */
-async function sendMessage(
-  send: (text: string) => Promise<"sent" | ConversationSendFailure>,
-  text: string,
-): Promise<boolean> {
-  const outcome = await send(text);
-  if (outcome === "sent") return true;
-  toast.error(CHAT_SEND_FAILURE_COPY[outcome]);
-  return false;
 }
 
 /**
@@ -170,6 +164,33 @@ export type PaneChatAgent = Pick<
   | "setTasksFolded"
 >;
 
+/** Top banner shown in Chat when the native TUI requires direct interaction in the terminal (ADR-0086, SIGO-1035). */
+function NeedsTerminalBanner({
+  reason,
+  onOpenTerminal,
+}: {
+  readonly reason: ConversationNeedsTerminalReason;
+  readonly onOpenTerminal: () => void;
+}) {
+  return (
+    <div
+      role="alert"
+      data-slot="chat-needs-terminal"
+      data-reason={reason}
+      className="m-1.5 flex flex-none items-center gap-2.5 rounded-row bg-status-attention-dim py-2 pr-2 pl-3 font-sans text-body text-fg ring-1 ring-line-hair ring-inset"
+    >
+      <SquareTerminal aria-hidden="true" className="size-4 flex-none text-status-attention" />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="font-medium text-fg">{CHAT_NEEDS_TERMINAL_TITLE}</span>
+        <span className="text-body-sm text-fg-muted">{CHAT_NEEDS_TERMINAL_COPY[reason]}</span>
+      </span>
+      <Button type="button" variant="float" size="small" onClick={onOpenTerminal}>
+        Open in terminal
+      </Button>
+    </div>
+  );
+}
+
 /** Chat view body for a pane: the read-only conversation and any request waiting on the user, or why Chat cannot show one. */
 export function PaneChatBody({
   state,
@@ -186,6 +207,7 @@ export function PaneChatBody({
   usage,
   draftKey,
   onTerminal,
+  onNeedsTerminalOpen,
   onRetry,
 }: {
   readonly state: ConversationState;
@@ -210,10 +232,20 @@ export function PaneChatBody({
   /** The conversation the composer's draft belongs to, so it survives switching tabs (`ChatComposerOptions.draftKey`). */
   readonly draftKey?: string | undefined;
   readonly onTerminal: () => void;
+  /** Temporary detour to Terminal from the Needs-the-terminal banner that auto-returns on clearance. */
+  readonly onNeedsTerminalOpen?: (() => void) | undefined;
   readonly onRetry: () => void;
 }) {
   const desktopBridge = useDesktopBridge();
-  const refusesImages = state.status === "open" && state.images === false;
+  const draftGuard = useDraftGuard({
+    send: agent.send,
+    onTerminal,
+    onFailure: (reason) => {
+      toast.error(CHAT_SEND_FAILURE_COPY[reason]);
+    },
+    deferOpenTerminal: true,
+  });
+
   const images = files?.images;
   const config = "config" in state ? state.config : undefined;
   const { settings, onSetting } = useAgentSettings(config, {
@@ -265,16 +297,12 @@ export function PaneChatBody({
       composer={{
         agentName,
         searchFiles: files?.search,
-        // An agent that takes no images explains why on paste or drop too.
-        attachImage: refusesImages
-          ? () => Promise.resolve(void toast.error(CHAT_IMAGES_REFUSED))
-          : (image, signal) => attachImage(agent.uploadImage, image, signal),
-        imagesRefused: refusesImages ? CHAT_IMAGES_REFUSED : undefined,
+        attachImage: (image, signal) => attachImage(agent.uploadImage, image, signal),
         listCommands: agent.commands,
         suggestion,
         // Stop shows while core reports the agent working, the same signal as the running strip (SIGO-511).
         onStop: activity ? () => stopTurn(agent, state, onTerminal) : undefined,
-        // The agent's settings: a Chat bridge's as it reports them (0109), Claude Code's and Codex's as they keep them (0114).
+        // The agent's settings as it keeps them (decision 0114).
         settings,
         onSetting,
         usage,
@@ -295,25 +323,54 @@ export function PaneChatBody({
       tasksFolded={agent.tasksFolded}
       onTasksFolded={agent.setTasksFolded}
       // A snapshot is read-only: no composer until the live conversation opens.
-      onSend={snapshot ? undefined : (text) => sendMessage(agent.send, text)}
+      onSend={snapshot ? undefined : (text) => draftGuard.send(text)}
       onKey={request.onKey}
       onAnswer={request.onAnswer}
       onTerminal={onTerminal}
     />
   );
-  if (!snapshot) return thread;
-  // The live conversation cannot be followed (offline Computer, closed, unavailable, failed): say what is shown. The
-  // thread is `h-full min-h-0`, so it shrinks to make room for the line.
+  const draftDialog = (
+    <ChatDraftGuardDialog
+      draft={draftGuard.draft}
+      replacing={draftGuard.replacing}
+      onReplace={() => void draftGuard.replace()}
+      onOpenTerminal={draftGuard.openTerminal}
+      onCancel={draftGuard.cancel}
+    />
+  );
+  const needsTerminal =
+    !snapshot && (state.status === "open" || state.status === "notStarted")
+      ? state.needsTerminal
+      : undefined;
+  if (!snapshot && !needsTerminal) {
+    return (
+      <>
+        {thread}
+        {draftDialog}
+      </>
+    );
+  }
+  // The live conversation needs the terminal or cannot be followed: keep the thread `h-full min-h-0`
+  // so it shrinks cleanly to make room for the top banner or bottom offline notice.
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {needsTerminal && (
+        <NeedsTerminalBanner
+          reason={needsTerminal.reason}
+          onOpenTerminal={onNeedsTerminalOpen ?? onTerminal}
+        />
+      )}
       {thread}
-      <p
-        role="status"
-        data-slot="chat-offline-snapshot"
-        className="mx-auto w-full max-w-180 shrink-0 px-5 pb-3 text-caption text-fg-subtle"
-      >
-        Showing last known messages. This snapshot is not live.
-      </p>
+      {snapshot && (
+        <p
+          role="status"
+          data-slot="chat-offline-snapshot"
+          className="mx-auto w-full max-w-180 shrink-0 px-5 pb-3 text-caption text-fg-subtle"
+        >
+          Showing last known messages. This snapshot is not live.
+        </p>
+      )}
+      {draftDialog}
     </div>
   );
 }

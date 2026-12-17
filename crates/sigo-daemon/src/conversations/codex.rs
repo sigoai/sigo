@@ -1,5 +1,5 @@
-//! Codex SessionStart/PermissionRequest hook reading, rollout JSONL parsing,
-//! paginated fork base history, and live conversation feed (ADR-0012, decision 0131, SIGO-845).
+//! Codex process-based rollout discovery, PermissionRequest hook reading, rollout JSONL parsing,
+//! paginated fork base history, and live conversation feed (ADR-0086, decision 0131, SIGO-1034).
 
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -17,14 +17,20 @@ use sigo_protocol::conversations::v1::{
 };
 use tokio::sync::{mpsc, watch};
 
+use crate::conversations::adapter::{
+    AdapterPaths, BoxFuture, ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest,
+    ResolvedConversation, ResolvedSession, ScreenState, TerminalFacts, VersionRange,
+};
 use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget, truncate_chars};
 use crate::conversations::claude::{
-    FeedEvent, OpenFeed, TOOL_OUTPUT_MAX_CHARS, TOOL_OUTPUT_MAX_LINES, cut_output,
-    first_string_value, format_unix_ms_iso, input_lines, kept_hunks, now_iso_utc,
-    parse_ask_question, version_within,
+    TOOL_OUTPUT_MAX_CHARS, TOOL_OUTPUT_MAX_LINES, cut_output, first_string_value,
+    format_unix_ms_iso, input_lines, kept_hunks, now_iso_utc, parse_ask_question,
 };
+use crate::conversations::codex_screen::{detect_codex_screen, read_codex_input_draft};
+use crate::conversations::hooks::codex_permission_path;
+use crate::conversations::proc_files::open_files_for_pid;
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
-use crate::conversations::{ASK_MAX_QUESTIONS, PERMISSION_MAX_FILES};
+use crate::conversations::{ASK_MAX_QUESTIONS, CODEX_APP, CODEX_CHAT_LABEL, PERMISSION_MAX_FILES};
 
 const MAX_BASE_DEPTH: usize = 8;
 const DECLINE_TEXT: &str = "No, and tell Codex what to do differently";
@@ -41,66 +47,261 @@ const IGNORED_CODEX_RECORDS: &[&str] = &[
 
 const IGNORED_CODEX_ITEMS: &[&str] = &["ImageView", "SubAgentActivity", "CollabAgentToolCall"];
 
+/// Verified Codex semver range `[0.174.0, 1.0.0)`.
+pub const CODEX_VERSION_RANGE: VersionRange = VersionRange::new([0, 174, 0], [1, 0, 0]);
+
 pub fn supported_codex_version(version: &str) -> bool {
-    version_within(version, [0, 174, 0], [1, 0, 0])
+    CODEX_VERSION_RANGE.contains(version)
 }
 
-/// Validates that a launch token is a lowercase canonical UUID (prevents path traversal).
-fn is_valid_codex_token(token: &str) -> bool {
-    if token.len() != 36 {
+struct CodexResolved {
+    pid: u32,
+    codex_home: PathBuf,
+    session_id: String,
+    transcript_path: PathBuf,
+}
+
+/// Resolves Codex's home directory (`SIGO_CODEX_HOME`, `CODEX_HOME`, or `$HOME/.codex`).
+pub fn resolve_codex_home() -> PathBuf {
+    if let Some(override_dir) = std::env::var_os("SIGO_CODEX_HOME")
+        && !override_dir.is_empty()
+    {
+        return PathBuf::from(override_dir);
+    }
+    if let Some(codex_home) = std::env::var_os("CODEX_HOME")
+        && !codex_home.is_empty()
+    {
+        return PathBuf::from(codex_home);
+    }
+    if let Some(home) = std::env::var_os("HOME")
+        && !home.is_empty()
+    {
+        return PathBuf::from(home).join(".codex");
+    }
+    PathBuf::from(".codex")
+}
+
+/// Returns true when the terminal's command line explicitly runs Codex with `--no-daemon`.
+pub fn argv_has_no_daemon(argv: &[String]) -> bool {
+    if argv.iter().any(|arg| arg == "--no-daemon") {
+        return true;
+    }
+    // Fallback when `foreground.argv` is temporarily unavailable and `TerminalFacts` fell back to
+    // Sigo's `sigo-agent` login-shell wrapper argv.
+    if argv.get(3).map(String::as_str) == Some("sigo-agent")
+        && let Some(cmd) = argv.get(4)
+    {
+        return cmd
+            .split_whitespace()
+            .any(|tok| tok == "--no-daemon" || tok == "'--no-daemon'" || tok == "\"--no-daemon\"");
+    }
+    false
+}
+
+/// Extracts the `YYYY-MM-DDTHH-MM-SS` timestamp prefix from a Codex rollout filename.
+fn rollout_filename_timestamp(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?;
+    let rest = name.strip_prefix("rollout-")?;
+    let ts = rest.get(..19)?;
+    let b = ts.as_bytes();
+    let valid = b[0..4].iter().all(u8::is_ascii_digit)
+        && b[4] == b'-'
+        && b[5..7].iter().all(u8::is_ascii_digit)
+        && b[7] == b'-'
+        && b[8..10].iter().all(u8::is_ascii_digit)
+        && b[10] == b'T'
+        && b[11..13].iter().all(u8::is_ascii_digit)
+        && b[13] == b'-'
+        && b[14..16].iter().all(u8::is_ascii_digit)
+        && b[16] == b'-'
+        && b[17..19].iter().all(u8::is_ascii_digit);
+    valid.then(|| ts.to_owned())
+}
+
+fn is_codex_rollout_path(path: &Path, sessions_dir: &Path) -> bool {
+    if !path.starts_with(sessions_dir) {
         return false;
     }
-    for (idx, b) in token.bytes().enumerate() {
-        let is_dash = matches!(idx, 8 | 13 | 18 | 23);
-        if is_dash {
-            if b != b'-' {
-                return false;
-            }
-        } else if !matches!(b, b'0'..=b'9' | b'a'..=b'f') {
-            return false;
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(".jsonl"))
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct RolloutFreshness {
+    timestamp: Option<String>,
+    created: Option<std::time::SystemTime>,
+    modified: Option<std::time::SystemTime>,
+    file_name: String,
+}
+
+fn newest_codex_rollout(paths: &[PathBuf], sessions_dir: &Path) -> Option<PathBuf> {
+    let mut best: Option<(RolloutFreshness, PathBuf)> = None;
+    for path in paths {
+        if !is_codex_rollout_path(path, sessions_dir) {
+            continue;
+        }
+        let meta = fs::metadata(path).ok();
+        let key = RolloutFreshness {
+            timestamp: rollout_filename_timestamp(path),
+            created: meta.as_ref().and_then(|m| m.created().ok()),
+            modified: meta.as_ref().and_then(|m| m.modified().ok()),
+            file_name: path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_owned(),
+        };
+        if best.as_ref().is_none_or(|(best_key, _)| key > *best_key) {
+            best = Some((key, path.clone()));
         }
     }
-    true
+    best.map(|(_, path)| path)
 }
 
-/// Resolves `<reports>/<token>.json` strictly for a valid UUID launch token.
-pub fn codex_report_path(reports_dir: &Path, token: &str) -> Option<PathBuf> {
-    is_valid_codex_token(token).then(|| reports_dir.join(format!("{token}.json")))
+fn find_newest_open_codex_rollout(
+    pid: u32,
+    codex_home: &Path,
+) -> Result<Option<PathBuf>, UnavailableReason> {
+    let open_files = open_files_for_pid(pid).map_err(|_| UnavailableReason::NoForegroundProcess)?;
+    let sessions_dir = codex_home.join("sessions");
+    let Ok(canonical_sessions) = fs::canonicalize(&sessions_dir) else {
+        return Ok(None);
+    };
+    Ok(newest_codex_rollout(&open_files, &canonical_sessions))
 }
 
-/// Resolves the PermissionRequest hook file beside `report_path`.
-pub fn codex_permission_path(report_path: &Path) -> PathBuf {
-    let s = report_path.to_string_lossy();
-    if let Some(prefix) = s.strip_suffix(".json") {
-        PathBuf::from(format!("{prefix}.permission.json"))
-    } else {
-        PathBuf::from(format!("{s}.permission.json"))
+fn resolve_codex_from_process(
+    pid: Option<u32>,
+    argv: &[String],
+    codex_home: &Path,
+    version_range: VersionRange,
+) -> ResolvedConversation {
+    let Some(pid) = pid else {
+        return ResolvedConversation::Unavailable(UnavailableReason::NoForegroundProcess);
+    };
+    let rollout_path = match find_newest_open_codex_rollout(pid, codex_home) {
+        Ok(Some(path)) => path,
+        Ok(None) => {
+            if argv_has_no_daemon(argv) {
+                return ResolvedConversation::NotStarted;
+            }
+            return ResolvedConversation::Unavailable(UnavailableReason::CodexDaemonMode);
+        }
+        Err(reason) => return ResolvedConversation::Unavailable(reason),
+    };
+    let Some(head) = read_first_line(&rollout_path) else {
+        return ResolvedConversation::NotStarted;
+    };
+    if head.trim().is_empty() {
+        return ResolvedConversation::NotStarted;
+    }
+    let Some(meta) = codex_session_meta(&head) else {
+        return ResolvedConversation::Unavailable(UnavailableReason::UnreadableTranscript);
+    };
+    if let Err(reason) = version_range.check_optional(meta.version.as_deref()) {
+        return ResolvedConversation::Unavailable(reason);
+    }
+    let session_id = meta.id;
+    ResolvedConversation::Open(
+        ResolvedSession::new(session_id.clone())
+            .with_version(meta.version)
+            .with_transcript_path(Some(rollout_path.clone()))
+            .with_metadata(CodexResolved {
+                pid,
+                codex_home: codex_home.to_path_buf(),
+                session_id,
+                transcript_path: rollout_path,
+            }),
+    )
+}
+
+/// [`ChatAdapter`] implementation for native Codex terminals (ADR-0086).
+#[derive(Debug, Default)]
+pub struct CodexAdapter {
+    codex_home_override: Option<PathBuf>,
+}
+
+impl CodexAdapter {
+    pub const fn new() -> Self {
+        Self {
+            codex_home_override: None,
+        }
+    }
+
+    pub fn with_codex_home(codex_home: PathBuf) -> Self {
+        Self {
+            codex_home_override: Some(codex_home),
+        }
+    }
+
+    fn codex_home(&self) -> PathBuf {
+        self.codex_home_override
+            .clone()
+            .unwrap_or_else(resolve_codex_home)
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct CodexReport {
-    pub session_id: String,
-    pub transcript_path: PathBuf,
-}
+impl ChatAdapter for CodexAdapter {
+    fn app(&self) -> &str {
+        CODEX_APP
+    }
 
-pub fn read_codex_report(report_path: &Path) -> Option<CodexReport> {
-    let raw = fs::read_to_string(report_path).ok()?;
-    let Value::Object(obj) = serde_json::from_str::<Value>(&raw).ok()? else {
-        return None;
-    };
-    let session_id = obj
-        .get("session_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty() && s.len() <= 256)?;
-    let transcript_path = obj
-        .get("transcript_path")
-        .and_then(Value::as_str)
-        .filter(|s| s.starts_with('/') && s.len() <= 4096)?;
-    Some(CodexReport {
-        session_id: session_id.to_owned(),
-        transcript_path: PathBuf::from(transcript_path),
-    })
+    fn version_range(&self) -> VersionRange {
+        CODEX_VERSION_RANGE
+    }
+
+    fn resolve<'a>(
+        &'a self,
+        terminal: &'a TerminalFacts,
+        _paths: &'a AdapterPaths,
+    ) -> BoxFuture<'a, ResolvedConversation> {
+        let pid = terminal.pid;
+        let argv = terminal.argv.clone();
+        let codex_home = self.codex_home();
+        let range = self.version_range();
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                resolve_codex_from_process(pid, &argv, &codex_home, range)
+            })
+            .await
+            .unwrap_or(ResolvedConversation::Unavailable(
+                UnavailableReason::UnreadableTranscript,
+            ))
+        })
+    }
+
+    fn read<'a>(
+        &'a self,
+        request: ReadFeedRequest,
+    ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+        Box::pin(async move {
+            let Ok(resolved) = request.resolved.metadata.downcast::<CodexResolved>() else {
+                return Err(UnavailableReason::UnreadableTranscript);
+            };
+            let permission_path = request
+                .terminal
+                .label(CODEX_CHAT_LABEL)
+                .and_then(|token| codex_permission_path(&request.paths.hook_reports_dir, token));
+            start_codex_feed(
+                *resolved,
+                permission_path,
+                request.latest_count,
+                request.poll_interval,
+                request.event_tx,
+            )
+            .await
+            .map_err(|_| UnavailableReason::TranscriptNotFound)
+        })
+    }
+
+    fn detect_screen(&self, screen_text: &str) -> ScreenState {
+        detect_codex_screen(screen_text)
+    }
+
+    fn read_input_draft(&self, screen_text: &str) -> Option<String> {
+        read_codex_input_draft(screen_text)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -167,24 +368,6 @@ fn read_first_line(path: &Path) -> Option<String> {
     let mut line = String::new();
     let _ = reader.read_line(&mut line).ok()?;
     Some(line.trim_end_matches(['\r', '\n']).to_owned())
-}
-
-pub fn resolve_codex_conversation(report_path: &Path) -> Result<CodexReport, UnavailableReason> {
-    let Some(report) = read_codex_report(report_path) else {
-        return Err(UnavailableReason::NoSessionForPid);
-    };
-    let Some(head) = read_first_line(&report.transcript_path) else {
-        return Err(UnavailableReason::TranscriptNotFound);
-    };
-    let Some(meta) = codex_session_meta(&head) else {
-        return Err(UnavailableReason::UnreadableTranscript);
-    };
-    if let Some(ref version) = meta.version
-        && !supported_codex_version(version)
-    {
-        return Err(UnavailableReason::UnsupportedAgentVersion);
-    }
-    Ok(report)
 }
 
 fn find_file_with_suffix_recursive(dir: &Path, suffix: &str) -> Option<PathBuf> {
@@ -1313,10 +1496,11 @@ async fn start_rollout(
     Ok((history, unreadable, tail))
 }
 
-/// Starts tailing a Codex rollout, watching its SessionStart & PermissionRequest hook reports.
-pub async fn start_codex_feed(
-    report_path: PathBuf,
-    report: CodexReport,
+/// Starts tailing a Codex rollout, watching for newer open rollouts (e.g. after `/new`) and
+/// optional per-launch `PermissionRequest` hook reports.
+async fn start_codex_feed(
+    resolved: CodexResolved,
+    permission_path: Option<PathBuf>,
     latest_count: usize,
     poll_ms: Duration,
     event_tx: mpsc::UnboundedSender<FeedEvent>,
@@ -1325,7 +1509,7 @@ pub async fn start_codex_feed(
     let tails: Arc<StdMutex<Vec<ActiveTail>>> = Arc::new(StdMutex::new(Vec::new()));
 
     let (history, unreadable, rollout_tail) =
-        start_rollout(report.transcript_path.clone(), event_tx.clone()).await?;
+        start_rollout(resolved.transcript_path.clone(), event_tx.clone()).await?;
     if let Ok(mut guard) = tails.lock() {
         guard.push(rollout_tail);
     }
@@ -1333,15 +1517,18 @@ pub async fn start_codex_feed(
     let latest = latest_within_budget(&history, latest_count, FRAME_ENTRIES_BUDGET);
     let from = history.len().saturating_sub(latest.len());
 
-    let permission_path = codex_permission_path(&report_path);
-    let initial_perm_path = permission_path.clone();
-    let initial_session_id = report.session_id.clone();
-    let initial_perm = tokio::task::spawn_blocking(move || {
-        read_codex_permission(&initial_perm_path, &initial_session_id)
-    })
-    .await
-    .ok()
-    .flatten();
+    let initial_perm = match permission_path.clone() {
+        Some(initial_perm_path) => {
+            let initial_session_id = resolved.session_id.clone();
+            tokio::task::spawn_blocking(move || {
+                read_codex_permission(&initial_perm_path, &initial_session_id)
+            })
+            .await
+            .ok()
+            .flatten()
+        }
+        None => None,
+    };
 
     let mut opening_entries = latest;
     let mut initial_asked_at: Option<String> = None;
@@ -1363,7 +1550,10 @@ pub async fn start_codex_feed(
         let mut watch_stop = stop_rx;
         let watch_tails = Arc::clone(&tails);
         let watch_tx = event_tx;
-        let mut current_session = report.session_id.clone();
+        let pid = resolved.pid;
+        let codex_home = resolved.codex_home;
+        let mut current_session = resolved.session_id.clone();
+        let mut current_rollout_path = resolved.transcript_path;
         let mut asked_at = initial_asked_at;
         handles.push(tokio::spawn(async move {
             let mut switches = 0u64;
@@ -1374,32 +1564,48 @@ pub async fn start_codex_feed(
                 tokio::select! {
                     _ = async { let _ = watch_stop.wait_for(|&v| v).await; } => break,
                     _ = ticker.tick() => {
-                        let pp = permission_path.clone();
-                        let cur = current_session.clone();
-                        if let Ok(Some((perm, _))) = tokio::task::spawn_blocking(move || {
-                            read_codex_permission(&pp, &cur)
-                        })
-                        .await
-                        {
-                            let perm_at = entry_at(&perm).map(ToOwned::to_owned);
-                            if perm_at != asked_at {
-                                asked_at = perm_at;
-                                let _ = watch_tx.send(FeedEvent::Entries(vec![perm]));
+                        if let Some(ref perm_path) = permission_path {
+                            let pp = perm_path.clone();
+                            let cur = current_session.clone();
+                            if let Ok(Some((perm, _))) = tokio::task::spawn_blocking(move || {
+                                read_codex_permission(&pp, &cur)
+                            })
+                            .await
+                            {
+                                let perm_at = entry_at(&perm).map(ToOwned::to_owned);
+                                if perm_at != asked_at {
+                                    asked_at = perm_at;
+                                    let _ = watch_tx.send(FeedEvent::Entries(vec![perm]));
+                                }
                             }
                         }
 
-                        let rp = report_path.clone();
-                        let next_report = tokio::task::spawn_blocking(move || read_codex_report(&rp))
-                            .await
-                            .ok()
-                            .flatten();
-                        let Some(next_report) = next_report else {
+                        let home_for_scan = codex_home.clone();
+                        let next_rollout = tokio::task::spawn_blocking(move || {
+                            let next_path = find_newest_open_codex_rollout(pid, &home_for_scan).ok()??;
+                            let head = read_first_line(&next_path)?;
+                            if head.trim().is_empty() {
+                                return None;
+                            }
+                            let meta = codex_session_meta(&head)?;
+                            Some((next_path, meta))
+                        })
+                        .await
+                        .ok()
+                        .flatten();
+
+                        let Some((next_path, next_meta)) = next_rollout else {
                             continue;
                         };
-                        if next_report.session_id == current_session {
+                        if next_path == current_rollout_path || next_meta.id == current_session {
                             continue;
                         }
-                        current_session = next_report.session_id.clone();
+                        if *watch_stop.borrow() {
+                            return;
+                        }
+
+                        current_rollout_path = next_path.clone();
+                        current_session = next_meta.id;
                         asked_at = None;
                         if let Ok(mut guard) = watch_tails.lock() {
                             for tail in guard.iter_mut() {
@@ -1420,46 +1626,25 @@ pub async fn start_codex_feed(
                             })),
                         }]));
 
-                        let target = current_session.clone();
-                        loop {
-                            let rp2 = report_path.clone();
-                            let resolved = tokio::task::spawn_blocking(move || {
-                                resolve_codex_conversation(&rp2)
-                            })
-                            .await
-                            .ok();
-                            if *watch_stop.borrow() {
+                        if let Ok((next_history, next_unreadable, next_tail)) =
+                            start_rollout(next_path, watch_tx.clone()).await
+                        {
+                            if let Ok(mut guard) = watch_tails.lock() {
+                                guard.push(next_tail);
+                            }
+                            if next_unreadable {
+                                let _ = watch_tx.send(FeedEvent::Unreadable);
                                 return;
                             }
-                            if let Some(Ok(found)) = resolved
-                                && found.session_id == target
-                            {
-                                if let Ok((next_history, next_unreadable, next_tail)) =
-                                    start_rollout(found.transcript_path, watch_tx.clone()).await
-                                {
-                                    if let Ok(mut guard) = watch_tails.lock() {
-                                        guard.push(next_tail);
-                                    }
-                                    if next_unreadable {
-                                        let _ = watch_tx.send(FeedEvent::Unreadable);
-                                        return;
-                                    }
-                                    if !next_history.is_empty() {
-                                        let slice = latest_within_budget(
-                                            &next_history,
-                                            latest_count,
-                                            FRAME_ENTRIES_BUDGET,
-                                        );
-                                        if !slice.is_empty() {
-                                            let _ = watch_tx.send(FeedEvent::Entries(slice));
-                                        }
-                                    }
+                            if !next_history.is_empty() {
+                                let slice = latest_within_budget(
+                                    &next_history,
+                                    latest_count,
+                                    FRAME_ENTRIES_BUDGET,
+                                );
+                                if !slice.is_empty() {
+                                    let _ = watch_tx.send(FeedEvent::Entries(slice));
                                 }
-                                break;
-                            }
-                            tokio::select! {
-                                _ = watch_stop.wait_for(|&v| v) => return,
-                                _ = tokio::time::sleep(poll_ms) => {}
                             }
                         }
                     }
@@ -1469,12 +1654,11 @@ pub async fn start_codex_feed(
     }
 
     Ok(OpenFeed {
-        conversation_id: report.session_id,
+        conversation_id: resolved.session_id,
         initial_entries: opening_entries,
         initial_more: from > 0,
+        initial_config: Vec::new(),
         unreadable,
-        refuses_images: false,
-        bridge: None,
         history,
         from,
         stop_tx,
@@ -1542,10 +1726,45 @@ mod tests {
     }
 
     #[test]
-    fn rejects_non_uuid_codex_token_for_path_safety() {
+    fn rejects_non_uuid_codex_token_for_permission_path_safety() {
         let reports = Path::new("/tmp/codex-chat");
-        assert!(codex_report_path(reports, "../escape").is_none());
-        assert!(codex_report_path(reports, "019b0000-0000-7000-8000-000000000012").is_some());
+        assert!(codex_permission_path(reports, "../escape").is_none());
+        assert_eq!(
+            codex_permission_path(reports, "019b0000-0000-7000-8000-000000000012"),
+            Some(reports.join("019b0000-0000-7000-8000-000000000012.permission.json"))
+        );
+    }
+
+    #[test]
+    fn detects_no_daemon_flag_in_direct_and_sigo_wrapper_argv() {
+        assert!(argv_has_no_daemon(&[
+            "codex".to_owned(),
+            "--no-daemon".to_owned()
+        ]));
+        assert!(!argv_has_no_daemon(&["codex".to_owned()]));
+        assert!(!argv_has_no_daemon(&[
+            "codex".to_owned(),
+            "explain --no-daemon".to_owned()
+        ]));
+        assert!(argv_has_no_daemon(&[
+            "/bin/sh".to_owned(),
+            "-c".to_owned(),
+            "exec ...".to_owned(),
+            "sigo-agent".to_owned(),
+            "codex '--no-daemon' '-c' 'check_for_update_on_startup=false'".to_owned()
+        ]));
+    }
+
+    #[test]
+    fn picks_newest_codex_rollout_by_timestamp_and_ignores_outside_sessions_dir() {
+        let sessions = Path::new("/codex/sessions");
+        let outside = PathBuf::from("/tmp/rollout-2099-01-01T00-00-00-outside.jsonl");
+        let older = sessions.join("2026/12/17/rollout-2026-12-17T09-00-00-a.jsonl");
+        let newer = sessions.join("2026/12/17/rollout-2026-12-17T10-30-00-b.jsonl");
+        let other = sessions.join("2026/12/17/not-a-rollout.jsonl");
+
+        let picked = newest_codex_rollout(&[outside, older, other, newer.clone()], sessions);
+        assert_eq!(picked, Some(newer));
     }
 
     #[test]

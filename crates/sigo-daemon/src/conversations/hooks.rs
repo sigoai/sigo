@@ -1,7 +1,5 @@
-//! Chat launch hooks and permission report paths for Claude Code and Codex terminals
-//! (ADR-0012, decision 0131, decision 0141), matching
-//! `contexts/conversations/src/server/{claude-permission,codex-hook}.ts` and
-//! `apps/host-daemon/src/workbench-agent-launch.ts`.
+//! Chat launch arguments and PermissionRequest hooks for Claude Code and Codex terminals
+//! (ADR-0086, decision 0131, decision 0141).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -14,6 +12,11 @@ use super::{CLAUDE_CHAT_LABEL, CODEX_CHAT_LABEL};
 
 const STATE_PREFIX: &str = "/<session-flags>/config.toml";
 const TIMEOUT_SEC: u64 = 10;
+
+/// Base launch flags Sigo always passes to Codex so its process owns its rollout files
+/// directly (`--no-daemon`) and does not show a blocking startup update prompt (ADR-0086).
+pub const CODEX_LAUNCH_BASE_ARGS: &[&str] =
+    &["--no-daemon", "-c", "check_for_update_on_startup=false"];
 
 /// Validates a lowercase hyphenated UUID token (matching `TOKEN` regex in TS).
 pub fn is_valid_chat_token(token: &str) -> bool {
@@ -38,14 +41,9 @@ pub fn claude_permission_path(reports: &Path, token: &str) -> Option<PathBuf> {
     is_valid_chat_token(token).then(|| reports.join(format!("claude-{token}.permission.json")))
 }
 
-/// Path where the Codex PermissionRequest hook writes beside its SessionStart `report_path`.
-pub fn codex_permission_path(report_path: &Path) -> PathBuf {
-    let s = report_path.to_string_lossy();
-    if let Some(stem) = s.strip_suffix(".json") {
-        PathBuf::from(format!("{stem}.permission.json"))
-    } else {
-        PathBuf::from(format!("{s}.permission.json"))
-    }
+/// Path where the Codex PermissionRequest hook for `token` writes its report.
+pub fn codex_permission_path(reports: &Path, token: &str) -> Option<PathBuf> {
+    is_valid_chat_token(token).then(|| reports.join(format!("{token}.permission.json")))
 }
 
 /// POSIX single-quote escaping (`'` -> `'\''`); safe when caller forbids `\` and controls.
@@ -142,53 +140,42 @@ pub fn claude_permission_settings(own_args: &[String], report_path: &Path) -> Op
     Some(out)
 }
 
-/// Builds Codex `-c` overrides for `SessionStart` and `PermissionRequest` hooks plus trusted state.
-pub fn codex_chat_hook_args(report_path: &Path) -> Option<Vec<String>> {
-    let report_str = report_path.to_str()?;
-    if has_unsafe_hook_path_char(report_str) {
-        return None;
-    }
-    let perm_path = codex_permission_path(report_path);
+/// Builds Codex `-c` overrides for the per-launch `PermissionRequest` hook plus trusted state.
+pub fn codex_chat_hook_args(perm_path: &Path) -> Option<Vec<String>> {
     let perm_str = perm_path.to_str()?;
     if has_unsafe_hook_path_char(perm_str) {
         return None;
     }
 
-    let specs = [
-        ("SessionStart", "session_start", report_str),
-        ("PermissionRequest", "permission_request", perm_str),
-    ];
-
-    let mut args = Vec::with_capacity(6);
-    let mut states = Vec::with_capacity(2);
-    for (event, key, path) in specs {
-        let temporary = shell_quote(&format!("{path}.tmp"));
-        let command = format!("cat > {temporary} && mv {temporary} {}", shell_quote(path));
-        let trusted = codex_config_fingerprint(&serde_json::json!({
-            "event_name": key,
-            "hooks": [{
-                "type": "command",
-                "command": command,
-                "timeout": TIMEOUT_SEC,
-                "async": false,
-            }]
-        }));
-        let override_arg = format!(
-            "hooks.{event}=[{{hooks=[{{type=\"command\",command={},timeout={TIMEOUT_SEC}}}]}}]",
-            toml_string(&command)
-        );
-        let state_entry = format!(
-            "{}={{trusted_hash={}}}",
-            toml_string(&format!("{STATE_PREFIX}:{key}:0:0")),
-            toml_string(&trusted)
-        );
-        args.push("-c".to_owned());
-        args.push(override_arg);
-        states.push(state_entry);
-    }
-    args.push("-c".to_owned());
-    args.push(format!("hooks.state={{{}}}", states.join(",")));
-    Some(args)
+    let temporary = shell_quote(&format!("{perm_str}.tmp"));
+    let command = format!(
+        "cat > {temporary} && mv {temporary} {}",
+        shell_quote(perm_str)
+    );
+    let trusted = codex_config_fingerprint(&serde_json::json!({
+        "event_name": "permission_request",
+        "hooks": [{
+            "type": "command",
+            "command": command,
+            "timeout": TIMEOUT_SEC,
+            "async": false,
+        }]
+    }));
+    let override_arg = format!(
+        "hooks.PermissionRequest=[{{hooks=[{{type=\"command\",command={},timeout={TIMEOUT_SEC}}}]}}]",
+        toml_string(&command)
+    );
+    let state_entry = format!(
+        "{}={{trusted_hash={}}}",
+        toml_string(&format!("{STATE_PREFIX}:permission_request:0:0")),
+        toml_string(&trusted)
+    );
+    Some(vec![
+        "-c".to_owned(),
+        override_arg,
+        "-c".to_owned(),
+        format!("hooks.state={{{state_entry}}}"),
+    ])
 }
 
 /// Generated launch arguments and label for a Claude Code or Codex Chat hook.
@@ -214,9 +201,13 @@ pub fn prepare_agent_chat_hook(
             )
         }
         "codex" => {
-            let report_path = reports.join(format!("{token}.json"));
-            let mut merged = own_args.to_vec();
-            merged.extend(codex_chat_hook_args(&report_path)?);
+            let perm_path = codex_permission_path(reports, &token)?;
+            let mut merged: Vec<String> = CODEX_LAUNCH_BASE_ARGS
+                .iter()
+                .map(|arg| (*arg).to_owned())
+                .collect();
+            merged.extend(own_args.iter().cloned());
+            merged.extend(codex_chat_hook_args(&perm_path)?);
             (merged, CODEX_CHAT_LABEL)
         }
         _ => return None,
@@ -265,17 +256,43 @@ mod tests {
     }
 
     #[test]
-    fn codex_chat_hook_args_matches_fingerprint_and_rejects_backslashes() {
-        let args = codex_chat_hook_args(Path::new("/state/codex-chat/0b7d.json")).unwrap();
-        assert_eq!(args.len(), 6);
+    fn codex_chat_hook_args_emits_permission_request_only_and_rejects_backslashes() {
+        let perm_path = Path::new("/state/codex-chat/0b7d.permission.json");
+        let args = codex_chat_hook_args(perm_path).unwrap();
+        assert_eq!(args.len(), 4);
         assert_eq!(args[0], "-c");
-        assert!(args[1].starts_with("hooks.SessionStart=[{hooks=[{type=\"command\",command="));
+        assert!(args[1].starts_with("hooks.PermissionRequest=[{hooks=[{type=\"command\",command="));
+        assert!(args[1].contains("0b7d.permission.json"));
+        assert!(!args.iter().any(|arg| arg.contains("SessionStart")));
         assert_eq!(args[2], "-c");
-        assert!(args[3].starts_with("hooks.PermissionRequest=[{hooks=[{type=\"command\",command="));
-        assert_eq!(args[4], "-c");
-        assert!(args[5].starts_with("hooks.state={"));
-        assert!(args[5].contains("trusted_hash=\"sha256:"));
+        assert!(args[3].starts_with("hooks.state={"));
+        assert!(args[3].contains("permission_request:0:0"));
+        assert!(!args[3].contains("session_start"));
+        assert!(args[3].contains("trusted_hash=\"sha256:"));
 
-        assert!(codex_chat_hook_args(Path::new("/state\\x/report.json")).is_none());
+        assert!(codex_chat_hook_args(Path::new("/state\\x/report.permission.json")).is_none());
+    }
+
+    #[test]
+    fn prepare_agent_chat_hook_for_codex_adds_no_daemon_update_disable_and_permission_hook() {
+        let reports = std::env::temp_dir().join(format!("sigo-codex-hook-test-{}", Uuid::new_v4()));
+        let hook = prepare_agent_chat_hook("codex", &reports, &[]).expect("codex hook");
+        assert_eq!(hook.label_key, CODEX_CHAT_LABEL);
+        assert!(is_valid_chat_token(&hook.label_value));
+        assert_eq!(hook.args[0], "--no-daemon");
+        assert_eq!(hook.args[1], "-c");
+        assert_eq!(hook.args[2], "check_for_update_on_startup=false");
+        assert!(
+            hook.args
+                .iter()
+                .any(|arg| arg.starts_with("hooks.PermissionRequest="))
+        );
+        assert!(
+            !hook
+                .args
+                .iter()
+                .any(|arg| arg.contains("SessionStart") || arg.contains("session_start"))
+        );
+        let _ = std::fs::remove_dir_all(&reports);
     }
 }

@@ -214,6 +214,25 @@ impl OsWatcherHandle {
     }
 }
 
+/// Lightweight recursive OS directory watcher reusing `OsWatcherHandle` (macOS dlopen FSEvents /
+/// Linux inotify) without Git filtering, intended for local transcript and presence watching.
+pub(crate) struct RawDirectoryWatcher {
+    _inner: OsWatcherHandle,
+}
+
+impl RawDirectoryWatcher {
+    pub(crate) fn start(
+        root_path: &Path,
+    ) -> Result<(Self, mpsc::UnboundedReceiver<RawFsEvent>), FilesError> {
+        let canonical =
+            std::fs::canonicalize(root_path).unwrap_or_else(|_| root_path.to_path_buf());
+        let (tx, rx) = mpsc::unbounded_channel();
+        let ignored = HashSet::new();
+        let inner = OsWatcherHandle::start(&canonical, false, &ignored, tx)?;
+        Ok((Self { _inner: inner }, rx))
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use std::collections::HashSet;

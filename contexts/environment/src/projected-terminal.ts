@@ -18,14 +18,12 @@ export type ProjectedTerminalProgram = z.infer<typeof projectedTerminalProgramSc
 export const CODEX_CHAT_LABEL: string = "sigo.codex-chat";
 /** Label on a Claude Code Sigo launched with its permission hook: the launch token the hook reports under (decision 0141). */
 export const CLAUDE_CHAT_LABEL: string = "sigo.claude-chat";
-/** Label on a terminal Sigo launched running the Chat bridge (`sigo chat <agent>`): the bridge agent (ADR-0012). */
-export const CHAT_BRIDGE_LABEL: string = "sigo.chat-bridge";
 
-/** Whether Sigo launched the terminal's agent with a Chat source: the Codex hook or the Chat bridge (`chatHook`). */
+/** Whether Sigo launched the terminal's agent with the Codex Chat hook (`chatHook`). */
 export function launchedWithChat(
   labels: Readonly<Record<string, string>> | null | undefined,
 ): boolean {
-  return Boolean(labels?.[CODEX_CHAT_LABEL] || labels?.[CHAT_BRIDGE_LABEL]);
+  return Boolean(labels?.[CODEX_CHAT_LABEL]);
 }
 
 /** Core terminal label attached to per-root Scratch terminals, storing the canonical Files root path as its value (Decision 0113). */

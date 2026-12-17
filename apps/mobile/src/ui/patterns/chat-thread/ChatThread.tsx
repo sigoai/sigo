@@ -81,8 +81,6 @@ export interface ChatThreadProps {
   readonly attach?:
     | ((track: (upload: Promise<string | undefined>) => void) => ReactNode)
     | undefined;
-  /** The agent takes no images (decision 0107): the attach button is greyed out, and tapping it explains why. */
-  readonly onAttachRefused?: (() => void) | undefined;
   /** Stops the agent's turn; given while it works, an empty draft shows Stop instead of Send (decision 0108). */
   readonly onStop?: (() => Promise<void>) | undefined;
   /** Files for the `@` picker; without it, `@` is plain text. */
@@ -134,7 +132,6 @@ export function ChatThread({
   onAttach,
   images,
   attach,
-  onAttachRefused,
   onStop,
   searchFiles,
   listCommands,
@@ -350,7 +347,6 @@ export function ChatThread({
               stopping,
               setStopping,
               status,
-              onAttachRefused,
               images,
               sendingImages,
               attach,

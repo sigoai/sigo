@@ -494,7 +494,7 @@ test.each([
     ["static", "types", "rust", "test", "test-discovery"],
   ],
   [
-    "contexts/conversations/test/fixtures/fake-acp-agent.mjs",
+    "contexts/conversations/test/fixtures/claude-real-shape.jsonl",
     ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
   ],
   [

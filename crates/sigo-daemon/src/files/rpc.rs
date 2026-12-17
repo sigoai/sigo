@@ -1597,6 +1597,7 @@ pub(crate) mod tests {
                 RuntimeSupervisorConfig::from_env(state_dir.to_path_buf(), "env-test".to_owned()),
                 SupervisionRegistry::new(),
             ),
+            chat_adapters: Arc::new(crate::conversations::adapter::ChatAdapterRegistry::default()),
             restart_tx: None,
             allow_remote_writes: false,
         })

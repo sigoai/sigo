@@ -26,6 +26,7 @@ import {
   openProtoInboxDisplayChannelRead,
   openProtoInboxStream,
   previewProtoInbox,
+  ProtoInboxControlDeniedError,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
   ProtoInboxOutcomeUnknownError,
@@ -202,6 +203,13 @@ describe("proto-inbox client", () => {
       server.handleUnary(InboxService.method.getInbox, () => {
         throw new DaemonRpcError(StatusCode.PERMISSION_DENIED, "permission_denied", "Denied");
       });
+      server.handleUnary(InboxService.method.replyInbox, () => {
+        throw new DaemonRpcError(
+          StatusCode.PERMISSION_DENIED,
+          "control_denied",
+          "View-only device",
+        );
+      });
     });
 
     const session = await openLocalSession(endpoint.carrier, "initiator");
@@ -225,6 +233,29 @@ describe("proto-inbox client", () => {
       await expect(getProtoInbox(session, AbortSignal.timeout(5_000))).rejects.toBeInstanceOf(
         ProtoInboxUnauthorizedError,
       );
+
+      const sampleRequest = {
+        reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        createdAt: 1,
+        turn: 1,
+        blockedAt: 2,
+      };
+      await expect(
+        replyProtoInbox(
+          session,
+          sampleRequest,
+          { kind: "key", key: "1" },
+          AbortSignal.timeout(5_000),
+        ),
+      ).rejects.toBeInstanceOf(ProtoInboxControlDeniedError);
+      expect(
+        await callProtoInboxChannelRoute(
+          session,
+          "/api/inbox/reply",
+          { request: sampleRequest, input: { kind: "key", key: "1" } },
+          AbortSignal.timeout(5_000),
+        ),
+      ).toEqual({ status: 403, body: { error: "control_denied" } });
     } finally {
       session.close();
       await endpoint.close();
@@ -648,6 +679,71 @@ describe("proto-inbox client", () => {
         OperationApprovalDecision.DECLINE,
         OperationApprovalDecision.APPROVE,
       ]);
+    } finally {
+      session.close();
+      await endpoint.close();
+    }
+  });
+
+  it("decodes screen-parsed permission command and options on GetInbox and PreviewInbox (SIGO-1036)", async () => {
+    const permission = {
+      question: "Run this command?",
+      command: "touch probe.txt",
+      options: [
+        { key: "1", text: "Yes, run command" },
+        { key: "2", text: "No, cancel" },
+      ],
+      escape: "Cancel",
+    };
+    const endpoint = createTestProtoEndpoint((server) => {
+      server.handleUnary(InboxService.method.getInbox, () => ({
+        inbox: {
+          entries: [
+            {
+              ...sampleProtoEntry,
+              agent: "antigravity",
+              kind: "permission",
+              message: "Run this command?",
+              permission,
+            },
+          ],
+          hasFallback: false,
+          fallback: [],
+          approvals: [],
+        },
+      }));
+      server.handleUnary(InboxService.method.previewInbox, () => ({
+        status: InboxRequestStatus.CURRENT,
+        tail: ["Requesting permission for:", "  touch probe.txt"],
+        agent: {
+          state: AgentState.BLOCKED,
+          title: "Antigravity",
+          hasSince: true,
+          since: 2000,
+        },
+        permission,
+      }));
+    });
+
+    const session = await openLocalSession(endpoint.carrier, "initiator");
+    try {
+      const inbox = await getProtoInbox(session, AbortSignal.timeout(5_000));
+      expect(inbox.entries[0]?.permission).toEqual(permission);
+
+      const preview = await previewProtoInbox(
+        session,
+        {
+          reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+          createdAt: 1000,
+          turn: 3,
+          blockedAt: 2000,
+        },
+        AbortSignal.timeout(5_000),
+      );
+      expect(preview).toMatchObject({
+        status: "current",
+        permission,
+      });
     } finally {
       session.close();
       await endpoint.close();

@@ -1,0 +1,9 @@
+Would you like to run the following command?
+
+  $ git status
+
+› 1. Yes, proceed
+  2. Yes, and don't ask again for commands that start with `git status`
+  3. No, and tell Codex what to do differently
+
+Press enter to confirm or esc to cancel

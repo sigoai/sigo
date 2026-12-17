@@ -6,7 +6,6 @@ import {
   type ConversationCommand,
   type ConversationConfigFailure,
   type ConversationImageFailure,
-  type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsEndReason,
 } from "../contract.ts";
@@ -16,6 +15,7 @@ import {
   conversationKey,
   encoder,
   LOADING,
+  type ConversationSendOutcome,
   type Subscription,
   type ConversationState,
   type ConversationsClient,
@@ -49,7 +49,7 @@ export function createConversationsClient(
   let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
   const pending: Uint8Array<ArrayBuffer>[] = [];
   let nextSeq = 1;
-  const sends = new Map<number, (outcome: "sent" | ConversationSendFailure) => void>();
+  const sends = new Map<number, (outcome: ConversationSendOutcome) => void>();
   const stops = new Map<number, (outcome: "stopped" | ConversationStopFailure) => void>();
   const answers = new Map<number, (outcome: "sent" | ConversationAnswerFailure) => void>();
   const configs = new Map<number, (outcome: "set" | ConversationConfigFailure) => void>();
@@ -264,16 +264,20 @@ export function createConversationsClient(
       setState(subscription, { status: "loading" });
       sendOpen(subscription);
     },
-    send(reference, text) {
+    send(reference, text, sendOptions) {
       const subscription = subscriptions.get(conversationKey(reference));
       const status = subscription?.state.status;
       if (!subscription || (status !== "open" && status !== "notStarted"))
         return Promise.resolve("not_open");
       const seq = nextSeq++;
-      const outcome = new Promise<"sent" | ConversationSendFailure>((resolve) =>
-        sends.set(seq, resolve),
-      );
-      sendFrame({ id: subscription.id, op: "send", seq, text });
+      const outcome = new Promise<ConversationSendOutcome>((resolve) => sends.set(seq, resolve));
+      sendFrame({
+        id: subscription.id,
+        op: "send",
+        seq,
+        text,
+        ...(sendOptions?.replaceDraft && { replaceDraft: true }),
+      });
       return outcome;
     },
     stop(reference) {

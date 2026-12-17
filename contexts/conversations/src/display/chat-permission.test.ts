@@ -223,6 +223,63 @@ describe("chatPrompt", () => {
     });
     expect(chatPrompt([], { title: "claude" })).toEqual({ question: "claude" });
   });
+
+  test("an agy screen-detected permission entry renders the canonical command card with all options and escape (SIGO-1036)", () => {
+    const blockedAt = Date.parse("2026-12-17T10:00:00Z");
+    const agyEntries: ConversationEntry[] = [
+      { id: "agy-1-user", kind: "user", text: "create probe.txt", at: "2026-12-17T09:59:58Z" },
+      {
+        id: "agy-permission-1",
+        kind: "permission",
+        toolUseId: "agy-permission-1",
+        question: "Run this command?",
+        command: "touch probe.txt",
+        options: [
+          { key: "1", text: "Yes, run command" },
+          {
+            key: "2",
+            text: "Yes, and always allow in this conversation for commands that start with 'touch'",
+          },
+          {
+            key: "3",
+            text: "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)",
+          },
+          { key: "4", text: "No, cancel" },
+        ],
+        escape: "Cancel",
+        at: "2026-12-17T10:00:00Z",
+      },
+    ];
+    const prompt = chatPrompt(agyEntries, { message: null, title: "agy", blockedAt });
+    expect(prompt).toEqual({
+      question: "Run this command?",
+      options: [
+        { key: "1", text: "Yes, run command" },
+        {
+          key: "2",
+          text: "Yes, and always allow in this conversation for commands that start with 'touch'",
+        },
+        {
+          key: "3",
+          text: "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)",
+        },
+        { key: "4", text: "No, cancel" },
+        { key: "esc", text: "Cancel" },
+      ],
+      tool: {
+        id: "agy-permission-1:command",
+        kind: "command",
+        label: "touch probe.txt",
+        defaultExpanded: true,
+        block: {
+          label: "Command",
+          lines: [{ parts: [{ text: "$ ", tone: "comment" }, { text: "touch probe.txt" }] }],
+        },
+      },
+    });
+    expect(chatPromptKeys(prompt, "4")).toEqual(["4"]);
+    expect(chatPromptKeys(prompt, "esc")).toEqual(["esc"]);
+  });
 });
 
 describe("chatAsked", () => {

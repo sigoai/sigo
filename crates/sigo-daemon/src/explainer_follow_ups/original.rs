@@ -12,10 +12,8 @@ use herdr_client::types::{
 
 use super::CORE_TIMEOUT;
 use crate::agent_context::is_bot_owned_terminal;
-use crate::conversations::claude::resolve_claude_conversation;
-use crate::conversations::codex::{codex_report_path, resolve_codex_conversation};
-use crate::conversations::rpc::resolve_claude_home;
-use crate::conversations::{CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL};
+use crate::conversations::adapter::{AdapterPaths, ResolvedConversation, TerminalFacts};
+use crate::conversations::{CLAUDE_CODE_APP, CODEX_APP};
 use crate::rpc_server::DaemonRpcState;
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(15);
@@ -117,49 +115,13 @@ pub(super) async fn verify_live_original_conversation(
     if app != expected_agent {
         return LiveOriginalLookup::Unavailable;
     }
-    let live_id = match app {
-        CLAUDE_CODE_APP => {
-            let Some(pid) = term
-                .foreground
-                .as_ref()
-                .and_then(|fg| u32::try_from(fg.pid).ok())
-                .filter(|&p| p > 0)
-                .or_else(|| {
-                    term.foreground
-                        .is_none()
-                        .then_some(term.pid)
-                        .flatten()
-                        .filter(|&p| p > 0)
-                })
-            else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            let Ok(Ok(conversation)) = tokio::task::spawn_blocking(move || {
-                resolve_claude_conversation(&resolve_claude_home(), Some(pid))
-            })
-            .await
-            else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            conversation.session_id
-        }
-        CODEX_APP => {
-            let Some(token) = term.labels.get(CODEX_CHAT_LABEL).filter(|s| !s.is_empty()) else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            let Some(path) = codex_report_path(&state.state_dir.join("codex-chat"), token) else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            let Ok(Ok(conversation)) =
-                tokio::task::spawn_blocking(move || resolve_codex_conversation(&path)).await
-            else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            conversation.session_id
-        }
-        _ => return LiveOriginalLookup::Unavailable,
+    let facts = TerminalFacts::from_local_terminal(term, true);
+    let paths = AdapterPaths::for_state_dir(&state.state_dir);
+    let ResolvedConversation::Open(resolved) = state.chat_adapters.resolve(&facts, &paths).await
+    else {
+        return LiveOriginalLookup::Unavailable;
     };
-    if live_id != expected_conversation_id {
+    if resolved.conversation_id != expected_conversation_id {
         return LiveOriginalLookup::Unavailable;
     }
     LiveOriginalLookup::Live(LiveOriginalTerminal {

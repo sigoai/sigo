@@ -1,6 +1,10 @@
 export {
   conversationKey,
   createConversationsClient,
+  type ConversationNeedsTerminal,
+  type ConversationSendDraftConflict,
+  type ConversationSendOptions,
+  type ConversationSendOutcome,
   type ConversationState,
   type ConversationDisplayCache,
   type ConversationDisplayOptions,

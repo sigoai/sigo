@@ -11,8 +11,7 @@ export const conversationUnavailableReasonSchema: z.ZodEnum<{
   remote_machine: "remote_machine";
   unsupported_agent_version: "unsupported_agent_version";
   unreadable_transcript: "unreadable_transcript";
-  not_launched_by_sigo: "not_launched_by_sigo";
-  agent_signed_out: "agent_signed_out";
+  codex_daemon_mode: "codex_daemon_mode";
 }> = z.enum([
   "not_agent_terminal",
   "unsupported_agent",
@@ -27,10 +26,18 @@ export const conversationUnavailableReasonSchema: z.ZodEnum<{
   // to parse, so Chat could show a wrong or partial conversation.
   "unsupported_agent_version",
   "unreadable_transcript",
-  // Codex names its conversation only to the SessionStart hook Sigo adds when it launches Codex from the Create menu;
-  // a Codex typed into a terminal has no hook, so Chat cannot tell which conversation it is in.
-  "not_launched_by_sigo",
-  // A Chat bridge's agent is not signed in, so it cannot start a conversation; the bridge's terminal says how to sign in.
-  "agent_signed_out",
+  // Codex is running in its default shared app-server daemon mode, where the background daemon holds all rollouts and
+  // the terminal's foreground process holds none, so Chat cannot safely match it to a conversation (ADR-0086).
+  "codex_daemon_mode",
 ]);
 export type ConversationUnavailableReason = z.infer<typeof conversationUnavailableReasonSchema>;
+
+// Why the agent terminal currently requires user action in the terminal view before Chat can type into it (ADR-0086).
+export const conversationNeedsTerminalReasonSchema: z.ZodEnum<{
+  unrecognized_prompt: "unrecognized_prompt";
+  update_prompt: "update_prompt";
+  trust_dialog: "trust_dialog";
+  picker: "picker";
+  sign_in: "sign_in";
+}> = z.enum(["unrecognized_prompt", "update_prompt", "trust_dialog", "picker", "sign_in"]);
+export type ConversationNeedsTerminalReason = z.infer<typeof conversationNeedsTerminalReasonSchema>;
