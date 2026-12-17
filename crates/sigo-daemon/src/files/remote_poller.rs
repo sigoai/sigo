@@ -20,6 +20,7 @@ use sigo_protocol::files::v1::{
     FilesChangeEntry, FilesChangeStatus, FilesChangesSnapshot, FilesChangesSummary,
     FilesChangesUnavailableReason, FilesRootKind, FilesWatchEventKind, FilesWatchFileChange,
 };
+use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
 
 use crate::files::ManagedFilesRoot;
@@ -154,18 +155,12 @@ impl RemoteFilesPoller {
     }
 
     pub fn active_root_count(&self) -> usize {
-        self.roots
-            .lock()
-            .expect("remote poller roots lock poisoned")
-            .len()
+        self.roots.lock_unpoisoned().len()
     }
 
     pub fn set_visibility(&self, session_id: &str, visible: bool) {
         let changed = {
-            let mut s = self
-                .sessions
-                .lock()
-                .expect("remote poller sessions lock poisoned");
+            let mut s = self.sessions.lock_unpoisoned();
             let prev = s.visibility.insert(session_id.to_owned(), visible);
             prev != Some(visible)
         };
@@ -175,17 +170,11 @@ impl RemoteFilesPoller {
     }
 
     pub fn is_session_visible(&self, session_id: &str) -> bool {
-        self.sessions
-            .lock()
-            .expect("remote poller sessions lock poisoned")
-            .is_visible(session_id)
+        self.sessions.lock_unpoisoned().is_visible(session_id)
     }
 
     pub fn set_open_files(&self, session_id: &str, root_handle: &str, paths: Vec<String>) {
-        let mut s = self
-            .sessions
-            .lock()
-            .expect("remote poller sessions lock poisoned");
+        let mut s = self.sessions.lock_unpoisoned();
         if paths.is_empty() {
             s.open_files
                 .remove(&(session_id.to_owned(), root_handle.to_owned()));
@@ -197,10 +186,7 @@ impl RemoteFilesPoller {
 
     pub fn detach_session(&self, session_id: &str) {
         {
-            let mut s = self
-                .sessions
-                .lock()
-                .expect("remote poller sessions lock poisoned");
+            let mut s = self.sessions.lock_unpoisoned();
             s.visibility.remove(session_id);
             s.open_files.retain(|(sid, _), _| sid != session_id);
         }
@@ -208,13 +194,8 @@ impl RemoteFilesPoller {
     }
 
     fn reconcile_all(&self) {
-        let txs: Vec<mpsc::UnboundedSender<PollerCmd>> = self
-            .roots
-            .lock()
-            .expect("remote poller roots lock poisoned")
-            .values()
-            .cloned()
-            .collect();
+        let txs: Vec<mpsc::UnboundedSender<PollerCmd>> =
+            self.roots.lock_unpoisoned().values().cloned().collect();
         for tx in txs {
             let _ = tx.send(PollerCmd::Reconcile);
         }
@@ -230,10 +211,7 @@ impl RemoteFilesPoller {
             managed.machine_id.as_deref().unwrap_or(""),
             managed.resolved.root_path.display()
         );
-        let mut map = self
-            .roots
-            .lock()
-            .expect("remote poller roots lock poisoned");
+        let mut map = self.roots.lock_unpoisoned();
         if let Some(existing) = map.get(&key)
             && !existing.is_closed()
         {
@@ -679,9 +657,7 @@ async fn run_remote_root_coordinator(
         |watch_subs: &HashMap<u64, (String, mpsc::UnboundedSender<WatchNotification>)>,
          changes_subs: &HashMap<u64, (String, mpsc::UnboundedSender<FilesChangesSnapshot>)>|
          -> bool {
-            let s = sessions
-                .lock()
-                .expect("remote poller sessions lock poisoned");
+            let s = sessions.lock_unpoisoned();
             watch_subs.values().any(|(sid, _)| s.is_visible(sid))
                 || changes_subs.values().any(|(sid, _)| s.is_visible(sid))
         };
@@ -708,8 +684,7 @@ async fn run_remote_root_coordinator(
                 watching_sessions.insert(sid.clone());
             }
             let open_paths = sessions
-                .lock()
-                .expect("remote poller sessions lock poisoned")
+                .lock_unpoisoned()
                 .collect_visible_open_files(&managed.info.handle, &watching_sessions);
 
             *cycle_counter += 1;
@@ -780,7 +755,7 @@ async fn run_remote_root_coordinator(
                     active_cycle_id = None;
                     next_tick = None;
                     let should_exit = {
-                        let mut map = roots.lock().expect("remote poller roots lock poisoned");
+                        let mut map = roots.lock_unpoisoned();
                         if cmd_rx.is_empty() {
                             if map.get(&key).is_some_and(|tx| tx.same_channel(&self_tx)) {
                                 map.remove(&key);
@@ -854,7 +829,7 @@ async fn run_remote_root_coordinator(
 
                 if watch_subs.is_empty() && changes_subs.is_empty() {
                     let should_exit = {
-                        let mut map = roots.lock().expect("remote poller roots lock poisoned");
+                        let mut map = roots.lock_unpoisoned();
                         if cmd_rx.is_empty() {
                             if map.get(&key).is_some_and(|tx| tx.same_channel(&self_tx)) {
                                 map.remove(&key);
@@ -904,9 +879,8 @@ async fn run_remote_root_coordinator(
         }
     }
 
-    if let Ok(mut map) = roots.lock()
-        && map.get(&key).is_some_and(|tx| tx.same_channel(&self_tx))
-    {
+    let mut map = roots.lock_unpoisoned();
+    if map.get(&key).is_some_and(|tx| tx.same_channel(&self_tx)) {
         map.remove(&key);
     }
 }

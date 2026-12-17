@@ -42,6 +42,7 @@ use sigo_protocol::{
     METHOD_LAYOUT_EDIT, METHOD_LAYOUT_READ, METHOD_LAYOUT_WATCH,
 };
 use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, broadcast, mpsc, watch};
 use uuid::Uuid;
 
@@ -360,10 +361,7 @@ impl LayoutManager {
         views: &BTreeMap<String, Value>,
         resume: Option<&LayoutTopicCursor>,
     ) -> (LayoutTopicCursor, Option<BTreeMap<String, Value>>) {
-        let mut guard = self
-            .topic_replays
-            .lock()
-            .expect("layout topic replays lock");
+        let mut guard = self.topic_replays.lock_unpoisoned();
         if !guard.contains_key(key)
             && guard.len() >= MAX_TOPIC_REPLAY_KEYS
             && let Some(evict_key) = guard.keys().next().cloned()

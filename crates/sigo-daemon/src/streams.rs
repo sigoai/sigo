@@ -36,6 +36,7 @@ use sigo_records::records::{
     TakeResult, TerminalGrid, TerminalReference, TerminalResumeCursor, UnmountReason,
     UpstreamRecord, encode_downstream_into,
 };
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Mutex, Notify, mpsc, oneshot, watch};
 
 use crate::account_link::{AccountLinker, read_environment_id_if_exists};
@@ -165,33 +166,25 @@ impl LatencyTracer {
 
     #[inline]
     pub fn record_input_hop(&self, dur: Duration) {
-        if self.enabled.load(Ordering::Acquire)
-            && let Ok(mut guard) = self.input_hops_ns.lock()
-        {
-            guard.push(dur.as_nanos().min(u128::from(u64::MAX)) as u64);
+        if self.enabled.load(Ordering::Acquire) {
+            self.input_hops_ns
+                .lock_unpoisoned()
+                .push(dur.as_nanos().min(u128::from(u64::MAX)) as u64);
         }
     }
 
     #[inline]
     pub fn record_output_hop(&self, dur: Duration) {
-        if self.enabled.load(Ordering::Acquire)
-            && let Ok(mut guard) = self.output_hops_ns.lock()
-        {
-            guard.push(dur.as_nanos().min(u128::from(u64::MAX)) as u64);
+        if self.enabled.load(Ordering::Acquire) {
+            self.output_hops_ns
+                .lock_unpoisoned()
+                .push(dur.as_nanos().min(u128::from(u64::MAX)) as u64);
         }
     }
 
     pub fn snapshot(&self) -> (Vec<u64>, Vec<u64>) {
-        let inp = self
-            .input_hops_ns
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default();
-        let out = self
-            .output_hops_ns
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default();
+        let inp = self.input_hops_ns.lock_unpoisoned().clone();
+        let out = self.output_hops_ns.lock_unpoisoned().clone();
         (inp, out)
     }
 }
@@ -324,7 +317,7 @@ impl TerminalControlGroup {
     }
 
     fn holds(&self, viewer_id: u64, epoch: u32) -> Result<(), InputRejection> {
-        let g = self.state.lock().expect("control group lock");
+        let g = self.state.lock_unpoisoned();
         match &g.lease {
             None => Err(InputRejection::NotHeld),
             Some(l) if l.viewer_id != viewer_id || l.suspended => Err(InputRejection::NotHeld),
@@ -335,7 +328,7 @@ impl TerminalControlGroup {
 
     fn broadcast_control(&self, exclude_viewer_id: Option<u64>, cancel_files: bool) {
         let (targets, images_to_cancel) = {
-            let g = self.state.lock().expect("control group lock");
+            let g = self.state.lock_unpoisoned();
             let mut targets = Vec::with_capacity(g.viewers.len());
             let mut images = Vec::new();
             for v in &g.viewers {
@@ -358,7 +351,7 @@ impl TerminalControlGroup {
             (targets, images)
         };
         for img in images_to_cancel {
-            img.lock().expect("mount images lock").cancel_files();
+            img.lock_unpoisoned().cancel_files();
         }
         for (tx, rec) in targets {
             let _ = tx.send(rec);
@@ -373,7 +366,7 @@ impl TerminalControlGroup {
         take_id: u32,
         take: TakeResult,
     ) -> DownstreamRecord {
-        let g = self.state.lock().expect("control group lock");
+        let g = self.state.lock_unpoisoned();
         DownstreamRecord::Control {
             mount_id,
             epoch: g.epoch,
@@ -392,7 +385,7 @@ impl TerminalControlGroup {
         {
             return;
         }
-        let mut g = self.state.lock().expect("control group lock");
+        let mut g = self.state.lock_unpoisoned();
         if let Some(lease) = g.lease.as_mut()
             && lease.viewer_id == viewer_id
         {
@@ -445,7 +438,7 @@ struct SharedTerminalStream {
 
 impl SharedTerminalStream {
     fn pty_identity(&self) -> Option<(u32, u64)> {
-        let g = self.state.lock().expect("stream state lock");
+        let g = self.state.lock_unpoisoned();
         g.pty_pid.map(|pid| (pid, g.pty_created_ms))
     }
 
@@ -469,13 +462,13 @@ impl SharedTerminalStream {
     }
 
     fn cancel_detach_timer(&self) {
-        if let Some(handle) = self.detach_timer.lock().expect("timer lock").take() {
+        if let Some(handle) = self.detach_timer.lock_unpoisoned().take() {
             handle.abort();
         }
     }
 
     fn is_detached(&self) -> bool {
-        self.state.lock().expect("stream state lock").active_viewers == 0
+        self.state.lock_unpoisoned().active_viewers == 0
     }
 
     async fn close_and_drop_reader(&self) {
@@ -489,7 +482,7 @@ impl SharedTerminalStream {
             ch.close();
         }
         {
-            let mut g = self.state.lock().expect("stream state lock");
+            let mut g = self.state.lock_unpoisoned();
             g.closed = true;
             if g.end_reason.is_none() {
                 g.end_reason = Some(UnmountReason::TerminalEnded);
@@ -580,11 +573,7 @@ impl TerminalStreamManager {
     /// Updates the set of machine names locked in `identity_mismatch` on `host_core_id` so
     /// terminal attaches and writes refuse routing to impostor cores at the same address.
     pub fn set_blocked_machines(&self, host_core_id: &str, names: HashSet<String>) {
-        let mut guard = self
-            .inner
-            .blocked_machines
-            .lock()
-            .expect("blocked machines lock");
+        let mut guard = self.inner.blocked_machines.lock_unpoisoned();
         if names.is_empty() {
             guard.remove(host_core_id);
         } else {
@@ -595,8 +584,7 @@ impl TerminalStreamManager {
     pub fn is_machine_blocked(&self, host_core_id: &str, machine_name: &str) -> bool {
         self.inner
             .blocked_machines
-            .lock()
-            .expect("blocked machines lock")
+            .lock_unpoisoned()
             .get(host_core_id)
             .is_some_and(|set| set.contains(machine_name))
     }
@@ -639,11 +627,7 @@ impl TerminalStreamManager {
     /// Registers a hook called whenever a Trusted device mounts/observes a terminal (used by
     /// Desktop handoff to clear a handoff card once opened on another device).
     pub fn set_on_device_observe(&self, callback: DeviceObserveCallback) {
-        *self
-            .inner
-            .on_device_observe
-            .lock()
-            .expect("on_device_observe lock") = Some(callback);
+        *self.inner.on_device_observe.lock_unpoisoned() = Some(callback);
     }
 
     /// Returns `true` while any Trusted device has a visible mount observing `(core_id, address)`
@@ -666,14 +650,14 @@ impl TerminalStreamManager {
         let Some(group) = group else {
             return false;
         };
-        let cg = group.state.lock().expect("control group lock");
+        let cg = group.state.lock_unpoisoned();
         cg.viewers
             .iter()
             .any(|v| v.visible && matches!(v.holder, ControlHolder::Device { .. }))
     }
 
     pub fn daemon_id(&self) -> String {
-        self.inner.daemon_id.lock().expect("daemon_id lock").clone()
+        self.inner.daemon_id.lock_unpoisoned().clone()
     }
 
     pub fn generation(&self) -> u64 {
@@ -689,7 +673,7 @@ impl TerminalStreamManager {
     #[cfg(unix)]
     pub async fn adopt_handoff(&self, envelope: &HandoffEnvelope) -> usize {
         if !envelope.daemon_id.is_empty() {
-            *self.inner.daemon_id.lock().expect("daemon_id lock") = envelope.daemon_id.clone();
+            *self.inner.daemon_id.lock_unpoisoned() = envelope.daemon_id.clone();
         }
         self.inner
             .generation
@@ -790,10 +774,7 @@ impl TerminalStreamManager {
                 };
                 if hs.had_control_holder {
                     let ctrl = self.control_group_for(&reference).await;
-                    ctrl.state
-                        .lock()
-                        .expect("control group lock")
-                        .had_control_before_restart = true;
+                    ctrl.state.lock_unpoisoned().had_control_before_restart = true;
                 }
                 let routed_address = hs.address.clone();
                 let shared = self.spawn_shared_stream(
@@ -848,7 +829,7 @@ impl TerminalStreamManager {
             let had_holder = {
                 let controls = self.inner.controls.lock().await;
                 if let Some(ctrl) = controls.get(&stream.reference) {
-                    let mut cg = ctrl.state.lock().expect("control group lock");
+                    let mut cg = ctrl.state.lock_unpoisoned();
                     let had = cg.lease.as_ref().is_some_and(|l| !l.suspended);
                     if let Some(lease) = cg.lease.take() {
                         lease.close();
@@ -926,12 +907,12 @@ impl TerminalStreamManager {
                 while let Some(item) = ch.try_next_frame() {
                     match item {
                         Ok(AttachFrame::Data(data)) => {
-                            let mut g = stream.state.lock().expect("stream state lock");
+                            let mut g = stream.state.lock_unpoisoned();
                             g.ring.append_data(&data);
                         }
                         Ok(AttachFrame::Resize(grid))
                         | Ok(AttachFrame::SizeControl { grid, .. }) => {
-                            let mut g = stream.state.lock().expect("stream state lock");
+                            let mut g = stream.state.lock_unpoisoned();
                             g.cols = grid.cols;
                             g.rows = grid.rows;
                             g.ring.record_size(TerminalGrid {
@@ -950,7 +931,7 @@ impl TerminalStreamManager {
             if !exported_core_ids.contains(&stream.reference.core_id) {
                 continue;
             }
-            let g = stream.state.lock().expect("stream state lock");
+            let g = stream.state.lock_unpoisoned();
             if g.closed {
                 continue;
             }
@@ -1004,7 +985,7 @@ impl TerminalStreamManager {
             map.drain().map(|(_, v)| v).collect()
         };
         for ctrl in controls {
-            let lease = ctrl.state.lock().expect("control group lock").lease.take();
+            let lease = ctrl.state.lock_unpoisoned().lease.take();
             if let Some(lease) = lease {
                 lease.close();
             }
@@ -1829,7 +1810,7 @@ impl TerminalStreamManager {
             }
 
             fn write(&self, epoch: u32, bytes: &[u8]) -> bool {
-                let g = self.control.state.lock().expect("control group lock");
+                let g = self.control.state.lock_unpoisoned();
                 match &g.lease {
                     Some(lease)
                         if lease.viewer_id == self.viewer_id
@@ -2044,11 +2025,11 @@ impl TerminalStreamManager {
 
                         shared.cancel_detach_timer();
                         {
-                            let mut sg = shared.state.lock().expect("stream state lock");
+                            let mut sg = shared.state.lock_unpoisoned();
                             sg.active_viewers += 1;
                         }
                         {
-                            let mut cg = control.state.lock().expect("control group lock");
+                            let mut cg = control.state.lock_unpoisoned();
                             cg.viewers.push(ViewerEntry {
                                 viewer_id,
                                 presence_key: presence_key.clone(),
@@ -2060,12 +2041,7 @@ impl TerminalStreamManager {
                             });
                         }
                         if matches!(holder, ControlHolder::Device { .. }) {
-                            let cb = self
-                                .inner
-                                .on_device_observe
-                                .lock()
-                                .expect("on_device_observe lock")
-                                .clone();
+                            let cb = self.inner.on_device_observe.lock_unpoisoned().clone();
                             if let Some(callback) = cb {
                                 callback(&reference.core_id, &reference.address);
                             }
@@ -2093,7 +2069,7 @@ impl TerminalStreamManager {
                             );
                         }
                         let initial_size = {
-                            let g = shared.state.lock().expect("stream state lock");
+                            let g = shared.state.lock_unpoisoned();
                             g.ring.grid_at(start_offset).or_else(|| {
                                 (g.cols > 0 && g.rows > 0).then_some(TerminalGrid {
                                     cols: g.cols,
@@ -2170,7 +2146,7 @@ impl TerminalStreamManager {
                                     closed_reason,
                                     is_closed,
                                 ) = {
-                                    let g = fwd_stream.state.lock().expect("stream state lock");
+                                    let g = fwd_stream.state.lock_unpoisoned();
                                     if cursor < g.ring.start_offset() {
                                         (
                                             true,
@@ -2308,7 +2284,7 @@ impl TerminalStreamManager {
                                     }
 
                                     let (chunk_outcome, rx_at) = {
-                                        let g = fwd_stream.state.lock().expect("stream state lock");
+                                        let g = fwd_stream.state.lock_unpoisoned();
                                         frame_buf.clear();
                                         let res = g.ring.encode_chunk_into(
                                             mount_id,
@@ -2358,7 +2334,7 @@ impl TerminalStreamManager {
                                 tokio::pin!(notified);
                                 notified.as_mut().enable();
                                 let has_more = {
-                                    let g = fwd_stream.state.lock().expect("stream state lock");
+                                    let g = fwd_stream.state.lock_unpoisoned();
                                     cursor < g.ring.end_offset() || g.closed
                                 };
                                 if has_more {
@@ -2408,7 +2384,7 @@ impl TerminalStreamManager {
                         }
                         if let Some(m) = mounts.remove(&mount_id) {
                             m.forwarder.abort();
-                            m.images.lock().expect("mount images lock").dispose();
+                            m.images.lock_unpoisoned().dispose();
                             self.detach_viewer(&m.stream, &m.control, m.viewer_id).await;
                         }
                         send_record(
@@ -2437,7 +2413,7 @@ impl TerminalStreamManager {
                             continue;
                         }
                         if !visible {
-                            m.images.lock().expect("mount images lock").cancel_files();
+                            m.images.lock_unpoisoned().cancel_files();
                             if focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id) {
                                 focused_mount_id.store(0, Ordering::Relaxed);
                             }
@@ -2445,7 +2421,7 @@ impl TerminalStreamManager {
                             m.visibility_notify.notify_one();
                         }
                         let epoch_bumped = {
-                            let mut cg = m.control.state.lock().expect("control group lock");
+                            let mut cg = m.control.state.lock_unpoisoned();
                             if let Some(v) =
                                 cg.viewers.iter_mut().find(|v| v.viewer_id == m.viewer_id)
                             {
@@ -2581,7 +2557,7 @@ impl TerminalStreamManager {
                         };
                         let is_visible = m.visible.load(Ordering::Acquire);
                         let accepted = {
-                            let g = m.control.state.lock().expect("control group lock");
+                            let g = m.control.state.lock_unpoisoned();
                             match &g.lease {
                                 Some(lease)
                                     if lease.viewer_id == m.viewer_id
@@ -2646,9 +2622,9 @@ impl TerminalStreamManager {
                             now_ms().saturating_add(INTERACTIVE_YIELD_MS),
                             Ordering::Relaxed,
                         );
-                        m.images.lock().expect("mount images lock").supersede();
+                        m.images.lock_unpoisoned().supersede();
                         let receipt = {
-                            let g = m.control.state.lock().expect("control group lock");
+                            let g = m.control.state.lock_unpoisoned();
                             match &g.lease {
                                 None => InputReceiptResult::Rejected {
                                     reason: InputRejection::NotHeld,
@@ -2715,7 +2691,7 @@ impl TerminalStreamManager {
                             continue;
                         };
                         let receipt = {
-                            let g = m.control.state.lock().expect("control group lock");
+                            let g = m.control.state.lock_unpoisoned();
                             match &g.lease {
                                 None => InputReceiptResult::Rejected {
                                     reason: InputRejection::NotHeld,
@@ -2813,10 +2789,7 @@ impl TerminalStreamManager {
                             Ordering::Relaxed,
                         );
                         if let Err(reason) = m.control.holds(m.viewer_id, epoch) {
-                            m.images
-                                .lock()
-                                .expect("mount images lock")
-                                .drop_transfer(paste_id);
+                            m.images.lock_unpoisoned().drop_transfer(paste_id);
                             send_record(
                                 &DownstreamRecord::InputReceipt {
                                     mount_id,
@@ -2829,7 +2802,7 @@ impl TerminalStreamManager {
                             continue;
                         }
                         let route = m.stream.landing_route();
-                        m.images.lock().expect("mount images lock").receive(
+                        m.images.lock_unpoisoned().receive(
                             LandingChunk {
                                 paste_id,
                                 epoch,
@@ -2865,7 +2838,7 @@ impl TerminalStreamManager {
                             );
                             continue;
                         };
-                        m.images.lock().expect("mount images lock").cancel(paste_id);
+                        m.images.lock_unpoisoned().cancel(paste_id);
                     }
                     UpstreamRecord::FileUpload {
                         mount_id,
@@ -2897,10 +2870,7 @@ impl TerminalStreamManager {
                             continue;
                         };
                         if m.control.holds(m.viewer_id, epoch).is_err() {
-                            m.images
-                                .lock()
-                                .expect("mount images lock")
-                                .drop_transfer(paste_id);
+                            m.images.lock_unpoisoned().drop_transfer(paste_id);
                             send_record(
                                 &DownstreamRecord::FileUploaded {
                                     mount_id,
@@ -2913,7 +2883,7 @@ impl TerminalStreamManager {
                             continue;
                         }
                         let route = m.stream.landing_route();
-                        m.images.lock().expect("mount images lock").receive(
+                        m.images.lock_unpoisoned().receive(
                             LandingChunk {
                                 paste_id,
                                 epoch,
@@ -2948,7 +2918,7 @@ impl TerminalStreamManager {
         // Clean up all mounts when the client stream closes.
         for (_, m) in mounts.drain() {
             m.forwarder.abort();
-            m.images.lock().expect("mount images lock").dispose();
+            m.images.lock_unpoisoned().dispose();
             self.detach_viewer(&m.stream, &m.control, m.viewer_id).await;
         }
         if revoked_access {
@@ -2987,7 +2957,7 @@ impl TerminalStreamManager {
             let existing = self.inner.streams.lock().await.get(lookup_id).cloned();
             if let Some(stream) = existing {
                 let can_resume = {
-                    let g = stream.state.lock().expect("stream state lock");
+                    let g = stream.state.lock_unpoisoned();
                     !g.closed
                         && stream.resume_scope == resume_scope
                         && stream.reference == *reference
@@ -3172,7 +3142,7 @@ impl TerminalStreamManager {
                             && term.rows > 0
                         {
                             let changed = {
-                                let mut g = pump_stream.state.lock().expect("stream state lock");
+                                let mut g = pump_stream.state.lock_unpoisoned();
                                 if g.cols != term.cols || g.rows != term.rows {
                                     g.cols = term.cols;
                                     g.rows = term.rows;
@@ -3195,7 +3165,7 @@ impl TerminalStreamManager {
                             Some(Ok(AttachFrame::Data(data))) => {
                                 let len = u32::try_from(data.len()).unwrap_or(u32::MAX);
                                 {
-                                    let mut g = pump_stream.state.lock().expect("stream state lock");
+                                    let mut g = pump_stream.state.lock_unpoisoned();
                                     g.last_core_rx_at = Some(Instant::now());
                                     g.ring.append_data(&data);
                                 }
@@ -3207,7 +3177,7 @@ impl TerminalStreamManager {
                             Some(Ok(AttachFrame::Resize(grid)))
                             | Some(Ok(AttachFrame::SizeControl { grid, .. })) => {
                                 {
-                                    let mut g = pump_stream.state.lock().expect("stream state lock");
+                                    let mut g = pump_stream.state.lock_unpoisoned();
                                     g.cols = grid.cols;
                                     g.rows = grid.rows;
                                     g.ring.record_size(TerminalGrid {
@@ -3235,7 +3205,7 @@ impl TerminalStreamManager {
                                     true
                                 };
                                 {
-                                    let mut g = pump_stream.state.lock().expect("stream state lock");
+                                    let mut g = pump_stream.state.lock_unpoisoned();
                                     g.closed = true;
                                     if g.end_reason.is_none() {
                                         g.end_reason = Some(if core_unavailable {
@@ -3277,7 +3247,7 @@ impl TerminalStreamManager {
         cached_display: &CoreDisplay,
     ) -> (TakeResult, bool) {
         let (closed, pty_pid, pty_created_ms) = {
-            let sg = stream.state.lock().expect("stream state lock");
+            let sg = stream.state.lock_unpoisoned();
             (sg.closed, sg.pty_pid, sg.pty_created_ms)
         };
         if closed {
@@ -3291,7 +3261,7 @@ impl TerminalStreamManager {
                 return (TakeResult::Conflict, false);
             }
             {
-                let mut cg = control.state.lock().expect("control group lock");
+                let mut cg = control.state.lock_unpoisoned();
                 if let Some(lease) = cg.lease.as_mut() {
                     if lease.viewer_id != viewer_id || !lease.suspended {
                         return (TakeResult::Conflict, false);
@@ -3363,7 +3333,7 @@ impl TerminalStreamManager {
                 }
             });
 
-            let mut cg = control.state.lock().expect("control group lock");
+            let mut cg = control.state.lock_unpoisoned();
             if cg.lease.is_some()
                 || cg
                     .viewers
@@ -3390,7 +3360,7 @@ impl TerminalStreamManager {
 
         // Visible attention take: check guarded resume & fast-path own lease adoption.
         {
-            let mut cg = control.state.lock().expect("control group lock");
+            let mut cg = control.state.lock_unpoisoned();
             if resume {
                 if let Some(lease) = &cg.lease
                     && lease.viewer_id != viewer_id
@@ -3479,8 +3449,8 @@ impl TerminalStreamManager {
         });
 
         let prev_lease = {
-            let mut cg = control.state.lock().expect("control group lock");
-            if stream.state.lock().expect("stream state lock").closed {
+            let mut cg = control.state.lock_unpoisoned();
+            if stream.state.lock_unpoisoned().closed {
                 drain_task.abort();
                 writer.close();
                 return (TakeResult::Unavailable, false);
@@ -3521,12 +3491,12 @@ impl TerminalStreamManager {
         viewer_id: u64,
     ) {
         let now_empty = {
-            let mut sg = stream.state.lock().expect("stream state lock");
+            let mut sg = stream.state.lock_unpoisoned();
             sg.active_viewers = sg.active_viewers.saturating_sub(1);
             sg.active_viewers == 0
         };
         let (released_lease, control_empty) = {
-            let mut cg = control.state.lock().expect("control group lock");
+            let mut cg = control.state.lock_unpoisoned();
             cg.viewers.retain(|v| v.viewer_id != viewer_id);
             let released = if cg.lease.as_ref().is_some_and(|l| l.viewer_id == viewer_id) {
                 let was_active = cg.lease.as_ref().is_some_and(|l| !l.suspended);
@@ -3550,13 +3520,10 @@ impl TerminalStreamManager {
         }
         if control_empty {
             let mut controls = self.inner.controls.lock().await;
-            if controls.get(&stream.reference).is_some_and(|c| {
-                c.state
-                    .lock()
-                    .expect("control group lock")
-                    .viewers
-                    .is_empty()
-            }) {
+            if controls
+                .get(&stream.reference)
+                .is_some_and(|c| c.state.lock_unpoisoned().viewers.is_empty())
+            {
                 controls.remove(&stream.reference);
             }
         }
@@ -3580,7 +3547,7 @@ impl TerminalStreamManager {
                 stream_for_timer.close_and_drop_reader().await;
             }
         });
-        *stream.detach_timer.lock().expect("timer lock") = Some(handle);
+        *stream.detach_timer.lock_unpoisoned() = Some(handle);
     }
 }
 

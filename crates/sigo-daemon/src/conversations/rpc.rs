@@ -37,6 +37,7 @@ use sigo_protocol::{
     METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
 };
 use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
+use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, watch};
 
 use crate::access::SessionCaller;
@@ -855,15 +856,15 @@ async fn run_channel_coordinator(
         let caller = save_caller.clone();
         let bridges = Arc::clone(&save_bridges);
         Box::pin(async move {
-            let matched_bridge = bridges.lock().ok().and_then(|map| {
-                map.values()
-                    .find(|(r, _)| {
-                        r.environment_id == reference.environment_id
-                            && r.core_id == reference.core_id
-                            && r.address == reference.address
-                    })
-                    .map(|(_, h)| h.clone())
-            });
+            let matched_bridge = bridges
+                .lock_unpoisoned()
+                .values()
+                .find(|(r, _)| {
+                    r.environment_id == reference.environment_id
+                        && r.core_id == reference.core_id
+                        && r.address == reference.address
+                })
+                .map(|(_, h)| h.clone());
             if let Some(handle) = matched_bridge {
                 if handle.refuses_images() {
                     return Err(ImageFailureReason::Unavailable);
@@ -955,15 +956,14 @@ async fn run_channel_coordinator(
                             feed.history = history;
                             feed.from = from;
                             initial_config = cfg;
-                            if let Some(r) = references.get(&id).cloned()
-                                && let Ok(mut guard) = bridge_image_targets.lock()
-                            {
-                                guard.insert(id, (r, handle));
+                            if let Some(r) = references.get(&id).cloned() {
+                                bridge_image_targets.lock_unpoisoned().insert(id, (r, handle));
                             }
                         }
                         let config_follows = !initial_config.is_empty();
                         let initial_entries = std::mem::take(&mut feed.initial_entries);
-                        if let Ok(mut guard) = asked_by_sub.lock() {
+                        {
+                            let mut guard = asked_by_sub.lock_unpoisoned();
                             if let Some(q) = update_open_question(None, &initial_entries) {
                                 guard.insert(id, q);
                             } else {
@@ -999,7 +999,8 @@ async fn run_channel_coordinator(
                         }
                         match event {
                             FeedEvent::Entries(entries) => {
-                                if let Ok(mut guard) = asked_by_sub.lock() {
+                                {
+                                    let mut guard = asked_by_sub.lock_unpoisoned();
                                     let prev = guard.remove(&id);
                                     if let Some(next) = update_open_question(prev, &entries) {
                                         guard.insert(id, next);
@@ -1030,12 +1031,8 @@ async fn run_channel_coordinator(
                                 if let Some(mut feed) = feeds.remove(&id) {
                                     feed.stop();
                                 }
-                                if let Ok(mut guard) = bridge_image_targets.lock() {
-                                    guard.remove(&id);
-                                }
-                                if let Ok(mut guard) = asked_by_sub.lock() {
-                                    guard.remove(&id);
-                                }
+                                bridge_image_targets.lock_unpoisoned().remove(&id);
+                                asked_by_sub.lock_unpoisoned().remove(&id);
                                 references.remove(&id);
                                 uploads.drop_subscription(id);
                                 send_unavailable(&out_tx, id, UnavailableReason::UnreadableTranscript);
@@ -1117,12 +1114,8 @@ async fn run_channel_coordinator(
                                 if let Some(mut feed) = feeds.remove(&id) {
                                     feed.stop();
                                 }
-                                if let Ok(mut guard) = bridge_image_targets.lock() {
-                                    guard.remove(&id);
-                                }
-                                if let Ok(mut guard) = asked_by_sub.lock() {
-                                    guard.remove(&id);
-                                }
+                                bridge_image_targets.lock_unpoisoned().remove(&id);
+                                asked_by_sub.lock_unpoisoned().remove(&id);
                                 references.remove(&id);
                                 uploads.drop_subscription(id);
                             }
@@ -1421,9 +1414,7 @@ async fn run_channel_coordinator(
                                     continue;
                                 }
                                 let current_asked = asked_by_sub
-                                    .lock()
-                                    .ok()
-                                    .and_then(|g| g.get(&id).cloned());
+                                    .lock_unpoisoned().get(&id).cloned();
                                 let Some(asked) = current_asked
                                     .filter(|a| a.entry == answer_req.entry)
                                 else {
@@ -1488,12 +1479,8 @@ async fn run_channel_coordinator(
     for (_, mut feed) in feeds.drain() {
         feed.stop();
     }
-    if let Ok(mut guard) = bridge_image_targets.lock() {
-        guard.clear();
-    }
-    if let Ok(mut guard) = asked_by_sub.lock() {
-        guard.clear();
-    }
+    bridge_image_targets.lock_unpoisoned().clear();
+    asked_by_sub.lock_unpoisoned().clear();
     uploads.close_all();
     references.clear();
 }
@@ -1539,10 +1526,9 @@ async fn answer_open_question(
                 tokio::time::sleep(Duration::from_millis(ANSWER_KEY_PAUSE_MS)).await;
             }
             let still_asked = asked_by_sub
-                .lock()
-                .ok()
-                .and_then(|g| g.get(&sub_id).map(|a| a.entry == entry))
-                .unwrap_or(false);
+                .lock_unpoisoned()
+                .get(&sub_id)
+                .is_some_and(|a| a.entry == entry);
             let still_working = still_asked
                 && resolve_terminal_facts(state, reference)
                     .await

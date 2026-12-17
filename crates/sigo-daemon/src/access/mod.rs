@@ -20,6 +20,7 @@ use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch as tokio_watch;
 
 use crate::access::grant::{
@@ -31,7 +32,6 @@ use crate::access::store::{
     StoredDeviceTrust, StoredPendingApproval, TicketRedemptionOutcome,
 };
 use crate::access::watch::{AccessRevocationWatch, DeviceSessionWatch};
-use crate::health::now_unix_ms;
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
 
@@ -192,7 +192,7 @@ impl AccessManager {
             Ok(None) => return ChannelGrantResult::InvalidGrant,
             Err(_) => return ChannelGrantResult::ServiceUnavailable,
         };
-        let now_secs = now_unix_ms() / 1000;
+        let now_secs = SystemClock.now().0 / 1000;
         let expected = GrantExpectation {
             issuer: &linked.service_origin,
             account_id: &linked.account_id,
@@ -218,7 +218,7 @@ impl AccessManager {
             Err(()) => return ChannelGrantResult::ServiceUnavailable,
         }
 
-        if accepted.expires_at_ms <= now_unix_ms()
+        if accepted.expires_at_ms <= SystemClock.now().0
             || !self.matches_linked_account(&link.service, &link.account_id)
         {
             return ChannelGrantResult::InvalidGrant;

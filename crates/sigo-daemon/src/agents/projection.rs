@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::events::CoreEventType;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
@@ -23,6 +23,7 @@ use sigo_protocol::terminals::v1::{
     StopAgentResponse, WaitAgentEventKind, WaitAgentRequest, WaitAgentResponse,
 };
 use sigo_rpc::{RpcContext, RpcResponseWriter, StatusCode, Trailer};
+use sigo_types::sync::{MutexExt, RwLockExt};
 use tokio::sync::{Mutex, Notify, broadcast, watch};
 
 use crate::agents::cache::{
@@ -32,6 +33,7 @@ use crate::agents::inbox::{
     AgentState, CoreMachineInfo, CoreTerminals, InboxEntry, InboxRequest, InboxResolution,
     ProjectedInbox, TerminalReference, entry_to_proto, project_inbox,
 };
+use crate::clock::now_ms_u64;
 use crate::core_probe::CoreConfig;
 use crate::environment_projection::{SharedCoreFeedEvent, SharedFeedOrigin};
 use crate::streams::TerminalStreamManager;
@@ -77,11 +79,11 @@ const CACHE_COALESCE_DELAY: Duration = Duration::from_millis(50);
 /// Bounded takeover/reply handler history size.
 const MAX_HANDLER_RECORDS: usize = 512;
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
+/// A reply whose input already passed validation.
+#[derive(Clone, Copy)]
+enum AgentReply<'a> {
+    Key(&'a str),
+    Text(&'a str),
 }
 
 /// Validates a Quick reply text string against `contexts/terminals/src/quick-reply.ts` rules:
@@ -216,15 +218,14 @@ impl AgentProjectionManager {
     pub fn current(&self) -> Option<ProjectedInbox> {
         self.inner
             .projected
-            .read()
-            .expect("projected lock")
+            .read_unpoisoned()
             .as_ref()
             .map(|(projected, _)| projected.clone())
     }
 
     /// Returns the latest projected Inbox snapshot together with its publication origin.
     pub fn current_with_origin(&self) -> Option<(ProjectedInbox, ProjectionOrigin)> {
-        self.inner.projected.read().expect("projected lock").clone()
+        self.inner.projected.read_unpoisoned().clone()
     }
 
     /// Registers a synchronous listener invoked on every projection publication (preserving exact
@@ -232,8 +233,7 @@ impl AgentProjectionManager {
     pub fn add_publish_listener(&self, listener: PublishListener) {
         self.inner
             .publish_listeners
-            .lock()
-            .expect("publish listeners lock")
+            .lock_unpoisoned()
             .push(listener);
     }
 
@@ -260,7 +260,7 @@ impl AgentProjectionManager {
     /// Returns known terminal `cwd` values for `core_id` (preferring foreground cwd when present).
     /// Supports both local host cores and connected `hc machine` target `core_id`s.
     pub fn terminal_cwds(&self, core_id: &str) -> HashMap<String, String> {
-        let hosts = self.inner.hosts.lock().expect("hosts lock");
+        let hosts = self.inner.hosts.lock_unpoisoned();
         let extract_cwd = |tracked: &TrackedTerminal| -> Option<String> {
             tracked
                 .terminal
@@ -346,28 +346,20 @@ impl AgentProjectionManager {
         };
         let next = build_local_agents_snapshot(0, &projected.inbox.entries).agents;
         {
-            let guard = self
-                .inner
-                .last_cached_agents
-                .lock()
-                .expect("last_cached_agents lock");
+            let guard = self.inner.last_cached_agents.lock_unpoisoned();
             if guard.as_ref() == Some(&next) {
                 return;
             }
         }
         if let Err(err) = write_local_agents_cache(
             &self.inner.state_dir,
-            now_unix_ms(),
+            now_ms_u64(),
             &projected.inbox.entries,
         ) {
             tracing::debug!(error = %err, "failed to update local-agents.json cache");
             return;
         }
-        *self
-            .inner
-            .last_cached_agents
-            .lock()
-            .expect("last_cached_agents lock") = Some(next);
+        *self.inner.last_cached_agents.lock_unpoisoned() = Some(next);
     }
 
     async fn run_shared_feed(&self, mut shutdown: watch::Receiver<bool>) {
@@ -477,7 +469,7 @@ impl AgentProjectionManager {
             map.insert(terminal.address.clone(), TrackedTerminal { terminal, seq });
         }
         {
-            let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+            let mut hosts = self.inner.hosts.lock_unpoisoned();
             hosts.insert(
                 core_id.to_owned(),
                 HostCoreState {
@@ -496,7 +488,7 @@ impl AgentProjectionManager {
 
     fn remove_host(&self, core_id: &str) {
         let removed = {
-            let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+            let mut hosts = self.inner.hosts.lock_unpoisoned();
             hosts.remove(core_id).is_some()
         };
         if removed {
@@ -527,7 +519,7 @@ impl AgentProjectionManager {
                 .or_else(|| data.get("machine"))
                 .and_then(serde_json::Value::as_str)
                 .and_then(|machine_name| {
-                    let hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let hosts = self.inner.hosts.lock_unpoisoned();
                     hosts.get(core_id).and_then(|host| {
                         host.machines
                             .iter()
@@ -544,7 +536,7 @@ impl AgentProjectionManager {
             if doc_name == herdr_client::layout::HERDR_APP_DOC_NAME {
                 let placed = read_placed_terminals(session).await;
                 let changed = {
-                    let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.seq = host.seq.max(seq);
                         if host.placed != placed {
@@ -589,7 +581,7 @@ impl AgentProjectionManager {
                 };
                 if let Some(fg_val) = parsed_fg {
                     let updated = {
-                        let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                        let mut hosts = self.inner.hosts.lock_unpoisoned();
                         if let Some(host) = hosts.get_mut(core_id) {
                             host.seq = host.seq.max(seq);
                             if let Some(tracked) = host.terminals.get_mut(&address) {
@@ -615,7 +607,7 @@ impl AgentProjectionManager {
             CoreEventType::Unknown(_) => return,
             CoreEventType::Removed => {
                 let changed = {
-                    let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.seq = host.seq.max(seq);
                         host.deleted_seq.insert(address.clone(), seq);
@@ -632,7 +624,7 @@ impl AgentProjectionManager {
             CoreEventType::Title => {
                 if let Some(new_title) = data.get("title").and_then(serde_json::Value::as_str) {
                     let updated = {
-                        let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                        let mut hosts = self.inner.hosts.lock_unpoisoned();
                         if let Some(host) = hosts.get_mut(core_id) {
                             host.seq = host.seq.max(seq);
                             if let Some(tracked) = host.terminals.get_mut(&address) {
@@ -658,7 +650,7 @@ impl AgentProjectionManager {
                         parsed.address = address.clone();
                     }
                     let inserted = {
-                        let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                        let mut hosts = self.inner.hosts.lock_unpoisoned();
                         if let Some(host) = hosts.get_mut(core_id) {
                             host.seq = host.seq.max(seq);
                             if host
@@ -709,7 +701,7 @@ impl AgentProjectionManager {
                     terminal.address = address.clone();
                 }
                 let updated = {
-                    let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.seq = host.seq.max(seq);
                         if host
@@ -737,7 +729,7 @@ impl AgentProjectionManager {
             }
             Err(herdr_client::error::CoreError::Rpc(rpc_err)) if rpc_err.is_not_found() => {
                 let removed = {
-                    let mut hosts = self.inner.hosts.lock().expect("hosts lock");
+                    let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.terminals.remove(&address).is_some()
                     } else {
@@ -755,7 +747,7 @@ impl AgentProjectionManager {
     }
 
     fn build_core_terminals(&self) -> Vec<CoreTerminals> {
-        let hosts = self.inner.hosts.lock().expect("hosts lock");
+        let hosts = self.inner.hosts.lock_unpoisoned();
         let mut seen_ids: HashSet<String> = HashSet::new();
         let mut targets: Vec<CoreTerminals> = Vec::new();
 
@@ -860,17 +852,13 @@ impl AgentProjectionManager {
             Some(project_inbox(&env_id, &targets))
         };
         let listeners = if next.is_some() {
-            self.inner
-                .publish_listeners
-                .lock()
-                .expect("publish listeners lock")
-                .clone()
+            self.inner.publish_listeners.lock_unpoisoned().clone()
         } else {
             Vec::new()
         };
         let has_snapshot = next.is_some();
         {
-            let mut guard = self.inner.projected.write().expect("projected lock");
+            let mut guard = self.inner.projected.write_unpoisoned();
             *guard = next.as_ref().map(|p| (p.clone(), origin));
         }
         if let Some(ref projected) = next {
@@ -947,15 +935,14 @@ impl AgentProjectionManager {
         let key = format!("{core_id}\0{address}");
         self.inner
             .handlers
-            .lock()
-            .expect("handlers lock")
+            .lock_unpoisoned()
             .get(&key)
             .is_some_and(|&at| at >= blocked_at)
     }
 
     fn record_handler(&self, core_id: &str, address: &str, at: u64) -> Option<u64> {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.inner.handlers.lock().expect("handlers lock");
+        let mut guard = self.inner.handlers.lock_unpoisoned();
         if guard.len() >= MAX_HANDLER_RECORDS
             && !guard.contains_key(&key)
             && let Some(oldest_key) = guard
@@ -970,7 +957,7 @@ impl AgentProjectionManager {
 
     fn restore_handler(&self, core_id: &str, address: &str, previous: Option<u64>) {
         let key = format!("{core_id}\0{address}");
-        let mut guard = self.inner.handlers.lock().expect("handlers lock");
+        let mut guard = self.inner.handlers.lock_unpoisoned();
         match previous {
             Some(ts) => {
                 guard.insert(key, ts);
@@ -1233,7 +1220,7 @@ impl AgentProjectionManager {
         };
         let input_kind =
             ReplyInputKind::try_from(req.input_kind).unwrap_or(ReplyInputKind::Unspecified);
-        match input_kind {
+        let reply = match input_kind {
             ReplyInputKind::Key => {
                 if !is_valid_quick_reply_key(&req.input_value) {
                     return ReplyAgentResponse {
@@ -1242,6 +1229,7 @@ impl AgentProjectionManager {
                         agent: None,
                     };
                 }
+                AgentReply::Key(&req.input_value)
             }
             ReplyInputKind::Text => {
                 if !is_valid_quick_reply_text(&req.input_value) {
@@ -1251,6 +1239,7 @@ impl AgentProjectionManager {
                         agent: None,
                     };
                 }
+                AgentReply::Text(&req.input_value)
             }
             ReplyInputKind::Unspecified => {
                 return ReplyAgentResponse {
@@ -1259,7 +1248,7 @@ impl AgentProjectionManager {
                     agent: None,
                 };
             }
-        }
+        };
 
         let reference = TerminalReference {
             environment_id: pref.environment_id,
@@ -1309,9 +1298,7 @@ impl AgentProjectionManager {
             }
         }
 
-        let result = self
-            .execute_verified_reply(&inbox_request, input_kind, &req.input_value)
-            .await;
+        let result = self.execute_verified_reply(&inbox_request, reply).await;
 
         self.inner.in_flight_replies.lock().await.remove(&dedup_key);
         result
@@ -1320,8 +1307,7 @@ impl AgentProjectionManager {
     async fn execute_verified_reply(
         &self,
         request: &InboxRequest,
-        input_kind: ReplyInputKind,
-        input_value: &str,
+        reply: AgentReply<'_>,
     ) -> ReplyAgentResponse {
         let Some((projected, sessions)) = self.read_inbox_fresh().await else {
             return ReplyAgentResponse {
@@ -1369,27 +1355,27 @@ impl AgentProjectionManager {
         let previous_handler = self.record_handler(
             &request.reference.core_id,
             &request.reference.address,
-            now_unix_ms(),
+            now_ms_u64(),
         );
 
         let input_opts = CoreRpcCallOptions {
             timeout: Some(CORE_INPUT_TIMEOUT),
             write: true,
         };
-        let send_res = match input_kind {
-            ReplyInputKind::Key => session
+        let send_res = match reply {
+            AgentReply::Key(key) => session
                 .call_typed::<_, KeysResult>(
                     METHOD_TERMINAL_KEYS,
                     &TerminalKeysParams {
                         caller: None,
-                        keys: vec![input_value.to_owned()],
+                        keys: vec![key.to_owned()],
                         terminal: request.reference.address.clone(),
                     },
                     input_opts,
                 )
                 .await
                 .map(|_| ()),
-            ReplyInputKind::Text => session
+            AgentReply::Text(text) => session
                 .call_typed::<_, SendResult>(
                     METHOD_TERMINAL_SEND,
                     &TerminalSendParams {
@@ -1397,7 +1383,7 @@ impl AgentProjectionManager {
                         force: Some(true),
                         condition: None,
                         terminal: request.reference.address.clone(),
-                        text: input_value.to_owned(),
+                        text: text.to_owned(),
                         timeout: None,
                         wait: Some(false),
                     },
@@ -1405,7 +1391,6 @@ impl AgentProjectionManager {
                 )
                 .await
                 .map(|_| ()),
-            ReplyInputKind::Unspecified => unreachable!(),
         };
 
         if let Err(err) = send_res {
@@ -1557,7 +1542,7 @@ impl AgentProjectionManager {
             .await
         {
             Ok(result) => {
-                let _ = self.record_handler(&reference.core_id, &reference.address, now_unix_ms());
+                let _ = self.record_handler(&reference.core_id, &reference.address, now_ms_u64());
                 if result.outcome == InterruptOutcome::Stopped {
                     StopAgentResponse {
                         stopped: true,

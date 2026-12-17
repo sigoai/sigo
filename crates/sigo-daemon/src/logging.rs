@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 
+use sigo_types::sync::MutexExt;
 use tracing::level_filters::LevelFilter;
 use tracing::{Level, Metadata, Subscriber};
 use tracing_subscriber::filter::{Targets, filter_fn};
@@ -252,9 +253,7 @@ impl Drop for RedactingEventWriter {
         if self.buffer.is_empty() {
             return;
         }
-        if let Ok(mut guard) = self.state.lock() {
-            let _ = guard.write_record(&self.buffer);
-        }
+        let _ = self.state.lock_unpoisoned().write_record(&self.buffer);
     }
 }
 

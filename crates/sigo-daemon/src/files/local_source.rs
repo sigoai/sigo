@@ -99,7 +99,7 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
     max_bytes: usize,
 ) -> Result<(Vec<u8>, bool), io::Error> {
     let mut out = Vec::new();
-    let mut buf = [0u8; 8192];
+    let mut buf = vec![0u8; 8192];
     loop {
         let n = reader.read(&mut buf).await?;
         if n == 0 {

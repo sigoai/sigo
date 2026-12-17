@@ -15,9 +15,7 @@ use sigo_daemon::daemon::{
     start_daemon,
 };
 use sigo_daemon::handoff::ENV_HANDOFF_PATH;
-use sigo_daemon::loopback::{
-    issue_local_owner_token, local_workbench_url, now_unix_ms, read_local_owner_info,
-};
+use sigo_daemon::loopback::{issue_local_owner_token, local_workbench_url, read_local_owner_info};
 use sigo_daemon::service::{
     ServiceError, ServiceManagerKind, ServiceState, daemon_registration, install_service,
     query_service_status, read_service_logs, restart_service, start_service, stop_service,
@@ -261,7 +259,9 @@ pub fn run_foreground(output: &mut OutputWriter<'_>) -> ExitCode {
                 Arc::new(move |listening_port| {
                     let dir = update_state_dir.clone();
                     Box::pin(async move {
-                        crate::update::trigger_remote_signed_update(dir, listening_port).await
+                        crate::update::trigger_remote_signed_update(dir, listening_port)
+                            .await
+                            .map_err(Into::into)
                     })
                 }),
             ))
@@ -532,7 +532,10 @@ pub fn run_open(print_only: bool, output: &mut OutputWriter<'_>) -> ExitCode {
         ));
     };
 
-    let token = issue_local_owner_token(info.secret.expose_secret(), now_unix_ms());
+    let token = issue_local_owner_token(
+        info.secret.expose_secret(),
+        sigo_daemon::clock::now_ms_u64(),
+    );
     let url = local_workbench_url(&info.origin, token.expose_secret());
     let human = format!("Local workbench (single-use link):\n{url}");
     output.result(

@@ -27,6 +27,7 @@ use sigo_protocol::{
     METHOD_FILES_SET_VISIBILITY, METHOD_FILES_WATCH, METHOD_FILES_WATCH_CHANGES,
 };
 use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
+use sigo_types::sync::MutexExt;
 use tokio::sync::watch;
 
 use crate::access::SessionCaller;
@@ -67,9 +68,7 @@ impl ConnectionSessions {
         } else {
             requested.to_owned()
         };
-        if let Ok(mut set) = self.seen.lock() {
-            set.insert(sid.clone());
-        }
+        self.seen.lock_unpoisoned().insert(sid.clone());
         sid
     }
 }
@@ -77,11 +76,9 @@ impl ConnectionSessions {
 impl Drop for ConnectionSessions {
     fn drop(&mut self) {
         self.files.detach_session(&self.default_id);
-        if let Ok(set) = self.seen.lock() {
-            for sid in set.iter() {
-                if sid != &self.default_id {
-                    self.files.detach_session(sid);
-                }
+        for sid in self.seen.lock_unpoisoned().iter() {
+            if sid != &self.default_id {
+                self.files.detach_session(sid);
             }
         }
     }

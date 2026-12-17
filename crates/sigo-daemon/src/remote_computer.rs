@@ -81,13 +81,14 @@ use sigo_service_client::signing::{
     channel_key_certificate_message, random_token_b64u,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
 use crate::access::SessionCaller;
 use crate::access::grant::verification_code;
 use crate::agents::inbox::{InboxRequest, TerminalReference};
 use crate::agents::projection::MAX_AGENT_WAIT_MS;
-use crate::health::now_unix_ms;
 use crate::operation_approvals::{
     ApprovalExecutionOutcome, OperationAdmissionError, OperationApprovalFacts,
 };
@@ -137,16 +138,11 @@ impl CachedRemotePeer {
     }
 
     fn pending_snapshot(&self) -> Option<(String, i64)> {
-        self.pending
-            .lock()
-            .ok()
-            .and_then(|guard| guard.as_ref().cloned())
+        self.pending.lock_unpoisoned().clone()
     }
 
     fn set_pending(&self, next: Option<(String, i64)>) {
-        if let Ok(mut guard) = self.pending.lock() {
-            *guard = next;
-        }
+        *self.pending.lock_unpoisoned() = next;
     }
 
     fn open_target_terminal_records_stream(&self) -> Result<MuxStream, MuxError> {
@@ -171,18 +167,14 @@ fn manager_registry() -> &'static StdMutex<HashMap<PathBuf, RemoteComputerManage
 
 /// Returns the per-`state_dir` `RemoteComputerManager` for this daemon instance.
 pub fn manager_for_state_dir(state_dir: &Path) -> RemoteComputerManager {
-    let mut guard = manager_registry()
-        .lock()
-        .expect("remote computer manager registry poisoned");
+    let mut guard = manager_registry().lock_unpoisoned();
     guard.entry(state_dir.to_path_buf()).or_default().clone()
 }
 
 /// Closes and removes all cached outbound peer sessions for `state_dir` on daemon shutdown.
 pub async fn close_for_state_dir(state_dir: &Path) {
     let removed = {
-        let mut guard = manager_registry()
-            .lock()
-            .expect("remote computer manager registry poisoned");
+        let mut guard = manager_registry().lock_unpoisoned();
         guard.remove(state_dir)
     };
     if let Some(mgr) = removed {
@@ -208,7 +200,7 @@ impl RemoteComputerManager {
     }
 
     fn key_lock(&self, service: &str, computer_id: &str) -> Arc<AsyncMutex<()>> {
-        let mut guard = self.locks.lock().expect("remote computer locks poisoned");
+        let mut guard = self.locks.lock_unpoisoned();
         Arc::clone(
             guard
                 .entry((service.to_owned(), computer_id.to_owned()))
@@ -254,18 +246,29 @@ enum PrepareOutcome {
     Error(&'static str),
 }
 
-struct EnvironmentDeviceSigner(Arc<EnvironmentSigner>);
+struct EnvironmentDeviceSigner {
+    identity: Arc<EnvironmentSigner>,
+    public_key: [u8; POINT_SIZE],
+}
+
+impl EnvironmentDeviceSigner {
+    /// Returns `None` unless the identity has an uncompressed P-256 public key.
+    fn new(identity: Arc<EnvironmentSigner>) -> Option<Self> {
+        let public_key = identity.public_key_bytes().try_into().ok()?;
+        Some(Self {
+            identity,
+            public_key,
+        })
+    }
+}
 
 impl DeviceSigner for EnvironmentDeviceSigner {
     fn public_key(&self) -> [u8; POINT_SIZE] {
-        self.0
-            .public_key_bytes()
-            .try_into()
-            .expect("P-256 uncompressed point is 65 bytes")
+        self.public_key
     }
 
     fn sign(&self, message: &[u8]) -> Result<Vec<u8>, HandshakeError> {
-        self.0
+        self.identity
             .sign_raw(message)
             .map(|sig| sig.to_vec())
             .map_err(|err| HandshakeError::Crypto(err.to_string()))
@@ -279,15 +282,40 @@ struct ResponderReplyPayload {
     challenge: Option<String>,
 }
 
-fn decode_p256_point_b64u(raw: &str) -> Result<[u8; POINT_SIZE], String> {
+/// Why a peer Computer's channel key certificate was rejected.
+#[derive(Debug, thiserror::Error)]
+enum PeerCertificateError {
+    #[error("invalid base64url key: {0}")]
+    KeyEncoding(#[source] base64::DecodeError),
+
+    #[error("P-256 public key must be 65 bytes")]
+    KeyLength,
+
+    #[error("P-256 public key must be uncompressed")]
+    KeyCompressed,
+
+    #[error("channel key certificate metadata mismatch")]
+    MetadataMismatch,
+
+    #[error("channel key certificate expired")]
+    Expired,
+
+    #[error("invalid certificate signature base64url: {0}")]
+    SignatureEncoding(#[source] base64::DecodeError),
+
+    #[error("invalid channel certificate signature: {0}")]
+    Signature(#[source] HandshakeError),
+}
+
+fn decode_p256_point_b64u(raw: &str) -> Result<[u8; POINT_SIZE], PeerCertificateError> {
     let bytes = URL_SAFE_NO_PAD
         .decode(raw.as_bytes())
-        .map_err(|err| format!("invalid base64url key: {err}"))?;
+        .map_err(PeerCertificateError::KeyEncoding)?;
     let point: [u8; POINT_SIZE] = bytes
         .try_into()
-        .map_err(|_| "P-256 public key must be 65 bytes".to_owned())?;
+        .map_err(|_| PeerCertificateError::KeyLength)?;
     if point[0] != 0x04 {
-        return Err("P-256 public key must be uncompressed".to_owned());
+        return Err(PeerCertificateError::KeyCompressed);
     }
     Ok(point)
 }
@@ -296,20 +324,20 @@ fn verify_channel_certificate(
     cert: &ChannelKeyCertificate,
     environment_id: &str,
     identity_pin_b64u: &str,
-) -> Result<[u8; POINT_SIZE], String> {
+) -> Result<[u8; POINT_SIZE], PeerCertificateError> {
     if cert.environment_id != environment_id
         || cert.protocol_version != CHANNEL_KEY_PROTOCOL_VERSION
     {
-        return Err("channel key certificate metadata mismatch".to_owned());
+        return Err(PeerCertificateError::MetadataMismatch);
     }
-    if cert.not_after <= now_unix_ms() {
-        return Err("channel key certificate expired".to_owned());
+    if cert.not_after <= SystemClock.now().0 {
+        return Err(PeerCertificateError::Expired);
     }
     let pin_point = decode_p256_point_b64u(identity_pin_b64u)?;
     let channel_point = decode_p256_point_b64u(&cert.public_key)?;
     let sig_bytes = URL_SAFE_NO_PAD
         .decode(cert.signature.as_bytes())
-        .map_err(|err| format!("invalid certificate signature base64url: {err}"))?;
+        .map_err(PeerCertificateError::SignatureEncoding)?;
     let message = channel_key_certificate_message(
         &cert.environment_id,
         cert.protocol_version,
@@ -318,7 +346,7 @@ fn verify_channel_certificate(
     );
     AwsLcCryptoProvider
         .verify_ecdsa_p256_low_s(&pin_point, message.as_bytes(), &sig_bytes)
-        .map_err(|err| format!("invalid channel certificate signature: {err}"))?;
+        .map_err(PeerCertificateError::Signature)?;
     Ok(channel_point)
 }
 
@@ -412,7 +440,7 @@ async fn open_noise_with_refresh(
                 environment_id: target_id.to_owned(),
                 public_key: static_key,
             },
-            EnvironmentDeviceSigner(Arc::clone(&identity)),
+            EnvironmentDeviceSigner::new(Arc::clone(&identity)).ok_or("failed")?,
         );
         cfg.request_certificate_refresh = true;
         cfg.early_data = early_data.clone();
@@ -3515,15 +3543,11 @@ pub async fn handle_remote_attach_stream(
                                     }
                                     let (take_tx, take_rx) = oneshot::channel::<bool>();
                                     {
-                                        let mut guard = deferred_pending
-                                            .lock()
-                                            .expect("attach pending take lock");
+                                        let mut guard = deferred_pending.lock_unpoisoned();
                                         *guard = Some((take_id, take_tx));
                                     }
                                     if deferred_remote.send(encoded).await.is_err() {
-                                        let mut guard = deferred_pending
-                                            .lock()
-                                            .expect("attach pending take lock");
+                                        let mut guard = deferred_pending.lock_unpoisoned();
                                         if guard.as_ref().is_some_and(|(id, _)| *id == take_id) {
                                             *guard = None;
                                         }
@@ -3534,9 +3558,7 @@ pub async fn handle_remote_attach_stream(
                                     {
                                         Ok(Ok(true)) => ApprovalExecutionOutcome::Succeeded,
                                         _ => {
-                                            let mut guard = deferred_pending
-                                                .lock()
-                                                .expect("attach pending take lock");
+                                            let mut guard = deferred_pending.lock_unpoisoned();
                                             if guard.as_ref().is_some_and(|(id, _)| *id == take_id)
                                             {
                                                 *guard = None;
@@ -3650,8 +3672,7 @@ pub async fn handle_remote_attach_stream(
                         && take_id != 0
                     {
                         let resolved = {
-                            let mut guard =
-                                down_pending_take.lock().expect("attach pending take lock");
+                            let mut guard = down_pending_take.lock_unpoisoned();
                             if guard.as_ref().is_some_and(|(id, _)| *id == take_id) {
                                 guard.take().map(|(_, tx)| tx)
                             } else {
@@ -3673,11 +3694,7 @@ pub async fn handle_remote_attach_stream(
             }
         }
         down_closed.store(true, Ordering::Release);
-        if let Some((_, tx)) = down_pending_take
-            .lock()
-            .expect("attach pending take lock")
-            .take()
-        {
+        if let Some((_, tx)) = down_pending_take.lock_unpoisoned().take() {
             let _ = tx.send(false);
         }
         down_client.close();

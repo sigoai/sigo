@@ -16,6 +16,7 @@ use sigo_platform::fs_watch::{
     FsChange, FsEvent, FsWatch, FsWatcherBackend, SystemFsWatcher, WatchScope,
 };
 use sigo_protocol::files::v1::{FilesRootKind, FilesWatchEventKind, FilesWatchFileChange};
+use sigo_types::sync::MutexExt;
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::files::FilesError;
@@ -248,7 +249,7 @@ impl LocalWatchSubscription {
 impl Drop for LocalWatchSubscription {
     fn drop(&mut self) {
         let released = {
-            let mut roots = self.inner.roots.lock().expect("watcher roots lock");
+            let mut roots = self.inner.roots.lock_unpoisoned();
             if let Some(entry) = roots.get_mut(&self.root_path) {
                 entry.listeners.remove(&self.listener_id);
                 if entry.listeners.is_empty() {
@@ -269,8 +270,7 @@ impl Drop for LocalWatchSubscription {
             let callbacks: Vec<ReleaseListener> = self
                 .inner
                 .release_listeners
-                .lock()
-                .expect("release listeners lock")
+                .lock_unpoisoned()
                 .values()
                 .cloned()
                 .collect();
@@ -299,14 +299,13 @@ impl LocalFilesWatcher {
     }
 
     pub fn active_root_count(&self) -> usize {
-        self.inner.roots.lock().expect("watcher roots lock").len()
+        self.inner.roots.lock_unpoisoned().len()
     }
 
     pub fn listener_count(&self, root_path: &Path) -> usize {
         self.inner
             .roots
-            .lock()
-            .expect("watcher roots lock")
+            .lock_unpoisoned()
             .get(root_path)
             .map_or(0, |e| e.listeners.len())
     }
@@ -316,8 +315,7 @@ impl LocalFilesWatcher {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         self.inner
             .passive_listeners
-            .lock()
-            .expect("passive listeners lock")
+            .lock_unpoisoned()
             .insert(id, cb);
         id
     }
@@ -327,8 +325,7 @@ impl LocalFilesWatcher {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         self.inner
             .release_listeners
-            .lock()
-            .expect("release listeners lock")
+            .lock_unpoisoned()
             .insert(id, cb);
         id
     }
@@ -348,7 +345,7 @@ impl LocalFilesWatcher {
 
         // Fast path: attach to an already active OS watcher for this canonical root.
         {
-            let mut roots = self.inner.roots.lock().expect("watcher roots lock");
+            let mut roots = self.inner.roots.lock_unpoisoned();
             if let Some(existing) = roots.get_mut(&resolved.root_path) {
                 existing.listeners.insert(listener_id, tx);
                 return Ok(LocalWatchSubscription {
@@ -374,7 +371,7 @@ impl LocalFilesWatcher {
 
         // Re-check race: another task might have started the watcher while we ran `git ls-files`.
         {
-            let mut roots = self.inner.roots.lock().expect("watcher roots lock");
+            let mut roots = self.inner.roots.lock_unpoisoned();
             if let Some(existing) = roots.get_mut(&resolved.root_path) {
                 existing.listeners.insert(listener_id, tx);
                 return Ok(LocalWatchSubscription {
@@ -399,7 +396,7 @@ impl LocalFilesWatcher {
         let (stop_tx, stop_rx) = oneshot::channel();
 
         {
-            let mut roots = self.inner.roots.lock().expect("watcher roots lock");
+            let mut roots = self.inner.roots.lock_unpoisoned();
             if let Some(existing) = roots.get_mut(&resolved.root_path) {
                 drop(os_handle);
                 existing.listeners.insert(listener_id, tx);
@@ -608,7 +605,7 @@ fn ingest_raw_event(
 
 fn emit_notification(inner: &WatcherInner, root_path: &Path, notification: &WatchNotification) {
     let senders: Vec<mpsc::UnboundedSender<WatchNotification>> = {
-        let roots = inner.roots.lock().expect("watcher roots lock");
+        let roots = inner.roots.lock_unpoisoned();
         roots
             .get(root_path)
             .map(|e| e.listeners.values().cloned().collect())
@@ -619,8 +616,7 @@ fn emit_notification(inner: &WatcherInner, root_path: &Path, notification: &Watc
     }
     let passive: Vec<PassiveListener> = inner
         .passive_listeners
-        .lock()
-        .expect("passive listeners lock")
+        .lock_unpoisoned()
         .values()
         .cloned()
         .collect();

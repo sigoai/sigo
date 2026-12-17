@@ -39,6 +39,7 @@ use sigo_protocol::{
     DOMAIN_CODE_FILES_TIMEOUT, DOMAIN_CODE_FILES_UNAVAILABLE, DOMAIN_CODE_INVALID_REQUEST,
 };
 use sigo_rpc::{StatusCode, Trailer};
+use sigo_types::sync::MutexExt;
 use tokio::sync::watch as sync_watch;
 use uuid::Uuid;
 
@@ -435,10 +436,8 @@ pub struct OperationGuard {
 impl Drop for OperationGuard {
     fn drop(&mut self) {
         self.cancel.send_replace(true);
-        if let Some(key) = self.key.take()
-            && let Ok(mut map) = self.operations.lock()
-        {
-            map.remove(&key);
+        if let Some(key) = self.key.take() {
+            self.operations.lock_unpoisoned().remove(&key);
         }
     }
 }
@@ -504,8 +503,7 @@ impl FilesManager {
 
     pub fn get_root(&self, root_handle: &str) -> Option<ManagedFilesRoot> {
         self.registry
-            .lock()
-            .expect("files registry lock poisoned")
+            .lock_unpoisoned()
             .roots_by_handle
             .get(root_handle)
             .cloned()
@@ -747,9 +745,9 @@ impl FilesManager {
             None
         } else {
             let owned = operation_id.to_owned();
-            if let Ok(mut map) = self.operations.lock() {
-                map.insert(owned.clone(), tx.clone());
-            }
+            self.operations
+                .lock_unpoisoned()
+                .insert(owned.clone(), tx.clone());
             Some(owned)
         };
         (
@@ -768,11 +766,7 @@ impl FilesManager {
         if operation_id.is_empty() {
             return false;
         }
-        let tx = self
-            .operations
-            .lock()
-            .ok()
-            .and_then(|mut map| map.remove(operation_id));
+        let tx = self.operations.lock_unpoisoned().remove(operation_id);
         if let Some(tx) = tx {
             let _ = tx.send(true);
             true
@@ -783,7 +777,7 @@ impl FilesManager {
 
     /// Registers a local directory directly (used by unit/integration tests without a live core).
     pub fn register_resolved_local_root(&self, resolved: ResolvedLocalRoot) -> FilesRootInfo {
-        let mut reg = self.registry.lock().expect("files registry lock poisoned");
+        let mut reg = self.registry.lock_unpoisoned();
         reg.register_root(resolved, false, None, None)
     }
 
@@ -927,11 +921,11 @@ impl FilesManager {
                 cancel,
             )
             .await?;
-            let mut reg = self.registry.lock().expect("files registry lock poisoned");
+            let mut reg = self.registry.lock_unpoisoned();
             return Ok(reg.register_root(resolved, true, Some(machine_id), Some(platform)));
         }
         let resolved = resolve_local_root(&location.cwd, FILES_ROOT_OPEN_DEADLINE, cancel).await?;
-        let mut reg = self.registry.lock().expect("files registry lock poisoned");
+        let mut reg = self.registry.lock_unpoisoned();
         Ok(reg.register_root(resolved, false, None, None))
     }
 
@@ -961,7 +955,7 @@ impl FilesManager {
                 let canonical_target = canonical_local_file_path(Path::new(file_path));
 
                 if let Some(ref canonical) = canonical_target {
-                    let reg = self.registry.lock().expect("files registry lock poisoned");
+                    let reg = self.registry.lock_unpoisoned();
                     if let Some(found) = reg.find_open_root_containing_file(false, None, canonical)
                     {
                         return Ok(found);
@@ -990,7 +984,7 @@ impl FilesManager {
                         FilesError::outside_root("File path is outside the resolved root.")
                     })?;
 
-                let mut reg = self.registry.lock().expect("files registry lock poisoned");
+                let mut reg = self.registry.lock_unpoisoned();
                 let root =
                     if resolved.kind == FilesRootKind::Directory && auth == FilePaneAuth::Layout {
                         reg.register_scoped_file_root(
@@ -1015,7 +1009,7 @@ impl FilesManager {
                     return Err(FilesError::unavailable("Remote machine is disconnected."));
                 }
                 {
-                    let reg = self.registry.lock().expect("files registry lock poisoned");
+                    let reg = self.registry.lock_unpoisoned();
                     if let Some(found) = reg.find_open_root_containing_file(
                         true,
                         Some(&machine_id),
@@ -1055,7 +1049,7 @@ impl FilesManager {
                         .ok_or_else(|| {
                             FilesError::outside_root("File path is outside the resolved root.")
                         })?;
-                let mut reg = self.registry.lock().expect("files registry lock poisoned");
+                let mut reg = self.registry.lock_unpoisoned();
                 let root = reg.register_root(resolved, true, Some(machine_id), Some(platform));
                 Ok((root, relative_path))
             }
@@ -1241,12 +1235,12 @@ impl FilesManager {
             let (resolved, platform) =
                 resolve_remote_root(&machine, &cwd, DEFAULT_REMOTE_EXEC_TIMEOUT_SECS, cancel)
                     .await?;
-            let mut reg = self.registry.lock().expect("files registry lock poisoned");
+            let mut reg = self.registry.lock_unpoisoned();
             return Ok(reg.register_root(resolved, true, Some(machine_id), Some(platform)));
         }
 
         let resolved = resolve_local_root(&cwd, FILES_ROOT_OPEN_DEADLINE, cancel).await?;
-        let mut reg = self.registry.lock().expect("files registry lock poisoned");
+        let mut reg = self.registry.lock_unpoisoned();
         Ok(reg.register_root(resolved, false, None, None))
     }
 
@@ -1304,7 +1298,7 @@ impl FilesManager {
 
         // Prefer an existing authorized non-scoped root containing this file.
         {
-            let reg = self.registry.lock().expect("files registry lock poisoned");
+            let reg = self.registry.lock_unpoisoned();
             if let Some((root, rel)) = reg.find_open_root_containing_file(
                 location.is_remote_machine,
                 location.machine_id.as_deref(),
@@ -1342,8 +1336,7 @@ impl FilesManager {
                             &term_root.root_path.to_string_lossy(),
                             &entry.path,
                         ) {
-                            let mut reg =
-                                self.registry.lock().expect("files registry lock poisoned");
+                            let mut reg = self.registry.lock_unpoisoned();
                             let root = reg.register_root(
                                 term_root,
                                 true,
@@ -1373,7 +1366,7 @@ impl FilesManager {
                     if let Some(rel) =
                         to_posix_relative(&term_root.root_path, Path::new(&entry.path))
                     {
-                        let mut reg = self.registry.lock().expect("files registry lock poisoned");
+                        let mut reg = self.registry.lock_unpoisoned();
                         let root = reg.register_root(term_root, false, None, None);
                         return Ok(TerminalResolveOutput {
                             found: true,
@@ -1428,7 +1421,7 @@ impl FilesManager {
             kind: FilesRootKind::Directory,
             branch: None,
         };
-        let mut reg = self.registry.lock().expect("files registry lock poisoned");
+        let mut reg = self.registry.lock_unpoisoned();
         let root = reg.register_scoped_file_root(
             scoped_resolved,
             location.is_remote_machine,
@@ -1455,7 +1448,7 @@ impl FilesManager {
             .map_err(FilesError::invalid_path)?
             .to_owned();
         let managed = {
-            let reg = self.registry.lock().expect("files registry lock poisoned");
+            let reg = self.registry.lock_unpoisoned();
             reg.roots_by_handle
                 .get(root_handle)
                 .cloned()
@@ -1504,7 +1497,7 @@ impl FilesManager {
             return Err(FilesError::sensitive_prefetch_denied());
         }
         let managed = {
-            let reg = self.registry.lock().expect("files registry lock poisoned");
+            let reg = self.registry.lock_unpoisoned();
             reg.roots_by_handle
                 .get(root_handle)
                 .cloned()

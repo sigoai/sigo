@@ -5,12 +5,13 @@ pub mod store;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use sigo_explainer_capture::{CaptureError, capture_public};
 use sigo_service_client::explainers::ExplainerPublication;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::StoreError;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, watch};
 use uuid::Uuid;
 
@@ -150,7 +151,7 @@ impl ExplainerOutbox {
         if self
             .0
             .store
-            .next(scope, now_ms())?
+            .next(scope, SystemClock.now().0)?
             .is_some_and(|head| head.id == id)
         {
             return self.deliver(scope, entry).await;
@@ -181,7 +182,7 @@ impl ExplainerOutbox {
 
     async fn drain_one(&self, scope: &Scope) -> Result<bool, QueueError> {
         let _guard = self.0.sending.lock().await;
-        let Some(entry) = self.0.store.next(scope, now_ms())? else {
+        let Some(entry) = self.0.store.next(scope, SystemClock.now().0)? else {
             return Ok(false);
         };
         let id = entry.id.clone();
@@ -295,12 +296,6 @@ impl ExplainerOutbox {
     fn defer(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
         self.0
             .store
-            .defer(scope, id, now_ms().saturating_add(RETRY_MS))
+            .defer(scope, id, SystemClock.now().0.saturating_add(RETRY_MS))
     }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |value| value.as_millis() as i64)
 }

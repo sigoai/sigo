@@ -13,6 +13,7 @@ use sigo_channel::limits::POINT_SIZE;
 use sigo_service_client::account::ServiceSigningKey;
 use sigo_service_client::signing::{DeviceKeyJwk, verify_ed25519_b64u};
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::sync::MutexExt;
 
 pub const BOOTSTRAP_GRANT_TYPE: &str = "sigo-grant+jwt";
 pub const BOOTSTRAP_GRANT_LIFETIME_SECS: i64 = 60;
@@ -147,15 +148,15 @@ pub fn format_verification_code(digest: &[u8]) -> String {
     for &byte in &digest[..5] {
         bits = (bits << 8) | u64::from(byte);
     }
-    let mut chars = [0u8; 9];
+    let mut code = String::with_capacity(9);
     for idx in 0..8 {
+        if idx == 4 {
+            code.push('-');
+        }
         let shift = 35 - (idx * 5);
-        let ch = CODE_ALPHABET[((bits >> shift) & 0x1f) as usize];
-        let pos = if idx < 4 { idx } else { idx + 1 };
-        chars[pos] = ch;
+        code.push(char::from(CODE_ALPHABET[((bits >> shift) & 0x1f) as usize]));
     }
-    chars[4] = b'-';
-    String::from_utf8(chars.to_vec()).expect("ASCII verification code")
+    code
 }
 
 #[derive(Deserialize)]
@@ -307,7 +308,7 @@ impl ServiceJwksCache {
         kid: &str,
     ) -> Result<Option<ServiceSigningKey>, JwksFetchError> {
         {
-            let guard = self.inner.lock().expect("jwks cache lock poisoned");
+            let guard = self.inner.lock_unpoisoned();
             if let Some(entry) = guard.keys.get(service_origin) {
                 if let Some(hit) = entry.keys.iter().find(|k| k.kid == kid) {
                     return Ok(Some(hit.clone()));
@@ -328,7 +329,7 @@ impl ServiceJwksCache {
             .map_err(|_| JwksFetchError)?;
         let found = fetched.iter().find(|k| k.kid == kid).cloned();
         {
-            let mut guard = self.inner.lock().expect("jwks cache lock poisoned");
+            let mut guard = self.inner.lock_unpoisoned();
             guard.keys.insert(
                 service_origin.to_owned(),
                 CachedKeys {
@@ -346,7 +347,7 @@ impl ServiceJwksCache {
         service_origin: &str,
     ) -> Result<String, JwksFetchError> {
         {
-            let guard = self.inner.lock().expect("jwks cache lock poisoned");
+            let guard = self.inner.lock_unpoisoned();
             if let Some(cached) = guard.discovered.get(service_origin)
                 && cached.fetched_at.elapsed() < DISCOVERY_REFRESH_INTERVAL
             {
@@ -356,7 +357,7 @@ impl ServiceJwksCache {
         let metadata = client.discover().await.map_err(|_| JwksFetchError)?;
         let jwks_url = metadata.jwks;
         {
-            let mut guard = self.inner.lock().expect("jwks cache lock poisoned");
+            let mut guard = self.inner.lock_unpoisoned();
             guard.discovered.insert(
                 service_origin.to_owned(),
                 CachedJwksUrl {
@@ -372,6 +373,16 @@ impl ServiceJwksCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verification_code_maps_five_bit_groups_in_order() {
+        // Groups 0..=7 packed into 40 bits.
+        assert_eq!(
+            format_verification_code(&[0x00, 0x44, 0x32, 0x14, 0xc7]),
+            "2345-6789"
+        );
+        assert_eq!(format_verification_code(&[0xff; 5]), "ZZZZ-ZZZZ");
+    }
 
     #[test]
     fn commitment_and_verification_code_match_spec() {

@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex as StdMutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
@@ -45,6 +45,8 @@ use sigo_protocol::{
     METHOD_TERMINAL_DIRECTORY_STREAM_PREVIEWS,
 };
 use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, watch};
 use uuid::Uuid;
 
@@ -223,7 +225,7 @@ impl TerminalDirectoryManager {
         previews: &HashMap<String, String>,
         resume: Option<&PreviewTopicCursor>,
     ) -> (PreviewTopicCursor, Option<HashMap<String, String>>) {
-        let mut guard = self.preview_replays.lock().expect("preview replays lock");
+        let mut guard = self.preview_replays.lock_unpoisoned();
         if !guard.contains_key(key)
             && guard.len() >= MAX_PREVIEW_REPLAY_KEYS
             && let Some(evict) = guard.keys().next().cloned()
@@ -259,7 +261,7 @@ impl TerminalDirectoryManager {
             ));
         }
 
-        let synced_at_ms = now_unix_ms();
+        let synced_at_ms = SystemClock.now().0;
         let generation = self.streams.core_manager().selection_generation().max(1);
         let mut projected_cores = Vec::with_capacity(cores.len());
 
@@ -2237,12 +2239,6 @@ pub fn valid_terminal_image(bytes: &[u8], image_type: TerminalImageType) -> bool
         TerminalImageType::Jpeg => valid_jpeg(bytes),
         TerminalImageType::Webp => valid_webp(bytes),
     }
-}
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn invalid_request_trailer(message: impl Into<String>) -> Trailer {

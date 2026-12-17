@@ -17,7 +17,7 @@ pub(super) fn digest(value: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(value.as_bytes()))
 }
 
-fn authorization_bytes(account: &str, intent: &FollowUpIntent) -> Vec<u8> {
+fn authorization_text(account: &str, intent: &FollowUpIntent) -> String {
     let anchor = &intent.anchor;
     let (kind, selection) = match &anchor.location {
         AnchorLocation::Text { start, end } => ("text", json!([start, end])),
@@ -76,7 +76,6 @@ fn authorization_bytes(account: &str, intent: &FollowUpIntent) -> Vec<u8> {
         question.to_string(),
     ])
     .to_string()
-    .into_bytes()
 }
 
 fn valid_comment_quotes(quotes: &[FollowUpCommentQuote]) -> bool {
@@ -118,17 +117,17 @@ fn valid_comment_quotes(quotes: &[FollowUpCommentQuote]) -> bool {
 }
 
 pub(super) fn authorization_digest(account: &str, intent: &FollowUpIntent) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(authorization_bytes(account, intent)))
+    URL_SAFE_NO_PAD.encode(Sha256::digest(authorization_text(account, intent)))
 }
 
 fn signing_bytes(account: &str, intent: &FollowUpIntent) -> Vec<u8> {
-    let base = authorization_bytes(account, intent);
+    let base = authorization_text(account, intent);
     let Some(launch) = &intent.launch else {
-        return base;
+        return base.into_bytes();
     };
     json!([
         "Sigo Explainer follow-up v2 selection",
-        String::from_utf8(base).expect("JSON is UTF-8"),
+        base,
         [
             &launch.capability,
             &launch.repository_identity,

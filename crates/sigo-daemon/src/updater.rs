@@ -24,12 +24,14 @@ use sigo_store::{
     StoreError, is_process_alive, read_instance_holder, snapshot_sqlite_database,
     verify_existing_wal_database,
 };
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::client::LocalDaemonClient;
+use crate::client::{LocalClientError, LocalDaemonClient};
 use crate::handoff::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE};
-use crate::health::{now_unix_ms, record_startup_failure};
+use crate::health::record_startup_failure;
 use crate::loopback::read_local_owner_info;
 use crate::paths::{current_euid, runtime_store_dir};
 use crate::service::{resolve_current_runtime, verify_runtime_signature};
@@ -145,10 +147,15 @@ pub struct StagedCandidateHandoff {
     pub migration_duration_ms: Option<u64>,
 }
 
+/// Failure reported by a [`RemoteUpdateCallback`].
+pub type RemoteUpdateError = Box<dyn std::error::Error + Send + Sync>;
+
 /// Async callback invoked on a target daemon to fetch, verify, stage, rehearse, and trigger
 /// detached cutover of a signed release update.
 pub type RemoteUpdateCallback = Arc<
-    dyn Fn(Option<u16>) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync,
+    dyn Fn(Option<u16>) -> Pin<Box<dyn Future<Output = Result<(), RemoteUpdateError>> + Send>>
+        + Send
+        + Sync,
 >;
 
 struct RegisteredRemoteUpdater {
@@ -177,9 +184,7 @@ pub fn register_remote_updater(
     state_dir: &Path,
     callback: RemoteUpdateCallback,
 ) -> RemoteUpdaterGuard {
-    let mut guard = remote_updater_registry()
-        .lock()
-        .expect("remote updater registry poisoned");
+    let mut guard = remote_updater_registry().lock_unpoisoned();
     guard.insert(
         state_dir.to_path_buf(),
         RegisteredRemoteUpdater {
@@ -194,25 +199,19 @@ pub fn register_remote_updater(
 
 /// Unregisters any signed remote updater associated with `state_dir`.
 pub fn unregister_remote_updater(state_dir: &Path) {
-    let mut guard = remote_updater_registry()
-        .lock()
-        .expect("remote updater registry poisoned");
+    let mut guard = remote_updater_registry().lock_unpoisoned();
     guard.remove(state_dir);
 }
 
 /// Returns `true` when `state_dir` has a signed remote updater registered.
 pub fn has_remote_updater(state_dir: &Path) -> bool {
-    let guard = remote_updater_registry()
-        .lock()
-        .expect("remote updater registry poisoned");
+    let guard = remote_updater_registry().lock_unpoisoned();
     guard.contains_key(state_dir)
 }
 
 /// Returns the registered signed remote updater and its single-flight flag for `state_dir`.
 pub fn get_remote_updater(state_dir: &Path) -> Option<(RemoteUpdateCallback, Arc<AtomicBool>)> {
-    let guard = remote_updater_registry()
-        .lock()
-        .expect("remote updater registry poisoned");
+    let guard = remote_updater_registry().lock_unpoisoned();
     guard
         .get(state_dir)
         .map(|entry| (Arc::clone(&entry.callback), Arc::clone(&entry.in_flight)))
@@ -641,15 +640,11 @@ fn run_candidate_rehearsal_subprocess(
                 if let Some(msg) = trimmed.strip_prefix(MIGRATION_PROGRESS_PREFIX) {
                     let msg = msg.trim();
                     if !msg.is_empty() {
-                        reader_progress
-                            .lock()
-                            .expect("progress lock")
-                            .push(msg.to_owned());
+                        reader_progress.lock_unpoisoned().push(msg.to_owned());
                     }
                 } else if !trimmed.trim().is_empty() {
                     reader_errors
-                        .lock()
-                        .expect("errors lock")
+                        .lock_unpoisoned()
                         .push(trimmed.trim().to_owned());
                 }
                 line.clear();
@@ -691,7 +686,7 @@ fn run_candidate_rehearsal_subprocess(
         let _ = h.join();
     }
 
-    for msg in progress_lines.lock().expect("progress lock").iter() {
+    for msg in progress_lines.lock_unpoisoned().iter() {
         on_progress(msg);
     }
 
@@ -699,7 +694,7 @@ fn run_candidate_rehearsal_subprocess(
         return Ok(());
     }
 
-    let collected = error_lines.lock().expect("errors lock");
+    let collected = error_lines.lock_unpoisoned();
     let tail: Vec<&str> = collected
         .iter()
         .rev()
@@ -829,6 +824,8 @@ pub async fn activate_staged_candidate(
         Err(reason) => reason,
     };
 
+    let failure_reason = failure_reason.to_string();
+
     // 3. Candidate failed! Record failure health state and roll back automatically (ADR-0068).
     let _ = fs::remove_file(state_dir.join(HANDOFF_STATE_FILE));
     let _ = record_startup_failure(
@@ -836,7 +833,7 @@ pub async fn activate_staged_candidate(
         candidate_version,
         Some("upgrade_candidate_unhealthy"),
         &failure_reason,
-        now_unix_ms(),
+        SystemClock.now().0,
     );
 
     if let (Some(prev_rel), Some(prev_exe)) = (previous_rel, previous_exe.as_deref()) {
@@ -1192,32 +1189,70 @@ pub async fn install_bundled_runtime(
     }
 }
 
+/// What the last health probe of a replacement daemon observed.
+#[derive(Debug, Error)]
+enum ProbeFailure {
+    #[error("timed out waiting for replacement daemon hello")]
+    NoHello,
+
+    #[error("still observing previous daemon PID {0}")]
+    PreviousDaemon(u32),
+
+    #[error("replacement daemon reported version '{reported}', expected '{expected}'")]
+    WrongVersion { reported: String, expected: String },
+
+    #[error(transparent)]
+    Client(LocalClientError),
+}
+
+/// Why handing off to a replacement daemon failed.
+#[derive(Debug, Error)]
+enum CutoverError {
+    #[error("Could not connect to running Host daemon for handoff: {0}")]
+    Connect(#[source] LocalClientError),
+
+    #[error("PrepareRestart RPC failed: {0}")]
+    PrepareRestart(#[source] LocalClientError),
+
+    #[error("Invalid replacement daemon PID.")]
+    InvalidPid,
+
+    #[error("Replacement daemon process (PID {0}) exited before serving.")]
+    Exited(u32),
+
+    #[error("Replacement daemon did not pass health check within {}ms ({last})", timeout.as_millis())]
+    Unhealthy {
+        timeout: Duration,
+        last: ProbeFailure,
+    },
+}
+
 async fn request_daemon_prepare_restart(
     state_dir: &Path,
     candidate_exe: &Path,
-) -> Result<u32, String> {
+) -> Result<u32, CutoverError> {
     let client = LocalDaemonClient::connect(state_dir, Duration::from_secs(3))
         .await
-        .map_err(|err| format!("Could not connect to running Host daemon for handoff: {err}"))?;
+        .map_err(CutoverError::Connect)?;
     let resp = client
         .prepare_restart(
             Some(candidate_exe.to_string_lossy().into_owned()),
             Duration::from_secs(10),
         )
         .await
-        .map_err(|err| format!("PrepareRestart RPC failed: {err}"))?;
+        .map_err(CutoverError::PrepareRestart)?;
     client.close();
-    u32::try_from(resp.new_pid).map_err(|_| "Invalid replacement daemon PID.".to_owned())
+    u32::try_from(resp.new_pid).map_err(|_| CutoverError::InvalidPid)
 }
 
-async fn probe_daemon_hello(state_dir: &Path, timeout: Duration) -> Result<(u32, String), String> {
-    let client = LocalDaemonClient::connect(state_dir, timeout)
-        .await
-        .map_err(|err| err.to_string())?;
+async fn probe_daemon_hello(
+    state_dir: &Path,
+    timeout: Duration,
+) -> Result<(u32, String), LocalClientError> {
+    let client = LocalDaemonClient::connect(state_dir, timeout).await?;
     let hello = client
         .hello("0.0.0", vec!["status".to_owned()], timeout)
-        .await
-        .map_err(|err| err.to_string())?;
+        .await?;
     client.close();
     let pid = hello.daemon.as_ref().map(|d| d.pid as u32).unwrap_or(0);
     let version = hello
@@ -1236,9 +1271,9 @@ async fn wait_for_healthy_daemon(
     expected_pid: Option<u32>,
     expected_version: Option<&str>,
     timeout: Duration,
-) -> Result<u32, String> {
+) -> Result<u32, CutoverError> {
     let deadline = Instant::now() + timeout;
-    let mut last_err = "timed out waiting for replacement daemon hello".to_owned();
+    let mut last = ProbeFailure::NoHello;
 
     while Instant::now() < deadline {
         if let Some(pid) = expected_pid
@@ -1254,37 +1289,33 @@ async fn wait_for_healthy_daemon(
             {
                 return Ok(serving_pid);
             }
-            return Err(format!(
-                "Replacement daemon process (PID {pid}) exited before serving."
-            ));
+            return Err(CutoverError::Exited(pid));
         }
 
         match probe_daemon_hello(state_dir, Duration::from_millis(400)).await {
             Ok((serving_pid, version)) => {
                 if serving_pid == 0 || serving_pid == old_pid {
-                    last_err = format!("still observing previous daemon PID {serving_pid}");
+                    last = ProbeFailure::PreviousDaemon(serving_pid);
                 } else if let Some(exp) = expected_version
                     && !exp.is_empty()
                     && version != exp
                 {
-                    last_err = format!(
-                        "replacement daemon reported version '{version}', expected '{exp}'"
-                    );
+                    last = ProbeFailure::WrongVersion {
+                        reported: version,
+                        expected: exp.to_owned(),
+                    };
                 } else {
                     return Ok(serving_pid);
                 }
             }
             Err(err) => {
-                last_err = err;
+                last = ProbeFailure::Client(err);
             }
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
 
-    Err(format!(
-        "Replacement daemon did not pass health check within {}ms ({last_err})",
-        timeout.as_millis()
-    ))
+    Err(CutoverError::Unhealthy { timeout, last })
 }
 
 fn spawn_daemon_process(

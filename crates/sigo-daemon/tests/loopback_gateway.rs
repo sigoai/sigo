@@ -15,7 +15,7 @@ use sigo_daemon::core_probe::CoreConfig;
 use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
 use sigo_daemon::loopback::{
     LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, LOCAL_CREDENTIAL_FILE,
-    LOCAL_OWNER_KEY_FILE, issue_local_owner_token, now_unix_ms, read_local_owner_info,
+    LOCAL_OWNER_KEY_FILE, issue_local_owner_token, read_local_owner_info,
 };
 use sigo_protocol::conversations::v1::{GetCallerContextRequest, GetCallerContextResponse};
 use sigo_protocol::environment::v1::{
@@ -228,7 +228,10 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     // 5. Single-use token redemption succeeds once, fails on replay.
     let cred = read_local_owner_info(&state).expect("local-credential.json must exist");
     assert_eq!(cred.origin, daemon1.origin);
-    let token = issue_local_owner_token(cred.secret.expose_secret(), now_unix_ms());
+    let token = issue_local_owner_token(
+        cred.secret.expose_secret(),
+        sigo_daemon::clock::now_ms_u64(),
+    );
     let (status, headers, body) =
         redeem_token_http(port1, &daemon1.origin, token.expose_secret()).await;
     assert_eq!(status, 200, "body={body}");
@@ -509,7 +512,10 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
         .parse()
         .unwrap();
     let secret = read_local_owner_info(&state).unwrap();
-    let token = issue_local_owner_token(secret.secret.expose_secret(), now_unix_ms());
+    let token = issue_local_owner_token(
+        secret.secret.expose_secret(),
+        sigo_daemon::clock::now_ms_u64(),
+    );
     let (status, headers, _) =
         redeem_token_http(port, &restarted.origin, token.expose_secret()).await;
     assert_eq!(status, 200);

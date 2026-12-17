@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -17,8 +17,10 @@ use std::os::unix::fs::PermissionsExt;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use sigo_types::secret::SecretString;
+use sigo_types::sync::MutexExt;
 
 use crate::agents::inbox::{InboxRequest, TerminalReference};
+use crate::clock::now_ms_u64;
 use crate::notifications::crypto::{PushPlatform, request_key};
 
 const NOTIFICATIONS_DB_FILE: &str = "notifications.sqlite";
@@ -158,13 +160,6 @@ struct TerminalTargetWrapper {
     terminal: TerminalReference,
 }
 
-fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis().min(u128::from(u64::MAX)) as u64)
-        .unwrap_or(0)
-}
-
 fn to_sql_u64(value: u64) -> i64 {
     value.min(i64::MAX as u64) as i64
 }
@@ -235,7 +230,7 @@ fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
     )? {
         conn.execute(
             "UPDATE registrations SET registered_at = ?1",
-            params![to_sql_u64(now_unix_ms())],
+            params![to_sql_u64(now_ms_u64())],
         )?;
     }
     add_column_if_missing(
@@ -276,6 +271,16 @@ fn add_column_if_missing(
     Ok(true)
 }
 
+/// Failure creating or writing `notifications.sqlite`.
+#[derive(Debug, thiserror::Error)]
+pub enum NotificationsStoreError {
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+
+    #[error(transparent)]
+    Sqlite(#[from] rusqlite::Error),
+}
+
 /// Lazy SQLite handle for `notifications.sqlite`.
 pub struct NotificationsStore {
     state_dir: PathBuf,
@@ -298,7 +303,7 @@ impl NotificationsStore {
     }
 
     fn with_existing<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Option<T> {
-        let mut guard = self.conn.lock().expect("notifications db lock");
+        let mut guard = self.conn.lock_unpoisoned();
         if guard.is_none() {
             if !self.db_path.exists() {
                 return None;
@@ -311,20 +316,27 @@ impl NotificationsStore {
         f(conn).ok()
     }
 
-    fn with_rw<T>(&self, f: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> Result<T, String> {
-        let mut guard = self.conn.lock().expect("notifications db lock");
-        if guard.is_none() {
-            if !self.state_dir.exists() {
-                fs::create_dir_all(&self.state_dir).map_err(|err| err.to_string())?;
-                #[cfg(unix)]
-                let _ = fs::set_permissions(&self.state_dir, fs::Permissions::from_mode(0o700));
-            }
-            let conn = Connection::open(&self.db_path).map_err(|err| err.to_string())?;
-            ensure_schema(&conn).map_err(|err| err.to_string())?;
-            *guard = Some(conn);
+    fn open_rw(&self) -> Result<Connection, NotificationsStoreError> {
+        if !self.state_dir.exists() {
+            fs::create_dir_all(&self.state_dir)?;
+            #[cfg(unix)]
+            let _ = fs::set_permissions(&self.state_dir, fs::Permissions::from_mode(0o700));
         }
-        let conn = guard.as_ref().expect("connection initialized");
-        f(conn).map_err(|err| err.to_string())
+        let conn = Connection::open(&self.db_path)?;
+        ensure_schema(&conn)?;
+        Ok(conn)
+    }
+
+    fn with_rw<T>(
+        &self,
+        f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, NotificationsStoreError> {
+        let mut guard = self.conn.lock_unpoisoned();
+        let conn = match guard.take() {
+            Some(conn) => conn,
+            None => self.open_rw()?,
+        };
+        f(guard.insert(conn)).map_err(NotificationsStoreError::from)
     }
 
     /// Startup recovery: any `pending` delivery left by a crashed process becomes `unknown`.
@@ -343,8 +355,8 @@ impl NotificationsStore {
         device: &str,
         input: &PushRegistrationInput,
         store_gateway_credentials: bool,
-    ) -> Result<(), String> {
-        let now = to_sql_u64(now_unix_ms());
+    ) -> Result<(), NotificationsStoreError> {
+        let now = to_sql_u64(now_ms_u64());
         let done_only = if input.done_only_when_away {
             1i64
         } else {
@@ -525,7 +537,7 @@ impl NotificationsStore {
         delivery_id: &str,
         is_handled: bool,
     ) -> Option<DeliveryRecord> {
-        let now = to_sql_u64(now_unix_ms());
+        let now = to_sql_u64(now_ms_u64());
         let handled_param: Option<i64> = is_handled.then_some(now);
         self.with_existing(|conn| {
             conn.execute(
@@ -557,7 +569,7 @@ impl NotificationsStore {
     /// trigger a "Handled elsewhere" replacement push on the replying device.
     pub fn record_replied(&self, device: &str, request: &InboxRequest) {
         let target_key = request_key(request);
-        let now = to_sql_u64(now_unix_ms());
+        let now = to_sql_u64(now_ms_u64());
         let _ = self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, request FROM deliveries
@@ -586,7 +598,7 @@ impl NotificationsStore {
         cutoff_ms: u64,
         is_handled: impl Fn(&InboxRequest) -> bool,
     ) {
-        let now = to_sql_u64(now_unix_ms());
+        let now = to_sql_u64(now_ms_u64());
         let _ = self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, request FROM deliveries
@@ -1123,13 +1135,15 @@ impl NotificationsStore {
     }
 
     pub fn close(&self) {
-        let mut guard = self.conn.lock().expect("notifications db lock");
+        let mut guard = self.conn.lock_unpoisoned();
         *guard = None;
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
     use super::*;
 
     fn temp_dir(prefix: &str) -> PathBuf {

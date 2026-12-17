@@ -2,9 +2,9 @@
 //! `RefreshLink` (wakes Relay supervisor), and `ListLocalDevices` (read-only `access.sqlite` snapshot).
 
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use rusqlite::{Connection, ErrorCode as SqliteErrorCode, params};
+use rusqlite::{Connection, params};
 use sigo_protocol::environment::v1::{
     ComputerMutationAction, ComputerMutationOutcome, ListLocalDevicesResponse,
     LocalPendingApproval, LocalRevokedDevice, LocalTrustedDevice, MutateComputerRequest,
@@ -13,35 +13,17 @@ use sigo_protocol::environment::v1::{
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::open_query_only_existing;
 
-use crate::health::now_unix_ms;
+use crate::environment_store::{EnvironmentStoreError, acquire_account_link_lock};
 use crate::relay_link::{RelayState, read_environment_snapshot};
+use sigo_types::time::{Clock, SystemClock};
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
-const ACCOUNT_LINK_LOCK_FILE: &str = "account-link.lock";
 const ACCESS_DB_FILE: &str = "access.sqlite";
 
 fn error_response(code: &str) -> MutateComputerResponse {
     MutateComputerResponse {
         outcome: ComputerMutationOutcome::Error as i32,
         error_code: code.to_owned(),
-    }
-}
-
-fn acquire_account_link_lock(state_dir: &Path) -> Result<Connection, String> {
-    let conn = Connection::open(state_dir.join(ACCOUNT_LINK_LOCK_FILE))
-        .map_err(|err| format!("failed to open account-link.lock: {err}"))?;
-    let _ = conn.busy_timeout(Duration::from_millis(0));
-    let deadline = Instant::now() + Duration::from_secs(12);
-    loop {
-        match conn.execute_batch("BEGIN IMMEDIATE") {
-            Ok(()) => return Ok(conn),
-            Err(rusqlite::Error::SqliteFailure(err, _))
-                if err.code == SqliteErrorCode::DatabaseBusy && Instant::now() < deadline =>
-            {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(err) => return Err(format!("failed to acquire account link lock: {err}")),
-        }
     }
 }
 
@@ -53,20 +35,19 @@ pub fn mark_account_link_unlinked_cas(
     account_id: &str,
     linked_at: i64,
     unlinked_at_ms: i64,
-) -> Result<bool, String> {
+) -> Result<bool, EnvironmentStoreError> {
     let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
     if !db_path.exists() {
         return Ok(false);
     }
-    let conn = Connection::open(&db_path).map_err(|err| err.to_string())?;
+    let conn = Connection::open(&db_path)?;
     let _ = conn.busy_timeout(Duration::from_secs(5));
     let updated = conn
         .execute(
             "UPDATE account_link SET unlinked_at = ?1
              WHERE singleton = 1 AND service = ?2 AND account_id = ?3 AND linked_at = ?4 AND unlinked_at IS NULL",
             params![unlinked_at_ms, service, account_id, linked_at],
-        )
-        .map_err(|err| err.to_string())?;
+        )?;
     Ok(updated > 0)
 }
 
@@ -164,7 +145,7 @@ pub async fn handle_mutate_computer(
                             &current.service_origin,
                             &current.account_id,
                             current.linked_at,
-                            now_unix_ms(),
+                            SystemClock.now().0,
                         );
                         relay_state.notify_link_changed();
                     }
@@ -262,7 +243,7 @@ pub fn read_local_devices_snapshot(state_dir: &Path) -> ListLocalDevicesResponse
         }
     }
 
-    let now = now_unix_ms();
+    let now = SystemClock.now().0;
     let mut approvals = Vec::new();
     if let Ok(mut stmt) = conn.prepare(
         "SELECT device_id, name, kind, code, expires_at FROM pending_approvals WHERE expires_at > ?1 ORDER BY expires_at ASC",

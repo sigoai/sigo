@@ -9,12 +9,9 @@ use sigo_types::secret::SecretBytes;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
-#[cfg(unix)]
-use std::os::unix::fs::DirBuilderExt;
-
-use rusqlite::{Connection, ErrorCode as SqliteErrorCode, params};
+use rusqlite::params;
 use sigo_protocol::environment::v1::{
     AccountLinkLogin, GetAccountLinkStatusResponse, GetLocalEnvironmentResponse,
     LinkAccountResponse, LinkedAccountInfo,
@@ -29,44 +26,21 @@ use sigo_service_client::signing::{
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_store::open_query_only_existing;
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
 use uuid::Uuid;
 
+use crate::environment_store::{
+    EnvironmentStoreError, acquire_account_link_lock, open_environment_db_rw,
+};
 use crate::relay_link::RelayState;
 
 const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
-const ACCOUNT_LINK_LOCK_FILE: &str = "account-link.lock";
 const LOCAL_ENV_ID_FILE: &str = "local-environment-id";
 const COMPUTER_NAME_MAX_LEN: usize = 64;
 const ROTATE_BEFORE_MS: i64 = 86_400_000;
 const LINK_TIMEOUT: Duration = Duration::from_secs(10);
-
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
-
-fn ensure_state_dir(state_dir: &Path) -> Result<(), String> {
-    if state_dir.exists() {
-        return Ok(());
-    }
-    let mut builder = fs::DirBuilder::new();
-    builder.recursive(true);
-    #[cfg(unix)]
-    builder.mode(0o700);
-    builder
-        .create(state_dir)
-        .map_err(|err| format!("failed to create state directory: {err}"))
-}
-
-fn open_environment_db_rw(state_dir: &Path) -> Result<Connection, String> {
-    ensure_state_dir(state_dir)?;
-    let conn = Connection::open(state_dir.join(ENVIRONMENT_DB_FILE))
-        .map_err(|err| format!("failed to open environment.sqlite: {err}"))?;
-    let _ = conn.busy_timeout(Duration::from_secs(5));
-    Ok(conn)
-}
 
 /// Resolves this Computer's display name: valid `SIGO_COMPUTER_NAME` override, else normalized hostname.
 pub fn resolve_environment_name() -> String {
@@ -117,7 +91,7 @@ pub fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
 /// Loads or creates the canonical `environment.id` in `environment.sqlite`.
 /// If `local-environment-id` already holds a valid UUID from an earlier unlinked run, adopts it so
 /// the local workbench Environment ID stays stable across linking.
-pub fn load_or_create_environment_id(state_dir: &Path) -> Result<String, String> {
+pub fn load_or_create_environment_id(state_dir: &Path) -> Result<String, EnvironmentStoreError> {
     if let Some(existing) = read_environment_id_if_exists(state_dir)
         && !existing.is_empty()
     {
@@ -136,22 +110,22 @@ pub fn load_or_create_environment_id(state_dir: &Path) -> Result<String, String>
             singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
             id TEXT NOT NULL
         );",
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
     conn.execute(
         "INSERT OR IGNORE INTO environment (singleton, id) VALUES (1, ?1)",
         params![seed],
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
     conn.query_row(
         "SELECT id FROM environment WHERE singleton = 1",
         [],
         |row| row.get(0),
     )
-    .map_err(|err| err.to_string())
+    .map_err(EnvironmentStoreError::from)
 }
 
-fn load_or_create_relay_identity(state_dir: &Path) -> Result<EnvironmentSigner, String> {
+fn load_or_create_relay_identity(
+    state_dir: &Path,
+) -> Result<EnvironmentSigner, EnvironmentStoreError> {
     let conn = open_environment_db_rw(state_dir)?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS relay_identity (
@@ -159,8 +133,7 @@ fn load_or_create_relay_identity(state_dir: &Path) -> Result<EnvironmentSigner, 
             secret BLOB NOT NULL,
             public TEXT NOT NULL
         );",
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
 
     let existing = conn
         .query_row(
@@ -170,35 +143,33 @@ fn load_or_create_relay_identity(state_dir: &Path) -> Result<EnvironmentSigner, 
         )
         .ok();
     if let Some(secret) = existing {
-        return EnvironmentSigner::from_pkcs8(secret.expose_secret())
-            .map_err(|err| err.to_string());
+        return Ok(EnvironmentSigner::from_pkcs8(secret.expose_secret())?);
     }
 
-    let generated = EnvironmentSigner::generate().map_err(|err| err.to_string())?;
+    let generated = EnvironmentSigner::generate()?;
     conn.execute(
         "INSERT OR IGNORE INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
         params![
             generated.pkcs8_der().expose_secret(),
             generated.public_key_b64u()
         ],
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
 
-    let stored_secret = conn
-        .query_row(
-            "SELECT secret FROM relay_identity WHERE singleton = 1",
-            [],
-            |row| row.get(0).map(SecretBytes::new),
-        )
-        .map_err(|err| err.to_string())?;
-    EnvironmentSigner::from_pkcs8(stored_secret.expose_secret()).map_err(|err| err.to_string())
+    let stored_secret = conn.query_row(
+        "SELECT secret FROM relay_identity WHERE singleton = 1",
+        [],
+        |row| row.get(0).map(SecretBytes::new),
+    )?;
+    Ok(EnvironmentSigner::from_pkcs8(
+        stored_secret.expose_secret(),
+    )?)
 }
 
 fn load_or_create_channel_key_certificate(
     state_dir: &Path,
     environment_id: &str,
     identity: &EnvironmentSigner,
-) -> Result<ChannelKeyCertificate, String> {
+) -> Result<ChannelKeyCertificate, EnvironmentStoreError> {
     let conn = open_environment_db_rw(state_dir)?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS relay_channel_keys (
@@ -208,10 +179,9 @@ fn load_or_create_channel_key_certificate(
             certificate TEXT NOT NULL,
             PRIMARY KEY (identity_pin, not_after)
         );",
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
 
-    let now = now_unix_ms();
+    let now = SystemClock.now().0;
     let pin = identity.public_key_b64u();
     let rotate_at = now + ROTATE_BEFORE_MS;
     let _ = conn.execute(
@@ -236,15 +206,14 @@ fn load_or_create_channel_key_certificate(
         return Ok(cert);
     }
 
-    let channel_key = EnvironmentSigner::generate().map_err(|err| err.to_string())?;
+    let channel_key = EnvironmentSigner::generate()?;
     let cert = ChannelKeyCertificate::sign(
         identity,
         environment_id,
         channel_key.public_key_b64u(),
         now + CHANNEL_KEY_CERTIFICATE_LIFETIME_MS,
-    )
-    .map_err(|err| err.to_string())?;
-    let cert_json = serde_json::to_string(&cert).map_err(|err| err.to_string())?;
+    )?;
+    let cert_json = serde_json::to_string(&cert)?;
     conn.execute(
         "INSERT INTO relay_channel_keys (identity_pin, not_after, secret, certificate)
          SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
@@ -257,19 +226,16 @@ fn load_or_create_channel_key_certificate(
             cert_json,
             rotate_at
         ],
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
 
-    let latest_json: String = conn
-        .query_row(
-            "SELECT certificate FROM relay_channel_keys
+    let latest_json: String = conn.query_row(
+        "SELECT certificate FROM relay_channel_keys
              WHERE identity_pin = ?1 AND not_after > ?2
              ORDER BY not_after DESC LIMIT 1",
-            params![pin, now],
-            |row| row.get(0),
-        )
-        .map_err(|err| err.to_string())?;
-    serde_json::from_str(&latest_json).map_err(|err| err.to_string())
+        params![pin, now],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&latest_json)?)
 }
 
 fn save_local_account_link(
@@ -277,7 +243,7 @@ fn save_local_account_link(
     service: &str,
     account_id: &str,
     account_name: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), EnvironmentStoreError> {
     let conn = open_environment_db_rw(state_dir)?;
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS account_link (
@@ -288,8 +254,7 @@ fn save_local_account_link(
             unlinked_at INTEGER,
             account_name TEXT
         );",
-    )
-    .map_err(|err| err.to_string())?;
+    )?;
     let trimmed_name = account_name.map(str::trim).filter(|s| !s.is_empty());
     conn.execute(
         "INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at, account_name)
@@ -300,29 +265,9 @@ fn save_local_account_link(
            linked_at = max(account_link.linked_at + 1, excluded.linked_at),
            unlinked_at = NULL,
            account_name = excluded.account_name",
-        params![service, account_id, now_unix_ms(), trimmed_name],
-    )
-    .map_err(|err| err.to_string())?;
+        params![service, account_id, SystemClock.now().0, trimmed_name],
+    )?;
     Ok(())
-}
-
-fn acquire_account_link_lock(state_dir: &Path) -> Result<Connection, String> {
-    ensure_state_dir(state_dir)?;
-    let conn = Connection::open(state_dir.join(ACCOUNT_LINK_LOCK_FILE))
-        .map_err(|err| format!("failed to open account-link.lock: {err}"))?;
-    let _ = conn.busy_timeout(Duration::from_millis(0));
-    let deadline = Instant::now() + Duration::from_secs(12);
-    loop {
-        match conn.execute_batch("BEGIN IMMEDIATE") {
-            Ok(()) => return Ok(conn),
-            Err(rusqlite::Error::SqliteFailure(err, _))
-                if err.code == SqliteErrorCode::DatabaseBusy && Instant::now() < deadline =>
-            {
-                std::thread::sleep(Duration::from_millis(25));
-            }
-            Err(err) => return Err(format!("failed to acquire account link lock: {err}")),
-        }
-    }
 }
 
 fn read_active_linked_info(state_dir: &Path) -> Option<LinkedAccountInfo> {
@@ -493,7 +438,7 @@ impl AccountLinker {
         // Hold the round lock while reading the persisted account_link row so callers never
         // observe a torn snapshot where SQLite reflects a newly linked account while `login`
         // is still `pending`.
-        let guard = self.inner.round.lock().expect("account link lock poisoned");
+        let guard = self.inner.round.lock_unpoisoned();
         let linked = read_active_linked_info(&self.inner.state_dir);
         let login = guard.login.clone();
         drop(guard);
@@ -501,7 +446,7 @@ impl AccountLinker {
     }
 
     fn begin_round(&self, service: &str) -> (u64, watch::Receiver<bool>) {
-        let mut guard = self.inner.round.lock().expect("account link lock poisoned");
+        let mut guard = self.inner.round.lock_unpoisoned();
         if let Some(prev) = guard.cancel_tx.take() {
             let _ = prev.send(true);
         }
@@ -522,7 +467,7 @@ impl AccountLinker {
     }
 
     fn set_login_if_current(&self, round_id: u64, next: AccountLinkLogin) {
-        let mut guard = self.inner.round.lock().expect("account link lock poisoned");
+        let mut guard = self.inner.round.lock_unpoisoned();
         if guard.round_id == round_id {
             guard.login = Some(next);
         }
@@ -591,7 +536,10 @@ impl AccountLinker {
             }
         };
 
-        let expires_at_ms = now_unix_ms().saturating_add((code.expires_in as i64) * 1_000);
+        let expires_at_ms = SystemClock
+            .now()
+            .0
+            .saturating_add((code.expires_in as i64) * 1_000);
         let verification_uri = if !code.verification_uri_complete.is_empty() {
             code.verification_uri_complete.clone()
         } else {
@@ -760,7 +708,7 @@ impl AccountLinker {
                 } else {
                     account.name.as_str()
                 };
-                let mut guard = self.inner.round.lock().expect("account link lock poisoned");
+                let mut guard = self.inner.round.lock_unpoisoned();
                 if save_local_account_link(
                     &state_dir,
                     origin.as_str(),

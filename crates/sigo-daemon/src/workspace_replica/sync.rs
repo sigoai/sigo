@@ -5,15 +5,16 @@ use sigo_types::secret::SecretString;
 use std::time::Duration;
 
 use sigo_service_client::workspaces::{
-    StreamedPullHeader, WorkspaceChangeOp, WorkspaceChangeRecord, WorkspaceSyncEvent,
+    SnapshotItemError, StreamedPullHeader, WorkspaceChangeOp, WorkspaceChangeRecord,
+    WorkspaceSyncEvent,
 };
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use tokio::sync::watch;
 
 use super::store::{SyncResult, WorkspaceReplicaStore};
 use super::types::{
-    ReplicaChange, ReplicaEntity, WorkspaceReplicaScope, WorkspaceSyncMetadata,
-    is_replica_collection, is_valid_workspace_key, parse_replica_entity,
+    ReplicaChange, ReplicaEntity, ReplicaValidationError, WorkspaceReplicaScope,
+    WorkspaceSyncMetadata, is_replica_collection, is_valid_workspace_key, parse_replica_entity,
 };
 
 const SNAPSHOT_CHUNK_BATCH: usize = 250;
@@ -36,7 +37,9 @@ pub enum PullOutcome {
     Offline,
 }
 
-fn project_change(change: WorkspaceChangeRecord) -> Result<Option<ReplicaChange>, String> {
+fn project_change(
+    change: WorkspaceChangeRecord,
+) -> Result<Option<ReplicaChange>, ReplicaValidationError> {
     if !is_replica_collection(&change.collection) {
         return Ok(None);
     }
@@ -50,7 +53,9 @@ fn project_change(change: WorkspaceChangeRecord) -> Result<Option<ReplicaChange>
                 return Ok(None);
             };
             if entity.id != change.entity_id {
-                return Err("Invalid Workspace change entity ID.".to_owned());
+                return Err(ReplicaValidationError::Rule(
+                    "Invalid Workspace change entity ID.",
+                ));
             }
             Ok(Some(ReplicaChange::Upsert(entity)))
         }
@@ -92,51 +97,52 @@ pub async fn pull_workspace_replica(
         let mut chunk: Vec<ReplicaEntity> = Vec::with_capacity(SNAPSHOT_CHUNK_BATCH);
 
         let pulled = tokio::select! {
-            res = client.pull_workspace_streaming(
-                credential.bearer.expose_secret(),
-                workspace_id,
-                since_seq,
-                |collection, item| {
-                    if !is_replica_collection(collection) {
-                        return Ok(());
-                    }
-                    if !staging_started {
-                        match store.begin_snapshot_staging(&credential.scope, workspace_id) {
-                            Ok(SyncResult::Ok) => staging_started = true,
-                            Ok(SyncResult::Unavailable) => {
-                                staging_unavailable = true;
-                                return Err("workspace unavailable".into());
+                    res = client.pull_workspace_streaming(
+                        credential.bearer.expose_secret(),
+                        workspace_id,
+                        since_seq,
+                        |collection, item| {
+                            if !is_replica_collection(collection) {
+                                return Ok(());
                             }
-                            _ => return Err("staging failed".into()),
-                        }
-                    }
-                    if let Some(entity) = parse_replica_entity(collection, item)? {
-                        chunk.push(entity);
-                        if chunk.len() >= SNAPSHOT_CHUNK_BATCH {
-                            let batch = std::mem::replace(
-                                &mut chunk,
-                                Vec::with_capacity(SNAPSHOT_CHUNK_BATCH),
-                            );
-                            match store.stage_snapshot_chunk(&credential.scope, workspace_id, batch) {
-                                Ok(SyncResult::Ok) => {}
-                                Ok(SyncResult::Unavailable) => {
-                                    staging_unavailable = true;
-                                    return Err("workspace unavailable".into());
+                            if !staging_started {
+                                match store.begin_snapshot_staging(&credential.scope, workspace_id) {
+                                    Ok(SyncResult::Ok) => staging_started = true,
+                                    Ok(SyncResult::Unavailable) => {
+                                        staging_unavailable = true;
+                                        return Err("workspace unavailable".into());
+                                    }
+                                    _ => return Err("staging failed".into()),
                                 }
-                                _ => return Err("stage chunk failed".into()),
                             }
+                            if let Some(entity) = parse_replica_entity(collection, item)
+        .map_err(|err| SnapshotItemError::from(err.to_string()))? {
+                                chunk.push(entity);
+                                if chunk.len() >= SNAPSHOT_CHUNK_BATCH {
+                                    let batch = std::mem::replace(
+                                        &mut chunk,
+                                        Vec::with_capacity(SNAPSHOT_CHUNK_BATCH),
+                                    );
+                                    match store.stage_snapshot_chunk(&credential.scope, workspace_id, batch) {
+                                        Ok(SyncResult::Ok) => {}
+                                        Ok(SyncResult::Unavailable) => {
+                                            staging_unavailable = true;
+                                            return Err("workspace unavailable".into());
+                                        }
+                                        _ => return Err("stage chunk failed".into()),
+                                    }
+                                }
+                            }
+                            Ok(())
+                        },
+                    ) => res,
+                    _ = cancel.wait_for(|&v| v) => {
+                        if staging_started {
+                            let _ = store.abort_snapshot_staging(&credential.scope, workspace_id);
                         }
+                        return PullOutcome::Offline;
                     }
-                    Ok(())
-                },
-            ) => res,
-            _ = cancel.wait_for(|&v| v) => {
-                if staging_started {
-                    let _ = store.abort_snapshot_staging(&credential.scope, workspace_id);
-                }
-                return PullOutcome::Offline;
-            }
-        };
+                };
 
         let pulled = match pulled {
             Ok(p) => p,

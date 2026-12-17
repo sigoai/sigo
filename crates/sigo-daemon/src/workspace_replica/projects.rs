@@ -11,7 +11,8 @@ use sigo_service_client::workspaces::WorkspaceRole;
 use url::Url;
 
 use super::types::{
-    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow, is_valid_iso_date,
+    ReplicaValidationError, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow,
+    is_valid_iso_date,
 };
 
 pub const CREATE_PROJECT_MUTATION: &str = "projects.create";
@@ -507,15 +508,18 @@ pub fn normalize_project_repository(value: &str) -> Option<String> {
 }
 
 /// Normalizes and deduplicates a list of repository references preserving insertion order.
-pub fn normalize_project_repositories(raw: &[String]) -> Result<Vec<String>, String> {
+pub fn normalize_project_repositories(
+    raw: &[String],
+) -> Result<Vec<String>, ReplicaValidationError> {
     if raw.len() > MAX_PROJECT_REPOSITORIES {
-        return Err("too many repositories".to_owned());
+        return Err(ReplicaValidationError::Rule("too many repositories"));
     }
     let mut seen = HashSet::with_capacity(raw.len());
     let mut out = Vec::with_capacity(raw.len());
     for entry in raw {
-        let canonical = normalize_project_repository(entry)
-            .ok_or_else(|| "Enter a repository Git remote.".to_owned())?;
+        let canonical = normalize_project_repository(entry).ok_or(ReplicaValidationError::Rule(
+            "Enter a repository Git remote.",
+        ))?;
         if seen.insert(canonical.clone()) {
             out.push(canonical);
         }
@@ -524,10 +528,10 @@ pub fn normalize_project_repositories(raw: &[String]) -> Result<Vec<String>, Str
 }
 
 /// Validates and normalizes a `projects.create` payload matching `createProjectInputSchema`.
-pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, String> {
+pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, ReplicaValidationError> {
     let obj = payload
         .as_object()
-        .ok_or_else(|| "payload must be an object".to_owned())?;
+        .ok_or(ReplicaValidationError::Rule("payload must be an object"))?;
     for key in obj.keys() {
         if !matches!(
             key.as_str(),
@@ -541,20 +545,20 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, String
                 | "repositories"
                 | "briefMarkdown"
         ) {
-            return Err(format!("unexpected field: {key}"));
+            return Err(ReplicaValidationError::UnexpectedField(key.clone()));
         }
     }
     let id = obj
         .get("id")
         .and_then(Value::as_str)
         .filter(|s| is_strict_uuid(s))
-        .ok_or_else(|| "invalid project id".to_owned())?;
+        .ok_or(ReplicaValidationError::Rule("invalid project id"))?;
     let name = obj
         .get("name")
         .and_then(Value::as_str)
         .filter(|s| is_valid_project_name(s))
         .map(|s| s.trim().to_owned())
-        .ok_or_else(|| "invalid project name".to_owned())?;
+        .ok_or(ReplicaValidationError::Rule("invalid project name"))?;
 
     let mut out = Map::new();
     out.insert("id".to_owned(), Value::String(id.to_owned()));
@@ -563,11 +567,11 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, String
     normalize_optional_project_fields(obj, &mut out)?;
 
     if let Some(brief_val) = obj.get("briefMarkdown") {
-        let brief = brief_val
-            .as_str()
-            .ok_or_else(|| "briefMarkdown must be a string".to_owned())?;
+        let brief = brief_val.as_str().ok_or(ReplicaValidationError::Rule(
+            "briefMarkdown must be a string",
+        ))?;
         if brief.len() > MAX_PROJECT_BRIEF_BYTES {
-            return Err("briefMarkdown exceeds 512 KB".to_owned());
+            return Err(ReplicaValidationError::Rule("briefMarkdown exceeds 512 KB"));
         }
         out.insert("briefMarkdown".to_owned(), Value::String(brief.to_owned()));
     }
@@ -576,10 +580,10 @@ pub fn normalize_create_project_payload(payload: &Value) -> Result<Value, String
 }
 
 /// Validates and normalizes a `projects.update` payload matching `updateProjectInputSchema`.
-pub fn normalize_update_project_payload(payload: &Value) -> Result<Value, String> {
+pub fn normalize_update_project_payload(payload: &Value) -> Result<Value, ReplicaValidationError> {
     let obj = payload
         .as_object()
-        .ok_or_else(|| "payload must be an object".to_owned())?;
+        .ok_or(ReplicaValidationError::Rule("payload must be an object"))?;
     for key in obj.keys() {
         if !matches!(
             key.as_str(),
@@ -592,14 +596,14 @@ pub fn normalize_update_project_payload(payload: &Value) -> Result<Value, String
                 | "targetDate"
                 | "repositories"
         ) {
-            return Err(format!("unexpected field: {key}"));
+            return Err(ReplicaValidationError::UnexpectedField(key.clone()));
         }
     }
     let id = obj
         .get("id")
         .and_then(Value::as_str)
         .filter(|s| is_strict_uuid(s))
-        .ok_or_else(|| "invalid project id".to_owned())?;
+        .ok_or(ReplicaValidationError::Rule("invalid project id"))?;
 
     let mut out = Map::new();
     out.insert("id".to_owned(), Value::String(id.to_owned()));
@@ -609,32 +613,36 @@ pub fn normalize_update_project_payload(payload: &Value) -> Result<Value, String
             .as_str()
             .filter(|s| is_valid_project_name(s))
             .map(|s| s.trim().to_owned())
-            .ok_or_else(|| "invalid project name".to_owned())?;
+            .ok_or(ReplicaValidationError::Rule("invalid project name"))?;
         out.insert("name".to_owned(), Value::String(name));
     }
 
     normalize_optional_project_fields(obj, &mut out)?;
 
     if out.len() <= 1 {
-        return Err("update requires at least one field".to_owned());
+        return Err(ReplicaValidationError::Rule(
+            "update requires at least one field",
+        ));
     }
     Ok(Value::Object(out))
 }
 
 /// Validates a `projects.delete` or `projects.restore` payload matching `projectLifecycleInputSchema`.
-pub fn validate_project_lifecycle_payload(payload: &Value) -> Result<(), String> {
+pub fn validate_project_lifecycle_payload(payload: &Value) -> Result<(), ReplicaValidationError> {
     let obj = payload
         .as_object()
-        .ok_or_else(|| "payload must be an object".to_owned())?;
+        .ok_or(ReplicaValidationError::Rule("payload must be an object"))?;
     if obj.len() != 1 || !obj.contains_key("id") {
-        return Err("lifecycle payload must contain only id".to_owned());
+        return Err(ReplicaValidationError::Rule(
+            "lifecycle payload must contain only id",
+        ));
     }
     let id = obj
         .get("id")
         .and_then(Value::as_str)
-        .ok_or_else(|| "missing id".to_owned())?;
+        .ok_or(ReplicaValidationError::Rule("missing id"))?;
     if !is_strict_uuid(id) {
-        return Err("invalid project id".to_owned());
+        return Err(ReplicaValidationError::Rule("invalid project id"));
     }
     Ok(())
 }
@@ -642,13 +650,13 @@ pub fn validate_project_lifecycle_payload(payload: &Value) -> Result<(), String>
 fn normalize_optional_project_fields(
     obj: &Map<String, Value>,
     out: &mut Map<String, Value>,
-) -> Result<(), String> {
+) -> Result<(), ReplicaValidationError> {
     if let Some(val) = obj.get("summary") {
         let summary = val
             .as_str()
             .filter(|s| is_valid_project_summary(s))
             .map(|s| s.trim().to_owned())
-            .ok_or_else(|| "invalid summary".to_owned())?;
+            .ok_or(ReplicaValidationError::Rule("invalid summary"))?;
         out.insert("summary".to_owned(), Value::String(summary));
     }
     if let Some(val) = obj.get("icon") {
@@ -659,7 +667,7 @@ fn normalize_optional_project_fields(
                 .as_str()
                 .filter(|s| is_valid_project_icon(s))
                 .map(|s| s.trim().to_owned())
-                .ok_or_else(|| "invalid icon".to_owned())?;
+                .ok_or(ReplicaValidationError::Rule("invalid icon"))?;
             out.insert("icon".to_owned(), Value::String(icon));
         }
     }
@@ -667,14 +675,14 @@ fn normalize_optional_project_fields(
         let color = val
             .as_str()
             .filter(|s| is_valid_workspace_color(s))
-            .ok_or_else(|| "invalid color".to_owned())?;
+            .ok_or(ReplicaValidationError::Rule("invalid color"))?;
         out.insert("color".to_owned(), Value::String(color.to_owned()));
     }
     if let Some(val) = obj.get("status") {
         let status = val
             .as_str()
             .filter(|s| ProjectStatus::parse(s).is_some())
-            .ok_or_else(|| "invalid status".to_owned())?;
+            .ok_or(ReplicaValidationError::Rule("invalid status"))?;
         out.insert("status".to_owned(), Value::String(status.to_owned()));
     }
     if let Some(val) = obj.get("leadAccountId") {
@@ -684,7 +692,7 @@ fn normalize_optional_project_fields(
             let lead = val
                 .as_str()
                 .filter(|s| is_valid_account_id(s))
-                .ok_or_else(|| "invalid leadAccountId".to_owned())?;
+                .ok_or(ReplicaValidationError::Rule("invalid leadAccountId"))?;
             out.insert("leadAccountId".to_owned(), Value::String(lead.to_owned()));
         }
     }
@@ -695,19 +703,19 @@ fn normalize_optional_project_fields(
             let date = val
                 .as_str()
                 .filter(|s| is_valid_iso_date(s))
-                .ok_or_else(|| "invalid targetDate".to_owned())?;
+                .ok_or(ReplicaValidationError::Rule("invalid targetDate"))?;
             out.insert("targetDate".to_owned(), Value::String(date.to_owned()));
         }
     }
     if let Some(val) = obj.get("repositories") {
-        let arr = val
-            .as_array()
-            .ok_or_else(|| "repositories must be an array".to_owned())?;
+        let arr = val.as_array().ok_or(ReplicaValidationError::Rule(
+            "repositories must be an array",
+        ))?;
         let mut raw_repos = Vec::with_capacity(arr.len());
         for item in arr {
             let s = item
                 .as_str()
-                .ok_or_else(|| "repository must be a string".to_owned())?;
+                .ok_or(ReplicaValidationError::Rule("repository must be a string"))?;
             raw_repos.push(s.to_owned());
         }
         let normalized = normalize_project_repositories(&raw_repos)?;
@@ -719,14 +727,19 @@ fn normalize_optional_project_fields(
     Ok(())
 }
 
-pub fn validate_project_mutation(mutation_type: &str, payload: &Value) -> Result<(), String> {
+pub fn validate_project_mutation(
+    mutation_type: &str,
+    payload: &Value,
+) -> Result<(), ReplicaValidationError> {
     match mutation_type {
         CREATE_PROJECT_MUTATION => normalize_create_project_payload(payload).map(|_| ()),
         UPDATE_PROJECT_MUTATION => normalize_update_project_payload(payload).map(|_| ()),
         DELETE_PROJECT_MUTATION | RESTORE_PROJECT_MUTATION => {
             validate_project_lifecycle_payload(payload)
         }
-        other => Err(format!("unsupported project mutation: {other}")),
+        other => Err(ReplicaValidationError::UnsupportedProjectMutation(
+            other.to_owned(),
+        )),
     }
 }
 

@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
@@ -52,6 +52,8 @@ use sigo_rpc::{
     RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
     decode_open_header, encode_trailer_frame,
 };
+use sigo_types::error::DomainError;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixListener;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 
@@ -62,6 +64,7 @@ use crate::computer::{handle_mutate_computer, handle_refresh_link, read_local_de
 use crate::conversations::register_conversations_handlers;
 use crate::core_manage::register_core_management_handlers;
 use crate::core_probe::CoreConfig;
+use crate::daemon::RestartError;
 use crate::files::FilesManager;
 use crate::files::rpc::register_files_handlers;
 #[cfg(unix)]
@@ -92,7 +95,7 @@ use crate::worktree::{WorktreeManager, register_worktree_handlers};
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
 pub struct RestartRequest {
     pub next_executable: Option<String>,
-    pub reply: oneshot::Sender<Result<PrepareRestartResponse, String>>,
+    pub reply: oneshot::Sender<Result<PrepareRestartResponse, RestartError>>,
 }
 
 /// Shared immutable + live state served by `EnvironmentService` and `TerminalService` handlers.
@@ -583,12 +586,6 @@ pub fn register_environment_handlers_for_caller(
 
 const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as i64)
-}
-
 fn response_revision_and_gen(resp: &StreamEnvironmentResponse) -> Option<(u64, u64)> {
     match resp.event.as_ref()? {
         stream_environment_response::Event::Snapshot(s) => Some((s.revision, s.generation)),
@@ -678,7 +675,7 @@ async fn handle_environment_stream_rpc(
                         EnvironmentHeartbeat {
                             revision: last_revision,
                             generation: last_generation,
-                            at_ms: now_unix_ms(),
+                            at_ms: SystemClock.now().0,
                         },
                     )),
                 };
@@ -950,7 +947,7 @@ pub fn register_terminal_handlers_for_caller(
                 })?;
                 match reply_rx.await {
                     Ok(Ok(resp)) => Ok(resp.encode_to_vec()),
-                    Ok(Err(msg)) => Err(Trailer::error(StatusCode::Internal, "", msg)),
+                    Ok(Err(err)) => Err(Trailer::from(DomainError::from(err))),
                     Err(_) => Err(Trailer::error(
                         StatusCode::Unavailable,
                         "",
