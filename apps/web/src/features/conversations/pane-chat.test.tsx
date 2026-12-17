@@ -1,5 +1,4 @@
-import type { ConversationState } from "@sigo/conversations/client";
-import type { ConversationSendFailure } from "@sigo/conversations/contract";
+import type { ConversationSendOutcome, ConversationState } from "@sigo/conversations/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
@@ -16,9 +15,10 @@ function renderBody(
   state: ConversationState,
   onTerminal = vi.fn(),
   onRetry = vi.fn(),
-  send: (text: string) => Promise<"sent" | ConversationSendFailure> = vi.fn(
-    async () => "sent" as const,
-  ),
+  send: (
+    text: string,
+    options?: { readonly replaceDraft?: boolean | undefined },
+  ) => Promise<ConversationSendOutcome> = vi.fn(async () => "sent" as const),
   snapshot: Pick<ComponentProps<typeof PaneChatBody>, "offlineEntries" | "connecting"> = {},
 ) {
   const setConfig = vi.fn(async () => "set" as const);
@@ -619,6 +619,82 @@ describe("PaneChatBody", () => {
       />,
     );
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("draft guard dialog shows terminal draft, replaces on confirm, and preserves composer draft on Open terminal (SIGO-1037)", async () => {
+    const onTerminal = vi.fn();
+    const send = vi.fn(
+      async (
+        _text: string,
+        options?: { readonly replaceDraft?: boolean | undefined },
+      ): Promise<ConversationSendOutcome> =>
+        options?.replaceDraft
+          ? "sent"
+          : { ok: false, reason: "has_draft", draft: "half typed in terminal" },
+    );
+    renderBody({ status: "open", conversationId: "c1", entries: [] }, onTerminal, vi.fn(), send);
+    const user = userEvent.setup();
+    const box = screen.getByRole("textbox", { name: "Message claude" });
+
+    // 1. Send hits has_draft -> dialog shows draft text; Open terminal restores composer text & switches view.
+    await user.type(box, "from chat");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Terminal has unsent text")).toBeVisible();
+    expect(within(dialog).getByText("half typed in terminal")).toBeVisible();
+
+    await user.click(within(dialog).getByRole("button", { name: "Open terminal" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(box).toHaveValue("from chat"));
+    await waitFor(() => expect(onTerminal).toHaveBeenCalledOnce());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("from chat");
+
+    // 2. Sending again and clicking Replace and send retries with { replaceDraft: true } and clears composer.
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    const retryDialog = await screen.findByRole("alertdialog");
+    await user.click(within(retryDialog).getByRole("button", { name: "Replace and send" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(send).toHaveBeenLastCalledWith("from chat", { replaceDraft: true });
+    await waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  test("Stop then resend on a handsBack agent does not open the draft confirmation dialog (SIGO-1037)", async () => {
+    const send = vi.fn(async (): Promise<ConversationSendOutcome> => "sent");
+    render(
+      <PaneChatBody
+        state={{
+          status: "open",
+          conversationId: "c1",
+          entries: [{ id: "u1", kind: "user", text: "fix the build" }],
+        }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        activity={{ detail: "1 s" }}
+        agent={{
+          send,
+          stop: vi.fn(async () => "stopped" as const),
+          handsBack: true,
+          uploadImage: vi.fn(),
+          commands: vi.fn(async () => []),
+          setConfig: vi.fn(),
+          loadOlder: vi.fn(),
+          tasksFolded: undefined,
+          setTasksFolded: vi.fn(),
+        }}
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    const box = screen.getByRole("textbox", { name: /^Message/ });
+    await waitFor(() => expect(box).toHaveValue("fix the build"));
+
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("fix the build"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(box).toHaveValue(""));
   });
 
   test("renders Antigravity model and effort selectors, applies choices, and omits selectors when unreadable (SIGO-1038)", async () => {

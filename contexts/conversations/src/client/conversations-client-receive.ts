@@ -5,7 +5,6 @@ import {
   type ConversationCommand,
   type ConversationConfigFailure,
   type ConversationImageFailure,
-  type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsEndReason,
 } from "../contract.ts";
@@ -13,6 +12,7 @@ import { appendConversationDisplay } from "../offline-display.ts";
 import {
   FINAL_END_REASONS,
   matches,
+  type ConversationSendOutcome,
   type ConversationState,
   type ConversationsClientOptions,
   type Subscription,
@@ -20,7 +20,7 @@ import {
 
 interface ConversationReceiverOptions {
   onEnd: ConversationsClientOptions["onEnd"];
-  sends: Map<number, (outcome: "sent" | ConversationSendFailure) => void>;
+  sends: Map<number, (outcome: ConversationSendOutcome) => void>;
   stops: Map<number, (outcome: "stopped" | ConversationStopFailure) => void>;
   answers: Map<number, (outcome: "sent" | ConversationAnswerFailure) => void>;
   configs: Map<number, (outcome: "set" | ConversationConfigFailure) => void>;
@@ -70,7 +70,13 @@ export function createConversationReceiver(
       return disconnect(FINAL_END_REASONS.has(frame.reason) ? frame.reason : undefined);
     }
     if (frame.op === "sent" || frame.op === "send_failed") {
-      sends.get(frame.seq)?.(frame.op === "sent" ? "sent" : frame.reason);
+      const outcome: ConversationSendOutcome =
+        frame.op === "sent"
+          ? "sent"
+          : frame.reason === "has_draft"
+            ? { ok: false, reason: "has_draft", draft: frame.draft ?? "" }
+            : frame.reason;
+      sends.get(frame.seq)?.(outcome);
       sends.delete(frame.seq);
       return;
     }

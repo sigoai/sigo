@@ -31,12 +31,13 @@ use sigo_channel::rpc::{
 use sigo_protocol::conversations::v1::{
     AnswerFailedEvent, AnswerFailureReason, AnsweredEvent, CallerConversation, ChannelEndReason,
     ChannelErrorCode, ChannelRequest, ChannelResponse, CommandsEvent, ConfigEvent,
-    ConfigFailedEvent, ConfigFailureReason, ConfigSetEvent, ConversationTerminalRef, EndEvent,
-    EntriesEvent, ErrorEvent, GetCallerContextRequest, GetCallerContextResponse,
-    ImageFailureReason, NeedsTerminalEvent, NeedsTerminalReason, NotStartedEvent, OlderEvent,
-    OpenedEvent, SendFailedEvent, SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason,
-    StoppedEvent, SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request,
-    channel_response,
+    ConfigFailedEvent, ConfigFailureReason, ConfigSetEvent, ConversationEntry,
+    ConversationTerminalRef, EndEvent, EntriesEvent, ErrorEvent, GetCallerContextRequest,
+    GetCallerContextResponse, ImageFailureReason, MessageKind, NeedsTerminalEvent,
+    NeedsTerminalReason, NotStartedEvent, OlderEvent, OpenedEvent, SendFailedEvent,
+    SendFailureReason, SentEvent, StopFailedEvent, StopFailureReason, StoppedEvent,
+    SuggestionEvent, UnavailableEvent, UnavailableReason, channel_request, channel_response,
+    conversation_entry,
 };
 use sigo_protocol::{
     DOMAIN_CODE_PERMISSION_DENIED, METHOD_CONVERSATIONS_CHANNEL,
@@ -265,6 +266,49 @@ async fn find_live_local_core_for_terminal(
     Some(session)
 }
 
+enum SendError {
+    Reason(SendFailureReason),
+    HasDraft(String),
+}
+
+fn update_last_unanswered_user(
+    mut current: Option<String>,
+    entries: &[ConversationEntry],
+) -> Option<String> {
+    for entry in entries {
+        match entry.kind.as_ref() {
+            Some(conversation_entry::Kind::Message(m)) if m.kind == MessageKind::User as i32 => {
+                current = Some(m.text.clone());
+            }
+            Some(_) => {
+                current = None;
+            }
+            None => {}
+        }
+    }
+    current
+}
+
+fn draft_matches_returned(returned: &str, terminal_draft: &str) -> bool {
+    let returned = returned.trim();
+    let terminal_draft = terminal_draft.trim();
+    if returned.is_empty() || terminal_draft.is_empty() {
+        return false;
+    }
+    if returned == terminal_draft {
+        return true;
+    }
+    let mut a = returned.split_whitespace();
+    let mut b = terminal_draft.split_whitespace();
+    loop {
+        match (a.next(), b.next()) {
+            (Some(x), Some(y)) if x == y => continue,
+            (None, None) => return true,
+            _ => return false,
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn send_chat_message_to_terminal(
     state: &DaemonRpcState,
@@ -273,13 +317,16 @@ async fn send_chat_message_to_terminal(
     reference: &ConversationTerminalRef,
     adapter: Option<Arc<dyn ChatAdapter>>,
     internal_tx: &mpsc::UnboundedSender<InternalEvent>,
+    stopped_returned_draft_by_sub: &Arc<StdMutex<HashMap<u64, String>>>,
+    last_sent_text_by_sub: &Arc<StdMutex<HashMap<u64, String>>>,
     text: String,
-) -> Result<(), SendFailureReason> {
+    replace_draft: bool,
+) -> Result<(), SendError> {
     if !caller_may_control(state, caller) {
-        return Err(SendFailureReason::Forbidden);
+        return Err(SendError::Reason(SendFailureReason::Forbidden));
     }
     let Some(session) = find_live_local_core_for_terminal(state, reference).await else {
-        return Err(SendFailureReason::Unavailable);
+        return Err(SendError::Reason(SendFailureReason::Unavailable));
     };
     let adapter = match adapter {
         Some(a) => Some(a),
@@ -292,6 +339,7 @@ async fn send_chat_message_to_terminal(
                     .and_then(|app| state.chat_adapters.get(app))
             }),
     };
+    let mut clear_draft_lines: Option<usize> = None;
     if let Some(ref adapter) = adapter
         && adapter.checks_screen_before_send()
     {
@@ -302,23 +350,54 @@ async fn send_chat_message_to_terminal(
                 terminal: reference.address.clone(),
             })
             .await
-            .map_err(|_| SendFailureReason::Unavailable)?;
+            .map_err(|_| SendError::Reason(SendFailureReason::Unavailable))?;
         match adapter.detect_screen(&read.text) {
             ScreenState::Ready => {
                 let _ = internal_tx.send(InternalEvent::ScreenState {
                     id: sub_id,
                     needs_terminal: None,
                 });
+                match adapter.read_input_draft(&read.text) {
+                    Some(draft) if !draft.trim().is_empty() => {
+                        let matched_returned = stopped_returned_draft_by_sub
+                            .lock()
+                            .ok()
+                            .is_some_and(|mut guard| {
+                                let matches = guard.get(&sub_id).is_some_and(|returned| {
+                                    draft_matches_returned(returned, &draft)
+                                });
+                                if matches {
+                                    guard.remove(&sub_id);
+                                }
+                                matches
+                            });
+                        if matched_returned {
+                            clear_draft_lines = Some(draft.lines().count().clamp(1, 64));
+                        } else if replace_draft {
+                            if let Ok(mut guard) = stopped_returned_draft_by_sub.lock() {
+                                guard.remove(&sub_id);
+                            }
+                            clear_draft_lines = Some(draft.lines().count().clamp(1, 64));
+                        } else {
+                            return Err(SendError::HasDraft(draft));
+                        }
+                    }
+                    _ => {
+                        if let Ok(mut guard) = stopped_returned_draft_by_sub.lock() {
+                            guard.remove(&sub_id);
+                        }
+                    }
+                }
             }
             ScreenState::NeedsTerminal { reason } => {
                 let _ = internal_tx.send(InternalEvent::ScreenState {
                     id: sub_id,
                     needs_terminal: Some(reason),
                 });
-                return Err(SendFailureReason::Blocked);
+                return Err(SendError::Reason(SendFailureReason::Blocked));
             }
             ScreenState::RecognizedPrompt | ScreenState::PendingPermission(_) => {
-                return Err(SendFailureReason::Blocked);
+                return Err(SendError::Reason(SendFailureReason::Blocked));
             }
         }
     }
@@ -326,23 +405,27 @@ async fn send_chat_message_to_terminal(
         timeout: Some(CORE_INPUT_TIMEOUT),
         write: true,
     };
-    // Clear any draft text left in the agent's own input box before pasting the new message (decision 0119 §8).
-    let clear_keys = vec!["ctrl+u".to_owned(); 64];
-    if let Err(err) = session
-        .call_typed::<_, KeysResult>(
-            METHOD_TERMINAL_KEYS,
-            &TerminalKeysParams {
-                caller: None,
-                keys: clear_keys,
-                terminal: reference.address.clone(),
-            },
-            opts.clone(),
-        )
-        .await
-    {
-        return Err(map_send_core_error(&err));
+    // Only clear the agent's input line when replacing a confirmed user draft or a Stop-returned
+    // message (ADR-0086, SIGO-1037, revised decision 0119 §8).
+    if let Some(lines) = clear_draft_lines {
+        let clear_keys = vec!["ctrl+u".to_owned(); lines];
+        if let Err(err) = session
+            .call_typed::<_, KeysResult>(
+                METHOD_TERMINAL_KEYS,
+                &TerminalKeysParams {
+                    caller: None,
+                    keys: clear_keys,
+                    terminal: reference.address.clone(),
+                },
+                opts.clone(),
+            )
+            .await
+        {
+            return Err(SendError::Reason(map_send_core_error(&err)));
+        }
     }
 
+    let sent_text = text.clone();
     match session
         .call_typed::<_, SendResult>(
             METHOD_TERMINAL_SEND,
@@ -360,13 +443,16 @@ async fn send_chat_message_to_terminal(
         .await
     {
         Ok(_) => {
+            if let Ok(mut guard) = last_sent_text_by_sub.lock() {
+                guard.insert(sub_id, sent_text);
+            }
             let holder = resolve_caller_holder(caller, &state.access);
             state
                 .inbox
                 .credit_chat_handler(&reference.core_id, &reference.address, holder);
             Ok(())
         }
-        Err(err) => Err(map_send_core_error(&err)),
+        Err(err) => Err(SendError::Reason(map_send_core_error(&err))),
     }
 }
 
@@ -883,6 +969,12 @@ async fn run_channel_coordinator(
     let mut needs_terminal_by_sub: HashMap<u64, Option<NeedsTerminalReason>> = HashMap::new();
     let asked_by_sub: Arc<StdMutex<HashMap<u64, OpenQuestion>>> =
         Arc::new(StdMutex::new(HashMap::new()));
+    let last_unanswered_user_by_sub: Arc<StdMutex<HashMap<u64, String>>> =
+        Arc::new(StdMutex::new(HashMap::new()));
+    let last_sent_text_by_sub: Arc<StdMutex<HashMap<u64, String>>> =
+        Arc::new(StdMutex::new(HashMap::new()));
+    let stopped_returned_draft_by_sub: Arc<StdMutex<HashMap<u64, String>>> =
+        Arc::new(StdMutex::new(HashMap::new()));
 
     let save_state = Arc::clone(&state);
     let save_caller = caller.clone();
@@ -966,6 +1058,15 @@ async fn run_channel_coordinator(
                                 monitor.stop();
                             }
                             needs_terminal_by_sub.remove(&id);
+                            if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
+                                guard.remove(&id);
+                            }
+                            if let Ok(mut guard) = last_sent_text_by_sub.lock() {
+                                guard.remove(&id);
+                            }
+                            if let Ok(mut guard) = stopped_returned_draft_by_sub.lock() {
+                                guard.remove(&id);
+                            }
                         }
                     }
                     InternalEvent::FeedOpened { id, adapter, mut feed } => {
@@ -980,6 +1081,14 @@ async fn run_channel_coordinator(
                         if let Ok(mut guard) = asked_by_sub.lock() {
                             if let Some(q) = adapter.detect_open_question(None, &initial_entries) {
                                 guard.insert(id, q);
+                            } else {
+                                guard.remove(&id);
+                            }
+                        }
+                        if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
+                            if let Some(text) = update_last_unanswered_user(None, &initial_entries)
+                            {
+                                guard.insert(id, text);
                             } else {
                                 guard.remove(&id);
                             }
@@ -1058,6 +1167,25 @@ async fn run_channel_coordinator(
                                         guard.insert(id, next);
                                     }
                                 }
+                                let cleared_user = if let Ok(mut guard) =
+                                    last_unanswered_user_by_sub.lock()
+                                {
+                                    let prev = guard.remove(&id);
+                                    if let Some(next) = update_last_unanswered_user(prev, &entries)
+                                    {
+                                        guard.insert(id, next);
+                                        false
+                                    } else {
+                                        true
+                                    }
+                                } else {
+                                    false
+                                };
+                                if cleared_user
+                                    && let Ok(mut guard) = last_sent_text_by_sub.lock()
+                                {
+                                    guard.remove(&id);
+                                }
                                 for chunk in chunk_within_budget(&entries, FRAME_ENTRIES_BUDGET) {
                                     let _ = out_tx.send(ChannelResponse {
                                         id,
@@ -1095,6 +1223,20 @@ async fn run_channel_coordinator(
                                     }
                                 }
                                 let config_follows = !initial_config.is_empty();
+                                if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
+                                    if let Some(text) = update_last_unanswered_user(None, &entries)
+                                    {
+                                        guard.insert(id, text);
+                                    } else {
+                                        guard.remove(&id);
+                                    }
+                                }
+                                if let Ok(mut guard) = last_sent_text_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = stopped_returned_draft_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
                                 #[allow(deprecated)] // `refuses_images` is retired on wire for buf FILE compatibility (ADR-0086).
                                 let opened = OpenedEvent {
                                     conversation_id,
@@ -1129,6 +1271,15 @@ async fn run_channel_coordinator(
                                 }
                                 needs_terminal_by_sub.remove(&id);
                                 if let Ok(mut guard) = asked_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = last_sent_text_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = stopped_returned_draft_by_sub.lock() {
                                     guard.remove(&id);
                                 }
                                 references.remove(&id);
@@ -1218,6 +1369,15 @@ async fn run_channel_coordinator(
                                 if let Ok(mut guard) = asked_by_sub.lock() {
                                     guard.remove(&id);
                                 }
+                                if let Ok(mut guard) = last_unanswered_user_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = last_sent_text_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
+                                if let Ok(mut guard) = stopped_returned_draft_by_sub.lock() {
+                                    guard.remove(&id);
+                                }
                                 references.remove(&id);
                                 uploads.drop_subscription(id);
                             }
@@ -1239,6 +1399,7 @@ async fn run_channel_coordinator(
                                             SendFailedEvent {
                                                 seq,
                                                 reason: SendFailureReason::NotOpen as i32,
+                                                draft: None,
                                             },
                                         )),
                                     });
@@ -1251,6 +1412,9 @@ async fn run_channel_coordinator(
                                 let cl = caller.clone();
                                 let tx = out_tx.clone();
                                 let int_tx = internal_tx.clone();
+                                let stopped_map = Arc::clone(&stopped_returned_draft_by_sub);
+                                let last_sent_map = Arc::clone(&last_sent_text_by_sub);
+                                let replace_draft = send_req.replace_draft;
                                 tokio::spawn(async move {
                                     let outcome = send_chat_message_to_terminal(
                                         &st,
@@ -1259,17 +1423,28 @@ async fn run_channel_coordinator(
                                         &reference,
                                         known_adapter,
                                         &int_tx,
+                                        &stopped_map,
+                                        &last_sent_map,
                                         send_req.text,
+                                        replace_draft,
                                     )
                                     .await;
                                     let payload = match outcome {
                                         Ok(()) => channel_response::Payload::Sent(SentEvent { seq }),
-                                        Err(reason) => channel_response::Payload::SendFailed(
-                                            SendFailedEvent {
+                                        Err(SendError::Reason(reason)) => {
+                                            channel_response::Payload::SendFailed(SendFailedEvent {
                                                 seq,
                                                 reason: reason as i32,
-                                            },
-                                        ),
+                                                draft: None,
+                                            })
+                                        }
+                                        Err(SendError::HasDraft(draft)) => {
+                                            channel_response::Payload::SendFailed(SendFailedEvent {
+                                                seq,
+                                                reason: SendFailureReason::HasDraft as i32,
+                                                draft: Some(draft),
+                                            })
+                                        }
                                     };
                                     let _ = tx.send(ChannelResponse {
                                         id,
@@ -1291,15 +1466,18 @@ async fn run_channel_coordinator(
                                     });
                                     continue;
                                 };
-                                let known_action = feeds
+                                let known_adapter = feeds
                                     .get(&id)
-                                    .map(|active| active.adapter.stop_action());
+                                    .map(|active| Arc::clone(&active.adapter));
                                 let st = Arc::clone(&state);
                                 let cl = caller.clone();
                                 let tx = out_tx.clone();
+                                let unanswered_map = Arc::clone(&last_unanswered_user_by_sub);
+                                let last_sent_map = Arc::clone(&last_sent_text_by_sub);
+                                let stopped_map = Arc::clone(&stopped_returned_draft_by_sub);
                                 tokio::spawn(async move {
-                                    let action = match known_action {
-                                        Some(action) => action,
+                                    let adapter = match known_adapter {
+                                        Some(adapter) => Some(adapter),
                                         None => resolve_terminal_facts(&st, &reference)
                                             .await
                                             .and_then(|facts| {
@@ -1307,17 +1485,36 @@ async fn run_channel_coordinator(
                                                     .app
                                                     .as_deref()
                                                     .and_then(|app| st.chat_adapters.get(app))
-                                            })
-                                            .map_or(StopAction::Interrupt, |adapter| {
-                                                adapter.stop_action()
                                             }),
                                     };
+                                    let action = adapter
+                                        .as_ref()
+                                        .map_or(StopAction::Interrupt, |a| a.stop_action());
+                                    let hands_back =
+                                        adapter.as_ref().is_some_and(|a| a.hands_back());
                                     let outcome = stop_agent_turn_in_terminal(
                                         &st, &cl, &reference, action,
                                     )
                                     .await;
                                     let payload = match outcome {
                                         Ok(()) => {
+                                            if hands_back {
+                                                let returned = unanswered_map
+                                                    .lock()
+                                                    .ok()
+                                                    .and_then(|g| g.get(&id).cloned())
+                                                    .or_else(|| {
+                                                        last_sent_map
+                                                            .lock()
+                                                            .ok()
+                                                            .and_then(|g| g.get(&id).cloned())
+                                                    });
+                                                if let Some(text) = returned
+                                                    && let Ok(mut guard) = stopped_map.lock()
+                                                {
+                                                    guard.insert(id, text);
+                                                }
+                                            }
                                             channel_response::Payload::Stopped(StoppedEvent { seq })
                                         }
                                         Err(reason) => channel_response::Payload::StopFailed(

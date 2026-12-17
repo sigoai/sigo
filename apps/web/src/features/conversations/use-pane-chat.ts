@@ -1,4 +1,8 @@
-import type { ConversationState } from "@sigo/conversations/client";
+import type {
+  ConversationSendOptions,
+  ConversationSendOutcome,
+  ConversationState,
+} from "@sigo/conversations/client";
 import {
   chatAgent,
   missingChatSource,
@@ -6,7 +10,6 @@ import {
   type ConversationCommand,
   type ConversationEntry,
   type ConversationImageFailure,
-  type ConversationSendFailure,
   type ConversationConfigFailure,
   type ConversationStopFailure,
 } from "@sigo/conversations/contract";
@@ -53,7 +56,10 @@ export interface PaneChat {
   /** Opens the conversation again after an error. */
   readonly retry: () => void;
   /** Types a message into the terminal (paste plus Enter) while its Chat shows. */
-  readonly send: (text: string) => Promise<"sent" | ConversationSendFailure>;
+  readonly send: (
+    text: string,
+    options?: ConversationSendOptions,
+  ) => Promise<ConversationSendOutcome>;
   /** Stops the agent's turn with its own stop key while its Chat shows (SIGO-511). */
   readonly stop: () => Promise<"stopped" | ConversationStopFailure>;
   /** Answers a question the agent asked without stopping for it, in message `entry` (decision 0131). */
@@ -160,7 +166,8 @@ export function usePaneChat(
     // Without a client the state is `loading` too, but nothing connects: Chat cannot follow the terminal now.
     connecting: conversations !== undefined && conversation.status === "loading",
     retry: () => conversations?.retry(reference),
-    send: (text) => conversations?.send(reference, text) ?? Promise.resolve("not_open"),
+    send: (text, options) =>
+      conversations?.send(reference, text, options) ?? Promise.resolve("not_open"),
     stop: () => conversations?.stop(reference) ?? Promise.resolve("not_open"),
     answer: (entry, keys) =>
       conversations?.answer(reference, entry, keys) ?? Promise.resolve("not_open"),

@@ -29,7 +29,7 @@ use crate::conversations::adapter::{
 use crate::conversations::agy::resolve::{
     agy_transcript_path, detect_agy_version, find_agy_lock_for_pid,
 };
-use crate::conversations::agy::screen::detect_agy_screen;
+use crate::conversations::agy::screen::{detect_agy_screen, read_agy_input_draft};
 use crate::conversations::agy::settings::{
     AgySettingsTracker, agy_setting_command, read_initial_agy_config,
 };
@@ -167,6 +167,10 @@ impl ChatAdapter for AgyAdapter {
 
     fn detect_screen(&self, screen_text: &str) -> ScreenState {
         detect_agy_screen(screen_text)
+    }
+
+    fn read_input_draft(&self, screen_text: &str) -> Option<String> {
+        read_agy_input_draft(screen_text)
     }
 
     fn stop_action(&self) -> StopAction {

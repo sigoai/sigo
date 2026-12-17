@@ -222,3 +222,140 @@ mod tests {
         );
     }
 }
+
+fn is_agy_horizontal_rule(line: &str) -> bool {
+    let trimmed = line.trim();
+    trimmed.chars().count() >= 8 && trimmed.chars().all(|c| c == '─' || c == '━')
+}
+
+fn is_agy_dim_ansi_prefix(text: &str) -> bool {
+    let trimmed = text.trim_start_matches(' ');
+    trimmed.starts_with("\x1b[2m")
+        || trimmed.starts_with("\x1b[90m")
+        || trimmed.starts_with("\x1b[38;5;24")
+}
+
+fn is_agy_placeholder(body: &str) -> bool {
+    if body.is_empty() {
+        return true;
+    }
+    if body.starts_with("Try \"") && body.ends_with('"') {
+        return true;
+    }
+    if body.starts_with("Type / for commands") {
+        return true;
+    }
+    matches!(
+        body,
+        "Type a message..."
+            | "Type a message…"
+            | "Ask anything..."
+            | "Ask anything…"
+            | "Message Antigravity..."
+            | "Message Antigravity…"
+    )
+}
+
+fn strip_agy_box_sides(line: &str) -> &str {
+    let trimmed = line.trim();
+    let stripped = trimmed
+        .strip_prefix('│')
+        .or_else(|| trimmed.strip_prefix('┃'))
+        .unwrap_or(trimmed);
+    let stripped = stripped
+        .strip_suffix('│')
+        .or_else(|| stripped.strip_suffix('┃'))
+        .unwrap_or(stripped);
+    stripped.trim()
+}
+
+/// Extracts real user-typed draft text from Antigravity's input line, returning `None` when the
+/// screen is not at a normal input prompt or holds only empty/placeholder/dim text
+/// (ADR-0086, SIGO-1037).
+pub fn read_agy_input_draft(screen_text: &str) -> Option<String> {
+    if detect_agy_screen(screen_text) != ScreenState::Ready {
+        return None;
+    }
+    let lines: Vec<&str> = screen_text.lines().collect();
+    let window_start = lines.len().saturating_sub(ACTIVE_WINDOW_LINES * 2);
+    let prompt_rel = lines[window_start..]
+        .iter()
+        .rposition(|line| is_prompt_line(line))?;
+    let prompt_idx = window_start + prompt_rel;
+
+    let raw_line = strip_agy_box_sides(lines[prompt_idx]);
+    let after = raw_line
+        .strip_prefix('❯')
+        .or_else(|| raw_line.strip_prefix('>'))?;
+
+    if after.starts_with('\u{00a0}') || is_agy_dim_ansi_prefix(after) {
+        return None;
+    }
+
+    let first = after.trim();
+    let mut parts = Vec::new();
+    if !first.is_empty() {
+        if is_agy_placeholder(first) {
+            return None;
+        }
+        parts.push(first);
+    }
+
+    let has_top_rule = prompt_idx > 0 && is_agy_horizontal_rule(lines[prompt_idx - 1]);
+    if has_top_rule {
+        for &next_line in &lines[prompt_idx + 1..] {
+            if is_agy_horizontal_rule(next_line) {
+                break;
+            }
+            let cont = strip_agy_box_sides(next_line);
+            if !cont.is_empty() {
+                parts.push(cont);
+            }
+        }
+    }
+
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("\n"))
+    }
+}
+
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+
+    fn fixture(name: &str) -> String {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/conversations/agy/1.5.32/screens")
+            .join(name);
+        std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read fixture {}: {e}", path.display()))
+    }
+
+    #[test]
+    fn reads_agy_input_draft_and_ignores_empty_and_placeholders() {
+        assert_eq!(read_agy_input_draft(&fixture("normal.txt")), None);
+        assert_eq!(
+            read_agy_input_draft(&fixture("draft.txt")).as_deref(),
+            Some("refactor the lock watcher before")
+        );
+        assert_eq!(read_agy_input_draft(&fixture("trust_dialog.txt")), None);
+        assert_eq!(
+            read_agy_input_draft(&fixture("permission_prompt.txt")),
+            None
+        );
+
+        let boxed_placeholder = "╭──────────────────────────────╮\n│ > Type a message...          │\n╰──────────────────────────────╯\n";
+        assert_eq!(read_agy_input_draft(boxed_placeholder), None);
+
+        let boxed_draft = "╭──────────────────────────────╮\n│ > check presence lock        │\n╰──────────────────────────────╯\n";
+        assert_eq!(
+            read_agy_input_draft(boxed_draft).as_deref(),
+            Some("check presence lock")
+        );
+
+        let dim = "────────────────────────────────────────\n❯ \x1b[2mAsk anything...\x1b[0m\n────────────────────────────────────────\n";
+        assert_eq!(read_agy_input_draft(dim), None);
+    }
+}

@@ -26,7 +26,7 @@ use crate::conversations::claude::{
     TOOL_OUTPUT_MAX_CHARS, TOOL_OUTPUT_MAX_LINES, cut_output, first_string_value,
     format_unix_ms_iso, input_lines, kept_hunks, now_iso_utc, parse_ask_question,
 };
-use crate::conversations::codex_screen::detect_codex_screen;
+use crate::conversations::codex_screen::{detect_codex_screen, read_codex_input_draft};
 use crate::conversations::hooks::codex_permission_path;
 use crate::conversations::proc_files::open_files_for_pid;
 use crate::conversations::tail::{ActiveTail, TranscriptLineResult, entry_at};
@@ -297,6 +297,10 @@ impl ChatAdapter for CodexAdapter {
 
     fn detect_screen(&self, screen_text: &str) -> ScreenState {
         detect_codex_screen(screen_text)
+    }
+
+    fn read_input_draft(&self, screen_text: &str) -> Option<String> {
+        read_codex_input_draft(screen_text)
     }
 }
 

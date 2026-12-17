@@ -2,7 +2,6 @@ import { CHAT_AGENTS, missingChatSource } from "@sigo/conversations/contract";
 import {
   CHAT_ANSWER_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
-  CHAT_SEND_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   chatAgentName,
   chatAnswerKeys,
@@ -41,6 +40,7 @@ import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { mobileOfflineSnapshot } from "./security/offline-snapshot.ts";
 import { TerminalChatBanners } from "./terminal-chat-banners.tsx";
+import { TerminalChatDraftGuard, useTerminalChatDraftGuard } from "./terminal-chat-draft-guard.tsx";
 import { useTerminalChatImages } from "./terminal-chat-images.ts";
 import {
   CLIPBOARD_FAILURES,
@@ -183,6 +183,14 @@ export function TerminalChat({
     accessSignal: environment.access?.signal,
     onNotice: setNotice,
   });
+  const draftGuard = useTerminalChatDraftGuard({
+    client,
+    reference,
+    images: attachments.images,
+    onClearImages: attachments.remove,
+    onNotice: setNotice,
+    onTerminal,
+  });
   const now = useNow();
   const request = entry?.state === "blocked" && entry.request ? entry.request : undefined;
   // The question that was answered from here, which the conversation can still show open (decision 0131).
@@ -234,19 +242,6 @@ export function TerminalChat({
     reportViewing(viewing);
     return () => reportViewing(false);
   }, [viewing]);
-
-  async function send(text: string): Promise<boolean> {
-    setNotice("");
-    const ready = attachments.images.filter((image) => image.status === "ready");
-    const message = [...ready.map((image) => image.reference), text].filter(Boolean).join(" ");
-    const outcome = client ? await client.send(reference, message) : "not_open";
-    if (outcome === "sent") {
-      if (ready.length) attachments.remove(ready.map(({ id }) => id));
-      return true;
-    }
-    setNotice(CHAT_SEND_FAILURE_COPY[outcome]);
-    return false;
-  }
 
   /** Stops the agent's turn; when core saw no stop, says why and offers the terminal (SIGO-511). */
   async function stop(): Promise<void> {
@@ -395,7 +390,7 @@ export function TerminalChat({
         draft={draft}
         onDraftChange={setDraft}
         offlineSnapshot={saved}
-        onSend={send}
+        onSend={draftGuard.send}
         // Stop shows while core reports the agent working (SIGO-511).
         onStop={client && state.status === "open" && entry?.state === "working" ? stop : undefined}
         onKey={onKey}
@@ -439,6 +434,13 @@ export function TerminalChat({
             ? (track) => <TerminalSystemPaste plain onStart={() => startPaste(track)} />
             : undefined
         }
+      />
+      <TerminalChatDraftGuard
+        draft={draftGuard.draft}
+        replacing={draftGuard.replacing}
+        onReplace={() => void draftGuard.replace()}
+        onOpenTerminal={draftGuard.openTerminal}
+        onCancel={draftGuard.cancel}
       />
     </View>
   );
