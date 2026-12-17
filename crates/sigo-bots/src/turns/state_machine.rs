@@ -1,6 +1,21 @@
 use super::*;
+use crate::turn_machine::{
+    ToolCallStatus, ToolExecutionResultState, TurnEffect, TurnEvent, TurnSnapshot,
+    step as machine_step,
+};
 
 impl TurnEngine {
+    fn durable_state_for_bot(&self, bot_id: &str) -> Result<TurnSnapshot, TurnContextError> {
+        self.core
+            .turn_store
+            .load_bot_durable_state(bot_id)?
+            .ok_or_else(|| {
+                TurnContextError::Store(StoreError::Io(std::io::Error::other(
+                    "Bot durable state missing",
+                )))
+            })
+    }
+
     pub(super) async fn run_compaction_checkpoint(
         &self,
         bot_id: &str,
@@ -8,81 +23,55 @@ impl TurnEngine {
         instructions: Option<&str>,
     ) -> Result<CompactionMirrorRecord, TurnContextError> {
         let now_ms = self.core.now_ms();
+        let mut snapshot = self.durable_state_for_bot(bot_id)?;
         if let Some(tid) = active_turn_id {
-            let _ = self
-                .core
-                .turn_store
-                .set_turn_status(tid, "compacting", now_ms);
-        }
-
-        let prev_mirror = self.core.turn_store.get_compaction_mirror(bot_id)?;
-        let after_seq = prev_mirror.as_ref().map_or(0, |m| m.compacted_through_seq);
-        let items = self.core.bot_store.list_items(bot_id)?;
-        let any_tainted = self.core.turn_store.any_bot_turn_tainted(bot_id)?;
-        let prev_tainted = prev_mirror.as_ref().is_some_and(|m| m.tainted);
-
-        let mut max_seq = after_seq;
-        let mut lines = Vec::new();
-        for item in &items {
-            if item.seq <= after_seq {
-                continue;
+            let (next, effects) = machine_step(
+                snapshot,
+                TurnEvent::CompactionRequired {
+                    turn_id: tid.to_owned(),
+                },
+                UnixMs(now_ms),
+            )?;
+            for effect in &effects {
+                self.core.turn_store.apply_turn_effect(effect)?;
             }
-            max_seq = max_seq.max(item.seq);
-            match item.kind.as_str() {
-                "user_message" => lines.push(format!("[User]: {}", item.text)),
-                "assistant_message" => {
-                    let text: String = item
-                        .parts
-                        .iter()
-                        .filter(|p| p.kind == "text")
-                        .map(|p| p.text.as_str())
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    if !text.is_empty() {
-                        lines.push(format!("[Assistant]: {text}"));
-                    }
-                }
-                _ => {}
-            }
+            snapshot = next;
         }
-        let transcript_text = lines.join("\n");
-        let candidates = extract_constraint_candidates(&transcript_text);
-        let existing_constraints = prev_mirror
-            .as_ref()
-            .map(|m| m.constraints.as_slice())
-            .unwrap_or(&[]);
-        let verified = verify_constraint_candidates(
-            &candidates,
-            &transcript_text,
-            now_ms,
-            existing_constraints,
-        );
-        let summary = format_compaction_summary(
-            prev_mirror.as_ref().map(|m| m.summary.as_str()),
-            &transcript_text,
-            &verified,
-            instructions,
-        );
-        let next_epoch = prev_mirror.as_ref().map_or(1, |m| m.compaction_epoch + 1);
+        let (next, effects) = machine_step(
+            snapshot,
+            TurnEvent::CompactionCommit {
+                turn_id: active_turn_id.map(ToOwned::to_owned),
+                instructions: instructions.map(ToOwned::to_owned),
+                candidates: Vec::new(),
+            },
+            UnixMs(self.core.now_ms()),
+        )?;
 
         // Deterministic SIGKILL crash-injection boundary #4: during compaction before commit!
         wait_at_barrier("during_compaction").await;
 
-        let record = CompactionMirrorRecord {
-            bot_id: bot_id.to_owned(),
-            compaction_epoch: next_epoch,
-            summary,
-            constraints: verified,
-            compacted_through_seq: max_seq,
-            tainted: prev_tainted || any_tainted,
-            updated_at: self.core.now_ms(),
-        };
-        let ts = self.core.turn_store.clone();
-        let active_owned = active_turn_id.map(ToOwned::to_owned);
-        Ok(tokio::task::spawn_blocking(move || {
-            ts.commit_compaction_checkpoint(record, active_owned.as_deref())
+        let mut committed = None;
+        for effect in &effects {
+            if let TurnEffect::CommitCompactionCheckpoint { record, .. } = effect {
+                committed = Some(record.clone());
+            }
+            self.core.turn_store.apply_turn_effect(effect)?;
+        }
+        let _ = next;
+        let record = committed.ok_or_else(|| {
+            TurnContextError::Store(StoreError::Io(std::io::Error::other(
+                "compaction machine produced no checkpoint effect",
+            )))
+        })?;
+        Ok(CompactionMirrorRecord {
+            bot_id: record.bot_id,
+            compaction_epoch: record.compaction_epoch,
+            summary: record.summary,
+            constraints: record.constraints,
+            compacted_through_seq: record.compacted_through_seq,
+            tainted: record.tainted,
+            updated_at: record.updated_at,
         })
-        .await??)
     }
 
     pub(super) async fn start_retry_turn_from_card(
@@ -134,61 +123,76 @@ impl TurnEngine {
             let call_id = call.pi_tool_call_id.clone();
             let args: Value =
                 serde_json::from_str(&call.args_json).unwrap_or_else(|_| serde_json::json!({}));
-
-            // Check idempotency again before executing (guarantee zero double-execution!).
-            let current_row = self
-                .core
-                .turn_store
-                .get_tool_call(&bot_id, &call_id)
-                .ok()
-                .flatten();
-            let should_execute = current_row.as_ref().is_some_and(|r| r.status == "parked");
-
-            if should_execute {
-                let now_ms = self.core.now_ms();
-                let _ = self.core.turn_store.record_tool_in_flight(
-                    &bot_id,
-                    &call_id,
-                    &turn_id,
-                    &call.tool_name,
-                    call.effect_class,
-                    &call.args_json,
-                    &call.args_hash,
-                    resumed.turn.tainted,
-                    now_ms,
-                );
-                wait_at_barrier("before_tool_exec").await;
-
-                let executed = self
-                    .execute_registered_tool(
-                        &bot_id,
-                        &turn_id,
-                        &call_id,
-                        &call.tool_name,
-                        &args,
-                        resumed.turn.tainted,
-                    )
-                    .await;
-
-                wait_at_barrier("after_tool_exec_before_commit").await;
-
-                let _ = self.core.turn_store.record_tool_committed(
-                    &bot_id,
-                    &call_id,
-                    &turn_id,
-                    &call.tool_name,
-                    &executed.result,
-                    executed.tainted_output,
-                    self.core.now_ms(),
-                );
-                if executed.documents_updated
-                    && let Ok(Some(bot)) = self.core.bot_store.get_bot(&bot_id)
-                    && let Ok(docs) = self.load_documents(&bot)
+            if let Ok(snapshot) = self.durable_state_for_bot(&bot_id) {
+                let event = TurnEvent::ToolCall {
+                    turn_id: turn_id.clone(),
+                    call_id: call_id.clone(),
+                    tool_name: call.tool_name.clone(),
+                    effect: call.effect_class,
+                    args: args.clone(),
+                    approved_for_call: true,
+                    expires_at: None,
+                };
+                if let Ok((next, effects)) =
+                    machine_step(snapshot, event, UnixMs(self.core.now_ms()))
                 {
-                    self.emit_documents_updated(&bot, &docs);
-                }
-                if let Some(receipt) = executed.memory_receipt {
-                    self.push_live_activity(&bot_id, receipt);
+                    let should_execute = effects
+                        .iter()
+                        .any(|effect| matches!(effect, TurnEffect::RecordToolInFlight { .. }));
+                    if should_execute {
+                        if let Some(effect) = effects
+                            .iter()
+                            .find(|effect| matches!(effect, TurnEffect::RecordToolInFlight { .. }))
+                        {
+                            let _ = self.core.turn_store.apply_turn_effect(effect);
+                        }
+                        wait_at_barrier("before_tool_exec").await;
+
+                        let executed = self
+                            .execute_registered_tool(
+                                &bot_id,
+                                &turn_id,
+                                &call_id,
+                                &call.tool_name,
+                                &args,
+                                resumed.turn.tainted,
+                            )
+                            .await;
+
+                        wait_at_barrier("after_tool_exec_before_commit").await;
+
+                        let committed = TurnEvent::ToolCallCommitted {
+                            turn_id: turn_id.clone(),
+                            call_id: call_id.clone(),
+                            tool_name: call.tool_name.clone(),
+                            result: ToolExecutionResultState {
+                                text: executed.result.text.clone(),
+                                is_error: executed.result.is_error,
+                                details: executed.result.details.clone(),
+                            },
+                            tainted_output: executed.tainted_output,
+                        };
+                        if let Ok((_, commit_effects)) =
+                            machine_step(next, committed, UnixMs(self.core.now_ms()))
+                        {
+                            for effect in &commit_effects {
+                                let _ = self.core.turn_store.apply_turn_effect(effect);
+                            }
+                        }
+                        if executed.documents_updated
+                            && let Ok(Some(bot)) = self.core.bot_store.get_bot(&bot_id)
+                            && let Ok(docs) = self.load_documents(&bot)
+                        {
+                            self.emit_documents_updated(&bot, &docs);
+                        }
+                        if let Some(receipt) = executed.memory_receipt {
+                            self.push_live_activity(&bot_id, receipt);
+                        }
+                    } else {
+                        for effect in &effects {
+                            let _ = self.core.turn_store.apply_turn_effect(effect);
+                        }
+                    }
                 }
             }
         }
@@ -609,41 +613,6 @@ impl TurnEngine {
     ) -> bool {
         let now_ms = self.core.now_ms();
 
-        // 1. Check write-ahead idempotency table FIRST.
-        if let Ok(Some(existing)) = self.core.turn_store.get_tool_call(bot_id, &call.id) {
-            match existing.status.as_str() {
-                "committed" => {
-                    // Already executed & committed: NEVER re-execute!
-                    return false;
-                }
-                "uncertain" | "in_flight" => {
-                    // Interrupted side-effecting tool: NEVER silently re-execute!
-                    let uncertain_res = ToolExecutionResult {
-                        text: format!(
-                            "Tool '{}' outcome is unknown (outcome_unknown) because Runtime restarted mid-execution; it was not re-executed.",
-                            call.name
-                        ),
-                        is_error: true,
-                        details: Some(serde_json::json!({ "code": "outcome_unknown" })),
-                    };
-                    let _ = self.core.turn_store.record_tool_committed(
-                        bot_id,
-                        &call.id,
-                        turn_id,
-                        &call.name,
-                        &uncertain_res,
-                        false,
-                        now_ms,
-                    );
-                    return false;
-                }
-                "parked" if preapproved_call_id != Some(call.id.as_str()) => {
-                    return true;
-                }
-                _ => {}
-            }
-        }
-
         let Some(effect) = tool_effect_for_name(&call.name) else {
             let blocked = ToolExecutionResult {
                 text: format!("Tool '{}' is not allowed on Bot brain path.", call.name),
@@ -669,75 +638,36 @@ impl TurnEngine {
             return false;
         };
 
-        // Load authoritative durable taint state (turn.tainted || compaction_mirror.tainted).
-        let turn_tainted = self
-            .core
-            .turn_store
-            .get_turn(turn_id)
-            .ok()
-            .flatten()
-            .is_some_and(|t| t.tainted);
-        let mirror_tainted = self
-            .core
-            .turn_store
-            .get_compaction_mirror(bot_id)
-            .ok()
-            .flatten()
-            .is_some_and(|m| m.tainted);
-        let effective_tainted = turn_tainted || mirror_tainted;
-
-        let args_json = canonical_json(&call.arguments);
-        let args_hash = compute_tool_args_hash(bot_id, &call.name, &call.arguments);
-
-        // 2. Evaluate CapabilityGate BEFORE executing any side effect.
-        match evaluate_capability_gate(&CapabilityGateRequest {
-            bot_id,
-            turn_id,
-            call_id: &call.id,
-            tool_name: &call.name,
+        let Ok(Some(snapshot)) = self.core.turn_store.load_bot_durable_state(bot_id) else {
+            return false;
+        };
+        let event = TurnEvent::ToolCall {
+            turn_id: turn_id.to_owned(),
+            call_id: call.id.clone(),
+            tool_name: call.name.clone(),
             effect,
-            args: &call.arguments,
-            tainted: effective_tainted,
+            args: call.arguments.clone(),
             approved_for_call: preapproved_call_id == Some(call.id.as_str()),
-        }) {
-            CapabilityGateDecision::ParkForDecision {
-                rule_id,
-                rule_label,
-                title,
-                action_command,
-                detail,
-                signal_key,
-                intent_hash,
-            } => {
-                let card_payload = serde_json::json!({
-                    "title": title,
-                    "ruleId": rule_id,
-                    "ruleLabel": rule_label,
-                    "actionCommand": action_command,
-                    "detail": detail,
-                    "signalKey": signal_key,
-                    "toolName": call.name,
-                });
-                let park_input = ParkTurnDecisionInput {
-                    bot_id: bot_id.to_owned(),
-                    turn_id: turn_id.to_owned(),
-                    call_id: call.id.clone(),
-                    tool_name: call.name.clone(),
-                    effect,
-                    args_json,
-                    args_hash,
-                    tainted_at_call: effective_tainted,
-                    signal_key,
-                    intent_hash,
-                    card_payload,
-                    expires_at: None,
-                    now_ms,
-                };
-                let ts = self.core.turn_store.clone();
-                if let Ok(Ok(Some(parked))) =
-                    tokio::task::spawn_blocking(move || ts.park_turn_for_decision(park_input)).await
+            expires_at: None,
+        };
+        let Ok((next, effects)) = machine_step(snapshot.clone(), event, UnixMs(now_ms)) else {
+            return false;
+        };
+
+        if effects
+            .iter()
+            .any(|effect| matches!(effect, TurnEffect::ParkTurn { .. }))
+        {
+            for effect in &effects {
+                if let TurnEffect::ParkTurn {
+                    card, card_item, ..
+                } = effect
                 {
-                    if let Some(item) = parked.card_item {
+                    let _ = self.core.turn_store.apply_turn_effect(effect);
+                    if let Some(item_state) = card_item
+                        && let Ok(Some(item)) =
+                            self.core.turn_store.find_item_by_id(bot_id, &item_state.id)
+                    {
                         let rev = self.next_revision();
                         self.emit_event(
                             "conversation_item",
@@ -751,76 +681,101 @@ impl TurnEngine {
                             }),
                         );
                     }
-                    let rev = self.next_revision();
-                    self.emit_event(
-                        "decision_card_updated",
-                        rev,
-                        Some(bot_id),
-                        &serde_json::json!({
-                            "kind": "decision_card_updated",
-                            "revision": rev,
-                            "botId": bot_id,
-                            "card": parked.card,
-                            "bot": bot_summary_to_json(&parked.bot),
-                        }),
-                    );
+                    if let Ok(Some(card_view)) = self.core.turn_store.get_decision_card(&card.id)
+                        && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id)
+                    {
+                        let rev = self.next_revision();
+                        self.emit_event(
+                            "decision_card_updated",
+                            rev,
+                            Some(bot_id),
+                            &serde_json::json!({
+                                "kind": "decision_card_updated",
+                                "revision": rev,
+                                "botId": bot_id,
+                                "card": card_view,
+                                "bot": bot_summary_to_json(&bot),
+                            }),
+                        );
+                    }
                     self.emit_bots_updated();
                 }
-                return true;
             }
-            CapabilityGateDecision::Allow => {}
+            return true;
         }
 
-        // 3. Phase 1: Write-ahead SQLite WAL commit (`in_flight`) BEFORE invoking side effect.
-        let _ = self.core.turn_store.record_tool_in_flight(
-            bot_id,
-            &call.id,
-            turn_id,
-            &call.name,
-            effect,
-            &args_json,
-            &args_hash,
-            effective_tainted,
-            now_ms,
-        );
-
-        // Deterministic SIGKILL crash-injection boundary #1: after WAL intent, BEFORE side effect!
-        wait_at_barrier("before_tool_exec").await;
-
-        // 4. Phase 2: Execute the tool.
-        let executed = self
-            .execute_registered_tool(
-                bot_id,
-                turn_id,
-                &call.id,
-                &call.name,
-                &call.arguments,
-                effective_tainted,
+        if effects.iter().any(|effect| {
+            matches!(
+                effect,
+                TurnEffect::RecordToolOutcomeUnknown { .. } | TurnEffect::ReplayToolResult { .. }
             )
-            .await;
+        }) {
+            for effect in &effects {
+                let _ = self.core.turn_store.apply_turn_effect(effect);
+            }
+            return false;
+        }
 
-        // Deterministic SIGKILL crash-injection boundary #2: AFTER side effect, BEFORE result commit!
-        wait_at_barrier("after_tool_exec_before_commit").await;
-
-        // 5. Phase 3: Durable result commit + optional memory receipt & document update broadcast.
-        let _ = self.core.turn_store.record_tool_committed(
-            bot_id,
-            &call.id,
-            turn_id,
-            &call.name,
-            &executed.result,
-            executed.tainted_output,
-            self.core.now_ms(),
-        );
-        if executed.documents_updated
-            && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id)
-            && let Ok(docs) = self.load_documents(&bot)
+        if let Some(in_flight_effect) = effects
+            .iter()
+            .find(|effect| matches!(effect, TurnEffect::RecordToolInFlight { .. }))
         {
-            self.emit_documents_updated(&bot, &docs);
+            let _ = self.core.turn_store.apply_turn_effect(in_flight_effect);
+
+            // Deterministic SIGKILL crash-injection boundary #1: after WAL intent, BEFORE side effect!
+            wait_at_barrier("before_tool_exec").await;
+
+            let effective_tainted = snapshot.turn(turn_id).is_some_and(|turn| turn.tainted)
+                || snapshot
+                    .compaction_mirror
+                    .as_ref()
+                    .is_some_and(|mirror| mirror.tainted);
+            let executed = self
+                .execute_registered_tool(
+                    bot_id,
+                    turn_id,
+                    &call.id,
+                    &call.name,
+                    &call.arguments,
+                    effective_tainted,
+                )
+                .await;
+
+            // Deterministic SIGKILL crash-injection boundary #2: AFTER side effect, BEFORE result commit!
+            wait_at_barrier("after_tool_exec_before_commit").await;
+
+            let committed = TurnEvent::ToolCallCommitted {
+                turn_id: turn_id.to_owned(),
+                call_id: call.id.clone(),
+                tool_name: call.name.clone(),
+                result: ToolExecutionResultState {
+                    text: executed.result.text.clone(),
+                    is_error: executed.result.is_error,
+                    details: executed.result.details.clone(),
+                },
+                tainted_output: executed.tainted_output,
+            };
+            if let Ok((_, commit_effects)) =
+                machine_step(next, committed, UnixMs(self.core.now_ms()))
+            {
+                for effect in &commit_effects {
+                    let _ = self.core.turn_store.apply_turn_effect(effect);
+                }
+            }
+            if executed.documents_updated
+                && let Ok(Some(bot)) = self.core.bot_store.get_bot(bot_id)
+                && let Ok(docs) = self.load_documents(&bot)
+            {
+                self.emit_documents_updated(&bot, &docs);
+            }
+            if let Some(receipt) = executed.memory_receipt {
+                self.push_live_activity(bot_id, receipt);
+            }
+            return false;
         }
-        if let Some(receipt) = executed.memory_receipt {
-            self.push_live_activity(bot_id, receipt);
-        }
-        false
+
+        snapshot
+            .tool_call(bot_id, &call.id)
+            .is_some_and(|existing| existing.status == ToolCallStatus::Parked)
     }
 }

@@ -50,10 +50,7 @@ use uuid::Uuid;
 
 use self::adapters::is_session_resume_error_text;
 use self::adapters::mcp_bridge::{BoxMcpToolFuture, McpToolCallResult, McpToolExecutor};
-use self::compaction::{
-    CompactionMirrorRecord, estimate_tokens, extract_constraint_candidates,
-    format_compaction_summary, render_compaction_mirror_section, verify_constraint_candidates,
-};
+use self::compaction::{CompactionMirrorRecord, estimate_tokens, render_compaction_mirror_section};
 use self::provider::{
     BrainMessage, BrainToolSpec, ModelToolCall, ProviderFailure, ProviderInvokeRequest,
     ProviderStepOutcome, ProviderStreamEvent, ResolvedBrainTarget, invoke_brain_provider,
@@ -99,6 +96,8 @@ enum TurnContextError {
     Store(#[from] StoreError),
     #[error(transparent)]
     Task(#[from] JoinError),
+    #[error(transparent)]
+    Machine(#[from] crate::turn_machine::TurnError),
 }
 
 impl IntoDomainError for TurnContextError {

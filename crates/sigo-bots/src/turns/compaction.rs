@@ -20,7 +20,8 @@ pub struct ConstraintLedgerEntry {
 }
 
 /// Unverified constraint candidate prior to verbatim transcript verification.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ConstraintCandidate {
     pub id: Option<String>,
     pub text: String,

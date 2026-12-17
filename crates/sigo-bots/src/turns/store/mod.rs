@@ -4,6 +4,7 @@
 
 mod cards;
 mod helpers;
+mod machine;
 mod recovery;
 mod tools;
 mod turns;
