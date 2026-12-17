@@ -7,6 +7,8 @@ date: 2026-12-10
 
 # 0109 Chat agent settings and commands: the agent's own settings as selectors in the web composer, and its / commands on web and the phone
 
+> Partly superseded by [ADR-0086](../../adr/0086-chat-view-over-the-agents-own-program.md) (2026-12-17): the Chat bridge is removed, so no agent reports settings or commands through ACP. Settings follow [0114](./0114-chat-agent-settings-and-text-size.md); the `/` menu and the phone command picker still apply to the commands each adapter knows.
+
 ## Background
 
 An agent driven by a Chat bridge reports what it offers beyond messages through ACP: its settings (`configOptions`: agy 1.5.27 reports model, thinking level and mode) and its slash commands (`available_commands_update`: agy reports 112, one name twice). Sigo should not hard-code any of them, since each agent and version offers different ones. No board draws settings, or a `/` menu on the phone. Boards [ChatComposer](../ChatComposer.dc.html), [IOSChat](../IOSChat.dc.html).
