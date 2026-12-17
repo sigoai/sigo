@@ -2,60 +2,11 @@ import { describe, expect, test } from "vitest";
 
 import {
   buildFilteredTree,
-  createFilesChannelClient,
   createFilesTreeModel,
-  FilesClientError,
   formatFilesFilterCount,
   splitHighlightSegments,
-  type FilesClientTransportEvents,
-  type FilesSearchChunk,
 } from "./client.ts";
-import {
-  decodeFilesFrame,
-  encodeFilesFrame,
-  type FilesRequestHeader,
-  type FilesResponseHeader,
-  type FilesSearchEntry,
-} from "./contract.ts";
-
-function createInMemoryTransport() {
-  const sent: FilesRequestHeader[] = [];
-  let events: FilesClientTransportEvents | undefined;
-  let closed = false;
-
-  const connect = (nextEvents: FilesClientTransportEvents) => {
-    events = nextEvents;
-    queueMicrotask(() => {
-      if (closed) return;
-      nextEvents.open();
-      nextEvents.message(
-        encodeFilesFrame({
-          id: 0,
-          op: "hello",
-          version: 1,
-          maxFrameBytes: 1024 * 1024,
-          maxConcurrentOps: 8,
-        }),
-      );
-    });
-    return {
-      send(bytes: Uint8Array<ArrayBuffer>) {
-        sent.push(decodeFilesFrame(bytes, "up").header);
-      },
-      close() {
-        closed = true;
-      },
-    };
-  };
-
-  return {
-    sent,
-    connect,
-    pushDown(header: FilesResponseHeader) {
-      events?.message(encodeFilesFrame(header));
-    },
-  };
-}
+import type { FilesSearchEntry } from "./contract.ts";
 
 describe("Files filter projection & client search", () => {
   test("buildFilteredTree preserves hierarchy, merges single-child folder chains, and projects match spans", () => {
@@ -149,85 +100,6 @@ describe("Files filter projection & client search", () => {
     expect(formatFilesFilterCount(1, false)).toBe("1 file");
     expect(formatFilesFilterCount(4, false)).toBe("4 files");
     expect(formatFilesFilterCount(3_420, true)).toBe("2,000+");
-  });
-
-  test("FilesChannelClient.search streams chunks, rejects out-of-order seq, and sends cancel on abort", async () => {
-    const transport = createInMemoryTransport();
-    const client = createFilesChannelClient({ connect: transport.connect });
-
-    try {
-      const receivedChunks: FilesSearchChunk[] = [];
-      const searchPromise = client.search("root-1", "pane", {
-        onChunk: (chunk) => receivedChunks.push(chunk),
-      });
-
-      await new Promise((r) => setTimeout(r, 10));
-      const req = transport.sent.find((frame) => frame.op === "search");
-      expect(req).toMatchObject({ op: "search", root: "root-1", query: "pane" });
-      if (!req || req.op !== "search") throw new Error("Expected search request");
-
-      transport.pushDown({
-        id: req.id,
-        op: "search.chunk",
-        root: "root-1",
-        seq: 0,
-        entries: [{ path: "apps/web/pane-a.ts", kind: "file", matches: [[9, 13]] }],
-        ancestors: ["apps", "apps/web"],
-        done: false,
-        totalMatches: 2,
-        truncated: false,
-      });
-      transport.pushDown({
-        id: req.id,
-        op: "search.chunk",
-        root: "root-1",
-        seq: 1,
-        entries: [{ path: "docs/pane-b.md", kind: "file", matches: [[5, 9]] }],
-        ancestors: ["docs"],
-        done: true,
-        totalMatches: 2,
-        truncated: false,
-      });
-
-      const reply = await searchPromise;
-      expect(receivedChunks).toHaveLength(2);
-      expect(reply.entries.map((e) => e.path)).toEqual(["apps/web/pane-a.ts", "docs/pane-b.md"]);
-      expect(reply.ancestors).toEqual(["apps", "apps/web", "docs"]);
-      expect(reply.totalMatches).toBe(2);
-      expect(reply.truncated).toBe(false);
-
-      // Aborting an in-flight search rejects with cancelled and sends cancel frame.
-      const abort = new AbortController();
-      const cancelledPromise = client.search("root-1", "slow", { signal: abort.signal });
-      await new Promise((r) => setTimeout(r, 10));
-      const slowReq = transport.sent.find((f) => f.op === "search" && f.query === "slow");
-      expect(slowReq).toBeDefined();
-      abort.abort();
-      await expect(cancelledPromise).rejects.toMatchObject({ code: "cancelled" });
-      expect(transport.sent.some((f) => f.op === "cancel" && f.targetId === slowReq?.id)).toBe(
-        true,
-      );
-
-      // Out-of-order chunk seq rejects with protocol_error.
-      const badPromise = client.search("root-1", "bad-seq");
-      await new Promise((r) => setTimeout(r, 10));
-      const badReq = transport.sent.find((f) => f.op === "search" && f.query === "bad-seq");
-      if (!badReq || badReq.op !== "search") throw new Error("Expected bad-seq request");
-      transport.pushDown({
-        id: badReq.id,
-        op: "search.chunk",
-        root: "root-1",
-        seq: 2,
-        entries: [],
-        ancestors: [],
-        done: true,
-        totalMatches: 0,
-        truncated: false,
-      });
-      await expect(badPromise).rejects.toBeInstanceOf(FilesClientError);
-    } finally {
-      client.dispose();
-    }
   });
 
   test("FilesTreeModel narrows tree in place on filter and restores expansion and scroll on close", () => {

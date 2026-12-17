@@ -11,7 +11,6 @@ import { filesResponseHeaderSchema, type FilesResponseHeader } from "./protocol-
 
 export {
   FILES_CHANNEL_CONTENT_TYPE,
-  FILES_CHANNEL_PATH,
   FILES_CHANNEL_PROTOCOL,
   FILES_CHANNEL_VERSION,
   FILES_CHUNK_BYTES,

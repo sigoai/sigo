@@ -19,7 +19,7 @@ import {
   type FilesRequestOptions,
   type FilesTerminalResolveOptions,
   type FilesTerminalResolveReply,
-} from "./files-channel-client-types.ts";
+} from "./files-client-types.ts";
 import {
   mapProtoDirEntry,
   mapProtoRootInfo,

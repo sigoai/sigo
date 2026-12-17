@@ -17,11 +17,7 @@ import {
   type UpstreamRecord,
 } from "@sigo/terminals/contract";
 
-import {
-  EnvironmentError,
-  type EnvironmentConnection,
-  type StreamChannel,
-} from "./environment/connection.ts";
+import { EnvironmentError, type EnvironmentConnection } from "./environment/connection.ts";
 
 // Mobile terminal data channel (ADR-0028, SIGO-294): uses the same binary records as Web over an end-to-end encrypted Relay tunnel
 // directly to the local data channel on the computer. One channel and one mount per terminal screen; raw bytes go straight to native
@@ -131,12 +127,8 @@ function unmountedError(reason: Extract<DownstreamRecord, { kind: "unmounted" }>
 }
 
 /** Open a records stream on the existing Computer channel. */
-export async function openObserveTunnel(
-  environment: EnvironmentConnection,
-  signal: AbortSignal,
-  channel: StreamChannel = "terminal",
-) {
-  const records = await environment.openRecords(signal, channel);
+export async function openObserveTunnel(environment: EnvironmentConnection, signal: AbortSignal) {
+  const records = await environment.openRecords(signal);
   if (records.head.status === 200) return records;
   records.close();
   throw new EnvironmentError(records.head.status);

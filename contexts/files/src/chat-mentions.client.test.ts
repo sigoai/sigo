@@ -7,7 +7,7 @@ import {
   chatListedFolder,
   chatMention,
 } from "./client/chat-mentions.ts";
-import type { FilesChannelClient } from "./client/files-channel-client.ts";
+import type { FilesChannelClient } from "./client/files-client-types.ts";
 
 describe("chatMention", () => {
   test("is relative to the agent's folder when the file is inside it", () => {
