@@ -405,4 +405,14 @@ describe("DeskSettingsNav account card", () => {
     });
     expect(card.querySelector('[data-slot="notice-dot"]')).not.toBeNull();
   });
+
+  test("General carries a dot while a module of this computer is degraded", async () => {
+    renderInDesktop(
+      <DeskSettingsNav section="account" sections={["general", "account"]} computerNotice />,
+    );
+    const general = await screen.findByRole("link", {
+      name: "General, this computer needs attention",
+    });
+    expect(general.querySelector('[data-slot="notice-dot"]')).not.toBeNull();
+  });
 });

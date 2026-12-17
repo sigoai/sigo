@@ -121,6 +121,15 @@ export class UnixHostDaemon {
     this.#follow();
   }
 
+  /** The person asked to go online: start over without the remaining backoff. */
+  retry(): void {
+    if (!this.#launched) return this.launch();
+    this.#spawnAfter = 0;
+    this.#consecutiveExits = 0;
+    this.#connection.restart();
+    this.#follow();
+  }
+
   /** Stop only a Desktop-owned foreground Rust daemon; never touch external/CLI/OS daemons. */
   async stop(): Promise<void> {
     const child = this.#child;
