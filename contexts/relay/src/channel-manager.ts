@@ -1,13 +1,7 @@
 import type { Session, Stream } from "@sigo/secure-channel";
-import { z } from "zod";
 
-import {
-  decodeChannelJson,
-  encodeChannelJson,
-  openChannelStream,
-  readChannelStream,
-  readChannelJson,
-} from "./channel-stream.ts";
+import { openChannelStream, readChannelStream, readChannelJson } from "./channel-stream.ts";
+import type { ChannelTopic } from "./channel-topic.ts";
 import {
   CHANNEL_PING_PATH,
   MOBILE_CHANNEL_IDLE_MS,
@@ -15,13 +9,12 @@ import {
   type TopicCursor,
 } from "./contract.ts";
 import { RelayCloseError } from "./data-carrier.ts";
-import type { ChannelTopic, TopicState } from "./topic.ts";
+import type { TopicState } from "./topic.ts";
 
 const HEARTBEAT_MS = 15_000;
 const DEAD_MS = 30_000;
 const RETRY_MAX_MS = 30_000;
 const IDLE_MS = 2_000;
-const pathSchema = z.object({ path: z.string() });
 
 export * from "./channel-manager-state.ts";
 import { createChannelOperations } from "./channel-manager-operations.ts";
@@ -63,11 +56,8 @@ function stop(target: Entry, preserve = false) {
 }
 
 export function createChannelManager(options: ChannelManagerOptions): ChannelManager {
-  const { readTopic, readProtoTopic, requestTopic, retryTopic, resumeTopics } = channelTopics(
-    (environmentId, phase) => options.mark?.(environmentId, phase),
-    options.openProtoTopic
-      ? (session, topic, cursor, signal) => options.openProtoTopic?.(session, topic, cursor, signal)
-      : undefined,
+  const { requestTopic, readEarlyTopic, resumeTopics } = channelTopics((environmentId, phase) =>
+    options.mark?.(environmentId, phase),
   );
   const entries = new Map<string, Entry>();
   let foreground = true;
@@ -182,12 +172,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     const attempt: Attempt = { controller: new AbortController() };
     target.attempt = attempt;
     const early = [...target.topics.values()].find(({ definition }) => definition.early);
-    const intent = early && {
-      operation: early.definition.path,
-      payload: encodeChannelJson(
-        early.definition.request?.(early.state.cursor) ?? { cursor: early.state.cursor },
-      ),
-    };
+    const intent = early?.definition.early?.intent(early.state.cursor);
     const { signal } = attempt.controller;
     attempt.ready = Promise.resolve()
       .then(async () => {
@@ -210,30 +195,17 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         signal.addEventListener("abort", () => clearTimeout(earlyTimeout), { once: true });
         session.onStream((stream) => {
           const topic = waitingEarly;
-          if (!topic) return stream.reset();
-          if (options.acceptProtoEarlyTopic) {
-            const publications = options.acceptProtoEarlyTopic(
-              stream,
-              topic.definition,
-              topic.state.cursor,
-              signal,
-            );
-            if (publications) {
-              waitingEarly = undefined;
-              clearTimeout(earlyTimeout);
-              stream.close();
-              void readProtoTopic(target, attempt, topic, publications, stream);
-              return;
-            }
-          }
-          const route = pathSchema.safeParse(decodeChannelJson(stream.options.metadata));
-          if (!route.success || route.data.path !== topic.definition.path) return stream.reset();
+          // Accept here rather than while reading, so an unrelated stream cannot use up the wait.
+          const publications = topic?.definition.early?.accept(stream, topic.state.cursor, signal);
+          if (!topic || !publications) return stream.reset();
           waitingEarly = undefined;
           clearTimeout(earlyTimeout);
+          if (target.topics.get(topic.definition.key) !== topic) return stream.reset();
           stream.close();
-          void readTopic(target, attempt, topic, stream, true).catch(() =>
-            retryTopic(target, attempt, topic),
-          );
+          readEarlyTopic(target, attempt, topic, (reading) => {
+            reading.addEventListener("abort", () => stream.reset(), { once: true });
+            return publications;
+          });
         });
         if (connected.approval) {
           update(target, { status: "pending-approval" });
@@ -248,7 +220,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         }
         if (options.mobile) heartbeat(target, attempt, true);
         for (const topic of target.topics.values()) {
-          if (topic !== first) requestTopic(target, attempt, session, topic);
+          if (topic !== first) requestTopic(target, attempt, topic);
         }
         return session;
       })
@@ -324,7 +296,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     ) {
       const target = entry(environmentId);
       // The definition identity fixes the value type of a shared topic binding.
-      const key = definition.key ?? definition.path;
+      const { key } = definition;
       const existing = target.topics.get(key);
       if (existing && existing.definition !== definition)
         throw new Error("Conflicting topic definition.");
@@ -340,7 +312,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         const erased = topic as TopicBinding<unknown>;
         target.topics.set(key, erased);
         if (target.state.status === "live" && target.attempt?.session)
-          requestTopic(target, target.attempt, target.attempt.session, erased);
+          requestTopic(target, target.attempt, erased);
       }
       void start(target).catch(() => {});
       return () => {
@@ -348,7 +320,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         if (topic.listeners.size || target.topics.get(key) !== topic) return;
         target.topics.delete(key);
         clearTimeout(topic.retry);
-        topic.stream?.reset();
+        topic.reading?.abort();
         idle(target);
       };
     },

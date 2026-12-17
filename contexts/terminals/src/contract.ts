@@ -36,7 +36,6 @@ export * from "./records/reader.ts";
 export * from "./records/writer.ts";
 
 /** Local-owner staging for a native Desktop screenshot. The path only ever goes to the pending terminal action. */
-export const TERMINAL_SCREENSHOT_STAGE_PATH = "/api/terminal/stage-screenshot";
 const MAX_SCREENSHOT_BASE64_BYTES = 4 * Math.ceil(MAX_TERMINAL_IMAGE_BYTES / 3);
 export const MAX_SCREENSHOT_STAGE_BODY_BYTES: number = MAX_SCREENSHOT_BASE64_BYTES + 4096;
 export const terminalScreenshotStageSchema: z.ZodObject<{
@@ -54,7 +53,6 @@ export const terminalScreenshotStageReplySchema: z.ZodObject<{ path: z.ZodString
 
 export const MAX_TERMINAL_INPUT_BYTES = 2304;
 
-export const FINISHED_TERMINAL_SCREEN_PATH = "/api/terminal/snapshot";
 export const finishedTerminalScreenSchema: z.ZodObject<{ text: z.ZodString }> = z.object({
   text: z.string(),
 });
@@ -82,9 +80,6 @@ export type TerminalPreviewsResponse = z.infer<typeof terminalPreviewsResponseSc
 export function terminalPreviewKey(coreId: string, address: string): string {
   return `${coreId}:${address}`;
 }
-
-export const SCRATCH_SUMMON_PATH = "/api/scratch/summon";
-export const SCRATCH_REMOVE_PATH = "/api/scratch/remove";
 
 export const scratchReferenceRequestSchema: z.ZodObject<{
   reference: typeof terminalReferenceSchema;

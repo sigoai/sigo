@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { layoutEditSchema, versionedLayoutSchema } from "../../contexts/layout/src/contract.ts";
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
@@ -219,7 +220,8 @@ test("公开布局草稿预览和取消不写共享文档，确认分别写一�
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const api = await installApiProbe(page, { recordResponses: true });
     await openWorkbench(page, local);
-    const editRequests = async () => (await api.requests("/api/layout/edit")).length;
+    const editRequests = async () =>
+      (await api.requests(LayoutService.method.editLayout.path)).length;
     const start = await read();
     const before = await probes();
     const divider = page.getByRole("separator", { name: "Resize pane" });
@@ -363,8 +365,8 @@ test("真实 CAS 冲突只发送一次，目标离开时撤销草稿且方向键
     const api = await installApiProbe(page, { recordResponses: true });
     await openWorkbench(page, local);
     const before = await probes();
-    const editRecords = () => api.requests("/api/layout/edit");
-    await api.hold("/api/layout/edit");
+    const editRecords = () => api.requests(LayoutService.method.editLayout.path);
+    await api.hold(LayoutService.method.editLayout.path);
     await paletteAction(page, "Move tab");
     const moving = page.getByRole("dialog", { name: "Move tab" });
     await expect(moving).toBeFocused();
@@ -382,7 +384,7 @@ test("真实 CAS 冲突只发送一次，目标离开时撤销草稿且方向键
       { kind: "move-tab", spaceId: "layout-space", tabId: "split", index: 1 },
     ]);
     expect((await read()).version).toBe(2);
-    await api.reject("/api/layout/edit", 400, { code: "invalid_request" });
+    await api.reject(LayoutService.method.editLayout.path, 400, { code: "invalid_request" });
     await paletteAction(page, "Move tab");
     await expect(moving).toBeFocused();
     await page.keyboard.press("ArrowRight");
@@ -464,7 +466,7 @@ test("调整尺寸遇到 409 后必须重新预览，普通布局改动仍可重
     await openWorkbench(page, local);
     const before = await probes();
     const initial = await read();
-    const editPath = "/api/layout/edit";
+    const editPath = LayoutService.method.editLayout.path;
     const readEdits = async () =>
       (await api.requests(editPath)).map(({ body }) => layoutEditSchema.parse(body));
     await api.hold(editPath);
@@ -568,7 +570,9 @@ test("调整尺寸遇到 409 后必须重新预览，普通布局改动仍可重
     expect(await read()).toEqual(resized);
     await retry.click();
     await expect.poll(async () => (await api.requests(editPath)).length).toBe(beforeRename + 2);
-    expect((await api.requests(editPath))[beforeRename + 1]?.status).toBe(200);
+    await expect
+      .poll(async () => (await api.requests(editPath))[beforeRename + 1]?.status)
+      .toBe(200);
     await expect(spaceName).toHaveText("普通重试");
     const final = await read();
     expect(final.version).toBe(resized.version + 1);
@@ -605,7 +609,7 @@ test("调整尺寸回执超时后必须重新预览，并发权重保留", async
     await openWorkbench(page, local);
     const before = await probes();
     const initial = await read();
-    const editPath = "/api/layout/edit";
+    const editPath = LayoutService.method.editLayout.path;
     const divider = page.getByRole("separator", { name: "Resize pane" });
     const adjusting = page.getByRole("dialog", { name: "Resize pane" });
     await expect(divider).toHaveAttribute("aria-valuenow", "50");

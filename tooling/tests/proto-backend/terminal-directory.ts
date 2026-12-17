@@ -1,9 +1,7 @@
 import { decodeProtoEnvironmentDirectory } from "../../../contexts/environment/src/client/proto-stream.ts";
 import { diffTopicValue, topicRequestSchema } from "../../../contexts/relay/src/contract.ts";
 import {
-  FINISHED_TERMINAL_SCREEN_PATH,
   TERMINAL_PREVIEWS_PATH,
-  TERMINAL_SCREENSHOT_STAGE_PATH,
   terminalDirectorySchema,
   terminalPreviewsRequestSchema,
   terminalReferenceSchema,
@@ -27,6 +25,7 @@ import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
+import { FINISHED_TERMINAL_SCREEN_PATH, TERMINAL_SCREENSHOT_STAGE_PATH } from "./test-paths.ts";
 
 export const TERMINAL_DIRECTORY_PATH = "/api/terminals";
 export const TERMINAL_RERUN_PATH = "/api/terminal/rerun";

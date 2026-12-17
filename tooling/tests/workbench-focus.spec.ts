@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { coreRpc, layoutRpc } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -172,7 +173,7 @@ test("Create menu opens a Space in the focused terminal directory and keeps late
     await rightPane.getByRole("region", { name: "Terminal screen" }).click();
     await expect(rightPane).toHaveAttribute("data-focused", "true");
 
-    const editPath = "/api/layout/edit";
+    const editPath = LayoutService.method.editLayout.path;
     await api.holdReply(editPath, '"kind":"space"');
     await expect(create).toBeVisible();
     await create.focus();

@@ -9,11 +9,6 @@
       "types": "./src/client.ts",
       "import": "./dist/client.js"
     },
-    "./proto-inbox": {
-      "@sigo/source": "./src/client/proto-inbox.ts",
-      "types": "./src/client/proto-inbox.ts",
-      "import": "./dist/client/proto-inbox.js"
-    },
     "./contract": {
       "@sigo/source": "./src/contract.ts",
       "types": "./src/contract.ts",

@@ -6,17 +6,12 @@ import { arch, cpus, platform, release } from "node:os";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import {
-  ENVIRONMENT_STREAM_PATH,
-  environmentStreamEventSchema,
-} from "../../contexts/environment/src/contract.ts";
-import { parseLayoutViews } from "../../contexts/layout/src/client.ts";
-import {
-  readTopicFrames,
-  valueTopic,
-  type TopicState,
-} from "../../contexts/relay/src/channel-client.ts";
+import { environmentTopic } from "../../contexts/environment/src/client.ts";
+import { environmentStreamEventSchema } from "../../contexts/environment/src/contract.ts";
+import { layoutsTopic, parseLayoutViews } from "../../contexts/layout/src/client.ts";
+import { readTopicFrames, type TopicState } from "../../contexts/relay/src/channel-client.ts";
 import { bootstrapGrantPath } from "../../contexts/relay/src/contract.ts";
+import { terminalPreviewsTopic } from "../../contexts/terminals/src/client.ts";
 import {
   TERMINAL_PREVIEWS_PATH,
   terminalPreviewKey,
@@ -456,7 +451,7 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
       try {
         let projection: TopicState<unknown> | undefined;
         off.push(
-          client.subscribe(id, valueTopic(ENVIRONMENT_STREAM_PATH), (state) => {
+          client.subscribe(id, environmentTopic, (state) => {
             projection = state;
           }),
         );
@@ -475,7 +470,7 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
           lines: 40,
         };
         off.push(
-          client.subscribe(id, valueTopic(TERMINAL_PREVIEWS_PATH, previewParameters), (state) => {
+          client.subscribe(id, terminalPreviewsTopic(previewParameters), (state) => {
             previews = state;
           }),
         );
@@ -483,7 +478,7 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
         await expect.poll(previewText).toContain("KEYS[");
         let layout: TopicState<unknown> | undefined;
         off.push(
-          client.subscribe(id, valueTopic("/api/layout/watch", { coreIds: [core] }), (state) => {
+          client.subscribe(id, layoutsTopic([core]), (state) => {
             layout = state;
           }),
         );

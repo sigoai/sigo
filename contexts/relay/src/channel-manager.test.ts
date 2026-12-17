@@ -13,14 +13,21 @@ import {
   ChannelPendingTrust,
   ChannelRevoked,
   createChannelManager,
+  readTopicFrames,
+  topicKey,
   valueTopic,
   type ChannelTopic,
   type TopicState,
   TopicReader,
 } from "./channel-client.ts";
-import { readChannelEvents } from "./channel-stream.ts";
+import { readChannelEvents, readChannelStream } from "./channel-stream.ts";
 import { RelayCloseError } from "./client.ts";
-import { CHANNEL_PING_PATH, RELAY_V2_CLOSE, topicCursorSchema } from "./contract.ts";
+import {
+  CHANNEL_PING_PATH,
+  RELAY_V2_CLOSE,
+  topicCursorSchema,
+  type TopicPublication,
+} from "./contract.ts";
 
 const cursor = { generation: "0ac42c3c-6eb3-4346-98e4-31a73b3d5b55", seq: 1 };
 const topicPath = "/api/channel/topics/inbox";
@@ -28,21 +35,23 @@ const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value
 const decode = (bytes: Uint8Array | undefined): unknown =>
   bytes && JSON.parse(new TextDecoder().decode(bytes));
 const metadata = z.object({ path: z.string() });
-const topic: ChannelTopic<string> = {
-  path: topicPath,
-  early: true,
-  parse(input) {
-    const frame = z
-      .object({
-        kind: z.enum(["snapshot", "caught-up"]),
-        value: z.string().optional(),
-        cursor: topicCursorSchema,
-      })
-      .parse(input);
-    if (frame.kind === "caught-up") return { kind: "caught-up", cursor: frame.cursor };
-    return { kind: "snapshot", cursor: frame.cursor, apply: () => z.string().parse(frame.value) };
+const topic: ChannelTopic<unknown> = {
+  ...valueTopic(topicPath),
+  early: {
+    intent: (applied) => ({ operation: topicPath, payload: encode({ cursor: applied }) }),
+    accept(stream) {
+      const route = metadata.safeParse(decode(stream.options.metadata));
+      return route.success && route.data.path === topicPath ? pushedFrames(stream) : undefined;
+    },
   },
 };
+async function* pushedFrames(stream: Stream): AsyncGenerator<TopicPublication<unknown>> {
+  const { body } = await readChannelStream(stream, true);
+  for await (const frame of readTopicFrames(body)) {
+    if (frame.kind === "caught-up") yield frame;
+    if (frame.kind === "snapshot") yield { ...frame, apply: () => frame.value };
+  }
+}
 
 test("topic limits apply to UTF-8 bytes across transport chunks", async () => {
   const value = { title: "\u00e9\u00e9" };
@@ -126,8 +135,8 @@ test("shared subscribers resume their applied cursor after a drop without replay
   });
   try {
     const statuses: string[] = [];
-    let first: TopicState<string> | undefined;
-    let second: TopicState<string> | undefined;
+    let first: TopicState<unknown> | undefined;
+    let second: TopicState<unknown> | undefined;
     const status = manager.observe("computer", (next) => statuses.push(next.status));
     const stopFirst = manager.subscribe("computer", topic, (next) => {
       first = next;
@@ -417,7 +426,7 @@ test("a temporarily unavailable Inbox retries without interrupting other Environ
     },
   });
   try {
-    let state: TopicState<string> | undefined;
+    let state: TopicState<unknown> | undefined;
     manager.subscribe("computer", topic, (next) => {
       state = next;
     });
@@ -715,6 +724,67 @@ test("openUpgrade delegates to openProtoStream for raw binary streams and falls 
     expect(decode(seenMetadata[1])).toEqual({ path: "/api/files/channel", method: "UPGRADE" });
   } finally {
     responder?.close();
+    manager.dispose();
+  }
+});
+
+test("a typed topic keeps one mux stream for every subscriber and ends it with the last one", async () => {
+  const opened: string[] = [];
+  const ended: string[] = [];
+  let connects = 0;
+  const manager = createChannelManager({
+    async connect() {
+      connects++;
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      server.onStream((stream) => {
+        const name = new TextDecoder().decode(stream.options.metadata);
+        opened.push(name);
+        void stream.finished.then(() => ended.push(name));
+        void stream.send(encode("Ready")).catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false };
+    },
+  });
+  const method = { path: "/sigo.daemon.v1.LayoutService/WatchLayout" };
+  const layoutTopic = (coreId: string): ChannelTopic<unknown> => ({
+    key: topicKey(method, { coreId }),
+    name: "layouts",
+    async *open(session, _cursor, signal) {
+      const stream = session.openStream({ priority: "metadata", metadata: encode(coreId) });
+      signal.addEventListener("abort", () => stream.reset(), { once: true });
+      for await (const message of stream.messages) {
+        yield { kind: "snapshot", cursor, apply: () => decode(message) };
+        yield { kind: "caught-up", cursor };
+      }
+    },
+  });
+  const first = layoutTopic("a");
+  const other = layoutTopic("b");
+  try {
+    const live: string[] = [];
+    const listen = (name: string) => (state: TopicState<unknown>) => {
+      if (state.live) live.push(name);
+    };
+    const keepConnection = manager.observe("computer", () => {});
+    const stops = ["tab 1", "tab 2", "tab 3"].map((name) =>
+      manager.subscribe("computer", first, listen(name)),
+    );
+    const stopOther = manager.subscribe("computer", other, listen("other core"));
+    await expect.poll(() => live.toSorted()).toEqual(["other core", "tab 1", "tab 2", "tab 3"]);
+    expect(opened.toSorted()).toEqual(['"a"', '"b"']);
+    stops[0]?.();
+    stops[1]?.();
+    expect(ended).toEqual([]);
+    stops[2]?.();
+    await expect.poll(() => ended).toEqual(['"a"']);
+    expect(connects).toBe(1);
+    stopOther();
+    keepConnection();
+  } finally {
     manager.dispose();
   }
 });

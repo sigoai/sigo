@@ -1,11 +1,12 @@
+import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import type { LayoutIntent } from "@sigo/layout/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import ky from "ky";
 import { useState, type ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { LAYOUTS_TOPIC } from "../environment/channel-port.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import {
   layoutQuery,
@@ -20,56 +21,11 @@ import {
   useLayoutLiveBatch,
   useLayoutPushAvailable,
 } from "./layout-api.ts";
+import { conflict, layoutComputer } from "./testing/layout-computer.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
-const requests = vi.hoisted(
-  () =>
-    [] as {
-      coreId: unknown;
-    }[],
-);
-vi.mock("../environment/environment-api.ts", async (original) => ({
-  ...(await original<typeof import("../environment/environment-api.ts")>()),
-  workbenchProof: async (client: { api: unknown }) => ({
-    proof: {},
-    lease: {
-      client,
-      api: client.api,
-      session: undefined,
-    },
-  }),
-}));
-const computer = {
-  target: {
-    via: "local",
-    environmentId: "env",
-  },
-  api: {
-    post: (
-      _path: string,
-      {
-        json,
-      }: {
-        json: {
-          coreId: unknown;
-        };
-      },
-    ) => {
-      requests.push({
-        coreId: json.coreId,
-      });
-      return {
-        json: async () => ({
-          version: 1,
-          value: {
-            spaces: [],
-          },
-        }),
-      };
-    },
-  },
-} as unknown as EnvironmentClient;
+const { client: computer, reads } = layoutComputer({ environmentId: "env" });
 afterEach(() => {
-  requests.length = 0;
+  reads.length = 0;
 });
 function WorkbenchFixture({ children }: { children: ReactNode }) {
   const [stores] = useState(createWorkbenchStores);
@@ -141,38 +97,14 @@ test.each([
     },
   });
   let current = snapshot(1, "t1");
-  const edits: unknown[] = [];
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-conflict",
+  const { client: target, edits } = layoutComputer({
+    environmentId: "env-conflict",
+    read: () => current,
+    edit() {
+      current = snapshot(2, "t2");
+      return conflict(current);
     },
-    api: {
-      post: (
-        path: string,
-        options: {
-          json: unknown;
-        },
-      ) => {
-        if (path !== "/api/layout/edit")
-          return {
-            json: async () => current,
-          };
-        edits.push(options.json);
-        current = snapshot(2, "t2");
-        return ky.post("http://localhost/conflict", {
-          retry: 0,
-          fetch: async () =>
-            new Response(JSON.stringify(current), {
-              status: 409,
-              headers: {
-                "Content-Type": "application/json",
-              },
-            }),
-        });
-      },
-    },
-  } as unknown as EnvironmentClient;
+  });
   const { result } = renderHook(() => useLayout(target, "core-1"), {
     wrapper,
   });
@@ -192,37 +124,12 @@ test.each([
   expect(edits).toHaveLength(1);
   await waitFor(() => expect(result.current.layout.data).toMatchObject(snapshot(2, "t2")));
 });
-function layoutTopicFrames(layouts: Record<string, unknown>): string {
-  const cursor = {
-    generation: crypto.randomUUID(),
-    seq: 1,
-  };
-  return (
-    [
-      {
-        kind: "snapshot",
-        cursor,
-        value: layouts,
-      },
-      {
-        kind: "caught-up",
-        cursor,
-      },
-    ]
-      .map((frame) => JSON.stringify(frame))
-      .join("\n") + "\n"
-  );
-}
 test("有 core 时读布局", async () => {
   const { result } = renderHook(() => useLayout(computer, "core-1"), {
     wrapper,
   });
   await waitFor(() => expect(result.current.layout.data?.version).toBe(1));
-  expect(requests).toEqual([
-    {
-      coreId: "core-1",
-    },
-  ]);
+  expect(reads).toEqual(["core-1"]);
 });
 test("没有 core 或电脑时不请求", async () => {
   const empty = renderHook(() => useLayout(computer, ""), {
@@ -236,11 +143,7 @@ test("没有 core 或电脑时不请求", async () => {
     wrapper,
   });
   await waitFor(() => expect(control.result.current.layout.data?.version).toBe(1));
-  expect(requests).toEqual([
-    {
-      coreId: "core-2",
-    },
-  ]);
+  expect(reads).toEqual(["core-2"]);
   expect(empty.result.current.layout.fetchStatus).toBe("idle");
   expect(noComputer.result.current.layout.fetchStatus).toBe("idle");
 });
@@ -255,52 +158,14 @@ test("电脑离线或机器断线时布局查询不轮询，恢复后重新读�
     },
   );
   await new Promise((done) => setTimeout(done, 50));
-  expect(requests).toHaveLength(0);
+  expect(reads).toHaveLength(0);
   expect(query.result.current.layout.fetchStatus).toBe("idle");
   // Immediately starts reading via the same query once back online (enabled becomes true).
   query.rerender({
     enabled: true,
   });
   await waitFor(() => expect(query.result.current.layout.data?.version).toBe(1));
-  expect(requests).toEqual([
-    {
-      coreId: "core-1",
-    },
-  ]);
-});
-test("an unsupported layout watch stops reconnecting", async () => {
-  vi.useFakeTimers();
-  try {
-    const calls: number[] = [];
-    const unavailable = {
-      target: {
-        via: "local",
-        environmentId: "env-old",
-      },
-      api: {
-        post: async () => {
-          calls.push(Date.now());
-          return new Response(null, {
-            status: 501,
-          });
-        },
-      },
-    } as unknown as EnvironmentClient;
-    const { unmount } = renderHook(() => useLayoutLive(unavailable, "core-1"), {
-      wrapper,
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(0);
-    });
-    expect(calls).toHaveLength(1);
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
-    });
-    expect(calls).toHaveLength(1);
-    unmount();
-  } finally {
-    vi.useRealTimers();
-  }
+  expect(reads).toEqual(["core-1"]);
 });
 test("layout reads discard only invalid repository projections from older daemons", () => {
   const oldProjection = {
@@ -529,24 +394,10 @@ test("推送连上后立刻断开时逐步退避，不按最短间隔反复重�
   try {
     const calls: number[] = [];
     const live = {
-      target: {
-        via: "local",
-        environmentId: "env-live",
-      },
-      api: {
-        post: async () => {
-          calls.push(Date.now());
-          return new Response(
-            new ReadableStream<Uint8Array>({
-              start(controller) {
-                controller.close();
-              },
-            }),
-            {
-              status: 200,
-            },
-          );
-        },
+      target: { via: "local", environmentId: "env-live" },
+      // oxlint-disable-next-line require-yield -- the subscription closes before its first state
+      async *topic() {
+        calls.push(Date.now());
       },
     } as unknown as EnvironmentClient;
     const { unmount } = renderHook(() => useLayoutLive(live, "core-1"), {
@@ -579,70 +430,14 @@ test("推送连上后立刻断开时逐步退避，不按最短间隔反复重�
     vi.useRealTimers();
   }
 });
-test("create-terminal 遇服务端 504 outcome_unknown 或发出后断线抛出 LayoutWriteOutcomeUnknown 且绝不重试", async () => {
-  let editCalls = 0;
-  let mode: "server_unknown" | "network_drop" | "definite_reject" = "server_unknown";
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-write-unknown",
+test("create-terminal 遇服务端 outcome_unknown 或发出后断线抛出 LayoutWriteOutcomeUnknown 且绝不重试", async () => {
+  let failure = new DaemonRpcError(StatusCode.DEADLINE_EXCEEDED, "outcome_unknown", "Unknown.");
+  const { client: target, edits } = layoutComputer({
+    environmentId: "env-write-unknown",
+    edit() {
+      throw failure;
     },
-    api: {
-      post: (path: string) => {
-        if (path !== "/api/layout/edit") {
-          return {
-            json: async () => ({
-              version: 1,
-              value: {
-                spaces: [],
-              },
-            }),
-          };
-        }
-        editCalls += 1;
-        if (mode === "server_unknown") {
-          return ky.post("http://localhost/unknown", {
-            retry: 0,
-            fetch: async () =>
-              new Response(
-                JSON.stringify({
-                  error: "outcome_unknown",
-                  outcomeUnknown: true,
-                }),
-                {
-                  status: 504,
-                  headers: {
-                    "Content-Type": "application/json",
-                  },
-                },
-              ),
-          });
-        }
-        if (mode === "network_drop") {
-          return {
-            json: async () => {
-              throw new TypeError("Failed to fetch");
-            },
-          };
-        }
-        return ky.post("http://localhost/reject", {
-          retry: 0,
-          fetch: async () =>
-            new Response(
-              JSON.stringify({
-                error: "control_denied",
-              }),
-              {
-                status: 403,
-                headers: {
-                  "Content-Type": "application/json",
-                },
-              },
-            ),
-        });
-      },
-    },
-  } as unknown as EnvironmentClient;
+  });
   const { result } = renderHook(() => useLayout(target, "core-1"), {
     wrapper,
   });
@@ -660,7 +455,7 @@ test("create-terminal 遇服务端 504 outcome_unknown 或发出后断线抛出 
     worktree: null,
   };
 
-  // 1. Server returns 504 outcome_unknown -> LayoutWriteOutcomeUnknown, sent only once
+  // 1. Server returns outcome_unknown -> LayoutWriteOutcomeUnknown, sent only once
   await expect(
     act(async () => {
       await result.current.edit.mutateAsync({
@@ -669,10 +464,10 @@ test("create-terminal 遇服务端 504 outcome_unknown 或发出后断线抛出 
       });
     }),
   ).rejects.toBeInstanceOf(LayoutWriteOutcomeUnknown);
-  expect(editCalls).toBe(1);
+  expect(edits).toHaveLength(1);
 
   // 2. Network drops after sending -> LayoutWriteOutcomeUnknown, sent only once
-  mode = "network_drop";
+  failure = new DaemonRpcError(StatusCode.INTERNAL, "", "RPC stream closed without a trailer.");
   await expect(
     act(async () => {
       await result.current.edit.mutateAsync({
@@ -681,10 +476,10 @@ test("create-terminal 遇服务端 504 outcome_unknown 或发出后断线抛出 
       });
     }),
   ).rejects.toBeInstanceOf(LayoutWriteOutcomeUnknown);
-  expect(editCalls).toBe(2);
+  expect(edits).toHaveLength(2);
 
-  // 3. Definite rejection (403) -> stays HTTPError (not LayoutWriteOutcomeUnknown / not LayoutWriteUnsent)
-  mode = "definite_reject";
+  // 3. Definite rejection -> stays a refusal, neither an unknown outcome nor an unsent write
+  failure = new DaemonRpcError(StatusCode.PERMISSION_DENIED, "control_denied", "Denied.");
   let caught: unknown;
   await act(async () => {
     try {
@@ -696,9 +491,8 @@ test("create-terminal 遇服务端 504 outcome_unknown 或发出后断线抛出 
       caught = error;
     }
   });
-  expect(caught).not.toBeInstanceOf(LayoutWriteOutcomeUnknown);
-  expect(caught).not.toBeInstanceOf(LayoutWriteUnsent);
-  expect(editCalls).toBe(3);
+  expect(caught).toMatchObject({ name: "LayoutEditRefused", reason: "denied" });
+  expect(edits).toHaveLength(3);
 
   // 4. Missing computer before sending -> LayoutWriteUnsent (not sent)
   const disconnected = renderHook(() => useLayout(undefined, "core-1"), {
@@ -713,52 +507,8 @@ test("create-terminal 遇服务端 504 outcome_unknown 或发出后断线抛出 
     }),
   ).rejects.toBeInstanceOf(LayoutWriteUnsent);
 });
-test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreId 分别写回缓存", async () => {
-  const payloads: unknown[] = [];
-  const encoder = new TextEncoder();
-  const client = {
-    target: {
-      via: "local",
-      environmentId: "env-batch",
-    },
-    api: {
-      post: async (
-        _path: string,
-        options?: {
-          json?: unknown;
-        },
-      ) => {
-        payloads.push(options?.json);
-        return new Response(
-          new ReadableStream<Uint8Array>({
-            start(controller) {
-              controller.enqueue(
-                encoder.encode(
-                  layoutTopicFrames({
-                    "core-a": {
-                      version: 2,
-                      value: {
-                        spaces: [],
-                      },
-                    },
-                    "core-b": {
-                      version: 5,
-                      value: {
-                        spaces: [],
-                      },
-                    },
-                  }),
-                ),
-              );
-            },
-          }),
-          {
-            status: 200,
-          },
-        );
-      },
-    },
-  } as unknown as EnvironmentClient;
+test("useLayoutLiveBatch 多 core 复用单条 WatchLayout 订阅并按 coreId 分别写回缓存", async () => {
+  const { client, push, subscriptions } = layoutComputer({ environmentId: "env-batch" });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -777,17 +527,20 @@ test("useLayoutLiveBatch 多 core 复用单条 /api/layout/watch 流并按 coreI
       wrapper: localWrapper,
     },
   );
+  act(() => {
+    push({
+      "core-a": { version: 2, value: { spaces: [] } },
+      "core-b": { version: 5, value: { spaces: [] } },
+    });
+  });
   await waitFor(() =>
     expect(result.current).toEqual({
       liveA: true,
       liveB: true,
     }),
   );
-  expect(payloads).toEqual([
-    {
-      subscription: true,
-      coreIds: ["core-a", "core-b"],
-    },
+  expect(subscriptions).toEqual([
+    { method: LAYOUTS_TOPIC, params: { coreIds: ["core-a", "core-b"] } },
   ]);
   expect(
     queryClient.getQueryData(["environment", "local:env-batch", "layout", "core-a"]),

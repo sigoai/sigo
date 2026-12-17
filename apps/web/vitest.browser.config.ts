@@ -53,8 +53,14 @@ export default defineConfig({
   optimizeDeps: {
     include: [
       "zod",
+      "@sigo/daemon-protocol > @bufbuild/protobuf",
+      "@sigo/daemon-protocol > @bufbuild/protobuf/codegenv2",
+      "@sigo/daemon-protocol > @bufbuild/protobuf/wire",
+      "@sigo/daemon-protocol > @bufbuild/protobuf/wkt",
       "@sigo/secure-channel > fflate",
-      "@sigo/terminals > @sigo/environment > @orpc/contract",
+      "@sigo/state > zustand/vanilla",
+      "@sigo/state > zustand/vanilla/shallow",
+      "@sigo/workspaces > @orpc/contract",
     ],
   },
   worker: { format: "es" },

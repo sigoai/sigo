@@ -1,26 +1,37 @@
+import { z } from "zod";
+
+import { topicCursorSchema } from "../../../contexts/relay/src/contract.ts";
 import {
-  callProtoInboxChannelRoute,
+  decideProtoOperationApproval,
   getProtoInbox,
   markProtoInbox,
-  openProtoInboxDisplayChannelRead,
+  previewProtoInbox,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
   ProtoInboxOutcomeUnknownError,
   ProtoInboxRequestUnavailableError,
   ProtoInboxSessionEndedError,
   ProtoInboxUnauthorizedError,
+  replyProtoInbox,
+  streamProtoInboxDisplay,
   streamProtoInboxEvents,
   type StreamProtoInboxOptions,
 } from "../../../contexts/terminals/src/client/proto-inbox.ts";
 import {
   extendedInboxMarkRequestSchema,
   INBOX_DISPLAY_SUBSCRIPTION_PATH,
+  inboxPreviewRequestSchema,
+  inboxReplyRequestSchema,
   inboxResumeRequestSchema,
+  OPERATION_APPROVAL_PATH,
+  operationApprovalDecisionSchema,
 } from "../../../contexts/terminals/src/contract.ts";
+import { createDaemonRpcClient } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import type { ProtoBackendRegistry } from "./registry.ts";
+import { typedRoute, type TypedRoute } from "./typed-routes.ts";
 
 function isSession(value: unknown): value is Session {
   return (
@@ -55,64 +66,48 @@ function mapProtoInboxErrorToResponse(error: unknown): Response {
   return Response.json({ error: "core_unavailable" }, { status: 503 });
 }
 
-/**
- * Call `InboxService/GetInbox` over an established mux `Session` and return a Web `Response`
- * matching `POST /api/inbox`.
- */
-export async function getProtoInboxAsResponse(
-  session: Session,
-  signal?: AbortSignal,
-): Promise<Response> {
-  try {
-    const inbox = await getProtoInbox(session, signal);
-    return Response.json(inbox, { status: 200 });
-  } catch (error) {
-    return mapProtoInboxErrorToResponse(error);
-  }
-}
+const markBody = z.object({ mark: extendedInboxMarkRequestSchema });
+// Device calls wrap the decision; Local owner calls send it alone.
+const approvalBody = z.union([
+  z.object({ approval: operationApprovalDecisionSchema }).transform(({ approval }) => approval),
+  operationApprovalDecisionSchema,
+]);
 
-/**
- * Call `InboxService/MarkInbox` over an established mux `Session` and return a Web `Response`
- * matching `POST /api/inbox/mark`.
- */
-export async function markProtoInboxAsResponse(
-  session: Session,
-  body: unknown,
-  signal?: AbortSignal,
-): Promise<Response> {
-  const parsed =
-    typeof body === "object" && body !== null && "mark" in body
-      ? extendedInboxMarkRequestSchema.safeParse(body.mark)
-      : undefined;
-  if (!parsed?.success) {
-    return Response.json({ error: "invalid_request" }, { status: 400 });
-  }
-  try {
-    const result = await markProtoInbox(session, parsed.data.entry, parsed.data.action, signal);
-    return Response.json(result, { status: 200 });
-  } catch (error) {
-    return mapProtoInboxErrorToResponse(error);
-  }
-}
+/** Path-style names that specs use for Inbox calls; no product client sends them. */
+const INBOX_ROUTES: Readonly<Record<string, TypedRoute>> = {
+  "/api/inbox": typedRoute(z.unknown(), (rpc, _body, signal) => getProtoInbox(rpc, signal)),
+  "/api/inbox/mark": typedRoute(markBody, (rpc, { mark }, signal) =>
+    markProtoInbox(rpc, mark.entry, mark.action, signal),
+  ),
+  "/api/inbox/preview": typedRoute(inboxPreviewRequestSchema, (rpc, { request }, signal) =>
+    previewProtoInbox(rpc, request, signal),
+  ),
+  "/api/inbox/reply": typedRoute(inboxReplyRequestSchema, (rpc, { request, input }, signal) =>
+    replyProtoInbox(rpc, request, input, signal),
+  ),
+  [OPERATION_APPROVAL_PATH]: typedRoute(approvalBody, (rpc, { requestId, decision }, signal) =>
+    decideProtoOperationApproval(rpc, requestId, decision, signal),
+  ),
+};
 
-/**
- * Call `InboxService/PreviewInbox` or `InboxService/ReplyInbox` over an established mux `Session`
- * and return a Web `Response` matching `POST /api/inbox/preview` or `POST /api/inbox/reply`.
- */
+/** Run one unary Inbox call on a mux `Session` and answer like the former `/api/inbox*` route. */
 export async function callProtoInboxUnaryAsResponse(
   session: Session,
   path: string,
   body: unknown,
   signal?: AbortSignal,
 ): Promise<Response> {
+  const route = INBOX_ROUTES[path];
+  if (!route) return Response.json({ error: "not_found" }, { status: 404 });
+  const call = route(body);
+  if (!call) return Response.json({ error: "invalid_request" }, { status: 400 });
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    const reply = await callProtoInboxChannelRoute(session, path, body, signal);
-    if (!reply) {
-      return Response.json({ error: "not_found" }, { status: 404 });
-    }
-    return Response.json(reply.body ?? {}, { status: reply.status });
+    return Response.json(await call(rpc, signal));
   } catch (error) {
     return mapProtoInboxErrorToResponse(error);
+  } finally {
+    rpc.dispose();
   }
 }
 
@@ -126,42 +121,46 @@ export async function streamProtoInboxDisplayAsNdjsonResponse(
   body: unknown,
   signal?: AbortSignal,
 ): Promise<Response> {
+  const request = z.object({ cursor: topicCursorSchema.optional() }).safeParse(body ?? {});
+  if (!request.success) {
+    onClose();
+    return Response.json({ error: "invalid_request" }, { status: 400 });
+  }
+  const controller = new AbortController();
+  const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  const events = streamProtoInboxDisplay(rpc, request.data.cursor, active);
+  function finish() {
+    rpc.dispose();
+    onClose();
+  }
   try {
-    const channelRead = await openProtoInboxDisplayChannelRead(session, body, signal);
-    if (channelRead.head.status !== 200) {
-      const chunks: Uint8Array[] = [];
-      for await (const chunk of channelRead.body) chunks.push(chunk);
-      onClose();
-      return new Response(Buffer.concat(chunks), {
-        status: channelRead.head.status,
-        headers: channelRead.head.headers,
-      });
-    }
-    const iterator = channelRead.body[Symbol.asyncIterator]();
+    let next = await events.next();
+    const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        const next = await iterator.next();
+      async pull(sink) {
         if (next.done) {
-          onClose();
-          controller.close();
-        } else {
-          controller.enqueue(next.value);
+          finish();
+          sink.close();
+          return;
         }
+        const event = next.value;
+        sink.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        next = await events.next();
       },
-      async cancel() {
-        await iterator.return?.().catch(() => undefined);
-        onClose();
+      cancel() {
+        controller.abort();
+        finish();
       },
     });
     return new Response(stream, {
-      status: 200,
       headers: {
         "Content-Type": "application/x-ndjson",
         "Cache-Control": "no-store, no-transform",
       },
     });
   } catch (error) {
-    onClose();
+    finish();
     return mapProtoInboxErrorToResponse(error);
   }
 }
@@ -270,29 +269,12 @@ function responseToNdjsonStream(response: Response, onClose: () => void) {
   return { status: response.status, lines: lines(), close: onClose };
 }
 
-const DEVICE_UNARY_INBOX_PATHS = [
-  "/api/inbox",
-  "/api/inbox/mark",
-  "/api/inbox/preview",
-  "/api/inbox/reply",
-  "/api/inbox/approval",
-] as const;
-
 /**
  * Register SIGO-846 / SIGO-861 Inbox snapshot, stream, mark, quick reply (`preview`, `reply`),
  * and display topic routes for both Local owner and Trusted Relay devices onto the shared proto
  * test-helper registry (see `docs/agents/proto-test-helpers.md`).
  */
 export function registerProtoInboxRoutes(registry: ProtoBackendRegistry): void {
-  registry.registerLocalOwnerRoute("/api/inbox", async (context) => {
-    const client = await connectProtoLocalDaemon(context.stateDirectory);
-    try {
-      return await getProtoInboxAsResponse(client.session, context.signal);
-    } finally {
-      client.close();
-    }
-  });
-
   registry.registerLocalOwnerRoute("/api/inbox/stream", async (context, body) => {
     const client = await connectProtoLocalDaemon(context.stateDirectory);
     return streamProtoInboxAsNdjsonResponse(
@@ -313,16 +295,7 @@ export function registerProtoInboxRoutes(registry: ProtoBackendRegistry): void {
     );
   });
 
-  registry.registerLocalOwnerRoute("/api/inbox/mark", async (context, body) => {
-    const client = await connectProtoLocalDaemon(context.stateDirectory);
-    try {
-      return await markProtoInboxAsResponse(client.session, body, context.signal);
-    } finally {
-      client.close();
-    }
-  });
-
-  for (const path of ["/api/inbox/preview", "/api/inbox/reply", "/api/inbox/approval"] as const) {
+  for (const path of Object.keys(INBOX_ROUTES)) {
     registry.registerLocalOwnerRoute(path, async (context, body) => {
       const client = await connectProtoLocalDaemon(context.stateDirectory);
       try {
@@ -333,7 +306,7 @@ export function registerProtoInboxRoutes(registry: ProtoBackendRegistry): void {
     });
   }
 
-  for (const path of DEVICE_UNARY_INBOX_PATHS) {
+  for (const path of Object.keys(INBOX_ROUTES)) {
     registry.registerDeviceRequestHandler(
       path,
       async (target, routePath, body, existingSession) => {

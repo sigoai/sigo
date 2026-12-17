@@ -1,11 +1,7 @@
 import { formatUserCode } from "@sigo/accounts/contract";
 import { useRefreshAccountEnvironments } from "@sigo/accounts/headless";
-import {
-  ACCOUNT_LINK_PATH,
-  ACCOUNT_LINK_STATUS_PATH,
-  accountLinkStatusSchema,
-  type AccountLinkStatus,
-} from "@sigo/environment/contract";
+import { getAccountLinkStatus, linkAccount } from "@sigo/environment/client";
+import type { AccountLinkStatus } from "@sigo/environment/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -55,9 +51,7 @@ function useAccountLink(service: URL) {
   return useQuery({
     queryKey: accountLinkKey(client, service),
     queryFn: async ({ signal }): Promise<AccountLinkStatus> => {
-      const status = accountLinkStatusSchema.parse(
-        await client.api.post(ACCOUNT_LINK_STATUS_PATH, { json: {}, signal }).json(),
-      );
+      const status = await getAccountLinkStatus(client.rpc, signal);
       // Just linked: refetch the "My computers" list (other computers in the sidebar).
       if (status.login?.state === "linked") void refreshComputers();
       return status;
@@ -84,10 +78,7 @@ export function LocalAccountLink({ service }: { service: URL }) {
   const queryClient = useQueryClient();
   const status = useAccountLink(service);
   const begin = useMutation({
-    mutationFn: async () =>
-      accountLinkStatusSchema.parse(
-        await client.api.post(ACCOUNT_LINK_PATH, { json: { service: service.origin } }).json(),
-      ),
+    mutationFn: () => linkAccount(client.rpc, { service: service.origin }),
     onSuccess: (next) => queryClient.setQueryData(accountLinkKey(client, service), next),
   });
   // Signed in to the same Service on this page: read user code to claim it for this Account, then approve. Do not auto-retry on unknown outcome.

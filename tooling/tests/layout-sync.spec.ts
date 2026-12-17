@@ -11,6 +11,8 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
+import { installApiProbe } from "./api-probe.ts";
 import { cleanUp, layoutRpc, SHOWN, startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
@@ -93,9 +95,18 @@ async function waitLive(page: Page, coreId: string) {
   );
 }
 
-/** Abort polling once initial read and push stream are ready so updates can only come from push (preventing 5s polling false greens). */
+/** Refuse layout reads once the push stream is ready, so updates can only come from push. */
 async function onlyPush(page: Page) {
-  await page.route(/\/api\/layout$/, (route) => route.abort());
+  await installApiProbe(page, {
+    rejectResponses: [
+      {
+        path: LayoutService.method.readLayout.path,
+        status: 503,
+        value: { error: "layout_unavailable" },
+        repeat: true,
+      },
+    ],
+  });
 }
 
 /** Layout for a single Space with test-specified Terminal and Tab name. */

@@ -6,6 +6,8 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
+import { installApiProbe } from "./api-probe.ts";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
@@ -180,12 +182,18 @@ test("共享事件源恢复：missed 与重连后本机及机器布局与 Inbox 
     await expect(rowNamed(page, "机器初始布局")).toBeVisible({ timeout: 20_000 });
     await waitLive(page, "local-probe");
 
-    // Block /api/layout polling for the local core to prove local layout convergence is driven solely by the shared event source push;
-    // Machine targets do not hold extra browser HTTP/1.1 persistent connections, so allow their /api/layout reads to verify dual-target convergence after recovery.
-    await page.route(/\/api\/layout$/, async (route) => {
-      const body = route.request().postDataJSON() as { coreId?: string } | undefined;
-      if (body?.coreId === "local-probe") await route.abort();
-      else await route.continue();
+    // Refuse layout reads for the local core, so its layout can only converge through the shared
+    // event source push. Machine targets may still read, to verify both targets after recovery.
+    await installApiProbe(page, {
+      rejectResponses: [
+        {
+          path: LayoutService.method.readLayout.path,
+          match: '"local-probe"',
+          status: 503,
+          value: { error: "layout_unavailable" },
+          repeat: true,
+        },
+      ],
     });
 
     // 1. The unified Rust Host daemon shares one Core control connection and event subscription.

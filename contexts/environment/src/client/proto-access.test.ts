@@ -12,14 +12,13 @@ import {
   OWNER_ONLY_DOMAIN_CODE,
   OwnerAccessService,
   StatusCode,
-  TerminalService,
   TicketState,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { createMemoryCarrierPair, openLocalSession, type Session } from "@sigo/secure-channel";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { callProtoAccessOrCatalogRoute } from "./proto-access.ts";
+import { callProtoAccessRoute } from "./proto-access.ts";
 import { redeemProtoChannelTicket } from "./proto-relay.ts";
 
 const VALID_TICKET = "A".repeat(43);
@@ -94,11 +93,11 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
 
   it("maps an expired deadline to a retryable 504 reply", async () => {
     const session = await openTestSession((server) => {
-      server.handleUnary(TerminalService.method.listCatalog, () => {
+      server.handleUnary(DeviceAccessService.method.listDevices, () => {
         throw new DaemonRpcError(StatusCode.DEADLINE_EXCEEDED, "", "Expired.");
       });
     });
-    await expect(callProtoAccessOrCatalogRoute(session, "/api/terminals", {})).resolves.toEqual({
+    await expect(callProtoAccessRoute(session, DEVICE_ACCESS_PATHS.devices, {})).resolves.toEqual({
       status: 504,
       body: { error: "timeout" },
     });
@@ -180,7 +179,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
       });
     });
 
-    const issued = await callProtoAccessOrCatalogRoute(
+    const issued = await callProtoAccessRoute(
       session,
       OWNER_ACCESS_PATHS.issueTicket,
       {},
@@ -195,7 +194,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
       computer: "ada-mac",
     });
 
-    const waiting = await callProtoAccessOrCatalogRoute(
+    const waiting = await callProtoAccessRoute(
       session,
       OWNER_ACCESS_PATHS.ticketStatus,
       { ticket: VALID_TICKET },
@@ -208,7 +207,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
     });
 
     state = "redeemed_named";
-    const redeemedNamed = await callProtoAccessOrCatalogRoute(
+    const redeemedNamed = await callProtoAccessRoute(
       session,
       OWNER_ACCESS_PATHS.ticketStatus,
       { ticket: VALID_TICKET },
@@ -220,7 +219,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
     });
 
     state = "redeemed_unnamed";
-    const redeemedUnnamed = await callProtoAccessOrCatalogRoute(
+    const redeemedUnnamed = await callProtoAccessRoute(
       session,
       OWNER_ACCESS_PATHS.ticketStatus,
       { ticket: VALID_TICKET },
@@ -231,7 +230,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
       device: { name: null, kind: null },
     });
 
-    const cancelled = await callProtoAccessOrCatalogRoute(
+    const cancelled = await callProtoAccessRoute(
       session,
       OWNER_ACCESS_PATHS.cancelTicket,
       { ticket: VALID_TICKET },
@@ -239,7 +238,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
     );
     expect(cancelled).toEqual({ status: 200, body: { done: true } });
 
-    const expired = await callProtoAccessOrCatalogRoute(
+    const expired = await callProtoAccessRoute(
       session,
       OWNER_ACCESS_PATHS.ticketStatus,
       { ticket: VALID_TICKET },
@@ -249,7 +248,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
 
     // Validation & ACL errors
     expect(
-      await callProtoAccessOrCatalogRoute(
+      await callProtoAccessRoute(
         session,
         OWNER_ACCESS_PATHS.ticketStatus,
         { ticket: "short" },
@@ -257,7 +256,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
       ),
     ).toEqual({ status: 400, body: { error: "invalid_request" } });
     expect(
-      await callProtoAccessOrCatalogRoute(
+      await callProtoAccessRoute(
         session,
         OWNER_ACCESS_PATHS.cancelTicket,
         { ticket: "short" },
@@ -265,7 +264,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
       ),
     ).toEqual({ status: 400, body: { error: "invalid_request" } });
     expect(
-      await callProtoAccessOrCatalogRoute(
+      await callProtoAccessRoute(
         session,
         DEVICE_ACCESS_PATHS.ticket,
         { ticket: VALID_TICKET },
@@ -275,7 +274,7 @@ describe("proto-access & proto-relay Add phone ticket routes", () => {
 
     denyOwner = true;
     expect(
-      await callProtoAccessOrCatalogRoute(
+      await callProtoAccessRoute(
         session,
         OWNER_ACCESS_PATHS.issueTicket,
         {},

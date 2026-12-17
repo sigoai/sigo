@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { layoutRpc } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -102,7 +103,7 @@ async function paneWidths(page: Page) {
 /** Drag the divider: move in steps while holding, verify smooth tracking and unchanged core doc version, then release. */
 async function dragDivider(page: Page, socket: string, distance: number, requests: RequestLog) {
   const edits = async () =>
-    (await requests()).filter((path) => path.endsWith("/api/layout/edit")).length;
+    (await requests()).filter((path) => path === LayoutService.method.editLayout.path).length;
   const editsBefore = await edits();
   const divider = page.getByRole("separator", { name: "Resize pane" });
   await expect(divider).toHaveCount(1, { timeout: 20_000 });

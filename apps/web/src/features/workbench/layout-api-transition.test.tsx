@@ -1,13 +1,13 @@
+import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import { LayoutEditRefused } from "@sigo/layout/client";
 import type { LayoutNode, MovePaneIntent } from "@sigo/layout/contract";
 import { remoteEnvironmentKey } from "@sigo/state/react";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import ky, { HTTPError } from "ky";
 import { useState, type ReactNode } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, test, vi } from "vitest";
 
-import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { tabKey, type CanvasStage } from "./canvas-stage.ts";
 import {
   directCreateErrorMessage,
@@ -17,54 +17,14 @@ import {
   useLayoutLive,
 } from "./layout-api.ts";
 import type { Rect } from "./pane-layout.ts";
+import { layoutComputer, settled } from "./testing/layout-computer.ts";
 import { movePaneTransitionOptions } from "./use-pane-drag.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
-const requests = vi.hoisted(
-  () =>
-    [] as {
-      coreId: unknown;
-    }[],
-);
-vi.mock("../environment/environment-api.ts", async (original) => ({
-  ...(await original<typeof import("../environment/environment-api.ts")>()),
-  workbenchProof: async (client: { api: unknown }) => ({
-    proof: {},
-    lease: {
-      client,
-      api: client.api,
-      session: undefined,
-    },
-  }),
-}));
-afterEach(() => {
-  requests.length = 0;
-});
 function WorkbenchFixture({ children }: { children: ReactNode }) {
   const [stores] = useState(createWorkbenchStores);
   return <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>;
 }
 
-function layoutTopicFrames(layouts: Record<string, unknown>): string {
-  const cursor = {
-    generation: crypto.randomUUID(),
-    seq: 1,
-  };
-  return (
-    [
-      {
-        kind: "snapshot",
-        cursor,
-        value: layouts,
-      },
-      {
-        kind: "caught-up",
-        cursor,
-      },
-    ]
-      .map((frame) => JSON.stringify(frame))
-      .join("\n") + "\n"
-  );
-}
 function rowSnapshot(version: number, children: LayoutNode[]) {
   return {
     version,
@@ -139,26 +99,12 @@ const swapIntent: MovePaneIntent = {
 test("move-pane drop and rollback trigger CanvasStage.transitionPanes with pre-change rects and target root (SIGO-439)", async () => {
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 3)]);
   let serverCurrent = initial;
-  const editReply = deferred<Response>();
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-flip-wire",
-    },
-    api: {
-      post: (path: string) => {
-        if (path === "/api/layout/edit") {
-          return ky.post("http://localhost/edit", {
-            retry: 0,
-            fetch: () => editReply.promise,
-          });
-        }
-        return {
-          json: async () => serverCurrent,
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  const editReply = deferred<ReturnType<typeof settled>>();
+  const { client: target } = layoutComputer({
+    environmentId: "env-flip-wire",
+    read: () => serverCurrent,
+    edit: () => editReply.promise,
+  });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -265,21 +211,9 @@ test("move-pane drop and rollback trigger CanvasStage.transitionPanes with pre-c
   expect(transitionCalls[0]?.root?.children?.map((node) => node.id)).toEqual(["p-b", "p-a"]);
   expect(transitionCalls[0]?.cacheOrderAtCall).toEqual(["p-a", "p-b"]);
 
-  // Server fails with 500: rollback calls transitionPanes synchronously BEFORE cache reverts, with predicted rects + authoritative root.
+  // Server fails: rollback calls transitionPanes synchronously BEFORE cache reverts, with predicted rects + authoritative root.
   await act(async () => {
-    editReply.resolve(
-      new Response(
-        JSON.stringify({
-          error: "server_error",
-        }),
-        {
-          status: 500,
-          headers: {
-            "Content-Type": "application/json",
-          },
-        },
-      ),
-    );
+    editReply.reject(new DaemonRpcError(StatusCode.INTERNAL, "", "Failed."));
     await movePromise;
   });
   expect(transitionCalls).toHaveLength(2);
@@ -295,37 +229,15 @@ test("obsolete move-pane rollback passes server authoritative root to transition
   const afterClose = rowSnapshot(2, [blockNode("p-c", "t-c", 1)]);
   let serverCurrent = initial;
   let editStep = 0;
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-flip-obsolete",
+  const { client: target } = layoutComputer({
+    environmentId: "env-flip-obsolete",
+    read: () => serverCurrent,
+    edit() {
+      editStep += 1;
+      serverCurrent = editStep === 1 ? obsoleteSnapshot : afterClose;
+      return settled(serverCurrent, editStep === 1);
     },
-    api: {
-      post: (path: string) => {
-        if (path !== "/api/layout/edit")
-          return {
-            json: async () => serverCurrent,
-          };
-        editStep += 1;
-        if (editStep === 1) {
-          serverCurrent = obsoleteSnapshot;
-          return {
-            json: async () => ({
-              snapshot: obsoleteSnapshot,
-              obsolete: true,
-            }),
-          };
-        }
-        serverCurrent = afterClose;
-        return {
-          json: async () => ({
-            snapshot: afterClose,
-            obsolete: false,
-          }),
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -401,31 +313,14 @@ test("obsolete move-pane rollback passes server authoritative root to transition
 });
 test("fallback poll at base version during in-flight move-pane prediction does not clobber predicted view (SIGO-438)", async () => {
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 3)]);
-  const settled = rowSnapshot(2, [blockNode("p-b", "t-b", 1), blockNode("p-a", "t-a", 3)]);
+  const afterMove = rowSnapshot(2, [blockNode("p-b", "t-b", 1), blockNode("p-a", "t-a", 3)]);
   let serverCurrent = initial;
-  let readCount = 0;
-  const editReply = deferred<{
-    snapshot: typeof settled;
-    obsolete: boolean;
-  }>();
-  const target = {
-    target: {
-      via: "local",
-      environmentId: "env-poll-race",
-    },
-    api: {
-      post: (path: string) => {
-        if (path === "/api/layout/edit")
-          return {
-            json: () => editReply.promise,
-          };
-        readCount += 1;
-        return {
-          json: async () => serverCurrent,
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  const editReply = deferred<ReturnType<typeof settled>>();
+  const { client: target, reads } = layoutComputer({
+    environmentId: "env-poll-race",
+    read: () => serverCurrent,
+    edit: () => editReply.promise,
+  });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -436,7 +331,7 @@ test("fallback poll at base version during in-flight move-pane prediction does n
     wrapper: localWrapper,
   });
   await waitFor(() => expect(result.current.layout.data?.version).toBe(1));
-  expect(readCount).toBe(1);
+  expect(reads).toHaveLength(1);
   let movePromise!: ReturnType<typeof result.current.movePane>;
   act(() => {
     movePromise = result.current.movePane(swapIntent);
@@ -454,7 +349,7 @@ test("fallback poll at base version during in-flight move-pane prediction does n
       },
     );
   });
-  expect(readCount).toBe(2);
+  expect(reads).toHaveLength(2);
   expect(result.current.layout.error).toBeNull();
   expect(
     rowChildIds(
@@ -464,18 +359,15 @@ test("fallback poll at base version during in-flight move-pane prediction does n
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]);
 
   // Authoritative settlement replaces the predicted view cleanly.
-  serverCurrent = settled;
+  serverCurrent = afterMove;
   let outcome: Awaited<typeof movePromise> | undefined;
   await act(async () => {
-    editReply.resolve({
-      snapshot: settled,
-      obsolete: false,
-    });
+    editReply.resolve(settled(afterMove));
     outcome = await movePromise;
   });
   expect(outcome).toEqual({
     kind: "settled",
-    snapshot: settled,
+    snapshot: afterMove,
   });
   await waitFor(() => expect(result.current.layout.data?.version).toBe(2));
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]);
@@ -484,44 +376,13 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 1)]);
   const externalWatch = rowSnapshot(2, [blockNode("p-c", "t-c", 1), blockNode("p-a", "t-a", 1)]);
   let serverCurrent = initial;
-  const editReply = deferred<{
-    snapshot: typeof externalWatch;
-    obsolete: boolean;
-  }>();
-  const encoder = new TextEncoder();
-  let pushEvent!: (line: string) => void;
-  const target = {
-    target: {
-      via: "relay",
-      service: new URL("https://layout.test"),
-      environmentId: "env-watch-flip-rollback",
-    },
-    api: {
-      post: (path: string) => {
-        if (path === "/api/layout/watch") {
-          return Promise.resolve(
-            new Response(
-              new ReadableStream<Uint8Array>({
-                start(controller) {
-                  pushEvent = (line) => controller.enqueue(encoder.encode(`${line}\n`));
-                },
-              }),
-              {
-                status: 200,
-              },
-            ),
-          );
-        }
-        if (path === "/api/layout/edit")
-          return {
-            json: () => editReply.promise,
-          };
-        return {
-          json: async () => serverCurrent,
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  const editReply = deferred<ReturnType<typeof settled>>();
+  const { client: target, push } = layoutComputer({
+    environmentId: "env-watch-flip-rollback",
+    via: "relay",
+    read: () => serverCurrent,
+    edit: () => editReply.promise,
+  });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -538,7 +399,6 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
     },
   );
   await waitFor(() => expect(result.current.layout.data?.version).toBe(1));
-  await waitFor(() => expect(pushEvent).toBeTypeOf("function"));
   const rollbackCalls: Array<{
     reason: string;
     cachedBefore: string[];
@@ -575,14 +435,10 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
   });
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]));
 
-  // External watch update arrives BEFORE the obsolete HTTP receipt: fires onBeforeRollback before replacing the Workbench projection.
+  // External watch update arrives BEFORE the obsolete receipt: fires onBeforeRollback before replacing the Workbench projection.
   serverCurrent = externalWatch;
   act(() => {
-    pushEvent(
-      layoutTopicFrames({
-        "core-1": externalWatch,
-      }).trimEnd(),
-    );
+    push({ "core-1": externalWatch });
   });
   await waitFor(() => expect(result.current.layout.data?.version).toBe(2));
   expect(rowChildIds(result.current.layout.data!)).toEqual(["p-c", "p-a"]);
@@ -594,12 +450,9 @@ test("watch event replacing an in-flight prediction invokes onBeforeRollback onc
     },
   ]);
 
-  // Later obsolete HTTP receipt must NOT invoke onBeforeRollback a second time.
+  // Later obsolete receipt must NOT invoke onBeforeRollback a second time.
   await act(async () => {
-    editReply.resolve({
-      snapshot: externalWatch,
-      obsolete: true,
-    });
+    editReply.resolve(settled(externalWatch, true));
     await movePromise;
   });
   expect(rollbackCalls).toHaveLength(1);
@@ -609,44 +462,13 @@ test("watch event matching our own in-flight prediction settles without triggeri
   const initial = rowSnapshot(1, [blockNode("p-a", "t-a", 1), blockNode("p-b", "t-b", 1)]);
   const matchingWatch = rowSnapshot(2, [blockNode("p-b", "t-b", 1), blockNode("p-a", "t-a", 1)]);
   let serverCurrent = initial;
-  const editReply = deferred<{
-    snapshot: typeof matchingWatch;
-    obsolete: boolean;
-  }>();
-  const encoder = new TextEncoder();
-  let pushEvent!: (line: string) => void;
-  const target = {
-    target: {
-      via: "relay",
-      service: new URL("https://layout.test"),
-      environmentId: "env-watch-match",
-    },
-    api: {
-      post: (path: string) => {
-        if (path === "/api/layout/watch") {
-          return Promise.resolve(
-            new Response(
-              new ReadableStream<Uint8Array>({
-                start(controller) {
-                  pushEvent = (line) => controller.enqueue(encoder.encode(`${line}\n`));
-                },
-              }),
-              {
-                status: 200,
-              },
-            ),
-          );
-        }
-        if (path === "/api/layout/edit")
-          return {
-            json: () => editReply.promise,
-          };
-        return {
-          json: async () => serverCurrent,
-        };
-      },
-    },
-  } as unknown as EnvironmentClient;
+  const editReply = deferred<ReturnType<typeof settled>>();
+  const { client: target, push } = layoutComputer({
+    environmentId: "env-watch-match",
+    via: "relay",
+    read: () => serverCurrent,
+    edit: () => editReply.promise,
+  });
   const queryClient = createTestQueryClient();
   const localWrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={queryClient}>
@@ -663,7 +485,6 @@ test("watch event matching our own in-flight prediction settles without triggeri
     },
   );
   await waitFor(() => expect(result.current.layout.data?.version).toBe(1));
-  await waitFor(() => expect(pushEvent).toBeTypeOf("function"));
   const onBeforeRollback = vi.fn();
   let movePromise!: ReturnType<typeof result.current.movePane>;
   act(() => {
@@ -674,19 +495,12 @@ test("watch event matching our own in-flight prediction settles without triggeri
   await waitFor(() => expect(rowChildIds(result.current.layout.data!)).toEqual(["p-b", "p-a"]));
   serverCurrent = matchingWatch;
   act(() => {
-    pushEvent(
-      layoutTopicFrames({
-        "core-1": matchingWatch,
-      }).trimEnd(),
-    );
+    push({ "core-1": matchingWatch });
   });
   await waitFor(() => expect(result.current.layout.data?.version).toBe(2));
   expect(onBeforeRollback).not.toHaveBeenCalled();
   await act(async () => {
-    editReply.resolve({
-      snapshot: matchingWatch,
-      obsolete: false,
-    });
+    editReply.resolve(settled(matchingWatch));
     await movePromise;
   });
   expect(onBeforeRollback).not.toHaveBeenCalled();
@@ -694,22 +508,15 @@ test("watch event matching our own in-flight prediction settles without triggeri
 });
 
 test("directCreateErrorMessage maps direct new-tab errors without falling back to a dialog", () => {
-  const httpError = (status: number) =>
-    new HTTPError(
-      new Response(null, {
-        status,
-      }),
-      new Request("http://local/api/layout/edit"),
-      {
-        method: "POST",
-        headers: new Headers(),
-      } as never,
-    );
-  expect(directCreateErrorMessage("tab", httpError(400))).toEqual({
+  expect(
+    directCreateErrorMessage("tab", new LayoutEditRefused("invalid", "unsupported_intent")),
+  ).toEqual({
     message: "This computer's Sigo version does not support direct new tabs.",
     outcomeUnknown: false,
   });
-  expect(directCreateErrorMessage("tab", httpError(403))).toEqual({
+  expect(
+    directCreateErrorMessage("tab", new LayoutEditRefused("denied", "control_denied")),
+  ).toEqual({
     message: "This computer does not allow this device to create terminals.",
     outcomeUnknown: false,
   });

@@ -19,13 +19,12 @@ export type TopicPublication<Value> =
   | { kind: "snapshot"; cursor: TopicCursor; apply(): Value }
   | { kind: "changes"; from: TopicCursor; cursor: TopicCursor; apply(before: Value): Value };
 
-export interface ChannelTopic<Value> {
-  readonly path: string;
-  readonly early?: boolean;
-  /** A topic's identity includes stable request parameters when several feeds share its route. */
-  readonly key?: string;
-  request?(cursor: TopicCursor | undefined): object;
-  parse(frame: unknown): TopicPublication<Value>;
+/** Topics of one method are shared only by subscribers that pass the same parameters. */
+export function topicKey(
+  method: { readonly path: string },
+  parameters: Readonly<Record<string, unknown>> = {},
+): string {
+  return JSON.stringify([method.path, parameters]);
 }
 
 export const topicRequestSchema: z.ZodObject<{

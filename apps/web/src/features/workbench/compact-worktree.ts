@@ -1,15 +1,10 @@
-import {
-  WORKTREE_CATALOG_PATH,
-  WORKTREE_ENTER_PATH,
-  worktreeCatalogSchema,
-  type WorktreeChoice,
-  type WorktreeSource,
-} from "@sigo/environment/contract";
-import { worktreeReceiptSchema } from "@sigo/layout/contract";
+import { isDaemonRpcError } from "@sigo/daemon-protocol";
+import type { WorktreeChoice, WorktreeSource } from "@sigo/environment/contract";
+import { enterWorktree as requestWorktree, getWorktreeCatalog } from "@sigo/layout/client";
+import type { WorktreeReceipt } from "@sigo/layout/contract";
 import { createPersistedStore } from "@sigo/state";
 import { queryKeys } from "@sigo/state/react";
 import { queryOptions } from "@tanstack/react-query";
-import { HTTPError } from "ky";
 import { z } from "zod";
 
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
@@ -48,14 +43,7 @@ export function worktreeCatalogQuery(
         signal.throwIfAborted();
       }
 
-      return worktreeCatalogSchema.parse(
-        await client.api
-          .post(WORKTREE_CATALOG_PATH, {
-            signal,
-            json: { coreId, spaceId, source, branch },
-          })
-          .json(),
-      );
+      return getWorktreeCatalog(client.rpc, { coreId, spaceId, source, branch }, signal);
     },
   });
 }
@@ -64,21 +52,12 @@ export async function enterWorktree(
   { client, coreId, spaceId }: CompactWorktreeSpace,
   source: WorktreeSource,
   choice: WorktreeChoice,
-) {
-  return worktreeReceiptSchema.parse(
-    await client.api
-      .post(WORKTREE_ENTER_PATH, {
-        json: { coreId, spaceId, source, choice },
-        timeout: 90_000,
-      })
-      .json(),
-  );
+): Promise<WorktreeReceipt> {
+  return requestWorktree(client.rpc, { coreId, spaceId, source, choice });
 }
 
-export async function worktreeEntryProblem(error: unknown) {
-  const payload =
-    error instanceof HTTPError ? await error.response.json().catch(() => undefined) : undefined;
-  switch (z.object({ error: z.string() }).safeParse(payload).data?.error) {
+export function worktreeEntryProblem(error: unknown): string {
+  switch (isDaemonRpcError(error) ? error.domainCode : undefined) {
     case "invalid_branch":
       return "Enter a valid Git branch name.";
     case "invalid_worktree":
