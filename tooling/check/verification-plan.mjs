@@ -74,7 +74,7 @@ const CHECKS = {
   "cli-binary": {
     prerequisites: ["build:e2e", "herdr-core"],
     matches: (file) =>
-      /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|crates\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/(?:rust-size-budget|measure-(?:cli-(?:startup|completion)|daemon-(?:startup|memory)))\.)/.test(
+      /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|crates\/|tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/(?:rust-(?:bin-cache|size-budget)|measure-(?:cli-(?:startup|completion)|daemon-(?:startup|memory)))\.)/.test(
         file,
       ),
   },

@@ -178,10 +178,13 @@ jobs:
               echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
             fi
           fi
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/setup-sccache
         with:
-          workspaces: .
-          shared-key: rust-check
+          endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
       - run: pnpm proto:gen
       - uses: ./.github/actions/setup-herdr-core
       - run: pnpm rust:check
@@ -191,6 +194,16 @@ jobs:
         run: |
           pnpm exec turbo run build --filter=@sigo/server --filter=@sigo/relay-worker
           cargo test --locked -p sigo-service-client --test worker_contract -- --ignored
+      - name: Report sccache statistics
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        shell: bash
+        run: |
+          {
+            echo "### sccache stats"
+            echo '```text'
+            sccache --show-stats || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" || true
   test:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test')
@@ -268,10 +281,13 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           playwright-cache: "false"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/setup-sccache
         with:
-          workspaces: .
-          shared-key: wasm-renderer
+          endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
       - run: pnpm build:test --filter='@sigo/web^...'
       - name: Run Web unit shard
         env:
@@ -281,6 +297,16 @@ jobs:
         with:
           job: test-web
           shard: ${{ matrix.shard }}
+      - name: Report sccache statistics
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        shell: bash
+        run: |
+          {
+            echo "### sccache stats"
+            echo '```text'
+            sccache --show-stats || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" || true
   test-integration:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test-integration')
@@ -298,11 +324,24 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           playwright-cache: "false"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/setup-sccache
         with:
-          workspaces: .
-          shared-key: wasm-renderer
+          endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
       - run: pnpm test:unit:run --lane=integration
+      - name: Report sccache statistics
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        shell: bash
+        run: |
+          {
+            echo "### sccache stats"
+            echo '```text'
+            sccache --show-stats || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" || true
   test-browser:
     needs: [plan, test-discovery]
     if: contains(fromJSON(needs.plan.outputs.jobs), 'test-browser')
@@ -369,22 +408,42 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-bloat
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: ./.github/actions/setup-sccache
         with:
-          workspaces: .
-          shared-key: cli-binary-${{ matrix.os }}
-      - name: Build static Linux musl release binary and test dependencies
-        if: runner.os == 'Linux'
+          endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
+      - id: rust-bin-cache
+        name: Restore Rust release binary from L3 cache
+        if: github.event_name != 'schedule'
+        env:
+          SIGO_RUST_BIN_CACHE_URL: https://turbo-cache.sigo.sh
+          SIGO_RUST_BIN_CACHE_TOKEN: ${{ env.TURBO_TOKEN }}
+          RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || 'aarch64-apple-darwin' }}
+          BIN_OUT: ${{ runner.os == 'Linux' && 'target/x86_64-unknown-linux-musl/release/sigo' || 'target/release/sigo' }}
+        run: node tooling/check/rust-bin-cache.mjs restore --target "$RUST_TARGET" --out "$BIN_OUT"
+      - name: Stage restored Linux release binary
+        if: runner.os == 'Linux' && steps.rust-bin-cache.outputs.hit == 'true'
         run: |
-          pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
+          mkdir -p target/release
+          cp target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
+      - name: Build Linux E2E test dependencies
+        if: runner.os == 'Linux'
+        run: pnpm build:test --filter=@sigo/web... --filter=@sigo/server... --filter=@sigo/relay-worker...
+      - name: Build static Linux musl release binary
+        if: runner.os == 'Linux' && steps.rust-bin-cache.outputs.hit != 'true'
+        run: |
           cargo build --release --locked --target x86_64-unknown-linux-musl -p sigo
           mkdir -p target/release
           cp target/x86_64-unknown-linux-musl/release/sigo target/release/sigo
-      - name: Build macOS release binary and service test dependencies
+      - name: Build macOS service test dependencies
         if: runner.os == 'macOS'
-        run: |
-          pnpm build:test --filter=@sigo/server... --filter=@sigo/relay-worker...
-          pnpm build:cli
+        run: pnpm build:test --filter=@sigo/server... --filter=@sigo/relay-worker...
+      - name: Build macOS release binary
+        if: runner.os == 'macOS' && steps.rust-bin-cache.outputs.hit != 'true'
+        run: pnpm build:cli
       - name: Enforce <= 16 MiB executable size budget (Linux)
         if: runner.os == 'Linux'
         env:
@@ -443,6 +502,26 @@ jobs:
       - name: Verify offline overview and completion against the isolated Service and core
         if: runner.os == 'Linux'
         run: pnpm test:e2e --project=web --workers=1 tooling/tests/cli-agent.spec.ts tooling/tests/cli-workspace.spec.ts --grep 'offline overview|compiled completion'
+      - name: Save Rust release binary to L3 cache
+        if: >-
+          steps.rust-bin-cache.outputs.hit != 'true' &&
+          ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule')
+        env:
+          SIGO_RUST_BIN_CACHE_URL: https://turbo-cache.sigo.sh
+          SIGO_RUST_BIN_CACHE_TOKEN: ${{ secrets.TURBO_TOKEN }}
+          RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || 'aarch64-apple-darwin' }}
+          BIN_PATH: ${{ runner.os == 'Linux' && 'target/x86_64-unknown-linux-musl/release/sigo' || 'target/release/sigo' }}
+        run: node tooling/check/rust-bin-cache.mjs save --target "$RUST_TARGET" --binary "$BIN_PATH"
+      - name: Report sccache statistics
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        shell: bash
+        run: |
+          {
+            echo "### sccache stats"
+            echo '```text'
+            sccache --show-stats || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY" || true
   e2e:
     # Web E2E against protocol fixtures, sharded so each runner stays near five minutes.
     # e2e-real-core runs the Web project against an isolated core when selected.

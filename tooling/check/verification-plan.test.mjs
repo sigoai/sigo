@@ -320,6 +320,7 @@ const matrix = [
 
 test.each([
   ["pnpm-lock.yaml", "Shared input: pnpm-lock.yaml"],
+  ["tooling/check/rust-bin-cache.mjs", "Shared input: tooling/check/rust-bin-cache.mjs"],
   ["new-area/entry.ts", "Unknown input: new-area/entry.ts"],
 ])("expands the plan for %s with a reason", (path, reason) => {
   const repo = repository();
