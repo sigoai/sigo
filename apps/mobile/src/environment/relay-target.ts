@@ -4,7 +4,7 @@ import {
   MAX_CONVERSATIONS_MESSAGE_BYTES,
 } from "@sigo/conversations/contract";
 import { createDaemonRpcSession } from "@sigo/daemon-protocol";
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
+import { environmentTopic, EnvironmentUpdateRequired } from "@sigo/environment/client";
 import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
 import { FILES_CHANNEL_PATH, MAX_FILES_FRAME_BYTES } from "@sigo/files/contract";
 import { INBOX_PATHS } from "@sigo/notifications/contract";
@@ -23,7 +23,6 @@ import {
 } from "@sigo/relay/contract";
 import { remoteEnvironmentKey } from "@sigo/state";
 import {
-  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   MAX_TERMINAL_RECORDS_MESSAGE_BYTES,
   TERMINAL_RECORDS_PATH,
 } from "@sigo/terminals/contract";
@@ -36,7 +35,7 @@ import {
   type StreamChannel,
 } from "./connection.ts";
 import { AccessRefused, ApprovalPending, type WaitingApproval } from "./join.ts";
-export const lightEnvironment = valueTopic(ENVIRONMENT_STREAM_PATH, {});
+
 const routes = {
   terminal: {
     path: TERMINAL_RECORDS_PATH,
@@ -150,7 +149,6 @@ export function makeTarget(
       const metadata =
         path === ENVIRONMENT_STREAM_PATH ||
         path === INBOX_PATHS.stream ||
-        path === INBOX_DISPLAY_SUBSCRIPTION_PATH ||
         path === "/api/layout/watch" ||
         (path === "/api/terminal/previews" && !!body && "subscription" in body);
       const response = await run(scope, (active) =>
@@ -172,11 +170,9 @@ export function makeTarget(
       };
     },
     topic(path, parameters, signal, seed) {
-      const definition =
-        path === ENVIRONMENT_STREAM_PATH && Object.keys(parameters).length === 0
-          ? lightEnvironment
-          : valueTopic(path, parameters);
-      const key = definition.key ?? path;
+      const definition: ChannelTopic<unknown> =
+        path === ENVIRONMENT_STREAM_PATH ? environmentTopic : valueTopic(path, parameters);
+      const { key } = definition;
       const lifetime = access?.signal ? AbortSignal.any([signal, access.signal]) : signal;
       return topicUpdates((push, fail) => {
         const entry = topicDefinitions.get(key) ?? { definition, references: 0 };

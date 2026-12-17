@@ -9,11 +9,6 @@
       "types": "./src/client.ts",
       "import": "./dist/client.js"
     },
-    "./proto": {
-      "@sigo/source": "./src/client/proto-layout.ts",
-      "types": "./src/client/proto-layout.ts",
-      "import": "./dist/client/proto-layout.js"
-    },
     "./contract": {
       "@sigo/source": "./src/contract.ts",
       "types": "./src/contract.ts",
@@ -34,6 +29,7 @@
     "@sigo/commands": "workspace:*",
     "@sigo/daemon-protocol": "workspace:*",
     "@sigo/environment": "workspace:*",
+    "@sigo/relay": "workspace:*",
     "@sigo/secure-channel": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "zod": "^4.3.6"

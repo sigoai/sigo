@@ -14,22 +14,14 @@ import {
   type TrustedDevices,
 } from "@sigo/access/contract";
 import {
-  CoreManagementService,
   createDaemonRpcClient,
   DeviceAccessService,
   OwnerAccessService,
   RedeemGrantOutcome,
-  TerminalService,
 } from "@sigo/daemon-protocol";
 import type { Session } from "@sigo/secure-channel";
 
 import {
-  ACCOUNT_LINK_PATH,
-  ACCOUNT_LINK_STATUS_PATH,
-  accountLinkRequestSchema,
-} from "../contract.ts";
-import {
-  decodeProtoAccountLinkStatus,
   mapApprovalState,
   mapPendingApproval,
   mapProtoAccessError,
@@ -39,7 +31,6 @@ import {
 } from "./proto-access-mappers.ts";
 
 export {
-  decodeProtoAccountLinkStatus,
   mapPendingApproval,
   mapProtoAccessError,
   mapTicketState,
@@ -47,10 +38,7 @@ export {
   type ProtoHttpReply,
 } from "./proto-access-mappers.ts";
 
-const PROTO_ACCESS_AND_CATALOG_PATHS = new Set<string>([
-  "/api/terminals",
-  ACCOUNT_LINK_PATH,
-  ACCOUNT_LINK_STATUS_PATH,
+const PROTO_ACCESS_PATHS = new Set<string>([
   ...Object.values(DEVICE_ACCESS_PATHS),
   ...Object.values(OWNER_ACCESS_PATHS),
 ]);
@@ -66,66 +54,25 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Whether `path` is handled by SIGO-838 Access or Terminal catalog Protobuf RPCs. */
-export function isProtoAccessOrCatalogPath(path: string): boolean {
-  return PROTO_ACCESS_AND_CATALOG_PATHS.has(path);
+/** Whether `path` is handled by the device or owner Access Protobuf RPCs. */
+export function isProtoAccessPath(path: string): boolean {
+  return PROTO_ACCESS_PATHS.has(path);
 }
 
 /**
- * Dispatch an Access or `/api/terminals` HTTP-equivalent route over an active mux `Session`
- * using the generated `@sigo/daemon-protocol` client.
+ * Dispatch an Access HTTP-equivalent route over an active mux `Session` using the generated
+ * `@sigo/daemon-protocol` client (removed by SIGO-993).
  */
-export async function callProtoAccessOrCatalogRoute(
+export async function callProtoAccessRoute(
   session: Session,
   path: string,
   body: unknown,
   signal?: AbortSignal,
 ): Promise<ProtoHttpReply | undefined> {
-  if (!isProtoAccessOrCatalogPath(path)) return undefined;
+  if (!isProtoAccessPath(path)) return undefined;
   const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
   const opts = callOpts(signal);
   try {
-    if (path === "/api/terminals") {
-      const catalog = await rpc.unary(TerminalService.method.listCatalog, {}, opts);
-      return {
-        status: 200,
-        body: {
-          environmentId: catalog.environmentId,
-          name: catalog.name,
-          cores: catalog.targets.map((target) => ({
-            coreId: target.id,
-            name: target.name,
-            terminals: target.terminals.map((terminal) => ({
-              address: terminal.address,
-              name: terminal.name || null,
-              title: terminal.title,
-              state:
-                terminal.state === "finished" || terminal.state === "exited" ? "finished" : "live",
-            })),
-          })),
-        },
-      };
-    }
-
-    if (path === ACCOUNT_LINK_STATUS_PATH) {
-      const reply = await rpc.unary(CoreManagementService.method.getAccountLinkStatus, {}, opts);
-      return { status: 200, body: decodeProtoAccountLinkStatus(reply.linked, reply.login) };
-    }
-
-    if (path === ACCOUNT_LINK_PATH) {
-      const parsed = accountLinkRequestSchema.safeParse(body);
-      if (!parsed.success) return { status: 400, body: { error: "invalid_request" } };
-      const reply = await rpc.unary(
-        CoreManagementService.method.linkAccount,
-        {
-          service: parsed.data.service,
-          ...(parsed.data.bearer !== undefined ? { bearer: parsed.data.bearer } : {}),
-        },
-        opts,
-      );
-      return { status: 200, body: decodeProtoAccountLinkStatus(reply.linked, reply.login) };
-    }
-
     switch (path) {
       case DEVICE_ACCESS_PATHS.grant: {
         const parsed = channelGrantSchema.safeParse(body);

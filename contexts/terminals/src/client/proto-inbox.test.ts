@@ -1,5 +1,6 @@
 import {
   AgentState,
+  createDaemonRpcClient,
   createDaemonRpcServer,
   DaemonRpcError,
   InboxControlHolderKind,
@@ -13,18 +14,16 @@ import {
   StatusCode,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
-import { readTopicFrames } from "@sigo/relay/channel-client";
+import type { TopicPublication } from "@sigo/relay/channel-client";
 import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/secure-channel";
 import { describe, expect, it } from "vitest";
 
+import type { TerminalInbox } from "../inbox.ts";
 import {
-  acceptProtoEarlyInboxTopic,
-  callProtoInboxChannelRoute,
   decideProtoOperationApproval,
   getProtoInbox,
+  inboxChannelTopic,
   markProtoInbox,
-  openProtoInboxDisplayChannelRead,
-  openProtoInboxStream,
   previewProtoInbox,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
@@ -32,8 +31,8 @@ import {
   ProtoInboxRequestUnavailableError,
   ProtoInboxUnauthorizedError,
   replyProtoInbox,
+  streamProtoInboxDisplay,
   streamProtoInboxEvents,
-  streamProtoInboxTopic,
 } from "./proto-inbox.ts";
 
 function createTestProtoEndpoint(setup: (server: DaemonRpcServer) => void): {
@@ -111,8 +110,9 @@ describe("proto-inbox client", () => {
     });
 
     const session = await openLocalSession(endpoint.carrier, "initiator");
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
     try {
-      const inbox = await getProtoInbox(session, AbortSignal.timeout(5_000));
+      const inbox = await getProtoInbox(rpc, AbortSignal.timeout(5_000));
       expect(inbox.fallback).toBeNull();
       expect(inbox.entries).toHaveLength(1);
       expect(inbox.entries[0]).toMatchObject({
@@ -127,13 +127,13 @@ describe("proto-inbox client", () => {
 
       const [entry] = inbox.entries;
       if (!entry) throw new Error("Expected an Inbox entry.");
-      const marked = await markProtoInbox(session, entry, "snooze", AbortSignal.timeout(5_000));
+      const marked = await markProtoInbox(rpc, entry, "snooze", AbortSignal.timeout(5_000));
       expect(marked).toEqual({ marked: true });
       expect(seenAction).toBe(InboxMarkAction.SNOOZE);
 
       await expect(
         markProtoInbox(
-          session,
+          rpc,
           { ...entry, reference: { ...entry.reference, environmentId: "wrong-env" } },
           "read",
           AbortSignal.timeout(5_000),
@@ -145,49 +145,7 @@ describe("proto-inbox client", () => {
     }
   });
 
-  it("receives server-initiated early-subscribe push stream on even stream ID", async () => {
-    const endpoint = createTestProtoEndpoint((server) => {
-      const push = server.openServerStream(InboxService.method.streamInbox, {
-        traceId: "early-subscribe",
-        priority: "metadata",
-      });
-      void (async () => {
-        await push.send({
-          cursor: { id: "gen-1", seq: 1 },
-          event: {
-            case: "snapshot",
-            value: { entries: [sampleProtoEntry], hasFallback: false, fallback: [] },
-          },
-        });
-        await push.send({
-          cursor: { id: "gen-1", seq: 2 },
-          event: {
-            case: "entry",
-            value: {
-              ...sampleProtoEntry,
-              mark: { ...sampleProtoEntry.mark, read: true },
-            },
-          },
-        });
-        await push.close();
-      })();
-    });
-
-    const snapshots = [];
-    for await (const snapshot of openProtoInboxStream(
-      () => endpoint.carrier,
-      AbortSignal.timeout(5_000),
-      { early: true },
-    )) {
-      snapshots.push(snapshot);
-    }
-    expect(snapshots).toHaveLength(2);
-    expect(snapshots[0]?.entries[0]?.mark.read).toBe(false);
-    expect(snapshots[1]?.entries[0]?.mark.read).toBe(true);
-    await endpoint.close();
-  });
-
-  it("falls back to client-initiated StreamInbox and maps core_unavailable / unauthorized", async () => {
+  it("resumes StreamInbox and maps core_unavailable / unauthorized", async () => {
     const endpoint = createTestProtoEndpoint((server) => {
       server.handleServerStream(InboxService.method.streamInbox, async function* (req) {
         if (req.resumeCursor?.id === "gen-1" && req.resumeCursor.seq === 1) {
@@ -205,6 +163,7 @@ describe("proto-inbox client", () => {
     });
 
     const session = await openLocalSession(endpoint.carrier, "initiator");
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
     try {
       const events = [];
       for await (const ev of streamProtoInboxEvents(session, AbortSignal.timeout(5_000), {
@@ -215,14 +174,12 @@ describe("proto-inbox client", () => {
       expect(events).toEqual([{ kind: "resumed", cursor: { id: "gen-1", seq: 1 } }]);
 
       await expect(async () => {
-        for await (const _ev of streamProtoInboxEvents(session, AbortSignal.timeout(5_000), {
-          early: false,
-        })) {
+        for await (const _ev of streamProtoInboxEvents(session, AbortSignal.timeout(5_000))) {
           // Expect error before first item.
         }
       }).rejects.toBeInstanceOf(ProtoInboxCoreUnavailableError);
 
-      await expect(getProtoInbox(session, AbortSignal.timeout(5_000))).rejects.toBeInstanceOf(
+      await expect(getProtoInbox(rpc, AbortSignal.timeout(5_000))).rejects.toBeInstanceOf(
         ProtoInboxUnauthorizedError,
       );
     } finally {
@@ -231,7 +188,7 @@ describe("proto-inbox client", () => {
     }
   });
 
-  it("omits mark.pinned when false and dispatches pin/unpin/unread/read over channel route", async () => {
+  it("omits mark.pinned when false and sends pin, unpin, unread, and read marks", async () => {
     const actions: InboxMarkAction[] = [];
     const endpoint = createTestProtoEndpoint((server) => {
       server.handleUnary(InboxService.method.getInbox, () => ({
@@ -255,15 +212,9 @@ describe("proto-inbox client", () => {
     });
 
     const session = await openLocalSession(endpoint.carrier, "initiator");
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
     try {
-      const snapshotReply = await callProtoInboxChannelRoute(
-        session,
-        "/api/inbox",
-        {},
-        AbortSignal.timeout(5_000),
-      );
-      expect(snapshotReply?.status).toBe(200);
-      const inbox = await getProtoInbox(session, AbortSignal.timeout(5_000));
+      const inbox = await getProtoInbox(rpc, AbortSignal.timeout(5_000));
       expect(inbox.entries[0]?.mark.pinned).toBe(true);
       expect(inbox.entries[1]?.mark.pinned).toBeUndefined();
       expect("pinned" in (inbox.entries[1]?.mark ?? {})).toBe(false);
@@ -271,13 +222,7 @@ describe("proto-inbox client", () => {
       const [entry] = inbox.entries;
       if (!entry) throw new Error("Expected an Inbox entry.");
       for (const action of ["pin", "unpin", "read", "unread"] as const) {
-        const reply = await callProtoInboxChannelRoute(
-          session,
-          "/api/inbox/mark",
-          { mark: { action, entry } },
-          AbortSignal.timeout(5_000),
-        );
-        expect(reply).toEqual({ status: 200, body: { marked: true } });
+        await markProtoInbox(rpc, entry, action);
       }
       expect(actions).toEqual([
         InboxMarkAction.PIN,
@@ -285,15 +230,6 @@ describe("proto-inbox client", () => {
         InboxMarkAction.READ,
         InboxMarkAction.UNREAD,
       ]);
-
-      const invalid = await callProtoInboxChannelRoute(
-        session,
-        "/api/inbox/mark",
-        { mark: { action: "invalid", entry } },
-        AbortSignal.timeout(5_000),
-      );
-      expect(invalid).toEqual({ status: 400, body: { error: "invalid_request" } });
-      expect(await callProtoInboxChannelRoute(session, "/api/unknown", {})).toBeUndefined();
     } finally {
       session.close();
       await endpoint.close();
@@ -402,34 +338,26 @@ describe("proto-inbox client", () => {
     });
 
     const session = await openLocalSession(endpoint.carrier, "initiator");
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
     try {
-      // Early push on even stream ID 2 is accepted by acceptProtoEarlyInboxTopic.
-      const earlyPublications: unknown[] = [];
-      await new Promise<void>((resolve, reject) => {
-        const off = session.onStream((stream) => {
-          const accepted = acceptProtoEarlyInboxTopic(
-            stream,
-            undefined,
-            AbortSignal.timeout(5_000),
-          );
-          if (!accepted) {
-            reject(new Error("Expected early inbox stream to be accepted."));
-            return;
-          }
-          off();
-          void (async () => {
-            for await (const pub of accepted) earlyPublications.push(pub);
-            resolve();
-          })().catch(reject);
-        });
-      });
-      expect(earlyPublications.map((p) => (p as { kind: string }).kind)).toEqual([
-        "snapshot",
-        "caught-up",
-      ]);
+      // The Host daemon pushes the early Inbox on an even stream ID.
+      const early = await new Promise<AsyncIterable<TopicPublication<TerminalInbox>>>(
+        (resolve, reject) => {
+          const off = session.onStream((stream) => {
+            off();
+            const signal = AbortSignal.timeout(5_000);
+            const accepted = inboxChannelTopic.early?.accept(stream, undefined, signal);
+            if (accepted) resolve(accepted);
+            else reject(new Error("Expected early Inbox stream to be accepted."));
+          });
+        },
+      );
+      const earlyKinds = [];
+      for await (const frame of early) earlyKinds.push(frame.kind);
+      expect(earlyKinds).toEqual(["snapshot", "caught-up"]);
 
       // Preview & Reply RPCs + error mapping.
-      const preview = await previewProtoInbox(session, request, AbortSignal.timeout(5_000));
+      const preview = await previewProtoInbox(rpc, request, AbortSignal.timeout(5_000));
       expect(preview).toEqual({
         status: "current",
         tail: ["? Continue?", "  1 Yes"],
@@ -437,7 +365,7 @@ describe("proto-inbox client", () => {
       });
 
       const sent = await replyProtoInbox(
-        session,
+        rpc,
         request,
         { kind: "key", key: "1" },
         AbortSignal.timeout(5_000),
@@ -448,7 +376,7 @@ describe("proto-inbox client", () => {
       });
 
       const stale = await replyProtoInbox(
-        session,
+        rpc,
         request,
         { kind: "key", key: "3" },
         AbortSignal.timeout(5_000),
@@ -464,65 +392,44 @@ describe("proto-inbox client", () => {
       });
 
       await expect(
-        replyProtoInbox(session, request, { kind: "key", key: "2" }, AbortSignal.timeout(5_000)),
+        replyProtoInbox(rpc, request, { kind: "key", key: "2" }, AbortSignal.timeout(5_000)),
       ).rejects.toBeInstanceOf(ProtoInboxOutcomeUnknownError);
 
-      const keysReply = await callProtoInboxChannelRoute(
-        session,
-        "/api/inbox/reply",
-        { request, input: { kind: "keys", keys: ["1", "tab", "enter"] } },
-        AbortSignal.timeout(5_000),
-      );
-      expect(keysReply).toEqual({
-        status: 200,
-        body: {
-          status: "sent",
-          agent: { state: "working", title: "Review PR", since: 2100 },
-        },
+      await expect(
+        replyProtoInbox(rpc, request, { kind: "keys", keys: ["1", "tab", "enter"] }),
+      ).resolves.toEqual({
+        status: "sent",
+        agent: { state: "working", title: "Review PR", since: 2100 },
       });
       expect(seenKeys).toEqual(["1", "tab", "enter"]);
 
-      const unknownHttp = await callProtoInboxChannelRoute(
-        session,
-        "/api/inbox/reply",
-        { request, input: { kind: "key", key: "2" } },
-        AbortSignal.timeout(5_000),
-      );
-      expect(unknownHttp).toEqual({
-        status: 504,
-        body: { error: "outcome_unknown", outcomeUnknown: true },
-      });
-
-      // Display topic ChannelRead yields snapshot + caught-up NDJSON frames.
-      const displayRead = await openProtoInboxDisplayChannelRead(
-        session,
-        { subscription: true },
-        AbortSignal.timeout(5_000),
-      );
-      expect(displayRead.head.status).toBe(200);
-      const displayFrames = [];
-      for await (const frame of readTopicFrames(displayRead.body)) {
-        displayFrames.push(frame);
-      }
-      expect(displayFrames.map((f) => f.kind)).toEqual(["snapshot", "caught-up"]);
+      const display = [];
+      for await (const event of streamProtoInboxDisplay(rpc, undefined, AbortSignal.timeout(5_000)))
+        display.push(event);
+      expect(display).toMatchObject([
+        {
+          kind: "snapshot",
+          cursor: { generation: "11111111-1111-4111-8111-111111111111", seq: 1 },
+          value: { entries: [{ title: "Review PR", group: "attention" }] },
+        },
+      ]);
 
       // Client-initiated Inbox topic stream yields snapshot + caught-up.
-      const topicFrames = [];
-      for await (const frame of streamProtoInboxTopic(
+      const topicKinds = [];
+      for await (const frame of inboxChannelTopic.open(
         session,
         undefined,
         AbortSignal.timeout(5_000),
-      )) {
-        topicFrames.push(frame);
-      }
-      expect(topicFrames.map((f) => f.kind)).toEqual(["snapshot", "caught-up"]);
+      ))
+        topicKinds.push(frame.kind);
+      expect(topicKinds).toEqual(["snapshot", "caught-up"]);
     } finally {
       session.close();
       await endpoint.close();
     }
   });
 
-  it("decodes Inbox approvals and dispatches DecideOperationApproval RPC and channel route", async () => {
+  it("decodes Inbox approvals and sends DecideOperationApproval", async () => {
     const requestId = "11111111-1111-4111-8111-111111111111";
     const missingId = "22222222-2222-4222-8222-222222222222";
     const sampleApproval = {
@@ -567,8 +474,9 @@ describe("proto-inbox client", () => {
     });
 
     const session = await openLocalSession(endpoint.carrier, "initiator");
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
     try {
-      const inbox = await getProtoInbox(session, AbortSignal.timeout(5_000));
+      const inbox = await getProtoInbox(rpc, AbortSignal.timeout(5_000));
       expect(inbox.approvals).toEqual([
         {
           id: requestId,
@@ -584,7 +492,7 @@ describe("proto-inbox client", () => {
       ]);
 
       const approved = await decideProtoOperationApproval(
-        session,
+        rpc,
         requestId,
         "approve",
         AbortSignal.timeout(5_000),
@@ -595,58 +503,17 @@ describe("proto-inbox client", () => {
         decidedBy: "This computer",
       });
 
-      const routeFlat = await callProtoInboxChannelRoute(
-        session,
-        "/api/inbox/approval",
-        { requestId, decision: "decline" },
-        AbortSignal.timeout(5_000),
-      );
-      expect(routeFlat).toMatchObject({
-        status: 200,
-        body: { id: requestId, state: "declined", decidedBy: "This computer" },
+      await expect(decideProtoOperationApproval(rpc, requestId, "decline")).resolves.toMatchObject({
+        id: requestId,
+        state: "declined",
       });
-
-      const routeNested = await callProtoInboxChannelRoute(
-        session,
-        "/api/inbox/approval",
-        { approval: { requestId, decision: "approve" } },
-        AbortSignal.timeout(5_000),
-      );
-      expect(routeNested).toMatchObject({
-        status: 200,
-        body: { id: requestId, state: "approved" },
-      });
-
       await expect(
-        decideProtoOperationApproval(session, missingId, "approve", AbortSignal.timeout(5_000)),
+        decideProtoOperationApproval(rpc, missingId, "approve", AbortSignal.timeout(5_000)),
       ).rejects.toBeInstanceOf(ProtoInboxRequestUnavailableError);
-
-      const routeMissing = await callProtoInboxChannelRoute(
-        session,
-        "/api/inbox/approval",
-        { requestId: missingId, decision: "approve" },
-        AbortSignal.timeout(5_000),
-      );
-      expect(routeMissing).toEqual({
-        status: 404,
-        body: { error: "request_unavailable" },
-      });
-
-      const routeInvalid = await callProtoInboxChannelRoute(
-        session,
-        "/api/inbox/approval",
-        { requestId: "not-a-uuid", decision: "approve" },
-        AbortSignal.timeout(5_000),
-      );
-      expect(routeInvalid).toEqual({
-        status: 400,
-        body: { error: "invalid_request" },
-      });
 
       expect(seenDecisions).toEqual([
         OperationApprovalDecision.APPROVE,
         OperationApprovalDecision.DECLINE,
-        OperationApprovalDecision.APPROVE,
       ]);
     } finally {
       session.close();

@@ -1,9 +1,9 @@
+import { encodeProtoLayoutIntent } from "../../../contexts/layout/src/client/layout-intent-codec.ts";
 import {
-  decodeProtoWatchLayoutEvent,
-  editProtoLayout,
-  ProtoLayoutRpcError,
-  readProtoLayout,
-} from "../../../contexts/layout/src/client/proto-layout.ts";
+  decodeLayoutView,
+  decodeVersionedLayout,
+  readLayout,
+} from "../../../contexts/layout/src/client/layout-rpc.ts";
 import {
   isUnsupportedIntent,
   layoutEditSchema,
@@ -22,6 +22,7 @@ import {
   StatusCode,
   UNSUPPORTED_INTENT_DOMAIN_CODE,
   type DaemonRpcClient,
+  type WatchLayoutResponse,
 } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
@@ -37,13 +38,7 @@ const REJECTION_STATUS: Readonly<Record<string, number>> = {
 };
 
 function mapLayoutErrorToHttpResponse(error: unknown): Response {
-  const rpcErr =
-    error instanceof ProtoLayoutRpcError
-      ? { status: error.status, domainCode: error.domainCode }
-      : isDaemonRpcError(error)
-        ? { status: error.status, domainCode: error.domainCode }
-        : undefined;
-
+  const rpcErr = isDaemonRpcError(error) ? error : undefined;
   if (rpcErr) {
     if (rpcErr.domainCode === UNSUPPORTED_INTENT_DOMAIN_CODE) {
       return Response.json({ error: UNSUPPORTED_INTENT_DOMAIN_CODE }, { status: 400 });
@@ -105,7 +100,7 @@ export async function callProtoLayoutHttpRoute(
       return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
     }
     try {
-      const view = await readProtoLayout(rpc, target.data.coreId, signal);
+      const view = await readLayout(rpc, target.data.coreId, signal);
       return Response.json(view, { status: 200 });
     } catch (error) {
       return mapLayoutErrorToHttpResponse(error);
@@ -120,18 +115,49 @@ export async function callProtoLayoutHttpRoute(
     return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
   }
   try {
-    const outcome = await editProtoLayout(rpc, edit.data, signal);
-    if (outcome.kind === "settled") {
-      return Response.json(outcome.receipt, { status: 200 });
+    const { coreId, version, intent } = edit.data;
+    const { result } = await rpc.unary(
+      LayoutService.method.editLayout,
+      { coreId, version, intent: encodeProtoLayoutIntent(intent) },
+      { deadlineMs: 20_000, ...(signal && { signal }) },
+    );
+    switch (result.case) {
+      case "settled": {
+        const { $typeName: _, snapshot, releaseFailures, ...receipt } = result.value;
+        return Response.json({
+          ...receipt,
+          snapshot: decodeVersionedLayout(snapshot),
+          ...(releaseFailures.length > 0 && {
+            releaseFailures: releaseFailures.map(({ address, operation, reason }) => ({
+              address,
+              operation,
+              reason,
+            })),
+          }),
+        });
+      }
+      case "conflict":
+        return Response.json(decodeVersionedLayout(result.value.snapshot), { status: 409 });
+      case "rejected": {
+        const { code } = result.value;
+        return Response.json({ error: code }, { status: REJECTION_STATUS[code] ?? 400 });
+      }
+      default:
+        throw new Error("EditLayout returned no result.");
     }
-    if (outcome.kind === "conflict") {
-      return Response.json(outcome.snapshot, { status: 409 });
-    }
-    const status = REJECTION_STATUS[outcome.code] ?? 400;
-    return Response.json({ error: outcome.code }, { status });
   } catch (error) {
     return mapLayoutErrorToHttpResponse(error);
   }
+}
+
+function readWatchEvent(frame: WatchLayoutResponse): object {
+  const { version, value, ...projections } = decodeLayoutView(frame);
+  return {
+    kind: "snapshot",
+    ...(frame.coreId && { coreId: frame.coreId }),
+    snapshot: { version, value },
+    ...projections,
+  };
 }
 
 /**
@@ -168,7 +194,7 @@ export async function streamProtoLayoutWatchAsNdjsonResponse(
       onClose();
       return Response.json({ error: LAYOUT_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
     }
-    firstEvent = decodeProtoWatchLayoutEvent(first.value);
+    firstEvent = readWatchEvent(first.value);
   } catch (error) {
     rpc.dispose();
     onClose();
@@ -184,7 +210,7 @@ export async function streamProtoLayoutWatchAsNdjsonResponse(
           while (!active.aborted) {
             const next = await iterator.next();
             if (next.done) break;
-            const decoded = decodeProtoWatchLayoutEvent(next.value);
+            const decoded = readWatchEvent(next.value);
             sink.enqueue(encoder.encode(JSON.stringify(decoded) + "\n"));
           }
         } catch {

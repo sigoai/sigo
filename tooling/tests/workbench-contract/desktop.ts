@@ -1,8 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { callProtoCoreManagementRoute } from "../../../contexts/environment/src/client/proto-core.ts";
 import { compiledSigo, runHostDaemon } from "../host-daemon-fixture.ts";
+import { CORE_OWNER_ROUTES, coreOwnerErrorResponse } from "../proto-backend/core-owner.ts";
 import { connectProtoLocalDaemon } from "../proto-backend/index.ts";
 import {
   workbenchClient,
@@ -71,16 +71,16 @@ export async function startRustDesktopContract({
         return workbenchClient(
           protoOwnerWire(
             () => connectProtoLocalDaemon(stateDirectory),
-            async (path, body, signal, { session }) => {
-              const reply = await callProtoCoreManagementRoute(
-                session,
-                path,
-                body ? JSON.parse(body) : {},
-                signal,
-              );
-              return reply
-                ? Response.json(reply.body ?? {}, { status: reply.status })
-                : Response.json({ error: "not_found" }, { status: 404 });
+            async (path, body, signal, { rpc }) => {
+              const route = CORE_OWNER_ROUTES[path];
+              if (!route) return Response.json({ error: "not_found" }, { status: 404 });
+              const call = route(body ? JSON.parse(body) : {});
+              if (!call) return Response.json({ error: "invalid_request" }, { status: 400 });
+              try {
+                return Response.json(await call(rpc, signal));
+              } catch (error) {
+                return coreOwnerErrorResponse(error);
+              }
             },
           ),
           { kind: "computer" },

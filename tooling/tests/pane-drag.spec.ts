@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -89,7 +90,9 @@ test("pane title bar drag swaps two panes keeping ids, weights, terminal connect
     const editor = page.getByRole("textbox", { name: /^Rename pane / });
     const input = (id: string) => pane(id).getByRole("textbox", { name: "Terminal input" });
     const editRequests = async () =>
-      (await apiProbe.requests()).filter(({ path }) => path.endsWith("/api/layout/edit")).length;
+      (await apiProbe.requests()).filter(
+        ({ path }) => path === LayoutService.method.editLayout.path,
+      ).length;
 
     await waitForScene(page, { until: "interactive", target: pane("p-left") });
     await expect(pane("p-right")).toBeVisible();

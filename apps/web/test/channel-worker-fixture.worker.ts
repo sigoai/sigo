@@ -1,6 +1,12 @@
+import {
+  createProto,
+  encodeMessageFrame,
+  encodeOpenHeader,
+  InboxService,
+  InboxSnapshotSchema,
+} from "@sigo/daemon-protocol";
 import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 import { createMemoryCarrierPair, openInitiator, acceptResponder } from "@sigo/secure-channel";
-import { INBOX_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
 import { z } from "zod";
 
 import { createChannelWorkerHost } from "../src/features/environment/channel-worker-host.ts";
@@ -57,24 +63,26 @@ const attach = createChannelWorkerHost(
           })().catch(() => operation.reset());
         });
         const generation = crypto.randomUUID();
+        const { streamInbox } = InboxService.method;
         const snapshot = (seq: number) =>
-          JSON.stringify({
-            kind: "snapshot",
-            cursor: { generation, seq },
-            inbox: { entries: [], fallback: [] },
-          }) + "\n";
+          encodeMessageFrame(
+            streamInbox.output,
+            createProto(streamInbox.output, {
+              cursor: { id: generation, seq },
+              event: {
+                case: "snapshot",
+                value: createProto(InboxSnapshotSchema, { entries: [], hasFallback: false }),
+              },
+            }),
+          );
         const stream = server.openStream({
           priority: "metadata",
-          metadata: encode({ path: INBOX_SUBSCRIPTION_PATH }),
+          metadata: encodeOpenHeader({ method: streamInbox.path }),
         });
-        const head = JSON.stringify({ status: 200, headers: {} }) + "\n";
-        const caughtUp =
-          JSON.stringify({ kind: "caught-up", cursor: { generation, seq: 1 } }) + "\n";
-        const text = new TextEncoder();
-        await stream.send(text.encode(head + snapshot(1) + caughtUp));
         let seq = 1;
+        await stream.send(snapshot(seq));
         const timer = setInterval(() => {
-          void stream.send(text.encode(snapshot(++seq))).catch(() => clearInterval(timer));
+          void stream.send(snapshot(++seq)).catch(() => clearInterval(timer));
         }, 100);
         void server.closed.then(() => clearInterval(timer));
       })

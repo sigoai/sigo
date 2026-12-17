@@ -158,8 +158,13 @@ test("a trusted Web Inbox receives authenticated data in one Relay exchange and 
               const paint = (await painted()) - start;
               if (index === count - 1) {
                 await expect(row(page)).toHaveAttribute("data-unread", "true");
-                await row(page).hover();
-                await page.getByRole("button", { name: `More actions for ${title}` }).click();
+                // The row can move while the sidebar loads, and its menu is reachable only while hovered.
+                await expect(async () => {
+                  await row(page).hover();
+                  await page
+                    .getByRole("button", { name: `More actions for ${title}` })
+                    .click({ timeout: 1_000 });
+                }).toPass({ timeout: 15_000 });
                 await page.getByRole("menuitem", { name: "Mark as read" }).click();
                 await expect(row(page)).toHaveAttribute("data-unread", "false");
               }

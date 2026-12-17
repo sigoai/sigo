@@ -1,3 +1,4 @@
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import type { CoreState } from "@sigo/environment/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -9,10 +10,10 @@ import { WorkbenchContext, type Workbench } from "../workbench/workbench-context
 import { LocalCoreRow } from "./desktop-core.tsx";
 
 function renderCoreCard(coreState: CoreState) {
-  const post = vi.fn(() => ({ json: async () => coreState }));
+  const read = vi.fn(() => coreState);
   const client = {
     target: { via: "local" as const, environmentId: "env-1" },
-    api: { post },
+    rpc: createFakeRpcClient(read),
   } as unknown as EnvironmentClient;
 
   const workbench: Workbench = {
@@ -35,12 +36,12 @@ function renderCoreCard(coreState: CoreState) {
     </QueryClientProvider>,
   );
 
-  return { post };
+  return { read };
 }
 
 describe("LocalCoreRow", () => {
   test("renders unreachable core state with Find again and Choose core opening CorePicker", async () => {
-    const { post } = renderCoreCard({
+    const { read } = renderCoreCard({
       current: {
         source: { kind: "scanned", sockets: [] },
         state: "unreachable",
@@ -53,9 +54,9 @@ describe("LocalCoreRow", () => {
       within(section).getByText("herdr-core not found · start it, or choose another core"),
     ).toBeVisible();
 
-    const callsBefore = post.mock.calls.length;
+    const callsBefore = read.mock.calls.length;
     fireEvent.click(within(section).getByRole("button", { name: "Find again" }));
-    expect(post.mock.calls.length).toBeGreaterThan(callsBefore);
+    expect(read.mock.calls.length).toBeGreaterThan(callsBefore);
 
     fireEvent.click(within(section).getByRole("button", { name: "Choose core" }));
     const dialog = await screen.findByRole("dialog", { name: "Choose core" });

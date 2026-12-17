@@ -3,14 +3,11 @@ import { z } from "zod";
 
 /**
  * Local owner links this Computer to an Account (same implementation as `sigo login`: obtains an Account session, registers an
- * EnvironmentLink with the Environment identity, then reconnects Relay). `POST /api/account/link {service}` starts a device-code
+ * EnvironmentLink with the Environment identity, then reconnects Relay). Linking with only `service` starts a device-code
  * flow (local page; replaces any in-progress round); passing `bearer` registers directly using the caller's existing Account session
- * (Desktop main process: PKCE login session) and completes in the response. `POST /api/account/link/status` reads current status.
+ * (Desktop main process: PKCE login session) and completes in the response.
  * Open to Local owner only.
  */
-export const ACCOUNT_LINK_PATH = "/api/account/link";
-export const ACCOUNT_LINK_STATUS_PATH = "/api/account/link/status";
-
 export const accountLinkRequestSchema: z.ZodObject<{
   service: z.ZodString;
   bearer: z.ZodOptional<z.ZodString>;
@@ -106,12 +103,10 @@ export const computerNameOverrideSchema: z.ZodPipe<z.ZodString, z.ZodTransform<s
   .transform((name) => name.slice(0, COMPUTER_NAME_MAX_LENGTH));
 
 /**
- * `POST /api/environment`: this Computer's Environment id and name (hostname shown in "My computers"). Local owner only:
+ * This Computer's Environment id and name (hostname shown in "My computers"). Local owner only:
  * Desktop main process uses this to tag the workbench page with the local Environment and highlight itself in "My computers",
  * rather than reading the Environment state directory directly (ADR-0014).
  */
-export const LOCAL_ENVIRONMENT_PATH = "/api/environment";
-
 export const localEnvironmentSchema: z.ZodObject<{ id: z.ZodString; name: z.ZodString }> = z.object(
   {
     id: z.string().min(1).max(128),

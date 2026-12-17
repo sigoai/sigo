@@ -1,7 +1,8 @@
+import { readEnvironmentDirectory } from "@sigo/environment/client";
+import { LayoutEditRefused } from "@sigo/layout/client";
 import { layoutIds } from "@sigo/layout/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { HTTPError } from "ky";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import {
@@ -176,10 +177,9 @@ export function NewTerminalDialog({
         if (cancelled) return;
         // Trigger an explicit directory refresh query to handle single RPC timeouts when the control link stayed up.
         if (targetClient.target.via === "local") {
-          await targetClient.api
-            .post("/api/terminals", { json: { refresh: true } })
-            .json()
-            .catch(() => undefined);
+          await readEnvironmentDirectory(targetClient.rpc, { refresh: true }).catch(
+            () => undefined,
+          );
         }
         if (!cancelled) {
           refreshLayout();
@@ -287,9 +287,9 @@ export function NewTerminalDialog({
             paneId,
           });
         },
-        onError: async (error) => {
+        onError: (error) => {
           if (requestSeq !== requestSeqRef.current || hasPendingUnknownRef.current) return;
-          // Reconnect may advance generation before the 504 outcome_unknown receipt arrives; as long as this is still the active request, enter directory reconciliation.
+          // Reconnect may advance generation before the lost receipt is reported; as long as this is still the active request, enter directory reconciliation.
           if (error instanceof LayoutWriteOutcomeUnknown) {
             setManualRecheckDone(false);
             setPendingUnknown(pendingCandidate);
@@ -310,13 +310,7 @@ export function NewTerminalDialog({
             setRejection("Create request was not sent. Check your connection and try again.");
             return;
           }
-          if (!(error instanceof HTTPError)) return;
-          const body: unknown = await error.response
-            .clone()
-            .json()
-            .catch(() => undefined);
-          const code = typeof body === "object" && body && "error" in body ? body.error : undefined;
-          setRejection(createFailure(code));
+          if (error instanceof LayoutEditRefused) setRejection(createFailure(error.code));
         },
       },
     );

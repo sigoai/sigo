@@ -17,6 +17,10 @@ import {
   environmentStreamEventSchema,
 } from "../../contexts/environment/src/contract.ts";
 import { RelayCloseError } from "../../contexts/relay/src/channel-client.ts";
+import {
+  EnvironmentStreamService,
+  TerminalDirectoryService,
+} from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { startCoreFaultProxy, type CoreFaultProxy } from "./core-fault-fixture.ts";
 import {
@@ -40,6 +44,8 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 import { waitForScene } from "./scene-fixture.ts";
 import { shapeSecureInboxRelay, useRelayProxy } from "./secure-inbox-relay-proxy.ts";
 
+const environmentTopicPath = EnvironmentStreamService.method.streamEnvironment.path;
+const directoryPath = TerminalDirectoryService.method.listDirectory.path;
 const hex = (text: string) => Buffer.from(text).toString("hex");
 
 function countOccurrences(haystack: string, needle: string): number {
@@ -174,14 +180,14 @@ test("本机浏览器：统一环境投影流无周期轮询、目录落后窗�
 
     // 1. Verify the Local topic subscription and zero /api/terminals polling beyond the old 5s interval.
     await expect
-      .poll(async () => (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length, {
+      .poll(async () => (await probe.topicOpens(environmentTopicPath)).length, {
         timeout: 10_000,
       })
       .toBeGreaterThanOrEqual(1);
-    const terminalListBefore = (await probe.requests("/api/terminals")).length;
+    const terminalListBefore = (await probe.requests(directoryPath)).length;
     const coreListBefore = proxy.stats().methodCounts["terminal.list"] ?? 0;
     await page.waitForTimeout(5_500);
-    expect((await probe.requests("/api/terminals")).length).toBe(terminalListBefore);
+    expect((await probe.requests(directoryPath)).length).toBe(terminalListBefore);
     expect(proxy.stats().methodCounts["terminal.list"] ?? 0).toBe(coreListBefore);
 
     // 2. Verify incremental push: creating/closing a terminal in core reflects in the projection without polling; first confirm pane 1 I/O works normally.
@@ -217,7 +223,7 @@ test("本机浏览器：统一环境投影流无周期轮询、目录落后窗�
       .toBe(1);
 
     // 4. Induce single-pane terminal stream interruption (cut only pane 1 t7's terminal.attach channel without touching pane 2 or shared control/environment streams):
-    const envStreamBeforePaneDrop = (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length;
+    const envStreamBeforePaneDrop = (await probe.topicOpens(environmentTopicPath)).length;
     const connectionNotices = await page.evaluateHandle(() => {
       const seen: string[] = [];
       const selector = '[data-slot="workbench-connection-banner"], [data-slot="pane-stream-lost"]';
@@ -246,7 +252,7 @@ test("本机浏览器：统一环境投影流无周期轮询、目录落后窗�
     expect(await readProbeKeys(core)).toBe(keysBeforeGate);
     await expect(primaryViewport).toHaveAttribute("data-pane-scope", "live", { timeout: 10_000 });
     expect(await connectionNotices.jsonValue()).toEqual([]);
-    expect((await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length).toBe(envStreamBeforePaneDrop);
+    expect((await probe.topicOpens(environmentTopicPath)).length).toBe(envStreamBeforePaneDrop);
 
     await expect(primaryViewport).not.toHaveAttribute("data-recovery-gated", "true", {
       timeout: 10_000,
@@ -308,13 +314,13 @@ test("经中继受信 Web：端到端加密环境流无明文泄漏，区分传�
 
     // 1. Verify the Relay topic subscription without periodic /api/terminals polling or plaintext leakage.
     await expect
-      .poll(async () => (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length, {
+      .poll(async () => (await probe.topicOpens(environmentTopicPath)).length, {
         timeout: 10_000,
       })
       .toBeGreaterThanOrEqual(1);
-    const terminalsCallsBefore = (await probe.requests("/api/terminals")).length;
+    const terminalsCallsBefore = (await probe.requests(directoryPath)).length;
     await page.waitForTimeout(5_500);
-    expect((await probe.requests("/api/terminals")).length).toBe(terminalsCallsBefore);
+    expect((await probe.requests(directoryPath)).length).toBe(terminalsCallsBefore);
 
     expect(relay.captured.length).toBeGreaterThan(0);
     const captured = Buffer.concat(relay.captured);
@@ -619,7 +625,7 @@ test("撤销 Access 会话后立即结束 /api/environment/stream 订阅，客�
       const pane = page.locator('[data-slot="pane-card"]');
       await expect(pane).toHaveCount(1, { timeout: 25_000 });
       await expect
-        .poll(async () => (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length, {
+        .poll(async () => (await probe.topicOpens(environmentTopicPath)).length, {
           timeout: 10_000,
         })
         .toBeGreaterThanOrEqual(1);
@@ -666,9 +672,9 @@ test("撤销 Access 会话后立即结束 /api/environment/stream 订阅，客�
       await expect(page.getByText("revoked on this computer")).toBeVisible();
       await expect(page.locator("canvas")).toHaveCount(0);
 
-      const streamCountAfterRevoke = (await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length;
+      const streamCountAfterRevoke = (await probe.topicOpens(environmentTopicPath)).length;
       await page.waitForTimeout(2_000);
-      expect((await probe.topicOpens(ENVIRONMENT_STREAM_PATH)).length).toBe(streamCountAfterRevoke);
+      expect((await probe.topicOpens(environmentTopicPath)).length).toBe(streamCountAfterRevoke);
     } finally {
       nodeStream.close();
       await ctx.close();

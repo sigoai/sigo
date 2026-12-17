@@ -3,17 +3,6 @@ import { z } from "zod";
 import { coreCandidateSchema, coreReportSchema, coreSocketSchema } from "./core.ts";
 import { hostDaemonHolderSchema, type HostDaemonHolder } from "./host-daemon.ts";
 
-/**
- * Local Environment runtime status endpoints (SIGO-165, ADR-0014): core selection, connection log, and Host daemon status.
- * All are `POST` and open to Local owner only (Desktop window, local browser); Trusted devices calling through Relay get 403 `owner_only`.
- */
-export const CORE_STATE_PATH = "/api/core";
-export const CORE_SELECT_PATH = "/api/core/select";
-export const CORE_LOG_PATH = "/api/core/log";
-export const CORE_POWER_PATH = "/api/core/power";
-// Existing Desktop and Web clients use this route to discover the current local holder.
-export const HOST_DAEMON_STATUS_PATH = "/api/companion";
-
 /** System sleep/resume event reported by Desktop main process to Host daemon (SIGO-257). */
 export const corePowerEventKindSchema: z.ZodEnum<{ suspend: "suspend"; resume: "resume" }> = z.enum(
   ["suspend", "resume"],

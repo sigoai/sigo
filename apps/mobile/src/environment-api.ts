@@ -18,11 +18,14 @@ import {
 } from "@sigo/notifications/contract";
 import { measureTopic, TopicReader } from "@sigo/relay/channel-client";
 import { applyTopicPatch } from "@sigo/relay/contract";
-import { followOfflineInbox, type InboxResume } from "@sigo/terminals/client";
+import {
+  followOfflineInbox,
+  streamProtoInboxDisplay,
+  type InboxResume,
+} from "@sigo/terminals/client";
 import {
   applyInboxEvent,
   inboxEntryIdentity,
-  INBOX_DISPLAY_SUBSCRIPTION_PATH,
   inboxPreviewSchema,
   inboxReplyResultSchema,
   OPERATION_APPROVAL_PATH,
@@ -47,6 +50,7 @@ import {
   expectOk,
   readJson,
   type EnvironmentConnection,
+  type RpcEnvironmentConnection,
   type WaitingApproval,
 } from "./environment/connection.ts";
 
@@ -311,16 +315,13 @@ export async function* subscribeInbox(
 }
 
 export function syncOfflineInbox(
-  environment: EnvironmentConnection,
+  { rpc }: Pick<RpcEnvironmentConnection, "rpc">,
   cache: Parameters<typeof followOfflineInbox>[0],
   signal: AbortSignal,
 ) {
   return followOfflineInbox(
     cache,
-    async function* (request) {
-      const reply = await post(environment, INBOX_DISPLAY_SUBSCRIPTION_PATH, request, signal);
-      yield* reply.chunks();
-    },
+    (cursor) => streamProtoInboxDisplay(rpc, cursor, signal),
     signal,
   );
 }

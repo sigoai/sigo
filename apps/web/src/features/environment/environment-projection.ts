@@ -7,8 +7,9 @@ import {
   type EnvironmentProjectionStore,
   type EnvironmentProjectionStoreState,
   type StreamCoordinatorPort,
+  reportCorePower,
 } from "@sigo/environment/client";
-import { CORE_POWER_PATH, type EnvironmentProjectionState } from "@sigo/environment/contract";
+import type { EnvironmentProjectionState } from "@sigo/environment/contract";
 import {
   useEnvironmentProjection as useProjection,
   useEnvironmentProjectionList,
@@ -179,9 +180,7 @@ export async function reconnectEnvironmentProjection(
   const store = peekEnvironmentProjectionStore(client);
   if (options.force && isEnvironmentSignedOut(client)) clearEnvironmentSignedOut(client);
   if (client.target.via === "local" && isLocalCoreDisconnected(store?.getSnapshot().projection)) {
-    await client.api
-      .post(CORE_POWER_PATH, { json: { event: "resume", at: Date.now() } })
-      .catch(() => undefined);
+    await reportCorePower(client.rpc, { event: "resume", at: Date.now() }).catch(() => undefined);
   }
   // Explicit retries clear the retained error state immediately so an in-flight open can present while the new stream connects.
   if (options.force) store?.retry();

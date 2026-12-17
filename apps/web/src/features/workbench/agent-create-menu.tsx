@@ -1,9 +1,5 @@
-import {
-  AGENT_AVAILABILITY_PATH,
-  AGENT_PRESETS,
-  agentAvailabilitySchema,
-  type AgentPreset,
-} from "@sigo/layout/contract";
+import { getAgentAvailability } from "@sigo/layout/client";
+import { AGENT_PRESETS, type AgentPreset } from "@sigo/layout/contract";
 import { queryKeys } from "@sigo/state/react";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useLayoutEffect, useRef } from "react";
@@ -57,14 +53,7 @@ export function AgentCreateMenu({
       if (!client) throw new Error("Missing computer.");
       // Discovery checks each agent's version and sign-in, which takes longer than finding it.
       const deadline = AbortSignal.any([signal, AbortSignal.timeout(12_000)]);
-
-      const reply = await client.api
-        .post(AGENT_AVAILABILITY_PATH, {
-          json: { coreId },
-          signal: deadline,
-        })
-        .json();
-      return agentAvailabilitySchema.parse(reply);
+      return getAgentAvailability(client.rpc, coreId, deadline);
     },
   });
   // The last known answer stays on screen while a new one loads or when it fails.
