@@ -26,8 +26,8 @@ use sigo_channel::handshake::{
 };
 use sigo_channel::limits::POINT_SIZE;
 use sigo_channel::session::{KeepaliveConfig, MuxSession, MuxStream, SessionOptions, SessionRole};
-use sigo_protocol::terminals::v1::InboxCursor;
 use sigo_protocol::METHOD_INBOX_STREAM;
+use sigo_protocol::terminals::v1::InboxCursor;
 use sigo_rpc::{RpcServer, decode_open_header};
 use sigo_service_client::relay::{
     RELAY_V2_MAX_FRAME, RelayDataChannel, RelayDataCloser, RelayDataReceiver, RelayDataSender,

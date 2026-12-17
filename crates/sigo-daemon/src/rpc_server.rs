@@ -47,9 +47,7 @@ use sigo_protocol::{
     METHOD_WORKSPACES_LIST_TASKS, METHOD_WORKSPACES_MUTATE, METHOD_WORKSPACES_SELECT,
     SUPPORTED_PROTOCOL_VERSIONS,
 };
-use sigo_rpc::{
-    RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer,
-};
+use sigo_rpc::{RpcContext, RpcRequestReader, RpcResponseWriter, RpcServer, StatusCode, Trailer};
 use sigo_types::error::DomainError;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::net::UnixListener;
