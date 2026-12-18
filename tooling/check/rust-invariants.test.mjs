@@ -798,7 +798,10 @@ test("Cargo DAG rejects forbidden edges without any ratchet escape", async () =>
   };
   const violations = validateCargoDagGraph(graph);
   assert.equal(violations.length, 1);
-  assert.ok(violations[0].includes("Cargo DAG violation 'sigo-store -> sigo-channel'"), violations[0]);
+  assert.ok(
+    violations[0].includes("Cargo DAG violation 'sigo-store -> sigo-channel'"),
+    violations[0],
+  );
 });
 
 test.each([
