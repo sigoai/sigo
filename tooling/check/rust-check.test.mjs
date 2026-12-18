@@ -496,4 +496,3 @@ describe("buildRustCheckCommands", () => {
     ).toThrow(/CI requires cargo-deny/);
   });
 });
-

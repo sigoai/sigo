@@ -384,4 +384,3 @@ test("loads real repository Cargo metadata offline and resolves real workspace c
     reasons: [`${WASM_RENDERER_CRATE}: packages/terminal-renderer/crates/renderer/src/gpu.rs`],
   });
 });
-

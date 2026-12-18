@@ -202,8 +202,15 @@ function describePlan({
   const selected = new Map();
   const releaseRisk = [];
   for (const [id, check] of Object.entries(CHECKS)) {
-    const { prerequisites, packages, crates, anyCrate, matches, requiredBy, releaseRisk: risk } =
-      check;
+    const {
+      prerequisites,
+      packages,
+      crates,
+      anyCrate,
+      matches,
+      requiredBy,
+      releaseRisk: risk,
+    } = check;
     if (requiredBy) continue;
     const reasons = new Set(fallbackReasons);
     if (fallbackReasons.length === 0) {

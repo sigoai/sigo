@@ -4,8 +4,8 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
-import { dirname } from "node:path/posix";
 import path from "node:path";
+import { dirname } from "node:path/posix";
 import { fileURLToPath } from "node:url";
 
 import { git } from "./git.mjs";
