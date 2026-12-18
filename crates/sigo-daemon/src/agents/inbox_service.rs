@@ -1890,23 +1890,6 @@ impl InboxService {
         let reply_lock = self.terminal_lock(&request.reference.core_id, &request.reference.address);
         let _reply_guard = reply_lock.lock().await;
 
-        if let Some(existing_handler) = self.answered_request_handler(
-            &request.reference.core_id,
-            &request.reference.address,
-            request.turn,
-            request.blocked_at,
-        ) {
-            let agent = self
-                .agents
-                .current()
-                .and_then(|proj| agent_summary_of(&proj, &request.reference));
-            return Ok(ReplyInboxResponse {
-                status: InboxRequestStatus::Handled as i32,
-                agent,
-                handler: Some(existing_handler),
-            });
-        }
-
         // Record that this device is replying before sending input so the push loop will not send
         // "Handled elsewhere" back to the replying device when the request transitions to handled.
         if let SessionCaller::Relay(ctx) = caller {
@@ -1985,6 +1968,22 @@ impl InboxService {
             .and_then(|entry| entry.agent.as_deref())
             .and_then(|app| chat_adapters.get(app))
             .filter(|adapter| adapter.checks_screen_before_send());
+        // Screen-verified adapters answer one prompt once; plain terminals may keep sending Quick replies
+        // to the same current blocked request.
+        if screen_adapter.is_some()
+            && let Some(existing_handler) = self.answered_request_handler(
+                &request.reference.core_id,
+                &request.reference.address,
+                request.turn,
+                request.blocked_at,
+            )
+        {
+            return Ok(ReplyInboxResponse {
+                status: InboxRequestStatus::Handled as i32,
+                agent: agent_summary_of(&projected, &request.reference),
+                handler: Some(existing_handler),
+            });
+        }
         if let Some(adapter) = screen_adapter {
             let screen_text = match tokio::time::timeout(
                 QUICK_REPLY_TIMEOUT,

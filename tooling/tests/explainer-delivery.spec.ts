@@ -39,7 +39,7 @@ test("a real isolated Host delivers signed work once and records explicit answer
   const fixtureHost = process.env.SIGO_TEST_DELIVERY_HOST;
   test.skip(
     !process.env.SIGO_TEST_HC || !fixtureHost,
-    "Requires an isolated real herdr-core and the Rust explainer_delivery_fixture example.",
+    "Requires an isolated real herdr-core and SIGO_TEST_DELIVERY_HOST (the Rust explainer_delivery_fixture example).",
   );
   test.setTimeout(210_000);
   await withComputers(
@@ -343,7 +343,7 @@ test("a different Computer authorizes and delivers a retargeted v2 follow-up usi
   const fixtureHost = process.env.SIGO_TEST_DELIVERY_HOST;
   test.skip(
     !process.env.SIGO_TEST_HC || !fixtureHost,
-    "Requires an isolated real herdr-core and the Rust explainer_delivery_fixture example.",
+    "Requires an isolated real herdr-core and SIGO_TEST_DELIVERY_HOST (the Rust explainer_delivery_fixture example).",
   );
   test.setTimeout(210_000);
   await withComputers(

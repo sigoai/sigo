@@ -87,18 +87,23 @@ test("extends an alternate screen background through the viewport edges and rest
     if (!size) throw new Error("Expected a browser viewport.");
     await page.setViewportSize({ ...size, width: size.width - 83, height: size.height - 57 });
     let resized = grid;
+    let stable = 0;
     await expect
-      .poll(async () => {
-        const next = (await probe()).grid;
-        if (next[0] === grid[0] && next[1] === grid[1]) return false;
-        const visible = await page
-          .getByLabel(`${next[0]} columns, ${next[1]} rows`)
-          .isVisible()
-          .catch(() => false);
-        if (!visible) return false;
-        resized = next;
-        return true;
-      })
+      .poll(
+        async () => {
+          const next = (await probe()).grid;
+          if (next[0] === grid[0] && next[1] === grid[1]) return false;
+          const visible = await page
+            .getByLabel(`${next[0]} columns, ${next[1]} rows`)
+            .isVisible()
+            .catch(() => false);
+          if (!visible) return false;
+          stable = resized[0] === next[0] && resized[1] === next[1] ? stable + 1 : 0;
+          resized = next;
+          return stable >= 2;
+        },
+        { intervals: [200] },
+      )
       .toBe(true);
     await expect(page.getByLabel(`${resized[0]} columns, ${resized[1]} rows`)).toBeVisible();
     await expect.poll(screen).toContain("KEYS[7a]");

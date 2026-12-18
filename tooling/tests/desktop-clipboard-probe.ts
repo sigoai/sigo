@@ -6,6 +6,57 @@ import { expect, type Page } from "@playwright/test";
 import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
+/**
+ * Record the native menu command round trip in the main process: the command sent to the renderer, the snapshots it
+ * publishes, the outcome it reports, and clipboard reads, so a dropped menu paste names the step that dropped it.
+ */
+export async function traceNativeMenuCommands(app: Awaited<ReturnType<typeof launchDesktop>>) {
+  await app.evaluate(({ BrowserWindow, ipcMain }) => {
+    if (Reflect.get(globalThis, "nativeMenuTrace")) return;
+    const trace: unknown[] = [];
+    Reflect.set(globalThis, "nativeMenuTrace", trace);
+    const started = Date.now();
+    const log = (entry: Record<string, unknown>) =>
+      trace.push({ t: Date.now() - started, ...entry });
+    const contents = BrowserWindow.getAllWindows()[0]?.webContents;
+    if (contents) {
+      const send = contents.send.bind(contents);
+      contents.send = (channel: string, ...args: unknown[]) => {
+        if (channel === "workbench-shortcut-command") log({ sent: args[0] });
+        send(channel, ...args);
+      };
+    }
+    const handlers: unknown = Reflect.get(ipcMain, "_invokeHandlers");
+    if (!(handlers instanceof Map)) return log({ error: "ipcMain invoke handlers unavailable" });
+    for (const channel of [
+      "workbench-shortcut-snapshot",
+      "workbench-shortcut-result",
+      "workbench-clipboard-read",
+    ]) {
+      const handler: unknown = handlers.get(channel);
+      if (typeof handler !== "function") continue;
+      handlers.set(channel, async (event: unknown, raw: unknown) => {
+        const summary =
+          channel === "workbench-shortcut-snapshot" && raw && typeof raw === "object"
+            ? {
+                generation: Reflect.get(raw, "generation"),
+                scope: Reflect.get(raw, "scope"),
+                paste: (Reflect.get(raw, "available") as unknown[] | undefined)?.includes("paste"),
+              }
+            : raw;
+        try {
+          const result: unknown = await handler(event, raw);
+          log({ channel, raw: summary });
+          return result;
+        } catch (error) {
+          log({ channel, raw: summary, error: String(error) });
+          throw error;
+        }
+      });
+    }
+  });
+}
+
 export async function waitForNativePaste<T extends { keys: string }>(
   app: Awaited<ReturnType<typeof launchDesktop>>,
   page: Page,
@@ -29,12 +80,14 @@ export async function waitForNativePaste<T extends { keys: string }>(
       app
         .evaluate(({ BrowserWindow, Menu }) => ({
           calls: Reflect.get(globalThis, "sigo265ImageClipboardCalls"),
+          trace: Reflect.get(globalThis, "nativeMenuTrace"),
           windowFocused: BrowserWindow.getAllWindows()[0]?.isFocused() ?? null,
           pasteEnabled: Menu.getApplicationMenu()?.getMenuItemById("paste")?.enabled ?? null,
         }))
         .catch(() => null),
       page
         .evaluate(() => ({
+          drift: Reflect.get(window, "tmpShortcutDrift"),
           hasFocus: document.hasFocus(),
           activeTag: document.activeElement?.tagName ?? null,
           activeLabel: document.activeElement?.getAttribute("aria-label") ?? null,

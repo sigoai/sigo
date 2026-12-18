@@ -590,7 +590,9 @@ test("Pane menu switches a Claude terminal to Chat and back; other terminals kee
     await claudePane.getByRole("button", { name: "Pane menu" }).click();
     await page.getByRole("menuitemradio", { name: /Chat/ }).click();
     // The typed command lands in the transcript too; wait for it, so the capsule below counts only the next entry.
-    await expect(chatLayer.getByText("/model", { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(
+      chatLayer.locator('[data-slot="chat-thread-list"]').getByText("/model", { exact: true }),
+    ).toBeVisible({ timeout: 10_000 });
 
     // Scrolled up, an appended entry does not pull the list down; a capsule counts it (decision 0091).
     const list = chatLayer.locator('[data-slot="chat-thread-list"]');

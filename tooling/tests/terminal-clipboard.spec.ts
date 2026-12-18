@@ -16,7 +16,11 @@ import {
   seedSinglePaneSpace,
   startCore,
 } from "./core-fixture.ts";
-import { waitForNativePaste, withNativeClipboardProbe } from "./desktop-clipboard-probe.ts";
+import {
+  traceNativeMenuCommands,
+  waitForNativePaste,
+  withNativeClipboardProbe,
+} from "./desktop-clipboard-probe.ts";
 import type { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey, type Modifier } from "./desktop-keyboard.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -766,86 +770,95 @@ for (const action of ["后续输入", "切换窗格", "终端实例替换"]) {
 
 test("Desktop native paste uploads bitmap content and inserts the original path of a copied image file @desktop @image-paste-desktop", async () => {
   test.skip(!hc || process.env.SIGO_TEST_DESKTOP !== "1", "需要 Electron 图形会话和隔离 hc");
-  test.setTimeout(90_000);
-  await withNativeClipboardProbe(async (app, page, probe, core, root) => {
-    const src = join(root, "复制的 图片.png");
-    writeFileSync(src, samplePng);
-    await app.evaluate(
-      ({ clipboard, ClipboardItem }, { file, bytes }) => {
-        const calls = { reads: 0, unexpected: 0 };
-        Reflect.set(globalThis, "sigo265ImageClipboardCalls", calls);
-        const rejectSystemClipboard = () => {
-          calls.unexpected++;
-          throw new Error("图片粘贴用例禁止读写系统剪贴板。");
-        };
-        for (const method of ["readText", "writeText", "clear"])
-          Object.defineProperty(clipboard, method, { value: rejectSystemClipboard });
-        Object.defineProperty(clipboard, "read", {
-          value: async () => {
-            calls.reads++;
-            const image = { "image/png": new Blob([new Uint8Array(bytes)], { type: "image/png" }) };
-            const reference = { "text/uri-list": new Blob([file], { type: "text/uri-list" }) };
-            return [
-              new ClipboardItem({
-                "text/plain": "图片优先",
-                ...(calls.reads === 1 ? image : reference),
-              }),
-            ];
-          },
-        });
-      },
-      { file: pathToFileURL(src).href, bytes: [...samplePng] },
-    );
-    const input = page.getByRole("textbox", { name: "Terminal input" });
-    const waitForPaste = (previous: Awaited<ReturnType<typeof probe>>) =>
-      waitForNativePaste(app, page, probe, previous);
-
-    await focusNativeClipboardWindow(app);
-    const initial = await probe();
-    // Establish the writer grid before checking dimensions across the native paste actions.
-    await nativeKey(app, "X");
-    await expect.poll(async () => (await probe()).keys).toBe(initial.keys + "78");
-    const before = await probe();
-    await chooseNativePaste(app);
-    const bitmap = await waitForPaste(before);
-    const first = pastedPath(before.keys, bitmap.keys);
-    expect(readFileSync(first)).toEqual(samplePng);
-    await expect(input).toBeFocused();
-
-    // Native keystrokes reach the workbench via Electron; the main process only reads the stub, leaving the system clipboard untouched.
-    if (process.platform === "darwin") {
-      await focusNativeClipboardWindow(app);
-      await nativeKey(app, "V", ["meta"]);
-    } else await chooseNativePaste(app);
-    const file = await waitForPaste(bitmap);
-    const second = Buffer.from(file.keys.slice(bitmap.keys.length), "hex").toString();
-    expect(second).toBe(`\x1b[200~'${src}' \x1b[201~`);
-    await focusNativeClipboardWindow(app);
-    await nativeKey(app, "X");
-    await expect
-      .poll(probe)
-      .toMatchObject({ pid: before.pid, grid: before.grid, keys: file.keys + "78" });
-    const calls: unknown = await app.evaluate(() =>
-      Reflect.get(globalThis, "sigo265ImageClipboardCalls"),
-    );
-    expect(calls).toEqual({ reads: 2, unexpected: 0 });
-    writeFileSync(
-      join(evidenceDir("SIGO-267"), "desktop-image-pty.json"),
-      JSON.stringify(
-        {
-          platform: process.platform,
-          coreSocket: core.socketPath,
-          electronPid: app.process().pid,
-          before,
-          bitmap,
-          file,
-          calls,
-          landedBytes: samplePng.length,
-          originalFilePath: src,
+  test.setTimeout(600_000);
+  for (let round = 0; round < 6; round++)
+    await withNativeClipboardProbe(async (app, page, probe, core, root) => {
+      console.log("TMPROUND", round);
+      const src = join(root, "复制的 图片.png");
+      writeFileSync(src, samplePng);
+      await app.evaluate(
+        ({ clipboard, ClipboardItem }, { file, bytes }) => {
+          const calls = { reads: 0, unexpected: 0 };
+          Reflect.set(globalThis, "sigo265ImageClipboardCalls", calls);
+          const rejectSystemClipboard = () => {
+            calls.unexpected++;
+            throw new Error("图片粘贴用例禁止读写系统剪贴板。");
+          };
+          for (const method of ["readText", "writeText", "clear"])
+            Object.defineProperty(clipboard, method, { value: rejectSystemClipboard });
+          Object.defineProperty(clipboard, "read", {
+            value: async () => {
+              calls.reads++;
+              const image = {
+                "image/png": new Blob([new Uint8Array(bytes)], { type: "image/png" }),
+              };
+              const reference = { "text/uri-list": new Blob([file], { type: "text/uri-list" }) };
+              return [
+                new ClipboardItem({
+                  "text/plain": "图片优先",
+                  ...(calls.reads === 1 ? image : reference),
+                }),
+              ];
+            },
+          });
         },
-        null,
-        2,
-      ),
-    );
-  });
+        { file: pathToFileURL(src).href, bytes: [...samplePng] },
+      );
+      const input = page.getByRole("textbox", { name: "Terminal input" });
+      const waitForPaste = (previous: Awaited<ReturnType<typeof probe>>) =>
+        waitForNativePaste(app, page, probe, previous);
+
+      await traceNativeMenuCommands(app);
+      await focusNativeClipboardWindow(app);
+      const initial = await probe();
+      // Establish the writer grid before checking dimensions across the native paste actions.
+      await nativeKey(app, "X");
+      await expect.poll(async () => (await probe()).keys).toBe(initial.keys + "78");
+      const before = await probe();
+      await chooseNativePaste(app);
+      const bitmap = await waitForPaste(before);
+      console.log(
+        "TMPTRACE",
+        JSON.stringify(await app.evaluate(() => Reflect.get(globalThis, "nativeMenuTrace"))),
+      );
+      const first = pastedPath(before.keys, bitmap.keys);
+      expect(readFileSync(first)).toEqual(samplePng);
+      await expect(input).toBeFocused();
+
+      // Native keystrokes reach the workbench via Electron; the main process only reads the stub, leaving the system clipboard untouched.
+      if (process.platform === "darwin") {
+        await focusNativeClipboardWindow(app);
+        await nativeKey(app, "V", ["meta"]);
+      } else await chooseNativePaste(app);
+      const file = await waitForPaste(bitmap);
+      const second = Buffer.from(file.keys.slice(bitmap.keys.length), "hex").toString();
+      expect(second).toBe(`\x1b[200~'${src}' \x1b[201~`);
+      await focusNativeClipboardWindow(app);
+      await nativeKey(app, "X");
+      await expect
+        .poll(probe)
+        .toMatchObject({ pid: before.pid, grid: before.grid, keys: file.keys + "78" });
+      const calls: unknown = await app.evaluate(() =>
+        Reflect.get(globalThis, "sigo265ImageClipboardCalls"),
+      );
+      expect(calls).toEqual({ reads: 2, unexpected: 0 });
+      writeFileSync(
+        join(evidenceDir("SIGO-267"), "desktop-image-pty.json"),
+        JSON.stringify(
+          {
+            platform: process.platform,
+            coreSocket: core.socketPath,
+            electronPid: app.process().pid,
+            before,
+            bitmap,
+            file,
+            calls,
+            landedBytes: samplePng.length,
+            originalFilePath: src,
+          },
+          null,
+          2,
+        ),
+      );
+    });
 });

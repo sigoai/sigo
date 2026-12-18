@@ -429,6 +429,7 @@ test("等待提交期间布局变化或离开编辑时保留原配置和后续�
       "Keyboard layout or capabilities changed",
     );
     await preview.dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(preview.dialog).toBeHidden();
 
     const pending = await openImport(page);
     await chooseBackup(page, {
@@ -455,6 +456,7 @@ test("等待提交期间布局变化或离开编辑时保留原配置和后续�
       await page.evaluate(() => window.dispatchEvent(new Event("sigo-test-release-layout")));
     }
     await pending.dialog.getByRole("button", { name: "Cancel" }).click();
+    await expect(pending.dialog).toBeHidden();
 
     const editorA = settings(page).getByRole("region", {
       name: "Edit the Collapse sidebar shortcut",
