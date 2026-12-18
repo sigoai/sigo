@@ -11,7 +11,7 @@ fn decode_hex(hex: &str) -> Vec<u8> {
     assert_eq!(hex.len() % 2, 0, "hex string must have even length");
     let bytes = hex.as_bytes();
     let mut out = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         let hi = (pair[0] as char).to_digit(16).expect("valid hex digit");
         let lo = (pair[1] as char).to_digit(16).expect("valid hex digit");
         out.push(((hi << 4) | lo) as u8);
@@ -56,27 +56,42 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
         match expected["payloadCase"].as_str().expect("payloadCase") {
             "requestAccountToken" => match &decoded.payload {
                 Some(web_to_native::Payload::RequestAccountToken(req)) => {
-                    assert_eq!(req.service_origin, expected["serviceOrigin"].as_str().unwrap());
-                    assert_eq!(req.force_refresh, expected["forceRefresh"].as_bool().unwrap());
+                    assert_eq!(
+                        req.service_origin,
+                        expected["serviceOrigin"].as_str().unwrap()
+                    );
+                    assert_eq!(
+                        req.force_refresh,
+                        expected["forceRefresh"].as_bool().unwrap()
+                    );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
             "requestNativeSignIn" => match &decoded.payload {
                 Some(web_to_native::Payload::RequestNativeSignIn(req)) => {
-                    assert_eq!(req.service_origin, expected["serviceOrigin"].as_str().unwrap());
+                    assert_eq!(
+                        req.service_origin,
+                        expected["serviceOrigin"].as_str().unwrap()
+                    );
                     assert_eq!(req.reason, expected["reason"].as_str().unwrap());
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
             "requestSignOut" => match &decoded.payload {
                 Some(web_to_native::Payload::RequestSignOut(req)) => {
-                    assert_eq!(req.service_origin, expected["serviceOrigin"].as_str().unwrap());
+                    assert_eq!(
+                        req.service_origin,
+                        expected["serviceOrigin"].as_str().unwrap()
+                    );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
             "sensitiveAccountAction" => match &decoded.payload {
                 Some(web_to_native::Payload::SensitiveAccountAction(req)) => {
-                    assert_eq!(req.service_origin, expected["serviceOrigin"].as_str().unwrap());
+                    assert_eq!(
+                        req.service_origin,
+                        expected["serviceOrigin"].as_str().unwrap()
+                    );
                     match expected["actionCase"].as_str().unwrap() {
                         "createPersonalAccessToken" => match &req.action {
                             Some(
@@ -85,17 +100,15 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                                 ),
                             ) => {
                                 assert_eq!(pat.name, expected["name"].as_str().unwrap());
-                                let exp_days = expected["expiresInDays"]
-                                    .as_u64()
-                                    .map(|v| v as u32);
+                                let exp_days = expected["expiresInDays"].as_u64().map(|v| v as u32);
                                 assert_eq!(pat.expires_in_days, exp_days);
                             }
                             other => panic!("unexpected action for {name}: {other:?}"),
                         },
                         "approveDeviceCode" => match &req.action {
-                            Some(
-                                sensitive_account_action_request::Action::ApproveDeviceCode(dev),
-                            ) => {
+                            Some(sensitive_account_action_request::Action::ApproveDeviceCode(
+                                dev,
+                            )) => {
                                 assert_eq!(dev.user_code, expected["userCode"].as_str().unwrap());
                                 assert_eq!(dev.approve, expected["approve"].as_bool().unwrap());
                             }
