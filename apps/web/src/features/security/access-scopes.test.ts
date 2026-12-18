@@ -9,7 +9,7 @@ import { openSyncSession, syncDbName } from "@sigo/sync-client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { readPaletteMemory, recordPaletteVisit } from "../workbench/palette-memory-storage.ts";
+import { readPaletteMemory, recordPaletteVisit } from "../preferences/palette-memory-storage.ts";
 import {
   authorizeWebEnvironment,
   authorizeWebService,

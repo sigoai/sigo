@@ -6,22 +6,22 @@ import { fireEvent, render as renderView, screen, waitFor, within } from "@testi
 import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { DeskShell } from "../workbench/desk-shell.tsx";
+import { BotChatView } from "../bots/bot-chat-view.tsx";
+import { BotHomePanel } from "../bots/bot-home-panel.tsx";
+import { DeskShell } from "./desk-shell.tsx";
 import {
   matchesBotTarget,
   resolveWorkbenchRightRailProfile,
   useBotHomeRailOpen,
-} from "../workbench/right-rail-state.ts";
-import { useShortcut } from "../workbench/shortcuts.ts";
-import { RightRailToggleButton } from "../workbench/workbench-chrome.tsx";
-import { WorkbenchContext, type Workbench } from "../workbench/workbench-context.ts";
+} from "./right-rail-state.ts";
+import { useShortcut } from "./shortcuts.ts";
+import { RightRailToggleButton } from "./workbench-chrome.tsx";
+import { WorkbenchContext, type Workbench } from "./workbench-context.ts";
 import {
   createWorkbenchStores,
   useWorkbenchStores,
   WorkbenchStoresProvider,
-} from "../workbench/workbench-stores.tsx";
-import { BotChatView } from "./bot-chat-view.tsx";
-import { BotHomePanel } from "./bot-home-panel.tsx";
+} from "./workbench-stores.tsx";
 
 const mockedConversation = vi.hoisted(() => ({
   current: {
@@ -90,7 +90,7 @@ vi.mock("../cloud/cloud-api.ts", () => ({
   useCloudUsage: () => ({ data: undefined, signedIn: false, isPending: false }),
 }));
 
-vi.mock("../desktop/use-desktop-bridge.ts", () => ({
+vi.mock("../host/use-host-bridge.ts", () => ({
   useDesktopBridge: () => undefined,
 }));
 
@@ -118,21 +118,21 @@ vi.mock("../skills/skills-api.ts", () => ({
   useBotSkills: () => ({ skills: [] }),
 }));
 
-vi.mock("./use-discovery-refresh.ts", () => ({
+vi.mock("../bots/use-discovery-refresh.ts", () => ({
   useDiscoveryRefreshOnFocus: () => undefined,
 }));
 
-vi.mock("./bots-api.ts", () => ({
+vi.mock("../bots/bots-api.ts", () => ({
   useBotAvoidWake: () => false,
   useBotConversation: () => mockedConversation.current,
 }));
 
-vi.mock("./bot-live-reply.tsx", () => ({
+vi.mock("../bots/bot-live-reply.tsx", () => ({
   BotLiveReply: () => null,
   BotReplyAnnouncement: () => null,
 }));
 
-vi.mock("./bot-migration-dialog.tsx", () => ({
+vi.mock("../bots/bot-migration-dialog.tsx", () => ({
   BotMigrationDialog: () => null,
 }));
 
@@ -140,7 +140,7 @@ vi.mock("../skills/bot-skills-section.tsx", () => ({
   BotSkillsSection: () => null,
 }));
 
-vi.mock("./bot-model-settings.tsx", () => ({
+vi.mock("../bots/bot-model-settings.tsx", () => ({
   BotModelSettingsSection: () => <section data-slot="bot-model-settings">Model settings</section>,
 }));
 

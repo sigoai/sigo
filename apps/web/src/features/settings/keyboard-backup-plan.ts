@@ -8,8 +8,8 @@ import {
   type ShortcutOverride,
 } from "@sigo/keymap";
 
-import type { ShortcutConfiguration } from "../workbench/shortcut-configuration.ts";
-import { effectiveOptionMode } from "../workbench/terminal-option-keys.ts";
+import type { ShortcutConfiguration } from "../keyboard/shortcut-configuration.ts";
+import { effectiveOptionMode } from "../keyboard/terminal-option-keys.ts";
 
 export function createKeyboardPreferencesBackup(
   preferences: KeyboardPreferences,

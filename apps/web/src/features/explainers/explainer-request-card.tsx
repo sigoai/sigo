@@ -7,8 +7,8 @@ import {
 import { useId, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { Button, cn } from "../../ui/index.ts";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { decideOperationApproval, useComputerInbox } from "../inbox/inbox-api.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
 import { ExplainerThumbnail, type ExplainerAccess } from "./explainer-discovery.tsx";
 import { ExplainerPublicReview } from "./explainer-public-link.tsx";
 import { TerminalExplainerReady } from "./explainer-ready-card.tsx";
@@ -209,7 +209,7 @@ export function WorkspaceOrDeleteRequest({
   approval: OperationApproval;
   corner?: boolean;
 }) {
-  const client = useWorkbench();
+  const client = useEnvironmentContext();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const [settled, setSettled] = useState(false);

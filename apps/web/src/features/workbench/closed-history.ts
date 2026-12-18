@@ -2,6 +2,7 @@ import { closedSpaceSchema, type LayoutNode, type LayoutSnapshot } from "@sigo/l
 import { createPersistedStore, type PersistedStore } from "@sigo/state";
 import { z } from "zod";
 
+import { registerEnvironmentDisconnectListener } from "../environment/environment-disconnect-hooks.ts";
 import {
   localPreferenceStorage,
   tabPreferenceStorage,
@@ -86,6 +87,8 @@ export function forgetClosedOn(environmentId: string): void {
   for (const history of [desktopHistory, browserTabHistory])
     retainClosed(history, (entry) => entry.environmentId !== environmentId);
 }
+
+registerEnvironmentDisconnectListener(forgetClosedOn);
 
 function leafTerminals(node: LayoutNode, paneId: string | undefined): string[] {
   if (paneId === undefined || node.id === paneId) return paneTerminals(node);

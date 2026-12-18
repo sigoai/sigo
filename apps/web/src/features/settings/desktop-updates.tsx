@@ -9,8 +9,8 @@ import {
   Skeleton,
   Switch,
 } from "../../ui/index.ts";
-import { resolvePrimaryDesktopUpdateAction } from "../desktop/desktop-update-action.ts";
-import type { DesktopUpdateSnapshot } from "../desktop/desktop-workbench.ts";
+import type { DesktopUpdateSnapshot } from "../host/host-bridge.ts";
+import { resolvePrimaryDesktopUpdateAction } from "../host/host-update-action.ts";
 import {
   useCheckForDesktopUpdates,
   useDesktopUpdates,
@@ -19,7 +19,7 @@ import {
   useOpenDesktopDownloadPage,
   useOpenDesktopReleaseNotes,
   useSetDesktopAutoDownload,
-} from "../desktop/use-desktop-updates.ts";
+} from "../host/host-updates.ts";
 
 // Desktop-only "Updates" section inside Settings -> General (ADR-0051, DeskSettingsGeneral, decision 0143).
 // One status row says where this copy stands and holds its action; once a newer version is known that row

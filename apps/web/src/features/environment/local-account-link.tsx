@@ -7,8 +7,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Alert, AlertDescription, Button, Skeleton } from "../../ui/index.ts";
 import { decideDevice, readDeviceReview } from "../account/account-api.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
 import { environmentKey, type EnvironmentClient } from "./environment-api.ts";
+import { useEnvironmentContext } from "./environment-context.ts";
 
 // "This computer" section on the Local workbench page (SIGO-163): links this computer to the signed-in Account.
 // Host daemon uses the same device-code flow as `sigo login`. If the page is signed in to the same Service, the user
@@ -46,7 +46,7 @@ function accountLinkKey(client: EnvironmentClient, service: URL) {
 }
 
 function useAccountLink(service: URL) {
-  const { client } = useWorkbench();
+  const { client } = useEnvironmentContext();
   const refreshComputers = useRefreshAccountEnvironments(service.origin);
   return useQuery({
     queryKey: accountLinkKey(client, service),
@@ -74,7 +74,7 @@ function Linked({ linked, service }: { linked: { service: string }; service: URL
 }
 
 export function LocalAccountLink({ service }: { service: URL }) {
-  const { client } = useWorkbench();
+  const { client } = useEnvironmentContext();
   const queryClient = useQueryClient();
   const status = useAccountLink(service);
   const begin = useMutation({

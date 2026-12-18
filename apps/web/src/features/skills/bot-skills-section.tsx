@@ -1,7 +1,7 @@
 import type { SkillSummary } from "@sigo/skills/contract";
 
 import { toast } from "../../ui/index.ts";
-import { useNow } from "../workbench/use-now.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
 import { SkillList, skillToggleRef } from "./bot-skill-rows.tsx";
 import { useBotSkills } from "./skills-api.ts";
 

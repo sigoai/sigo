@@ -10,7 +10,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
-import type { DesktopUpdateSnapshot, DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import type { DesktopUpdateSnapshot, DesktopWorkbench } from "../host/host-bridge.ts";
 import { DesktopGeneral } from "./desktop-general.tsx";
 import { DesktopUpdatesSection } from "./desktop-updates.tsx";
 

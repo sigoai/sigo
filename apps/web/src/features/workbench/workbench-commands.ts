@@ -2,48 +2,31 @@ import { OPEN_BOT_COMMAND, OPEN_BOT_CONVERSATION_COMMAND } from "@sigo/bots/cont
 import {
   createCommandRegistry,
   ITEM_KINDS,
-  rightPanelCommandTitle,
   type AnyCommand,
   type Availability,
   type CommandRegistry,
   type DefaultBindings,
-  type ExecutionContext,
   type ItemKind,
   type ItemRef,
   type ItemRefOf,
-  type RightPanelSurface,
-  SHORTCUT_COMMAND_COPY,
-  sidebarCommandTitle,
 } from "@sigo/commands";
 import { OPEN_DOCUMENT_COMMAND } from "@sigo/documents/contract";
 import { OPEN_COMPUTER_COMMAND } from "@sigo/environment/contract";
-import {
-  DESKTOP_COMMAND_IDS,
-  DESKTOP_DEFAULTS,
-  desktopDefaultChords,
-  isPaletteEntry,
-  isShortcutId,
-  isTerminalEditShortcut,
-  type ShortcutId,
-} from "@sigo/keymap";
 import { OPEN_SPACE_COMMAND } from "@sigo/layout/contract";
 import { OPEN_LABEL_TASKS_COMMAND, OPEN_TASK_COMMAND } from "@sigo/tasks/contract";
 import { OPEN_TERMINAL_COMMAND, OPEN_TERMINAL_RIGHT_PANE_COMMAND } from "@sigo/terminals/contract";
 import { OPEN_PROJECT_COMMAND, OPEN_WORKSPACE_COMMAND } from "@sigo/workspaces/contract";
 
+import {
+  SHORTCUT_COMMAND_LIST,
+  type CommandHandlerState,
+  type ShortcutCommandContext,
+} from "../keyboard/shortcut-commands.ts";
 import { OPEN_SETTINGS_PAGE_COMMAND } from "../settings/settings-links.ts";
-import { taskMoveCommands, type TaskParentCommands } from "../tasks/task-move-commands.ts";
+import { taskMoveCommands, type TaskMoveCommandContext } from "../tasks/task-move-commands.ts";
 import type { NamedPanePreference } from "./palette-pane-names.ts";
 
-/** State of the one handler registered for a shortcut-backed Command in the active Workbench. */
-export interface CommandHandlerState {
-  readonly available: boolean;
-  readonly unavailableReason?: string | undefined;
-  readonly targetLabel?: string | undefined;
-  readonly sidebarCollapsed: boolean;
-  readonly rightPanel?: { readonly surface: RightPanelSurface; readonly open: boolean } | undefined;
-  run(): void | false;
-}
+export type { CommandHandlerState };
 
 /** Commands that only the palette surface can run (they open dialogs owned by the palette). */
 export interface PaletteCommandActions {
@@ -79,99 +62,23 @@ export interface PaletteItemHandlers {
   readonly toggleFavorite: (ref: ItemRef) => void;
 }
 
-export interface WorkbenchCommandContext extends ExecutionContext {
-  /**
-   * Handler state for a shortcut-backed Command. Presentation reads the rendered state;
-   * the run path reads availability at this instant so a stale palette row cannot run.
-   */
-  readonly handler: (id: ShortcutId) => CommandHandlerState | undefined;
-  /** Terminal input state; known where the palette presents terminal-focus Commands. */
-  readonly terminalInput?: { readonly focused: boolean; readonly exitCalibrated: boolean };
+export interface WorkbenchCommandContext extends ShortcutCommandContext, TaskMoveCommandContext {
   /** This client has a local computer (Add phone pairs a phone with it). */
   readonly localComputer: boolean;
   readonly botsHidden: boolean;
   readonly palette?: PaletteCommandActions;
   readonly items?: PaletteItemHandlers;
-  readonly taskParentCommands?: TaskParentCommands | undefined;
-  readonly moveFocusedSubTask?: (direction: -1 | 1) => void;
   readonly namedPane?: NamedPanePreference;
 }
 
 type WorkbenchCommand = AnyCommand<WorkbenchCommandContext>;
 
 const NO_BINDINGS: DefaultBindings = { macos: [], windows: [], linux: [] };
-const TERMINAL_FOCUS_COMMANDS = new Set<ShortcutId>([
-  "enter-terminal-input",
-  "leave-terminal-input",
-]);
-const DESKTOP_COMMANDS = new Set<ShortcutId>(DESKTOP_COMMAND_IDS);
-const PALETTE_UNAVAILABLE = "This computer's terminal directory is not available yet";
 
 const available: Availability = { available: true };
 
 function unavailable(reason: string): Availability {
   return { available: false, reason };
-}
-
-/** Availability of a Command whose behavior is a registered shortcut handler. */
-function handlerAvailability(id: ShortcutId, context: WorkbenchCommandContext): Availability {
-  const handler = context.handler(id);
-  if (handler?.available) return available;
-  if (isPaletteEntry(id)) return unavailable(PALETTE_UNAVAILABLE);
-  if (handler?.unavailableReason) return unavailable(handler.unavailableReason);
-  if ((id === "new-tab" || id === "new-terminal") && !handler)
-    return unavailable("No active Space");
-  return unavailable(
-    handler || DESKTOP_COMMANDS.has(id) ? SHORTCUT_COMMAND_COPY[id][2] : "Not available here",
-  );
-}
-
-/** Terminal-focus and legacy editing Commands are run by the terminal view, not by a handler. */
-function terminalAvailability(id: ShortcutId, context: WorkbenchCommandContext): Availability {
-  const input = context.terminalInput;
-  if (!input) return handlerAvailability(id, context);
-  if (TERMINAL_FOCUS_COMMANDS.has(id) && !input.exitCalibrated)
-    return unavailable("Calibrate exit key first");
-  return input.focused ? available : unavailable("No active terminal");
-}
-
-function shortcutCommand(id: ShortcutId): WorkbenchCommand {
-  const [title, target, condition] = SHORTCUT_COMMAND_COPY[id];
-  const terminal = TERMINAL_FOCUS_COMMANDS.has(id) || isTerminalEditShortcut(id);
-  return {
-    id,
-    title,
-    subject: undefined,
-    target,
-    condition,
-    defaultBindings: {
-      macos: desktopDefaultChords(id, "macos"),
-      windows: desktopDefaultChords(id, "windows"),
-      linux: desktopDefaultChords(id, "linux"),
-    },
-    // Legacy editing keys only exist on macOS.
-    ...(isTerminalEditShortcut(id) && {
-      visible: (context: WorkbenchCommandContext) => context.platform === "macos",
-    }),
-    ...(id === "toggle-sidebar" && {
-      label: (context: WorkbenchCommandContext) =>
-        sidebarCommandTitle(context.handler(id)?.sidebarCollapsed ?? false),
-    }),
-    ...(id === "toggle-right-panel" && {
-      label: (context: WorkbenchCommandContext) => {
-        const rightPanel = context.handler(id)?.rightPanel;
-        return rightPanel
-          ? rightPanelCommandTitle(rightPanel.surface, rightPanel.open)
-          : rightPanelCommandTitle("none", false);
-      },
-    }),
-    availability: (context) =>
-      terminal ? terminalAvailability(id, context) : handlerAvailability(id, context),
-    run: (context) => {
-      const handler = context.handler(id);
-      return handler ? handler.run() : false;
-    },
-  };
 }
 
 function paletteCommand(
@@ -348,15 +255,12 @@ const ITEM_COMMANDS: readonly WorkbenchCommand[] = [
   ...ITEM_KINDS.filter((kind) => kind !== "explainer" && kind !== "label").map(favoriteCommand),
 ];
 
-// Every id with a default binding entry is a Command; keymap only binds keys to these ids.
-const SHORTCUT_COMMAND_IDS = Object.keys(DESKTOP_DEFAULTS).filter(isShortcutId);
-
 /**
  * The Workbench Command registry (ADR-0065), assembled once at startup. Migrated shortcut
  * actions keep their `ShortcutId` as Command id so stored custom bindings need no migration.
  */
 export const WORKBENCH_COMMANDS: CommandRegistry<WorkbenchCommandContext> = createCommandRegistry([
-  ...SHORTCUT_COMMAND_IDS.map(shortcutCommand),
+  ...SHORTCUT_COMMAND_LIST,
   ...taskMoveCommands,
   paletteCommand(
     "new-bot",

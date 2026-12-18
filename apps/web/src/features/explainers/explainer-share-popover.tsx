@@ -3,7 +3,7 @@ import { Building2, Copy, Globe2, LockKeyhole } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { Button, Popover, PopoverContent, PopoverTrigger, Switch, toast } from "../../ui/index.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { useWorkspacesApi } from "../workspaces/workspaces-api.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { workspaceExplainerHref } from "./explainer-links.ts";

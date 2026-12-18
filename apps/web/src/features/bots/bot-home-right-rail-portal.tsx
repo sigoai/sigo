@@ -3,11 +3,11 @@ import { createPortal } from "react-dom";
 
 import { Skeleton } from "../../ui/index.ts";
 import {
+  useBotHomeRailOpen,
+  useInsideRightRailShell,
   useRightRailHost,
   useRightRailPhase,
-  useShellMotionController,
-} from "../workbench/desk-shell.tsx";
-import { useBotHomeRailOpen } from "../workbench/right-rail-state.ts";
+} from "../shell/right-rail-context.ts";
 import { BOT_HOME_CARD_CLASS } from "./bot-home-panel.tsx";
 
 /** Lightweight flat skeleton portaled into the right rail while switching Bots with Bot home open. */
@@ -43,7 +43,7 @@ export function BotHomeRailSkeleton() {
 export function useBotHomeRightRailState(botId: string) {
   const { open, setOpen, toggle } = useBotHomeRailOpen();
   const rightRailPhase = useRightRailPhase();
-  const insideDeskShell = useShellMotionController() !== null;
+  const insideDeskShell = useInsideRightRailShell();
   const [settingsBotId, setSettingsBotId] = useState<string | null>(null);
   if (
     settingsBotId !== null &&

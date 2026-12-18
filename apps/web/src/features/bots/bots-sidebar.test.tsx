@@ -9,14 +9,12 @@ import {
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
-import { WorkbenchFooter } from "../workbench/workbench-chrome.tsx";
-import { WorkbenchContext, type Workbench } from "../workbench/workbench-context.ts";
-import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
+import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { BotsSidebarContent } from "./bots-sidebar.tsx";
 
-function renderInWorkbench(
+function renderInEnvironment(
   ui: React.ReactNode,
   {
     signedIn = false,
@@ -45,7 +43,7 @@ function renderInWorkbench(
     ...desktop,
   } as unknown as DesktopWorkbench;
 
-  const workbench: Workbench = {
+  const session: EnvironmentSession = {
     client: { target: { via: "local", environmentId: "env-1" } } as unknown as EnvironmentClient,
     host: true,
     environmentId: "env-1",
@@ -58,7 +56,7 @@ function renderInWorkbench(
   const rootRoute = createRootRouteWithContext<{ host?: DesktopWorkbench }>()({
     component: () => (
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>{ui}</WorkbenchContext.Provider>
+        <EnvironmentContext.Provider value={session}>{ui}</EnvironmentContext.Provider>
       </QueryClientProvider>
     ),
   });
@@ -68,18 +66,13 @@ function renderInWorkbench(
     context: { host },
   });
 
-  const stores = createWorkbenchStores();
-  render(
-    <WorkbenchStoresProvider stores={stores}>
-      <RouterProvider router={router} />
-    </WorkbenchStoresProvider>,
-  );
+  render(<RouterProvider router={router} />);
   return { router };
 }
 
 describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
   test("signed-out BotsSidebarContent renders no Bots and one Sign in to create Bots link to Settings -> Account", async () => {
-    const { router } = renderInWorkbench(
+    const { router } = renderInEnvironment(
       <BotsSidebarContent
         bots={[]}
         selectedBotId={undefined}
@@ -97,7 +90,7 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
 
   test("local-only BotsSidebarContent keeps New Bot button calling onNewBot", async () => {
     const onNewBot = vi.fn();
-    renderInWorkbench(
+    renderInEnvironment(
       <BotsSidebarContent bots={[]} selectedBotId={undefined} onNewBot={onNewBot} />,
     );
 
@@ -105,65 +98,4 @@ describe("signed-out sidebar entries (DeskShell bots=signedOut)", () => {
     fireEvent.click(button);
     expect(onNewBot).toHaveBeenCalledTimes(1);
   });
-
-  test("signed-out WorkbenchFooter routes Add phone and Account and devices to Settings -> Account with no Workspaces entry", async () => {
-    const { router } = renderInWorkbench(<WorkbenchFooter noticeCount={0} addPhone />);
-
-    const addPhone = await screen.findByRole("link", { name: "Add phone" });
-    expect(addPhone).toBeVisible();
-    expect(screen.queryByRole("link", { name: "Workspaces" })).toBeNull();
-    fireEvent.click(addPhone);
-    expect(router.state.location.search).toEqual({ settings: "account" });
-
-    const accountLink = screen.getByRole("link", { name: "Account and devices" });
-    expect(accountLink).toBeVisible();
-  });
-
-  test("signed-in WorkbenchFooter shows Labs Workspaces and utilities with no account info, badging pending notices on Settings", async () => {
-    const { router } = renderInWorkbench(<WorkbenchFooter noticeCount={2} addPhone />, {
-      signedIn: true,
-    });
-
-    const workspacesLink = await screen.findByRole("link", { name: "Workspaces" });
-    expect(workspacesLink).toBeVisible();
-    expect(screen.getByRole("group", { name: "Labs" })).toContainElement(workspacesLink);
-    expect(screen.getByRole("button", { name: "Add phone" })).toBeVisible();
-
-    expect(screen.queryByText("Ada Lovelace")).toBeNull();
-    expect(screen.queryByRole("link", { name: /Account and devices/ })).toBeNull();
-    expect(document.querySelector('[data-slot="account-plan-badge"]')).toBeNull();
-
-    const settingsLink = screen.getByRole("link", { name: "Settings, 2 pending device notices" });
-    expect(settingsLink).toBeVisible();
-    expect(settingsLink.querySelector('[data-slot="notice-dot"]')).not.toBeNull();
-    fireEvent.click(settingsLink);
-    expect(router.state.location.search).toEqual({ settings: "general" });
-  });
-
-  test.each([true, false])(
-    "a degraded module of this computer puts a dot on Settings (signed in: %s)",
-    async (signedIn) => {
-      const hello = {
-        protocolVersion: 1,
-        appVersion: "1.2.3",
-        features: [],
-        degraded: [{ module: "bots_store", code: 4, message: "Damaged", recoveryAction: "" }],
-      };
-      renderInWorkbench(<WorkbenchFooter noticeCount={0} addPhone />, {
-        signedIn,
-        desktop: {
-          onDaemonStateChange: () => () => undefined,
-          daemon: {
-            state: async () => ({ status: "connected", generation: 1, hello }),
-            diagnostics: async () => ({ degraded: hello.degraded }),
-          } as unknown as NonNullable<DesktopWorkbench["daemon"]>,
-        },
-      });
-
-      const settings = await screen.findByRole("link", {
-        name: "Settings, this computer needs attention",
-      });
-      expect(settings.querySelector('[data-slot="notice-dot"]')).not.toBeNull();
-    },
-  );
 });

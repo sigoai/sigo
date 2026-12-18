@@ -17,7 +17,7 @@ import { z } from "zod";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { canUseWebLease, webAccess } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { explainerShareCollection } from "./explainer-share-replica.ts";

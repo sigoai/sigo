@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, test } from "vitest";
 
-import { startShortcuts, useShortcutConfiguration } from "../workbench/shortcuts.ts";
+import { startShortcuts, useShortcutConfiguration } from "../keyboard/shortcuts.ts";
 import { ShortcutBindingEditor } from "./shortcut-binding-editor.tsx";
 
 function Editor() {

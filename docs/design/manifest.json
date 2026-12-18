@@ -9217,7 +9217,7 @@
         "account": "signedOut|signingIn|failed|cliLinked"
       },
       "target": {
-        "component": "apps/web/src/features/desktop/desktop-account.tsx#DesktopSignIn"
+        "component": "apps/web/src/features/settings/desktop-account.tsx#DesktopSignIn"
       },
       "status": "implemented",
       "fixture": "e2e:tooling/tests/desktop-signed-out-account.spec.ts#desktop signed-out sidebar and Account phases: signedOut, signingIn, failed, and post-sign-in stay on Account page @desktop"
@@ -9243,7 +9243,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/desktop/desktop-account.tsx#linkText"
+        "component": "apps/web/src/features/settings/desktop-account.tsx#linkText"
       },
       "fixture": "manual:verify-desktop",
       "status": "implemented"
@@ -9257,7 +9257,7 @@
         "selfHost": "true|false"
       },
       "target": {
-        "component": "apps/web/src/features/desktop/desktop-server-row.tsx#DesktopServerRow"
+        "component": "apps/web/src/features/settings/desktop-server-row.tsx#DesktopServerRow"
       },
       "fixture": "e2e:tooling/tests/desktop-self-host.spec.ts#desktop self-hosted server switch: invalid address errors, valid switch with sign-in and persistence, and back to official @desktop",
       "status": "implemented"
@@ -11231,7 +11231,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/web/src/features/explainers/workbench-explainer-overlay.tsx#WorkbenchExplainerOverlay"
+        "component": "apps/web/src/features/workbench/workbench-explainer-overlay.tsx#WorkbenchExplainerOverlay"
       },
       "status": "partial",
       "fixture": "e2e:tooling/tests/explainer-ready.spec.ts#opens and pins a ready Explainer without disturbing the Desktop PTY @desktop"
@@ -11285,7 +11285,7 @@
       },
       "platform": "web",
       "target": {
-        "component": "apps/web/src/features/explainers/workbench-explainer-overlay.tsx#WorkbenchExplainerOverlay"
+        "component": "apps/web/src/features/workbench/workbench-explainer-overlay.tsx#WorkbenchExplainerOverlay"
       },
       "status": "partial",
       "fixture": "e2e:tooling/tests/explainer-ready.spec.ts#announces an Explainer without changing the publishing PTY"

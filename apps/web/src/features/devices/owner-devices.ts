@@ -8,9 +8,9 @@ import {
 import { applyOwnerAccessAction, listOwnerDevices } from "@sigo/environment/client";
 import { useQuery } from "@tanstack/react-query";
 
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
 import { useLocalClient } from "../environment/use-local-environment.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 
 function useOwnerScope(client: EnvironmentClient | undefined): AccessScope {
   return {

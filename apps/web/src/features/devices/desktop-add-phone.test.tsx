@@ -11,9 +11,9 @@ import {
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, test, vi } from "vitest";
 
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
-import { WorkbenchContext, type Workbench } from "../workbench/workbench-context.ts";
+import { EnvironmentContext, type EnvironmentSession } from "../environment/environment-context.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { AddPhoneButton, AddPhoneDialog } from "./desktop-add-phone.tsx";
 
 function renderAddPhone({
@@ -90,7 +90,7 @@ function renderAddPhone({
     keyScope: "local",
   } as unknown as EnvironmentClient;
 
-  const workbench: Workbench = {
+  const workbench: EnvironmentSession = {
     client,
     host: true,
     environmentId,
@@ -104,13 +104,13 @@ function renderAddPhone({
   const rootRoute = createRootRouteWithContext<{ host?: DesktopWorkbench }>()({
     component: () => (
       <QueryClientProvider client={queryClient}>
-        <WorkbenchContext.Provider value={workbench}>
+        <EnvironmentContext.Provider value={workbench}>
           {view === "button" ? (
             <AddPhoneButton />
           ) : (
             <AddPhoneDialog open onOpenChange={onOpenChange} />
           )}
-        </WorkbenchContext.Provider>
+        </EnvironmentContext.Provider>
       </QueryClientProvider>
     ),
   });

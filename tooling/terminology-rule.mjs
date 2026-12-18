@@ -82,6 +82,7 @@ const WORKSPACE_CONSUMERS = [
   /^apps\/web\/src\/features\/inbox\//,
   /^apps\/web\/src\/features\/account\/account-(?:api\.ts|deletion\.tsx|session\.ts)$/,
   /^apps\/web\/src\/features\/desktop\/use-desktop\.ts$/,
+  /^apps\/web\/src\/features\/host\/host-account\.ts$/,
   /^apps\/web\/src\/features\/security\/access-scopes\.ts$/,
   /^apps\/web\/src\/features\/workbench\/(?:command-palette|palette-memory-sync|workbench-(?:chrome|frame-main|links|page|sidebar))\.tsx?$/,
   /^apps\/web\/src\/ui\/limit-notice\.tsx$/,
@@ -90,6 +91,7 @@ const WORKSPACE_CONSUMERS = [
   // Kind labels name every Palette item kind, Workspaces included (SIGO-736).
   /^packages\/commands\/src\/palette-results\.ts$/,
   // Palette Favorites drop a departed Workspace's entries; item handlers open Tasks by Workspace (SIGO-741).
+  /^apps\/web\/src\/features\/preferences\/palette-favorites\.ts$/,
   /^apps\/web\/src\/features\/workbench\/palette-(?:destination|favorites|item-handlers)\.ts$/,
   // The palette source hook authorizes Workspace items; the registry opens Workspaces (SIGO-739).
   /^apps\/web\/src\/features\/workbench\/(?:use-palette-sources|workbench-commands)\.ts$/,

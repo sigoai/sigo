@@ -3,6 +3,7 @@ import { createPersistedStore } from "@sigo/state";
 import { z } from "zod";
 
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
+import { botHomeRailOpenStore } from "../shell/right-rail-context.ts";
 
 const visibilityPreference = {
   storage: localPreferenceStorage,
@@ -22,10 +23,7 @@ const rightRailOpenStores = {
     ...visibilityPreference,
     key: { name: "sigo:files-rail-open", medium: "localStorage", retention: "device" },
   }),
-  "bot-home": createPersistedStore({
-    ...visibilityPreference,
-    key: { name: "sigo:bot-home-rail-open", medium: "localStorage", retention: "device" },
-  }),
+  "bot-home": botHomeRailOpenStore,
 } as const;
 
 function rememberPreference(store: { setState(value: boolean): void }, value: boolean): void {

@@ -3,7 +3,7 @@ import { Check } from "lucide-react";
 import { useState } from "react";
 
 import { Button, toast } from "../../ui/index.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 
 const labels: Record<PublicReviewFinding["kind"], string> = {
   "api-key": "API key",

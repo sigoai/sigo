@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
 
-import { getKeyboardLayout } from "../workbench/keyboard-layout.ts";
-import { startShortcuts, useShortcut } from "../workbench/shortcuts.ts";
+import { getKeyboardLayout } from "../keyboard/keyboard-layout.ts";
+import { startShortcuts, useShortcut } from "../keyboard/shortcuts.ts";
 import { ShortcutDiagnostic } from "./shortcut-diagnostic.tsx";
 
 test("active shortcut test displays only the current press, clears on blur, and does not save", () => {

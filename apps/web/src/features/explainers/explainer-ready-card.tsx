@@ -4,8 +4,8 @@ import { X } from "lucide-react";
 import { createContext, use, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { Button, cn } from "../../ui/index.ts";
-import { useShortcut, useShortcutHint } from "../workbench/shortcuts.ts";
-import { TERMINAL_TYPED } from "../workbench/terminal-typed.ts";
+import { useShortcut, useShortcutHint } from "../keyboard/shortcuts.ts";
+import { TERMINAL_TYPED } from "../shell/terminal-events.ts";
 import { ExplainerThumbnail, type ExplainerAccess } from "./explainer-discovery.tsx";
 import { useOwnerExplainers } from "./owner-explainers.tsx";
 import { useExplainerCornerPlacement } from "./use-explainer-corner-placement.ts";

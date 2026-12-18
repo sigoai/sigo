@@ -97,6 +97,8 @@
     "sigo/terminology": "error",
     // ADR-0068: open SQLite for reads with openSqliteReader; Bun cannot open a closed WAL database read-only.
     "sigo/sqlite-reader": "error",
+    // ADR-0087 / SIGO-1067: retained Web features must not import features/{workbench,terminals,desktop,conversations}.
+    "sigo/web-workbench-boundary": "error",
     "react/exhaustive-deps": "error",
     // Disabled: web and mobile use the automatic react-jsx runtime without React in scope.
     "react/react-in-jsx-scope": "off",

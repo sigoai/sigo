@@ -1,6 +1,7 @@
 import { COMPUTER_BROWSER_ROUTE, spaceBrowserSearch } from "@sigo/environment/contract";
 import { z } from "zod";
 
+import { computerLink } from "../environment/computer-links.ts";
 import { explainerSearchSchema } from "../explainers/explainer-links.ts";
 import { workspaceBrowserSearchSchema } from "../workspaces/workspaces-links.ts";
 
@@ -38,14 +39,7 @@ export function workbenchLink(
   environmentId: string,
   space?: { core?: string | undefined; space?: string | undefined },
 ) {
-  return {
-    to: WORKBENCH,
-    params: { environmentId },
-    search: {
-      ...(space?.core && { core: space.core }),
-      ...(space?.space && { space: space.space }),
-    },
-  };
+  return computerLink(environmentId, space);
 }
 
 /** Specific Space on a computer. */

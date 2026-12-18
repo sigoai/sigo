@@ -8,8 +8,8 @@ import type { PrewarmIntent } from "@sigo/relay/channel-client";
 import { remoteEnvironmentKey } from "@sigo/state";
 
 import { pageHrefOr, pageOrigin } from "../account/page-location.ts";
-import { readDesktopBridge } from "../desktop/desktop-workbench.ts";
-import { requestDesktopSecureChannel } from "../desktop/secure-channel-link.ts";
+import { readDesktopBridge } from "../host/host-bridge.ts";
+import { requestDesktopSecureChannel } from "../host/host-secure-channel.ts";
 import {
   authorizeWebEnvironment,
   canUseWebLease,

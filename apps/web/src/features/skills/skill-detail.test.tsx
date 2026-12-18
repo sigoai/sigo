@@ -12,7 +12,7 @@ const api = vi.hoisted(() => ({
   mutations: {} as Record<string, { mutate: ReturnType<typeof vi.fn>; isPending: boolean }>,
 }));
 
-vi.mock("../workbench/use-now.ts", () => ({ useNow: () => FIXTURE_NOW }));
+vi.mock("../../ui/lib/clock.tsx", () => ({ useNow: () => FIXTURE_NOW }));
 vi.mock("./skills-api.ts", () => ({
   useSkillDetail: () => ({ data: api.detail && { skill: api.detail }, isError: false }),
   useBotSkills: () => api.mutations,
