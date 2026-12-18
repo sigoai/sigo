@@ -17,23 +17,25 @@ use std::time::Duration;
 use herdr_client::error::CoreError;
 use herdr_client::layout::{
     CreateTerminalPlacement, HERDR_APP_DOC_NAME, LayoutEditOutcome, LayoutIntent, MovePaneTarget,
-    MovePaneZone, SplitChildSize, SplitDirection, StartedTerminal, already_placed,
-    closing_terminals, edit_layout_document, find_placed_terminal_ids, layout_ids,
-    layout_shows_terminal, resolve_placement_target, space_places, validate_layout_document,
+    MovePaneZone, RestoreClosed, RestoreOutcome, SplitChildSize, SplitDirection, StartedTerminal,
+    already_placed, closing_terminals, collect_node_terminals, edit_layout_document,
+    find_block_by_id, find_placed_terminal_ids, layout_ids, layout_shows_terminal,
+    resolve_placement_target, restore_closed, space_places, validate_layout_document,
 };
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
     DocGetParams, DocGetResult, DocSetParams, DocSetResult, METHOD_DOC_GET, METHOD_DOC_SET,
-    MachineState, MachineView, TerminalRunParams,
+    MachineState, MachineView, TerminalRunParams, TerminalState,
 };
 use serde_json::Value;
 use sigo_protocol::layout::v1::{
     AgentPreset as ProtoAgentPreset, CloseDisposition, EditLayoutRequest, EditLayoutResponse,
     LayoutCaughtUp, LayoutEditConflict, LayoutEditRejected, LayoutEditSettled, LayoutPatch,
-    LayoutReleaseFailure, LayoutService, LayoutTopicCursor, MovePaneZone as ProtoMovePaneZone,
-    ReadLayoutRequest, ReadLayoutResponse, SplitDirection as ProtoSplitDirection,
-    VersionedLayoutDocument, WatchLayoutRequest, WatchLayoutResponse, edit_layout_request,
-    edit_layout_response, terminal_launch, terminal_placement,
+    LayoutReleaseFailure, LayoutRestored, LayoutService, LayoutTopicCursor,
+    MovePaneZone as ProtoMovePaneZone, ReadLayoutRequest, ReadLayoutResponse, RestoreClosedIntent,
+    SplitDirection as ProtoSplitDirection, VersionedLayoutDocument, WatchLayoutRequest,
+    WatchLayoutResponse, edit_layout_request, edit_layout_response, terminal_launch,
+    terminal_placement,
 };
 use sigo_rpc::{ResponseSink, RpcAuthorizer, RpcContext, StatusCode, Trailer, WorkbenchCall};
 use sigo_terminal_streams::TerminalStreams;
@@ -66,6 +68,10 @@ const MAX_PATCH_OPS: usize = 64;
 const PLACE_ATTEMPTS: usize = 3;
 const RECLAIM_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
+/// A shell that looks busy is checked again for about a second before the user is asked.
+const IDLE_CHECKS: u32 = 10;
+const IDLE_CHECK_INTERVAL: Duration = Duration::from_millis(100);
+const MAX_CLOSED_SPACE_LEN: usize = 256 * 1024;
 const WATCH_RETRY_MIN: Duration = Duration::from_millis(250);
 const WATCH_RETRY_MAX: Duration = Duration::from_secs(5);
 

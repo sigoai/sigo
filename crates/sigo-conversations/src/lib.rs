@@ -38,7 +38,8 @@ pub use images::{terminal_image_extension, terminal_image_path_argument};
 pub use ports::{
     AnswerClaim, AnswerKeyFailure, CallerContextPort, ChatHandlerHolder, ConversationAccessPort,
     ConversationCaller, ConversationCatalog, Conversations, ConversationsConfig, InboxSeenPort,
-    NativeCallerInput, NativeCallerPane, PortFuture, TerminalInputPort, schema_plan,
+    NativeCallerInput, NativeCallerPane, PortFuture, TerminalInputPort, TerminalStatusSnapshot,
+    schema_plan,
 };
 pub use raw_watch::{RawDirectoryWatcher, RawFsEvent};
 pub use rpc::resolve_claude_home;

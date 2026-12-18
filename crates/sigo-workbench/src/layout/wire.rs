@@ -381,12 +381,69 @@ pub(super) struct ParsedCreateTerminal {
     pub(super) name: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ParsedRestoreClosed {
+    pub(super) id: String,
+    pub(super) closed_space: Value,
+    pub(super) pane_id: Option<String>,
+    pub(super) space_index: usize,
+    pub(super) tab_index: usize,
+    pub(super) shared_terminals: Vec<String>,
+    /// Terminals to check for liveness: the closed pane's, or every one in the closed Tab.
+    pub(super) terminals: Vec<String>,
+}
+
 pub(super) enum ParsedIntent {
     CreateTerminal(ParsedCreateTerminal),
+    RestoreClosed(ParsedRestoreClosed),
+    /// `close-pane` that ends the terminal only when nothing would be lost.
+    EndIfIdle(LayoutIntent),
     Standard {
         intent: LayoutIntent,
         closing: Option<CloseMode>,
     },
+}
+
+/// The closed Space is client input that ends up in the shared document, so it must be a valid
+/// layout on its own: one Space holding exactly one Tab.
+fn parse_restore_closed(rc: RestoreClosedIntent) -> Result<ParsedRestoreClosed, Trailer> {
+    validate_uuid(&rc.id, "intent.id")?;
+    if let Some(ref pane_id) = rc.pane_id {
+        validate_id(pane_id, "pane_id")?;
+    }
+    for address in &rc.shared_terminals {
+        validate_id(address, "shared_terminals[]")?;
+    }
+    let invalid = || invalid_req("Invalid restore_closed.closed_space_json.");
+    if rc.closed_space_json.len() > MAX_CLOSED_SPACE_LEN {
+        return Err(invalid());
+    }
+    let closed_space: Value = serde_json::from_str(&rc.closed_space_json).map_err(|_| invalid())?;
+    validate_layout_document(&serde_json::json!({ "spaces": [&closed_space] }))
+        .map_err(|_| invalid())?;
+    let root = match closed_space["tabs"].as_array().map(Vec::as_slice) {
+        Some([tab]) => &tab["root"],
+        _ => return Err(invalid()),
+    };
+    let mut terminals = Vec::new();
+    match rc.pane_id.as_deref() {
+        Some(pane_id) => {
+            let pane = find_block_by_id(root, pane_id).ok_or_else(invalid)?;
+            collect_node_terminals(pane, &mut terminals);
+        }
+        None => collect_node_terminals(root, &mut terminals),
+    }
+    terminals.sort_unstable();
+    terminals.dedup();
+    Ok(ParsedRestoreClosed {
+        id: rc.id,
+        closed_space,
+        pane_id: rc.pane_id,
+        space_index: rc.space_index as usize,
+        tab_index: rc.tab_index as usize,
+        shared_terminals: rc.shared_terminals,
+        terminals,
+    })
 }
 
 impl LayoutManager {
@@ -489,6 +546,8 @@ pub(super) fn parse_split_direction(raw: i32) -> Result<SplitDirection, Trailer>
     match ProtoSplitDirection::try_from(raw) {
         Ok(ProtoSplitDirection::Right) => Ok(SplitDirection::Right),
         Ok(ProtoSplitDirection::Down) => Ok(SplitDirection::Down),
+        Ok(ProtoSplitDirection::Left) => Ok(SplitDirection::Left),
+        Ok(ProtoSplitDirection::Up) => Ok(SplitDirection::Up),
         _ => Err(invalid_req("Invalid split direction.")),
     }
 }
@@ -496,8 +555,8 @@ pub(super) fn parse_split_direction(raw: i32) -> Result<SplitDirection, Trailer>
 pub(super) fn parse_close_disposition(raw: i32) -> Result<CloseMode, Trailer> {
     match CloseDisposition::try_from(raw) {
         Ok(CloseDisposition::Unspecified) | Ok(CloseDisposition::Keep) => Ok(CloseMode::Keep),
-        Ok(CloseDisposition::End) | Ok(CloseDisposition::EndIfIdle) => Ok(CloseMode::End),
-        Err(_) => Err(invalid_req("Invalid close disposition.")),
+        Ok(CloseDisposition::End) => Ok(CloseMode::End),
+        Ok(CloseDisposition::EndIfIdle) | Err(_) => Err(invalid_req("Invalid close disposition.")),
     }
 }
 
@@ -702,6 +761,14 @@ pub(super) fn parse_proto_intent(
             validate_id(&cp.space_id, "space_id")?;
             validate_id(&cp.tab_id, "tab_id")?;
             validate_id(&cp.pane_id, "pane_id")?;
+            if cp.disposition == CloseDisposition::EndIfIdle as i32 {
+                return Ok(ParsedIntent::EndIfIdle(LayoutIntent::ClosePane {
+                    space_id: cp.space_id,
+                    tab_id: cp.tab_id,
+                    pane_id: cp.pane_id,
+                    disposition: Some("end".to_owned()),
+                }));
+            }
             let mode = parse_close_disposition(cp.disposition)?;
             Ok(ParsedIntent::Standard {
                 intent: LayoutIntent::ClosePane {
@@ -849,10 +916,67 @@ pub(super) fn parse_proto_intent(
                 closing: None,
             })
         }
-        edit_layout_request::Intent::RestoreClosed(_) => Err(Trailer::error(
-            StatusCode::InvalidArgument,
-            codes::UNSUPPORTED_INTENT,
-            "restore-closed is not supported by this Host daemon.",
-        )),
+        edit_layout_request::Intent::RestoreClosed(rc) => {
+            parse_restore_closed(rc).map(ParsedIntent::RestoreClosed)
+        }
     }
+}
+
+/// Whether ending the terminal loses nothing: it has exited, or its own shell waits at the prompt. A shell that
+/// just started has no foreground process yet or still runs its startup commands, so it gets a moment to settle.
+pub(super) async fn nothing_runs_in(session: &CoreSession, address: &str) -> bool {
+    for attempt in 0..IDLE_CHECKS {
+        if attempt > 0 {
+            tokio::time::sleep(IDLE_CHECK_INTERVAL).await;
+        }
+        let Ok(terminal) = session.terminal_get(address).await else {
+            return false;
+        };
+        if terminal.state != TerminalState::Live {
+            return true;
+        }
+        let (Some(shell), Some(foreground)) = (terminal.pid, terminal.foreground.as_ref()) else {
+            continue;
+        };
+        if u32::try_from(foreground.pid) != Ok(shell)
+            || crate::terminal_directory::resolve_program(None, &foreground.argv).key != "shell"
+            || !is_interactive_shell_argv(&foreground.argv)
+        {
+            return false;
+        }
+        match has_child_process(shell).await {
+            Some(false) => return true,
+            Some(true) => {}
+            None => return false,
+        }
+    }
+    false
+}
+
+/// Whether the process has children, such as background jobs; `None` when the system cannot tell.
+async fn has_child_process(pid: u32) -> Option<bool> {
+    let listing = tokio::time::timeout(
+        CLOSE_TIMEOUT,
+        tokio::process::Command::new("ps")
+            .args(["-A", "-o", "ppid="])
+            .kill_on_drop(true)
+            .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    listing.status.success().then(|| {
+        String::from_utf8_lossy(&listing.stdout)
+            .lines()
+            .any(|parent| parent.trim().parse() == Ok(pid))
+    })
+}
+
+/// A shell started with a command or script (`-c`, or any operand) is running that, not waiting.
+fn is_interactive_shell_argv(argv: &[String]) -> bool {
+    !argv.is_empty()
+        && argv[1..].iter().all(|arg| match arg.strip_prefix("--") {
+            Some(long) => !long.starts_with("command"),
+            None => arg.len() > 1 && arg.starts_with('-') && !arg.contains('c'),
+        })
 }

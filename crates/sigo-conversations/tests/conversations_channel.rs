@@ -20,11 +20,10 @@ use sigo_conversations::{
     PortFuture, TerminalFacts, TerminalInputPort,
 };
 use sigo_protocol::conversations::v1::{
-    ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConfigFailureReason,
+    ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation,
     ConversationsServiceClient, ConversationsServiceServer, GetCallerContextRequest, ImageCancel,
-    ImageSlice, ListCommands, LoadOlder, MessageKind, NoticeTone, OpenConversation, ReadSuggestion,
-    SendMessage, SetConfig, StopTurn, UnavailableReason, channel_request, channel_response,
-    conversation_entry,
+    ImageSlice, LoadOlder, MessageKind, NoticeTone, OpenConversation, ReadSuggestion, SendMessage,
+    StopTurn, UnavailableReason, channel_request, channel_response, conversation_entry,
 };
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{
@@ -33,7 +32,7 @@ use sigo_rpc::{
 };
 use sigo_types::time::UnixMs;
 use tokio::net::UnixStream;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 const TINY_PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -100,9 +99,12 @@ impl TerminalInputPort for FakeTerminal {
         &'a self,
         _reference: &'a TerminalRef,
         text: String,
+        clear_lines: Option<usize>,
     ) -> PortFuture<'a, Result<(), sigo_protocol::conversations::v1::SendFailureReason>> {
         let mut state = self.state.lock().unwrap();
-        state.sent_keys.push(vec!["ctrl+u".to_owned(); 64]);
+        if let Some(lines) = clear_lines {
+            state.sent_keys.push(vec!["ctrl+u".to_owned(); lines]);
+        }
         state.sent_texts.push(text);
         Box::pin(async { Ok(()) })
     }
@@ -504,7 +506,10 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
                 TerminalFacts {
                     app: Some("codex".to_owned()),
                     pid: Some(1002),
-                    labels: std::collections::BTreeMap::from([("sigo.codex-chat".to_owned(), codex_token.clone())]),
+                    labels: std::collections::BTreeMap::from([(
+                        "sigo.codex-chat".to_owned(),
+                        codex_token.clone(),
+                    )]),
                     ..TerminalFacts::default()
                 },
             ),
@@ -513,7 +518,10 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
                 TerminalFacts {
                     app: Some("codex".to_owned()),
                     pid: Some(7777),
-                    labels: std::collections::BTreeMap::from([("sigo.codex-chat".to_owned(), codex_token.clone())]),
+                    labels: std::collections::BTreeMap::from([(
+                        "sigo.codex-chat".to_owned(),
+                        codex_token.clone(),
+                    )]),
                     ..TerminalFacts::default()
                 },
             ),
@@ -521,7 +529,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
         ]),
         sent_texts: Vec::new(),
         sent_keys: Vec::new(),
-        screen_text: format!("{rule}\n❯ run the tests\n{rule}\n"),
+        screen_text: format!("{rule}\n❯\u{00a0}run the tests\n{rule}\n"),
         interrupt_outcome: "stopped".to_owned(),
         put_dir: put_dir.clone(),
         saved_images: AtomicU64::new(0),
@@ -669,7 +677,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
     {
         let state = terminal_state.lock().unwrap();
         assert_eq!(state.sent_texts.as_slice(), ["hello agent"]);
-        assert_eq!(state.sent_keys[0].len(), 64);
+        assert!(state.sent_keys.is_empty());
     }
     assert_eq!(
         inbox_state.lock().unwrap().credits,
@@ -903,3 +911,187 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
     let _ = fs::remove_dir_all(&root);
 }
 
+#[tokio::test]
+async fn send_guards_terminal_drafts_and_blocking_screens() {
+    let root = temp_dir("sigo-conv-draft");
+    let state_dir = root.join("state");
+    let claude_home = root.join(".claude");
+    fs::create_dir_all(&state_dir).unwrap();
+    let claude_session = "00000000-0000-4000-8000-000000000043";
+    seed_claude_home(&claude_home, claude_session, 3);
+    let env_id = "env-draft";
+    let rule = "─".repeat(40);
+    let terminal_state = Arc::new(StdMutex::new(FakeTerminalState {
+        facts: HashMap::from([(
+            "t-claude".to_owned(),
+            TerminalFacts {
+                app: Some("claude-code".to_owned()),
+                pid: Some(4242),
+                ..TerminalFacts::default()
+            },
+        )]),
+        sent_texts: Vec::new(),
+        sent_keys: Vec::new(),
+        screen_text: format!("{rule}\n❯\u{00a0}run the tests\n{rule}\n"),
+        interrupt_outcome: "stopped".to_owned(),
+        put_dir: root.join("staged"),
+        saved_images: AtomicU64::new(0),
+    }));
+    let config = ConversationsConfig::new(
+        claude_home.clone(),
+        state_dir.join("codex-chat"),
+        state_dir.join("chat-bridges"),
+    );
+    let service = Conversations::new(
+        config,
+        Arc::new(FakeTerminal::new(env_id, Arc::clone(&terminal_state))),
+        Arc::new(FakeInbox {
+            state: Arc::new(StdMutex::new(FakeInboxState::default())),
+        }),
+        Arc::new(FakeAccess),
+        Arc::new(FakeContext {
+            input: NativeCallerInput::default(),
+        }),
+    );
+    let (_tx, rx) = watch::channel(false);
+    let auth = FakeAuthorizer {
+        native_input: NativeCallerInput::default(),
+        revocation: rx,
+    };
+    let (rpc, _session, dispatch) = spawn_router(auth, service, FakeCaller::Owner);
+    let client = ConversationsServiceClient::new(rpc);
+    let mut call = client.channel(Default::default()).unwrap();
+    let reference = TerminalRef {
+        environment_id: env_id.to_owned(),
+        core_id: "core-mock-1".to_owned(),
+        terminal_id: "t-claude".to_owned(),
+    };
+    call.send(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Open(OpenConversation {
+            reference: Some(reference),
+            resume: None,
+        })),
+    })
+    .await
+    .unwrap();
+    let opened = recv_response(&mut call).await.unwrap();
+    assert!(matches!(
+        opened.payload,
+        Some(channel_response::Payload::Opened(_))
+    ));
+
+    // Normal input: sends directly with zero clear keys.
+    call.send(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Send(SendMessage {
+            seq: 1,
+            text: "first".to_owned(),
+            replace_draft: false,
+        })),
+    })
+    .await
+    .unwrap();
+    let sent = recv_response(&mut call).await.unwrap();
+    assert!(matches!(
+        sent.payload,
+        Some(channel_response::Payload::Sent(s)) if s.seq == 1
+    ));
+
+    // User-typed draft: rejected with draft text and zero input sent.
+    terminal_state.lock().unwrap().screen_text = format!("{rule}\n❯ fix the bug\n{rule}\n");
+    call.send(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Send(SendMessage {
+            seq: 2,
+            text: "second".to_owned(),
+            replace_draft: false,
+        })),
+    })
+    .await
+    .unwrap();
+    let refused = recv_response(&mut call).await.unwrap();
+    match refused.payload {
+        Some(channel_response::Payload::SendFailed(failed)) => {
+            assert_eq!(failed.seq, 2);
+            assert_eq!(
+                failed.reason,
+                sigo_protocol::conversations::v1::SendFailureReason::HasDraft as i32
+            );
+            assert_eq!(failed.draft.as_deref(), Some("fix the bug"));
+        }
+        other => panic!("expected SendFailed HasDraft, got {other:?}"),
+    }
+    assert!(
+        terminal_state.lock().unwrap().sent_texts == ["first"],
+        "draft rejection must send no text"
+    );
+
+    // Explicit replacement clears exactly the draft lines, then sends.
+    call.send(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Send(SendMessage {
+            seq: 3,
+            text: "replacement".to_owned(),
+            replace_draft: true,
+        })),
+    })
+    .await
+    .unwrap();
+    let sent = recv_response(&mut call).await.unwrap();
+    assert!(matches!(
+        sent.payload,
+        Some(channel_response::Payload::Sent(s)) if s.seq == 3
+    ));
+    {
+        let state = terminal_state.lock().unwrap();
+        assert_eq!(state.sent_texts, ["first", "replacement"]);
+        assert_eq!(state.sent_keys, vec![vec!["ctrl+u".to_owned()]]);
+    }
+
+    // Blocking update screen: zero keys/text, SendFailed(Blocked), NeedsTerminal event.
+    terminal_state.lock().unwrap().screen_text = "Update available\nUpdate now\nSkip\n".to_owned();
+    call.send(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Send(SendMessage {
+            seq: 4,
+            text: "blocked".to_owned(),
+            replace_draft: false,
+        })),
+    })
+    .await
+    .unwrap();
+    let mut saw_blocked = false;
+    let mut saw_needs_terminal = false;
+    while !(saw_blocked && saw_needs_terminal) {
+        let Ok(Some(frame)) =
+            tokio::time::timeout(Duration::from_millis(500), recv_response(&mut call)).await
+        else {
+            break;
+        };
+        match frame.payload {
+            Some(channel_response::Payload::NeedsTerminal(event)) => {
+                saw_needs_terminal = event.active;
+            }
+            Some(channel_response::Payload::SendFailed(failed)) => {
+                assert_eq!(failed.seq, 4);
+                assert_eq!(
+                    failed.reason,
+                    sigo_protocol::conversations::v1::SendFailureReason::Blocked as i32
+                );
+                saw_blocked = true;
+            }
+            other => panic!("unexpected frame while waiting for blocked send: {other:?}"),
+        }
+    }
+    assert!(saw_blocked);
+    assert!(saw_needs_terminal);
+    {
+        let state = terminal_state.lock().unwrap();
+        assert_eq!(state.sent_texts, ["first", "replacement"]);
+        assert_eq!(state.sent_keys.len(), 1);
+    }
+
+    dispatch.abort();
+    let _ = fs::remove_dir_all(&root);
+}

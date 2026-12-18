@@ -9,14 +9,17 @@ use herdr_client::types::{
     TerminalReadParams, TerminalSendParams,
 };
 use sigo_protocol::terminals::v1::{
-    InboxQuickReplyInputKind, InboxRequestStatus, PreviewInboxRequest, PreviewInboxResponse,
-    ReplyInboxRequest, ReplyInboxResponse,
+    InboxPermissionOption as ProtoInboxPermissionOption,
+    InboxPermissionPrompt as ProtoInboxPermissionPrompt, InboxQuickReplyInputKind,
+    InboxRequestStatus, PreviewInboxRequest, PreviewInboxResponse, ReplyInboxRequest,
+    ReplyInboxResponse,
 };
 use sigo_rpc::{RpcContext, StatusCode, Trailer};
 use sigo_types::error::codes;
 
 use crate::handler::InboxHandlerRecord;
-use crate::inbox::InboxResolution;
+use crate::inbox::{InboxPermissionPrompt, InboxResolution};
+use crate::ports::InboxScreenState;
 use crate::projection::{
     ANSWER_KEY_PAUSE_MS, is_valid_quick_reply_key, is_valid_quick_reply_keys,
     is_valid_quick_reply_text,
@@ -28,6 +31,35 @@ use super::InboxService;
 const QUICK_REPLY_TIMEOUT: Duration = Duration::from_secs(15);
 const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(10);
 const QUICK_REPLY_TAIL_LINES: usize = 12;
+
+fn permission_prompt_to_proto(prompt: &InboxPermissionPrompt) -> ProtoInboxPermissionPrompt {
+    ProtoInboxPermissionPrompt {
+        question: prompt.question.clone(),
+        command: prompt.command.clone(),
+        options: prompt
+            .options
+            .iter()
+            .map(|opt| ProtoInboxPermissionOption {
+                key: opt.key.clone(),
+                text: opt.text.clone(),
+            })
+            .collect(),
+        escape: prompt.escape.clone(),
+    }
+}
+
+fn permission_entry_allows_key(
+    entry: &sigo_protocol::conversations::v1::PermissionEntry,
+    key: &str,
+) -> bool {
+    if key == "enter" {
+        return true;
+    }
+    if key == "esc" {
+        return entry.escape.is_some();
+    }
+    entry.options.iter().any(|opt| opt.key == key)
+}
 
 #[derive(Clone, Copy)]
 enum QuickReply<'a> {
@@ -106,7 +138,18 @@ impl InboxService {
             });
         }
 
-        let tail = if let Some(session) = sessions.get(request.reference.core_id.as_ref()) {
+        let screen_only_app = projected
+            .inbox
+            .entries
+            .iter()
+            .find(|entry| entry.reference == request.reference)
+            .and_then(|entry| entry.agent.as_deref())
+            .filter(|app| self.screen.screen_only_permissions(app))
+            .map(ToOwned::to_owned);
+
+        let (tail, permission) = if let Some(session) =
+            sessions.get(request.reference.core_id.as_ref())
+        {
             match tokio::time::timeout(
                 QUICK_REPLY_TIMEOUT,
                 session.terminal_read(TerminalReadParams {
@@ -118,6 +161,16 @@ impl InboxService {
             .await
             {
                 Ok(Ok(res)) => {
+                    let parsed_permission = screen_only_app.as_deref().and_then(|app| {
+                        match self.screen.detect_screen(app, &res.text) {
+                            InboxScreenState::PendingPermission(perm) => {
+                                Some(permission_prompt_to_proto(
+                                    &super::screen_permission_to_inbox_prompt(&perm),
+                                ))
+                            }
+                            _ => None,
+                        }
+                    });
                     let mut lines: Vec<String> = res
                         .text
                         .split('\n')
@@ -127,12 +180,12 @@ impl InboxService {
                     if lines.len() > QUICK_REPLY_TAIL_LINES {
                         lines.drain(0..lines.len() - QUICK_REPLY_TAIL_LINES);
                     }
-                    lines
+                    (lines, parsed_permission)
                 }
-                _ => Vec::new(),
+                _ => (Vec::new(), None),
             }
         } else {
-            Vec::new()
+            (Vec::new(), None)
         };
 
         Ok(PreviewInboxResponse {
@@ -140,7 +193,7 @@ impl InboxService {
             tail,
             agent: agent_summary_of(&projected, &request.reference),
             handler: None,
-            permission: None,
+            permission,
         })
     }
 
@@ -223,6 +276,39 @@ impl InboxService {
             });
         }
 
+        if !self.access.is_authorized_workbench(session_id, _ctx) {
+            return Err(Trailer::error(
+                StatusCode::Unauthenticated,
+                codes::SESSION_REQUIRED,
+                "Trusted device session required.",
+            ));
+        }
+
+        // Serialize concurrent replies targeting the same terminal so the first answer wins and
+        // any losing racer sees the request already handled without sending duplicate keys.
+        let reply_lock = self.terminal_lock(
+            request.reference.core_id.as_ref(),
+            request.reference.address.as_ref(),
+        );
+        let _reply_guard = reply_lock.lock().await;
+
+        if let Some(existing_handler) = self.answered_request_handler(
+            request.reference.core_id.as_ref(),
+            request.reference.address.as_ref(),
+            request.turn,
+            request.blocked_at,
+        ) {
+            let agent = self
+                .agents
+                .current()
+                .and_then(|proj| agent_summary_of(&proj, &request.reference));
+            return Ok(ReplyInboxResponse {
+                status: InboxRequestStatus::Handled as i32,
+                agent,
+                handler: Some(existing_handler),
+            });
+        }
+
         // Record that this device is replying before sending input so the push loop will not send
         // "Handled elsewhere" back to the replying device when the request transitions to handled.
         self.notifications.record_replied(session_id, &request);
@@ -273,10 +359,6 @@ impl InboxService {
             ));
         }
 
-        // Record that this device is replying before sending input so the push loop will not send
-        // "Handled elsewhere" back to the replying device when the request transitions to handled.
-        self.notifications.record_replied(session_id, &request);
-
         let Some(session) = sessions.get(request.reference.core_id.as_ref()) else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
@@ -284,6 +366,77 @@ impl InboxService {
                 "Target herdr-core instance is unavailable.",
             ));
         };
+
+        // Blind-typing screen guard for ALL registered Chat adapters (ADR-0086, SIGO-1035, SIGO-1036):
+        // re-read the terminal screen immediately before sending input so keys never land on an
+        // update prompt, trust dialog, picker, sign-in flow, or closed screen-only permission box.
+        let screen_app = projected
+            .inbox
+            .entries
+            .iter()
+            .find(|entry| entry.reference == request.reference)
+            .and_then(|entry| entry.agent.as_deref())
+            .filter(|app| self.screen.checks_screen_before_send(app))
+            .map(ToOwned::to_owned);
+        if let Some(app) = screen_app {
+            let screen_text = match tokio::time::timeout(
+                QUICK_REPLY_TIMEOUT,
+                session.terminal_read(TerminalReadParams {
+                    caller: None,
+                    lines: Some(0),
+                    terminal: request.reference.address.to_string(),
+                }),
+            )
+            .await
+            {
+                Ok(Ok(read)) => read.text,
+                _ => {
+                    return Err(Trailer::error(
+                        StatusCode::Unavailable,
+                        codes::CORE_UNAVAILABLE,
+                        "Failed to read terminal screen from herdr-core.",
+                    ));
+                }
+            };
+            let state = self.screen.detect_screen(&app, &screen_text);
+            let reject_status = if self.screen.screen_only_permissions(&app) {
+                match state {
+                    InboxScreenState::PendingPermission(live_perm) => {
+                        let key_ok = match reply {
+                            QuickReply::Key(key) => permission_entry_allows_key(&live_perm, key),
+                            QuickReply::Keys(keys) => keys
+                                .iter()
+                                .all(|key| permission_entry_allows_key(&live_perm, key)),
+                            QuickReply::Text(_) => false,
+                        };
+                        if key_ok {
+                            None
+                        } else {
+                            Some(InboxRequestStatus::Unverifiable)
+                        }
+                    }
+                    InboxScreenState::Ready => Some(InboxRequestStatus::Handled),
+                    InboxScreenState::RecognizedPrompt | InboxScreenState::NeedsTerminal => {
+                        Some(InboxRequestStatus::Unverifiable)
+                    }
+                }
+            } else if matches!(state, InboxScreenState::NeedsTerminal) {
+                Some(InboxRequestStatus::Unverifiable)
+            } else {
+                None
+            };
+            if let Some(status) = reject_status {
+                return Ok(ReplyInboxResponse {
+                    status: status as i32,
+                    agent: agent_summary_of(&projected, &request.reference),
+                    handler: self.handler_since(
+                        request.reference.core_id.as_ref(),
+                        request.reference.address.as_ref(),
+                        request.blocked_at,
+                    ),
+                });
+            }
+        }
 
         let recorded_input = match reply {
             QuickReply::Keys(_) => None,
@@ -293,9 +446,9 @@ impl InboxService {
             request.reference.core_id.as_ref(),
             request.reference.address.as_ref(),
             InboxHandlerRecord {
-                holder,
+                holder: holder.clone(),
                 at: self.config.now_ms(),
-                input: recorded_input,
+                input: recorded_input.clone(),
             },
         );
 
@@ -408,7 +561,16 @@ impl InboxService {
                     "Failed to send quick reply to herdr-core.",
                 ));
             }
-            Ok(Ok(())) => {}
+            Ok(Ok(())) => {
+                self.record_answered_request(
+                    request.reference.core_id.as_ref(),
+                    request.reference.address.as_ref(),
+                    request.turn,
+                    request.blocked_at,
+                    holder,
+                    recorded_input,
+                );
+            }
         }
 
         if !self.access.is_authorized_workbench(session_id, _ctx) {

@@ -3,8 +3,7 @@
 // `--affected-base <ref>` prunes crates from git changes; `--plan-only --github-output` publishes the plan.
 // Missing tools fail the gate under CI or --strict. Local runs degrade only where LOCAL_FALLBACKS allows it (ADR-0080).
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync } from "node:fs";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -15,7 +14,6 @@ import {
   WASM_RENDERER_CRATE,
 } from "./rust-affected.mjs";
 import { inspectRustTools, WASM_TARGET } from "./rust-toolchain.mjs";
-
 
 const DEFAULT_WORKSPACE_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CHANNEL_CRATE = "sigo-channel";
@@ -297,13 +295,6 @@ export function buildRustCheckCommands(
   return commands;
 }
 
-function runCargo(args, workspaceRoot = DEFAULT_WORKSPACE_ROOT) {
-  console.error(`$ cargo ${args.join(" ")}`);
-  execFileSync("cargo", args, { cwd: workspaceRoot, stdio: "inherit" });
-}
-
-
-
 function buildChecks({ scoped, scope, packages, ci }) {
   return [
     // Reads source text only, so it fails before anything compiles.
@@ -395,7 +386,9 @@ async function main() {
   if (options.affectedBase) {
     if (!probe("cargo", ["--version"])) {
       if (ci) throw new Error("CI requires cargo to run Rust quality gates.");
-      console.error("cargo not found: skipping Rust workspace checks (fmt / clippy / test / deny).");
+      console.error(
+        "cargo not found: skipping Rust workspace checks (fmt / clippy / test / deny).",
+      );
       process.exit(0);
     }
     const plan = resolveRustCheckPlan({

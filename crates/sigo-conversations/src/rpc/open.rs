@@ -12,11 +12,11 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::CONVERSATIONS_OPEN_LATEST_COUNT;
 use crate::adapter::{
-    ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest, ResolvedWithAdapter,
+    ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest, ResolvedWithAdapter, ScreenState,
 };
 use crate::ports::Conversations;
-use crate::CONVERSATIONS_OPEN_LATEST_COUNT;
 
 const NOT_STARTED_POLL_INTERVAL: Duration = Duration::from_millis(1000);
 
@@ -36,6 +36,11 @@ pub(crate) enum InternalEvent {
     Feed {
         id: u64,
         event: FeedEvent,
+    },
+    ScreenState {
+        id: u64,
+        state: ScreenState,
+        blocked_at_ms: Option<u64>,
     },
 }
 

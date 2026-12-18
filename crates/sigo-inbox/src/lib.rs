@@ -59,7 +59,7 @@ pub use marks::{
 pub use ports::{
     ApprovalOriginPort, ApprovalScopePort, CallerClassifierPort, CallerIdentityPort, CoreFeedEvent,
     CoreFeedOrigin, CoreSessionRef, HandoffTitlePort, InboxAccessPort, InboxNotificationsPort,
-    PortFuture, TerminalCorePort,
+    InboxScreenState, PortFuture, ScreenPermissionPort, TerminalCorePort,
 };
 pub use projection::{
     ANSWER_KEY_PAUSE_MS, AgentProjectionManager, AgentRpcService, DocInvalidatedEvent,

@@ -19,7 +19,7 @@ use std::time::Duration;
 use proptest::prelude::*;
 use rusqlite::Connection;
 use serde_json::Value;
-use sigo_bots::turn_machine::{
+use sigo_bots::{
     BotDurableState, CardStatus, CliCursorState, ConstraintCandidate, DecisionCardState,
     ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnEvent,
     TurnStatus, apply_effect, pending_intent_counts, reconcile_on_startup, sorted_cards,
@@ -368,7 +368,7 @@ impl SimDriver {
         assert_eq!(sqlite_map, expected_counts, "pending intent parity");
     }
 
-    fn terminal_snapshot(&self) -> BTreeMap<String, sigo_bots::turn_machine::TurnState> {
+    fn terminal_snapshot(&self) -> BTreeMap<String, sigo_bots::TurnState> {
         let mut map = BTreeMap::new();
         for turn in &self.oracle.turns {
             if turn.status.is_terminal() {
@@ -767,7 +767,7 @@ impl SimDriver {
     }
 
     fn latest_turn_with_status(&self, statuses: &[TurnStatus]) -> Option<String> {
-        let mut turns: Vec<&sigo_bots::turn_machine::TurnState> = self
+        let mut turns: Vec<&sigo_bots::TurnState> = self
             .oracle
             .turns
             .iter()
@@ -982,7 +982,7 @@ impl SimDriver {
                     .expect_err("stale Decision card version must be rejected");
                 assert!(matches!(
                     err,
-                    sigo_bots::turn_machine::TurnError::StaleDecisionVersion { .. }
+                    sigo_bots::TurnError::StaleDecisionVersion { .. }
                 ));
                 StepOutcome::Rejected
             }
@@ -1145,7 +1145,7 @@ impl SimDriver {
                 let err = step(self.oracle.clone(), event, now)
                     .expect_err("terminal turn must reject transitions");
                 assert!(
-                    matches!(err, sigo_bots::turn_machine::TurnError::TerminalTurn { .. }),
+                    matches!(err, sigo_bots::TurnError::TerminalTurn { .. }),
                     "unexpected terminal error: {err:?}"
                 );
             }
@@ -1233,7 +1233,7 @@ fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
     .expect_err("approval with changed arguments must fail closed");
     assert!(matches!(
         mismatch_err,
-        sigo_bots::turn_machine::TurnError::ApprovalMismatch { .. }
+        sigo_bots::TurnError::ApprovalMismatch { .. }
     ));
     assert!(driver.sink.is_empty());
     assert_eq!(

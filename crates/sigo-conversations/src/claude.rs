@@ -15,7 +15,9 @@ use sigo_protocol::conversations::v1::{
     PlanTaskStatus, ThinkingEntry, ToolCallEntry, ToolHunk, ToolInputPair, ToolKind,
     ToolResultEntry, ToolResultStatus, UnavailableReason, conversation_entry,
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::adapter::{
     AdapterPaths, BoxFuture, ChatAdapter, ReadFeedRequest, ResolvedConversation, ResolvedSession,
@@ -27,9 +29,7 @@ use crate::claude_screen::{detect_claude_screen, read_claude_input_draft};
 use crate::commands::list_claude_commands;
 use crate::hooks::claude_permission_path;
 use crate::tail::{ActiveTail, TranscriptLineResult, entry_at};
-use crate::{
-    ASK_MAX_QUESTIONS, CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP, PERMISSION_MAX_FILES,
-};
+use crate::{ASK_MAX_QUESTIONS, CLAUDE_CHAT_LABEL, CLAUDE_CODE_APP, PERMISSION_MAX_FILES};
 
 /// Lines of output, excerpt, or diff kept per tool result.
 pub const TOOL_OUTPUT_MAX_LINES: usize = 200;
@@ -132,9 +132,9 @@ impl ChatAdapter for ClaudeAdapter {
                             .with_metadata(conv),
                     )
                 }
-                Err(UnavailableReason::NoConversationForPid | UnavailableReason::TranscriptNotFound) => {
-                    ResolvedConversation::NotStarted
-                }
+                Err(
+                    UnavailableReason::NoConversationForPid | UnavailableReason::TranscriptNotFound,
+                ) => ResolvedConversation::NotStarted,
                 Err(reason) => ResolvedConversation::Unavailable(reason),
             }
         })
@@ -1968,7 +1968,8 @@ pub async fn start_claude_feed(
     poll_ms: Duration,
     event_tx: mpsc::UnboundedSender<FeedEvent>,
 ) -> std::io::Result<OpenFeed> {
-    let (stop_tx, stop_rx) = watch::channel(false);
+    let cancel = CancellationToken::new();
+    let tasks = TaskTracker::new();
     let tails: Arc<StdMutex<Vec<ActiveTail>>> = Arc::new(StdMutex::new(Vec::new()));
     let tracked_subagents: Arc<StdMutex<HashSet<String>>> = Arc::new(StdMutex::new(HashSet::new()));
 
@@ -1976,7 +1977,8 @@ pub async fn start_claude_feed(
         conversation.transcript_path.clone(),
         event_tx.clone(),
         poll_ms,
-        stop_rx.clone(),
+        cancel.clone(),
+        tasks.clone(),
         Arc::clone(&tails),
         Arc::clone(&tracked_subagents),
     )
@@ -2010,22 +2012,21 @@ pub async fn start_claude_feed(
         }
     }
 
-    let mut handles = Vec::new();
     let shared_session = Arc::new(StdMutex::new(conversation.session_id.clone()));
 
     if !unreadable {
         if let Some(perm_path) = permission_path {
             let perm_session = Arc::clone(&shared_session);
             let perm_tx = event_tx.clone();
-            let mut perm_stop = stop_rx.clone();
+            let perm_cancel = cancel.clone();
             let mut asked_at = initial_asked_at;
-            handles.push(tokio::spawn(async move {
+            tasks.spawn(async move {
                 let mut ticker = tokio::time::interval(Duration::from_secs(1));
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
                 ticker.tick().await;
                 loop {
                     tokio::select! {
-                        _ = async { let _ = perm_stop.wait_for(|&v| v).await; } => break,
+                        _ = perm_cancel.cancelled() => break,
                         _ = ticker.tick() => {
                             let cur = perm_session.lock().ok().map(|g| g.clone()).unwrap_or_default();
                             let pp = perm_path.clone();
@@ -2043,7 +2044,7 @@ pub async fn start_claude_feed(
                         }
                     }
                 }
-            }));
+            });
         }
 
         let watch_home = claude_home;
@@ -2051,10 +2052,11 @@ pub async fn start_claude_feed(
         let initial_session_id = conversation.session_id.clone();
         let watch_session = Arc::clone(&shared_session);
         let watch_tx = event_tx;
-        let mut watch_stop = stop_rx;
+        let watch_cancel = cancel.clone();
         let watch_tails = Arc::clone(&tails);
         let watch_subs = Arc::clone(&tracked_subagents);
-        handles.push(tokio::spawn(async move {
+        let watch_tasks = tasks.clone();
+        tasks.spawn(async move {
             let mut current_session = initial_session_id;
             let mut switches = 0u64;
             let mut ticker = tokio::time::interval(poll_ms.max(Duration::from_millis(250)));
@@ -2062,7 +2064,7 @@ pub async fn start_claude_feed(
             ticker.tick().await;
             loop {
                 tokio::select! {
-                    _ = async { let _ = watch_stop.wait_for(|&v| v).await; } => break,
+                    _ = watch_cancel.cancelled() => break,
                     _ = ticker.tick() => {
                         let home_clone = watch_home.clone();
                         let session = tokio::task::spawn_blocking(move || {
@@ -2112,7 +2114,7 @@ pub async fn start_claude_feed(
                             .await
                             .ok()
                             .flatten();
-                            if *watch_stop.borrow() {
+                            if watch_cancel.is_cancelled() {
                                 return;
                             }
                             if let Some(next_path) = found_path {
@@ -2121,7 +2123,8 @@ pub async fn start_claude_feed(
                                         next_path,
                                         watch_tx.clone(),
                                         poll_ms,
-                                        watch_stop.clone(),
+                                        watch_cancel.clone(),
+                                        watch_tasks.clone(),
                                         Arc::clone(&watch_tails),
                                         Arc::clone(&watch_subs),
                                     )
@@ -2158,14 +2161,14 @@ pub async fn start_claude_feed(
                                 break;
                             }
                             tokio::select! {
-                                _ = watch_stop.wait_for(|&v| v) => return,
+                                _ = watch_cancel.cancelled() => return,
                                 _ = tokio::time::sleep(poll_ms) => {}
                             }
                         }
                     }
                 }
             }
-        }));
+        });
     }
 
     Ok(OpenFeed {
@@ -2176,8 +2179,8 @@ pub async fn start_claude_feed(
         unreadable,
         history: main_initial,
         from,
-        stop_tx,
-        handles,
+        cancel,
+        tasks,
         tails,
     })
 }
@@ -2186,7 +2189,8 @@ async fn start_claude_conversation_tail(
     transcript_path: PathBuf,
     event_tx: mpsc::UnboundedSender<FeedEvent>,
     poll_ms: Duration,
-    stop_rx: watch::Receiver<bool>,
+    cancel: CancellationToken,
+    tasks: TaskTracker,
     tails: Arc<StdMutex<Vec<ActiveTail>>>,
     tracked_subagents: Arc<StdMutex<HashSet<String>>>,
 ) -> std::io::Result<(Vec<ConversationEntry>, bool, ActiveTail)> {
@@ -2195,7 +2199,8 @@ async fn start_claude_conversation_tail(
     let sub_path = transcript_path.clone();
     let sub_tails = Arc::clone(&tails);
     let sub_tracked = Arc::clone(&tracked_subagents);
-    let sub_stop = stop_rx.clone();
+    let sub_cancel = cancel.clone();
+    let sub_tasks = tasks.clone();
 
     let (main_initial, main_unreadable, main_tail) = ActiveTail::start(
         transcript_path.clone(),
@@ -2218,10 +2223,10 @@ async fn start_claude_conversation_tail(
                 let t = Arc::clone(&sub_tails);
                 let tr = Arc::clone(&sub_tracked);
                 let tx = tx_entries.clone();
-                let mut st = sub_stop.clone();
-                tokio::spawn(async move {
+                let st = sub_cancel.clone();
+                sub_tasks.spawn(async move {
                     let deadline = Instant::now() + FIND_SUBAGENT_TIMEOUT;
-                    while Instant::now() < deadline && !*st.borrow() {
+                    while Instant::now() < deadline && !st.is_cancelled() {
                         if tr.lock().is_ok_and(|g| g.contains(&tool_use_id)) {
                             return;
                         }
@@ -2255,7 +2260,7 @@ async fn start_claude_conversation_tail(
                                 if !sub_init.is_empty() {
                                     let _ = tx.send(FeedEvent::Entries(sub_init));
                                 }
-                                if sub.finished || *st.borrow() {
+                                if sub.finished || st.is_cancelled() {
                                     sub_tail.stop();
                                 } else if let Ok(mut g) = t.lock() {
                                     g.push(sub_tail);
@@ -2264,7 +2269,7 @@ async fn start_claude_conversation_tail(
                             return;
                         }
                         tokio::select! {
-                            _ = st.wait_for(|&v| v) => return,
+                            _ = st.cancelled() => return,
                             _ = tokio::time::sleep(poll_ms) => {}
                         }
                     }
@@ -2304,7 +2309,7 @@ async fn start_claude_conversation_tail(
         .await
         {
             nested_map.insert(sub.tool_use_id.clone(), sub_init);
-            if sub.finished || *stop_rx.borrow() {
+            if sub.finished || cancel.is_cancelled() {
                 sub_tail.stop();
             } else if let Ok(mut g) = tails.lock() {
                 g.push(sub_tail);

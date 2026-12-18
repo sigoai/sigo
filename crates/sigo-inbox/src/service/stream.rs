@@ -18,7 +18,7 @@ use crate::inbox::TerminalInbox;
 use crate::proto::{inbox_entry_to_proto, inbox_to_proto, ref_to_proto};
 use crate::replay::{InboxDiff, diff_inbox};
 
-use super::InboxService;
+use super::{InboxService, SCREEN_PERMISSION_RETRY_INTERVAL};
 
 const MAX_INBOX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 
@@ -107,6 +107,7 @@ impl InboxService {
                 "No reachable herdr-core instance.",
             ));
         };
+        self.enrich_screen_permissions(&mut previous).await;
 
         if ctx.is_cancelled() {
             return Ok(());
@@ -128,8 +129,10 @@ impl InboxService {
 
         let mut saw_outage = false;
         loop {
+            let retry_screen = self.has_unresolved_screen_permission(&previous);
             tokio::select! {
                 _ = ctx.cancelled() => return Ok(()),
+                _ = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => {}
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -152,12 +155,13 @@ impl InboxService {
                 }
             }
 
-            let Some(next) = self.current_decorated() else {
+            let Some(mut next) = self.current_decorated() else {
                 // Keep stream open across transient core restarts / stop-start outages;
                 // emit a full resync snapshot once core reconnects.
                 saw_outage = true;
                 continue;
             };
+            self.enrich_screen_permissions(&mut next).await;
             let before = if saw_outage {
                 saw_outage = false;
                 None
@@ -196,19 +200,21 @@ impl InboxService {
         let mut proj_rx = self.agents.subscribe_version();
         let mut marks_rx = self.marks.subscribe();
 
-        let Some(initial_inbox) = self.ensure_decorated().await else {
+        let Some(mut initial_inbox) = self.ensure_decorated().await else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };
+        self.enrich_screen_permissions(&mut initial_inbox).await;
 
         if ctx.is_cancelled() {
             return Ok(());
         }
 
-        let mut previous = build_display_snapshot(&initial_inbox);
+        let mut previous_inbox = initial_inbox;
+        let mut previous = build_display_snapshot(&previous_inbox);
         let initial_cursor = self.display_replay.lock_unpoisoned().checkpoint(&previous);
         let initial_frame = if saved.as_ref() == Some(&previous) {
             StreamInboxDisplayResponse {
@@ -231,8 +237,10 @@ impl InboxService {
 
         let mut saw_outage = false;
         loop {
+            let retry_screen = self.has_unresolved_screen_permission(&previous_inbox);
             tokio::select! {
                 _ = ctx.cancelled() => return Ok(()),
+                _ = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => {}
                 res = proj_rx.changed() => {
                     if res.is_err() {
                         return Ok(());
@@ -245,10 +253,12 @@ impl InboxService {
                 }
             }
 
-            let Some(next_inbox) = self.current_decorated() else {
+            let Some(mut next_inbox) = self.current_decorated() else {
                 saw_outage = true;
                 continue;
             };
+            self.enrich_screen_permissions(&mut next_inbox).await;
+            previous_inbox = next_inbox.clone();
             let next = build_display_snapshot(&next_inbox);
             if !saw_outage && next == previous {
                 continue;
@@ -370,6 +380,7 @@ impl InboxService {
             }
         };
 
+        self.enrich_screen_permissions(&mut previous).await;
         if session_token.is_cancelled() {
             sink.reset();
             return;
@@ -394,9 +405,11 @@ impl InboxService {
 
         let mut saw_outage = false;
         loop {
+            let retry_screen = self.has_unresolved_screen_permission(&previous);
             let wait_outcome = tokio::select! {
                 _ = push.cancelled() => 0u8,
                 () = session_token.cancelled() => 1u8,
+                _ = tokio::time::sleep(SCREEN_PERMISSION_RETRY_INTERVAL), if retry_screen => 2u8,
                 res = proj_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = marks_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
                 res = handoff_rx.changed() => if res.is_err() { 1u8 } else { 2u8 },
@@ -411,10 +424,11 @@ impl InboxService {
                 _ => {}
             }
 
-            let Some(next) = self.current_decorated() else {
+            let Some(mut next) = self.current_decorated() else {
                 saw_outage = true;
                 continue;
             };
+            self.enrich_screen_permissions(&mut next).await;
             let before = if saw_outage {
                 saw_outage = false;
                 None

@@ -394,10 +394,10 @@ describe("MobileQueueScreen (IOSQueue)", () => {
   it("renders agy permission command and all numbered options in Mobile Queue and sends chosen key (SIGO-1036)", async () => {
     const onTerminalKey = vi.fn(async () => undefined);
     const agyEntry = {
-      reference: { environmentId: "env-1", coreId: "core-1", address: "t-agy" },
+      reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t-agy" },
       createdAt: 1000,
       group: "attention" as const,
-      state: "blocked" as const,
+      state: "needs_you" as const,
       title: "Antigravity",
       agent: "antigravity",
       kind: "permission",
@@ -408,7 +408,7 @@ describe("MobileQueueScreen (IOSQueue)", () => {
       parent: null,
       cwd: "/work/sigo",
       request: {
-        reference: { environmentId: "env-1", coreId: "core-1", address: "t-agy" },
+        reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t-agy" },
         createdAt: 1000,
         turn: 2,
         blockedAt: 1500,

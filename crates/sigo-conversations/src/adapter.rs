@@ -28,14 +28,16 @@ use sigo_protocol::conversations::v1::{
     AnswerFailureReason, ConfigFailureReason, ConfigOption, ConversationCommand, ConversationEntry,
     MessageKind, NeedsTerminalReason, PermissionEntry, UnavailableReason, conversation_entry,
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
-use crate::rpc::terminal::ANSWER_KEY_PAUSE_MS;
 use crate::agy::AgyAdapter;
 use crate::agy::resolve::resolve_agy_home;
 use crate::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget};
 use crate::claude::{ClaudeAdapter, parse_iso_unix_ms};
 use crate::codex::CodexAdapter;
+use crate::rpc::terminal::ANSWER_KEY_PAUSE_MS;
 use crate::tail::ActiveTail;
 
 /// Default timeout for terminal input RPCs (`terminal.keys`, `terminal.send`, `terminal.interrupt`).
@@ -321,8 +323,8 @@ pub struct OpenFeed {
     pub unreadable: bool,
     pub(crate) history: Vec<ConversationEntry>,
     pub(crate) from: usize,
-    pub(crate) stop_tx: watch::Sender<bool>,
-    pub(crate) handles: Vec<tokio::task::JoinHandle<()>>,
+    pub(crate) cancel: CancellationToken,
+    pub(crate) tasks: TaskTracker,
     pub(crate) tails: Arc<StdMutex<Vec<ActiveTail>>>,
 }
 
@@ -334,8 +336,13 @@ impl OpenFeed {
         history: Vec<ConversationEntry>,
         latest_count: usize,
     ) -> Self {
-        let (stop_tx, _) = watch::channel(false);
-        Self::from_history_with_tasks(conversation_id, history, latest_count, stop_tx, Vec::new())
+        Self::from_history_with_tasks(
+            conversation_id,
+            history,
+            latest_count,
+            CancellationToken::new(),
+            TaskTracker::new(),
+        )
     }
 
     /// Builds an `OpenFeed` from initial history together with background tasks that emit live
@@ -344,8 +351,8 @@ impl OpenFeed {
         conversation_id: String,
         history: Vec<ConversationEntry>,
         latest_count: usize,
-        stop_tx: watch::Sender<bool>,
-        handles: Vec<tokio::task::JoinHandle<()>>,
+        cancel: CancellationToken,
+        tasks: TaskTracker,
     ) -> Self {
         let latest = latest_within_budget(&history, latest_count, FRAME_ENTRIES_BUDGET);
         let from = history.len().saturating_sub(latest.len());
@@ -357,8 +364,8 @@ impl OpenFeed {
             unreadable: false,
             history,
             from,
-            stop_tx,
-            handles,
+            cancel,
+            tasks,
             tails: Arc::new(StdMutex::new(Vec::new())),
         }
     }
@@ -389,10 +396,8 @@ impl OpenFeed {
 
     /// Cancels all background watchers and transcript tails immediately (zero idle wakeups).
     pub fn stop(&mut self) {
-        let _ = self.stop_tx.send(true);
-        for handle in self.handles.drain(..) {
-            handle.abort();
-        }
+        self.cancel.cancel();
+        self.tasks.close();
         if let Ok(mut guard) = self.tails.lock() {
             for tail in guard.iter_mut() {
                 tail.stop();

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
 
+use herdr_client::types::AgentStatusState;
 use sigo_protocol::conversations::v1::{
     CallerConversation, GetCallerContextResponse, ImageFailureReason, SendFailureReason,
     StopFailureReason, UnavailableReason,
@@ -102,12 +103,28 @@ pub trait TerminalInputPort: Send + Sync {
         &'a self,
         reference: &'a TerminalRef,
         text: String,
+        clear_lines: Option<usize>,
     ) -> PortFuture<'a, Result<(), SendFailureReason>>;
 
     fn stop_turn<'a>(
         &'a self,
         reference: &'a TerminalRef,
     ) -> PortFuture<'a, Result<(), StopFailureReason>>;
+
+    fn send_stop_keys<'a>(
+        &'a self,
+        _reference: &'a TerminalRef,
+        _keys: Vec<String>,
+    ) -> PortFuture<'a, Result<(), StopFailureReason>> {
+        Box::pin(async { Err(StopFailureReason::Unavailable) })
+    }
+
+    fn terminal_status<'a>(
+        &'a self,
+        _reference: &'a TerminalRef,
+    ) -> PortFuture<'a, Option<TerminalStatusSnapshot>> {
+        Box::pin(async { None })
+    }
 
     fn press_answer_key<'a>(
         &'a self,
@@ -152,6 +169,14 @@ pub trait InboxSeenPort: Send + Sync {
         _input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {
     }
+}
+
+/// Minimal live terminal status snapshot used by screen monitoring and answered-request identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TerminalStatusSnapshot {
+    pub state: Option<AgentStatusState>,
+    pub status_ms: Option<u64>,
+    pub turn: u64,
 }
 
 /// Host facts gathered for `ConversationsService/GetCallerContext`.
@@ -238,7 +263,13 @@ impl ConversationCatalog {
         &self,
         input: NativeCallerInput,
     ) -> (GetCallerContextResponse, Option<u64>) {
-        crate::rpc::terminal::resolve_caller_context(&self.config, &self.terminal, &self.chat_adapters, input).await
+        crate::rpc::terminal::resolve_caller_context(
+            &self.config,
+            &self.terminal,
+            &self.chat_adapters,
+            input,
+        )
+        .await
     }
 
     pub async fn caller_conversation(
@@ -246,8 +277,14 @@ impl ConversationCatalog {
         pane: &NativeCallerPane,
         terminal: &TerminalRef,
     ) -> Option<CallerConversation> {
-        crate::rpc::terminal::caller_conversation(&self.config, &self.terminal, &self.chat_adapters, pane, terminal)
-            .await
+        crate::rpc::terminal::caller_conversation(
+            &self.config,
+            &self.terminal,
+            &self.chat_adapters,
+            pane,
+            terminal,
+        )
+        .await
     }
 
     /// Synchronous lookup helper for the explainer pipeline.
@@ -260,7 +297,6 @@ impl ConversationCatalog {
         let paths = self.config.adapter_paths();
         self.chat_adapters.resolve(facts, &paths).await
     }
-
 }
 
 /// Public service handle implementing the generated `ConversationsService` trait.

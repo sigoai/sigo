@@ -331,7 +331,7 @@ describe("useChatRequest", () => {
     );
     vi.mocked(replyToRequest).mockRejectedValueOnce(forbidden);
     const agyEntry: InboxEntry = {
-      ...entry("blocked"),
+      ...entry("needs_you"),
       agent: "antigravity",
       title: "agy",
       message: null,

@@ -247,6 +247,27 @@ impl LayoutManager {
                 )
                 .await
             }
+            ParsedIntent::RestoreClosed(restore) => {
+                self.handle_restore_closed(
+                    &req.core_id,
+                    &session,
+                    on.as_deref(),
+                    req.version,
+                    restore,
+                )
+                .await
+            }
+            ParsedIntent::EndIfIdle(intent) => {
+                if !may_control {
+                    return Err(Trailer::error(
+                        StatusCode::PermissionDenied,
+                        codes::CONTROL_DENIED,
+                        "Control permission is required to end terminals.",
+                    ));
+                }
+                self.handle_end_if_idle(&req.core_id, &session, on.as_deref(), req.version, intent)
+                    .await
+            }
             ParsedIntent::Standard { intent, closing } => {
                 if closing == Some(CloseMode::End) && !may_control {
                     return Err(Trailer::error(
@@ -266,6 +287,179 @@ impl LayoutManager {
                 .await
             }
         }
+    }
+
+    /// Ends an idle shell right away; anything else is left alone for the user to confirm. Checked when
+    /// the user asks, because core does not announce what a terminal starts to run.
+    async fn handle_end_if_idle(
+        &self,
+        core_id: &str,
+        session: &CoreSession,
+        on: Option<&str>,
+        expected_version: u64,
+        intent: LayoutIntent,
+    ) -> Result<EditLayoutResponse, Trailer> {
+        let before = read_layout_doc(session, on)
+            .await
+            .map_err(map_layout_core_error)?;
+        if before.version != expected_version {
+            return conflict_response(&before);
+        }
+        for address in before
+            .value
+            .as_ref()
+            .map(|doc| closing_terminals(doc, &intent))
+            .unwrap_or_default()
+        {
+            // Background jobs on a remote machine cannot be seen from here, so it always asks.
+            let idle =
+                on.is_none() && !address.contains('/') && nothing_runs_in(session, &address).await;
+            if !idle {
+                return Ok(EditLayoutResponse {
+                    result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
+                        snapshot: Some(before.to_proto()?),
+                        needs_confirmation: true,
+                        ..Default::default()
+                    })),
+                });
+            }
+        }
+        self.handle_standard_edit(
+            core_id,
+            session,
+            on,
+            expected_version,
+            intent,
+            Some(CloseMode::End),
+        )
+        .await
+    }
+
+    /// Puts a closed pane or tab back without starting a program. A terminal only counts as exited
+    /// when core says so; if core cannot answer, nothing is written and the client may try again.
+    async fn handle_restore_closed(
+        &self,
+        core_id: &str,
+        session: &CoreSession,
+        on: Option<&str>,
+        expected_version: u64,
+        restore: ParsedRestoreClosed,
+    ) -> Result<EditLayoutResponse, Trailer> {
+        let before = read_layout_doc(session, on)
+            .await
+            .map_err(map_layout_core_error)?;
+        if before.version != expected_version {
+            return conflict_response(&before);
+        }
+
+        let mut exited = HashSet::new();
+        for address in &restore.terminals {
+            let live = match session
+                .terminal_get(route_terminal_address(on, address))
+                .await
+            {
+                Ok(terminal) => terminal.state == TerminalState::Live,
+                Err(CoreError::Rpc(ref rpc_err)) if rpc_err.is_not_found() => false,
+                Err(err) => return Err(map_layout_core_error(err)),
+            };
+            if !live {
+                exited.insert(address.clone());
+            }
+        }
+
+        let outcome = restore_closed(
+            before.value.as_ref(),
+            &RestoreClosed {
+                id: &restore.id,
+                closed_space: &restore.closed_space,
+                pane_id: restore.pane_id.as_deref(),
+                space_index: restore.space_index,
+                tab_index: restore.tab_index,
+                shared_terminals: &restore.shared_terminals,
+                exited: &exited,
+            },
+        )
+        .ok_or_else(|| invalid_req("Invalid restore_closed.closed_space_json."))?;
+
+        let settled = |snapshot: &VersionedSnapshot, obsolete, restored| {
+            Ok(EditLayoutResponse {
+                result: Some(edit_layout_response::Result::Settled(LayoutEditSettled {
+                    snapshot: Some(snapshot.to_proto()?),
+                    obsolete,
+                    created_tab_id: None,
+                    created_pane_id: None,
+                    focused_pane_id: None,
+                    release_failures: Vec::new(),
+                    restored,
+                    needs_confirmation: false,
+                })),
+            })
+        };
+        let (document, place, moved, exited, terminals) = match outcome {
+            RestoreOutcome::Gone { .. } => return settled(&before, true, None),
+            RestoreOutcome::AlreadyOpen { place, exited } => {
+                return settled(
+                    &before,
+                    false,
+                    Some(LayoutRestored {
+                        space_id: place.space_id,
+                        tab_id: place.tab_id,
+                        pane_id: place.pane_id,
+                        moved: false,
+                        already_open: true,
+                        exited: exited as u32,
+                    }),
+                );
+            }
+            RestoreOutcome::Restored {
+                document,
+                place,
+                moved,
+                exited,
+                terminals,
+            } => (document, place, moved, exited, terminals),
+        };
+
+        let version = match write_layout_doc(session, on, expected_version, document.clone()).await
+        {
+            Ok(written) => written.version,
+            Err(err) if err.is_conflict() => {
+                let latest = read_layout_doc(session, on)
+                    .await
+                    .map_err(map_layout_core_error)?;
+                return conflict_response(&latest);
+            }
+            Err(err) => return Err(map_layout_core_error(err)),
+        };
+        let snapshot = VersionedSnapshot {
+            version,
+            value: Some(document),
+        };
+        for address in &terminals {
+            let labels = BTreeMap::from([
+                (HERDR_SPACE_LABEL.to_owned(), place.space_id.clone()),
+                (HERDR_TAB_LABEL.to_owned(), place.tab_id.clone()),
+            ]);
+            // Labels only help other clients place the terminal; the layout is already correct.
+            let _ = tokio::time::timeout(
+                CLOSE_TIMEOUT,
+                session.terminal_label(route_terminal_address(on, address), labels),
+            )
+            .await;
+        }
+        self.notify(core_id, snapshot.clone()).await;
+        settled(
+            &snapshot,
+            false,
+            Some(LayoutRestored {
+                space_id: place.space_id,
+                tab_id: place.tab_id,
+                pane_id: place.pane_id,
+                moved,
+                already_open: false,
+                exited: exited as u32,
+            }),
+        )
     }
 
     pub(super) async fn handle_standard_edit(

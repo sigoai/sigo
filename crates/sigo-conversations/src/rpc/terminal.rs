@@ -1,24 +1,15 @@
 //! Caller-context attribution and terminal-facing helpers for the Conversations service.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex as StdMutex};
-use std::time::Duration;
+use std::sync::Arc;
 
-use sigo_protocol::conversations::v1::{
-    AnswerFailureReason, CallerConversation, ConversationEntry, GetCallerContextResponse,
-    MessageKind, SendFailureReason, StopFailureReason, conversation_entry,
-};
+use sigo_protocol::conversations::v1::{CallerConversation, GetCallerContextResponse};
 use sigo_protocol::terminals::v1::TerminalRef;
-use sigo_types::sync::MutexExt;
 
-use crate::adapter::{
-    AnswerContext, ChatAdapterRegistry, ResolvedConversation, TerminalFacts,
-};
+use crate::adapter::{ChatAdapterRegistry, ResolvedConversation, TerminalFacts};
 use crate::ports::{
-    ChatHandlerHolder, ConversationCaller, Conversations, ConversationsConfig, NativeCallerInput,
-    NativeCallerPane, TerminalInputPort,
+    ConversationCaller, Conversations, ConversationsConfig, NativeCallerInput, NativeCallerPane,
+    TerminalInputPort,
 };
-use crate::time::parse_iso_unix_ms;
 
 pub(crate) const ANSWER_KEY_PAUSE_MS: u64 = 250;
 
@@ -91,35 +82,6 @@ pub(crate) fn caller_may_control(service: &Conversations, caller: &ConversationC
     service.access.may_control(caller.session_id())
 }
 
-pub(crate) async fn send_chat_message(
-    service: &Conversations,
-    caller: &ConversationCaller,
-    reference: &TerminalRef,
-    text: String,
-) -> Result<(), SendFailureReason> {
-    if !caller_may_control(service, caller) {
-        return Err(SendFailureReason::Forbidden);
-    }
-    let result = service.terminal.send_chat_message(reference, text).await;
-    if result.is_ok() {
-        service
-            .inbox
-            .credit_chat_handler(reference, service.access.holder(caller.session_id()));
-    }
-    result
-}
-
-pub(crate) async fn stop_agent_turn(
-    service: &Conversations,
-    caller: &ConversationCaller,
-    reference: &TerminalRef,
-) -> Result<(), StopFailureReason> {
-    if !caller_may_control(service, caller) {
-        return Err(StopFailureReason::Forbidden);
-    }
-    service.terminal.stop_turn(reference).await
-}
-
 pub(crate) async fn read_terminal_suggestion(
     terminal: &Arc<dyn TerminalInputPort>,
     reference: &TerminalRef,
@@ -135,113 +97,3 @@ pub(crate) async fn read_terminal_suggestion(
     let text = terminal.read_terminal_text(reference).await?;
     adapter.suggestion(&text)
 }
-
-#[derive(Debug, Clone)]
-pub(crate) struct AskedQuestion {
-    pub(crate) entry: String,
-    pub(crate) at_ms: Option<u64>,
-}
-
-pub(crate) fn update_open_question(
-    mut current: Option<AskedQuestion>,
-    entries: &[ConversationEntry],
-) -> Option<AskedQuestion> {
-    for entry in entries {
-        if let Some(conversation_entry::Kind::Message(m)) = entry.kind.as_ref() {
-            if m.kind == MessageKind::Assistant as i32 && m.ask.is_some() {
-                let at_ms =
-                    m.at.as_deref()
-                        .and_then(parse_iso_unix_ms)
-                        .and_then(|ms| u64::try_from(ms).ok());
-                current = Some(AskedQuestion {
-                    entry: m.id.clone(),
-                    at_ms,
-                });
-            } else if m.kind == MessageKind::User as i32
-                || m.kind == MessageKind::NewConversation as i32
-            {
-                current = None;
-            }
-        }
-    }
-    current
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) async fn answer_open_question(
-    service: &Conversations,
-    caller: &ConversationCaller,
-    sub_id: u64,
-    reference: &TerminalRef,
-    entry: &str,
-    keys: &[String],
-    since_ms: Option<u64>,
-    asked_by_sub: &Arc<StdMutex<HashMap<u64, AskedQuestion>>>,
-) -> Result<(), AnswerFailureReason> {
-    if !caller_may_control(service, caller) {
-        return Err(AnswerFailureReason::Forbidden);
-    }
-    if reference.environment_id != service.terminal.environment_id() {
-        return Err(AnswerFailureReason::Unavailable);
-    }
-    let holder: ChatHandlerHolder = service.access.holder(caller.session_id());
-    let Ok(claim) = service.inbox.claim_answer_handler(
-        reference,
-        holder.clone(),
-        since_ms.map(|ms| sigo_types::time::UnixMs(ms as i64)),
-    ) else {
-        return Err(AnswerFailureReason::Stale);
-    };
-    let Some(session) = service.terminal.live_core_session(reference).await else {
-        service.inbox.restore_answer_handler(reference, claim);
-        return Err(AnswerFailureReason::Unavailable);
-    };
-    let Some(adapter) = service
-        .terminal
-        .resolve_terminal_facts(reference)
-        .await
-        .and_then(|f| f.app.as_deref().and_then(|app| service.chat_adapters.get(app)))
-    else {
-        service.inbox.restore_answer_handler(reference, claim);
-        return Err(AnswerFailureReason::Unavailable);
-    };
-    let asked_map = Arc::clone(asked_by_sub);
-    let entry_owned = entry.to_owned();
-    let terminal = Arc::clone(&service.terminal);
-    let reference_owned = reference.clone();
-    let still_open = Box::new(move || {
-        let asked_map = Arc::clone(&asked_map);
-        let entry = entry_owned.clone();
-        let terminal = Arc::clone(&terminal);
-        let reference = reference_owned.clone();
-        Box::pin(async move {
-            let still_asked = asked_map
-                .lock_unpoisoned()
-                .get(&sub_id)
-                .is_some_and(|a| a.entry == entry);
-            still_asked
-                && terminal
-                    .resolve_terminal_facts(&reference)
-                    .await
-                    .is_some_and(|f| f.working())
-        }) as crate::adapter::BoxFuture<'static, bool>
-    });
-    let outcome = adapter
-        .answer(AnswerContext {
-            session: &session,
-            terminal_address: &reference.terminal_id,
-            entry_id: entry,
-            keys,
-            still_open,
-        })
-        .await;
-    if outcome.pressed > 0 {
-        service.inbox.credit_chat_handler(reference, holder);
-    } else {
-        service.inbox.restore_answer_handler(reference, claim);
-    }
-    outcome.result
-}
-
-#[allow(dead_code)]
-fn _unused(_: Duration) {}

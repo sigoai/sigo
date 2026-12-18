@@ -8,8 +8,8 @@ use std::time::Duration;
 use herdr_client::error::CoreError;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{
-    AgentStatusState, CoreErrorKind, InterruptOutcome, InterruptResult, KeysResult,
-    METHOD_TERMINAL_INTERRUPT, METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult,
+    CoreErrorKind, InterruptOutcome, InterruptResult, KeysResult, METHOD_TERMINAL_INTERRUPT,
+    METHOD_TERMINAL_KEYS, METHOD_TERMINAL_SEND, SendResult,
 };
 use sigo_protocol::conversations::v1::{
     CallerConversation, GetCallerContextResponse, ImageFailureReason, SendFailureReason,
@@ -23,10 +23,9 @@ use sigo_types::time::UnixMs;
 
 use sigo_access::AccessManager;
 use sigo_conversations::{
-    AnswerClaim, AnswerKeyFailure, CLAUDE_CHAT_LABEL, CODEX_CHAT_LABEL, CallerContextPort,
-    ChatHandlerHolder, ConversationAccessPort, ConversationCatalog, ConversationsConfig,
-    InboxSeenPort, NativeCallerInput, NativeCallerPane, PortFuture, TerminalFacts,
-    TerminalInputPort,
+    AnswerClaim, AnswerKeyFailure, CallerContextPort, ChatHandlerHolder, ConversationAccessPort,
+    ConversationCatalog, ConversationsConfig, InboxSeenPort, NativeCallerInput, NativeCallerPane,
+    PortFuture, TerminalFacts, TerminalInputPort, TerminalStatusSnapshot,
 };
 
 use crate::peer::{PeerCredentials, PeerOrigin};
@@ -251,6 +250,7 @@ impl TerminalInputPort for ConversationsPort {
         &'a self,
         reference: &'a TerminalRef,
         text: String,
+        clear_lines: Option<usize>,
     ) -> PortFuture<'a, Result<(), SendFailureReason>> {
         Box::pin(async move {
             let Some(session) = self.find_live_local_core_for_terminal(reference).await else {
@@ -260,21 +260,24 @@ impl TerminalInputPort for ConversationsPort {
                 timeout: Some(CORE_INPUT_TIMEOUT),
                 write: true,
             };
-            // Clear any draft text left in the agent's own input box before pasting the new message (decision 0119 §8).
-            let clear_keys = vec!["ctrl+u".to_owned(); 64];
-            if let Err(err) = session
-                .call_typed::<_, KeysResult>(
-                    METHOD_TERMINAL_KEYS,
-                    &herdr_client::types::TerminalKeysParams {
-                        caller: None,
-                        keys: clear_keys,
-                        terminal: reference.terminal_id.clone(),
-                    },
-                    opts.clone(),
-                )
-                .await
-            {
-                return Err(map_send_core_error(&err));
+            // Only clear the agent's input line when replacing a confirmed user draft or a
+            // Stop-returned message (ADR-0086, SIGO-1037, revised decision 0119 §8).
+            if let Some(lines) = clear_lines.filter(|&lines| lines > 0) {
+                let clear_keys = vec!["ctrl+u".to_owned(); lines];
+                if let Err(err) = session
+                    .call_typed::<_, KeysResult>(
+                        METHOD_TERMINAL_KEYS,
+                        &herdr_client::types::TerminalKeysParams {
+                            caller: None,
+                            keys: clear_keys,
+                            terminal: reference.terminal_id.clone(),
+                        },
+                        opts.clone(),
+                    )
+                    .await
+                {
+                    return Err(map_send_core_error(&err));
+                }
             }
             match session
                 .call_typed::<_, SendResult>(
@@ -331,6 +334,53 @@ impl TerminalInputPort for ConversationsPort {
                 Err(err) if err.is_write_outcome_unknown() => Err(StopFailureReason::Unknown),
                 Err(_) => Err(StopFailureReason::Unavailable),
             }
+        })
+    }
+
+    fn send_stop_keys<'a>(
+        &'a self,
+        reference: &'a TerminalRef,
+        keys: Vec<String>,
+    ) -> PortFuture<'a, Result<(), StopFailureReason>> {
+        Box::pin(async move {
+            let Some(session) = self.find_live_local_core_for_terminal(reference).await else {
+                return Err(StopFailureReason::Unavailable);
+            };
+            let opts = CoreRpcCallOptions {
+                timeout: Some(CORE_INPUT_TIMEOUT),
+                write: true,
+            };
+            match session
+                .call_typed::<_, KeysResult>(
+                    METHOD_TERMINAL_KEYS,
+                    &herdr_client::types::TerminalKeysParams {
+                        caller: None,
+                        keys,
+                        terminal: reference.terminal_id.clone(),
+                    },
+                    opts,
+                )
+                .await
+            {
+                Ok(_) => Ok(()),
+                Err(err) if err.is_write_outcome_unknown() => Err(StopFailureReason::Unknown),
+                Err(_) => Err(StopFailureReason::Unavailable),
+            }
+        })
+    }
+
+    fn terminal_status<'a>(
+        &'a self,
+        reference: &'a TerminalRef,
+    ) -> PortFuture<'a, Option<TerminalStatusSnapshot>> {
+        Box::pin(async move {
+            let session = self.find_live_local_core_for_terminal(reference).await?;
+            let term = session.terminal_get(&reference.terminal_id).await.ok()?;
+            Some(TerminalStatusSnapshot {
+                state: term.status.as_ref().map(|status| status.state.clone()),
+                status_ms: term.status_ms,
+                turn: term.turn,
+            })
         })
     }
 

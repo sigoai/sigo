@@ -268,7 +268,7 @@ export function useWorkbenchPanes(scene: WorkbenchScene, editing: LayoutEditing)
   function close(paneId: string) {
     const node = tab && findPane(tab.root, paneId);
     if (!space || !tab || node?.type !== "block") return false;
-    const terminal = core.terminals.find(({ address }) => address === node.content?.terminal);
+    const terminal = core.terminals.find(({ terminalId }) => terminalId === node.content?.terminal);
     const name =
       paneName(node) ||
       node.content?.file?.path.split(/[/\\]/).at(-1) ||

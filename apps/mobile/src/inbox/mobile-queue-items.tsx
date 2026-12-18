@@ -138,7 +138,7 @@ export function QueueTerminalItem({
 }) {
   const permissionCard = entry.permission
     ? permissionPromptCard(
-        `inbox:${entry.reference.coreId}:${entry.reference.address}:${entry.turn}`,
+        `inbox:${entry.reference.coreId}:${entry.reference.terminalId}:${entry.turn}`,
         entry.permission,
       )
     : undefined;

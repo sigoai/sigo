@@ -99,6 +99,7 @@ fn arb_entry() -> impl Strategy<Value = InboxEntry> {
                     cwd: None,
                     request: None,
                     mark: InboxMark::default(),
+                    permission: None,
                 }
             },
         )

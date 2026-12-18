@@ -1,5 +1,10 @@
 import { createConversationsClient } from "@sigo/conversations/client";
-import { ConversationsService, type ChannelResponse } from "@sigo/daemon-protocol";
+import {
+  ChannelResponseSchema,
+  ConversationsService,
+  createProto,
+  type ChannelResponse,
+} from "@sigo/daemon-protocol";
 import { serveTestRpc } from "@sigo/daemon-protocol/testing";
 import { act, renderHook } from "@testing-library/react";
 import { expect, test, vi } from "vitest";
@@ -10,6 +15,9 @@ import { PANE_VIEW_STORED, shownView, usePaneChat } from "./use-pane-chat.ts";
 
 vi.mock("../desktop/use-desktop-bridge.ts", () => ({ useDesktopBridge: () => undefined }));
 vi.mock("./conversations-channel-registry.ts", () => ({ getConversationsClient: vi.fn() }));
+
+const frame = (init: Record<string, unknown>): ChannelResponse =>
+  createProto(ChannelResponseSchema, init as never);
 
 async function pendingRpc() {
   return serveTestRpc((server) => {
@@ -125,13 +133,21 @@ test("Needs-the-terminal detour returns to Chat when cleared, while manual switc
         for await (const request of requests) {
           if (request.payload.case === "open") {
             subId = request.id;
-            emit({
-              id: request.id,
-              payload: {
-                case: "opened",
-                value: { conversationId: "c-detour", entries: [] },
-              },
-            });
+            emit(
+              frame({
+                id: request.id,
+                payload: {
+                  case: "opened",
+                  value: {
+                    conversationId: "c-detour",
+                    entries: [],
+                    more: false,
+                    refusesImages: false,
+                    configFollows: false,
+                  },
+                },
+              }),
+            );
           } else if (request.payload.case === "close") {
             done = true;
             wake?.();
@@ -165,10 +181,12 @@ test("Needs-the-terminal detour returns to Chat when cleared, while manual switc
 
   // Host daemon signals NeedsTerminal (update_prompt).
   act(() => {
-    push.current!({
-      id: subId,
-      payload: { case: "needsTerminal", value: { active: true, reason: 2 } },
-    });
+    push.current!(
+      frame({
+        id: subId,
+        payload: { case: "needsTerminal", value: { active: true, reason: 2 } },
+      }),
+    );
   });
   expect(pane.result.current.view).toBe("chat");
   await vi.waitFor(() =>
@@ -184,16 +202,23 @@ test("Needs-the-terminal detour returns to Chat when cleared, while manual switc
 
   // Once the terminal screen returns to normal input, the pane automatically returns to Chat!
   act(() => {
-    push.current!({ id: subId, payload: { case: "needsTerminal", value: { active: false } } });
+    push.current!(
+      frame({
+        id: subId,
+        payload: { case: "needsTerminal", value: { active: false } },
+      }),
+    );
   });
   await vi.waitFor(() => expect(pane.result.current.view).toBe("chat"));
 
   // A subsequent NeedsTerminal episode does NOT auto-switch away from Chat without user action.
   act(() => {
-    push.current!({
-      id: subId,
-      payload: { case: "needsTerminal", value: { active: true, reason: 3 } },
-    });
+    push.current!(
+      frame({
+        id: subId,
+        payload: { case: "needsTerminal", value: { active: true, reason: 3 } },
+      }),
+    );
   });
   await vi.waitFor(() =>
     expect(
@@ -207,12 +232,19 @@ test("Needs-the-terminal detour returns to Chat when cleared, while manual switc
   act(() => pane.result.current.setView("terminal"));
   expect(pane.result.current.view).toBe("terminal");
   act(() => {
-    push.current!({ id: subId, payload: { case: "needsTerminal", value: { active: false } } });
+    push.current!(
+      frame({
+        id: subId,
+        payload: { case: "needsTerminal", value: { active: false } },
+      }),
+    );
   });
   await vi.waitFor(() =>
-    expect(pane.result.current.conversation.status === "open" && pane.result.current.conversation.needsTerminal).toBe(
-      undefined,
-    ),
+    expect(
+      pane.result.current.conversation.status === "open"
+        ? pane.result.current.conversation.needsTerminal
+        : undefined,
+    ).toBe(undefined),
   );
   expect(pane.result.current.view).toBe("terminal");
 

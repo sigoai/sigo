@@ -9,7 +9,6 @@ import {
   encodeProtoInboxMarkAction,
   encodeProtoOperationApprovalDecision,
   mapInboxRpcError,
-  ProtoInboxControlDeniedError,
   ProtoInboxCoreUnavailableError,
   ProtoInboxRequestUnavailableError,
   type ExtendedInboxMarkAction,
@@ -109,4 +108,3 @@ export async function decideProtoOperationApproval(
     mapInboxRpcError(error);
   }
 }
-

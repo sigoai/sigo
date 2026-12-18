@@ -9,8 +9,8 @@ use sigo_inbox::{
     AgentContext, AgentProjectionManager, ApprovalAuthority, ApprovalOriginPort, ApprovalScopePort,
     CallerClassifierPort, CallerIdentityPort, CallerOrigin, CallerPeer, Config, CoreFeedEvent,
     CoreFeedOrigin, CoreSessionRef, DesktopHandoffTracker, HandlerHolder, InboxAccessPort,
-    InboxMarksStore, InboxNotificationsPort, InboxService, OperationApprovals, PortFuture,
-    TerminalCorePort,
+    InboxMarksStore, InboxNotificationsPort, InboxScreenState, InboxService, OperationApprovals,
+    PortFuture, ScreenPermissionPort, TerminalCorePort,
 };
 use sigo_types::id::DeviceId;
 use sigo_types::time::SystemClock;
@@ -319,6 +319,47 @@ impl InboxNotificationsPort for DaemonNotificationsPort {
     }
 }
 
+/// Screen-classification port backed by the shared Conversations Chat adapter registry.
+pub struct DaemonScreenPermissionPort {
+    adapters: Arc<sigo_conversations::ChatAdapterRegistry>,
+}
+
+impl DaemonScreenPermissionPort {
+    pub fn new(adapters: Arc<sigo_conversations::ChatAdapterRegistry>) -> Self {
+        Self { adapters }
+    }
+}
+
+impl ScreenPermissionPort for DaemonScreenPermissionPort {
+    fn checks_screen_before_send(&self, app: &str) -> bool {
+        self.adapters
+            .get(app)
+            .is_some_and(|adapter| adapter.checks_screen_before_send())
+    }
+
+    fn screen_only_permissions(&self, app: &str) -> bool {
+        self.adapters
+            .get(app)
+            .is_some_and(|adapter| adapter.screen_only_permissions())
+    }
+
+    fn detect_screen(&self, app: &str, screen_text: &str) -> InboxScreenState {
+        let Some(adapter) = self.adapters.get(app) else {
+            return InboxScreenState::NeedsTerminal;
+        };
+        match adapter.detect_screen(screen_text) {
+            sigo_conversations::ScreenState::Ready => InboxScreenState::Ready,
+            sigo_conversations::ScreenState::RecognizedPrompt => InboxScreenState::RecognizedPrompt,
+            sigo_conversations::ScreenState::PendingPermission(entry) => {
+                InboxScreenState::PendingPermission(entry)
+            }
+            sigo_conversations::ScreenState::NeedsTerminal { .. } => {
+                InboxScreenState::NeedsTerminal
+            }
+        }
+    }
+}
+
 /// Host-daemon owned Inbox stack wired with narrow ports.
 pub struct InboxStack {
     pub agents: AgentProjectionManager,
@@ -366,6 +407,9 @@ pub fn build_inbox_stack(
     let notifications = make_notifications(&agents, &marks, &access, &handoff);
     let access_port = Arc::new(DaemonInboxAccessPort::new(access));
     let notifications_port = Arc::new(DaemonNotificationsPort::new(notifications.clone()));
+    let screen_port = Arc::new(DaemonScreenPermissionPort::new(Arc::new(
+        sigo_conversations::ChatAdapterRegistry::with_builtin_adapters(),
+    )));
     let inbox = InboxService::new(
         config,
         agents.clone(),
@@ -374,6 +418,7 @@ pub fn build_inbox_stack(
         operation_approvals.clone(),
         access_port,
         notifications_port,
+        screen_port,
     );
     InboxStack {
         agents,

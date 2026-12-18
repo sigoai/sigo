@@ -8,7 +8,12 @@ import {
   type LayoutReceipt,
   type LayoutView,
 } from "@sigo/layout/client";
-import type { LayoutIntent, MovePaneIntent, VersionedLayout } from "@sigo/layout/contract";
+import {
+  layoutReceiptSchema,
+  type LayoutIntent,
+  type MovePaneIntent,
+  type VersionedLayout,
+} from "@sigo/layout/contract";
 import { useStore } from "@sigo/state/react";
 import { queryOptions, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -259,7 +264,8 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
       return sent.catch((error: unknown) => {
         // An older Sigo rejects `end-if-idle` without changing anything, so the user confirms instead.
         const current = client.getQueryData<LayoutView>(queryKey);
-        if (!current || !(error instanceof HTTPError) || error.response.status !== 400) throw error;
+        if (!current || !(error instanceof LayoutEditRefused) || error.reason !== "invalid")
+          throw error;
         return layoutReceiptSchema.parse({
           snapshot: { version: current.version, value: current.value },
           obsolete: false,

@@ -40,8 +40,15 @@ export function createJsonConversationsClient({
             flush();
           },
           message(data) {
-            const response = decodeConversationsResponse(data);
+            let validJson = true;
+            try {
+              JSON.parse(typeof data === "string" ? data : new TextDecoder().decode(data));
+            } catch {
+              validJson = false;
+            }
+            const response = validJson ? decodeConversationsResponse(data) : undefined;
             if (response) events.message(response);
+            else if (!validJson) events.message({ id: 0, op: "end", reason: "protocol_error" });
           },
           close: () => events.close(),
         });

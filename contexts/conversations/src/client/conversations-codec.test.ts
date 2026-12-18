@@ -431,13 +431,10 @@ describe("proto conversations codec", () => {
       text: "hello",
     });
     expect(regular).toMatchObject({
-      kind: "proto",
-      message: {
-        id: 2,
-        payload: {
-          case: "send",
-          value: { seq: 11, text: "hello", replaceDraft: false },
-        },
+      id: 2,
+      payload: {
+        case: "send",
+        value: { seq: 11, text: "hello", replaceDraft: false },
       },
     });
 
@@ -449,13 +446,10 @@ describe("proto conversations codec", () => {
       replaceDraft: true,
     });
     expect(replacing).toMatchObject({
-      kind: "proto",
-      message: {
-        id: 2,
-        payload: {
-          case: "send",
-          value: { seq: 12, text: "hello", replaceDraft: true },
-        },
+      id: 2,
+      payload: {
+        case: "send",
+        value: { seq: 12, text: "hello", replaceDraft: true },
       },
     });
 

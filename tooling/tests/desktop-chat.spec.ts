@@ -6,7 +6,6 @@ import { expect, test } from "@playwright/test";
 
 import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts";
 import { layoutRpc } from "./core-fixture.ts";
-import { readServingHolder } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
 // Chat view in Desktop (SIGO-490): the Chat channel reaches Host daemon over the Secure channel port,
@@ -159,8 +158,8 @@ test("Desktop Chat reads a Claude transcript over the hosted channel and survive
     expect(before).toBeGreaterThan(0);
     process.kill(before!, "SIGKILL");
     await expect
-      .poll(async () => ((await hostDaemonPid()) ?? before) !== before, { timeout: 30_000 })
-      .toBe(true);
+      .poll(async () => (await hostDaemonPid()).find((pid) => pid !== before), { timeout: 30_000 })
+      .toBeGreaterThan(0);
     await openChat();
     await expect(chat.getByText("[redacted user text]").first()).toBeVisible({ timeout: 30_000 });
     core("keys", claude, "a", "enter");

@@ -15,7 +15,9 @@ use sigo_protocol::conversations::v1::{
     ThinkingEntry, ToolCallEntry, ToolHunk, ToolKind, ToolResultEntry, ToolResultStatus,
     UnavailableReason, conversation_entry,
 };
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::adapter::{
     AdapterPaths, BoxFuture, ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest,
@@ -229,6 +231,59 @@ impl CodexAdapter {
         }
     }
 
+    fn resolve_from_report(
+        &self,
+        terminal: &TerminalFacts,
+        paths: &AdapterPaths,
+        range: VersionRange,
+    ) -> Option<ResolvedConversation> {
+        let token = terminal.label(CODEX_CHAT_LABEL)?;
+        if !crate::hooks::is_valid_chat_token(token) {
+            return None;
+        }
+        let report_path = paths.hook_reports_dir.join(format!("{token}.json"));
+        let raw = fs::read_to_string(report_path).ok()?;
+        let Value::Object(obj) = serde_json::from_str::<Value>(&raw).ok()? else {
+            return None;
+        };
+        let report_session = obj
+            .get("session_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty() && s.len() <= 256)?
+            .to_owned();
+        let transcript_path = PathBuf::from(
+            obj.get("transcript_path")
+                .and_then(Value::as_str)
+                .filter(|s| s.starts_with('/') && s.len() <= 4096)?,
+        );
+        let head = read_first_line(&transcript_path)?;
+        if head.trim().is_empty() {
+            return Some(ResolvedConversation::NotStarted);
+        }
+        let meta = codex_session_meta(&head)?;
+        if let Err(reason) = range.check_optional(meta.version.as_deref()) {
+            return Some(ResolvedConversation::Unavailable(reason));
+        }
+        let session_id = if meta.id.is_empty() {
+            report_session
+        } else {
+            meta.id
+        };
+        let pid = terminal.pid.unwrap_or(0);
+        let codex_home = self.codex_home();
+        Some(ResolvedConversation::Open(
+            ResolvedSession::new(session_id.clone())
+                .with_version(meta.version)
+                .with_transcript_path(Some(transcript_path.clone()))
+                .with_metadata(CodexResolved {
+                    pid,
+                    codex_home,
+                    session_id,
+                    transcript_path,
+                }),
+        ))
+    }
+
     pub fn with_codex_home(codex_home: PathBuf) -> Self {
         Self {
             codex_home_override: Some(codex_home),
@@ -254,20 +309,27 @@ impl ChatAdapter for CodexAdapter {
     fn resolve<'a>(
         &'a self,
         terminal: &'a TerminalFacts,
-        _paths: &'a AdapterPaths,
+        paths: &'a AdapterPaths,
     ) -> BoxFuture<'a, ResolvedConversation> {
         let pid = terminal.pid;
         let argv = terminal.argv.clone();
         let codex_home = self.codex_home();
         let range = self.version_range();
+        let terminal = terminal.clone();
+        let paths = paths.clone();
         Box::pin(async move {
-            tokio::task::spawn_blocking(move || {
+            let resolved = tokio::task::spawn_blocking(move || {
                 resolve_codex_from_process(pid, &argv, &codex_home, range)
             })
             .await
             .unwrap_or(ResolvedConversation::Unavailable(
                 UnavailableReason::UnreadableTranscript,
-            ))
+            ));
+            if matches!(resolved, ResolvedConversation::Open(_)) {
+                return resolved;
+            }
+            self.resolve_from_report(&terminal, &paths, range)
+                .unwrap_or(resolved)
         })
     }
 
@@ -1505,7 +1567,8 @@ async fn start_codex_feed(
     poll_ms: Duration,
     event_tx: mpsc::UnboundedSender<FeedEvent>,
 ) -> std::io::Result<OpenFeed> {
-    let (stop_tx, stop_rx) = watch::channel(false);
+    let cancel = CancellationToken::new();
+    let tasks = TaskTracker::new();
     let tails: Arc<StdMutex<Vec<ActiveTail>>> = Arc::new(StdMutex::new(Vec::new()));
 
     let (history, unreadable, rollout_tail) =
@@ -1545,9 +1608,8 @@ async fn start_codex_feed(
         }
     }
 
-    let mut handles = Vec::new();
     if !unreadable {
-        let mut watch_stop = stop_rx;
+        let watch_cancel = cancel.clone();
         let watch_tails = Arc::clone(&tails);
         let watch_tx = event_tx;
         let pid = resolved.pid;
@@ -1555,14 +1617,14 @@ async fn start_codex_feed(
         let mut current_session = resolved.session_id.clone();
         let mut current_rollout_path = resolved.transcript_path;
         let mut asked_at = initial_asked_at;
-        handles.push(tokio::spawn(async move {
+        tasks.spawn(async move {
             let mut switches = 0u64;
             let mut ticker = tokio::time::interval(poll_ms.max(Duration::from_millis(250)));
             ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             ticker.tick().await;
             loop {
                 tokio::select! {
-                    _ = async { let _ = watch_stop.wait_for(|&v| v).await; } => break,
+                    _ = watch_cancel.cancelled() => break,
                     _ = ticker.tick() => {
                         if let Some(ref perm_path) = permission_path {
                             let pp = perm_path.clone();
@@ -1600,7 +1662,7 @@ async fn start_codex_feed(
                         if next_path == current_rollout_path || next_meta.id == current_session {
                             continue;
                         }
-                        if *watch_stop.borrow() {
+                        if watch_cancel.is_cancelled() {
                             return;
                         }
 
@@ -1650,7 +1712,7 @@ async fn start_codex_feed(
                     }
                 }
             }
-        }));
+        });
     }
 
     Ok(OpenFeed {
@@ -1661,8 +1723,8 @@ async fn start_codex_feed(
         unreadable,
         history,
         from,
-        stop_tx,
-        handles,
+        cancel,
+        tasks,
         tails,
     })
 }

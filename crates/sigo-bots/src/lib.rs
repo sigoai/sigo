@@ -19,7 +19,7 @@ mod skills_sink;
 mod snapshots;
 mod store;
 mod tasks;
-pub mod turn_machine;
+mod turn_machine;
 mod turns;
 
 pub use bots_rpc::BotsRpc;
@@ -46,6 +46,12 @@ pub use snapshots::service::{BotSnapshotsRpc, BotSnapshotsServiceState};
 pub use store::{BotStore, BotsStore, InsertBotRecord};
 pub use tasks::store::{BotDelegatedAnswer, BotTask, BotTaskCriterion, BotTerminalRef};
 pub use tasks::{CreateTaskToolError, StartRunError, TaskCoordinator, TaskStoreHandle};
+pub use turn_machine::{
+    BotDurableState, CardStatus, CliCursorState, ConstraintCandidate, DecisionCardState,
+    ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnError,
+    TurnEvent, TurnSnapshot, TurnState, TurnStatus, apply_effect, pending_intent_counts,
+    reconcile_on_startup, sorted_cards, sorted_tool_calls, sorted_turns, step,
+};
 pub use turns::provider::ResolvedBrainTarget;
 pub use turns::store::{DecisionCardView, TurnStore};
 pub use turns::{StreamEventEnvelope, TurnEngine, TurnSupervisor};

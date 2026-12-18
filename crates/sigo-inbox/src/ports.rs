@@ -124,3 +124,19 @@ pub trait ApprovalScopePort: Send + Sync + 'static {
 pub trait HandoffTitlePort: Send + Sync + 'static {
     fn title<'a>(&'a self, target: &'a HandoffTarget) -> PortFuture<'a, Option<String>>;
 }
+
+/// Screen classification needed by Inbox screen-only permission cards and reply guards.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InboxScreenState {
+    Ready,
+    RecognizedPrompt,
+    PendingPermission(Box<sigo_protocol::conversations::v1::PermissionEntry>),
+    NeedsTerminal,
+}
+
+/// Narrow Chat-adapter screen-classification port (implemented by the daemon over `sigo-conversations`).
+pub trait ScreenPermissionPort: Send + Sync + 'static {
+    fn checks_screen_before_send(&self, app: &str) -> bool;
+    fn screen_only_permissions(&self, app: &str) -> bool;
+    fn detect_screen(&self, app: &str, screen_text: &str) -> InboxScreenState;
+}

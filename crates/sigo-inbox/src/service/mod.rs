@@ -14,7 +14,7 @@ use herdr_client::labels::{
     is_pinned, mark_unread_patch, parse_seen_turn, pin_label_patch, seen_label_patch,
     should_write_seen,
 };
-use herdr_client::types::TerminalState;
+use herdr_client::types::{TerminalReadParams, TerminalState};
 use sigo_protocol::terminals::v1::{
     GetInboxResponse, InboxHandlerInfo, InboxMarkAction as ProtoInboxMarkAction, MarkInboxRequest,
     MarkInboxResponse,
@@ -28,9 +28,14 @@ use crate::approvals::{OperationApproval, OperationApprovals};
 use crate::config::Config;
 use crate::handler::{HandlerHolder, InboxHandlerRecord};
 use crate::handoff::DesktopHandoffTracker;
-use crate::inbox::{AgentState, InboxGroup, TerminalInbox, inbox_group_of};
+use crate::inbox::{
+    AgentState, InboxGroup, InboxPermissionOption, InboxPermissionPrompt, TerminalInbox,
+    inbox_group_of,
+};
 use crate::marks::{InboxEntryIdentity, InboxMarksStore, PersistedMarkAction};
-use crate::ports::{InboxAccessPort, InboxNotificationsPort};
+use crate::ports::{
+    InboxAccessPort, InboxNotificationsPort, InboxScreenState, ScreenPermissionPort,
+};
 use crate::projection::AgentProjectionManager;
 use crate::proto::{handler_to_proto, identity_from_proto, inbox_to_proto};
 use crate::replay::{InboxDisplayReplay, InboxReplay};
@@ -40,6 +45,33 @@ pub use self::rpc::InboxRpcService;
 const CORE_LABEL_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_HANDLER_RECORDS: usize = 512;
 const SEEN_LOCK_STRIPES: usize = 64;
+const SCREEN_PERMISSION_READ_TIMEOUT: Duration = Duration::from_secs(2);
+const SCREEN_PERMISSION_RETRY_INTERVAL: Duration = Duration::from_millis(300);
+
+#[derive(Debug, Clone)]
+struct AnsweredRequestRecord {
+    turn: u64,
+    blocked_at: u64,
+    handler: InboxHandlerRecord,
+}
+
+fn screen_permission_to_inbox_prompt(
+    perm: &sigo_protocol::conversations::v1::PermissionEntry,
+) -> InboxPermissionPrompt {
+    InboxPermissionPrompt {
+        question: perm.question.clone(),
+        command: perm.command.clone(),
+        options: perm
+            .options
+            .iter()
+            .map(|opt| InboxPermissionOption {
+                key: opt.key.clone(),
+                text: opt.text.clone(),
+            })
+            .collect(),
+        escape: perm.escape.clone(),
+    }
+}
 
 /// Service owning local & Trusted-device `InboxService` operations with constructor-injected
 /// immutable dependencies and bounded label-write lock stripes.
@@ -52,9 +84,11 @@ pub struct InboxService {
     approvals: OperationApprovals,
     access: Arc<dyn InboxAccessPort>,
     notifications: Arc<dyn InboxNotificationsPort>,
+    screen: Arc<dyn ScreenPermissionPort>,
     replay: Arc<StdMutex<InboxReplay>>,
     display_replay: Arc<StdMutex<InboxDisplayReplay>>,
     handlers: Arc<StdMutex<HashMap<String, InboxHandlerRecord>>>,
+    answered_requests: Arc<StdMutex<HashMap<String, AnsweredRequestRecord>>>,
     seen_locks: Arc<[Mutex<()>]>,
 }
 
@@ -68,6 +102,7 @@ impl InboxService {
         approvals: OperationApprovals,
         access: Arc<dyn InboxAccessPort>,
         notifications: Arc<dyn InboxNotificationsPort>,
+        screen: Arc<dyn ScreenPermissionPort>,
     ) -> Self {
         let seen_locks: Arc<[Mutex<()>]> = (0..SEEN_LOCK_STRIPES)
             .map(|_| Mutex::new(()))
@@ -81,9 +116,11 @@ impl InboxService {
             approvals,
             access,
             notifications,
+            screen,
             replay: Arc::new(StdMutex::new(InboxReplay::new())),
             display_replay: Arc::new(StdMutex::new(InboxDisplayReplay::new())),
             handlers: Arc::new(StdMutex::new(HashMap::new())),
+            answered_requests: Arc::new(StdMutex::new(HashMap::new())),
             seen_locks,
         }
     }
@@ -154,15 +191,78 @@ impl InboxService {
         }
     }
 
+    pub(crate) fn has_unresolved_screen_permission(&self, inbox: &TerminalInbox) -> bool {
+        inbox.entries.iter().any(|entry| {
+            entry.state == Some(AgentState::Blocked)
+                && entry.permission.is_none()
+                && !entry.reference.address.as_str().contains('/')
+                && entry
+                    .agent
+                    .as_deref()
+                    .is_some_and(|app| self.screen.screen_only_permissions(app))
+        })
+    }
+
+    /// Enriches blocked entries for screen-only permission adapters (ADR-0086, e.g. `agy`) with
+    /// the parsed permission command and numbered options from the live terminal screen.
+    pub(crate) async fn enrich_screen_permissions(&self, inbox: &mut TerminalInbox) {
+        for entry in &mut inbox.entries {
+            if entry.state != Some(AgentState::Blocked)
+                || entry.permission.is_some()
+                || entry.reference.address.as_str().contains('/')
+            {
+                continue;
+            }
+            let Some(app) = entry
+                .agent
+                .as_deref()
+                .filter(|app| self.screen.screen_only_permissions(app))
+            else {
+                continue;
+            };
+            let Ok(session) = self
+                .find_core_session(entry.reference.core_id.as_ref())
+                .await
+            else {
+                continue;
+            };
+            let Ok(Ok(read)) = tokio::time::timeout(
+                SCREEN_PERMISSION_READ_TIMEOUT,
+                session.terminal_read(TerminalReadParams {
+                    caller: None,
+                    lines: Some(0),
+                    terminal: entry.reference.address.to_string(),
+                }),
+            )
+            .await
+            else {
+                continue;
+            };
+            if let InboxScreenState::PendingPermission(perm) =
+                self.screen.detect_screen(app, &read.text)
+            {
+                let prompt = screen_permission_to_inbox_prompt(&perm);
+                if entry.kind.is_none() {
+                    entry.kind = Some("permission".to_owned());
+                }
+                if entry.message.is_none() {
+                    entry.message = Some(prompt.question.clone());
+                }
+                entry.permission = Some(prompt);
+            }
+        }
+    }
+
     /// Handles `InboxService/GetInbox`.
     pub async fn get_inbox(&self) -> Result<GetInboxResponse, Trailer> {
-        let Some(inbox) = self.ensure_decorated().await else {
+        let Some(mut inbox) = self.ensure_decorated().await else {
             return Err(Trailer::error(
                 StatusCode::Unavailable,
                 codes::CORE_UNAVAILABLE,
                 "No reachable herdr-core instance.",
             ));
         };
+        self.enrich_screen_permissions(&mut inbox).await;
         Ok(GetInboxResponse {
             inbox: Some(inbox_to_proto(&inbox)),
         })
@@ -602,17 +702,57 @@ impl InboxService {
         Ok(previous)
     }
 
-    /// Credits Chat input so subsequent stale checks know `holder` interacted with this terminal.
+    /// Records a successfully answered request so concurrent/duplicate replies observe first-answer-wins.
     pub fn record_answered_request(
         &self,
-        _core_id: &str,
-        _address: &str,
-        _turn: u64,
-        _blocked_at: u64,
-        _holder: HandlerHolder,
-        _input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
+        core_id: &str,
+        address: &str,
+        turn: u64,
+        blocked_at: u64,
+        holder: HandlerHolder,
+        input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
     ) {
+        let key = format!("{core_id}\0{address}");
+        let mut guard = self.answered_requests.lock_unpoisoned();
+        if guard.len() >= MAX_HANDLER_RECORDS
+            && !guard.contains_key(&key)
+            && let Some(oldest_key) = guard
+                .iter()
+                .min_by_key(|(_, rec)| rec.handler.at)
+                .map(|(k, _)| k.clone())
+        {
+            guard.remove(&oldest_key);
+        }
+        guard.insert(
+            key,
+            AnsweredRequestRecord {
+                turn,
+                blocked_at,
+                handler: InboxHandlerRecord {
+                    holder,
+                    at: self.config.now_ms(),
+                    input,
+                },
+            },
+        );
     }
+
+    fn answered_request_handler(
+        &self,
+        core_id: &str,
+        address: &str,
+        turn: u64,
+        blocked_at: u64,
+    ) -> Option<InboxHandlerInfo> {
+        let key = format!("{core_id}\0{address}");
+        self.answered_requests
+            .lock_unpoisoned()
+            .get(&key)
+            .filter(|rec| rec.turn == turn && rec.blocked_at == blocked_at)
+            .map(|rec| handler_to_proto(&rec.handler))
+    }
+
+    /// Credits Chat input so subsequent stale checks know `holder` interacted with this terminal.
 
     pub fn credit_chat_handler(&self, core_id: &str, address: &str, holder: HandlerHolder) {
         let _ = self.record_handler(
@@ -667,6 +807,7 @@ mod tests {
                 muted: false,
                 pinned: false,
             },
+            permission: None,
         }
     }
 

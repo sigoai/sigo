@@ -168,7 +168,7 @@ export function QueueTerminalPanel({
 }) {
   const permissionCard = entry.permission
     ? permissionPromptCard(
-        `queue:${entry.reference.coreId}:${entry.reference.address}:${entry.turn}`,
+        `queue:${entry.reference.coreId}:${entry.reference.terminalId}:${entry.turn}`,
         entry.permission,
       )
     : undefined;

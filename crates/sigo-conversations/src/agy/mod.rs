@@ -19,24 +19,22 @@ use std::time::Duration;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
 use herdr_client::types::{METHOD_TERMINAL_SEND, SendResult, TerminalSendParams};
 use sigo_protocol::conversations::v1::{ConfigFailureReason, ConfigOption, UnavailableReason};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::ANTIGRAVITY_APP;
 use crate::adapter::{
     AdapterPaths, BoxFuture, CORE_INPUT_TIMEOUT, ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest,
     ResolvedConversation, ResolvedSession, ScreenState, StopAction, TerminalFacts, VersionRange,
 };
-use crate::agy::resolve::{
-    agy_transcript_path, detect_agy_version, find_agy_lock_for_pid,
-};
+use crate::agy::resolve::{agy_transcript_path, detect_agy_version, find_agy_lock_for_pid};
 use crate::agy::screen::{detect_agy_screen, read_agy_input_draft};
-use crate::agy::settings::{
-    AgySettingsTracker, agy_setting_command, read_initial_agy_config,
-};
+use crate::agy::settings::{AgySettingsTracker, agy_setting_command, read_initial_agy_config};
 use crate::agy::transcript::open_agy_transcript_reader_with_settings;
 use crate::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget};
-use crate::tail::TranscriptReader;
 use crate::raw_watch::{RawDirectoryWatcher, RawFsEvent};
+use crate::tail::TranscriptReader;
 
 /// Verified Antigravity CLI semver range `[1.5.32, 1.7.0)` (ADR-0086, SIGO-1033).
 pub const AGY_VERSION_RANGE: VersionRange = VersionRange::new([1, 5, 32], [1, 7, 0]);
@@ -278,11 +276,12 @@ async fn start_agy_feed(
     let from = history.len().saturating_sub(initial_entries.len());
     let initial_config = settings_tracker.current_options();
 
-    let (stop_tx, stop_rx) = watch::channel(false);
-    let mut handles = Vec::new();
+    let cancel = CancellationToken::new();
+    let tasks = TaskTracker::new();
 
     if !unreadable {
-        let watcher_handle = tokio::spawn(run_agy_watcher(
+        let watcher_cancel = cancel.clone();
+        tasks.spawn(run_agy_watcher(
             resolved.pid,
             resolved.agy_home,
             resolved.conversation_id.clone(),
@@ -291,9 +290,8 @@ async fn start_agy_feed(
             latest_count,
             watcher_res.ok(),
             event_tx,
-            stop_rx,
+            watcher_cancel,
         ));
-        handles.push(watcher_handle);
     }
 
     Ok(OpenFeed {
@@ -304,8 +302,8 @@ async fn start_agy_feed(
         unreadable,
         history,
         from,
-        stop_tx,
-        handles,
+        cancel,
+        tasks,
         tails: Arc::new(StdMutex::new(Vec::new())),
     })
 }
@@ -320,7 +318,7 @@ async fn run_agy_watcher(
     latest_count: usize,
     watcher: Option<(RawDirectoryWatcher, mpsc::UnboundedReceiver<RawFsEvent>)>,
     event_tx: mpsc::UnboundedSender<FeedEvent>,
-    mut stop_rx: watch::Receiver<bool>,
+    cancel: CancellationToken,
 ) {
     // Keep `_os_watcher` alive for the lifetime of this task; dropping it tears down FSEvents/inotify.
     let (_os_watcher, mut fs_rx) = match watcher {
@@ -345,7 +343,7 @@ async fn run_agy_watcher(
         };
 
         let is_fs_event = tokio::select! {
-            _ = async { let _ = stop_rx.wait_for(|&v| v).await; } => break,
+            _ = cancel.cancelled() => break,
             ev = fs_event => {
                 if ev.is_none() {
                     // OS watcher channel closed unexpectedly; fall back cleanly.
@@ -361,7 +359,7 @@ async fn run_agy_watcher(
             _ = lock_ticker.tick() => false,
         };
 
-        if *stop_rx.borrow() {
+        if cancel.is_cancelled() {
             break;
         }
 
@@ -374,7 +372,7 @@ async fn run_agy_watcher(
         .ok()
         .flatten();
 
-        if *stop_rx.borrow() {
+        if cancel.is_cancelled() {
             break;
         }
 

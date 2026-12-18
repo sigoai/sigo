@@ -193,27 +193,14 @@ describe("proto-inbox client", () => {
       );
 
       const sampleRequest = {
-        reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
         createdAt: 1,
         turn: 1,
         blockedAt: 2,
       };
       await expect(
-        replyProtoInbox(
-          session,
-          sampleRequest,
-          { kind: "key", key: "1" },
-          AbortSignal.timeout(5_000),
-        ),
+        replyProtoInbox(rpc, sampleRequest, { kind: "key", key: "1" }, AbortSignal.timeout(5_000)),
       ).rejects.toBeInstanceOf(ProtoInboxControlDeniedError);
-      expect(
-        await callProtoInboxChannelRoute(
-          session,
-          "/api/inbox/reply",
-          { request: sampleRequest, input: { kind: "key", key: "1" } },
-          AbortSignal.timeout(5_000),
-        ),
-      ).toEqual({ status: 403, body: { error: "control_denied" } });
     } finally {
       session.close();
       await endpoint.close();
@@ -609,7 +596,7 @@ describe("proto-inbox client", () => {
         status: InboxRequestStatus.CURRENT,
         tail: ["Requesting permission for:", "  touch probe.txt"],
         agent: {
-          state: AgentState.BLOCKED,
+          state: AgentState.NEEDS_YOU,
           title: "Antigravity",
           hasSince: true,
           since: 2000,
@@ -619,14 +606,15 @@ describe("proto-inbox client", () => {
     });
 
     const session = await openLocalSession(endpoint.carrier, "initiator");
+    const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
     try {
-      const inbox = await getProtoInbox(session, AbortSignal.timeout(5_000));
+      const inbox = await getProtoInbox(rpc, AbortSignal.timeout(5_000));
       expect(inbox.entries[0]?.permission).toEqual(permission);
 
       const preview = await previewProtoInbox(
-        session,
+        rpc,
         {
-          reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+          reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
           createdAt: 1000,
           turn: 3,
           blockedAt: 2000,
