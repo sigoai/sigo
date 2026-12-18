@@ -1,10 +1,11 @@
 ---
 board: StatusPicker
+component: apps/web/src/ui/status-picker.tsx#StatusPicker
 ---
 
-# StatusPicker (Pending Implementation)
+# StatusPicker
 
-The one status picker behind the status menu of a Task (`S`, the Status property, the bulk bar), the `Status` filter of the Task list, the role pickers of `Workspace settings` > `Statuses`, and the target of a deleted status. Board [StatusPicker](../../design/StatusPicker.dc.html), design decision [0154](../../design/decisions/0154-workspace-statuses.md).
+The one status picker behind the status menu of a Task (`S`, the Status property, the bulk bar), the `Status` filter of the Task list, the role pickers of `Workspace settings` > `Statuses`, and the target of a deleted status. Board [StatusPicker](../../../../docs/design/StatusPicker.dc.html), design decision [0154](../../../../docs/design/decisions/0154-workspace-statuses.md).
 
 ## Structure
 

@@ -310,6 +310,7 @@ function TaskListLoaded({
           setLayout(next);
         }}
         statuses={filtered.statuses}
+        statusCounts={filtered.statusCounts}
         members={members}
         openCount={filtered.openCount}
         labelFilter={{

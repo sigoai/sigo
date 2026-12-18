@@ -133,7 +133,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       // Task 1: In progress, High, assigned to Leen (self)
       await titleInput.fill("Safari checkout fixes");
       await dialog.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("menuitem", { name: "In progress" }).click();
+      await page.getByRole("option", { name: "In progress" }).click();
       await dialog.getByRole("button", { name: "Priority: Priority" }).click();
       await page.getByRole("menuitem", { name: "High" }).click();
       await dialog.getByRole("button", { name: "Owner: Unassigned" }).click();
@@ -171,19 +171,19 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       // Task 4: Backlog
       await titleInput.fill("Saved cards for returning customers");
       await dialog.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("menuitem", { name: "Backlog" }).click();
+      await page.getByRole("option", { name: "Backlog" }).click();
       await titleInput.press(`${MOD}+Enter`);
 
       // Task 5: Accepted (Completed folded group)
       await titleInput.fill("Migrate receipts to PDF");
       await dialog.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("menuitem", { name: "Accepted" }).click();
+      await page.getByRole("option", { name: "Accepted" }).click();
       await titleInput.press(`${MOD}+Enter`);
 
       // Task 6: Canceled (Canceled folded group)
       await titleInput.fill("Legacy IE11 fallback");
       await dialog.getByRole("button", { name: "Status: Planned" }).click();
-      await page.getByRole("menuitem", { name: "Canceled" }).click();
+      await page.getByRole("option", { name: "Canceled" }).click();
       await titleInput.press(`${MOD}+Enter`);
 
       await dialog.getByRole("button", { name: "Close" }).click();
@@ -250,7 +250,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       // Keyboard shortcuts on selected row: select PAY-1 (first row), press S -> Accepted -> Undo toast + Cmd+Z.
       await page.locator('[data-slot="task-row"]').first().hover();
       await page.keyboard.press("s");
-      await page.getByRole("menuitem", { name: "Accepted" }).click();
+      await page.getByRole("option", { name: "Accepted" }).click();
       const undoToast = page.locator('[data-slot="task-toast"]');
       await expect(undoToast).toContainText("PAY-1 moved to Accepted");
       await recordDesignShot(page, {
@@ -399,7 +399,7 @@ test.describe("Workspace Tasks: list, New Task, shortcuts, offline, and real-tim
       await ownerPage.locator('[data-slot="task-row"]').first().hover();
       await ownerPage.keyboard.press("s");
       const updateStartedAt = Date.now();
-      await ownerPage.getByRole("menuitem", { name: "In progress" }).click();
+      await ownerPage.getByRole("option", { name: "In progress" }).click();
       await expect(
         memberPage.locator('[data-slot="task-group-header"][data-category="started"]'),
       ).toBeVisible({ timeout: 1_000 });

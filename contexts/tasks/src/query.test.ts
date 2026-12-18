@@ -389,6 +389,21 @@ describe("Task local query engine", () => {
       now,
     });
     expect(filteredCombo.groups.flatMap((g) => g.tasks.map((t) => t.id))).toEqual(["t-3", "t-2"]);
+    expect(Object.fromEntries(filteredCombo.statusCounts)).toEqual({
+      status_planned: 2,
+    });
+
+    const statusCounts = queryTasks({
+      tasks,
+      statuses: DEFAULT_TASK_STATUSES,
+      filters: { statusIds: ["status_backlog"], priorities: ["urgent", "medium"] },
+      now,
+    });
+    expect(statusCounts.groups.flatMap((g) => g.tasks.map((t) => t.id))).toEqual([]);
+    expect(Object.fromEntries(statusCounts.statusCounts)).toEqual({
+      status_in_progress: 1,
+      status_planned: 1,
+    });
   });
 
   it("searches across identifier/number, title, and descriptionMarkdown with snippet metadata", () => {

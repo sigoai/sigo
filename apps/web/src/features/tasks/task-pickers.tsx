@@ -2,11 +2,9 @@ import {
   canBeTaskOwner,
   classifyTaskDueDate,
   formatUtcIsoDate,
-  resolveTaskStatus,
   TASK_PRIORITIES,
   TASK_PRIORITY_LABELS,
   type TaskPriority,
-  type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import { Calendar as CalendarIcon, Check, X } from "lucide-react";
@@ -23,22 +21,16 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "../../ui/index.ts";
-import {
-  formatShortDueDate,
-  TaskOwnerAvatar,
-  TaskPriorityIcon,
-  TaskStatusGlyph,
-} from "./task-glyphs.tsx";
+import { formatShortDueDate, TaskOwnerAvatar, TaskPriorityIcon } from "./task-glyphs.tsx";
+import { CHIP_TRIGGER_CLASS } from "./task-picker-styles.ts";
 
-// Reusable Task property pickers (Status, Priority, Owner, Due date) shared across NewTaskDialog,
+export { TaskStatusPicker, type TaskStatusPickerProps } from "./task-status-picker.tsx";
+
+// Reusable Task property pickers (Priority, Owner, Due date) shared across NewTaskDialog,
 // TaskListView inline/shortcut editing (SIGO-653), and TaskDetailView property sidebar (SIGO-654).
-// All pickers enforce Decision 0124: Guests receive plain text with zero pickers or disabled controls,
-// and TaskOwnerPicker strictly filters to Owner/Member roles (never lists Guests).
+// TaskStatusPicker lives in task-status-picker.tsx and uses the shared StatusPicker.
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
-const CHIP_TRIGGER_CLASS =
-  "inline-flex h-6.5 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-transparent pr-2.5 pl-2 text-label text-fg ring-hairline ring-line-control outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus";
 
 function parseLocalDate(isoDate: string | null): Date | undefined {
   if (!isoDate) return undefined;
@@ -55,84 +47,6 @@ function toLocalIsoDate(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
-}
-
-export interface TaskStatusPickerProps {
-  readonly value: string | undefined;
-  readonly statuses: readonly TaskStatusRow[];
-  readonly onChange: (statusId: string) => void;
-  readonly open?: boolean | undefined;
-  readonly onOpenChange?: ((open: boolean) => void) | undefined;
-  readonly readOnly?: boolean | undefined;
-  readonly side?: "top" | "bottom" | undefined;
-  readonly align?: "start" | "center" | "end" | undefined;
-  readonly trigger?: ReactNode | undefined;
-  readonly className?: string | undefined;
-}
-
-export function TaskStatusPicker({
-  value,
-  statuses,
-  onChange,
-  open,
-  onOpenChange,
-  readOnly = false,
-  align = "start",
-  side,
-  trigger,
-  className,
-}: TaskStatusPickerProps) {
-  const current =
-    (value === undefined
-      ? undefined
-      : resolveTaskStatus(value, new Map(statuses.map((status) => [status.id, status])))) ??
-    statuses[0];
-  const label = current?.name ?? "Planned";
-
-  if (readOnly) {
-    return (
-      <span className={cn("inline-flex items-center gap-1.5 text-label text-fg", className)}>
-        <TaskStatusGlyph status={current} statuses={statuses} size="sm" />
-        <span>{label}</span>
-      </span>
-    );
-  }
-
-  return (
-    <DropdownMenu
-      {...(open !== undefined && { open })}
-      {...(onOpenChange !== undefined && { onOpenChange })}
-    >
-      <DropdownMenuTrigger asChild>
-        {trigger ?? (
-          <button
-            type="button"
-            aria-label={`Status: ${label}`}
-            className={cn(CHIP_TRIGGER_CLASS, className)}
-          >
-            <TaskStatusGlyph status={current} statuses={statuses} size="sm" />
-            <span>{label}</span>
-          </button>
-        )}
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side={side} align={align} aria-label="Change status" className="w-52">
-        {statuses.map((status) => {
-          const selected = status.id === value;
-          return (
-            <DropdownMenuItem
-              key={status.id}
-              onSelect={() => onChange(status.id)}
-              className="flex items-center gap-2"
-            >
-              <TaskStatusGlyph status={status} statuses={statuses} size="sm" />
-              <span className="flex-1 truncate">{status.name}</span>
-              {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
-            </DropdownMenuItem>
-          );
-        })}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
 }
 
 export interface TaskPriorityPickerProps {

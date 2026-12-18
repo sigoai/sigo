@@ -62,7 +62,7 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
     await expect(page.getByRole("button", { name: "Project: Payments v2" })).toBeVisible();
     const parentProperties = page.getByRole("complementary", { name: "Properties" });
     await parentProperties.getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("menuitem", { name: "In progress" }).click();
+    await page.getByRole("option", { name: "In progress" }).click();
     await expect(page.getByRole("button", { name: "Status: In progress" })).toBeVisible();
     await captureProjectDesign(page, platform, "DeskTaskDetail", { state: "project" }, [
       "wide",
