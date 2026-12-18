@@ -502,7 +502,7 @@ mod tests {
         ));
 
         // Tampered manifest bytes rejected.
-        let mut tampered = bytes.clone();
+        let mut tampered = bytes;
         tampered.push(b' ');
         assert!(matches!(
             verify_nsh_manifest(
