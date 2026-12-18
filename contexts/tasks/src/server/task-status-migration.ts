@@ -3,17 +3,15 @@ import { z } from "zod";
 
 import {
   TASK_STATUS_ROLES,
-  defaultTaskStatusColor,
-  taskStatusAnchorSchema,
   taskStatusNameKey,
-  taskStatusRolesFromLegacy,
-  type TaskStatusAnchor,
+  type TaskStatusColor,
+  type TaskStatusRole,
 } from "../contract.ts";
 import { seedDefaultStatuses } from "./task-status-records.ts";
 
 // Forward-only migration adding status colors, descriptions, merge/delete fields, metadata,
 // and the independent Task status role table with default roles backfilled from legacy columns.
-// Legacy `anchor` and `is_default` columns stay until SIGO-1074 removes them.
+// The historical legacy columns are dropped by the following migration.
 
 const legacyStatusRowSchema = z.object({
   id: z.string(),
@@ -23,9 +21,50 @@ const legacyStatusRowSchema = z.object({
   created_at: z.number().int(),
 });
 
-function legacyAnchor(raw: string | null): TaskStatusAnchor | null {
+const LEGACY_STATUS_SLOT_ROLES = {
+  in_progress: "work_started",
+  in_review: "review_requested",
+  changes_requested: "changes_requested",
+  accepted: "accepted",
+  canceled: "canceled",
+  duplicate: "duplicate",
+} as const satisfies Record<string, TaskStatusRole>;
+type LegacyStatusSlot = keyof typeof LEGACY_STATUS_SLOT_ROLES;
+
+const LEGACY_STATUS_SLOT_COLORS: Readonly<Record<LegacyStatusSlot | "default", TaskStatusColor>> = {
+  default: "label-gray",
+  in_progress: "label-yellow",
+  in_review: "label-blue",
+  changes_requested: "label-red",
+  accepted: "label-green",
+  canceled: "label-gray",
+  duplicate: "label-gray",
+};
+
+function legacySlot(raw: string | null): LegacyStatusSlot | null {
   if (raw === null) return null;
-  return taskStatusAnchorSchema.safeParse(raw).data ?? null;
+  switch (raw) {
+    case "in_progress":
+    case "in_review":
+    case "changes_requested":
+    case "accepted":
+    case "canceled":
+    case "duplicate":
+      return raw;
+    default:
+      return null;
+  }
+}
+
+function legacyRoles(slot: LegacyStatusSlot | null, legacyDefault: boolean): TaskStatusRole[] {
+  const roles = new Set<TaskStatusRole>();
+  if (legacyDefault) roles.add("new_task");
+  if (slot !== null) roles.add(LEGACY_STATUS_SLOT_ROLES[slot]);
+  return TASK_STATUS_ROLES.filter((role) => roles.has(role));
+}
+
+function legacyColor(slot: LegacyStatusSlot | null): TaskStatusColor {
+  return slot === null ? LEGACY_STATUS_SLOT_COLORS.default : LEGACY_STATUS_SLOT_COLORS[slot];
 }
 
 export function migrateTaskStatuses(tx: SqliteExecutor): string {
@@ -75,15 +114,15 @@ export function migrateTaskStatuses(tx: SqliteExecutor): string {
   }
 
   for (const row of rows) {
-    const anchor = legacyAnchor(row.anchor);
-    const roles = taskStatusRolesFromLegacy(anchor, row.is_default === 1);
+    const slot = legacySlot(row.anchor);
+    const roles = legacyRoles(slot, row.is_default === 1);
     tx.run(
       `UPDATE task_statuses
        SET name_key = ?, description = '', color = ?, merged_into_id = NULL, deleted_at = NULL,
            created_by = '', updated_by = '', updated_at = ?
        WHERE id = ?`,
       taskStatusNameKey(row.name),
-      defaultTaskStatusColor(anchor),
+      legacyColor(slot),
       row.created_at,
       row.id,
     );

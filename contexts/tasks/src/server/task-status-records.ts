@@ -4,10 +4,8 @@ import { z } from "zod";
 import {
   DEFAULT_TASK_STATUSES,
   sortTaskStatusRoles,
-  taskStatusAnchorFromRoles,
   taskStatusCategorySchema,
   taskStatusColorSchema,
-  taskStatusIsDefaultFromRoles,
   taskStatusRoleSchema,
   taskStatusRowSchema,
   type TaskStatusRole,
@@ -73,8 +71,6 @@ function toStatusRowFromStored(
     roles: sortedRoles,
     mergedIntoId: row.mergedIntoId,
     deletedAt: row.deletedAt,
-    anchor: taskStatusAnchorFromRoles(sortedRoles),
-    isDefault: taskStatusIsDefaultFromRoles(sortedRoles),
     createdBy: row.createdBy,
     updatedBy: row.updatedBy,
     createdAt: row.createdAt,
@@ -133,9 +129,9 @@ export function seedDefaultStatuses(tx: SqliteExecutor, now: number): void {
   for (const status of DEFAULT_TASK_STATUSES) {
     tx.run(
       `INSERT OR IGNORE INTO task_statuses (
-         id, name, name_key, description, color, category, position, anchor, is_default,
+         id, name, name_key, description, color, category, position,
          merged_into_id, deleted_at, created_by, updated_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       status.id,
       status.name,
       status.nameKey,
@@ -143,8 +139,6 @@ export function seedDefaultStatuses(tx: SqliteExecutor, now: number): void {
       status.color,
       status.category,
       status.position,
-      taskStatusAnchorFromRoles(status.roles),
-      taskStatusIsDefaultFromRoles(status.roles) ? 1 : 0,
       status.mergedIntoId,
       status.deletedAt,
       status.createdBy,

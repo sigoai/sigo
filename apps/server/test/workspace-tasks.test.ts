@@ -21,7 +21,6 @@ import {
   CREATE_MANY_TASKS_MUTATION,
   CREATE_TASK_LABEL_MUTATION,
   CREATE_TASK_MUTATION,
-  DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   TASKS_RESOLVE_PATH,
@@ -90,25 +89,28 @@ describe("Workspace Tasks domain rules (Seam 1)", () => {
     try {
       await Promise.all([sessionMei.ready, sessionLeen.ready]);
 
-      // Both clients see all 8 default statuses with correct categories and anchors.
+      // Both clients see all 8 default statuses with correct categories and roles.
       const statusesMei = sessionMei.getCollection(taskStatusesCollectionDescriptor).list();
       expect(statusesMei).toHaveLength(8);
       expect(statusesMei.map((s) => s.id).sort()).toEqual(
         DEFAULT_TASK_STATUSES.map((s) => s.id).sort(),
       );
+      const newTaskStatus = statusesMei.find((status) => status.roles.includes("new_task"));
+      expect(newTaskStatus).toBeDefined();
+      const defaultStatusId = newTaskStatus?.id;
 
-      // New Task starts in Planned with priority none.
+      // New Task starts in the new_task role holder with priority none.
       const created = await createTaskOptimistically(sessionMei, {
         title: "Fix Safari checkout",
         actorAccountId: mei.accountId,
       }).confirmed;
       expect(created.identifier).toBe("PAY-1");
-      expect(created.statusId).toBe(DEFAULT_NEW_TASK_STATUS_ID);
+      expect(created.statusId).toBe(defaultStatusId);
       expect(created.priority).toBe("none");
 
       await expect
         .poll(() => sessionLeen.getCollection(tasksCollectionDescriptor).get(created.id))
-        .toMatchObject({ identifier: "PAY-1", statusId: DEFAULT_NEW_TASK_STATUS_ID });
+        .toMatchObject({ identifier: "PAY-1", statusId: defaultStatusId });
 
       // Concurrent edits to DIFFERENT fields: Mei sets priority, Leen sets status + dueDate -> BOTH survive.
       await Promise.all([

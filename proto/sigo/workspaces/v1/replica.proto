@@ -44,13 +44,13 @@ message WorkspaceEntry {
 }
 
 message TaskStatusEntry {
+  // Numbers 5-7 were removed in SIGO-1074; keep them reserved so old and new clients do not misalign.
+  reserved 5, 6, 7;
+
   string id = 1;
   string name = 2;
   string category = 3;
   int64 position = 4 [jstype = JS_NUMBER];
-  string anchor = 5;
-  bool has_anchor = 6;
-  bool is_default = 7;
   string name_key = 8;
   string description = 9;
   string color = 10;

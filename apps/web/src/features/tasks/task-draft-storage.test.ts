@@ -1,4 +1,4 @@
-import { DEFAULT_NEW_TASK_STATUS_ID } from "@sigo/tasks/contract";
+import { DEFAULT_TASK_STATUSES, findTaskStatusByRole } from "@sigo/tasks/contract";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -15,6 +15,8 @@ import {
   writeNewTaskDraft,
 } from "./task-draft-storage.ts";
 import { selectOpenTaskRoomsForPrefetch } from "./workspace-tasks-sync-context.tsx";
+
+const defaultStatusId = findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")?.id ?? "";
 
 describe("task-draft-storage", () => {
   const originA = "https://api.sigo.sh";
@@ -50,7 +52,7 @@ describe("task-draft-storage", () => {
     writeNewTaskDraft(originA, "ws-1", {
       title: "Draft one",
       description: "",
-      statusId: DEFAULT_NEW_TASK_STATUS_ID,
+      statusId: defaultStatusId,
       priority: "none",
       ownerId: null,
       dueDate: null,
@@ -58,7 +60,7 @@ describe("task-draft-storage", () => {
     writeNewTaskDraft(originA, "ws-2", {
       title: "Draft two",
       description: "",
-      statusId: DEFAULT_NEW_TASK_STATUS_ID,
+      statusId: defaultStatusId,
       priority: "none",
       ownerId: null,
       dueDate: null,
@@ -73,7 +75,7 @@ describe("task-draft-storage", () => {
     writeNewTaskDraft(originA, "ws-1", {
       title: "A1",
       description: "",
-      statusId: DEFAULT_NEW_TASK_STATUS_ID,
+      statusId: defaultStatusId,
       priority: "none",
       ownerId: null,
       dueDate: null,
@@ -81,7 +83,7 @@ describe("task-draft-storage", () => {
     writeNewTaskDraft(originA, "ws-2", {
       title: "A2",
       description: "",
-      statusId: DEFAULT_NEW_TASK_STATUS_ID,
+      statusId: defaultStatusId,
       priority: "none",
       ownerId: null,
       dueDate: null,
@@ -89,7 +91,7 @@ describe("task-draft-storage", () => {
     writeNewTaskDraft(originB, "ws-1", {
       title: "B1",
       description: "",
-      statusId: DEFAULT_NEW_TASK_STATUS_ID,
+      statusId: defaultStatusId,
       priority: "none",
       ownerId: null,
       dueDate: null,
@@ -113,7 +115,7 @@ describe("task-draft-storage", () => {
       JSON.stringify({
         title: "Bad",
         description: "",
-        statusId: DEFAULT_NEW_TASK_STATUS_ID,
+        statusId: defaultStatusId,
         priority: "invalid",
         ownerId: null,
         dueDate: null,
@@ -127,7 +129,7 @@ describe("task-draft-storage", () => {
       hasNewTaskDraftContent({
         title: "   ",
         description: "  ",
-        statusId: DEFAULT_NEW_TASK_STATUS_ID,
+        statusId: defaultStatusId,
         priority: "none",
         ownerId: null,
         dueDate: null,
@@ -138,7 +140,7 @@ describe("task-draft-storage", () => {
       hasNewTaskDraftContent({
         title: "Fix checkout",
         description: "",
-        statusId: DEFAULT_NEW_TASK_STATUS_ID,
+        statusId: defaultStatusId,
         priority: "none",
         ownerId: null,
         dueDate: null,
@@ -149,7 +151,7 @@ describe("task-draft-storage", () => {
       hasNewTaskDraftContent({
         title: "",
         description: "",
-        statusId: DEFAULT_NEW_TASK_STATUS_ID,
+        statusId: defaultStatusId,
         priority: "high",
         ownerId: null,
         dueDate: null,

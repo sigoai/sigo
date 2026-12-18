@@ -40,8 +40,6 @@ interface StatusRow {
   roles: string[];
   mergedIntoId: string | null;
   deletedAt: number | null;
-  anchor: string | null;
-  isDefault: boolean;
   [key: string]: unknown;
 }
 
@@ -138,8 +136,6 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
         description: "Work is finished",
         position: 1,
         roles: ["accepted"],
-        anchor: null,
-        isDefault: false,
       });
       updateStatus("status_in_review", {
         name: "Staging",
@@ -159,8 +155,6 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
         roles: [],
         mergedIntoId: null,
         deletedAt: null,
-        anchor: null,
-        isDefault: false,
         createdBy: "",
         updatedBy: "",
         createdAt: 0,
@@ -177,8 +171,6 @@ test("compiled CLI resolves Task status roles, merges, and suggestions", async (
         roles: [],
         mergedIntoId: "status_in_review",
         deletedAt: 1_700_000_000_000,
-        anchor: null,
-        isDefault: false,
         createdBy: "",
         updatedBy: "",
         createdAt: 0,

@@ -1040,7 +1040,6 @@ mod tests {
         accepted.name = "Done".to_owned();
         accepted.name_key = "done".to_owned();
         accepted.description = "Work is finished".to_owned();
-        accepted.anchor = None;
         accepted.position = 1;
         let mut closed = accepted.clone();
         closed.id = "status_closed".to_owned();

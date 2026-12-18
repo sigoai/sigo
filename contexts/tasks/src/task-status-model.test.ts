@@ -16,8 +16,6 @@ import {
   findTaskStatusByRole,
   isTaskStatusRoleAllowedInCategory,
   listTaskEventsResultSchema,
-  taskStatusAnchorFromRoles,
-  taskStatusIsDefaultFromRoles,
   taskStatusRowSchema,
   type TaskStatusRow,
 } from "./contract.ts";
@@ -29,6 +27,30 @@ const NOOP_ALARM_SCHEDULER = {
   deleteAlarm: async () => {},
   getAlarm: async () => null,
 };
+
+const FINAL_TASK_STATUS_COLUMNS = [
+  "category",
+  "color",
+  "created_at",
+  "created_by",
+  "deleted_at",
+  "description",
+  "id",
+  "merged_into_id",
+  "name",
+  "name_key",
+  "position",
+  "updated_at",
+  "updated_by",
+];
+
+function taskStatusColumns(store: ReturnType<typeof openNodeSqliteStore>): string[] {
+  return store
+    .all("SELECT name FROM pragma_table_info('task_statuses')")
+    .map((row) => row["name"])
+    .filter((name): name is string => typeof name === "string")
+    .sort();
+}
 
 function createHarness() {
   const store = openNodeSqliteStore(":memory:");
@@ -102,6 +124,7 @@ describe("Task status storage model", () => {
         expect(status.mergedIntoId).toBeNull();
         expect(status.deletedAt).toBeNull();
       }
+      expect(taskStatusColumns(h.store)).toEqual(FINAL_TASK_STATUS_COLUMNS);
     } finally {
       h.store.close();
     }
@@ -124,36 +147,51 @@ describe("Task status storage model", () => {
          VALUES ('owner-1', 'owner', 'Ada', 1)`,
       );
 
+      // Historical v2 column order: id, name, category, position, legacy slot, default flag, created_at.
+      const legacyStatusFields: Readonly<
+        Record<string, readonly [legacySlot: string | null, defaultFlag: number]>
+      > = {
+        status_backlog: [null, 0],
+        status_planned: [null, 1],
+        status_in_progress: ["in_progress", 0],
+        status_in_review: ["in_review", 0],
+        status_changes_requested: ["changes_requested", 0],
+        status_accepted: ["accepted", 0],
+        status_canceled: ["canceled", 0],
+        status_duplicate: ["duplicate", 0],
+      };
       const legacyRows = [
-        ...DEFAULT_TASK_STATUSES.map((status) => ({
-          id: status.id,
-          name: status.name,
-          category: status.category,
-          position: status.position,
-          legacyAnchor: taskStatusAnchorFromRoles(status.roles),
-          legacyDefault: taskStatusIsDefaultFromRoles(status.roles) ? 1 : 0,
-          createdAt: 100,
-        })),
+        ...DEFAULT_TASK_STATUSES.map((status) => {
+          const [legacySlot, defaultFlag] = legacyStatusFields[status.id] ?? [null, 0];
+          return {
+            id: status.id,
+            name: status.name,
+            category: status.category,
+            position: status.position,
+            legacySlot,
+            defaultFlag,
+            createdAt: 100,
+          };
+        }),
         {
           id: "status_qa",
           name: "  ＱＡ   Review ",
           category: "started",
           position: 3,
-          legacyAnchor: null,
-          legacyDefault: 0,
+          legacySlot: null,
+          defaultFlag: 0,
           createdAt: 200,
         },
       ];
       for (const row of legacyRows) {
         store.run(
-          `INSERT INTO task_statuses (id, name, category, position, anchor, is_default, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          "INSERT INTO task_statuses VALUES (?, ?, ?, ?, ?, ?, ?)",
           row.id,
           row.name,
           row.category,
           row.position,
-          row.legacyAnchor,
-          row.legacyDefault,
+          row.legacySlot,
+          row.defaultFlag,
           row.createdAt,
         );
       }
@@ -229,13 +267,8 @@ describe("Task status storage model", () => {
       expect(tasks).toHaveLength(1);
       expect(tasks[0]?.statusId).toBe("status_in_progress");
 
-      // Legacy columns are still present until SIGO-1074 removes them.
-      const columns = store
-        .all("SELECT name FROM pragma_table_info('task_statuses')")
-        .map((row) => row["name"]);
-      expect(columns).toEqual(
-        expect.arrayContaining(["anchor", "is_default", "name_key", "color"]),
-      );
+      // Legacy columns are dropped from storage after the upgrade.
+      expect(taskStatusColumns(store)).toEqual(FINAL_TASK_STATUS_COLUMNS);
 
       // Re-running startup migrations and reading again is idempotent.
       const secondKernel = new WorkspaceStoreKernel({
@@ -343,9 +376,8 @@ describe("Task status storage model", () => {
         h.store.run(
           `INSERT INTO task_statuses (
              id, name, name_key, description, color, category, position,
-             anchor, is_default, merged_into_id, deleted_at, created_by, updated_by,
-             created_at, updated_at
-           ) VALUES (?, ?, ?, '', ?, ?, ?, NULL, 0, NULL, NULL, '', '', 0, 0)`,
+             merged_into_id, deleted_at, created_by, updated_by, created_at, updated_at
+           ) VALUES (?, ?, ?, '', ?, ?, ?, NULL, NULL, '', '', 0, 0)`,
           status.id,
           status.name,
           status.nameKey,

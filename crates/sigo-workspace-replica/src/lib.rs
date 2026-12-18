@@ -88,17 +88,16 @@ pub use store::{
     WorkspaceReplicaStore, forget_stopped_workspace_replica, pending_services_if_exists,
 };
 pub use types::{
-    COMMENT_TASK_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION,
-    DEFAULT_NEW_TASK_STATUS_ID, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY, MOVE_TASK_MUTATION,
-    PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, REPLICA_DATABASE_FILE, StoredProjectProjection,
-    TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskListRow,
-    TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
+    COMMENT_TASK_MUTATION, CREATE_DOCUMENT_MUTATION, CREATE_TASK_MUTATION, DOCUMENTS_COLLECTION,
+    GET_DOCUMENT_QUERY, MOVE_TASK_MUTATION, PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION,
+    REPLICA_DATABASE_FILE, StoredProjectProjection, TASK_COMMENTS_COLLECTION,
+    TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskListRow, TaskPriority,
+    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
     UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument,
     WorkspaceDocumentListItem, WorkspaceReplicaScope, default_task_statuses,
     find_task_status_by_name, format_task_identifier, is_replica_collection, is_valid_iso_date,
     is_valid_workspace_key, parse_task_identifier, resolve_task_status, suggest_task_statuses,
-    task_status_anchor_from_roles, task_status_for_role, task_status_is_default_from_roles,
-    task_status_name_key, task_status_names_similar, workspace_scope_key,
+    task_status_for_role, task_status_name_key, task_status_names_similar, workspace_scope_key,
 };
 
 /// The `workspace-replica.sqlite` schema plan owned by this crate.

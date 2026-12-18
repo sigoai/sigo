@@ -276,5 +276,13 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       name: "task_statuses_roles_and_fields",
       sql: migrateTaskStatuses,
     },
+    {
+      version: 22,
+      name: "drop_legacy_task_status_columns",
+      sql: `
+        ALTER TABLE task_statuses DROP COLUMN anchor;
+        ALTER TABLE task_statuses DROP COLUMN is_default;
+      `,
+    },
   ],
 };

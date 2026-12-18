@@ -11,8 +11,6 @@
       "roles": [],
       "mergedIntoId": null,
       "deletedAt": null,
-      "anchor": null,
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -29,8 +27,6 @@
       "roles": ["new_task"],
       "mergedIntoId": null,
       "deletedAt": null,
-      "anchor": null,
-      "isDefault": true,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -47,8 +43,6 @@
       "roles": ["work_started"],
       "mergedIntoId": null,
       "deletedAt": null,
-      "anchor": "in_progress",
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -65,8 +59,6 @@
       "roles": ["review_requested"],
       "mergedIntoId": null,
       "deletedAt": null,
-      "anchor": "in_review",
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -83,8 +75,6 @@
       "roles": ["changes_requested"],
       "mergedIntoId": null,
       "deletedAt": null,
-      "anchor": "changes_requested",
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -101,8 +91,6 @@
       "roles": ["accepted"],
       "mergedIntoId": null,
       "deletedAt": null,
-      "anchor": "accepted",
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -119,8 +107,6 @@
       "roles": ["canceled"],
       "mergedIntoId": null,
       "deletedAt": null,
-      "anchor": "canceled",
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -137,8 +123,6 @@
       "roles": ["duplicate"],
       "mergedIntoId": null,
       "deletedAt": null,
-      "anchor": "duplicate",
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -155,8 +139,6 @@
       "roles": [],
       "mergedIntoId": null,
       "deletedAt": null,
-      "anchor": null,
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -173,8 +155,6 @@
       "roles": [],
       "mergedIntoId": "status_staging",
       "deletedAt": null,
-      "anchor": null,
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -191,8 +171,6 @@
       "roles": [],
       "mergedIntoId": "status_alias",
       "deletedAt": null,
-      "anchor": null,
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -209,8 +187,6 @@
       "roles": [],
       "mergedIntoId": "status_planned",
       "deletedAt": 1700000000000,
-      "anchor": null,
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -227,8 +203,6 @@
       "roles": [],
       "mergedIntoId": null,
       "deletedAt": 1700000000001,
-      "anchor": null,
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -245,8 +219,6 @@
       "roles": [],
       "mergedIntoId": "status_missing",
       "deletedAt": null,
-      "anchor": null,
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -263,8 +235,6 @@
       "roles": [],
       "mergedIntoId": "status_cycle_b",
       "deletedAt": null,
-      "anchor": null,
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -281,8 +251,6 @@
       "roles": [],
       "mergedIntoId": "status_cycle_a",
       "deletedAt": null,
-      "anchor": null,
-      "isDefault": false,
       "createdBy": "",
       "updatedBy": "",
       "createdAt": 0,
@@ -290,14 +258,41 @@
     }
   ],
   "cases": [
-    { "statusId": "status_planned", "resolvedId": "status_planned" },
-    { "statusId": "status_staging", "resolvedId": "status_staging" },
-    { "statusId": "status_alias", "resolvedId": "status_staging" },
-    { "statusId": "status_old_alias", "resolvedId": "status_staging" },
-    { "statusId": "status_deleted", "resolvedId": "status_planned" },
-    { "statusId": "status_missing", "resolvedId": null },
-    { "statusId": "status_dangling", "resolvedId": null },
-    { "statusId": "status_cycle_a", "resolvedId": null },
-    { "statusId": "status_deleted_no_target", "resolvedId": null }
+    {
+      "statusId": "status_planned",
+      "resolvedId": "status_planned"
+    },
+    {
+      "statusId": "status_staging",
+      "resolvedId": "status_staging"
+    },
+    {
+      "statusId": "status_alias",
+      "resolvedId": "status_staging"
+    },
+    {
+      "statusId": "status_old_alias",
+      "resolvedId": "status_staging"
+    },
+    {
+      "statusId": "status_deleted",
+      "resolvedId": "status_planned"
+    },
+    {
+      "statusId": "status_missing",
+      "resolvedId": null
+    },
+    {
+      "statusId": "status_dangling",
+      "resolvedId": null
+    },
+    {
+      "statusId": "status_cycle_a",
+      "resolvedId": null
+    },
+    {
+      "statusId": "status_deleted_no_target",
+      "resolvedId": null
+    }
   ]
 }

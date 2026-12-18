@@ -43,8 +43,6 @@ export {
   queryTasks,
   findTaskStatusByRole,
   resolveTaskStatus,
-  taskStatusAnchorFromRoles,
-  taskStatusIsDefaultFromRoles,
   taskStatusNameKey,
   taskStatusPieFraction,
   type QueryTasksOptions,
