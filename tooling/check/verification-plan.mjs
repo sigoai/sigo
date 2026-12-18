@@ -132,7 +132,7 @@ const CHECKS = {
   "e2e-real-core": {
     prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "herdr-core"],
     packages: [...CORE_PACKAGES, "@sigo/test-fixtures"],
-    crates: ["sigo"],
+    crates: ["sigo", "sigo-terminal-renderer"],
     matches: (file) =>
       CORE_INPUT.test(file) ||
       file === SEND_TO_TERMINAL ||

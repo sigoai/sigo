@@ -55,7 +55,7 @@
     "check": "node tooling/check/quick-check.mjs",
     "check:affected": "node tooling/check/check-affected.mjs",
     "perf": "pnpm --filter @sigo/terminal-vt bench && SIGO_PERF=1 vitest run --project terminal-renderer packages/terminal-renderer/src/perf.test.ts",
-    "check:run": "pnpm proto:gen && pnpm proto:lint && pnpm proto:breaking && pnpm format:check && pnpm terms:check && node packages/terminal-vt/scripts/ghostty.ts --check-patches && pnpm lint && pnpm types:check && pnpm rust:check && pnpm test:unit",
+    "check:run": "pnpm proto:gen && pnpm proto:lint && pnpm proto:breaking && pnpm format:check && pnpm terms:check && node tooling/ghostty/ghostty.ts --check-patches && pnpm lint && pnpm types:check && pnpm rust:check && pnpm test:unit",
     "rust:check": "node tooling/check/rust-check.mjs",
     "rust:bloat": "cargo bloat --profile bloat --locked -p sigo --crates -n 20",
     "terms:check": "node tooling/check/terminology.mjs",

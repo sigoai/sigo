@@ -29,7 +29,11 @@ function verifyFixture(recordedHash: string, source: string): string {
         sha256: "0".repeat(64),
         zig: { version: "0.16.0", sha256: {} },
         patches: [
-          { file: "fixture.patch", sha256: recordedHash, targets: ["android", "ios", "wasm"] },
+          {
+            file: "fixture.patch",
+            sha256: recordedHash,
+            targets: ["android", "ios", "macos", "wasm"],
+          },
         ],
       }),
     );
@@ -49,7 +53,9 @@ describe("Ghostty patch quality gate", () => {
   const hash = "0d4d304d5b83b32c48ac4457c90ce1b7ac79a42ba5bb885e07b836566048f342";
 
   it("validates each platform's patches without changing cached source", () => {
-    expect(verifyFixture(hash, "original\n")).toContain("Verified Ghostty patches");
+    expect(verifyFixture(hash, "original\n")).toContain(
+      "Verified Ghostty patches for WebAssembly, iOS, Android, and macOS.",
+    );
   });
 
   it("rejects a patch whose bytes differ from the recorded checksum", () => {

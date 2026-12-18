@@ -1156,9 +1156,9 @@ const CRATE_LAYERS = {
   "sigo-rpc": 1,
   "sigo-service-client": 1,
   "sigo-store": 1,
-  "sigo-vt-sys": 1,
-  "sigo-vt": 1,
   "sigo-terminal-renderer": 1,
+  "sigo-vt": 1,
+  "sigo-vt-sys": 1,
 
   // Layer 2 -- Control-Plane Contract, Shared Host Core, and Sans-IO Client State Machines
   "sigo-protocol": 2,

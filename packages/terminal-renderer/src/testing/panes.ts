@@ -70,7 +70,7 @@ export function loadProbeFonts(): Promise<void> {
     const style = document.createElement("style");
     style.textContent = PROBE_FONT_FILES.map(
       ([file, weight, fontStyle]) =>
-        `@font-face { font-family: "JetBrains Mono"; src: url("${new URL(`../../crates/renderer/fonts/${file}`, import.meta.url).href}"); font-weight: ${weight}; font-style: ${fontStyle}; }`,
+        `@font-face { font-family: "JetBrains Mono"; src: url("${new URL(`../../../../crates/sigo-terminal-renderer/fonts/${file}`, import.meta.url).href}"); font-weight: ${weight}; font-style: ${fontStyle}; }`,
     ).join("\n");
     document.head.append(style);
     await Promise.all(

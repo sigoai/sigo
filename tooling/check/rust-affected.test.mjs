@@ -178,7 +178,7 @@ function syntheticMetadata() {
         source: "registry+https://github.com/rust-lang/crates.io-index",
       },
     ]),
-    pkg(WASM_RENDERER_CRATE, "packages/terminal-renderer/crates/renderer"),
+    pkg(WASM_RENDERER_CRATE, "crates/sigo-terminal-renderer"),
     pkg("sigo-native", "apps/desktop/ext/sigo-native"),
   ];
   return {
@@ -319,14 +319,14 @@ test("does not treat rust-*.test.mjs unit tests as global Rust invalidation inpu
 
 test("detects WASM renderer changes accurately without pulling in native crates", () => {
   const result = computeAffectedRustCrates({
-    changedFiles: ["packages/terminal-renderer/crates/renderer/src/lib.rs"],
+    changedFiles: ["crates/sigo-terminal-renderer/src/lib.rs"],
     metadata: syntheticMetadata(),
   });
   expect(result).toEqual({
     scope: "partial",
     crates: [WASM_RENDERER_CRATE],
     includesWasmRenderer: true,
-    reasons: [`${WASM_RENDERER_CRATE}: packages/terminal-renderer/crates/renderer/src/lib.rs`],
+    reasons: [`${WASM_RENDERER_CRATE}: crates/sigo-terminal-renderer/src/lib.rs`],
   });
 });
 
@@ -356,7 +356,9 @@ test("classifies CLI binary inputs accurately for verification planning", () => 
   expect(isRustCliBinaryInput("clippy.toml")).toBe(false);
   expect(isRustCliBinaryInput("rustfmt.toml")).toBe(false);
   expect(isRustCliBinaryInput(".config/nextest.toml")).toBe(false);
-  expect(isRustCliBinaryInput("packages/terminal-renderer/crates/renderer/src/lib.rs")).toBe(false);
+  expect(isRustCliBinaryInput("crates/sigo-terminal-renderer/src/lib.rs")).toBe(false);
+  expect(isRustCliBinaryInput("crates/sigo-vt/src/lib.rs")).toBe(false);
+  expect(isRustCliBinaryInput("crates/sigo-vt-sys/src/lib.rs")).toBe(false);
 });
 
 test("loads real repository Cargo metadata offline and resolves real workspace crates", () => {
@@ -374,7 +376,7 @@ test("loads real repository Cargo metadata offline and resolves real workspace c
   expect(protoAffected.includesWasmRenderer).toBe(false);
 
   const rendererAffected = computeAffectedRustCrates({
-    changedFiles: ["packages/terminal-renderer/crates/renderer/src/gpu.rs"],
+    changedFiles: ["crates/sigo-terminal-renderer/src/gpu.rs"],
     metadata,
     workspaceRoot: REPO_ROOT,
   });
@@ -382,6 +384,6 @@ test("loads real repository Cargo metadata offline and resolves real workspace c
     scope: "partial",
     crates: [WASM_RENDERER_CRATE],
     includesWasmRenderer: true,
-    reasons: [`${WASM_RENDERER_CRATE}: packages/terminal-renderer/crates/renderer/src/gpu.rs`],
+    reasons: [`${WASM_RENDERER_CRATE}: crates/sigo-terminal-renderer/src/gpu.rs`],
   });
 });

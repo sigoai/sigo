@@ -12,15 +12,20 @@ runs:
         path: |
           ~/.cache/sigo/zig
           ~/.cache/sigo/ghostty
-        key: ghostty-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/packages/terminal-vt/ghostty.json', inputs.checkout)) }}
+        key: ghostty-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(format('{0}/tooling/ghostty/ghostty.json', inputs.checkout), format('{0}/packages/terminal-vt/ghostty.json', inputs.checkout)) }}
     - name: Prepare pinned Zig
-      if: ${{ hashFiles(format('{0}/packages/terminal-vt/scripts/ghostty.ts', inputs.checkout)) != '' }}
+      if: ${{ hashFiles(format('{0}/tooling/ghostty/ghostty.ts', inputs.checkout)) != '' }}
+      shell: bash
+      working-directory: ${{ inputs.checkout }}
+      run: node tooling/ghostty/ghostty.ts --prepare-zig
+    - name: Prepare pinned Zig (legacy path)
+      if: ${{ hashFiles(format('{0}/tooling/ghostty/ghostty.ts', inputs.checkout)) == '' && hashFiles(format('{0}/packages/terminal-vt/scripts/ghostty.ts', inputs.checkout)) != '' }}
       shell: bash
       working-directory: ${{ inputs.checkout }}
       run: node packages/terminal-vt/scripts/ghostty.ts --prepare-zig
     # A release can be rebuilt from a main commit that predates manifest-driven Zig setup.
     - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2
-      if: ${{ hashFiles(format('{0}/packages/terminal-vt/scripts/ghostty.ts', inputs.checkout)) == '' }}
+      if: ${{ hashFiles(format('{0}/tooling/ghostty/ghostty.ts', inputs.checkout)) == '' && hashFiles(format('{0}/packages/terminal-vt/scripts/ghostty.ts', inputs.checkout)) == '' }}
       with:
         version: 0.16.0
         cache-key: ${{ runner.arch }}

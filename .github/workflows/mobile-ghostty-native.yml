@@ -8,9 +8,9 @@ on:
     paths:
       - "apps/mobile/scripts/*ghostty*.mjs"
       - "apps/mobile/modules/terminal-view/android/**"
-      - "packages/terminal-vt/ghostty.json"
-      - "packages/terminal-vt/patches/**"
-      - "packages/terminal-vt/src/ghostty-toolchain.ts"
+      - "tooling/ghostty/ghostty.json"
+      - "tooling/ghostty/patches/**"
+      - "tooling/ghostty/toolchain.ts"
       - ".github/workflows/mobile-ghostty-native.yml"
 
 permissions:
@@ -121,7 +121,7 @@ jobs:
             fi
           else
             gh release create "$RELEASE" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
-              --title "Mobile Ghostty $RELEASE" --notes "Native Ghostty libraries and their entries for packages/terminal-vt/ghostty.json."
+              --title "Mobile Ghostty $RELEASE" --notes "Native Ghostty libraries and their entries for tooling/ghostty/ghostty.json."
             draft=true
           fi
           if [[ "$draft" == true ]]; then
@@ -130,7 +130,7 @@ jobs:
             gh release edit "$RELEASE" --repo "$GITHUB_REPOSITORY" --draft=false --latest=false
           fi
           {
-            echo 'Copy the published JSON into the mobilePrebuilds field of packages/terminal-vt/ghostty.json.'
+            echo 'Copy the published JSON into the mobilePrebuilds field of tooling/ghostty/ghostty.json.'
             echo '```json'
             cat mobile-prebuilds.json
             echo '```'

@@ -19,6 +19,7 @@ const GLOBAL_BUILD_INPUT = /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|\.ca
 const EXTERNAL_INPUTS = [
   { pattern: /^proto\//, crates: ["sigo-protocol", "sigo-rpc", "sigo-types"] },
   { pattern: /^herdr\.lock\.toml$/, crates: ["herdr-client"] },
+  { pattern: /^tooling\/ghostty\//, crates: ["sigo-vt-sys"] },
   {
     pattern: /^packages\/golden-vectors\//,
     crates: ["herdr-client", "sigo-channel", "sigo-daemon", "sigo-inbox", "sigo-records"],
@@ -209,9 +210,9 @@ export const RUST_GLOBAL_INPUT_PATTERNS = [
   ...RUST_CHECK_GLOBAL_INPUT_PATTERNS,
 ];
 
-const RUST_WORKSPACE_CRATE_PATH =
-  /^(?:crates|packages\/terminal-renderer\/crates|apps\/desktop\/ext)\//;
+const RUST_WORKSPACE_CRATE_PATH = /^(?:crates|apps\/desktop\/ext)\//;
 const NATIVE_CRATE_PATH = /^crates\//;
+const CLIENT_ONLY_CRATE_PATH = /^crates\/(?:sigo-terminal-renderer|sigo-vt|sigo-vt-sys)\//;
 
 // Non-crate repository files consumed by Rust build scripts or tests (order matters: specific
 // golden-vector subdirectories precede the general vectors/ fallback).
@@ -225,6 +226,11 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
     pattern: /^herdr\.lock\.toml$/,
     crates: ["herdr-client"],
     affectsCliBinary: true,
+  },
+  {
+    pattern: /^tooling\/ghostty\//,
+    crates: ["sigo-vt-sys"],
+    affectsCliBinary: false,
   },
   {
     pattern: /^packages\/golden-vectors\/vectors\/layout\//,
@@ -309,7 +315,10 @@ export function isRustInput(file) {
 
 export function isRustCliBinaryInput(file) {
   const normalized = normalizeRepoPath(file);
-  if (isRustBuildGlobalInput(normalized) || NATIVE_CRATE_PATH.test(normalized)) {
+  if (isRustBuildGlobalInput(normalized)) {
+    return true;
+  }
+  if (NATIVE_CRATE_PATH.test(normalized) && !CLIENT_ONLY_CRATE_PATH.test(normalized)) {
     return true;
   }
   return matchRustExternalInput(normalized)?.affectsCliBinary === true;

@@ -15,6 +15,9 @@ export default defineConfig({
   },
   // Screen SAB input (SIGO-285) requires cross-origin isolation. WebKit ignores COEP credentialless, so use require-corp (test page assets are same-origin).
   server: {
+    fs: {
+      allow: ["../.."],
+    },
     headers: {
       "Cross-Origin-Opener-Policy": "same-origin",
       "Cross-Origin-Embedder-Policy": "require-corp",

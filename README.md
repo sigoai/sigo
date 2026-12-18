@@ -278,7 +278,7 @@ In environments with a graphical session, you can run desktop E2E acceptance tes
 `packages/terminal-vt` compiles the pinned Ghostty commit, the search patch, and Sigo's wasm bindings (`zig/sigo_vt.zig`: row-packed cell export, event buffers, history, and search) into a `wasm32-freestanding` `ReleaseSmall` `dist/ghostty-vt.wasm` that runs inside the parser worker pool ([ADR-0028](./docs/adr/0028-local-terminal-presentation.md)). Binaries are not committed to git; `wasm.json` records the build-input digest and artifact SHA-256:
 
 - Local builds download the release artifact per `wasm.json`, verify its SHA-256, and cache it under the gitignored `packages/terminal-vt/prebuilds/` directory. Set `SIGO_TERMINAL_VT_PREBUILT=1` to require the prebuilt artifact or `SIGO_TERMINAL_VT_PREBUILD_BASE=<url-or-dir>` to override where it comes from.
-- CI and `node packages/terminal-vt/scripts/build.ts --source` build from the version and patches in [ghostty.json](./packages/terminal-vt/ghostty.json), download and verify the pinned Zig compiler, and check the resulting hash against `wasm.json`. After changing the source inputs, run `node packages/terminal-vt/scripts/build.ts --update` to update `wasm.json` and publish the artifact with the Terminal VT wasm workflow.
+- CI and `node packages/terminal-vt/scripts/build.ts --source` build from the version and patches in [ghostty.json](./tooling/ghostty/ghostty.json), download and verify the pinned Zig compiler, and check the resulting hash against `wasm.json`. After changing the source inputs, run `node packages/terminal-vt/scripts/build.ts --update` to update `wasm.json` and publish the artifact with the Terminal VT wasm workflow.
 
 Unit tests load the exact same wasm in Node. When `SIGO_TEST_HC` is set, the `core-parity` test feeds identical bytes into an isolated core and compares directly against `hc read --lines`; when unset, it compares against recorded fixtures in `test/fixtures` (update with `SIGO_VT_FIXTURE_UPDATE=1`).
 
@@ -290,7 +290,7 @@ SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" pnpm test
 
 ## Viewing and typing on mobile
 
-iOS builds require Xcode and CocoaPods. Android builds require JDK 17, Android SDK 36, NDK, and CMake, targeting `arm64-v8a` and `x86_64`. Development builds use the Expo CLI to generate native projects. They prefer the checksum-verified Ghostty libraries pinned in `packages/terminal-vt/ghostty.json`. When the inputs have no matching prebuilt release, they compile locally with a downloaded and verified Zig toolchain. No system Zig installation is required. See [mobile Ghostty build and release instructions](./docs/agents/mobile-terminal-snapshots.md#native-builds).
+iOS builds require Xcode and CocoaPods. Android builds require JDK 17, Android SDK 36, NDK, and CMake, targeting `arm64-v8a` and `x86_64`. Development builds use the Expo CLI to generate native projects. They prefer the checksum-verified Ghostty libraries pinned in `tooling/ghostty/ghostty.json`. When the inputs have no matching prebuilt release, they compile locally with a downloaded and verified Zig toolchain. No system Zig installation is required. See [mobile Ghostty build and release instructions](./docs/agents/mobile-terminal-snapshots.md#native-builds).
 
 ```sh
 pnpm install --frozen-lockfile
