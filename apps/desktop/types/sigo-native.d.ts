@@ -1,5 +1,16 @@
 import type { Accessor } from "./nsh/index.d.ts";
 
+export interface PaneSummarySnapshot {
+  readonly paneId: string;
+  readonly terminalId: string;
+  readonly title: string;
+  readonly cols: number;
+  readonly rows: number;
+  readonly visible: boolean;
+  readonly focused: boolean;
+  readonly controlState: string;
+}
+
 export interface ShellSnapshot {
   readonly windowTitle: string;
   readonly statusLabel: string;
@@ -11,6 +22,10 @@ export interface ShellSnapshot {
   readonly lastExternalUrl: string;
   readonly runtimeReady: boolean;
   readonly automationActive: boolean;
+  readonly connectionState: string;
+  readonly environmentId: string;
+  readonly daemonPid: number;
+  readonly panes: readonly PaneSummarySnapshot[];
 }
 
 export interface SigoShellModule {

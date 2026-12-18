@@ -31,6 +31,10 @@ pub enum ShellError {
     #[error("web surface is not mounted")]
     WebViewNotMounted,
 
+    /// Workbench environment or terminal client operation failed.
+    #[error("workbench error: {0}")]
+    Workbench(String),
+
     /// User cancelled a native confirmation sheet before contacting the Service.
     #[error("action cancelled by user")]
     ActionCancelled,
@@ -46,6 +50,28 @@ pub enum ShellError {
     /// Internal state lock was poisoned.
     #[error("sigo-native state lock poisoned")]
     StatePoisoned,
+}
+
+/// Acyclic view-model summary for one mounted terminal pane (zero terminal bytes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneSummarySnapshot {
+    /// Stable UI pane identifier (e.g. `"pane-0"`).
+    pub pane_id: String,
+    /// Backing terminal identifier in `herdr-core`.
+    pub terminal_id: String,
+    /// Coalesced terminal title.
+    pub title: String,
+    /// Current terminal columns.
+    pub cols: u16,
+    /// Current terminal rows.
+    pub rows: u16,
+    /// Whether the pane surface is visible (hidden panes perform 0 GPU renders).
+    pub visible: bool,
+    /// Whether this pane currently holds focus.
+    pub focused: bool,
+    /// Canonical control state label (`Mounting`, `Observing`, `Taking`, `Controlled`, `Unmounted`).
+    pub control_state: String,
 }
 
 /// Acyclic, read-only view-model snapshot exposed from Rust to NSH TSX as a reactive signal.
@@ -72,6 +98,14 @@ pub struct ShellSnapshot {
     pub runtime_ready: bool,
     /// Whether the test-only automation seam is compiled in and active.
     pub automation_active: bool,
+    /// Local environment connection state (`disconnected`, `connecting`, `connected`, `reconnecting`, `failed`).
+    pub connection_state: String,
+    /// Connected local environment identifier, or empty while disconnected.
+    pub environment_id: String,
+    /// Connected Host daemon PID, or `0` while disconnected.
+    pub daemon_pid: u64,
+    /// Mounted terminal panes rendered by `sigo.pane` components.
+    pub panes: Vec<PaneSummarySnapshot>,
 }
 
 impl Default for ShellSnapshot {
@@ -89,6 +123,10 @@ impl Default for ShellSnapshot {
             last_external_url: String::new(),
             runtime_ready: true,
             automation_active: cfg!(feature = "automation"),
+            connection_state: String::from("disconnected"),
+            environment_id: String::new(),
+            daemon_pid: 0,
+            panes: Vec::new(),
         }
     }
 }
@@ -139,6 +177,65 @@ pub enum ShellIntent {
         /// Tray menu item identifier.
         id: String,
     },
+    /// Connect to the local Host daemon (optional `stateDir` override) and mount discovered terminals.
+    ConnectLocal {
+        /// Optional override for `SIGO_STATE_DIR`.
+        #[serde(rename = "stateDir")]
+        state_dir: Option<String>,
+    },
+    /// Mount a local terminal into a named pane slot.
+    MountPane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        #[serde(rename = "terminalId")]
+        terminal_id: Option<String>,
+        cols: Option<u16>,
+        rows: Option<u16>,
+        visible: Option<bool>,
+        focused: Option<bool>,
+    },
+    /// Unmount a terminal pane and join its render thread.
+    UnmountPane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+    },
+    /// Focus a mounted pane (switches render QoS and active focus state).
+    FocusPane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+    },
+    /// Show or hide a mounted pane (hidden panes perform 0 GPU renders while VT keeps feeding).
+    SetPaneVisibility {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        visible: bool,
+    },
+    /// Send UTF-8 input text directly to a mounted terminal pane.
+    SendPaneInput {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        text: String,
+    },
+    /// Encode and send a W3C key event through `sigo-vt::KeyEncoder` to a mounted terminal pane.
+    SendPaneKey {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        code: String,
+        text: Option<String>,
+        mods: Option<u16>,
+    },
+    /// Resize a mounted terminal pane explicitly.
+    ResizePane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        cols: u16,
+        rows: u16,
+    },
+    /// Create a new local terminal via `LayoutService/EditLayout` and mount it.
+    CreateLocalTerminal {
+        command: Option<String>,
+        name: Option<String>,
+    },
     /// Reset mutable shell and test-capability state to initial defaults.
     Reset,
 }
@@ -157,6 +254,24 @@ pub struct PaneGridSnapshot {
     pub lines: Vec<String>,
     /// Joined grid text separated by newlines.
     pub text: String,
+}
+
+/// Live render and stream metrics for a mounted pane (exposed via test-only automation seam).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneMetricsSnapshot {
+    pub pane_id: String,
+    pub terminal_id: String,
+    pub cols: u16,
+    pub rows: u16,
+    pub visible: bool,
+    pub focused: bool,
+    pub control_state: String,
+    pub render_count: u64,
+    pub render_thread_alive: bool,
+    pub last_present_us: u32,
+    pub output_bytes: u64,
+    pub input_bytes: u64,
 }
 
 /// Captured quit dialog prompt for test-mode confirmation assertions.
@@ -296,10 +411,29 @@ impl ShellStore {
 
     /// Requests graceful application exit.
     pub fn request_app_quit(&self) {
-        let _ = self.quit_tx.send(true);
+        let _ = self.quit_tx.send_replace(true);
     }
 
-    /// Applies a typed intent and broadcasts the updated snapshot to NSH subscribers.
+    /// Updates workbench projection fields (connection state, environment id, daemon pid, panes)
+    /// atomically and broadcasts the new snapshot to NSH subscribers.
+    pub fn update_workbench(
+        &self,
+        f: impl FnOnce(&mut ShellSnapshot),
+    ) -> Result<ShellSnapshot, ShellError> {
+        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
+        let before = guard.snapshot.clone();
+        f(&mut guard.snapshot);
+        if guard.snapshot == before {
+            return Ok(before);
+        }
+        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
+        let updated = guard.snapshot.clone();
+        drop(guard);
+        let _ = self.snapshot_tx.send_replace(updated.clone());
+        Ok(updated)
+    }
+
+    /// Applies a pure shell intent and broadcasts the updated snapshot to NSH subscribers.
     pub fn dispatch(&self, intent: ShellIntent) -> Result<ShellSnapshot, ShellError> {
         let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
         match intent {
@@ -344,11 +478,24 @@ impl ShellStore {
                 guard.snapshot = ShellSnapshot::default();
                 guard.hooks = AutomationHooksState::default();
             }
+            ShellIntent::ConnectLocal { .. }
+            | ShellIntent::MountPane { .. }
+            | ShellIntent::UnmountPane { .. }
+            | ShellIntent::FocusPane { .. }
+            | ShellIntent::SetPaneVisibility { .. }
+            | ShellIntent::SendPaneInput { .. }
+            | ShellIntent::SendPaneKey { .. }
+            | ShellIntent::ResizePane { .. }
+            | ShellIntent::CreateLocalTerminal { .. } => {
+                return Err(ShellError::InvalidIntent(String::from(
+                    "workbench intent must be dispatched through WorkbenchManager",
+                )));
+            }
         }
         guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
         let updated = guard.snapshot.clone();
         drop(guard);
-        let _ = self.snapshot_tx.send(updated.clone());
+        let _ = self.snapshot_tx.send_replace(updated.clone());
         Ok(updated)
     }
 

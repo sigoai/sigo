@@ -1,0 +1,26 @@
+[package]
+name = "sigo-environment-client"
+description = "Layer 3 desktop client for local and remote Sigo Environments (ADR-0087)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sigo-channel = { workspace = true }
+sigo-environment-machine = { workspace = true }
+sigo-host-core = { workspace = true }
+sigo-protocol = { workspace = true }
+sigo-rpc = { workspace = true }
+sigo-types = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }

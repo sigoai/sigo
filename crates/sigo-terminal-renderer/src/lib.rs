@@ -25,6 +25,7 @@ pub mod overlay;
 pub mod packed;
 pub mod scene;
 pub mod shared_atlas;
+pub use wgpu;
 #[cfg(test)]
 mod test_screen;
 #[cfg(target_arch = "wasm32")]

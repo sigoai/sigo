@@ -34,6 +34,19 @@ const rpcResponseSchema = z.object({
   error: rpcErrorSchema.optional(),
 });
 
+export const paneSummarySchema = z.object({
+  paneId: z.string(),
+  terminalId: z.string(),
+  title: z.string(),
+  cols: z.number(),
+  rows: z.number(),
+  visible: z.boolean(),
+  focused: z.boolean(),
+  controlState: z.string(),
+});
+
+export type PaneSummary = z.infer<typeof paneSummarySchema>;
+
 export const shellSnapshotSchema = z.object({
   windowTitle: z.string(),
   statusLabel: z.string(),
@@ -45,9 +58,63 @@ export const shellSnapshotSchema = z.object({
   lastExternalUrl: z.string(),
   runtimeReady: z.boolean(),
   automationActive: z.boolean(),
+  connectionState: z.string(),
+  environmentId: z.string(),
+  daemonPid: z.number(),
+  panes: z.array(paneSummarySchema),
 });
 
 export type ShellSnapshot = z.infer<typeof shellSnapshotSchema>;
+
+export const paneMetricsSchema = z.object({
+  paneId: z.string(),
+  terminalId: z.string(),
+  cols: z.number(),
+  rows: z.number(),
+  visible: z.boolean(),
+  focused: z.boolean(),
+  controlState: z.string(),
+  renderCount: z.number(),
+  renderThreadAlive: z.boolean(),
+  lastPresentUs: z.number(),
+  outputBytes: z.number(),
+  inputBytes: z.number(),
+});
+
+export type PaneMetrics = z.infer<typeof paneMetricsSchema>;
+
+const daemonDescriptorSchema = z.object({
+  environmentId: z.string(),
+  appVersion: z.string(),
+  pid: z.number(),
+  startedAtMs: z.number(),
+  host: z.string(),
+});
+
+export const daemonHelloSchema = z.object({
+  protocolVersion: z.number(),
+  appVersion: z.string(),
+  features: z.array(z.string()),
+  daemon: daemonDescriptorSchema.nullable(),
+});
+
+export const daemonStatusSchema = z.object({
+  linkState: z.string(),
+  serviceOrigin: z.string(),
+  trustedDevices: z.number(),
+  workbenchOrigin: z.string(),
+  daemon: daemonDescriptorSchema.nullable(),
+});
+
+export const daemonDiagnosticsSchema = z.object({
+  coreHealth: z.string(),
+  daemon: daemonDescriptorSchema.nullable(),
+});
+
+export const daemonSocketInfoSchema = z.object({
+  path: z.string(),
+  isFallback: z.boolean(),
+});
 
 export const accountSnapshotSchema = z.object({
   phase: z.enum(["signedOut", "signingIn", "signedIn", "failed"]),
@@ -100,7 +167,6 @@ export const confirmationRecordSchema = z.object({
 });
 
 export type ConfirmationRecord = z.infer<typeof confirmationRecordSchema>;
-
 export const automationHealthSchema = z.object({
   protocol: z.literal("sigo.automation.v1"),
   pid: z.number(),
@@ -309,6 +375,26 @@ export class NativeDesktopClient {
         text: z.string(),
       })
       .parse(await this.call("pane.gridText", { paneId }));
+  }
+
+  async paneMetrics(paneId: string): Promise<PaneMetrics> {
+    return paneMetricsSchema.parse(await this.call("pane.metrics", { paneId }));
+  }
+
+  async daemonHello() {
+    return daemonHelloSchema.parse(await this.call("daemon.hello"));
+  }
+
+  async daemonStatus() {
+    return daemonStatusSchema.parse(await this.call("daemon.status"));
+  }
+
+  async daemonDiagnostics() {
+    return daemonDiagnosticsSchema.parse(await this.call("daemon.diagnostics"));
+  }
+
+  async daemonSocketInfo() {
+    return daemonSocketInfoSchema.parse(await this.call("daemon.socketInfo"));
   }
 
   async evalWebSurface(script: string, surfaceId?: string) {
