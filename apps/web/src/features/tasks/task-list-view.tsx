@@ -20,7 +20,7 @@ import {
 import { TaskListKanban } from "./task-list-kanban.tsx";
 import { taskListRowActions } from "./task-list-row-actions.ts";
 import type { ActiveRowPickerKind } from "./task-list-row.tsx";
-import { hasActiveTaskFilters, TaskListToolbar, type TaskLayout } from "./task-list-toolbar.tsx";
+import { hasActiveTaskFilters, TaskListToolbar } from "./task-list-toolbar.tsx";
 import { TaskListVirtualRows } from "./task-list-virtual-rows.tsx";
 import { TaskUndoToast } from "./task-undo-toast.tsx";
 import { useTaskBulkActions } from "./use-task-bulk-actions.ts";
@@ -29,6 +29,7 @@ import { closedTaskFilterMessage, useTaskListLabelFilter } from "./use-task-list
 import { useTaskListProjects, useTaskListQuery } from "./use-task-list-query.ts";
 import { useTaskListRows } from "./use-task-list-rows.ts";
 import { useTaskListSelection } from "./use-task-list-selection.ts";
+import { useTaskListState } from "./use-task-list-state.ts";
 import { useTaskListVirtualizer } from "./use-task-list-virtualizer.ts";
 import { useWorkspaceTasksSession } from "./workspace-tasks-sync-context.tsx";
 
@@ -45,7 +46,9 @@ export interface TaskListViewProps {
   readonly now?: number | undefined;
   readonly initialScope?: TaskListScope | undefined;
   readonly linkedLabelId?: string | undefined;
+  readonly linkedStatusId?: string | undefined;
   readonly onClearLinkedLabel?: (() => void) | undefined;
+  readonly onClearLinkedStatus?: (() => void) | undefined;
 }
 
 export function TaskListView(props: TaskListViewProps) {
@@ -73,7 +76,9 @@ function TaskListLoaded({
   now: fixedNow,
   initialScope,
   linkedLabelId,
+  linkedStatusId,
   onClearLinkedLabel,
+  onClearLinkedStatus,
 }: TaskListViewProps) {
   const {
     workspace,
@@ -95,22 +100,16 @@ function TaskListLoaded({
   } = useWorkspaceTasksSession();
 
   const labels = useWorkspaceTaskLabels();
-  const [scope, setScope] = useState<TaskListScope>(canMutate ? (initialScope ?? "all") : "all");
-  const [filters, setFilters] = useState<TaskListFilters>({});
-  const [closedOverrides, setClosedOverrides] = useState<ReadonlyMap<TaskStatusCategory, boolean>>(
-    () => new Map(),
-  );
-  const [layout, setLayout] = useState<TaskLayout>("list");
-  const [lastLinkedLabelId, setLastLinkedLabelId] = useState(linkedLabelId);
-  if (lastLinkedLabelId !== linkedLabelId) {
-    setLastLinkedLabelId(linkedLabelId);
-    if (linkedLabelId !== undefined) {
-      setScope("all");
-      setLayout("list");
-      setFilters({});
-      setClosedOverrides(new Map());
-    }
-  }
+  const {
+    scope,
+    setScope,
+    filters,
+    setFilters,
+    closedOverrides,
+    setClosedOverrides,
+    layout,
+    setLayout,
+  } = useTaskListState({ linkedLabelId, linkedStatusId, initialScope, canMutate });
   const labelState = useTaskListLabelFilter({
     accountId: currentAccountId,
     workspaceId: workspace.id,
@@ -123,7 +122,7 @@ function TaskListLoaded({
   const display = useTaskDisplayPreferences();
   const { projects, projectsById, filterId } = useTaskListProjects(
     session,
-    linkedLabelId === undefined ? taskProjectFilterId : undefined,
+    linkedLabelId === undefined && linkedStatusId === undefined ? taskProjectFilterId : undefined,
   );
   const projectId = fixedProjectId ?? filterId;
   const isProjectList = fixedProjectId !== undefined;
@@ -142,6 +141,7 @@ function TaskListLoaded({
     setFilters(next);
     labelState.save(nextLabels ?? EMPTY_TASK_LABEL_FILTER);
     onClearLinkedLabel?.();
+    onClearLinkedStatus?.();
     if (!isProjectList) setTaskProjectFilterId(projectIds?.[0]);
   }
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -151,7 +151,9 @@ function TaskListLoaded({
   } | null>(null);
 
   const effectiveScope: TaskListScope =
-    canMutate && !isProjectList && linkedLabelId === undefined ? scope : "all";
+    canMutate && !isProjectList && linkedLabelId === undefined && linkedStatusId === undefined
+      ? scope
+      : "all";
 
   const [clockNow, setClockNow] = useState(() => Date.now());
   useEffect(() => {
@@ -290,7 +292,8 @@ function TaskListLoaded({
         onScopeChange={(next) => {
           setClosedOverrides(new Map());
           setScope(next);
-          if (linkedLabelId !== undefined) changeFilters(displayFilters);
+          if (linkedLabelId !== undefined || linkedStatusId !== undefined)
+            changeFilters(displayFilters);
         }}
         showViewSwitch={canMutate && !isProjectList}
         filters={displayFilters}

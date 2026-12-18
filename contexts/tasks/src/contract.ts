@@ -1,4 +1,5 @@
 export * from "./contract/tasks.ts";
+export * from "./contract/task-status-settings.ts";
 export * from "./contract/task-labels.ts";
 export * from "./contract/task-label-merge.ts";
 export * from "./contract/task-context.ts";
@@ -68,14 +69,18 @@ export {
   TASK_STATUS_ROLE_CATEGORIES,
   WORKSPACE_TASK_STATUS_LIMIT,
   findTaskStatusByRole,
+  isCanonicalTaskStatus,
   isStatusCategoryClosed,
   isStatusCategoryDefaultFolded,
   isTaskStatusRoleAllowedInCategory,
+  leastUsedTaskStatusColor,
   resolveTaskStatus,
   sortTaskStatusRoles,
   taskStatusCategorySchema,
   taskStatusColorSchema,
+  taskStatusDescriptionSchema,
   taskStatusNameKey,
+  taskStatusNameSchema,
   taskStatusPieFraction,
   taskStatusRoleSchema,
   taskStatusRowSchema,

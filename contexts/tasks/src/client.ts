@@ -70,6 +70,18 @@ export {
   restoreTaskLabelOptimistically,
   undoTaskLabelLifecycleOptimistically,
 } from "./client/task-label-lifecycle.ts";
+export {
+  createTaskStatusOptimistically,
+  moveTaskStatusOptimistically,
+  undoTaskStatusOptimistically,
+  updateTaskStatusOptimistically,
+  type CreateTaskStatusOptimisticallyHandle,
+  type CreateTaskStatusOptimisticallyInput,
+  type MoveTaskStatusOptimisticallyHandle,
+  type UndoTaskStatusOptimisticallyInput,
+  type UpdateTaskStatusOptimisticallyHandle,
+  type UpdateTaskStatusOptimisticallyInput,
+} from "./client/task-status-mutations.ts";
 
 export {
   findTaskStatusByRole,
