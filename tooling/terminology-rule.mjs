@@ -33,7 +33,7 @@ const GALLERY = /\/gallery\//;
 
 /** UI copy scope: product UI plus notification and email templates. */
 const UI_COPY_SCOPE =
-  /^(?:apps\/(?:web|mobile|desktop)\/src\/|contexts\/notifications\/src\/|tooling\/email-templates\/src\/)/;
+  /^(?:apps\/(?:web|mobile|desktop|desktop-electron)\/src\/|contexts\/notifications\/src\/|tooling\/email-templates\/src\/)/;
 
 /** Product source checked for identifiers (tooling uses `workspace` for pnpm / cargo / Multica workspaces). */
 const IDENTIFIER_SCOPE = /^(?:apps\/[^/]+\/src\/|contexts\/[^/]+\/src\/|packages\/[^/]+\/src\/)/;
@@ -74,7 +74,7 @@ const WORKSPACE_CONSUMERS = [
   /^packages\/commands\/src\/owner\.ts$/,
   /^apps\/server\/src\/(?:account-cleanup|api|api-dispatch|api-route-policies|api-sweep|index|schema)\.ts$/,
   /^apps\/self-host\/src\/index\.ts$/,
-  /^apps\/desktop\/src\/(?:deep-links|main|loopback-socket-guard)\.ts$/,
+  /^apps\/desktop-electron\/src\/(?:deep-links|main|loopback-socket-guard)\.ts$/,
   /^apps\/cli\/src\/(?:app|contract|account|completion|foreground|resource-web|task-command|workspace-.+)\.ts$/,
   /^apps\/host-daemon\/src\/workspace-replica(?:-.+)?\.ts$/,
   /^apps\/web\/src\/routes\/(?:index|join\.\$token)\.tsx$/,

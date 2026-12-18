@@ -1,0 +1,8 @@
+{
+  "extends": "@sigo/typescript-config/base.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "noEmit": true
+  },
+  "include": ["src", "scripts", "test", "tsdown.config.ts", "vitest.config.ts"]
+}

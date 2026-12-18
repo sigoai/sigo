@@ -14,7 +14,7 @@ import {
 // Agent mode (`pnpm dev:desktop --agent`, SIGO-538): only unpackaged launches with `--agent` sign in with SIGO_TOKEN.
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const argv = ["/path/to/Electron", "/repo/apps/desktop", "--agent"];
+const argv = ["/path/to/Electron", "/repo/apps/desktop-electron", "--agent"];
 
 describe("readAgentLaunch", () => {
   it("is off without --agent even when SIGO_TOKEN is set", () => {

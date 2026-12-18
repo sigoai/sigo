@@ -50,9 +50,11 @@ test("without agent mode an inherited SIGO_TOKEN never reaches Electron", () => 
 });
 
 test("agent mode launches Electron with --agent", () => {
-  expect(devDesktopArguments("/repo/apps/desktop", { token: "t" })).toEqual([
-    "/repo/apps/desktop",
+  expect(devDesktopArguments("/repo/apps/desktop-electron", { token: "t" })).toEqual([
+    "/repo/apps/desktop-electron",
     "--agent",
   ]);
-  expect(devDesktopArguments("/repo/apps/desktop", undefined)).toEqual(["/repo/apps/desktop"]);
+  expect(devDesktopArguments("/repo/apps/desktop-electron", undefined)).toEqual([
+    "/repo/apps/desktop-electron",
+  ]);
 });

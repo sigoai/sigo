@@ -24,7 +24,7 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 // computer name, and prints one READY line with a CDP endpoint agents attach to. Missing or rejected tokens exit non-zero.
 // Electron is spawned directly (not through Playwright's launcher) so the test sees stdout and the exit code like an agent does.
 
-const desktop = fileURLToPath(new URL("../../apps/desktop/", import.meta.url));
+const desktop = fileURLToPath(new URL("../../apps/desktop-electron/", import.meta.url));
 const COMPUTER = "feat-sigo-538";
 
 let service: TestService | undefined;

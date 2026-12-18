@@ -179,6 +179,7 @@ function syntheticMetadata() {
       },
     ]),
     pkg(WASM_RENDERER_CRATE, "packages/terminal-renderer/crates/renderer"),
+    pkg("sigo-native", "apps/desktop/ext/sigo-native"),
   ];
   return {
     workspace_root: root,

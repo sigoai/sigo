@@ -209,7 +209,8 @@ export const RUST_GLOBAL_INPUT_PATTERNS = [
   ...RUST_CHECK_GLOBAL_INPUT_PATTERNS,
 ];
 
-const RUST_WORKSPACE_CRATE_PATH = /^(?:crates|packages\/terminal-renderer\/crates)\//;
+const RUST_WORKSPACE_CRATE_PATH =
+  /^(?:crates|packages\/terminal-renderer\/crates|apps\/desktop\/ext)\//;
 const NATIVE_CRATE_PATH = /^crates\//;
 
 // Non-crate repository files consumed by Rust build scripts or tests (order matters: specific

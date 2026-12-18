@@ -33,6 +33,7 @@
     "**/playwright-report/**",
     "apps/mobile/ios/**",
     "apps/mobile/android/**",
+    "apps/desktop/.nsh/**",
     ".claude/**"
   ],
   "rules": {
@@ -205,6 +206,15 @@
       "env": {
         "commonjs": true,
         "node": true
+      }
+    },
+    {
+      "files": ["apps/desktop/**/*.{ts,tsx}"],
+      "rules": {
+        "react/exhaustive-deps": "off",
+        "react/jsx-key": "off",
+        "react/no-unknown-property": "off",
+        "react/rules-of-hooks": "off"
       }
     },
     {

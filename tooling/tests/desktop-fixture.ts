@@ -13,7 +13,7 @@ import { isProtoTestBackend } from "./proto-backend/switch.ts";
 
 // Desktop app fixture: launches Electron with isolated HOME/XDG/state directories, stubs the system browser, and delivers sign-in deep links directly.
 
-const desktop = fileURLToPath(new URL("../../apps/desktop/", import.meta.url));
+const desktop = fileURLToPath(new URL("../../apps/desktop-electron/", import.meta.url));
 const requireFromDesktop = createRequire(join(desktop, "package.json"));
 
 function electronExecutable(): string {

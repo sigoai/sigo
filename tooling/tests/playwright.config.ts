@@ -87,6 +87,7 @@ export default defineConfig({
         },
       }),
     },
-    { name: "desktop", grep: /@desktop/, workers: 1 },
+    { name: "desktop", grep: /@desktop\b/, grepInvert: /@desktop-native/, workers: 1 },
+    { name: "desktop-native", grep: /@desktop-native/, workers: 1 },
   ],
 });

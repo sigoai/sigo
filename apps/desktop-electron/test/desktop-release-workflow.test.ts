@@ -286,7 +286,7 @@ describe("desktop-package.yml workflow structure", () => {
     const packageJob = extractWorkflowJob(workflow, "package");
     expect(packageJob).toContain("permissions:\n      contents: read");
     expect(packageJob).toContain(
-      'bash apps/desktop/scripts/verify-dmg.sh ".scratch/desktop-package/$INSTALLER"',
+      'bash apps/desktop-electron/scripts/verify-dmg.sh ".scratch/desktop-package/$INSTALLER"',
     );
     expect(packageJob).toContain(
       ".scratch/desktop-package/Sigo-${{ env.VERSION }}-mac-${{ env.ARCH }}.zip",
@@ -309,7 +309,7 @@ describe("desktop-package.yml workflow structure", () => {
     expect(intelJob).toContain("name: desktop-preview-mac-x64");
     expect(intelJob).not.toContain("desktop-installer-");
     expect(intelJob).toContain(
-      'bash apps/desktop/scripts/verify-dmg.sh "installer/$INSTALLER" x86_64',
+      'bash apps/desktop-electron/scripts/verify-dmg.sh "installer/$INSTALLER" x86_64',
     );
     expect(intelJob).toContain("installer/${{ env.INSTALLER }}");
     expect(intelJob).toContain("installer/Sigo-${{ env.VERSION }}-mac-x64.zip");
@@ -327,9 +327,11 @@ describe("desktop-package.yml workflow structure", () => {
     expect(publishJob).toContain("environment: desktop-release");
     expect(publishJob).toContain("uses: ./.github/actions/setup");
 
-    const githubReleaseIdx = publishJob.indexOf("apps/desktop/scripts/publish-release.sh");
-    const manifestGenIdx = publishJob.indexOf("apps/desktop/scripts/generate-update-manifests.ts");
-    const r2PublishIdx = publishJob.indexOf("apps/desktop/scripts/r2-updates.ts publish");
+    const githubReleaseIdx = publishJob.indexOf("apps/desktop-electron/scripts/publish-release.sh");
+    const manifestGenIdx = publishJob.indexOf(
+      "apps/desktop-electron/scripts/generate-update-manifests.ts",
+    );
+    const r2PublishIdx = publishJob.indexOf("apps/desktop-electron/scripts/r2-updates.ts publish");
     const smokeCheckIdx = publishJob.indexOf("https://updates.sigo.sh/stable/manifest.json");
 
     expect(githubReleaseIdx).toBeGreaterThan(-1);

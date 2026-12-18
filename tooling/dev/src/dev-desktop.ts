@@ -15,11 +15,11 @@ import { repositoryRoot } from "./workspace-sources.ts";
 // (the same state directory would be rejected by the single-instance lock).
 // Cleanup relies on a watchdog: on Ctrl+C in `pnpm dev`, pnpm kills the node child process directly before exit hooks run.
 
-const DESKTOP = join(repositoryRoot, "apps/desktop");
+const DESKTOP = join(repositoryRoot, "apps/desktop-electron");
 /** Time to wait for a graceful desktop window exit before force killing. */
 const STOP_TIMEOUT_MS = 3_000;
 
-/** Path to the Electron executable from apps/desktop dependencies (default export of the `electron` package). */
+/** Path to the Electron executable from apps/desktop-electron dependencies (default export of the `electron` package). */
 function electronBinary(): string {
   const binary: unknown = createRequire(join(DESKTOP, "package.json"))("electron");
   if (typeof binary !== "string") throw new Error("Unable to locate the Electron executable.");
@@ -39,7 +39,7 @@ export function buildDesktop(): void {
       "turbo",
       "run",
       "build",
-      "--filter=@sigo/desktop...",
+      "--filter=@sigo/desktop-electron...",
       "--filter=!@sigo/web",
       "--output-logs=errors-only",
     ],

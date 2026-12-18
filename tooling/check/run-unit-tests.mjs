@@ -29,8 +29,11 @@ function readGitPaths(...args) {
 
 function isUnitTest(file) {
   // Playwright's testDir is tooling/tests and its testMatch is *.spec.ts.
+  // NSH Desktop TSX component tests under apps/desktop/src/ run via `nsh test`, not Vitest (ADR-0087 section 7).
   return (
-    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) && !/^tooling\/tests\/.+\.spec\.ts$/.test(file)
+    /\.(?:test|spec)\.[cm]?[jt]sx?$/.test(file) &&
+    !/^tooling\/tests\/.+\.spec\.ts$/.test(file) &&
+    !/^apps\/desktop\/src\/.+\.test\.tsx?$/.test(file)
   );
 }
 
@@ -172,7 +175,7 @@ function runtimeProfile() {
 const laneByTask = new Map([
   ["@sigo/web#test", "web"],
   ["@sigo/web#test:browser", "browser"],
-  ["@sigo/desktop#test", "integration"],
+  ["@sigo/desktop-electron#test", "integration"],
   ["@sigo/dev#test", "integration"],
   ["@sigo/server#test", "integration"],
   ["@sigo/relay-worker#test", "integration"],

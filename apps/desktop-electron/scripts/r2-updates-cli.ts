@@ -13,9 +13,9 @@ export interface CliDeps {
 }
 
 const USAGE = `Usage:
-  node apps/desktop/scripts/r2-updates.ts publish --dir <path> [--manifest <path>] [--bucket <name>] [--dry-run]
-  node apps/desktop/scripts/r2-updates.ts pause [--bucket <name>] [--dry-run]
-  node apps/desktop/scripts/r2-updates.ts rollback <version> [--bucket <name>] [--dry-run]
+  node apps/desktop-electron/scripts/r2-updates.ts publish --dir <path> [--manifest <path>] [--bucket <name>] [--dry-run]
+  node apps/desktop-electron/scripts/r2-updates.ts pause [--bucket <name>] [--dry-run]
+  node apps/desktop-electron/scripts/r2-updates.ts rollback <version> [--bucket <name>] [--dry-run]
 
 Environment (for live R2 access):
   CLOUDFLARE_ACCOUNT_ID          Cloudflare account ID

@@ -25,8 +25,8 @@ it("keeps server, Worker and Desktop main builds free of client state runtimes",
     "apps/relay/dist/index.js",
     "apps/self-host/dist/index.js",
     "apps/turbo-cache/dist/index.js",
-    "apps/desktop/dist/main.js",
-    "apps/desktop/dist/preload.cjs",
+    "apps/desktop-electron/dist/main.js",
+    "apps/desktop-electron/dist/preload.cjs",
   ].map((path) => resolve(path));
   for (const manifest of globSync("contexts/*/package.json")) {
     const { exports = {} } = JSON.parse(readFileSync(manifest, "utf8"));

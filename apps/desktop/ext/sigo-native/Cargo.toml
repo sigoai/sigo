@@ -1,0 +1,27 @@
+[package]
+name = "sigo-native"
+description = "Thin nshm composition root for the Sigo native Desktop app (ADR-0087)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+default = []
+# Test-only automation endpoint (ADR-0087 section 7). Never enabled in release builds.
+automation = ["tokio/net", "tokio/io-util"]
+
+[dependencies]
+nsh-core = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+nsh-platform-macos = { workspace = true }

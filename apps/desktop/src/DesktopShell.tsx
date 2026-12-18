@@ -1,0 +1,39 @@
+import { type Accessor, Text, View } from "nsh";
+import { type ShellSnapshot, SigoShell } from "sigo-native";
+
+import { desktopShellMetadata } from "./shell-state.ts";
+
+const metadata = desktopShellMetadata();
+
+export interface DesktopShellProps {
+  readonly snapshot: Accessor<ShellSnapshot>;
+}
+
+export function DesktopShell(props: DesktopShellProps) {
+  return (
+    <View testID="desktop-shell-root" class="flex-1 items-center justify-center gap-3 p-6">
+      <Text testID="desktop-shell-title" class="font-semibold">
+        {() => props.snapshot().windowTitle}
+      </Text>
+      <Text testID="desktop-shell-status">{() => props.snapshot().statusLabel}</Text>
+      <Text testID="desktop-shell-counter">
+        {() => `Counter: ${props.snapshot().counter} (rev ${props.snapshot().revision})`}
+      </Text>
+      <Text testID="desktop-shell-runtime">
+        {() =>
+          `Runtime: ${props.snapshot().runtimeReady ? "ready" : "starting"} | Commands: ${metadata.commandsPackage}`
+        }
+      </Text>
+      <View
+        testID="desktop-shell-increment"
+        role="button"
+        class="rounded-md px-3 py-2"
+        onPress={() => {
+          void SigoShell.increment();
+        }}
+      >
+        <Text>Increment</Text>
+      </View>
+    </View>
+  );
+}

@@ -16,7 +16,7 @@ esac
 
 # Desktop packages the Web build output (including wasm libghostty-vt and the wgpu renderer) plus `@parcel/watcher` prebuilt N-API binaries (unpacked into app.asar.unpacked by electron-builder; no node-gyp rebuild needed).
 if [[ ! -s ../web/dist/index.html ]]; then
-  echo "Missing Web build output. Build desktop dependencies first (pnpm exec turbo run build --filter=@sigo/desktop...)." >&2
+  echo "Missing Web build output. Build desktop dependencies first (pnpm exec turbo run build --filter=@sigo/desktop-electron...)." >&2
   exit 1
 fi
 

@@ -69,7 +69,7 @@ cmd_desktop() {
   local root="${1:-}"
   load "$root"
   local desktop
-  desktop="$(repo_root)/apps/desktop"
+  desktop="$(repo_root)/apps/desktop-electron"
   [ -f "$desktop/dist/main.js" ] || die "先在仓库根目录跑 pnpm build"
   # Fresh worktrees lack the Electron runtime; the first require downloads it.
   (cd "$desktop" && node -p "require('electron')" >/dev/null)

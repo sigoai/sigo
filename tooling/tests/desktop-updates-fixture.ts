@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import type { ElectronApplication, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 
-const desktopEntryUrl = new URL("../../apps/desktop/package.json", import.meta.url);
+const desktopEntryUrl = new URL("../../apps/desktop-electron/package.json", import.meta.url);
 const desktopPkgPath = fileURLToPath(desktopEntryUrl);
 
 export function manifestBody(version = "0.2.0", mode: "auto" | "manual" = "auto") {
@@ -28,7 +28,7 @@ export function manifestBody(version = "0.2.0", mode: "auto" | "manual" = "auto"
 }
 
 /**
- * Installs a controllable mock on the `electron-updater` singleton loaded by `@sigo/desktop` so
+ * Installs a controllable mock on the `electron-updater` singleton loaded by `@sigo/desktop-electron` so
  * unpackaged Desktop E2E can drive real `createElectronUpdaterAdapter()` -> `DesktopUpdates` ->
  * `QuitGuard` -> IPC -> Settings UI and Sigo menu transitions without touching production code.
  */

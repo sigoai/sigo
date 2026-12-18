@@ -1,0 +1,182 @@
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+import { startCore, waitForProcessesExit } from "./core-fixture.ts";
+import {
+  AutomationRpcError,
+  ensureReleaseAppBinary,
+  launchNativeDesktop,
+  type NativeDesktopSession,
+} from "./desktop-native-fixture.ts";
+
+// Native NSH Desktop automation seam smoke spec (ADR-0087 section 7, SIGO-1046).
+// Drives the packaged Apple Silicon macOS app over its test-only Unix socket endpoint and proves
+// release builds strip the automation endpoint completely.
+
+test.describe("native NSH desktop automation seam @desktop-native", () => {
+  test.skip(
+    process.platform !== "darwin" || process.arch !== "arm64",
+    "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
+  );
+
+  let root: string | undefined;
+  let session: NativeDesktopSession | undefined;
+
+  test.afterEach(async () => {
+    if (session) {
+      await session.close();
+      session = undefined;
+    }
+    if (root) {
+      rmSync(root, { recursive: true, force: true });
+      root = undefined;
+    }
+  });
+
+  test("launches packaged automation app, drives typed intents & hooks, and shuts down cleanly", async () => {
+    root = mkdtempSync(join(tmpdir(), "sigo-native-smoke-"));
+    const core = process.env.SIGO_TEST_HC ? await startCore(root, "native-smoke") : undefined;
+    try {
+      session = await launchNativeDesktop(root, {
+        ...(core && { coreSocket: core.socketPath }),
+      });
+
+      const health = await session.client.health();
+      expect(health.protocol).toBe("sigo.automation.v1");
+      expect(health.pid).toBe(session.pid);
+      expect(health.runtimeReady).toBe(true);
+      expect(health.capabilities).toEqual(
+        expect.arrayContaining([
+          "workbench.snapshot",
+          "workbench.dispatchIntent",
+          "pane.gridText",
+          "webview.eval",
+          "test.keychain",
+          "test.externalUrls",
+          "test.deepLink",
+          "test.loginItem",
+          "test.quitDialog",
+          "test.tray",
+          "test.motion",
+          "app.quit",
+        ]),
+      );
+
+      // Initial snapshot reflects isolated test launch defaults.
+      const initial = await session.client.snapshot();
+      expect(initial.windowTitle).toBe("Sigo");
+      expect(initial.statusLabel).toBe("Workbench ready");
+      expect(initial.counter).toBe(0);
+      expect(initial.reducedMotion).toBe(true);
+      expect(initial.runtimeReady).toBe(true);
+      expect(initial.automationActive).toBe(true);
+
+      // Typed intents mutate Rust state and advance snapshot revision.
+      const afterInc = await session.client.dispatchIntent({ type: "incrementCounter" });
+      expect(afterInc.counter).toBe(1);
+      expect(afterInc.revision).toBeGreaterThan(initial.revision);
+
+      const afterLabel = await session.client.dispatchIntent({
+        type: "setStatusLabel",
+        label: "Observing",
+      });
+      expect(afterLabel.statusLabel).toBe("Observing");
+
+      // External URL validation rejects file:// and captures https://.
+      await expect(
+        session.client.dispatchIntent({ type: "openExternal", url: "file:///etc/passwd" }),
+      ).rejects.toBeInstanceOf(AutomationRpcError);
+
+      await session.client.dispatchIntent({
+        type: "openExternal",
+        url: "https://sigo.sh/docs",
+      });
+      expect(await session.client.externalUrls()).toEqual(["https://sigo.sh/docs"]);
+
+      // Deep-link delivery hook.
+      const afterDeepLink = await session.client.injectDeepLink("sigo://auth/callback?code=abc");
+      expect(afterDeepLink.lastDeepLink).toBe("sigo://auth/callback?code=abc");
+
+      // Isolated test keychain persists only to the temp file, never macOS Keychain.
+      await session.client.keychainSet("account-bearer", "tok_smoke_test");
+      expect(await session.client.keychainGet("account-bearer")).toBe("tok_smoke_test");
+      expect(readFileSync(session.keychainFile, "utf8")).toContain("tok_smoke_test");
+      expect(await session.client.keychainDelete("account-bearer")).toBe(true);
+      expect(await session.client.keychainGet("account-bearer")).toBeNull();
+
+      // Login-item, tray probe, reduced motion, and quit dialog hooks.
+      expect(await session.client.loginItem()).toBe(false);
+      expect(await session.client.setLoginItem(true)).toBe(true);
+      expect(await session.client.setReducedMotion(false)).toBe(false);
+
+      const tray = await session.client.traySnapshot();
+      expect(tray.labels).toEqual(["Open Sigo", "Quit Sigo"]);
+      const afterTray = await session.client.clickTray("open-sigo");
+      expect(afterTray.statusLabel).toBe("Tray action: open-sigo");
+
+      await session.client.dispatchIntent({ type: "requestQuit", reason: "Active agents running" });
+      const dialogs = await session.client.quitDialogs();
+      expect(dialogs).toHaveLength(1);
+      expect(dialogs[0]?.answer).toBeNull();
+      await session.client.answerQuitDialog("cancel");
+      expect((await session.client.quitDialogs())[0]?.answer).toBe("cancel");
+
+      // Pane grid and Web surface hooks return structured errors before panes/webviews mount.
+      await expect(session.client.paneGridText("pane-1")).rejects.toMatchObject({
+        data: { code: "pane_not_found" },
+      });
+      await expect(session.client.evalWebSurface("document.title")).rejects.toMatchObject({
+        data: { code: "webview_not_mounted" },
+      });
+
+      // Clean shutdown via automation app.quit.
+      await session.close();
+      session = undefined;
+    } finally {
+      if (core) await core.stop();
+    }
+  });
+
+  test("release packaged app strips the automation endpoint symbols and ignores SIGO_AUTOMATION_SOCKET", async () => {
+    const releaseBinary = ensureReleaseAppBinary();
+    const binaryBytes = readFileSync(releaseBinary);
+
+    // Neither the protocol marker nor the socket env var exists in release binaries.
+    expect(binaryBytes.includes(Buffer.from("sigo.automation.v1"))).toBe(false);
+    expect(binaryBytes.includes(Buffer.from("SIGO_AUTOMATION_SOCKET"))).toBe(false);
+
+    // Launching the release binary with SIGO_AUTOMATION_SOCKET set must not bind the socket.
+    root = mkdtempSync(join(tmpdir(), "sigo-native-release-"));
+    const socketPath = join(root, "automation.sock");
+    const child = spawn(releaseBinary, [], {
+      cwd: root,
+      env: {
+        HOME: root,
+        PATH: process.env.PATH ?? "",
+        SIGO_STATE_DIR: join(root, "state"),
+        SIGO_AUTOMATION_SOCKET: socketPath,
+      },
+      stdio: "ignore",
+    });
+    const pid = child.pid;
+    expect(pid).toBeDefined();
+    try {
+      await new Promise((r) => setTimeout(r, 1_500));
+      expect(existsSync(socketPath)).toBe(false);
+    } finally {
+      child.kill("SIGTERM");
+      if (pid !== undefined) {
+        try {
+          await waitForProcessesExit([pid], "release desktop SIGTERM");
+        } catch {
+          child.kill("SIGKILL");
+          await waitForProcessesExit([pid], "release desktop SIGKILL");
+        }
+      }
+    }
+  });
+});
