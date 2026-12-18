@@ -92,11 +92,11 @@ pub use types::{
     DEFAULT_NEW_TASK_STATUS_ID, DOCUMENTS_COLLECTION, GET_DOCUMENT_QUERY, MOVE_TASK_MUTATION,
     PROJECT_EVENTS_COLLECTION, PROJECTS_COLLECTION, REPLICA_DATABASE_FILE, StoredProjectProjection,
     TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskListRow,
-    TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow,
+    TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
     UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument,
     WorkspaceDocumentListItem, WorkspaceReplicaScope, default_task_statuses,
     format_task_identifier, is_replica_collection, is_valid_iso_date, is_valid_workspace_key,
-    parse_task_identifier, workspace_scope_key,
+    parse_task_identifier, resolve_task_status, workspace_scope_key,
 };
 
 /// The `workspace-replica.sqlite` schema plan owned by this crate.

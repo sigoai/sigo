@@ -51,6 +51,18 @@ message TaskStatusEntry {
   string anchor = 5;
   bool has_anchor = 6;
   bool is_default = 7;
+  string name_key = 8;
+  string description = 9;
+  string color = 10;
+  repeated string roles = 11;
+  bool has_merged_into_id = 12;
+  string merged_into_id = 13;
+  bool has_deleted_at = 14;
+  int64 deleted_at = 15 [jstype = JS_NUMBER];
+  string created_by = 16;
+  string updated_by = 17;
+  int64 created_at = 18 [jstype = JS_NUMBER];
+  int64 updated_at = 19 [jstype = JS_NUMBER];
 }
 
 message TaskEntry {

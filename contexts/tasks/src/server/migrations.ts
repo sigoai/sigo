@@ -9,6 +9,7 @@ import {
   taskLabelGroupsSql,
   taskLabelRestoreUndoSql,
 } from "./task-label-migration.ts";
+import { migrateTaskStatuses } from "./task-status-migration.ts";
 import { rebuildOrderedTasksSql } from "./task-tree-migration.ts";
 
 // Forward-only SQLite migrations for the Tasks content module inside `WorkspaceStore` (ADR-0059).
@@ -270,5 +271,10 @@ export const TASKS_DO_MIGRATIONS: NamespaceMigrationSet = {
       `,
     },
     { version: 20, name: "task_label_restore_undo", sql: taskLabelRestoreUndoSql },
+    {
+      version: 21,
+      name: "task_statuses_roles_and_fields",
+      sql: migrateTaskStatuses,
+    },
   ],
 };

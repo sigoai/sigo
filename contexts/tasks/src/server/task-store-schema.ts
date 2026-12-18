@@ -2,19 +2,14 @@ import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import {
-  DEFAULT_NEW_TASK_STATUS_ID,
-  DEFAULT_TASK_STATUSES,
   formatTaskIdentifier,
   taskDescriptionSourceSchema,
   taskEventKindSchema,
   taskEventPayloadSchema,
   taskLabelIdsSchema,
   taskPrioritySchema,
-  taskStatusAnchorSchema,
-  taskStatusCategorySchema,
   type TaskEvent,
   type TaskRow,
-  type TaskStatusRow,
 } from "../contract.ts";
 import { taskLabelIdsSql } from "./task-label-records.ts";
 
@@ -28,15 +23,6 @@ export function taskPurgeAlarmOwner(taskId: string): string {
 }
 
 export { TASK_NUMBER_COUNTER };
-
-const storedStatusRowSchema = z.object({
-  id: z.string(),
-  name: z.string(),
-  category: taskStatusCategorySchema,
-  position: z.number().int(),
-  anchor: taskStatusAnchorSchema.nullable(),
-  is_default: z.number().int(),
-});
 
 const storedTaskRowSchema = z.object({
   id: z.string(),
@@ -108,18 +94,6 @@ export const TASK_SELECT_COLUMNS: string = `
   sort_key, delete_root_id, position_operation_id, ${taskLabelIdsSql("tasks.id")},
   created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
 `;
-
-export function toStatusRow(raw: Record<string, unknown>): TaskStatusRow {
-  const row = storedStatusRowSchema.parse(raw);
-  return {
-    id: row.id,
-    name: row.name,
-    category: row.category,
-    position: row.position,
-    anchor: row.anchor,
-    isDefault: row.is_default === 1,
-  };
-}
 
 function isTaskPriorityValue(value: unknown): value is TaskRow["priority"] {
   return (
@@ -262,40 +236,15 @@ export function toTaskEvent(raw: Record<string, unknown>): TaskEvent {
   };
 }
 
-export function seedDefaultStatuses(tx: SqliteExecutor, now: number): void {
-  for (const status of DEFAULT_TASK_STATUSES) {
-    tx.run(
-      `INSERT OR IGNORE INTO task_statuses (id, name, category, position, anchor, is_default, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      status.id,
-      status.name,
-      status.category,
-      status.position,
-      status.anchor,
-      status.isDefault ? 1 : 0,
-      now,
-    );
-  }
-}
-
-export function ensureStatusesPresent(tx: SqliteExecutor, now: number): void {
-  const existing = tx.get("SELECT id FROM task_statuses LIMIT 1");
-  if (!existing) seedDefaultStatuses(tx, now);
-}
-
-export function readStatusById(tx: SqliteExecutor, statusId: string): TaskStatusRow | null {
-  const raw = tx.get(
-    "SELECT id, name, category, position, anchor, is_default FROM task_statuses WHERE id = ?",
-    statusId,
-  );
-  return raw ? toStatusRow(raw) : null;
-}
-
-export function readDefaultStatusId(tx: SqliteExecutor): string {
-  const raw = tx.get("SELECT id FROM task_statuses WHERE is_default = 1 LIMIT 1");
-  if (raw && typeof raw["id"] === "string") return raw["id"];
-  return DEFAULT_NEW_TASK_STATUS_ID;
-}
+export {
+  ensureStatusesPresent,
+  readDefaultStatusId,
+  readStatusById,
+  readTaskStatusRoleStatusId,
+  readTaskStatuses,
+  seedDefaultStatuses,
+  toStatusRow,
+} from "./task-status-records.ts";
 
 export function readStoredTask(tx: SqliteExecutor, id: string): StoredTaskRow | null {
   const raw = tx.get(`SELECT ${TASK_SELECT_COLUMNS} FROM tasks WHERE id = ?`, id);

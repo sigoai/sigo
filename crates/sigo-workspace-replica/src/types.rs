@@ -210,15 +210,87 @@ impl TaskStatusCategory {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatusRole {
+    NewTask,
+    WorkStarted,
+    ReviewRequested,
+    ChangesRequested,
+    Accepted,
+    Canceled,
+    Duplicate,
+}
+
+impl TaskStatusRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NewTask => "new_task",
+            Self::WorkStarted => "work_started",
+            Self::ReviewRequested => "review_requested",
+            Self::ChangesRequested => "changes_requested",
+            Self::Accepted => "accepted",
+            Self::Canceled => "canceled",
+            Self::Duplicate => "duplicate",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "new_task" => Some(Self::NewTask),
+            "work_started" => Some(Self::WorkStarted),
+            "review_requested" => Some(Self::ReviewRequested),
+            "changes_requested" => Some(Self::ChangesRequested),
+            "accepted" => Some(Self::Accepted),
+            "canceled" => Some(Self::Canceled),
+            "duplicate" => Some(Self::Duplicate),
+            _ => None,
+        }
+    }
+
+    pub fn allowed_categories(self) -> &'static [TaskStatusCategory] {
+        match self {
+            Self::NewTask => &[TaskStatusCategory::Backlog, TaskStatusCategory::Unstarted],
+            Self::WorkStarted | Self::ReviewRequested | Self::ChangesRequested => {
+                &[TaskStatusCategory::Started]
+            }
+            Self::Accepted => &[TaskStatusCategory::Completed],
+            Self::Canceled | Self::Duplicate => &[TaskStatusCategory::Canceled],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TaskStatusRow {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub name_key: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub color: String,
     pub category: TaskStatusCategory,
     pub position: i64,
+    #[serde(default)]
+    pub roles: Vec<TaskStatusRole>,
+    #[serde(default)]
+    pub merged_into_id: Option<String>,
+    #[serde(default)]
+    pub deleted_at: Option<i64>,
+    #[serde(default)]
     pub anchor: Option<String>,
+    #[serde(default)]
     pub is_default: bool,
+    #[serde(default)]
+    pub created_by: String,
+    #[serde(default)]
+    pub updated_by: String,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
 }
 
 pub fn default_task_statuses() -> Vec<TaskStatusRow> {
@@ -226,68 +298,167 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
         TaskStatusRow {
             id: "status_backlog".to_owned(),
             name: "Backlog".to_owned(),
+            name_key: "backlog".to_owned(),
+            description: String::new(),
+            color: "label-gray".to_owned(),
             category: TaskStatusCategory::Backlog,
             position: 0,
+            roles: Vec::new(),
+            merged_into_id: None,
+            deleted_at: None,
             anchor: None,
             is_default: false,
+            created_by: String::new(),
+            updated_by: String::new(),
+            created_at: 0,
+            updated_at: 0,
         },
         TaskStatusRow {
             id: "status_planned".to_owned(),
             name: "Planned".to_owned(),
+            name_key: "planned".to_owned(),
+            description: String::new(),
+            color: "label-gray".to_owned(),
             category: TaskStatusCategory::Unstarted,
             position: 0,
+            roles: vec![TaskStatusRole::NewTask],
+            merged_into_id: None,
+            deleted_at: None,
             anchor: None,
             is_default: true,
+            created_by: String::new(),
+            updated_by: String::new(),
+            created_at: 0,
+            updated_at: 0,
         },
         TaskStatusRow {
             id: "status_in_progress".to_owned(),
             name: "In progress".to_owned(),
+            name_key: "in progress".to_owned(),
+            description: String::new(),
+            color: "label-yellow".to_owned(),
             category: TaskStatusCategory::Started,
             position: 0,
+            roles: vec![TaskStatusRole::WorkStarted],
+            merged_into_id: None,
+            deleted_at: None,
             anchor: Some("in_progress".to_owned()),
             is_default: false,
+            created_by: String::new(),
+            updated_by: String::new(),
+            created_at: 0,
+            updated_at: 0,
         },
         TaskStatusRow {
             id: "status_in_review".to_owned(),
             name: "In review".to_owned(),
+            name_key: "in review".to_owned(),
+            description: String::new(),
+            color: "label-blue".to_owned(),
             category: TaskStatusCategory::Started,
             position: 1,
+            roles: vec![TaskStatusRole::ReviewRequested],
+            merged_into_id: None,
+            deleted_at: None,
             anchor: Some("in_review".to_owned()),
             is_default: false,
+            created_by: String::new(),
+            updated_by: String::new(),
+            created_at: 0,
+            updated_at: 0,
         },
         TaskStatusRow {
             id: "status_changes_requested".to_owned(),
             name: "Changes requested".to_owned(),
+            name_key: "changes requested".to_owned(),
+            description: String::new(),
+            color: "label-red".to_owned(),
             category: TaskStatusCategory::Started,
             position: 2,
+            roles: vec![TaskStatusRole::ChangesRequested],
+            merged_into_id: None,
+            deleted_at: None,
             anchor: Some("changes_requested".to_owned()),
             is_default: false,
+            created_by: String::new(),
+            updated_by: String::new(),
+            created_at: 0,
+            updated_at: 0,
         },
         TaskStatusRow {
             id: "status_accepted".to_owned(),
             name: "Accepted".to_owned(),
+            name_key: "accepted".to_owned(),
+            description: String::new(),
+            color: "label-green".to_owned(),
             category: TaskStatusCategory::Completed,
             position: 0,
+            roles: vec![TaskStatusRole::Accepted],
+            merged_into_id: None,
+            deleted_at: None,
             anchor: Some("accepted".to_owned()),
             is_default: false,
+            created_by: String::new(),
+            updated_by: String::new(),
+            created_at: 0,
+            updated_at: 0,
         },
         TaskStatusRow {
             id: "status_canceled".to_owned(),
             name: "Canceled".to_owned(),
+            name_key: "canceled".to_owned(),
+            description: String::new(),
+            color: "label-gray".to_owned(),
             category: TaskStatusCategory::Canceled,
             position: 0,
+            roles: vec![TaskStatusRole::Canceled],
+            merged_into_id: None,
+            deleted_at: None,
             anchor: Some("canceled".to_owned()),
             is_default: false,
+            created_by: String::new(),
+            updated_by: String::new(),
+            created_at: 0,
+            updated_at: 0,
         },
         TaskStatusRow {
             id: "status_duplicate".to_owned(),
             name: "Duplicate".to_owned(),
+            name_key: "duplicate".to_owned(),
+            description: String::new(),
+            color: "label-gray".to_owned(),
             category: TaskStatusCategory::Canceled,
             position: 1,
+            roles: vec![TaskStatusRole::Duplicate],
+            merged_into_id: None,
+            deleted_at: None,
             anchor: Some("duplicate".to_owned()),
             is_default: false,
+            created_by: String::new(),
+            updated_by: String::new(),
+            created_at: 0,
+            updated_at: 0,
         },
     ]
+}
+
+/// Follows `merged_into_id` from a stored status reference to a live, non-merged status.
+pub fn resolve_task_status<'a>(
+    status_id: &str,
+    statuses: &'a [TaskStatusRow],
+) -> Option<&'a TaskStatusRow> {
+    let mut visited = std::collections::HashSet::new();
+    let mut current = statuses.iter().find(|status| status.id == status_id)?;
+    loop {
+        if !visited.insert(current.id.as_str()) {
+            return None;
+        }
+        if current.deleted_at.is_none() && current.merged_into_id.is_none() {
+            return Some(current);
+        }
+        let next_id = current.merged_into_id.as_deref()?;
+        current = statuses.iter().find(|status| status.id == next_id)?;
+    }
 }
 
 /// Full Task row matching `taskRowSchema`.
