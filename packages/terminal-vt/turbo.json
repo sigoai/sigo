@@ -3,6 +3,7 @@
   "extends": ["//"],
   "tasks": {
     "build": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/tooling/ghostty/**"],
       "outputs": ["dist/**"],
       "env": ["SIGO_TERMINAL_VT_PREBUILT", "SIGO_TERMINAL_VT_PREBUILD_BASE", "CI", "GHOSTTY_SRC"],
       "passThroughEnv": ["XDG_CACHE_HOME"]

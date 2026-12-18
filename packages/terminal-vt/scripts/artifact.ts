@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 
 import { z } from "zod";
 
-import { sha256 } from "../src/ghostty-toolchain.ts";
+import { sha256 } from "../../../tooling/ghostty/toolchain.ts";
 
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
 const wasmManifest: z.ZodObject<{

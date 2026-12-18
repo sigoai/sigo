@@ -6,13 +6,9 @@
 // `--update`: write the current build input and artifact digests back to wasm.json.
 // `--asset <dir>`: save an extra release artifact `<dir>/ghostty-vt.wasm` and print sha256 (used by release workflow).
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-import {
-  packageRoot,
-  prepareGhosttyZig,
-  readGhosttyPin,
-  sha256,
-} from "../src/ghostty-toolchain.ts";
+import { prepareGhosttyZig, readGhosttyPin, sha256 } from "../../../tooling/ghostty/toolchain.ts";
 import {
   fetchPrebuild,
   publish,
@@ -22,6 +18,8 @@ import {
   writeManifest,
 } from "./artifact.ts";
 import { buildInputsSha256, compileWasm, prepareSource } from "./toolchain.ts";
+
+const packageRoot = fileURLToPath(new URL("..", import.meta.url));
 
 const output = join(packageRoot, "dist", "ghostty-vt.wasm");
 const inputsSha256 = buildInputsSha256();

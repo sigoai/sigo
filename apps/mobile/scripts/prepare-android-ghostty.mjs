@@ -20,8 +20,7 @@ import {
   prepareGhosttyZig,
   readGhosttyPin,
   sha256,
-} from "@sigo/terminal-vt/ghostty-toolchain";
-
+} from "../../../tooling/ghostty/toolchain.ts";
 import { installMobileGhosttyPrebuild } from "./mobile-ghostty-prebuild.mjs";
 
 const androidTargets = [

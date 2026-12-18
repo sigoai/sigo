@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
-import { readGhosttyPin, sha256 } from "@sigo/terminal-vt/ghostty-toolchain";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { readGhosttyPin, sha256 } from "../../../tooling/ghostty/toolchain.ts";
 import {
   mobileGhosttyAssetName,
   mobileGhosttyBuildKey,

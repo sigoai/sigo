@@ -234,7 +234,10 @@ describe.each(CONFIGS)("单画布展示（$backend）", ({ backend }) => {
 
     // Deliver newly discovered local font bytes (bold face registered as Regular so glyph stroke coverage increases deterministically).
     const boldFontResponse = await fetch(
-      new URL("../crates/renderer/fonts/JetBrainsMono-Bold.ttf", import.meta.url).href,
+      new URL(
+        "../../../crates/sigo-terminal-renderer/fonts/JetBrainsMono-Bold.ttf",
+        import.meta.url,
+      ).href,
     );
     const boldBlob = await boldFontResponse.blob();
     const renderedA = paneA1.pane.whenRendered(AbortSignal.timeout(5000));

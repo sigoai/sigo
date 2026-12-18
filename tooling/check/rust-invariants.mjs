@@ -16,6 +16,10 @@ const UNSAFE_ROOTS = {
     "#![deny(clippy::undocumented_unsafe_blocks)]",
     "#![deny(unsafe_op_in_unsafe_fn)]",
   ],
+  "crates/sigo-vt-sys/src/lib.rs": [
+    "#![deny(clippy::undocumented_unsafe_blocks)]",
+    "#![deny(unsafe_op_in_unsafe_fn)]",
+  ],
   // Only the Linux musl mimalloc setup.
   "crates/sigo/src/main.rs": [
     '#![cfg_attr(not(all(target_os = "linux", target_env = "musl")), forbid(unsafe_code))]',
@@ -746,6 +750,9 @@ const CRATE_LAYERS = {
   "sigo-rpc": 1,
   "sigo-service-client": 1,
   "sigo-store": 1,
+  "sigo-terminal-renderer": 1,
+  "sigo-vt": 1,
+  "sigo-vt-sys": 1,
 
   // Layer 2 -- Control-Plane Contract and Shared Host Core
   "sigo-protocol": 2,
@@ -783,12 +790,20 @@ const RUNTIME_DOMAIN_CRATES = [
   "sigo-bots",
 ];
 
-/** Explicitly forbidden cross-process and cross-boundary edges (ADR-0082 sections 1 & 5). */
+const DESKTOP_CLIENT_L1_CRATES = ["sigo-terminal-renderer", "sigo-vt", "sigo-vt-sys"];
+
+/** Explicitly forbidden cross-process and cross-boundary edges (ADR-0082 sections 1 & 5, ADR-0087 §3). */
 const FORBIDDEN_DAG_EDGES = new Set([
   "sigo-daemon -> sigo-runtime",
   "sigo-daemon -> sigo-cli",
   "sigo-daemon -> sigo",
   ...RUNTIME_DOMAIN_CRATES.map((crate) => `sigo-daemon -> ${crate}`),
+  ...DESKTOP_CLIENT_L1_CRATES.flatMap((crate) => [
+    `sigo-daemon -> ${crate}`,
+    `sigo-runtime -> ${crate}`,
+    `sigo-cli -> ${crate}`,
+    `sigo -> ${crate}`,
+  ]),
   "sigo-runtime -> sigo-daemon",
   "sigo-runtime -> sigo-cli",
   "sigo-runtime -> sigo",
@@ -801,8 +816,9 @@ const FORBIDDEN_DAG_EDGES = new Set([
 const ALLOWED_SAME_LAYER_EDGES = new Set([
   // Layer 0b -> Layer 0a
   "sigo-platform -> sigo-types",
-  // Layer 1 transport stack
+  // Layer 1 transport and VT stack
   "sigo-rpc -> sigo-channel",
+  "sigo-vt -> sigo-vt-sys",
   // Layer 2 host core on top of protocol contracts
   "sigo-host-core -> sigo-protocol",
   // Layer 3 allowlisted unidirectional domain edges

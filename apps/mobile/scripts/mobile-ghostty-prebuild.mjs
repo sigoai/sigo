@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 
-import { ghosttyBuildKey, ghosttyCacheRoot, sha256 } from "@sigo/terminal-vt/ghostty-toolchain";
+import { ghosttyBuildKey, ghosttyCacheRoot, sha256 } from "../../../tooling/ghostty/toolchain.ts";
 
 export const androidAbis = ["arm64-v8a", "x86_64"];
 export const androidSharedLibraries = androidAbis.map((abi) => `${abi}/libexpolibghostty.so`);

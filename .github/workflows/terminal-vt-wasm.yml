@@ -1,6 +1,6 @@
 name: Terminal VT wasm
 # Wasm build of libghostty-vt (ADR-0028): builds on both Linux and macOS from the pinned Ghostty commit,
-# search and kitty graphics patches, and packages/terminal-vt/zig/sigo_vt.zig, verifying sha256 against wasm.json in CI
+# search and kitty graphics patches, and tooling/ghostty/zig/sigo_vt.zig, verifying sha256 against wasm.json in CI
 # (mismatches fail fast as non-reproducible). Manual dispatch with a release tag (e.g. terminal-vt-v0.1.0)
 # publishes the artifact to a matching GitHub Release for local builds without Zig.
 on:
@@ -11,22 +11,16 @@ on:
         required: false
   pull_request:
     paths:
-      - "packages/terminal-vt/zig/**"
+      - "tooling/ghostty/**"
       - "packages/terminal-vt/scripts/**"
-      - "packages/terminal-vt/src/ghostty-toolchain.ts"
-      - "packages/terminal-vt/patches/**"
-      - "packages/terminal-vt/ghostty.json"
       - "packages/terminal-vt/wasm.json"
       - ".github/workflows/terminal-vt-wasm.yml"
       - ".github/actions/setup-terminal-vt/action.yml"
   push:
     branches: [main]
     paths:
-      - "packages/terminal-vt/zig/**"
+      - "tooling/ghostty/**"
       - "packages/terminal-vt/scripts/**"
-      - "packages/terminal-vt/src/ghostty-toolchain.ts"
-      - "packages/terminal-vt/patches/**"
-      - "packages/terminal-vt/ghostty.json"
       - "packages/terminal-vt/wasm.json"
       - ".github/workflows/terminal-vt-wasm.yml"
       - ".github/actions/setup-terminal-vt/action.yml"

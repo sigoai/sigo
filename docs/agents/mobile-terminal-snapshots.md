@@ -15,7 +15,7 @@ Both platforms recognize inline transcript writes inside a synchronized update w
 
 ## Native builds
 
-The iOS, Android, and EAS entrypoints all run `node apps/mobile/scripts/prepare-ghostty.mjs <platform>` before Expo builds the app. [ghostty.json](../../packages/terminal-vt/ghostty.json) pins the source commit, Zig version, and ordered patches shared with WebAssembly. Its `mobilePrebuilds` entry pins the build identity and archive SHA-256 for each mobile platform. The Android identity also covers the JNI bridge and its NDK/CMake build inputs.
+The iOS, Android, and EAS entrypoints all run `node apps/mobile/scripts/prepare-ghostty.mjs <platform>` before Expo builds the app. [ghostty.json](../../tooling/ghostty/ghostty.json) pins the source commit, Zig version, and ordered patches shared with WebAssembly and Desktop. Its `mobilePrebuilds` entry pins the build identity and archive SHA-256 for each mobile platform. The Android identity also covers the JNI bridge and its NDK/CMake build inputs.
 
 Matching binaries are downloaded before the source builder runs. Android packages the released `libexpolibghostty.so` for arm64-v8a and x86_64. iOS uses `GhosttyKit.xcframework` with device and simulator slices. Verified archive downloads are cached under `ghostty-native-prebuilds` in `~/.cache/sigo` (or `$XDG_CACHE_HOME/sigo`). An archive with the wrong digest or missing files stops the build.
 

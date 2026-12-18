@@ -49,8 +49,7 @@ function rustWorkspace() {
   const crate = (name, dependencies = "") =>
     `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2024"\n${dependencies}`;
   return {
-    "Cargo.toml":
-      '[workspace]\nresolver = "3"\nmembers = ["crates/*", "packages/terminal-renderer/crates/*"]\n',
+    "Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n',
     "crates/sigo/Cargo.toml": crate(
       "sigo",
       '[dependencies]\nsigo-daemon = { path = "../sigo-daemon" }\n',
@@ -60,8 +59,8 @@ function rustWorkspace() {
     "crates/sigo-daemon/src/lib.rs": "",
     "crates/unlinked/Cargo.toml": crate("unlinked"),
     "crates/unlinked/src/lib.rs": "",
-    "packages/terminal-renderer/crates/renderer/Cargo.toml": crate("sigo-terminal-renderer"),
-    "packages/terminal-renderer/crates/renderer/src/lib.rs": "",
+    "crates/sigo-terminal-renderer/Cargo.toml": crate("sigo-terminal-renderer"),
+    "crates/sigo-terminal-renderer/src/lib.rs": "",
     "packages/terminal-renderer/package.json": { name: "@sigo/terminal-renderer" },
   };
 }
@@ -530,7 +529,7 @@ test.each([
   ["crates/sigo/src/main.rs", BINARY_JOBS],
   ["crates/sigo-daemon/src/lib.rs", BINARY_JOBS],
   ["crates/unlinked/src/lib.rs", CHECK_JOBS],
-  ["packages/terminal-renderer/crates/renderer/src/lib.rs", RENDERER_JOBS],
+  ["crates/sigo-terminal-renderer/src/lib.rs", RENDERER_JOBS],
 ])("selects the jobs that the crates affected by %s need", (file, expectedJobs) => {
   const repo = repository();
   const workspace = rustWorkspace();

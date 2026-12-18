@@ -1,6 +1,6 @@
 // Interactive overlay for external renderers (SIGO-185): packs view-owned selection, hovered link, scrollbar, preedit, and scrollback position into
 // `ExternalRendererOverlay`. See model.ts for encoding; Rust decoding lives in
-// packages/terminal-renderer/crates/renderer/src/overlay.rs - keep both sides in sync when changing either.
+// crates/sigo-terminal-renderer/src/overlay.rs - keep both sides in sync when changing either.
 import type { Preedit } from "./input/backend.ts";
 import { layoutPreedit } from "./input/preedit-layout.ts";
 import type {

@@ -12,16 +12,18 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import {
   ghosttyBuildKey,
-  packageRoot,
+  ghosttyToolchainRoot,
   prepareGhosttySource,
   readGhosttyPin,
   sha256,
-} from "../src/ghostty-toolchain.ts";
+} from "../../../tooling/ghostty/toolchain.ts";
 
-const extensionPath = join(packageRoot, "zig", "sigo_vt.zig");
+const packageRoot = fileURLToPath(new URL("..", import.meta.url));
+const extensionPath = join(ghosttyToolchainRoot, "zig", "sigo_vt.zig");
 
 /** Hook point in lib_vt.zig where the wasm extension is attached: right after the last wasm allocator export. */
 const HOOK_AFTER =

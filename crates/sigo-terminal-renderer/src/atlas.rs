@@ -58,6 +58,13 @@ pub trait Rasterizer {
         width: u16,
         height: u16,
     ) -> Option<Bitmap>;
+
+    /// Returns `true` when the last [`Self::rasterize`] call produced a temporary placeholder
+    /// because the real glyph is still being rasterized off-thread. The renderer never caches
+    /// placeholder entries in [`Atlas`], so the next rebuild of that row asks again once ready.
+    fn last_was_placeholder(&mut self) -> bool {
+        false
+    }
 }
 
 /// Identifies a glyph inside the atlas.

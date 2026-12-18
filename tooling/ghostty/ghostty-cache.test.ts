@@ -5,7 +5,12 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { prepareGhosttySource, prepareGhosttyZig, sha256 } from "../src/ghostty-toolchain.ts";
+import {
+  prepareGhosttySource,
+  prepareGhosttyZig,
+  sha256,
+  zigTargetForCargoTriple,
+} from "./toolchain.ts";
 
 let root: string;
 const commit = "a".repeat(40);
@@ -46,7 +51,7 @@ it("uses the newly pinned archive when its digest changes for the same commit", 
   expect(readFileSync(join(first, "build.zig"), "utf8")).toBe("original");
 
   const second = join(root, "second-build");
-  await prepareGhosttySource(second, updated.pin, "wasm");
+  await prepareGhosttySource(second, updated.pin, "macos");
   expect(readFileSync(join(second, "build.zig"), "utf8")).toBe("updated");
 });
 
@@ -73,4 +78,10 @@ it("rejects an incomplete Zig cache instead of handing a missing compiler to the
       patches: [],
     }),
   ).rejects.toThrow(/incomplete.*Zig|Zig.*incomplete/i);
+});
+
+it("maps Cargo target triples to Zig target triples and rejects unknown targets", () => {
+  expect(zigTargetForCargoTriple("aarch64-apple-darwin")).toBe("aarch64-macos");
+  expect(zigTargetForCargoTriple("x86_64-unknown-linux-gnu")).toBe("x86_64-linux-gnu");
+  expect(() => zigTargetForCargoTriple("sparc-unknown-none")).toThrow(/Unsupported Cargo target/);
 });

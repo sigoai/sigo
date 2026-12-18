@@ -113,11 +113,10 @@ pub struct RasterGlyph {
 }
 
 struct Face {
-    /// The rustybuzz face borrows `bytes`; fields drop in declaration order, so it is dropped before `bytes`.
-    shaper: rustybuzz::Face<'static>,
     plans: HashMap<[u8; 4], rustybuzz::ShapePlan>,
     bytes: Arc<[u8]>,
     index: u32,
+    units_per_em: f32,
     family: Option<String>,
     style: u8,
 }
@@ -125,19 +124,16 @@ struct Face {
 impl Face {
     fn new(bytes: Arc<[u8]>, family: Option<String>, style: u8) -> Result<Self, FontError> {
         let index = 0;
-        // SAFETY: `data` points into the Arc allocation owned by `bytes`, which lives alongside `shaper` in the same struct and is never moved or mutated;
-        // `shaper` is declared before `bytes`, so it drops first and the borrow never dangles.
-        let data: &'static [u8] =
-            unsafe { std::slice::from_raw_parts(bytes.as_ptr(), bytes.len()) };
-        let shaper = rustybuzz::Face::from_slice(data, index)
-            .ok_or_else(|| FontError("不是可用的 TrueType / OpenType 字体".into()))?;
-        swash::FontRef::from_index(data, index as usize)
-            .ok_or_else(|| FontError("swash 读不了这个字体".into()))?;
+        let units_per_em = rustybuzz::Face::from_slice(&bytes, index)
+            .ok_or_else(|| FontError("invalid TrueType / OpenType font".into()))?
+            .units_per_em() as f32;
+        swash::FontRef::from_index(&bytes, index as usize)
+            .ok_or_else(|| FontError("swash failed to parse font".into()))?;
         Ok(Self {
-            shaper,
             plans: HashMap::default(),
             bytes,
             index,
+            units_per_em,
             family,
             style,
         })
@@ -146,15 +142,11 @@ impl Face {
     fn swash(&self) -> swash::FontRef<'_> {
         // Verified readable at construction time.
         swash::FontRef::from_index(&self.bytes, self.index as usize)
-            .unwrap_or_else(|| unreachable!("字体在构造时校验过"))
+            .unwrap_or_else(|| unreachable!("font validated at construction"))
     }
 
     fn has(&self, c: char) -> bool {
         self.swash().charmap().map(c) != 0
-    }
-
-    fn units_per_em(&self) -> f32 {
-        self.shaper.units_per_em() as f32
     }
 }
 
@@ -445,18 +437,22 @@ impl FontStack {
         buffer.set_direction(rustybuzz::Direction::LeftToRight);
         let script = buffer.script();
         let face = &mut self.faces[usize::from(id.0)];
+        let Some(shaper) = rustybuzz::Face::from_slice(&face.bytes, face.index) else {
+            self.buffer = Some(buffer);
+            return Vec::new();
+        };
         let tag = script.tag().to_bytes();
         let plan = face.plans.entry(tag).or_insert_with(|| {
             rustybuzz::ShapePlan::new(
-                &face.shaper,
+                &shaper,
                 rustybuzz::Direction::LeftToRight,
                 Some(script),
                 None,
                 &[],
             )
         });
-        let output = rustybuzz::shape_with_plan(&face.shaper, plan, buffer);
-        let scale = self.size / face.units_per_em();
+        let output = rustybuzz::shape_with_plan(&shaper, plan, buffer);
+        let scale = self.size / face.units_per_em;
         let glyphs = output
             .glyph_infos()
             .iter()
@@ -485,20 +481,24 @@ impl FontStack {
         buffer.set_direction(rustybuzz::Direction::LeftToRight);
         let script = buffer.script();
         let face = &mut self.faces[usize::from(id.0)];
+        let Some(shaper) = rustybuzz::Face::from_slice(&face.bytes, face.index) else {
+            self.buffer = Some(buffer);
+            return 0.0;
+        };
         let plan = face
             .plans
             .entry(script.tag().to_bytes())
             .or_insert_with(|| {
                 rustybuzz::ShapePlan::new(
-                    &face.shaper,
+                    &shaper,
                     rustybuzz::Direction::LeftToRight,
                     Some(script),
                     None,
                     &[],
                 )
             });
-        let output = rustybuzz::shape_with_plan(&face.shaper, plan, buffer);
-        let scale = self.size / face.units_per_em();
+        let output = rustybuzz::shape_with_plan(&shaper, plan, buffer);
+        let scale = self.size / face.units_per_em;
         let mut pen = 0.0f32;
         for (info, position) in output.glyph_infos().iter().zip(output.glyph_positions()) {
             out.push(ShapedGlyph {
