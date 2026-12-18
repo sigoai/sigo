@@ -41,6 +41,10 @@ export {
 
 export {
   queryTasks,
+  resolveTaskStatus,
+  taskStatusAnchorFromRoles,
+  taskStatusIsDefaultFromRoles,
+  taskStatusNameKey,
   type QueryTasksOptions,
   type QueryTasksResult,
   type TaskCategoryGroup,
@@ -48,6 +52,7 @@ export {
   type TaskListFilters,
   type TaskListScope,
   type TaskSearchMatch,
+  type TaskStatusReference,
 } from "../contract.ts";
 
 /** Live-updating list of Tasks in `session`, backed by `@sigo/workspaces`'s sync client. */

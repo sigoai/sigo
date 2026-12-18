@@ -70,3 +70,11 @@ export {
   restoreTaskLabelOptimistically,
   undoTaskLabelLifecycleOptimistically,
 } from "./client/task-label-lifecycle.ts";
+
+export {
+  resolveTaskStatus,
+  taskStatusAnchorFromRoles,
+  taskStatusIsDefaultFromRoles,
+  taskStatusNameKey,
+  type TaskStatusReference,
+} from "./contract.ts";

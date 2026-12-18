@@ -2,8 +2,8 @@ use crate::mutations::CacheInfo;
 use crate::project_validation::project_short_id;
 use crate::projects::{ProjectProgress, ProjectStatus, WorkspaceProject};
 use crate::types::{
-    TaskComment, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow,
-    WorkspaceDocument, WorkspaceDocumentListItem,
+    TaskComment, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole,
+    TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
 };
 use sigo_protocol::workspaces::v1::{
     DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
@@ -70,6 +70,22 @@ pub fn status_to_proto(status: &TaskStatusRow) -> TaskStatusEntry {
         has_anchor: status.anchor.is_some(),
         anchor: status.anchor.clone().unwrap_or_default(),
         is_default: status.is_default,
+        name_key: status.name_key.clone(),
+        description: status.description.clone(),
+        color: status.color.clone(),
+        roles: status
+            .roles
+            .iter()
+            .map(|role| role.as_str().to_owned())
+            .collect(),
+        has_merged_into_id: status.merged_into_id.is_some(),
+        merged_into_id: status.merged_into_id.clone().unwrap_or_default(),
+        has_deleted_at: status.deleted_at.is_some(),
+        deleted_at: status.deleted_at.unwrap_or(0),
+        created_by: status.created_by.clone(),
+        updated_by: status.updated_by.clone(),
+        created_at: status.created_at,
+        updated_at: status.updated_at,
     }
 }
 
@@ -77,11 +93,25 @@ pub fn status_from_proto(entry: TaskStatusEntry) -> TaskStatusRow {
     TaskStatusRow {
         id: entry.id,
         name: entry.name,
+        name_key: entry.name_key,
+        description: entry.description,
+        color: entry.color,
         category: TaskStatusCategory::parse(&entry.category)
             .unwrap_or(TaskStatusCategory::Unstarted),
         position: entry.position,
+        roles: entry
+            .roles
+            .iter()
+            .filter_map(|role| TaskStatusRole::parse(role))
+            .collect(),
+        merged_into_id: entry.has_merged_into_id.then_some(entry.merged_into_id),
+        deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
         anchor: entry.has_anchor.then_some(entry.anchor),
         is_default: entry.is_default,
+        created_by: entry.created_by,
+        updated_by: entry.updated_by,
+        created_at: entry.created_at,
+        updated_at: entry.updated_at,
     }
 }
 

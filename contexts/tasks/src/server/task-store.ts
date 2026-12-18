@@ -68,6 +68,7 @@ import { handleSearchTaskLabelsQuery } from "./task-label-search-query.ts";
 import { handleCreateTaskLabel, handleUpdateTaskLabel } from "./task-label-store.ts";
 import { handleUndoTaskLabels } from "./task-label-undo.ts";
 import { handleSearchTasksQuery } from "./task-search-query.ts";
+import { readTaskStatuses, seedDefaultStatuses } from "./task-status-records.ts";
 import { handleDeleteManyTasks, handleUndoTaskBulk } from "./task-store-bulk.ts";
 import { handleCreateManyTasks } from "./task-store-create-batch.ts";
 import { handleCommentTask, handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
@@ -97,8 +98,6 @@ import {
   parseStoredTaskRow,
   parseStoredTaskRowFast,
   readStoredTask,
-  seedDefaultStatuses,
-  toStatusRow,
   toTaskRow,
 } from "./task-store-schema.ts";
 import { withTaskWriteAttribution } from "./task-write-attribution.ts";
@@ -207,22 +206,8 @@ export function createTasksWorkspaceModule(): WorkspaceContentModule {
       },
     ],
     readSnapshot: (tx, workspaceKey) => {
-      const statusRows = tx.all(
-        `SELECT id, name, category, position, anchor, is_default
-         FROM task_statuses
-         ORDER BY
-           CASE category
-             WHEN 'backlog' THEN 0
-             WHEN 'unstarted' THEN 1
-             WHEN 'started' THEN 2
-             WHEN 'completed' THEN 3
-             WHEN 'canceled' THEN 4
-             ELSE 5
-           END ASC,
-           position ASC`,
-      );
-      const statuses =
-        statusRows.length > 0 ? statusRows.map(toStatusRow) : [...DEFAULT_TASK_STATUSES];
+      const statusRows = readTaskStatuses(tx);
+      const statuses = statusRows.length > 0 ? statusRows : [...DEFAULT_TASK_STATUSES];
 
       // Stream open Tasks before closed Tasks (ADR-0059 / SIGO-647 spec).
       const taskRows = tx.all(
