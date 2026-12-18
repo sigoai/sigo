@@ -106,7 +106,52 @@ The Web app no longer has a workbench: Spaces, terminals, Files, Scratch, the lo
 
 `apps/desktop-electron`; `apps/web/src/features/{workbench,terminals,desktop}` and the terminal-only parts of `features/{environment,inbox,computers,files}`; `packages/terminal-view`; the wasm, engine, and worker exports of `packages/terminal-vt` (Mobile's `./flow` and `./layout` stay); `packages/terminal-renderer` (moved to `crates/`); the daemon's loopback workbench gateway and Local owner cookie auth; the Electron account proxy; `electron-updater` and its manifest scripts; Electron Playwright specs once replaced.
 
-### 9. Guardrails
+### 9. Internal architecture
+
+Strategic DDD carries over unchanged from the TypeScript contexts:
+
+- the same bounded contexts;
+- the GLOSSARY.md vocabulary as the ubiquitous language;
+- state ownership as in `docs/domain-model.md`;
+- the Host daemon as the only owner of domain state.
+
+The tactics inside each Rust crate follow Rust idioms instead of copying the TypeScript `domain/`/`application/`/`infrastructure/` folders. They match the daemon crates of [ADR-0082](./0082-rust-crate-dag-and-structured-concurrency.md), so the repository has one Rust architecture.
+
+- **A crate is a bounded context.** Each client crate in section 3 maps to one context:
+
+  | Rust client crate         | TypeScript context                              |
+  | ------------------------- | ----------------------------------------------- |
+  | `sigo-account-client`     | `accounts`                                      |
+  | `sigo-environment-client` | client side of `environment`, `relay`, `access` |
+  | `sigo-terminal-client`    | client side of `terminals`                      |
+  | `sigo-workbench-scene`    | `layout`                                        |
+
+  Contexts interact only through each other's public domain types or through port traits. The Cargo DAG makes cycles impossible.
+
+- **Protobuf is the published language.** Each client crate translates the generated `sigo-protocol` types into its own domain types inside a private module at its edge. Domain types never wrap or re-export generated types, and no generated type reaches `sigo-native` or TSX. This is the anti-corruption layer that lets the protocol evolve without touching the UI.
+- **Functional core, imperative shell.** Every crate has three parts:
+  - **`core`** is sans-IO: plain types and synchronous state machines. Examples are VT feeding, attention and Take control, scene edits, and connection and reconnect state. It has no `async`, no I/O, no threads, and no clock; time and randomness come in as arguments. It is deterministic and covered by unit, property, and simulation tests ([ADR-0085](./0085-rust-proptest-and-deterministic-simulation-matrix.md)).
+  - **`service`** is single-owner actors that drive the core and reach the outside world only through port traits, with structured concurrency per ADR-0082 (`TaskTracker`, `CancellationToken`, no detached `tokio::spawn`).
+  - **`adapter`** holds the I/O implementations of the ports: Unix socket, Relay, Keychain, HTTP, wgpu, AppKit.
+- **Ports belong to their consumer.** The crate that needs a capability defines the trait. Adapters are wired by constructor injection in one composition root, `sigo-native`. There are no global singletons, service locators, or DI frameworks.
+- **Types carry the rules.**
+  - IDs are newtypes from `sigo-types`.
+  - Lifecycles with illegal states (connection, control lease, sign-in) use typestate or exhaustive enums.
+  - Input is parsed at boundaries into types that cannot be invalid ("parse, don't validate").
+  - Each crate has its own `thiserror` error enum. `anyhow` is allowed only in the composition root and tests.
+- **Presentation is unidirectional.**
+  - `sigo-native` exposes read-only view-model snapshots as NSH signals, plus typed intents that TSX sends back.
+  - TSX renders snapshots and dispatches intents. It never mutates state or makes a domain decision.
+  - The main thread never blocks. The Tokio runtime and the per-pane render threads are owned by `sigo-native`.
+- **No ceremony without a job.** There are no generic `Repository` or `Aggregate` base types, no layer folders for their own sake, and no `/contract`/`/client`/`/server` entrypoints in Rust. Crate boundaries, `pub` visibility, and Cargo features do that work.
+- **Tests follow the shape:**
+  - `core`: unit, property, and simulation tests;
+  - `service`: tests with in-memory fake ports;
+  - `adapter`: integration tests against an isolated `herdr-core` and Host daemon;
+  - UI: `nsh test --target macos`.
+- **TypeScript is unchanged.** `apps/web`, `apps/mobile`, and `contexts/*` keep their existing DDD layering and `/contract`/`/client`/`/server`/`/headless` entrypoints. `packages/desktop-bridge` follows the `/contract` rules: zod schemas and pure functions only.
+
+### 10. Guardrails
 
 Each is enforced by a check in `pnpm check`, not by review:
 
@@ -115,6 +160,10 @@ Each is enforced by a check in `pnpm check`, not by review:
 - `unsafe` appears only in the quarantined crates from section 3.
 - After cutover, no source path, identifier, or dependency names Electron, `desktopWorkbench`, `terminal-view`, or the loopback workbench.
 - Desktop UI follows the design-first rule: boards in `docs/design`, values from `packages/design-tokens`.
+- The client crates join the ADR-0082 crate DAG check, and the daemon never depends on them.
+- `core` modules of client crates import nothing that does I/O, spawns, or reads a clock: no `tokio`, `std::fs`, `std::net`, `std::thread`, or `Instant::now`/`SystemTime::now`.
+- Generated protocol types never appear in a client crate's public API, in `sigo-native`'s TSX bindings, or in `apps/desktop/src`.
+- No detached `tokio::spawn` in client crates (ADR-0082).
 
 ## PoC gates
 
