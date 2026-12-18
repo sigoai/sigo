@@ -99,6 +99,7 @@ export const suites = {
       "terminal-clipboard.spec.ts",
       "--grep",
       "@image-paste-desktop",
+      "--repeat-each=8",
     ],
     count: 1,
     realCore: true,

@@ -16,7 +16,11 @@ import {
   seedSinglePaneSpace,
   startCore,
 } from "./core-fixture.ts";
-import { waitForNativePaste, withNativeClipboardProbe } from "./desktop-clipboard-probe.ts";
+import {
+  traceNativeMenuCommands,
+  waitForNativePaste,
+  withNativeClipboardProbe,
+} from "./desktop-clipboard-probe.ts";
 import type { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey, type Modifier } from "./desktop-keyboard.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -800,6 +804,7 @@ test("Desktop native paste uploads bitmap content and inserts the original path 
     const waitForPaste = (previous: Awaited<ReturnType<typeof probe>>) =>
       waitForNativePaste(app, page, probe, previous);
 
+    await traceNativeMenuCommands(app);
     await focusNativeClipboardWindow(app);
     const initial = await probe();
     // Establish the writer grid before checking dimensions across the native paste actions.
@@ -808,6 +813,7 @@ test("Desktop native paste uploads bitmap content and inserts the original path 
     const before = await probe();
     await chooseNativePaste(app);
     const bitmap = await waitForPaste(before);
+    console.log("TMPTRACE", JSON.stringify(await app.evaluate(() => Reflect.get(globalThis, "nativeMenuTrace"))));
     const first = pastedPath(before.keys, bitmap.keys);
     expect(readFileSync(first)).toEqual(samplePng);
     await expect(input).toBeFocused();
