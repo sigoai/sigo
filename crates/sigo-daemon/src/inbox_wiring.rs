@@ -17,12 +17,12 @@ use sigo_types::time::SystemClock;
 use tokio::sync::{mpsc, watch};
 use tokio_util::task::TaskTracker;
 
-use crate::notifications::NotificationsManager;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::streams::TerminalStreamManager;
 use sigo_access::AccessManager;
 use sigo_host_core::SupervisionRegistry;
+use sigo_notifications::NotificationsManager;
 
 /// Converts Host daemon peer credentials into the Inbox caller DTO.
 pub fn inbox_peer(peer: &PeerCredentials) -> CallerPeer {
@@ -311,8 +311,10 @@ impl DaemonNotificationsPort {
 
 impl InboxNotificationsPort for DaemonNotificationsPort {
     fn record_replied(&self, session_id: &str, request: &sigo_inbox::InboxRequest) {
-        if let Some(device_id) = session_id.strip_prefix("relay:") {
-            self.notifications.record_replied(device_id, request);
+        if let Some(raw) = session_id.strip_prefix("relay:")
+            && let Ok(device_id) = DeviceId::try_from(raw.to_owned())
+        {
+            self.notifications.record_replied(&device_id, request);
         }
     }
 }
@@ -414,6 +416,8 @@ pub fn wire_inbox_default(
 ) -> InboxStack {
     let streams_for_notifications = streams.clone();
     let state_dir_for_notifications = state_dir.to_path_buf();
+    let tasks_for_notifications = tasks.clone();
+    let shutdown_for_notifications = shutdown_rx.clone();
     build_inbox_stack(
         environment_id,
         state_dir,
@@ -424,12 +428,14 @@ pub fn wire_inbox_default(
         shutdown_rx,
         tasks,
         move |agents, marks, access, handoff| {
-            NotificationsManager::new(
-                state_dir_for_notifications,
+            crate::notifications_wiring::build_notifications_manager(
+                &state_dir_for_notifications,
+                tasks_for_notifications.clone(),
+                shutdown_for_notifications.clone(),
                 agents.clone(),
                 marks.clone(),
                 access.clone(),
-                streams_for_notifications,
+                streams_for_notifications.clone(),
                 handoff.clone(),
             )
         },

@@ -1,7 +1,5 @@
-//! Protobuf RPC handlers for `sigo.notifications.v1.NotificationsService`
-//! (`RegisterPush`, `OpenInboxFromPush`, `ReportHandoffFocus`, `ReportHandoffPresence`).
-
-use std::sync::Arc;
+//! Generated `sigo.notifications.v1.NotificationsService` implementation over the
+//! constructor-injected [`NotificationsManager`] facade (ADR-0081, ADR-0082).
 
 use sigo_protocol::notifications::v1::{
     InboxOpenStatus, NotificationsService, OpenInboxFromPushRequest, OpenInboxFromPushResponse,
@@ -10,21 +8,22 @@ use sigo_protocol::notifications::v1::{
     ReportHandoffPresenceRequest, ReportHandoffPresenceResponse, open_inbox_from_push_request,
 };
 use sigo_protocol::terminals::v1::TerminalRef;
-use sigo_rpc::{StatusCode, Trailer};
+use sigo_rpc::{RpcAuthorizer, StatusCode, Trailer, TrustedRelayCall, WorkbenchCall};
 use sigo_service_client::push::validate_gateway_origin;
 use sigo_types::error::codes;
+use sigo_types::id::DeviceId;
 use sigo_types::secret::SecretString;
+use sigo_types::time::UnixMs;
 
-use crate::notifications::crypto::{
+use crate::crypto::{
     PushPlatform, is_valid_aes256_b64_key, is_valid_expo_token, is_valid_gateway_secret,
     is_valid_uuid,
 };
-use crate::notifications::store::{
+use crate::manager::NotificationsManager;
+use crate::store::{
     DeliveryRecord, DeliveryState, GatewayCredentialInput, LiveActivityKeyInput, OpenTarget,
     PushRegistrationInput,
 };
-use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, TrustedRelayCtx, WorkbenchCtx};
-use crate::rpc_server::DaemonRpcState;
 use sigo_inbox::HandoffTarget;
 use sigo_inbox::{InboxRequest, InboxResolution, TerminalReference};
 
@@ -52,12 +51,18 @@ fn delivery_to_proto(record: DeliveryRecord) -> PushDeliveryStatus {
         DeliveryState::Unknown => PushDeliveryState::Unknown,
         DeliveryState::Suppressed => PushDeliveryState::Suppressed,
     };
+    let read_at = record
+        .read_at
+        .map(|at| u64::try_from(at.0.max(0)).unwrap_or(0));
+    let handled_at = record
+        .handled_at
+        .map(|at| u64::try_from(at.0.max(0)).unwrap_or(0));
     PushDeliveryStatus {
         state: state as i32,
-        has_read_at: record.read_at.is_some(),
-        read_at: record.read_at.unwrap_or(0),
-        has_handled_at: record.handled_at.is_some(),
-        handled_at: record.handled_at.unwrap_or(0),
+        has_read_at: read_at.is_some(),
+        read_at: read_at.unwrap_or(0),
+        has_handled_at: handled_at.is_some(),
+        handled_at: handled_at.unwrap_or(0),
     }
 }
 
@@ -124,44 +129,53 @@ fn validate_register_push(req: RegisterPushRequest) -> Result<PushRegistrationIn
 
 /// Generated `sigo.notifications.v1.NotificationsService` implementation (ADR-0081).
 pub struct NotificationsRpcService {
-    state: Arc<DaemonRpcState>,
+    manager: NotificationsManager,
 }
 
 impl NotificationsRpcService {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
-        Self { state }
+    pub fn new(manager: NotificationsManager) -> Self {
+        Self { manager }
     }
 }
 
-impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
+impl<A> NotificationsService<A> for NotificationsRpcService
+where
+    A: RpcAuthorizer,
+    A::TrustedRelayCtx: TrustedRelayCall,
+    A::WorkbenchCtx: WorkbenchCall,
+{
     async fn register_push(
         &self,
-        caller: TrustedRelayCtx,
+        caller: A::TrustedRelayCtx,
         request: RegisterPushRequest,
     ) -> Result<RegisterPushResponse, Trailer> {
         let input = validate_register_push(request)?;
-        self.state
-            .notifications
-            .register_push(caller.device().device_id.as_str(), &input)
-            .map_err(|err| {
-                Trailer::error(
-                    StatusCode::Internal,
-                    codes::INVALID_REQUEST,
-                    err.to_string(),
-                )
-            })?;
+        let device = DeviceId::try_from(caller.relay_device_id().to_owned()).map_err(|_| {
+            Trailer::error(
+                StatusCode::InvalidArgument,
+                codes::INVALID_REQUEST,
+                "Invalid device identity.",
+            )
+        })?;
+        self.manager.register_push(&device, &input).map_err(|err| {
+            Trailer::error(
+                StatusCode::Internal,
+                codes::INVALID_REQUEST,
+                err.to_string(),
+            )
+        })?;
         Ok(RegisterPushResponse { registered: true })
     }
 
     async fn open_inbox_from_push(
         &self,
-        caller: WorkbenchCtx,
+        caller: A::WorkbenchCtx,
         request: OpenInboxFromPushRequest,
     ) -> Result<OpenInboxFromPushResponse, Trailer> {
         let device_id = caller
-            .caller()
-            .relay_context()
-            .map(|ctx| ctx.device_id.as_str());
+            .session_id()
+            .strip_prefix("relay:")
+            .and_then(|raw| DeviceId::try_from(raw.to_owned()).ok());
 
         let (delivery_id, explicit_target) = match request.target {
             Some(open_inbox_from_push_request::Target::DeliveryId(id)) => {
@@ -212,9 +226,8 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
         };
 
         let result = self
-            .state
-            .notifications
-            .open_inbox(device_id, delivery_id.as_deref(), explicit_target)
+            .manager
+            .open_inbox(device_id.as_ref(), delivery_id.as_deref(), explicit_target)
             .await
             .map_err(|code| match code {
                 "delivery_unavailable" => Trailer::error(
@@ -252,7 +265,7 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
 
     async fn report_handoff_focus(
         &self,
-        _caller: LocalOwnerCtx,
+        _caller: A::LocalOwnerCtx,
         request: ReportHandoffFocusRequest,
     ) -> Result<ReportHandoffFocusResponse, Trailer> {
         let target = match request.terminal {
@@ -271,22 +284,18 @@ impl NotificationsService<DaemonAuthorizer> for NotificationsRpcService {
             }
             None => None,
         };
-        self.state
-            .notifications
-            .handoff()
-            .focus(target, sigo_types::time::UnixMs(request.since as i64));
+        self.manager
+            .report_handoff_focus(target, UnixMs(request.since as i64));
         Ok(ReportHandoffFocusResponse { reported: true })
     }
 
     async fn report_handoff_presence(
         &self,
-        _caller: LocalOwnerCtx,
+        _caller: A::LocalOwnerCtx,
         request: ReportHandoffPresenceRequest,
     ) -> Result<ReportHandoffPresenceResponse, Trailer> {
-        self.state
-            .notifications
-            .handoff()
-            .presence(request.away, sigo_types::time::UnixMs(request.at as i64));
+        self.manager
+            .report_handoff_presence(request.away, UnixMs(request.at as i64));
         Ok(ReportHandoffPresenceResponse { reported: true })
     }
 }

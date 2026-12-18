@@ -28,16 +28,16 @@ use crate::handoff::{
     write_handoff_file,
 };
 use crate::loopback::{RunningLoopback, bind_loopback_listener};
-use crate::notifications::NotificationsManager;
-use crate::notifications::bot_push::RuntimeStateBotPushSource;
 use crate::relay_link::{RelayState, RelayTimingConfig, spawn_relay_supervisor_tracked};
 use crate::rpc_router::DaemonRouter;
 use crate::rpc_server::{
     DaemonRpcState, ListenerStartMode, LocalRpcListener, RestartRequest,
     start_local_rpc_listener_with_token,
 };
+use crate::runtime_bot_push::RuntimeStateBotPushSource;
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
+use sigo_notifications::NotificationsManager;
 use sigo_workspace_replica::{
     ReplicaCredentialPort, StoredReplicaCredential, WorkspaceReplicaManager,
 };
@@ -445,7 +445,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     ) {
         let _ = explainer_outbox.set(outbox);
     }
-    let inbox_stack = crate::inbox_wiring::build_inbox_stack(
+    let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         streams.local_environment_id(),
         &options.state_dir,
         &streams,
@@ -454,16 +454,6 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         access.clone(),
         shutdown_rx.clone(),
         tracker.clone(),
-        |agents, marks, access, handoff| {
-            NotificationsManager::new(
-                options.state_dir.clone(),
-                agents.clone(),
-                marks.clone(),
-                access.clone(),
-                streams.clone(),
-                handoff.clone(),
-            )
-        },
     );
     let agents = inbox_stack.agents;
     let inbox_marks = inbox_stack.marks;

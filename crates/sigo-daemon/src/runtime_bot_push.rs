@@ -1,20 +1,23 @@
-//! Zero-boot `BotPushSource` reading Bot DecisionCards, Routine hit outputs, and Task Live
-//! Activity counts from the Runtime-owned `<state_dir>/runtime-state.pb` snapshot (ADR-0082).
+//! Zero-boot `BotPushSnapshotPort` adapter reading Bot DecisionCards, Routine hit outputs, and
+//! Task Live Activity counts from the Runtime-owned `<state_dir>/runtime-state.pb` snapshot
+//! (ADR-0082).
 //!
 //! The Host daemon never opens `bots.sqlite`: when no snapshot exists the Computer has no
 //! configured Bot or Routine and this source returns empty alerts without spawning Runtime.
 
+#[cfg(test)]
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use sigo_notifications::{
+    BotLiveActivitySummary, BotPushAlert, BotPushCategory, BotPushOption, BotPushSnapshotPort,
+};
 use sigo_protocol::runtime::v1::{RuntimeBotPushAlert, RuntimeStateSnapshot};
+#[cfg(test)]
 use sigo_protocol::runtime_state::read_runtime_state;
+use sigo_types::time::UnixMs;
 
 use crate::clock::now_ms_u64;
-use crate::notifications::BotPushAlert;
-use crate::notifications::BotPushSource;
-use crate::notifications::crypto::{BotPushCategory, BotPushOption};
-use crate::notifications::transport::BotLiveActivitySummary;
 use crate::runtime_supervisor::RuntimeSupervisor;
 
 fn parse_push_category(kind: &str) -> Option<BotPushCategory> {
@@ -56,13 +59,13 @@ fn map_alert(alert: &RuntimeBotPushAlert, now_ms: u64) -> Option<BotPushAlert> {
                 label: option.label.clone(),
             })
             .collect(),
-        created_at: alert.created_at,
+        created_at: UnixMs(alert.created_at as i64),
         resolved: alert.resolved,
     })
 }
 
-/// `BotPushSource` backed by the Runtime `runtime-state.pb` snapshot or the Host daemon's live
-/// `WatchRuntimeState` cache (never opens SQLite and never starts Runtime).
+/// `BotPushSnapshotPort` backed by the Runtime `runtime-state.pb` snapshot or the Host daemon's
+/// live `WatchRuntimeState` cache (never opens SQLite and never starts Runtime).
 #[derive(Clone)]
 pub struct RuntimeStateBotPushSource {
     read_state: Arc<dyn Fn() -> Option<RuntimeStateSnapshot> + Send + Sync>,
@@ -77,6 +80,7 @@ impl RuntimeStateBotPushSource {
     }
 
     /// File-backed source for tests and offline readers.
+    #[cfg(test)]
     pub fn from_state_dir(state_dir: PathBuf) -> Self {
         Self {
             read_state: Arc::new(move || read_runtime_state(&state_dir).ok().flatten()),
@@ -88,7 +92,7 @@ impl RuntimeStateBotPushSource {
     }
 }
 
-impl BotPushSource for RuntimeStateBotPushSource {
+impl BotPushSnapshotPort for RuntimeStateBotPushSource {
     fn list_alerts(&self) -> Vec<BotPushAlert> {
         let Some(snapshot) = self.snapshot() else {
             return Vec::new();
@@ -111,7 +115,7 @@ impl BotPushSource for RuntimeStateBotPushSource {
                 waiting: activity.waiting,
                 front_title: activity.front_title,
                 front_message: activity.front_message,
-                front_since: activity.front_since,
+                front_since: activity.front_since.map(|at| UnixMs(at as i64)),
             },
             None => BotLiveActivitySummary::default(),
         }
@@ -225,6 +229,7 @@ mod tests {
         assert_eq!(live.waiting, 2);
         assert_eq!(live.front_title.as_deref(), Some("Iris"));
         assert_eq!(live.front_message.as_deref(), Some("#2 Approve deploy"));
+        assert_eq!(live.front_since, Some(UnixMs(now as i64)));
         let _ = fs::remove_dir_all(&dir);
     }
 }

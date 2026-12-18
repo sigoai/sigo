@@ -2,18 +2,16 @@
 //! sync, official push credentials, and Live Activity reports via `sigo-service-client::push`
 //! (ADR-0007, SIGO-80, SIGO-81, SIGO-82, SIGO-83, SIGO-862).
 
-use crate::clock::now_ms_u64;
+mod live_activity;
+
 use sigo_host_core::sha256_hex;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
-use sigo_types::time::UnixMs;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use zeroize::Zeroizing;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use sigo_service_client::push::{
     DEFAULT_EXPO_ORIGIN, GatewayHttpReply, HttpMethod, PushError, PushHttpClient,
     push_credential_path, push_gateway_path, validate_expo_origin, validate_gateway_origin,
@@ -21,14 +19,11 @@ use sigo_service_client::push::{
 use sigo_service_client::signing::EnvironmentSigner;
 use url::Url;
 
-use crate::notifications::crypto::{
-    LiveActivityBotSummary, LiveActivityFront, MAX_FRONT_PLAINTEXT_BYTES, PUSH_TTL_SECONDS,
-    PushContent, build_push_message, done_turn_key, fit_live_activity_front,
-    format_bot_live_activity_text, live_activity_associated_data, seal_push_content, seal_with,
+use crate::crypto::{
+    PUSH_TTL_SECONDS, PushContent, PushPlatform, build_push_message, seal_push_content,
 };
-use crate::notifications::store::{DeliveryState, NotificationsStore, Recipient};
-use crate::relay_link::read_environment_snapshot;
-use sigo_inbox::{InboxEntry, InboxGroup, compare_inbox_entries};
+use crate::ports::LinkedEnvironmentPort;
+use crate::store::{DeliveryState, DueReceipt, NotificationsStore, Recipient};
 
 pub const CREDENTIAL_VIA_PREFIX: &str = "credential ";
 pub const RECEIPT_MIN_WAIT_MS: u64 = 1_000;
@@ -44,33 +39,7 @@ pub struct BotLiveActivitySummary {
     pub waiting: u32,
     pub front_title: Option<String>,
     pub front_message: Option<String>,
-    pub front_since: Option<u64>,
-}
-
-/// Local calendar date `"YYYY-M-D"` matching JS `localDay(now)`.
-pub fn local_day(now_ms: u64) -> String {
-    #[cfg(unix)]
-    if let Some(date) = unix_ms(now_ms).and_then(sigo_platform::local_time::local_date) {
-        return format!("{}-{}-{}", date.year, date.month, date.day);
-    }
-    let days = now_ms / 86_400_000;
-    format!("utc-{days}")
-}
-
-/// Next local midnight in UNIX milliseconds matching JS `nextMidnight(now)`.
-pub fn next_midnight_ms(now_ms: u64) -> u64 {
-    #[cfg(unix)]
-    if let Some(midnight) = unix_ms(now_ms).and_then(sigo_platform::local_time::next_local_midnight)
-    {
-        return midnight.0.unsigned_abs();
-    }
-    let day_ms = 86_400_000u64;
-    ((now_ms / day_ms) + 1).saturating_mul(day_ms)
-}
-
-#[cfg(unix)]
-fn unix_ms(ms: u64) -> Option<UnixMs> {
-    i64::try_from(ms).ok().map(UnixMs)
+    pub front_since: Option<sigo_types::time::UnixMs>,
 }
 
 #[derive(Debug, Clone)]
@@ -134,8 +103,8 @@ pub enum PushDeliveryError {
     DeviceNotRegistered,
 }
 
+#[derive(Clone)]
 pub struct PushTransportConfig {
-    pub state_dir: PathBuf,
     pub expo_origin: Url,
     pub expo_access_token: Option<SecretString>,
     /// True when `SIGO_EXPO_PUSH_ORIGIN` or `SIGO_EXPO_ACCESS_TOKEN` explicitly forces direct Expo.
@@ -143,7 +112,7 @@ pub struct PushTransportConfig {
 }
 
 impl PushTransportConfig {
-    pub fn from_env(state_dir: PathBuf) -> Self {
+    pub fn from_env() -> Self {
         let env_origin = std::env::var("SIGO_EXPO_PUSH_ORIGIN")
             .ok()
             .filter(|s| !s.trim().is_empty());
@@ -157,7 +126,6 @@ impl PushTransportConfig {
             .and_then(|raw| validate_expo_origin(raw).ok())
             .unwrap_or_else(default_expo_origin);
         Self {
-            state_dir,
             expo_origin,
             expo_access_token: env_token,
             direct_expo,
@@ -169,15 +137,21 @@ pub struct PushTransport {
     config: PushTransportConfig,
     http: OnceLock<PushHttpClient>,
     store: Arc<NotificationsStore>,
+    link: Arc<dyn LinkedEnvironmentPort>,
     memory: Mutex<TransportMemory>,
 }
 
 impl PushTransport {
-    pub fn new(config: PushTransportConfig, store: Arc<NotificationsStore>) -> Self {
+    pub fn new(
+        config: PushTransportConfig,
+        store: Arc<NotificationsStore>,
+        link: Arc<dyn LinkedEnvironmentPort>,
+    ) -> Self {
         Self {
             config,
             http: OnceLock::new(),
             store,
+            link,
             memory: Mutex::new(TransportMemory::default()),
         }
     }
@@ -207,14 +181,14 @@ impl PushTransport {
         let mem = self.memory.lock_unpoisoned();
         mem.unsupported
             .get(origin)
-            .is_none_or(|&until| until <= now_ms_u64())
+            .is_none_or(|&until| until <= self.store.now_ms())
     }
 
     fn mark_unsupported(&self, origin: &str) {
         let mut mem = self.memory.lock_unpoisoned();
         mem.unsupported.insert(
             origin.to_owned(),
-            now_ms_u64().saturating_add(UNSUPPORTED_RETRY_MS),
+            self.store.now_ms().saturating_add(UNSUPPORTED_RETRY_MS),
         );
     }
 
@@ -222,7 +196,7 @@ impl PushTransport {
         if self.config.direct_expo {
             return None;
         }
-        let snapshot = read_environment_snapshot(&self.config.state_dir).ok()??;
+        let snapshot = self.link.linked_environment()?;
         if snapshot.unlinked_at.is_some() || snapshot.service_origin.is_empty() {
             return None;
         }
@@ -230,7 +204,7 @@ impl PushTransport {
         let pkcs8 = snapshot.identity_pkcs8?;
         let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
         Some(LinkedGateway {
-            environment_id: snapshot.environment_id,
+            environment_id: snapshot.environment_id.as_str().to_owned(),
             service,
             signer: Arc::new(signer),
         })
@@ -349,12 +323,12 @@ impl PushTransport {
             .as_ref()
             .map(|u| u.origin().ascii_serialization());
 
-        let desired: HashMap<String, (SecretString, crate::notifications::crypto::PushPlatform)> =
-            self.store
-                .list_gateway_desired(trusted)
-                .into_iter()
-                .map(|(dev, tok, plat)| (dev, (tok, plat)))
-                .collect();
+        let desired: HashMap<String, (SecretString, PushPlatform)> = self
+            .store
+            .list_gateway_desired(trusted)
+            .into_iter()
+            .map(|(dev, tok, plat)| (dev, (tok, plat)))
+            .collect();
         let synced = self.store.list_gateway_synced();
         let mut current = HashSet::new();
 
@@ -477,7 +451,7 @@ impl PushTransport {
 
         // 1. Official push credential attached by official app on self-hosted service.
         if let Some((gateway, credential)) =
-            self.credential_route(&recipient.device, &recipient.registration)
+            self.credential_route(recipient.device.as_str(), &recipient.registration)
         {
             let path = push_credential_path(Some("send"));
             let body = json!({ "id": forward_id, "message": sealed_val });
@@ -521,14 +495,14 @@ impl PushTransport {
         if let Some(gw) = self.active_linked_gateway() {
             let service_origin = gw.service.origin().ascii_serialization();
             if self.store.is_gateway_synced(
-                &recipient.device,
+                recipient.device.as_str(),
                 &service_origin,
                 recipient.token.expose_secret(),
             ) {
                 let path = push_gateway_path(&gw.environment_id, &["send"]);
                 let body = json!({
                     "id": forward_id,
-                    "device": recipient.device,
+                    "device": recipient.device.as_str(),
                     "message": sealed_val,
                 });
                 let reply = self
@@ -539,7 +513,7 @@ impl PushTransport {
                     GatewayHttpReply::Error { error, .. } => {
                         let re_sync = error.as_deref() == Some("device_not_registered");
                         if re_sync {
-                            self.store.delete_gateway_synced(&recipient.device);
+                            self.store.delete_gateway_synced(recipient.device.as_str());
                         }
                         return Err(if re_sync {
                             PushDeliveryError::DeviceNotRegistered
@@ -599,7 +573,7 @@ impl PushTransport {
                         delivery_id,
                         DeliveryState::Submitted,
                         Some(tid),
-                        Some(now_ms_u64()),
+                        Some(self.store.now_ms()),
                         &via,
                     );
                 } else {
@@ -611,8 +585,10 @@ impl PushTransport {
                         &via,
                     );
                     if detail_err == Some("DeviceNotRegistered") {
-                        self.store
-                            .remove_token(&recipient.device, recipient.token.expose_secret());
+                        self.store.remove_token(
+                            recipient.device.as_str(),
+                            recipient.token.expose_secret(),
+                        );
                     }
                 }
                 false
@@ -636,7 +612,7 @@ impl PushTransport {
         if !self.store.db_exists() {
             return;
         }
-        let now = now_ms_u64();
+        let now = self.store.now_ms();
         let cutoff = now.saturating_sub(PUSH_TTL_SECONDS * 1000);
         let due = self.store.list_due_receipts(cutoff, now);
         if due.is_empty() {
@@ -646,8 +622,7 @@ impl PushTransport {
         self.store
             .postpone_receipts(&ids, now.saturating_add(RECEIPT_RETRY_MS));
 
-        let mut routes: HashMap<String, Vec<crate::notifications::store::DueReceipt>> =
-            HashMap::new();
+        let mut routes: HashMap<String, Vec<DueReceipt>> = HashMap::new();
         for item in due {
             let key = if item.via.starts_with(CREDENTIAL_VIA_PREFIX) {
                 format!("{}\n{}", item.via, item.device)
@@ -746,296 +721,5 @@ impl PushTransport {
             Ok(GatewayHttpReply::Ok(val)) => Some(val),
             _ => None,
         }
-    }
-
-    /// Reports Live Activity counts and per-installation sealed front items to the linked gateway
-    /// and/or credentialed official gateways. Unchanged payloads only re-report on heartbeat.
-    pub async fn report_live_activity(
-        &self,
-        entries: &[InboxEntry],
-        trusted: &HashSet<String>,
-        bot_summary: Option<&BotLiveActivitySummary>,
-    ) {
-        if self.config.direct_expo || !self.store.db_exists() {
-            return;
-        }
-        let linked = self.linked_gateway();
-        let active_gw = self.active_linked_gateway();
-        if linked.is_none() {
-            return;
-        }
-
-        let now = now_ms_u64();
-        let visible: Vec<&InboxEntry> = entries.iter().filter(|e| !e.mark.muted).collect();
-        let today = local_day(now);
-        let done_keys: Vec<String> = visible
-            .iter()
-            .filter(|e| e.state == Some(sigo_inbox::AgentState::Done))
-            .map(|e| done_turn_key(&e.reference, e.created_at, e.turn))
-            .collect();
-        let done_today = self.store.record_done_turns_and_count(&today, &done_keys);
-
-        let mut waiting: Vec<&InboxEntry> = visible
-            .iter()
-            .copied()
-            .filter(|e| e.group == InboxGroup::Attention && e.mark.snoozed_until.is_none())
-            .collect();
-        waiting.sort_by(|a, b| compare_inbox_entries(a, b));
-
-        let bot_running = bot_summary.map_or(0, |b| b.running);
-        let bot_waiting = bot_summary.map_or(0, |b| b.waiting);
-        let has_bots = bot_running > 0 || bot_waiting > 0;
-        let working_count = visible
-            .iter()
-            .filter(|e| e.group == InboxGroup::Active)
-            .count() as u32;
-
-        let counts = json!({
-            "waiting": (waiting.len() as u32).saturating_add(bot_waiting).min(9999),
-            "working": working_count.saturating_add(bot_running).min(9999),
-            "doneToday": done_today.min(9999),
-        });
-
-        let first = waiting.first().copied();
-        let base_front = if let Some(entry) = first {
-            Some(LiveActivityFront {
-                title: entry.title.clone(),
-                message: entry.message.clone(),
-                bots: has_bots.then_some(LiveActivityBotSummary {
-                    running: bot_running,
-                    waiting: bot_waiting,
-                }),
-            })
-        } else if has_bots {
-            Some(LiveActivityFront {
-                title: bot_summary
-                    .and_then(|b| b.front_title.clone())
-                    .unwrap_or_else(|| "Bots".to_owned()),
-                message: Some(
-                    bot_summary
-                        .and_then(|b| b.front_message.clone())
-                        .unwrap_or_else(|| format_bot_live_activity_text(bot_running, bot_waiting)),
-                ),
-                bots: Some(LiveActivityBotSummary {
-                    running: bot_running,
-                    waiting: bot_waiting,
-                }),
-            })
-        } else {
-            None
-        };
-        let front = base_front.map(|f| fit_live_activity_front(f, MAX_FRONT_PLAINTEXT_BYTES));
-        let front_since = first
-            .and_then(|e| e.since)
-            .or_else(|| bot_summary.and_then(|b| b.front_since))
-            .unwrap_or(if has_bots { now } else { 0 });
-
-        let keys = self
-            .store
-            .list_live_activity_keys(trusted, MAX_LIVE_ACTIVITY_INSTALLATIONS);
-
-        let build_report = |only_installation: Option<&str>| -> Value {
-            let front_val = match &front {
-                Some(f) => {
-                    let front_json = serde_json::to_string(f).unwrap_or_default();
-                    let mut sealed_map = Map::new();
-                    for row in &keys {
-                        if let Some(only) = only_installation
-                            && row.installation != only
-                        {
-                            continue;
-                        }
-                        if let Ok(ct) = seal_with(
-                            row.key.expose_secret(),
-                            &live_activity_associated_data(&row.installation),
-                            &front_json,
-                        ) {
-                            sealed_map.insert(row.installation.clone(), Value::String(ct));
-                        }
-                    }
-                    json!({ "since": front_since, "sealed": Value::Object(sealed_map) })
-                }
-                None => Value::Null,
-            };
-            json!({ "counts": counts, "front": front_val })
-        };
-
-        let base_sig =
-            serde_json::to_string(&json!([counts, front_since, front])).unwrap_or_default();
-
-        // Credentialed Live Activity reports (one per credentialed phone).
-        for row in &keys {
-            let Some((gateway, credential)) = self.credential_route(&row.device, &row.registration)
-            else {
-                continue;
-            };
-            let gw_origin = gateway.origin().ascii_serialization();
-            let credential_digest = sha256_hex(credential.expose_secret().as_bytes());
-            let own_sig = format!("{base_sig}\n{}", row.installation);
-            let skip = {
-                let mem = self.memory.lock_unpoisoned();
-                mem.credential_live_activity
-                    .get(&credential_digest)
-                    .map(|report| &report.state)
-                    .is_some_and(|r| {
-                        r.origin == gw_origin
-                            && r.signature == own_sig
-                            && now.saturating_sub(r.at) < LIVE_ACTIVITY_HEARTBEAT_MS
-                    })
-            };
-            if skip {
-                continue;
-            }
-            let body = build_report(Some(&row.installation));
-            let path = push_credential_path(Some("live-activity"));
-            let ok = matches!(
-                self.call_credential(
-                    &gateway,
-                    credential.expose_secret(),
-                    HttpMethod::PUT,
-                    &path,
-                    Some(&body),
-                    None
-                )
-                .await,
-                Ok(GatewayHttpReply::Ok(_))
-            );
-            let mut mem = self.memory.lock_unpoisoned();
-            if ok {
-                mem.credential_live_activity.insert(
-                    credential_digest,
-                    CredentialReport {
-                        credential,
-                        state: ReportedState {
-                            origin: gw_origin,
-                            signature: own_sig,
-                            at: now,
-                        },
-                    },
-                );
-            } else {
-                mem.credential_live_activity.remove(&credential_digest);
-            }
-        }
-
-        // Linked Service gateway Live Activity report.
-        let Some(gw) = active_gw else {
-            return;
-        };
-        let service_origin = gw.service.origin().ascii_serialization();
-        let keys_sig: Vec<(&str, &str, &str, &str)> = keys
-            .iter()
-            .map(|k| {
-                (
-                    k.device.as_str(),
-                    k.installation.as_str(),
-                    k.key.expose_secret(),
-                    k.registration.as_str(),
-                )
-            })
-            .collect();
-        // Keep only a digest, because the signature input includes the display keys.
-        let full_sig = sha256_hex(
-            Zeroizing::new(
-                serde_json::to_string(&(&counts, front_since, &front, &keys_sig))
-                    .unwrap_or_default(),
-            )
-            .as_bytes(),
-        );
-        let skip = {
-            let mem = self.memory.lock_unpoisoned();
-            mem.live_activity_reported.as_ref().is_some_and(|r| {
-                r.origin == service_origin
-                    && r.signature == full_sig
-                    && now.saturating_sub(r.at) < LIVE_ACTIVITY_HEARTBEAT_MS
-            })
-        };
-        if skip {
-            return;
-        }
-        let body = build_report(None);
-        let path = push_gateway_path(&gw.environment_id, &["live-activity"]);
-        let ok = matches!(
-            self.call_gateway(&gw, None, HttpMethod::PUT, &path, Some(&body), None)
-                .await,
-            Ok(GatewayHttpReply::Ok(_))
-        );
-        let mut mem = self.memory.lock_unpoisoned();
-        mem.live_activity_reported = ok.then_some(ReportedState {
-            origin: service_origin,
-            signature: full_sig,
-            at: now,
-        });
-    }
-
-    /// Earliest Live Activity heartbeat timestamp (if any Live Activity report is active).
-    pub fn next_live_activity_wake_ms(&self) -> Option<u64> {
-        let mem = self.memory.lock_unpoisoned();
-        let mut next: Option<u64> = None;
-        if let Some(ref reported) = mem.live_activity_reported {
-            let at = reported.at.saturating_add(LIVE_ACTIVITY_HEARTBEAT_MS);
-            next = Some(next.map_or(at, |prev| prev.min(at)));
-        }
-        for reported in mem.credential_live_activity.values() {
-            let at = reported.state.at.saturating_add(LIVE_ACTIVITY_HEARTBEAT_MS);
-            next = Some(next.map_or(at, |prev| prev.min(at)));
-        }
-        next.map(|heartbeat| heartbeat.min(next_midnight_ms(now_ms_u64())))
-    }
-
-    /// Clears Live Activity reports from gateways on daemon shutdown (best-effort, 2 s timeout).
-    pub async fn retire_live_activity(&self) {
-        let (service_reported, cred_reported) = {
-            let mut mem = self.memory.lock_unpoisoned();
-            (
-                mem.live_activity_reported.take(),
-                std::mem::take(&mut mem.credential_live_activity),
-            )
-        };
-        let timeout = Some(Duration::from_secs(2));
-        for CredentialReport { credential, state } in cred_reported.into_values() {
-            if let Ok(gateway) = Url::parse(&state.origin) {
-                let path = push_credential_path(Some("live-activity"));
-                let Ok(http) = self.http() else {
-                    continue;
-                };
-                let _ = http
-                    .request_gateway_credential(
-                        &gateway,
-                        credential.expose_secret(),
-                        HttpMethod::DELETE,
-                        &path,
-                        None,
-                        timeout,
-                    )
-                    .await;
-            }
-        }
-        if let Some(state) = service_reported
-            && let Some(gw) = self.linked_gateway()
-            && let Ok(service_url) = Url::parse(&state.origin)
-        {
-            let path = push_gateway_path(&gw.environment_id, &["live-activity"]);
-            let _ = self
-                .call_gateway(
-                    &gw,
-                    Some(&service_url),
-                    HttpMethod::DELETE,
-                    &path,
-                    None,
-                    timeout,
-                )
-                .await;
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_expo_origin_parses() {
-        assert_eq!(default_expo_origin().scheme(), "https");
     }
 }

@@ -37,13 +37,14 @@ use crate::explainer_follow_ups::ExplainerFollowUps;
 use crate::explainer_native::NativeExplainer;
 use crate::explainer_outbox::ExplainerPublicationRpc;
 use crate::live_preview::LivePreview;
-use crate::notifications::rpc::NotificationsRpcService;
+
 use crate::peer::PeerCredentials;
 use crate::peer_environment_wiring::new_peer_environment;
 use crate::rpc_auth::DaemonAuthorizer;
 use crate::rpc_server::DaemonRpcState;
 use crate::source_comparison_rpc::SourceComparison;
 use crate::workbench::Workbench;
+use sigo_notifications::NotificationsRpcService;
 use sigo_peer_environment::{PeerEnvironmentPool, PeerEnvironmentRpc, PeerEnvironmentTargetRpc};
 use sigo_workbench::LayoutRpcService;
 use sigo_workbench::TerminalDirectoryRpcService;
@@ -188,7 +189,7 @@ impl DaemonRouter {
                 state.inbox.clone(),
             )))
             .with_service(NotificationsServiceServer::new(
-                NotificationsRpcService::new(Arc::clone(state)),
+                NotificationsRpcService::new(state.notifications.clone()),
             ))
             .with_service(TerminalDirectoryServiceServer::new(
                 TerminalDirectoryRpcService::new(state.terminal_directory.clone()),

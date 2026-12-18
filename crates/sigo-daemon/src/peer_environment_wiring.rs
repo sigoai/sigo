@@ -199,6 +199,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
             let replied = state.agents.reply_agent(request).await;
             if replied.status == "sent"
                 && let Some(answered) = inbox_request.as_ref()
+                && let Ok(device_id) = sigo_types::id::DeviceId::try_from(device_id.clone())
             {
                 state.notifications.record_replied(&device_id, answered);
             }

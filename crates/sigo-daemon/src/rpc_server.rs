@@ -24,7 +24,6 @@ use crate::core_probe::CoreConfig;
 use crate::daemon::RestartError;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
-use crate::notifications::NotificationsManager;
 use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_router::DaemonRouter;
@@ -36,6 +35,7 @@ use sigo_host_core::{
 };
 use sigo_inbox::OperationApprovals;
 use sigo_inbox::{AgentProjectionManager, InboxService};
+use sigo_notifications::NotificationsManager;
 use sigo_workbench::LayoutManager;
 use sigo_workbench::TerminalDirectoryManager;
 use sigo_workbench::WorktreeManager;

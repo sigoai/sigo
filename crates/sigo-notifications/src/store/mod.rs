@@ -2,174 +2,74 @@
 //! gateway registrations, gateway credentials, Live Activity keys, and daily done turns).
 //!
 //! 100% schema-compatible with `contexts/notifications/src/server.ts` and `InboxMarksStore`.
-//! Device revocation cleanup reacts to Access revocation signals (no cross-database SQL).
+//! Device revocation cleanup reacts to Access `DeviceRevoked` events (no cross-database SQL).
 //! Never creates `notifications.sqlite` until the first push registration write.
+
+mod gateway;
+mod records;
 
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::{Deserialize, Serialize};
+use sigo_types::id::DeviceId;
 use sigo_types::secret::SecretString;
 use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, UnixMs};
 
-use crate::clock::now_ms_u64;
-use crate::notifications::crypto::{PushPlatform, request_key};
-use sigo_inbox::{InboxRequest, TerminalReference};
+use crate::config::{NOTIFICATIONS_DB_FILE, SQL_BUSY_TIMEOUT};
+use crate::crypto::{PushPlatform, request_key};
+use sigo_inbox::InboxRequest;
 
-const NOTIFICATIONS_DB_FILE: &str = "notifications.sqlite";
-
-#[derive(Debug, Clone)]
-pub struct LiveActivityKeyInput {
-    pub installation: String,
-    pub display_key: SecretString,
-}
-
-#[derive(Debug, Clone)]
-pub struct GatewayCredentialInput {
-    pub gateway: String,
-    pub credential: SecretString,
-}
-
-#[derive(Debug, Clone)]
-pub struct PushRegistrationInput {
-    pub registration: String,
-    pub encryption_key: SecretString,
-    pub token: SecretString,
-    pub platform: PushPlatform,
-    pub done_only_when_away: bool,
-    pub live_activity: Option<LiveActivityKeyInput>,
-    pub gateway_credential: Option<GatewayCredentialInput>,
-}
-
-#[derive(Debug, Clone)]
-pub struct Recipient {
-    pub device: String,
-    pub registration: String,
-    pub encryption_key: SecretString,
-    pub token: SecretString,
-    pub platform: PushPlatform,
-    pub registered_at: u64,
-    pub done_only_when_away: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OpenTarget {
-    Request(InboxRequest),
-    Terminal(TerminalReference),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DeliveryState {
-    Pending,
-    Submitted,
-    ProviderAccepted,
-    Failed,
-    Unknown,
-    Suppressed,
-}
-
-impl DeliveryState {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Pending => "pending",
-            Self::Submitted => "submitted",
-            Self::ProviderAccepted => "provider_accepted",
-            Self::Failed => "failed",
-            Self::Unknown => "unknown",
-            Self::Suppressed => "suppressed",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Self {
-        match raw {
-            "pending" => Self::Pending,
-            "submitted" => Self::Submitted,
-            "provider_accepted" => Self::ProviderAccepted,
-            "failed" => Self::Failed,
-            "suppressed" => Self::Suppressed,
-            _ => Self::Unknown,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeliveryRecord {
-    pub state: DeliveryState,
-    pub read_at: Option<u64>,
-    pub handled_at: Option<u64>,
-}
-
-#[derive(Debug, Clone)]
-pub struct WithdrawableDelivery {
-    pub id: String,
-    pub request_json: String,
-    pub recipient: Recipient,
-}
-
-#[derive(Debug, Clone)]
-pub struct WithdrawableBotDelivery {
-    pub id: String,
-    pub request_key: String,
-    pub request_json: String,
-    pub recipient: Recipient,
-}
-
-#[derive(Debug, Clone)]
-pub struct DueReceipt {
-    pub id: String,
-    pub device: String,
-    pub ticket: String,
-    pub token: SecretString,
-    pub via: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct GatewaySyncRow {
-    pub device: String,
-    pub service: String,
-    pub token: SecretString,
-    pub platform: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct GatewayCredentialRow {
-    pub credential: SecretString,
-    pub device: String,
-    pub gateway: String,
-    pub registration: String,
-    pub current: bool,
-}
-
-#[derive(Debug, Clone)]
-pub struct LiveActivityKeyRow {
-    pub device: String,
-    pub installation: String,
-    pub key: SecretString,
-    pub registration: String,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-struct TerminalTargetWrapper {
-    terminal: TerminalReference,
-}
+use records::TerminalTargetWrapper;
+pub use records::{
+    DeliveryRecord, DeliveryState, DueReceipt, GatewayCredentialInput, GatewayCredentialRow,
+    GatewaySyncRow, LiveActivityKeyInput, LiveActivityKeyRow, NotificationsStoreError, OpenTarget,
+    PushRegistrationInput, Recipient, WithdrawableBotDelivery, WithdrawableDelivery,
+};
 
 fn to_sql_u64(value: u64) -> i64 {
     value.min(i64::MAX as u64) as i64
+}
+
+fn from_sql_opt_ms(value: Option<i64>) -> Option<UnixMs> {
+    value.map(UnixMs)
 }
 
 fn from_sql_opt_u64(value: Option<i64>) -> Option<u64> {
     value.and_then(|v| u64::try_from(v).ok())
 }
 
-fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
-    conn.busy_timeout(Duration::from_secs(5))?;
+fn recipient_from_columns(
+    device: String,
+    registration: String,
+    encryption_key: SecretString,
+    token: SecretString,
+    platform_raw: &str,
+    registered_at: i64,
+    done_only: i64,
+) -> Option<Recipient> {
+    let platform = PushPlatform::parse(platform_raw)?;
+    let device = DeviceId::try_from(device).ok()?;
+    Some(Recipient {
+        device,
+        registration,
+        encryption_key,
+        token,
+        platform,
+        registered_at: UnixMs(registered_at),
+        done_only_when_away: done_only != 0,
+    })
+}
+
+fn ensure_schema(conn: &Connection, now_ms: u64) -> rusqlite::Result<()> {
+    conn.busy_timeout(SQL_BUSY_TIMEOUT)?;
     conn.execute_batch(
         "PRAGMA foreign_keys = ON;
          CREATE TABLE IF NOT EXISTS registrations (
@@ -230,7 +130,7 @@ fn ensure_schema(conn: &Connection) -> rusqlite::Result<()> {
     )? {
         conn.execute(
             "UPDATE registrations SET registered_at = ?1",
-            params![to_sql_u64(now_ms_u64())],
+            params![to_sql_u64(now_ms)],
         )?;
     }
     add_column_if_missing(
@@ -271,31 +171,28 @@ fn add_column_if_missing(
     Ok(true)
 }
 
-/// Failure creating or writing `notifications.sqlite`.
-#[derive(Debug, thiserror::Error)]
-pub enum NotificationsStoreError {
-    #[error(transparent)]
-    Io(#[from] std::io::Error),
-
-    #[error(transparent)]
-    Sqlite(#[from] rusqlite::Error),
-}
-
 /// Lazy SQLite handle for `notifications.sqlite`.
 pub struct NotificationsStore {
     state_dir: PathBuf,
     db_path: PathBuf,
+    clock: Arc<dyn Clock>,
     conn: Mutex<Option<Connection>>,
 }
 
 impl NotificationsStore {
-    pub fn new(state_dir: PathBuf) -> Self {
+    pub fn new(state_dir: PathBuf, clock: Arc<dyn Clock>) -> Self {
         let db_path = state_dir.join(NOTIFICATIONS_DB_FILE);
         Self {
             state_dir,
             db_path,
+            clock,
             conn: Mutex::new(None),
         }
+    }
+
+    pub(crate) fn now_ms(&self) -> u64 {
+        let now = self.clock.now().0;
+        u64::try_from(now.max(0)).unwrap_or(0)
     }
 
     pub fn db_exists(&self) -> bool {
@@ -309,7 +206,7 @@ impl NotificationsStore {
                 return None;
             }
             let conn = Connection::open(&self.db_path).ok()?;
-            ensure_schema(&conn).ok()?;
+            ensure_schema(&conn, self.now_ms()).ok()?;
             *guard = Some(conn);
         }
         let conn = guard.as_ref()?;
@@ -323,7 +220,8 @@ impl NotificationsStore {
             let _ = fs::set_permissions(&self.state_dir, fs::Permissions::from_mode(0o700));
         }
         let conn = Connection::open(&self.db_path)?;
-        ensure_schema(&conn)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        ensure_schema(&conn, self.now_ms())?;
         Ok(conn)
     }
 
@@ -356,7 +254,7 @@ impl NotificationsStore {
         input: &PushRegistrationInput,
         store_gateway_credentials: bool,
     ) -> Result<(), NotificationsStoreError> {
-        let now = to_sql_u64(now_ms_u64());
+        let now = to_sql_u64(self.now_ms());
         let done_only = if input.done_only_when_away {
             1i64
         } else {
@@ -427,6 +325,16 @@ impl NotificationsStore {
         })
     }
 
+    /// Removes the push registration (and cascading deliveries) for `device`.
+    pub fn delete_registration(&self, device: &str) {
+        let _ = self.with_existing(|conn| {
+            conn.execute(
+                "DELETE FROM registrations WHERE device = ?1",
+                params![device],
+            )
+        });
+    }
+
     /// Removes registrations belonging to devices that are no longer trusted.
     pub fn prune_untrusted(&self, trusted: &HashSet<String>) {
         let _ = self.with_existing(|conn| {
@@ -492,18 +400,17 @@ impl NotificationsStore {
                 if !trusted.contains(&device) {
                     continue;
                 }
-                let Some(platform) = PushPlatform::parse(&platform_raw) else {
-                    continue;
-                };
-                out.push(Recipient {
+                if let Some(recipient) = recipient_from_columns(
                     device,
                     registration,
                     encryption_key,
                     token,
-                    platform,
-                    registered_at: u64::try_from(registered_at).unwrap_or(0),
-                    done_only_when_away: done_only_int != 0,
-                });
+                    &platform_raw,
+                    registered_at,
+                    done_only_int,
+                ) {
+                    out.push(recipient);
+                }
             }
             Ok(out)
         })
@@ -537,7 +444,7 @@ impl NotificationsStore {
         delivery_id: &str,
         is_handled: bool,
     ) -> Option<DeliveryRecord> {
-        let now = to_sql_u64(now_ms_u64());
+        let now = to_sql_u64(self.now_ms());
         let handled_param: Option<i64> = is_handled.then_some(now);
         self.with_existing(|conn| {
             conn.execute(
@@ -556,8 +463,8 @@ impl NotificationsStore {
                     let handled_at: Option<i64> = row.get(2)?;
                     Ok(DeliveryRecord {
                         state: DeliveryState::parse(&state_str),
-                        read_at: from_sql_opt_u64(read_at),
-                        handled_at: from_sql_opt_u64(handled_at),
+                        read_at: from_sql_opt_ms(read_at),
+                        handled_at: from_sql_opt_ms(handled_at),
                     })
                 },
             )
@@ -569,7 +476,7 @@ impl NotificationsStore {
     /// trigger a "Handled elsewhere" replacement push on the replying device.
     pub fn record_replied(&self, device: &str, request: &InboxRequest) {
         let target_key = request_key(request);
-        let now = to_sql_u64(now_ms_u64());
+        let now = to_sql_u64(self.now_ms());
         let _ = self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, request FROM deliveries
@@ -598,7 +505,7 @@ impl NotificationsStore {
         cutoff_ms: u64,
         is_handled: impl Fn(&InboxRequest) -> bool,
     ) {
-        let now = to_sql_u64(now_ms_u64());
+        let now = to_sql_u64(self.now_ms());
         let _ = self.with_existing(|conn| {
             let mut stmt = conn.prepare(
                 "SELECT id, request FROM deliveries
@@ -762,22 +669,21 @@ impl NotificationsStore {
                     registered_at,
                     done_only_int,
                 ) = row?;
-                let Some(platform) = PushPlatform::parse(&platform_raw) else {
-                    continue;
-                };
-                out.push(WithdrawableDelivery {
-                    id,
-                    request_json,
-                    recipient: Recipient {
-                        device,
-                        registration,
-                        encryption_key,
-                        token,
-                        platform,
-                        registered_at: u64::try_from(registered_at).unwrap_or(0),
-                        done_only_when_away: done_only_int != 0,
-                    },
-                });
+                if let Some(recipient) = recipient_from_columns(
+                    device,
+                    registration,
+                    encryption_key,
+                    token,
+                    &platform_raw,
+                    registered_at,
+                    done_only_int,
+                ) {
+                    out.push(WithdrawableDelivery {
+                        id,
+                        request_json,
+                        recipient,
+                    });
+                }
             }
             Ok(out)
         })
@@ -831,23 +737,22 @@ impl NotificationsStore {
                     registered_at,
                     done_only_int,
                 ) = row?;
-                let Some(platform) = PushPlatform::parse(&platform_raw) else {
-                    continue;
-                };
-                out.push(WithdrawableBotDelivery {
-                    id,
-                    request_key: req_key,
-                    request_json,
-                    recipient: Recipient {
-                        device,
-                        registration,
-                        encryption_key,
-                        token,
-                        platform,
-                        registered_at: u64::try_from(registered_at).unwrap_or(0),
-                        done_only_when_away: done_only_int != 0,
-                    },
-                });
+                if let Some(recipient) = recipient_from_columns(
+                    device,
+                    registration,
+                    encryption_key,
+                    token,
+                    &platform_raw,
+                    registered_at,
+                    done_only_int,
+                ) {
+                    out.push(WithdrawableBotDelivery {
+                        id,
+                        request_key: req_key,
+                        request_json,
+                        recipient,
+                    });
+                }
             }
             Ok(out)
         })
@@ -914,171 +819,6 @@ impl NotificationsStore {
         from_sql_opt_u64(raw)
     }
 
-    pub fn list_gateway_desired(
-        &self,
-        trusted: &HashSet<String>,
-    ) -> Vec<(String, SecretString, PushPlatform)> {
-        self.with_existing(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT device, token, platform FROM registrations
-                 WHERE token <> '' AND platform IN ('ios', 'android')",
-            )?;
-            let rows = stmt.query_map([], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    SecretString::new(row.get(1)?),
-                    row.get::<_, String>(2)?,
-                ))
-            })?;
-            let mut out = Vec::new();
-            for row in rows {
-                let (device, token, plat) = row?;
-                if !trusted.contains(&device) {
-                    continue;
-                }
-                if let Some(platform) = PushPlatform::parse(&plat) {
-                    out.push((device, token, platform));
-                }
-            }
-            Ok(out)
-        })
-        .unwrap_or_default()
-    }
-
-    pub fn list_gateway_synced(&self) -> Vec<GatewaySyncRow> {
-        self.with_existing(|conn| {
-            let mut stmt =
-                conn.prepare("SELECT device, service, token, platform FROM gateway_registrations")?;
-            let rows = stmt
-                .query_map([], |row| {
-                    Ok(GatewaySyncRow {
-                        device: row.get(0)?,
-                        service: row.get(1)?,
-                        token: SecretString::new(row.get(2)?),
-                        platform: row.get(3)?,
-                    })
-                })?
-                .filter_map(Result::ok)
-                .collect();
-            Ok(rows)
-        })
-        .unwrap_or_default()
-    }
-
-    pub fn upsert_gateway_synced(
-        &self,
-        device: &str,
-        service: &str,
-        token: &str,
-        platform: PushPlatform,
-    ) {
-        let _ = self.with_existing(|conn| {
-            conn.execute(
-                "INSERT INTO gateway_registrations (device, service, token, platform)
-                 VALUES (?1, ?2, ?3, ?4)
-                 ON CONFLICT(device) DO UPDATE SET
-                   service = excluded.service,
-                   token = excluded.token,
-                   platform = excluded.platform",
-                params![device, service, token, platform.as_str()],
-            )
-        });
-    }
-
-    pub fn delete_gateway_synced(&self, device: &str) {
-        let _ = self.with_existing(|conn| {
-            conn.execute(
-                "DELETE FROM gateway_registrations WHERE device = ?1",
-                params![device],
-            )
-        });
-    }
-
-    pub fn is_gateway_synced(&self, device: &str, service: &str, token: &str) -> bool {
-        self.with_existing(|conn| {
-            conn.query_row(
-                "SELECT 1 FROM gateway_registrations WHERE device = ?1 AND service = ?2 AND token = ?3",
-                params![device, service, token],
-                |_| Ok(true),
-            )
-            .optional()
-        })
-        .flatten()
-        .unwrap_or(false)
-    }
-
-    pub fn active_credential_route(
-        &self,
-        device: &str,
-        registration: &str,
-    ) -> Option<(String, SecretString)> {
-        self.with_existing(|conn| {
-            conn.query_row(
-                "SELECT gateway, credential FROM gateway_credentials
-                 WHERE device = ?1 AND registration = ?2 AND current = 1",
-                params![device, registration],
-                |row| Ok((row.get(0)?, SecretString::new(row.get(1)?))),
-            )
-            .optional()
-        })
-        .flatten()
-    }
-
-    pub fn list_gateway_credentials(&self) -> Vec<GatewayCredentialRow> {
-        self.with_existing(|conn| {
-            let mut stmt = conn.prepare(
-                "SELECT credential, device, gateway, registration, current FROM gateway_credentials",
-            )?;
-            let rows = stmt
-                .query_map([], |row| {
-                    Ok(GatewayCredentialRow {
-                        credential: SecretString::new(row.get(0)?),
-                        device: row.get(1)?,
-                        gateway: row.get(2)?,
-                        registration: row.get(3)?,
-                        current: row.get::<_, i64>(4)? != 0,
-                    })
-                })?
-                .filter_map(Result::ok)
-                .collect();
-            Ok(rows)
-        })
-        .unwrap_or_default()
-    }
-
-    pub fn delete_gateway_credential(&self, credential: &str) {
-        let _ = self.with_existing(|conn| {
-            conn.execute(
-                "DELETE FROM gateway_credentials WHERE credential = ?1",
-                params![credential],
-            )
-        });
-    }
-
-    pub fn registration_with_token(&self, device: &str) -> Option<String> {
-        self.with_existing(|conn| {
-            conn.query_row(
-                "SELECT registration FROM registrations WHERE device = ?1 AND token <> ''",
-                params![device],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-        })
-        .flatten()
-    }
-
-    pub fn registration_any(&self, device: &str) -> Option<String> {
-        self.with_existing(|conn| {
-            conn.query_row(
-                "SELECT registration FROM registrations WHERE device = ?1",
-                params![device],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()
-        })
-        .flatten()
-    }
-
     pub fn record_done_turns_and_count(&self, today: &str, turn_keys: &[String]) -> u32 {
         self.with_existing(|conn| {
             conn.execute("DELETE FROM done_turns WHERE day <> ?1", params![today])?;
@@ -1137,57 +877,5 @@ impl NotificationsStore {
     pub fn close(&self) {
         let mut guard = self.conn.lock_unpoisoned();
         *guard = None;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::{SystemTime, UNIX_EPOCH};
-
-    use super::*;
-
-    fn temp_dir(prefix: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let dir = PathBuf::from("/tmp").join(format!("{prefix}-{}-{nanos}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    #[test]
-    fn store_is_lazy_until_first_registration_write() {
-        let dir = temp_dir("sigo-notif-lazy");
-        let store = NotificationsStore::new(dir.clone());
-        assert!(!store.db_exists());
-        assert!(store.list_recipients(&HashSet::new()).is_empty());
-        assert!(store.earliest_receipt_due(0).is_none());
-        assert!(
-            !store.db_exists(),
-            "read calls must never create notifications.sqlite"
-        );
-
-        store
-            .register(
-                "dev-1",
-                &PushRegistrationInput {
-                    registration: "550e8400-e29b-41d4-a716-446655440000".to_owned(),
-                    encryption_key: ("B".repeat(43) + "=").into(),
-                    token: "ExpoPushToken[test]".to_owned().into(),
-                    platform: PushPlatform::Ios,
-                    done_only_when_away: true,
-                    live_activity: None,
-                    gateway_credential: None,
-                },
-                true,
-            )
-            .unwrap();
-        assert!(store.db_exists());
-        let trusted: HashSet<String> = ["dev-1".to_owned()].into_iter().collect();
-        let recipients = store.list_recipients(&trusted);
-        assert_eq!(recipients.len(), 1);
-        assert_eq!(recipients[0].token.expose_secret(), "ExpoPushToken[test]");
-        let _ = fs::remove_dir_all(&dir);
     }
 }

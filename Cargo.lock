@@ -2452,6 +2452,7 @@ dependencies = [
  "sigo-files",
  "sigo-host-core",
  "sigo-inbox",
+ "sigo-notifications",
  "sigo-peer-environment",
  "sigo-platform",
  "sigo-protocol",
@@ -2586,6 +2587,34 @@ dependencies = [
  "url",
  "uuid",
  "webpki-roots",
+ "zeroize",
+]
+
+[[package]]
+name = "sigo-notifications"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "herdr-client",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-host-core",
+ "sigo-inbox",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-service-client",
+ "sigo-store",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
  "zeroize",
 ]
 

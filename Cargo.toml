@@ -24,6 +24,7 @@ sigo-files = { version = "0.1.0", path = "crates/sigo-files" }
 sigo-host-core = { version = "0.1.0", path = "crates/sigo-host-core" }
 sigo-inbox = { version = "0.1.0", path = "crates/sigo-inbox" }
 sigo-model-access = { version = "0.1.0", path = "crates/sigo-model-access" }
+sigo-notifications = { version = "0.1.0", path = "crates/sigo-notifications" }
 sigo-peer-environment = { version = "0.1.0", path = "crates/sigo-peer-environment" }
 sigo-platform = { version = "0.1.0", path = "crates/sigo-platform" }
 sigo-protocol = { version = "0.1.0", path = "crates/sigo-protocol" }

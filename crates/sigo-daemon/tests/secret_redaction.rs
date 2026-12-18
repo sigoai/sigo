@@ -2,12 +2,13 @@ use std::fs;
 
 use sigo_daemon::live_preview::IssuedPreviewGrant;
 use sigo_daemon::loopback::{LOCAL_CREDENTIAL_FILE, LocalOwnerAuth, LocalOwnerInfo};
-use sigo_daemon::notifications::crypto::PushPlatform;
-use sigo_daemon::notifications::store::{
-    GatewayCredentialInput, LiveActivityKeyInput, PushRegistrationInput, Recipient,
-};
 use sigo_daemon::relay_link::LinkedEnvironmentSnapshot;
 use sigo_host_core::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
+use sigo_notifications::{
+    GatewayCredentialInput, LiveActivityKeyInput, PushPlatform, PushRegistrationInput, Recipient,
+};
+use sigo_types::id::DeviceId;
+use sigo_types::time::UnixMs;
 use sigo_workspace_replica::StoredReplicaCredential;
 
 const SENTINEL: &str = "sentinel-daemon-credential";
@@ -43,12 +44,12 @@ fn credential_carriers() -> Vec<Box<dyn std::fmt::Debug>> {
             }),
         }),
         Box::new(Recipient {
-            device: "dev".to_owned(),
+            device: DeviceId::try_from("a".repeat(64)).unwrap(),
             registration: "reg".to_owned(),
             encryption_key: sentinel(),
             token: sentinel(),
             platform: PushPlatform::Android,
-            registered_at: 1,
+            registered_at: UnixMs(1),
             done_only_when_away: false,
         }),
         Box::new(IssuedPreviewGrant {
