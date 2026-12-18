@@ -1,0 +1,6 @@
+INFO js: [sigo-poc] 1797592173521 app start
+[sigo-poc] pane-0 render thread: qos user-interactive rc=0
+[sigo-poc] submitter: qos user-interactive rc=0
+[sigo-poc] glyph prewarm: 7708 glyphs in 751 ms
+2026-12-18 19:09:44.055 SigoNSHPoC[46534:22477754] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+2026-12-18 19:09:44.078 SigoNSHPoC[46534:22477754] error messaging the mach port for IMKCFRunLoopWakeUpReliable

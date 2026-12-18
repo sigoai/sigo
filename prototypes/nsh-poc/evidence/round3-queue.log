@@ -1,0 +1,66 @@
+=== 19:38:00 sent quiet request (load 14.16)
+=== 19:45:30 g2 12 x cjk attempt 1 load_before 3.63
+p12-cjk done pid=40697
+=== 19:46:31 g2 12 x cjk attempt 1 load_during_max 14.24
+=== 19:49:20 restart: G2 rule = load before <= 4 and external CPU <= 400% (owner decision)
+=== 19:50:50 g2 12 x cjk attempt 1 load_before 3.66
+p12-cjk done pid=44688
+=== 19:51:53 g2 12 x cjk attempt 1 load_during_max 14.75 external_cpu_max 237.6
+=== 19:54:23 g2 12 x seq attempt 1 load_before 3.61
+p12-seq done pid=47389
+=== 19:55:26 g2 12 x seq attempt 1 load_during_max 14.70 external_cpu_max 220.6
+=== 19:57:57 g2 12 x mixed attempt 1 load_before 3.85
+p12-mixed done pid=49923
+=== 19:58:59 g2 12 x mixed attempt 1 load_during_max 12.14 external_cpu_max 175.0
+=== 20:01:00 g2 12 x htop attempt 1 load_before 3.57
+p12-htop done pid=51961
+=== 20:02:03 g2 12 x htop attempt 1 load_during_max 4.05 external_cpu_max 222.6
+=== 20:03:34 g2 12 x idle attempt 1 load_before 3.56
+p12-idle done pid=53645
+=== 20:04:38 g2 12 x idle attempt 1 load_during_max 5.88 external_cpu_max 205.9
+=== 20:05:38 g2 4 x cjk attempt 1 load_before 3.49
+p4-cjk done pid=55045
+=== 20:06:40 g2 4 x cjk attempt 1 load_during_max 8.12 external_cpu_max 214.8
+=== 20:09:40 g2 4 x seq attempt 1 load_before 3.28
+p4-seq done pid=57852
+=== 20:10:43 g2 4 x seq attempt 1 load_during_max 7.05 external_cpu_max 209.7
+=== 20:14:14 g2 4 x htop attempt 1 load_before 3.30
+p4-htop done pid=60511
+=== 20:15:18 g2 4 x htop attempt 1 load_during_max 6.11 external_cpu_max 196.9
+=== 20:16:48 g2 4 x mixed attempt 1 load_before 4.00
+p4-mixed done pid=62379
+=== 20:17:50 g2 4 x mixed attempt 1 load_during_max 7.90 external_cpu_max 192.0
+=== 20:19:21 g2 4 x idle attempt 1 load_before 3.68
+p4-idle done pid=64360
+=== 20:20:25 g2 4 x idle attempt 1 load_during_max 3.49 external_cpu_max 215.2
+=== 20:20:25 g1 nsh 120 attempt 1 load_before 3.22
+  样本 80
+  样本 100
+写入 /Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/evidence/round3/g1/a1/nsh-120hz.json（120 个样本，120 Hz）
+load during: mean 3.9 max 4.9 (n=18)
+=== 20:22:11 g1 nsh 120 attempt 1 load_during_max 4.93
+=== 20:22:11 g1 nsh 120 attempt 2 load_before 3.13
+  样本 80
+  样本 100
+写入 /Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/evidence/round3/g1/a2/nsh-120hz.json（120 个样本，120 Hz）
+load during: mean 3.8 max 4.7 (n=18)
+=== 20:23:56 g1 nsh 120 attempt 2 load_during_max 4.72
+=== 20:23:56 g1 nsh 120 attempt 3 load_before 3.05
+  样本 80
+  样本 100
+写入 /Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/evidence/round3/g1/a3/nsh-120hz.json（120 个样本，120 Hz）
+load during: mean 2.2 max 2.7 (n=18)
+=== 20:25:42 g1 nsh 120 attempt 3 load_during_max 2.74
+=== 20:25:42 g1 ghostty 120 attempt 1 load_before 1.79
+  样本 80
+  样本 100
+写入 /Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/evidence/round3/g1/a1/ghostty-120hz.json（120 个样本，120 Hz）
+load during: mean 4.9 max 6.0 (n=18)
+=== 20:27:29 g1 ghostty 120 attempt 1 load_during_max 6.05
+=== 20:28:29 g1 ghostty 120 attempt 2 load_before 3.26
+  样本 80
+  样本 100
+写入 /Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/evidence/round3/g1/a2/ghostty-120hz.json（120 个样本，120 Hz）
+load during: mean 2.4 max 3.0 (n=18)
+=== 20:30:15 g1 ghostty 120 attempt 2 load_during_max 2.96
+=== queue done 20:30:34

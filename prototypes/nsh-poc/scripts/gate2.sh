@@ -37,6 +37,9 @@ echo "=== sample start $(date +%s)" >> "$LOG"
 : > "$OUT/$TAG.threads"
 for _ in $(seq 1 "$SAMPLE"); do
   { echo "t $(date +%s) load $(load1)"; ps -M -p "$PID" | cut -c1-60; ps -o pcpu=,rss= -p "$PID"; } >> "$OUT/$TAG.threads"
+  # Round 3: CPU of every process outside the PoC's own process tree (run.sh -> nsh -> host -> shells -> workloads),
+  # so outside noise can be told apart from the load the workload itself creates.
+  ps -Ao pid=,ppid=,pcpu= | awk -v root="$RUNPID" -v t="$(date +%s)" '{p[$1]=$2; c[$1]=$3} END {for (i in p) {j=i; own=0; for (k=0;k<64 && j>1;k++) {if (j==root) {own=1; break} j=p[j]} if (own) s+=c[i]; else e+=c[i]} printf "ext %s own %.1f external %.1f\n", t, s, e}' >> "$OUT/$TAG.ext"
   sleep 1
 done
 echo "=== sample end $(date +%s)" >> "$LOG"

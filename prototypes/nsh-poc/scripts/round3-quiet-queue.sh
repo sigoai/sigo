@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # PROTOTYPE (SIGO-1041 round 3): run the G2 matrix and the G1 regression, each run gated on a quiet
-# machine. STRICT QUIET RULE: a run counts only if the 1-min load average is <= MAX_LOAD (4) before
-# the run AND at every sample during it. A NOISY run is kept (attempt directory) and retried, up to
+# machine. QUIET RULE: the 1-min load average is <= MAX_LOAD (4) before the run. During the run, G1 and G3
+# also need the load <= MAX_LOAD at every sample; G2 instead needs the CPU of every process outside the
+# PoC's own process tree <= MAX_EXT_CPU (400%, about 4 cores) at every 1 s sample, because a 12-pane flood
+# keeps 12+ threads of its own runnable and lifts the load average past 4 by itself (owner decision,
+# 2026-12-18). The raw load during G2 runs is still recorded. A NOISY run is kept (attempt directory) and retried, up to
 # TRIES attempts per scenario. Waiting sleeps in STEP_S steps (no busy polling). If no quiet moment
 # has come NOTIFY_AFTER_S after BUILT_AT (epoch s), one hc message is sent (marker file, once only).
 # Usage: round3-quiet-queue.sh [scenario ...]   scenario = "g2:<panes>:<workload>" | "g1:<nsh|ghostty>:<hz>" | "g3"
@@ -35,13 +38,15 @@ run_g2() {
   for a in $(seq 1 "$TRIES"); do
     quiet
     dir=$E/gate2/a$a; mkdir -p "$dir"
+    [ -e "$dir/p$n-$wl.log" ] && { dir=$E/gate2/a$a-$(date +%s); mkdir -p "$dir"; }
     before=$(load1)
     echo "=== $(date +%T) g2 $n x $wl attempt $a load_before $before"
     QUIET_WAIT_STEPS=1 MAX_LOAD=$MAX "$HERE/scripts/gate2.sh" "$n" "$wl" "$dir"
     during=$(max_during "$dir/p$n-$wl.threads")
-    echo "=== $(date +%T) g2 $n x $wl attempt $a load_during_max $during"
-    awk -v b="$before" -v d="${during:-99}" -v m="$MAX" 'BEGIN{exit !(b<=m && d<=m)}' && { echo "QUIET p$n-$wl a$a" >> "$E/gate2/verdicts.txt"; return; }
-    echo "NOISY p$n-$wl a$a (before $before, during max $during)" >> "$E/gate2/verdicts.txt"
+    ext=$(awk '{print $NF}' "$dir/p$n-$wl.ext" 2>/dev/null | sort -g | tail -1)
+    echo "=== $(date +%T) g2 $n x $wl attempt $a load_during_max $during external_cpu_max ${ext:-none}"
+    awk -v b="$before" -v e="${ext:-9999}" -v m="$MAX" -v x="${MAX_EXT_CPU:-400}" 'BEGIN{exit !(b<=m && e<=x)}' && { echo "QUIET p$n-$wl a$a (before $before, external cpu max $ext%, load during max $during)" >> "$E/gate2/verdicts.txt"; return; }
+    echo "NOISY p$n-$wl a$a (before $before, external cpu max ${ext:-none}%, load during max $during)" >> "$E/gate2/verdicts.txt"
   done
 }
 run_g1() {

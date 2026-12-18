@@ -1,0 +1,31 @@
+INFO js: [sigo-poc] 1797593830376 app start
+[sigo-poc] pane-0 render thread: qos user-interactive rc=0
+[sigo-poc] submitter: qos user-interactive rc=0
+INFO js: [sigo-poc] 1797593830761 web loadStart
+INFO js: [sigo-poc] 1797593830821 web load +445ms since open request
+INFO js: [sigo-poc] 1797593831331 g4 inject document-start
+INFO js: [sigo-poc] 1797593831335 web message {"kind":"g4-ready","census":{"localStorage":0,"sessionStorage":0,"indexedDB":0,"cacheStorage":0,"hasAccountKey":false},"injected":"document-start"}
+INFO js: [sigo-poc] 1797593831335 g4 ready #1
+[sigo-poc] glyph prewarm: 7708 glyphs in 1105 ms
+[sigo-poc] glyph prewarm: 7708 glyphs in 1368 ms
+INFO js: [sigo-poc] 1797593841000 g4 native {"credential":true,"credentialKind":"pat?","firstWorkspaceId":"01a25f10-d3b2-7628-92d7-0f60844ca3d0","nativeGetSession":200,"nativeWorkspaces":200,"service":"https://api.sigo.sh","workspaceCount":2,"workspacesShape":""}
+[sigo-poc] g4 mint status=200 jwt_len=339 exp_in_s=900 aud_is_service=true iss_is_service=true
+INFO js: [sigo-poc] 1797593841416 web timing requestedAt=1797593830376 {"origin":1797593830761,"fcp":280,"dcl":207,"load":209}
+INFO js: [sigo-poc] 1797593842593 web message {"kind":"g4-probe","results":[{"path":"/api/auth/get-session","auth":"jwt","status":200,"shape":"object"},{"path":"/v1/workspaces","auth":"jwt","status":401,"shape":"code|defined|message|status"},{"path":"/v1/workspaces/tasks/search?q=a","auth":"jwt","status":400,"shape":"error"},{"path":"/v1/workspaces/documents/search?q=a","auth":"jwt","status":400,"shape":"error"},{"path":"/v1/cloud/environments","auth":"jwt","status":405,"shape":null},{"path":"/v1/cloud/plan","auth":"jwt","status":405,"shape":null},{"path":"/v1/workspaces/tasks/search?q=a","auth":"none","status":401,"shape":"error"}]}
+INFO js: [sigo-poc] 1797593842593 web message {"kind":"g4-stored"}
+INFO js: [sigo-poc] 1797593842898 web loadStart
+INFO js: [sigo-poc] 1797593842918 web load +12542ms since open request
+INFO js: [sigo-poc] 1797593843421 g4 inject document-start
+INFO js: [sigo-poc] 1797593843431 web message {"kind":"g4-ready","census":{"localStorage":1,"sessionStorage":0,"indexedDB":6,"cacheStorage":0,"hasAccountKey":false},"injected":"document-start"}
+INFO js: [sigo-poc] 1797593843431 g4 ready #2
+INFO js: [sigo-poc] 1797593843921 web timing requestedAt=1797593830376 {"origin":1797593842898,"fcp":248,"dcl":110,"load":112}
+INFO js: [sigo-poc] 1797593855492 web message {"kind":"g4-snap","requests":["/api/auth/get-session 200","/.well-known/sigo 200"],"census":{"localStorage":1,"sessionStorage":0,"indexedDB":6,"cacheStorage":0,"hasAccountKey":false},"signInUi":true,"title":"Sigo"}
+INFO js: [sigo-poc] 1797593855492 g4 native signout {"forgotCredential":true}
+INFO js: [sigo-poc] 1797593855510 web message {"kind":"g4-cleared"}
+INFO js: [sigo-poc] 1797593856016 web loadStart
+INFO js: [sigo-poc] 1797593856033 web load +25657ms since open request
+INFO js: [sigo-poc] 1797593856584 web message {"kind":"g4-ready","census":{"localStorage":0,"sessionStorage":0,"indexedDB":0,"cacheStorage":0,"hasAccountKey":false},"injected":"document-start"}
+INFO js: [sigo-poc] 1797593856585 g4 ready #3
+INFO js: [sigo-poc] 1797593856585 g4 done
+INFO js: [sigo-poc] 1797593856585 g4 inject document-start
+INFO js: [sigo-poc] 1797593857040 web timing requestedAt=1797593830376 {"origin":1797593856015,"fcp":151,"dcl":126,"load":127}

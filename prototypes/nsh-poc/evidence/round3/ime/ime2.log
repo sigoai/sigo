@@ -1,0 +1,18 @@
+load_before { 16.67 19.66 54.12 }
+pid=46534
+{"type":"moved","window":{"height":800,"width":1200,"x":264,"y":158}}
+policy 0 bundle sh.sigo.nshpoc
+activate true front 46534
+front true
+ok
+select com.tencent.inputmethod.wetype.pinyin true
+front true
+ok
+ok
+17509	46534	0	Sigo NSH PoC		264,158,1200,800
+ABORT target not frontmost
+select com.apple.keylayout.ABC true
+ABORT target not frontmost
+file_bytes 
+select com.tencent.inputmethod.wetype.pinyin true
+load_after { 22.64 20.92 53.78 }

@@ -1,0 +1,23 @@
+load_before 3.13
+{"type":"moved","window":{"height":800,"width":1200,"x":264,"y":158}}
+policy 0 bundle sh.sigo.nshpoc
+activate true front 66217
+load_during 4.72
+load_during 4.66
+load_during 4.29
+load_during 4.34
+load_during 4.47
+load_during 4.28
+load_during 4.17
+load_during 4.24
+load_during 4.22
+load_during 3.88
+load_during 3.57
+load_during 3.36
+load_during 3.50
+load_during 3.22
+load_during 3.04
+load_during 2.95
+load_during 2.88
+load_during 2.97
+load_after 2.97 rc 0

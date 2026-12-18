@@ -1,0 +1,5 @@
+NOISY nsh-120hz a1 (before 3.22, during max 4.93)
+NOISY nsh-120hz a2 (before 3.13, during max 4.72)
+QUIET nsh-120hz a3
+NOISY ghostty-120hz a1 (before 1.79, during max 6.05)
+QUIET ghostty-120hz a2

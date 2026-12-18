@@ -1,0 +1,21 @@
+load_before { 9.85 18.86 54.88 }
+pid=45304
+{"type":"moved","window":{"height":800,"width":1200,"x":264,"y":158}}
+policy 0 bundle sh.sigo.nshpoc
+activate true front 45485
+front false
+ABORT target not frontmost
+select com.tencent.inputmethod.wetype.pinyin true
+ok
+17391	45304	0	Sigo NSH PoC		264,158,1200,800
+12065 /Library/Input Methods/WeType.app/Contents/PlugIns/WeTypeFinderSync.appex/Contents/MacOS/WeTypeFinderSync -AppleLanguages ("en", "en-DE", "zh-Hans-DE")
+17950 /Library/Input Methods/WeType.app/Contents/MacOS/WeType
+18054 /Library/Input Methods/WeType.app/Contents/PlugIns/WeTypeFinderSync.appex/Contents/MacOS/WeTypeFinderSync -AppleLanguages ("en-DE", "zh-Hans-DE")
+ABORT target not frontmost
+select com.apple.keylayout.ABC true
+ok
+           68  61  6f  0a                                                
+
+file_bytes 68616f0a
+select com.tencent.inputmethod.wetype.pinyin true
+load_after { 14.09 19.30 54.41 }
