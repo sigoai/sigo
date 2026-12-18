@@ -73,6 +73,9 @@ pub fn detect_agy_screen(screen_text: &str) -> ScreenState {
             reason: NeedsTerminalReason::Picker,
         };
     }
+    if has_live_input_box_at_bottom(&lines) {
+        return ScreenState::Ready;
+    }
     if is_blocking_interactive_footer(&window) {
         return ScreenState::NeedsTerminal {
             reason: NeedsTerminalReason::UnrecognizedPrompt,
@@ -85,6 +88,34 @@ pub fn detect_agy_screen(screen_text: &str) -> ScreenState {
             reason: NeedsTerminalReason::UnrecognizedPrompt,
         }
     }
+}
+
+/// Returns true when the very bottom of the viewport holds `agy`'s active ruled/boxed input box
+/// (`───` / `>` / `───`, optionally followed by the `? for shortcuts` status bar) with no modal
+/// footer below the prompt line. While `agy` is thinking/working it prints `(esc to cancel)`
+/// *above* this input box; checking the bottom box avoids misclassifying normal work as a modal.
+fn has_live_input_box_at_bottom(lines: &[&str]) -> bool {
+    let Some(prompt_idx) = lines.iter().rposition(|line| is_prompt_line(line)) else {
+        return false;
+    };
+    let has_top_border = prompt_idx > 0
+        && (is_horizontal_rule(lines[prompt_idx - 1]) || is_box_border_line(lines[prompt_idx - 1]));
+    if !has_top_border {
+        return false;
+    }
+    let after_prompt = &lines[prompt_idx + 1..];
+    let Some(bottom_border_rel) = after_prompt
+        .iter()
+        .position(|line| is_horizontal_rule(line) || is_box_border_line(line))
+    else {
+        return false;
+    };
+    let footer_lines = &after_prompt[bottom_border_rel + 1..];
+    // At most 2 status lines below the bottom rule, none of which is a modal footer.
+    footer_lines.len() <= 2
+        && !footer_lines
+            .iter()
+            .any(|line| is_blocking_interactive_footer(line))
 }
 
 enum PermissionBoxOutcome {
@@ -545,6 +576,31 @@ User declined the tool call
         let loading = "Starting Antigravity CLI...\n";
         assert_eq!(
             detect_agy_screen(loading),
+            ScreenState::NeedsTerminal {
+                reason: NeedsTerminalReason::UnrecognizedPrompt,
+            }
+        );
+
+        let working_with_cancel_hint = "\
+> 你好
+⠋ Thinking... (esc to cancel)
+────────────────────────────────────────────────────────────
+>
+────────────────────────────────────────────────────────────
+? for shortcuts    accept-edits · Gemini 4 Neon · high
+";
+        assert_eq!(
+            detect_agy_screen(working_with_cancel_hint),
+            ScreenState::Ready
+        );
+
+        let unknown_modal_footer = "\
+Confirm destructive action?
+  [y] Continue  [n] Abort
+esc to cancel
+";
+        assert_eq!(
+            detect_agy_screen(unknown_modal_footer),
             ScreenState::NeedsTerminal {
                 reason: NeedsTerminalReason::UnrecognizedPrompt,
             }

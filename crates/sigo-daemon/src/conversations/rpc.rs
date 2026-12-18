@@ -684,12 +684,36 @@ async fn run_screen_monitor(
         if *cancel_rx.borrow() {
             return;
         }
-        let screen_state = adapter.detect_screen(&read.text);
+        let mut screen_state = adapter.detect_screen(&read.text);
+        let terminal_status = if matches!(
+            screen_state,
+            ScreenState::PendingPermission(_)
+                | ScreenState::NeedsTerminal {
+                    reason: NeedsTerminalReason::UnrecognizedPrompt
+                }
+        ) {
+            session.terminal_get(&reference.address).await.ok()
+        } else {
+            None
+        };
+        // While an agent is actively mid-turn (thinking/streaming/running tools), its TUI may
+        // temporarily hide the prompt box or display a working spinner ("esc to cancel"). Never
+        // flash a generic "unrecognized prompt" banner during normal Working activity; explicit
+        // dialogs (trust, update, picker, sign-in, permission boxes) still surface immediately.
+        if matches!(
+            screen_state,
+            ScreenState::NeedsTerminal {
+                reason: NeedsTerminalReason::UnrecognizedPrompt
+            }
+        ) && terminal_status
+            .as_ref()
+            .and_then(|term| term.status.as_ref())
+            .is_some_and(|s| s.state == AgentStatusState::Working)
+        {
+            screen_state = ScreenState::Ready;
+        }
         let blocked_at_ms = if matches!(screen_state, ScreenState::PendingPermission(_)) {
-            session
-                .terminal_get(&reference.address)
-                .await
-                .ok()
+            terminal_status
                 .filter(|term| {
                     term.status
                         .as_ref()
