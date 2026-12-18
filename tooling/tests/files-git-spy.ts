@@ -58,18 +58,17 @@ REAL_GIT=${JSON.stringify(realGit)}
 STALL_FROM=${stallAttempt}
 STALL_SECS=${stallSeconds}
 
-{
-  first=1
-  for arg in "$@"; do
-    if [ "$first" -eq 1 ]; then
-      printf '%s' "$arg"
-      first=0
-    else
-      printf '\\t%s' "$arg"
-    fi
-  done
-  printf '\\n'
-} >> "$LOG_FILE"
+first=1
+line=
+for arg in "$@"; do
+  if [ "$first" -eq 1 ]; then
+    line=$arg
+    first=0
+  else
+    line="$line	$arg"
+  fi
+done
+printf '%s\\n' "$line" >> "$LOG_FILE"
 
 if [ -f "$HOLD_LS_FLAG" ]; then
   has_ls=0

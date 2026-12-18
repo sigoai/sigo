@@ -35,7 +35,7 @@ test("Claude Code delivers to original conversation without interrupting or wipi
   const fixtureHost = process.env.SIGO_TEST_DELIVERY_HOST;
   test.skip(
     !process.env.SIGO_TEST_HC || !fixtureHost,
-    "Requires an isolated real herdr-core and the Rust explainer_delivery_fixture example.",
+    "Requires an isolated real herdr-core and SIGO_TEST_DELIVERY_HOST (the Rust explainer_delivery_fixture example).",
   );
   test.setTimeout(240_000);
   const web = startAccountWebHost();
@@ -387,7 +387,7 @@ test("Codex delivers sequentially to original conversation with busy/draft safet
   const fixtureHost = process.env.SIGO_TEST_DELIVERY_HOST;
   test.skip(
     !process.env.SIGO_TEST_HC || !fixtureHost,
-    "Requires an isolated real herdr-core and the Rust explainer_delivery_fixture example.",
+    "Requires an isolated real herdr-core and SIGO_TEST_DELIVERY_HOST (the Rust explainer_delivery_fixture example).",
   );
   test.setTimeout(210_000);
   await withComputers(

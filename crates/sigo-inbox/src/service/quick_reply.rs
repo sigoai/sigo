@@ -292,23 +292,6 @@ impl InboxService {
         );
         let _reply_guard = reply_lock.lock().await;
 
-        if let Some(existing_handler) = self.answered_request_handler(
-            request.reference.core_id.as_ref(),
-            request.reference.address.as_ref(),
-            request.turn,
-            request.blocked_at,
-        ) {
-            let agent = self
-                .agents
-                .current()
-                .and_then(|proj| agent_summary_of(&proj, &request.reference));
-            return Ok(ReplyInboxResponse {
-                status: InboxRequestStatus::Handled as i32,
-                agent,
-                handler: Some(existing_handler),
-            });
-        }
-
         // Record that this device is replying before sending input so the push loop will not send
         // "Handled elsewhere" back to the replying device when the request transitions to handled.
         self.notifications.record_replied(session_id, &request);
@@ -378,6 +361,22 @@ impl InboxService {
             .and_then(|entry| entry.agent.as_deref())
             .filter(|app| self.screen.checks_screen_before_send(app))
             .map(ToOwned::to_owned);
+        // Screen-verified adapters answer one prompt once; plain terminals may keep sending Quick replies
+        // to the same current blocked request.
+        if screen_app.is_some()
+            && let Some(existing_handler) = self.answered_request_handler(
+                request.reference.core_id.as_ref(),
+                request.reference.address.as_ref(),
+                request.turn,
+                request.blocked_at,
+            )
+        {
+            return Ok(ReplyInboxResponse {
+                status: InboxRequestStatus::Handled as i32,
+                agent: agent_summary_of(&projected, &request.reference),
+                handler: Some(existing_handler),
+            });
+        }
         if let Some(app) = screen_app {
             let screen_text = match tokio::time::timeout(
                 QUICK_REPLY_TIMEOUT,
