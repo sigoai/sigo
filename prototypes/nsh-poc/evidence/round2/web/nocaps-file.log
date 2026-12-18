@@ -1,0 +1,5 @@
+=== load before 246.47
+INFO js: [sigo-poc] 1797572046450 app start
+INFO js: [sigo-poc] 1797572047475 web loadStart
+INFO js: [sigo-poc] 1797572047556 web load +1106ms since open request
+INFO js: [sigo-poc] 1797572048608 web timing requestedAt=1797572046450 {"origin":1797572047474,"fcp":null,"dcl":81,"load":81}

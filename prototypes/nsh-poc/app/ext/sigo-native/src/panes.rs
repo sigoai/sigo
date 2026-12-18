@@ -86,6 +86,28 @@ pub fn record_skip(us: u32) {
 }
 
 static CAPTURE_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+/// Round 2 (`sigo.pane`): wall time from drawable acquire to present per pane frame, the acquire part,
+/// and keystroke-written-to-PTY -> present for the first present after each key.
+static PRESENT_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+static ACQUIRE_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+static KEY2PRESENT_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+
+pub fn record_present(us: u32, acquire_us: u32, core: &PaneCore) {
+    PRESENT_US.lock().push(us);
+    ACQUIRE_US.lock().push(acquire_us);
+    let key = core.last_key_ns.swap(0, Ordering::Relaxed);
+    if key != 0 {
+        let d = poc_term::pane::now_ns().saturating_sub(key) / 1000;
+        KEY2PRESENT_US.lock().push(d as u32);
+    }
+}
+
+fn pct_json(v: &Mutex<Vec<u32>>) -> serde_json::Value {
+    let mut v = v.lock().clone();
+    v.sort_unstable();
+    let p = |q: f64| v.get(((v.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0);
+    serde_json::json!({ "n": v.len(), "p50us": p(0.5), "p95us": p(0.95), "p99us": p(0.99), "maxus": v.last().copied().unwrap_or(0) })
+}
 
 pub fn record(id: &str, us: u32, capture_us: u32) {
     CAPTURE_US.lock().push(capture_us);
@@ -108,6 +130,9 @@ pub fn reset_stats() {
     *WINDOW_START.lock() = std::time::Instant::now();
     FRAME_US.lock().clear();
     CAPTURE_US.lock().clear();
+    PRESENT_US.lock().clear();
+    ACQUIRE_US.lock().clear();
+    KEY2PRESENT_US.lock().clear();
     SKIPS.store(0, std::sync::atomic::Ordering::Relaxed);
 }
 
@@ -124,6 +149,9 @@ pub fn stats_json() -> String {
     let mut c = CAPTURE_US.lock().clone();
     c.sort_unstable();
     let cp = |q: f64| c.get(((c.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0);
+    out.insert("present".into(), pct_json(&PRESENT_US));
+    out.insert("acquire".into(), pct_json(&ACQUIRE_US));
+    out.insert("keyToPresent".into(), pct_json(&KEY2PRESENT_US));
     out.insert("skips".into(), serde_json::json!(SKIPS.load(std::sync::atomic::Ordering::Relaxed)));
     out.insert("capture".into(), serde_json::json!({ "n": c.len(), "p50us": cp(0.5), "p95us": cp(0.95), "maxus": c.last().copied().unwrap_or(0) }));
     out.insert(

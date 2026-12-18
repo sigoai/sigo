@@ -1,0 +1,8 @@
+=== load before 231.43
+INFO js: [sigo-poc] 1797571961726 app start
+WARN js: the base URL sigo-app://app/ is not granted: add `app` to capabilities.webview.hosts in nsh.json
+WARN js: a web view's URL schemes are read when it is made; render a new element to change it
+[sigo-poc] sigo-web error the base URL sigo-app://app/ is not granted: add `app` to capabilities.webview.hosts in nsh.json
+[sigo-poc] sigo-web loadStart +524ms
+[sigo-poc] sigo-web load +537ms
+INFO js: [sigo-poc] 1797571962265 sigo-web onLoad +539ms since open request

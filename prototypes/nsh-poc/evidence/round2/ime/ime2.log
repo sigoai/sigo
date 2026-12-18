@@ -1,0 +1,7 @@
+INFO js: [sigo-poc] 1797573103570 app start
+INFO js: [sigo-poc] 1797573103856 web loadStart
+INFO js: [sigo-poc] 1797573103857 web load +287ms since open request
+INFO js: [sigo-poc] 1797573104909 web timing requestedAt=1797573103570 {"origin":1797573103855,"fcp":null,"dcl":null,"load":null}
+{"type":"moved","window":{"height":800,"width":1200,"x":264,"y":158}}
+2026-12-18 13:51:53.492 SigoNSHPoC[67530:19902806] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+2026-12-18 13:51:53.896 SigoNSHPoC[67530:19902806] error messaging the mach port for IMKCFRunLoopWakeUpReliable

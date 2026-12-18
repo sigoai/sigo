@@ -1,0 +1,5 @@
+=== load before 243.52
+INFO js: [sigo-poc] 1797572079826 app start
+WARN js: a web view's URL schemes are read when it is made; render a new element to change it
+WARN js: web view navigation to sigo-app://app/index.html is not granted
+[sigo-poc] sigo-web error navigation to sigo-app://app/index.html is not granted

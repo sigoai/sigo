@@ -1,0 +1,4 @@
+=== load before 212.89
+INFO js: [sigo-poc] 1797571947656 app start
+WARN js: the web page file:///Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/target/web-file/index.html is not granted: it names no host a grant could add: write it as an http(s) URL with a host, a backslash as `%5C` and no control characters
+INFO js: [sigo-poc] 1797571947660 web error ERR_ACCESS_DENIED the web page file:///Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/target/web-file/index.html is not granted: it names no host a grant could add: write it as an http(s) URL with a host, a backslash as `%5C` and no control characters

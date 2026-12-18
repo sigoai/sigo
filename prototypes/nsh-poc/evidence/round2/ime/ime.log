@@ -1,0 +1,5 @@
+INFO js: [sigo-poc] 1797573071645 app start
+INFO js: [sigo-poc] 1797573071990 web loadStart
+INFO js: [sigo-poc] 1797573071992 web load +347ms since open request
+INFO js: [sigo-poc] 1797573073005 web timing requestedAt=1797573071645 {"origin":1797573071959,"fcp":null,"dcl":null,"load":null}
+2026-12-18 13:51:17.825 SigoNSHPoC[66665:19898859] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit

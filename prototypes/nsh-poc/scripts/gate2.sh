@@ -9,11 +9,17 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 PANES=$1; WL=$2; OUT=$3; WARM=${WARM_S:-20}; SAMPLE=${SAMPLE_S:-30}
 mkdir -p "$OUT"
+# Round 2: wait (bounded) for a quiet machine; record 1-min load average before and during the run.
+load1() { sysctl -n vm.loadavg | awk '{print $2}'; }
+for _ in $(seq 1 ${QUIET_WAIT_STEPS:-40}); do
+  awk -v l="$(load1)" -v m="${MAX_LOAD:-4}" 'BEGIN{exit !(l<=m)}' && break
+  sleep 15
+done
 TAG="p${PANES}-${WL}"
 LOG="$OUT/$TAG.log"
 export SIGO_POC_PANES=$PANES SIGO_POC_STATS_MS=5000 NSH_FPS=hidden
 [ "$WL" != idle ] && export SIGO_POC_WORKLOAD=$WL || unset SIGO_POC_WORKLOAD
-: > "$LOG"; "$HERE/scripts/run.sh" -v >> "$LOG" 2>&1 &
+: > "$LOG"; echo "=== load before $(load1)" >> "$LOG"; "$HERE/scripts/run.sh" -v >> "$LOG" 2>&1 &
 RUNPID=$!
 PID=""
 for _ in $(seq 1 120); do
@@ -30,7 +36,7 @@ sleep "$WARM"
 echo "=== sample start $(date +%s)" >> "$LOG"
 : > "$OUT/$TAG.threads"
 for _ in $(seq 1 "$SAMPLE"); do
-  { echo "t $(date +%s)"; ps -M -p "$PID" | cut -c1-60; ps -o pcpu=,rss= -p "$PID"; } >> "$OUT/$TAG.threads"
+  { echo "t $(date +%s) load $(load1)"; ps -M -p "$PID" | cut -c1-60; ps -o pcpu=,rss= -p "$PID"; } >> "$OUT/$TAG.threads"
   sleep 1
 done
 echo "=== sample end $(date +%s)" >> "$LOG"

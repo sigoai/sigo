@@ -1,0 +1,55 @@
+======================================================================
+nsh-app-sigo-native-macos-host [14707]: 64-bit    Footprint: 232 MB (16384 bytes per page)
+======================================================================
+
+  Dirty      Clean  Reclaimable    Regions    Category
+    ---        ---          ---        ---    ---
+  87 MB        0 B        96 KB         33    Malloc Small
+  39 MB        0 B      2448 KB         55    IOSurface
+  37 MB        0 B       800 KB         96    App-Specific Tag 1
+  35 MB        0 B          0 B        504    IOAccelerator (graphics)
+  17 MB        0 B          0 B         46    Owned physical footprint (unmapped) (graphics)
+2393 KB        0 B          0 B       1020    __DATA_DIRTY
+2048 KB        0 B          0 B         16    Owned physical footprint (unmapped)
+2032 KB        0 B          0 B          8    WebKit Malloc
+1941 KB        0 B          0 B       1039    __DATA
+1920 KB        0 B          0 B         80    Stack
+1600 KB        0 B          0 B         15    Malloc Metadata
+ 929 KB        0 B          0 B          1    page table
+ 631 KB        0 B          0 B        546    __AUTH
+ 624 KB        0 B          0 B          2    CoreServices
+ 464 KB        0 B          0 B          1    Malloc Tiny
+ 464 KB        0 B          0 B         89    Untagged
+ 400 KB        0 B          0 B          4    CoreUI Image Data
+ 391 KB        0 B          0 B       2731    unused dyld shared cache area
+ 288 KB        0 B          0 B         21    CoreAnimation
+ 160 KB        0 B          0 B          4    IOAccelerator
+ 128 KB        0 B          0 B          1    Accelerate Framework
+ 112 KB        0 B          0 B          4    __TPRO_CONST
+  96 KB        0 B          0 B          3    Malloc Nano
+  80 KB        0 B          0 B          5    CoreGraphics
+  64 KB        0 B          0 B         10    IOKit
+  48 KB        0 B          0 B          1    Activity Tracing
+  36 KB        0 B          0 B          1    __OBJC_RW
+  32 KB    1168 KB          0 B       1083    __DATA_CONST
+  32 KB        0 B          0 B          1    SQLite Page Cache
+  32 KB        0 B          0 B          2    ColorSync
+  16 KB        0 B          0 B          1    Deferred Reclaim
+  16 KB        0 B          0 B          1    OS Alloc Once
+  16 KB        0 B          0 B          1    Foundation
+    0 B      23 MB          0 B       1170    __TEXT
+    0 B      11 MB          0 B         53    mapped file
+    0 B     112 KB          0 B          5    __LINKEDIT
+    0 B        0 B          0 B          1    __GLSLBUILTINS
+    0 B        0 B          0 B         32    WebAssembly Memory
+    0 B        0 B          0 B          1    __OBJC_RO
+    0 B        0 B          0 B          1    __FONT_DATA
+    0 B        0 B          0 B          1    __CTF
+    0 B        0 B          0 B       1074    __AUTH_CONST
+    ---        ---          ---        ---    ---
+ 232 MB      35 MB      3344 KB       9765    TOTAL
+
+Auxiliary data:
+    phys_footprint: 232 MB
+    phys_footprint_peak: 233 MB
+

@@ -1,0 +1,5 @@
+=== load before 290.02
+INFO js: [sigo-poc] 1797572020090 app start
+WARN js: the web page sigo-app://app/index.html is not granted: add `app` to capabilities.webview.hosts in nsh.json
+WARN js: a web view's URL schemes are read when it is made; render a new element to change it
+[sigo-poc] sigo-web error the web page sigo-app://app/index.html is not granted: add `app` to capabilities.webview.hosts in nsh.json

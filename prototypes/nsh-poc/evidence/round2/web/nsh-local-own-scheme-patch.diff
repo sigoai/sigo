@@ -1,0 +1,52 @@
+diff --git a/crates/nsh-platform-macos/src/native.rs b/crates/nsh-platform-macos/src/native.rs
+index fc8f7c140..e6795c778 100644
+--- a/crates/nsh-platform-macos/src/native.rs
++++ b/crates/nsh-platform-macos/src/native.rs
+@@ -2157,6 +2157,9 @@ struct WebIvars {
+     allow_origin: RefCell<Option<nsh_core::access::WebOrigin>>,
+     /// The web view's `allowNavigation`, from its latest props.
+     allow_navigation: RefCell<Option<nsh_core::access::WebHosts>>,
++    /// SIGO-1041 PoC patch: the URL schemes this web view serves itself (`url_scheme`); a top-level
++    /// page of one of them is the app's own, like the `file://` folder above.
++    own_schemes: RefCell<Vec<String>>,
+     /// `evaluate()`'s requests in this web view.
+     evaluations: Rc<nsh_platform_apple::web_evaluation::Evaluations>,
+     /// A navigation whose page may not have painted yet is under way.
+@@ -2205,7 +2208,11 @@ define_class!(
+                 (main, url.unwrap_or_default())
+             };
+             let ivars = self.ivars();
+-            let allowed = navigation_allowed(
++            let own = url
++                .split_once("://")
++                .is_some_and(|(scheme, _)| ivars.own_schemes.borrow().iter().any(|s| s.eq_ignore_ascii_case(scheme)));
++            eprintln!("[sigo-poc nsh-patch] decide {url} own={own} schemes={:?}", ivars.own_schemes.borrow());
++            let allowed = own || navigation_allowed(
+                 ivars.access.as_deref(),
+                 ivars.allow_origin.borrow().as_ref(),
+                 ivars.file.borrow().as_deref(),
+@@ -2404,6 +2411,7 @@ impl WebHandler {
+             file: RefCell::new(None),
+             allow_origin: RefCell::default(),
+             allow_navigation: RefCell::default(),
++            own_schemes: RefCell::default(),
+             evaluations,
+             loading,
+         });
+@@ -2720,6 +2728,7 @@ impl WebHost {
+     /// else its first props configure applies to a made web view: the
+     /// message handler here, scripts and preferences in [`Self::set`].
+     fn adopt(&mut self, p: &WebProps) -> bool {
++        eprintln!("[sigo-poc nsh-patch] adopt? url_schemes={} config={}", p.url_schemes.len(), self.config.is_some());
+         if self.config.is_some() || p.incognito || !p.url_schemes.is_empty() {
+             return false;
+         }
+@@ -2789,6 +2798,8 @@ impl WebHost {
+                 let _: Option<Retained<AnyObject>> = msg_send![&config, processPool];
+                 self.schemes =
+                     nsh_platform_apple::web_scheme::serve(handler.mtm(), &config, &p.url_schemes);
++                *handler.ivars().own_schemes.borrow_mut() =
++                    p.url_schemes.iter().map(|s| s.scheme().to_owned()).collect();
+                 let content: Retained<AnyObject> = msg_send![&config, userContentController];
+                 let _: () = msg_send![
+                     &content,

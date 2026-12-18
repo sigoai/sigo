@@ -1,0 +1,5 @@
+INFO js: [sigo-poc] 1797573141740 app start
+INFO js: [sigo-poc] 1797573142061 web loadStart
+INFO js: [sigo-poc] 1797573142062 web load +322ms since open request
+INFO js: [sigo-poc] 1797573143113 web timing requestedAt=1797573141740 {"origin":1797573142055,"fcp":null,"dcl":null,"load":null}
+{"type":"moved","window":{"height":800,"width":1200,"x":264,"y":158}}

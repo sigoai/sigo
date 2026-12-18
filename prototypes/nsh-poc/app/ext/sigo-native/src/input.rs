@@ -207,10 +207,14 @@ define_class!(
 );
 
 impl InputView {
-    fn new(mtm: MainThreadMarker) -> Retained<Self> {
+    pub fn new(mtm: MainThreadMarker) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(Ivars::default());
         // SAFETY: NSView's designated initializer.
         unsafe { msg_send![super(this), init] }
+    }
+
+    pub fn set_pane(&self, pane: Option<Arc<PaneCore>>) {
+        *self.ivars().pane.borrow_mut() = pane;
     }
 
     fn with_pane(&self, f: impl FnOnce(&PaneCore)) {
