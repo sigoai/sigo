@@ -213,9 +213,9 @@ Record the result as evidence; a perf-lane run that was skipped is unverified, n
 
 ### Unit Coverage vs. Real-Core Space Specs
 
-Pure space-layout logic is covered by Rust unit tests in `crates/sigo-daemon` and Web Vitest suites:
+Pure space-layout logic is covered by Rust tests in `crates/herdr-client` (`layout.rs`) and `crates/sigo-workbench` (`tests/workbench_contract.rs`) plus Web Vitest suites:
 
-- `reorder-spaces` ordering, unknown-field preservation, new-space `folder` fallback, and closing panes while preserving terminals: `crates/sigo-daemon` (`cargo test --locked -p sigo-daemon`)
+- `reorder-spaces` ordering, unknown-field preservation, new-space `folder` fallback, and closing panes while preserving terminals: `cargo test --locked -p herdr-client` and `cargo test --locked -p sigo-workbench` (the Web `spaceOrder` coverage lives in `apps/web/src/features/workbench/computer-spaces.test.ts`)
 - Auto-naming from the primary terminal checkout/directory, checkout grouping, and `spaceOrder`: `apps/web/src/features/workbench/computer-spaces.test.ts`
 
 Behaviors that require a real core live in `tooling/tests/space-lifecycle.spec.ts` and `tooling/tests/space-worktree-groups.spec.ts` (skipped unless `SIGO_TEST_HC` is set):
