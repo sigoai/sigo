@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   TASK_CATEGORY_LIST_ORDER,
   TASK_PRIORITIES,
@@ -124,9 +123,10 @@ describe("Task pure domain rules", () => {
         roles: ["duplicate"],
       },
     ]);
-    expect(findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")?.id).toBe(
-      DEFAULT_NEW_TASK_STATUS_ID,
-    );
+    expect(findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")).toMatchObject({
+      name: "Planned",
+      roles: ["new_task"],
+    });
   });
 
   it("finds automatic move targets by role after holders are replaced or renamed", () => {

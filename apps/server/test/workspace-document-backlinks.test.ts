@@ -140,10 +140,10 @@ describe("WorkspaceStore document_backlinks across Documents, Tasks, and Project
       store.run(
         `INSERT INTO task_statuses (
            id, name, name_key, description, color, category, position,
-           anchor, is_default, merged_into_id, deleted_at, created_by, updated_by,
+           merged_into_id, deleted_at, created_by, updated_by,
            created_at, updated_at
          ) VALUES ('status_staging', 'Staging', 'staging', '', 'label-violet', 'started', 3,
-           NULL, 0, 'status_accepted', NULL, '', '', 0, 0)`,
+           'status_accepted', NULL, '', '', 0, 0)`,
       );
       await mutate(UPDATE_TASK_MUTATION, { id: taskId, statusId: "status_staging" });
       const merged = listDocumentBacklinksResultSchema.parse(

@@ -6,7 +6,6 @@ import {
   resolveTaskStatus,
   taskStatusNameKey,
   taskStatusRowSchema,
-  taskStatusRolesFromLegacy,
   type TaskStatusRow,
 } from "../contract.ts";
 
@@ -24,12 +23,8 @@ describe("Task statuses", () => {
     }
   });
 
-  it("normalizes status names like label names and maps legacy anchors to roles", () => {
+  it("normalizes status names like label names and exposes ordered roles", () => {
     expect(taskStatusNameKey("  Ｉｎ　 Progress  ")).toBe("in progress");
-    expect(taskStatusRolesFromLegacy("in_progress", false)).toEqual(["work_started"]);
-    expect(taskStatusRolesFromLegacy("in_review", false)).toEqual(["review_requested"]);
-    expect(taskStatusRolesFromLegacy("accepted", false)).toEqual(["accepted"]);
-    expect(taskStatusRolesFromLegacy(null, true)).toEqual(["new_task"]);
     expect(TASK_STATUS_ROLES).toEqual([
       "new_task",
       "work_started",

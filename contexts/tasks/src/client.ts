@@ -74,8 +74,6 @@ export {
 export {
   findTaskStatusByRole,
   resolveTaskStatus,
-  taskStatusAnchorFromRoles,
-  taskStatusIsDefaultFromRoles,
   taskStatusNameKey,
   taskStatusPieFraction,
   type TaskStatusReference,

@@ -72,83 +72,13 @@ export function isTaskStatusRoleAllowedInCategory(
   return TASK_STATUS_ROLE_CATEGORIES[role].includes(category);
 }
 
-export const TASK_STATUS_ANCHORS: readonly [
-  "in_progress",
-  "in_review",
-  "changes_requested",
-  "accepted",
-  "canceled",
-  "duplicate",
-] = ["in_progress", "in_review", "changes_requested", "accepted", "canceled", "duplicate"] as const;
-
-export const taskStatusAnchorSchema: z.ZodEnum<{
-  in_progress: "in_progress";
-  in_review: "in_review";
-  changes_requested: "changes_requested";
-  accepted: "accepted";
-  canceled: "canceled";
-  duplicate: "duplicate";
-}> = z.enum(["in_progress", "in_review", "changes_requested", "accepted", "canceled", "duplicate"]);
-export type TaskStatusAnchor = z.infer<typeof taskStatusAnchorSchema>;
-
-const LEGACY_ANCHOR_ROLES: Readonly<Record<TaskStatusAnchor, TaskStatusRole>> = {
-  in_progress: "work_started",
-  in_review: "review_requested",
-  changes_requested: "changes_requested",
-  accepted: "accepted",
-  canceled: "canceled",
-  duplicate: "duplicate",
-};
-
-export const LEGACY_ANCHOR_STATUS_COLORS: Readonly<
-  Record<TaskStatusAnchor | "default", TaskStatusColor>
-> = {
-  default: "label-gray",
-  in_progress: "label-yellow",
-  in_review: "label-blue",
-  changes_requested: "label-red",
-  accepted: "label-green",
-  canceled: "label-gray",
-  duplicate: "label-gray",
-};
-
-export function defaultTaskStatusColor(anchor: TaskStatusAnchor | null): TaskStatusColor {
-  return anchor === null
-    ? LEGACY_ANCHOR_STATUS_COLORS.default
-    : LEGACY_ANCHOR_STATUS_COLORS[anchor];
-}
-
 export function taskStatusNameKey(name: string): string {
   return taskLabelNameKey(name);
-}
-
-export function taskStatusRolesFromLegacy(
-  anchor: TaskStatusAnchor | null,
-  isDefault: boolean,
-): TaskStatusRole[] {
-  const roles = new Set<TaskStatusRole>();
-  if (isDefault) roles.add("new_task");
-  if (anchor !== null) roles.add(LEGACY_ANCHOR_ROLES[anchor]);
-  return TASK_STATUS_ROLES.filter((role) => roles.has(role));
 }
 
 export function sortTaskStatusRoles(roles: Iterable<TaskStatusRole>): TaskStatusRole[] {
   const present = new Set(roles);
   return TASK_STATUS_ROLES.filter((role) => present.has(role));
-}
-
-export function taskStatusAnchorFromRoles(
-  roles: readonly TaskStatusRole[],
-): TaskStatusAnchor | null {
-  for (const anchor of TASK_STATUS_ANCHORS) {
-    const role = LEGACY_ANCHOR_ROLES[anchor];
-    if (roles.includes(role)) return anchor;
-  }
-  return null;
-}
-
-export function taskStatusIsDefaultFromRoles(roles: readonly TaskStatusRole[]): boolean {
-  return roles.includes("new_task");
 }
 
 const taskStatusIdSchema: z.ZodString = z.string().min(1).max(64);
@@ -178,8 +108,6 @@ export const taskStatusRowSchema: z.ZodType<{
   roles: TaskStatusRole[];
   mergedIntoId: string | null;
   deletedAt: number | null;
-  anchor: TaskStatusAnchor | null;
-  isDefault: boolean;
   createdBy: string;
   updatedBy: string;
   createdAt: number;
@@ -195,8 +123,6 @@ export const taskStatusRowSchema: z.ZodType<{
   roles: z.array(taskStatusRoleSchema),
   mergedIntoId: taskStatusIdSchema.nullable(),
   deletedAt: z.number().int().nullable(),
-  anchor: taskStatusAnchorSchema.nullable(),
-  isDefault: z.boolean(),
   createdBy: z.string().default(""),
   updatedBy: z.string().default(""),
   createdAt: z.number().int().default(0),
@@ -280,9 +206,6 @@ export const TASK_CATEGORY_LABELS: Readonly<Record<TaskStatusCategory, string>> 
   canceled: "Canceled",
 };
 
-/** Default status ID assigned to newly created Tasks (`Planned`, Decision 0071). */
-export const DEFAULT_NEW_TASK_STATUS_ID = "status_planned";
-
 function defaultStatus(input: {
   readonly id: string;
   readonly name: string;
@@ -304,8 +227,6 @@ function defaultStatus(input: {
     roles: [...input.roles],
     mergedIntoId: null,
     deletedAt: null,
-    anchor: taskStatusAnchorFromRoles(input.roles),
-    isDefault: taskStatusIsDefaultFromRoles(input.roles),
     createdBy: "",
     updatedBy: "",
     createdAt: 0,

@@ -8,10 +8,9 @@ use crate::sort_key::{
     MoveTaskPositionInput, order_task_insertion, preview_task_move, task_siblings,
 };
 use crate::types::{
-    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, DEFAULT_NEW_TASK_STATUS_ID, MOVE_TASK_MUTATION,
-    TaskComment, TaskPriority, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
-    UPDATE_TASK_MUTATION, default_task_statuses, find_task_status_by_name, resolve_task_status,
-    task_status_for_role,
+    COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, MOVE_TASK_MUTATION, TaskComment, TaskPriority,
+    TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION,
+    default_task_statuses, find_task_status_by_name, resolve_task_status, task_status_for_role,
 };
 
 pub fn optimistic_task_rows(
@@ -25,8 +24,12 @@ pub fn optimistic_task_rows(
     }
     let mut rows: HashMap<String, TaskRow> = tasks.into_iter().map(|t| (t.id.clone(), t)).collect();
     let default_status_id = task_status_for_role(statuses, TaskStatusRole::NewTask)
-        .map(|s| s.id.as_str())
-        .unwrap_or(DEFAULT_NEW_TASK_STATUS_ID);
+        .map(|s| s.id.clone())
+        .or_else(|| {
+            let defaults = default_task_statuses();
+            task_status_for_role(&defaults, TaskStatusRole::NewTask).map(|s| s.id.clone())
+        })
+        .unwrap_or_default();
 
     for entry in entries {
         let mutation = &entry.mutation;
@@ -96,7 +99,7 @@ pub fn optimistic_task_rows(
                 let status_id = obj
                     .get("statusId")
                     .and_then(Value::as_str)
-                    .unwrap_or(default_status_id)
+                    .unwrap_or(default_status_id.as_str())
                     .to_owned();
                 let priority = obj
                     .get("priority")

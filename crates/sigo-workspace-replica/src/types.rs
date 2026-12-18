@@ -21,7 +21,6 @@ pub const UPDATE_TASK_MUTATION: &str = "tasks.update";
 pub const COMMENT_TASK_MUTATION: &str = "tasks.comment";
 pub const CREATE_DOCUMENT_MUTATION: &str = "documents.create";
 pub const GET_DOCUMENT_QUERY: &str = "documents.get";
-pub const DEFAULT_NEW_TASK_STATUS_ID: &str = "status_planned";
 
 /// 7 days in milliseconds (matches `WORKSPACE_MUTATION_RETENTION_MS`).
 pub const WORKSPACE_MUTATION_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1000;
@@ -281,10 +280,6 @@ pub struct TaskStatusRow {
     #[serde(default)]
     pub deleted_at: Option<i64>,
     #[serde(default)]
-    pub anchor: Option<String>,
-    #[serde(default)]
-    pub is_default: bool,
-    #[serde(default)]
     pub created_by: String,
     #[serde(default)]
     pub updated_by: String,
@@ -307,8 +302,6 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             roles: Vec::new(),
             merged_into_id: None,
             deleted_at: None,
-            anchor: None,
-            is_default: false,
             created_by: String::new(),
             updated_by: String::new(),
             created_at: 0,
@@ -325,8 +318,6 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             roles: vec![TaskStatusRole::NewTask],
             merged_into_id: None,
             deleted_at: None,
-            anchor: None,
-            is_default: true,
             created_by: String::new(),
             updated_by: String::new(),
             created_at: 0,
@@ -343,8 +334,6 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             roles: vec![TaskStatusRole::WorkStarted],
             merged_into_id: None,
             deleted_at: None,
-            anchor: Some("in_progress".to_owned()),
-            is_default: false,
             created_by: String::new(),
             updated_by: String::new(),
             created_at: 0,
@@ -361,8 +350,6 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             roles: vec![TaskStatusRole::ReviewRequested],
             merged_into_id: None,
             deleted_at: None,
-            anchor: Some("in_review".to_owned()),
-            is_default: false,
             created_by: String::new(),
             updated_by: String::new(),
             created_at: 0,
@@ -379,8 +366,6 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             roles: vec![TaskStatusRole::ChangesRequested],
             merged_into_id: None,
             deleted_at: None,
-            anchor: Some("changes_requested".to_owned()),
-            is_default: false,
             created_by: String::new(),
             updated_by: String::new(),
             created_at: 0,
@@ -397,8 +382,6 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             roles: vec![TaskStatusRole::Accepted],
             merged_into_id: None,
             deleted_at: None,
-            anchor: Some("accepted".to_owned()),
-            is_default: false,
             created_by: String::new(),
             updated_by: String::new(),
             created_at: 0,
@@ -415,8 +398,6 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             roles: vec![TaskStatusRole::Canceled],
             merged_into_id: None,
             deleted_at: None,
-            anchor: Some("canceled".to_owned()),
-            is_default: false,
             created_by: String::new(),
             updated_by: String::new(),
             created_at: 0,
@@ -433,8 +414,6 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
             roles: vec![TaskStatusRole::Duplicate],
             merged_into_id: None,
             deleted_at: None,
-            anchor: Some("duplicate".to_owned()),
-            is_default: false,
             created_by: String::new(),
             updated_by: String::new(),
             created_at: 0,
@@ -460,26 +439,6 @@ pub fn resolve_task_status<'a>(
         let next_id = current.merged_into_id.as_deref()?;
         current = statuses.iter().find(|status| status.id == next_id)?;
     }
-}
-
-/// Legacy status glyph anchor derived from roles. Compatibility output only until SIGO-1074.
-pub fn task_status_anchor_from_roles(roles: &[TaskStatusRole]) -> Option<&'static str> {
-    const ANCHORS: [(&str, TaskStatusRole); 6] = [
-        ("in_progress", TaskStatusRole::WorkStarted),
-        ("in_review", TaskStatusRole::ReviewRequested),
-        ("changes_requested", TaskStatusRole::ChangesRequested),
-        ("accepted", TaskStatusRole::Accepted),
-        ("canceled", TaskStatusRole::Canceled),
-        ("duplicate", TaskStatusRole::Duplicate),
-    ];
-    ANCHORS
-        .iter()
-        .find_map(|(anchor, role)| roles.contains(role).then_some(*anchor))
-}
-
-/// Legacy default-status flag derived from roles. Compatibility output only until SIGO-1074.
-pub fn task_status_is_default_from_roles(roles: &[TaskStatusRole]) -> bool {
-    roles.contains(&TaskStatusRole::NewTask)
 }
 
 /// Finds the status that holds a role, resolving a deleted or merged holder to its live receiver.

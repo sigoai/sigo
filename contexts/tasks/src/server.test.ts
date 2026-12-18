@@ -9,7 +9,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   CREATE_TASK_MUTATION,
-  DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   DELETE_TASK_MUTATION,
   GET_DELETED_TASK_INFO_QUERY,
@@ -241,12 +240,13 @@ describe("createTasksWorkspaceModule", () => {
         payload: { id: "task-1", title: "Wire WorkspaceStore" },
       });
       const parsed1 = createTaskResultSchema.parse(created1.result);
+      const newTaskStatusId = statuses.find((status) => status.roles.includes("new_task"))?.id;
+      expect(parsed1.task.statusId).toBe(newTaskStatusId);
       expect(parsed1.task).toMatchObject({
         id: "task-1",
         number: 1,
         identifier: formatTaskIdentifier("PAY", 1),
         title: "Wire WorkspaceStore",
-        statusId: DEFAULT_NEW_TASK_STATUS_ID,
         priority: "none",
         ownerId: null,
         dueDate: null,

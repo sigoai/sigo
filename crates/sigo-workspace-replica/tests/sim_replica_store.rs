@@ -400,9 +400,8 @@ impl Model {
         let default_status_id = statuses
             .iter()
             .find(|status| status.roles.contains(&TaskStatusRole::NewTask))
-            .map(|status| status.id.as_str())
-            .unwrap_or(DEFAULT_NEW_TASK_STATUS_ID)
-            .to_owned();
+            .map(|status| status.id.clone())
+            .unwrap_or_default();
         let account_id = self.account_for(workspace_id);
         for entry in self.overlay_entries(workspace_id) {
             let mutation = &entry.mutation;
