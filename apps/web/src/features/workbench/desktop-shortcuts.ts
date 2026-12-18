@@ -153,11 +153,13 @@ export function startDesktopShortcuts(
     const path = window.location.href;
     const checkBindings = bindingsChanged;
     bindingsChanged = false;
-    const newFocus =
-      focus !== element || terminalView !== view || page !== path || state?.scope !== scope;
+    // Route normalization (such as adding the core and space query) republishes the menu but keeps the same focused
+    // terminal view, so it does not invalidate an in-flight menu command the way a focus change does.
+    const newFocus = focus !== element || terminalView !== view || state?.scope !== scope;
     if (
       state &&
       !newFocus &&
+      page === path &&
       workbenchCommands === commands &&
       state.menu.every(
         ({ action, title, labels }, index) =>
@@ -167,20 +169,7 @@ export function startDesktopShortcuts(
       state.available.join() === available.join()
     )
       return state;
-    if (newFocus) {
-      const drift: unknown[] = Reflect.get(window, "tmpShortcutDrift") ?? [];
-      Reflect.set(window, "tmpShortcutDrift", drift);
-      drift.push({
-        generation: generation + 1,
-        t: Math.round(performance.now()),
-        focus: focus !== element,
-        focusTag: `${element?.tagName}:${element?.getAttribute("aria-label")}`,
-        view: terminalView !== view,
-        page: page !== path ? `${page} -> ${path}` : false,
-        scope: state?.scope !== scope ? `${state?.scope} -> ${scope}` : false,
-      });
-      firstGenerationForFocus = generation + 1;
-    }
+    if (newFocus) firstGenerationForFocus = generation + 1;
     focus = element;
     terminalView = view;
     workbenchCommands = commands;

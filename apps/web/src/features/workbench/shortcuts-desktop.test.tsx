@@ -181,18 +181,32 @@ test("a native menu command cannot follow focus into another view of the same te
     expect(pasteLayout).toHaveBeenCalledTimes(2);
     expect(sync).toHaveBeenCalledTimes(syncCount);
 
-    scratch.focus();
+    // Route normalization (such as adding the core and space query) keeps the same focused terminal view, so an
+    // in-flight menu command still targets what the user saw.
+    const url = window.location.href;
+    window.history.replaceState(null, "", "?core=probe-core&space=probe-space");
     deliver({
       document: source.document,
       generation: source.generation,
       request: 3,
       action: "paste",
     });
+    window.history.replaceState(null, "", url);
+    expect(result).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: "executed" }));
+    expect(pasteLayout).toHaveBeenCalledTimes(3);
+
+    scratch.focus();
+    deliver({
+      document: source.document,
+      generation: source.generation,
+      request: 4,
+      action: "paste",
+    });
     expect(result).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: "stale" }));
     const command = { key: "v", code: "KeyV", metaKey: true };
     fireEvent.keyDown(scratch, command);
     fireEvent.keyUp(scratch, command);
-    expect(pasteLayout).toHaveBeenCalledTimes(2);
+    expect(pasteLayout).toHaveBeenCalledTimes(3);
     expect(pasteScratch).toHaveBeenCalledTimes(1);
   } finally {
     stop();
