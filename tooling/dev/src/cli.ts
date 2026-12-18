@@ -17,7 +17,7 @@ import {
 import { buildDesktop, startDevDesktop } from "./dev-desktop.ts";
 import { readEnvLocal } from "./dev-environment.ts";
 import { loadOrCreateDevSecret } from "./dev-secret.ts";
-import { DevHostDaemon } from "./host-daemon-supervisor.ts";
+import { DevHostDaemon, ensureProtoGenerated } from "./host-daemon-supervisor.ts";
 import { registerInstance } from "./instances.ts";
 import { startViteDev } from "./vite-dev.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
@@ -137,8 +137,9 @@ async function main(): Promise<number> {
   const stateDirectory = join(repositoryRoot, ".scratch/dev/state");
   mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
 
-  // Desktop runs the built main-process bundle: build first (fast on turbo cache hits) and abort startup if the build fails.
+  // Desktop runs the built main-process bundle (which also runs `//#proto:gen` via turbo); browser-only `pnpm dev` ensures generated TS proto schemas are fresh directly.
   if (parsed.desktop) buildDesktop();
+  else ensureProtoGenerated();
   const core = await connectCore(parsed.core, home);
   const cleanups: (() => Promise<void> | void)[] = [];
   let cleaning: Promise<void> | undefined;

@@ -255,6 +255,7 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     },
     relay: discoveredRelay,
     service: () => account.service,
+    ...(dev && { devWebOrigin: new URL(dev.webOrigin) }),
   }).install(desktopSession);
   desktopSession.protocol.handle(scheme, (request) => {
     const current = deps.getWindow();
