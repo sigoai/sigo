@@ -1,6 +1,6 @@
 import { getCollabRevision, listCollabRevisions, restoreCollabRevision } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId, type CollabRevisionSummary } from "@sigo/collab/schema";
-import type { TaskRow } from "@sigo/tasks/contract";
+import { resolveTaskStatus, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
@@ -78,7 +78,10 @@ export function TaskDetailCollabShell(props: TaskDetailCollabShellProps) {
   } = useWorkspaceTasksSession();
 
   const statusesQuery = useWorkspaceTaskStatuses(session);
-  const currentStatus = statusesQuery.items.find((status) => status.id === task.statusId);
+  const currentStatus = resolveTaskStatus(
+    task.statusId,
+    new Map(statusesQuery.items.map((status) => [status.id, status])),
+  );
   const isClosedTask =
     currentStatus?.category === "completed" || currentStatus?.category === "canceled";
 

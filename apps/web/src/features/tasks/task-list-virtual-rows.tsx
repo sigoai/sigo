@@ -1,9 +1,10 @@
-import type {
-  SubTaskProgress,
-  TaskPriority,
-  TaskRow,
-  TaskStatusCategory,
-  TaskStatusRow,
+import {
+  resolveTaskStatus,
+  type SubTaskProgress,
+  type TaskPriority,
+  type TaskRow,
+  type TaskStatusCategory,
+  type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import type { RefObject } from "react";
@@ -141,7 +142,7 @@ export function TaskListVirtualRows({
                     progress: progressByParent.get(item.task.id),
                   }}
                   {...shared}
-                  status={statusById.get(item.task.statusId)}
+                  status={resolveTaskStatus(item.task.statusId, statusById)}
                   project={
                     isProjectList || item.task.projectId === null
                       ? undefined

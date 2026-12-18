@@ -1,3 +1,4 @@
+import { resolveTaskStatus } from "@sigo/tasks/contract";
 import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import {
   deleteProjectOptimistically,
@@ -31,11 +32,11 @@ export function useWorkspaceProjects(session: WorkspaceSyncSession) {
 export function useProjectTaskMetrics(session: WorkspaceSyncSession) {
   const { items: tasks } = useWorkspaceTasks(session);
   const { items: statuses } = useWorkspaceTaskStatuses(session);
-  const categories = new Map(statuses.map(({ id, category }) => [id, category]));
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
   const categoriesByProject = new Map<string, string[]>();
   for (const task of tasks) {
     if (!task.projectId || task.deletedAt !== null) continue;
-    const category = categories.get(task.statusId) ?? "unstarted";
+    const category = resolveTaskStatus(task.statusId, statusById)?.category ?? "unstarted";
     const entries = categoriesByProject.get(task.projectId);
     if (entries) entries.push(category);
     else categoriesByProject.set(task.projectId, [category]);

@@ -7,8 +7,10 @@ import {
 } from "@sigo/tasks/client";
 import {
   TASK_UPDATE_MANY_LIMIT,
+  findTaskStatusByRole,
   indexLiveTaskChildren,
   isStatusCategoryClosed,
+  resolveTaskStatus,
   selectTaskDisposition,
   type TaskRow,
 } from "@sigo/tasks/contract";
@@ -45,7 +47,8 @@ export function closeTaskWithUndo({
   readonly showToast: (notice: Omit<TaskToastNotice, "id">) => void;
 }): boolean {
   const statuses = session.getCollection(taskStatusesCollectionDescriptor).list();
-  const status = statuses.find((row) => row.id === statusId);
+  const statusById = new Map(statuses.map((row) => [row.id, row]));
+  const status = resolveTaskStatus(statusId, statusById);
   if (!status || !isStatusCategoryClosed(status.category)) return false;
 
   const collection = session.getCollection(tasksCollectionDescriptor);
@@ -57,12 +60,11 @@ export function closeTaskWithUndo({
   const parentInverse = { previous: current, expectedStatusId: statusId };
 
   const canceled = status.category === "canceled";
-  const descendantStatus =
-    (canceled && statuses.find((row) => row.anchor === "canceled")) || status;
+  const descendantStatus = (canceled && findTaskStatusByRole(statuses, "canceled")) || status;
   const ref = formatTaskRef(task, workspaceKey);
   const disposition = canceled
     ? "canceled"
-    : status.anchor === "accepted"
+    : status.roles.includes("accepted")
       ? "accepted"
       : "completed";
   let followUp: { operationId: string; rows: readonly TaskRow[] } | undefined;

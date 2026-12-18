@@ -1,6 +1,7 @@
 import {
   DEFAULT_TASK_STATUSES,
   queryTasks,
+  resolveTaskStatus,
   selectSubTaskProgress,
   type SubTaskDisplayMode,
   type TaskRow,
@@ -154,7 +155,7 @@ function TaskListExample({
               }}
               now={NOW}
               workspaceKey="PAY"
-              status={STATUS_BY_ID.get(item.task.statusId)}
+              status={resolveTaskStatus(item.task.statusId, STATUS_BY_ID)}
               statuses={DEFAULT_TASK_STATUSES}
               members={[MEI]}
               memberNameById={OWNERS}

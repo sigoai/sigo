@@ -239,12 +239,12 @@ export function TaskListRow({
               }}
               className="grid size-7 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
             >
-              <TaskStatusGlyph status={status} />
+              <TaskStatusGlyph status={status} statuses={statuses} />
             </button>
           }
         />
       ) : (
-        <TaskStatusGlyph status={status} />
+        <TaskStatusGlyph status={status} statuses={statuses} />
       )}
 
       {/* Title (main click/keyboard target to open Task detail) */}
@@ -273,6 +273,7 @@ export function TaskListRow({
 
       <SubTaskProgressChip
         progress={hierarchy?.progress}
+        statuses={statuses}
         appearance="plain"
         readOnly={!canMutate}
       />

@@ -1,6 +1,11 @@
 import type { TaskRow } from "../contract.ts";
 import type { TaskLabelRow } from "../contract/task-labels.ts";
-import { DEFAULT_TASK_STATUSES, isStatusCategoryClosed, type TaskStatusRow } from "./statuses.ts";
+import {
+  DEFAULT_TASK_STATUSES,
+  isStatusCategoryClosed,
+  resolveTaskStatus,
+  type TaskStatusRow,
+} from "./statuses.ts";
 import { resolveTaskLabel, type TaskLabelReference } from "./task-labels.ts";
 
 export const TASK_LABEL_MATCH_MODES = ["any", "all", "none"] as const;
@@ -120,14 +125,13 @@ export function countOpenTaskLabels(
   statuses: readonly TaskStatusRow[],
   labels: ReadonlyMap<string, TaskLabelRow>,
 ): ReadonlyMap<TaskLabelFilterOption, number> {
-  const closedStatuses = new Set(
-    (statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES)
-      .filter(({ category }) => isStatusCategoryClosed(category))
-      .map(({ id }) => id),
-  );
+  const allStatuses = statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES;
+  const statusById = new Map(allStatuses.map((status) => [status.id, status]));
   const counts = new Map<TaskLabelFilterOption, number>();
   for (const task of tasks) {
-    if (task.deletedAt !== null || closedStatuses.has(task.statusId)) continue;
+    if (task.deletedAt !== null) continue;
+    const status = resolveTaskStatus(task.statusId, statusById);
+    if (status && isStatusCategoryClosed(status.category)) continue;
     addTaskLabelCounts(counts, taskLabelMembership(task.labelIds, labels));
   }
   return counts;

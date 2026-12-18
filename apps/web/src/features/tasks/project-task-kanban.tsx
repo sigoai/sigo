@@ -2,6 +2,7 @@ import {
   DEFAULT_TASK_STATUSES,
   TASK_STATUS_CATEGORIES,
   isStatusCategoryClosed,
+  resolveTaskStatus,
   type SubTaskProgress,
   type TaskCategoryGroup,
   type TaskRow,
@@ -29,15 +30,17 @@ export function ProjectTaskKanban({
 }: ProjectTaskKanbanProps) {
   const [overrides, setOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const draggedTask = useRef<TaskRow | null>(null);
+  const allStatuses = statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES;
+  const statusById = new Map(allStatuses.map((status) => [status.id, status]));
   const tasksByStatus = new Map<string, TaskRow[]>();
   for (const group of groups) {
     for (const task of group.tasks) {
-      const tasks = tasksByStatus.get(task.statusId);
+      const statusId = resolveTaskStatus(task.statusId, statusById)?.id ?? task.statusId;
+      const tasks = tasksByStatus.get(statusId);
       if (tasks) tasks.push(task);
-      else tasksByStatus.set(task.statusId, [task]);
+      else tasksByStatus.set(statusId, [task]);
     }
   }
-  const allStatuses = statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES;
   const ordered = TASK_STATUS_CATEGORIES.flatMap((category) =>
     allStatuses
       .filter((status) => status.category === category)
@@ -84,7 +87,7 @@ export function ProjectTaskKanban({
               className="flex min-h-0 min-w-30 flex-1 basis-0 flex-col rounded-card bg-fill-faint"
             >
               <h2 className="m-0 flex h-9 flex-none items-center gap-2 px-2 text-body font-semibold text-fg">
-                <TaskStatusGlyph status={status} />
+                <TaskStatusGlyph status={status} statuses={allStatuses} />
                 <span className="truncate" title={status.name}>
                   {status.name}
                 </span>
@@ -147,7 +150,7 @@ export function ProjectTaskKanban({
                 onDrop={(event) => drop(event, status.id)}
                 className="flex shrink-0 cursor-pointer flex-col items-center gap-2 rounded-card border-0 bg-fill-faint py-3 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
               >
-                <TaskStatusGlyph status={status} />
+                <TaskStatusGlyph status={status} statuses={allStatuses} />
                 <span className="font-medium [writing-mode:vertical-rl]">{status.name}</span>
                 <span className="tabular-nums">{String(count)}</span>
                 <span className="sr-only">{count === 1 ? "Task" : "Tasks"}</span>

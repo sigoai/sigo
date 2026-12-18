@@ -1,5 +1,6 @@
 import type { CreateTasksOptimisticallyInput } from "@sigo/tasks/client";
 import {
+  findTaskStatusByRole,
   selectVisibleSubTasks,
   selectTaskDisposition,
   type MoveTaskPositionInput,
@@ -124,7 +125,7 @@ export function SubTasksSection({
     expand: (id) => setExpandedRows((previous) => new Set(previous).add(id)),
   });
   if (!canMutate && !hasChildren) return null;
-  const acceptedStatus = statuses.find(({ anchor }) => anchor === "accepted");
+  const acceptedStatus = findTaskStatusByRole(statuses, "accepted");
   const showAcceptancePrompt =
     acceptedStatus && selectTaskDisposition(childrenByParent, parent, statuses).canAccept;
 
@@ -178,7 +179,7 @@ export function SubTasksSection({
             <Chevron aria-hidden="true" className="size-3" />
             Sub-tasks
           </Button>
-          <SubTaskProgressChip progress={progressByParent.get(parent.id)} />
+          <SubTaskProgressChip progress={progressByParent.get(parent.id)} statuses={statuses} />
           <span className="flex-1" />
           <Button
             variant="ghost"

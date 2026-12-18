@@ -1,14 +1,16 @@
 import {
   TASK_PRIORITY_LABELS,
+  taskStatusPieFraction,
   type TaskPriority,
   type TaskStatusCategory,
+  type TaskStatusColor,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 
-import { cn, statusTone } from "../../ui/index.ts";
+import { cn } from "../../ui/index.ts";
 
 // Reusable Task status glyphs, priority icons, owner avatars, and compact date/time formatters
-// matching DeskTaskList and DeskNewTask (Decisions 0071, 0072, 0124; shared with SIGO-654 / SIGO-655).
+// matching DeskTaskList and DeskNewTask (Decisions 0071, 0072, 0124, 0154).
 
 const SHORT_MONTHS = [
   "Jan",
@@ -25,6 +27,25 @@ const SHORT_MONTHS = [
   "Dec",
 ] as const;
 
+const STATUS_COLOR_VALUE: Readonly<Record<TaskStatusColor, string>> = {
+  "label-gray": "var(--label-gray)",
+  "label-red": "var(--label-red)",
+  "label-orange": "var(--label-orange)",
+  "label-yellow": "var(--label-yellow)",
+  "label-green": "var(--label-green)",
+  "label-teal": "var(--label-teal)",
+  "label-blue": "var(--label-blue)",
+  "label-violet": "var(--label-violet)",
+};
+
+const DEFAULT_CATEGORY_COLOR: Readonly<Record<TaskStatusCategory, TaskStatusColor>> = {
+  backlog: "label-gray",
+  unstarted: "label-gray",
+  started: "label-yellow",
+  completed: "label-green",
+  canceled: "label-gray",
+};
+
 function piePath(fraction: number, radius: number): string {
   if (fraction <= 0) return "";
   if (fraction >= 1) {
@@ -37,51 +58,29 @@ function piePath(fraction: number, radius: number): string {
   return `M8 8L8 ${String(8 - radius)}A${String(radius)} ${String(radius)} 0 ${String(largeArc)} 1 ${x} ${y}Z`;
 }
 
-function statusVisual(status: Pick<TaskStatusRow, "category" | "anchor">): {
-  readonly colorClass: string;
+function statusVisual(
+  category: TaskStatusCategory,
+  pieFraction: number,
+): {
   readonly dashed: boolean;
   readonly pie: string;
   readonly mark: string;
 } {
-  switch (status.category) {
+  switch (category) {
     case "backlog":
-      return { colorClass: "text-fg-subtle", dashed: true, pie: "", mark: "" };
+      return { dashed: true, pie: "", mark: "" };
     case "unstarted":
-      return { colorClass: "text-fg-subtle", dashed: false, pie: "", mark: "" };
-    case "started": {
-      if (status.anchor === "in_review") {
-        return {
-          colorClass: "text-accent",
-          dashed: false,
-          pie: piePath(0.75, 3.5),
-          mark: "",
-        };
-      }
-      if (status.anchor === "changes_requested") {
-        return {
-          colorClass: "text-status-attention",
-          dashed: false,
-          pie: piePath(0.75, 3.5),
-          mark: "",
-        };
-      }
-      return {
-        colorClass: statusTone("active"),
-        dashed: false,
-        pie: piePath(0.5, 3.5),
-        mark: "",
-      };
-    }
+      return { dashed: false, pie: "", mark: "" };
+    case "started":
+      return { dashed: false, pie: piePath(pieFraction, 3.5), mark: "" };
     case "completed":
       return {
-        colorClass: "text-status-done",
         dashed: false,
         pie: piePath(1, 7),
         mark: "M5.2 8.3l1.9 1.9 3.7-4.1",
       };
     case "canceled":
       return {
-        colorClass: "text-fg-subtle",
         dashed: false,
         pie: piePath(1, 7),
         mark: "M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2",
@@ -89,32 +88,49 @@ function statusVisual(status: Pick<TaskStatusRow, "category" | "anchor">): {
   }
 }
 
+export type TaskStatusGlyphStatus = Pick<TaskStatusRow, "category" | "color"> &
+  Partial<Pick<TaskStatusRow, "id" | "position">>;
+
 export function TaskStatusGlyph({
   status,
   category,
+  color,
+  statuses,
+  pieFraction,
   size = "default",
   className,
 }: {
-  readonly status?: Pick<TaskStatusRow, "category" | "anchor"> | undefined;
+  readonly status?: TaskStatusGlyphStatus | undefined;
   readonly category?: TaskStatusCategory | undefined;
+  readonly color?: TaskStatusColor | undefined;
+  readonly statuses?: readonly TaskStatusRow[] | undefined;
+  readonly pieFraction?: number | undefined;
   readonly size?: "sm" | "default" | undefined;
   readonly className?: string | undefined;
 }) {
-  const resolved: Pick<TaskStatusRow, "category" | "anchor"> = status ?? {
-    category: category ?? "unstarted",
-    anchor: null,
-  };
-  const visual = statusVisual(resolved);
+  const resolvedCategory = status?.category ?? category ?? "unstarted";
+  const resolvedColor = status?.color ?? color ?? DEFAULT_CATEGORY_COLOR[resolvedCategory];
+  const fraction =
+    pieFraction ??
+    (resolvedCategory === "started"
+      ? status && statuses && status.id !== undefined && status.position !== undefined
+        ? taskStatusPieFraction(
+            { id: status.id, category: status.category, position: status.position },
+            statuses,
+          )
+        : 0.5
+      : resolvedCategory === "completed" || resolvedCategory === "canceled"
+        ? 1
+        : 0);
+  const visual = statusVisual(resolvedCategory, fraction);
   return (
     <svg
       viewBox="0 0 16 16"
       aria-hidden="true"
-      className={cn(
-        "flex-none",
-        size === "sm" ? "size-3" : "size-3.5",
-        visual.colorClass,
-        className,
-      )}
+      data-slot="task-status-glyph"
+      data-category={resolvedCategory}
+      style={{ color: STATUS_COLOR_VALUE[resolvedColor] }}
+      className={cn("flex-none", size === "sm" ? "size-3" : "size-3.5", className)}
     >
       <circle
         cx="8"

@@ -7,6 +7,7 @@ import {
   TASK_CATEGORY_LIST_ORDER,
   isStatusCategoryClosed,
   isStatusCategoryDefaultFolded,
+  resolveTaskStatus,
   type TaskStatusCategory,
   type TaskStatusRow,
 } from "./statuses.ts";
@@ -287,11 +288,8 @@ function matchesDueDateFilter(
 export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   const statuses =
     options.statuses && options.statuses.length > 0 ? options.statuses : DEFAULT_TASK_STATUSES;
-  const categoryByStatusId = new Map<string, TaskStatusCategory>();
-  for (let i = 0; i < statuses.length; i += 1) {
-    const status = statuses[i];
-    if (status) categoryByStatusId.set(status.id, status.category);
-  }
+  const statusById = new Map<string, TaskStatusRow>();
+  for (const status of statuses) statusById.set(status.id, status);
 
   const filters = options.filters;
   const scope = options.scope ?? "all";
@@ -349,7 +347,9 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     if (scope === "mine" && (currentAccountId === null || task.ownerId !== currentAccountId)) {
       continue;
     }
-    if (statusIdSet !== null && !statusIdSet.has(task.statusId)) continue;
+    const status = resolveTaskStatus(task.statusId, statusById);
+    const resolvedStatusId = status?.id ?? task.statusId;
+    if (statusIdSet !== null && !statusIdSet.has(resolvedStatusId)) continue;
     if (prioritySet !== null && !prioritySet.has(task.priority)) continue;
     if (ownerIdSet !== null && !ownerIdSet.has(task.ownerId)) continue;
     if (projectIdSet !== null && (task.projectId === null || !projectIdSet.has(task.projectId)))
@@ -361,7 +361,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
       continue;
     }
 
-    const category: TaskStatusCategory = categoryByStatusId.get(task.statusId) ?? "unstarted";
+    const category: TaskStatusCategory = status?.category ?? "unstarted";
     if (categorySet !== null && !categorySet.has(category)) continue;
 
     const match = hasSearch ? matchTaskSearch(task, normalizedSearch, searchTokens) : null;

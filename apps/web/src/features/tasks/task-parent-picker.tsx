@@ -1,4 +1,4 @@
-import type { TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
+import { resolveTaskStatus, type TaskRow, type TaskStatusRow } from "@sigo/tasks/contract";
 
 import {
   Command,
@@ -69,7 +69,10 @@ export function TaskParentPicker({
                   disabled={directChild}
                   className="min-h-9 gap-2.5 py-1 text-body font-normal"
                 >
-                  <TaskStatusGlyph status={statusById.get(row.statusId)} />
+                  <TaskStatusGlyph
+                    status={resolveTaskStatus(row.statusId, statusById)}
+                    statuses={statuses}
+                  />
                   {row.identifier && (
                     <span className="min-w-13 shrink-0 text-label text-fg-subtle tabular-nums">
                       {row.identifier}

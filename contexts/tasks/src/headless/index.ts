@@ -41,10 +41,12 @@ export {
 
 export {
   queryTasks,
+  findTaskStatusByRole,
   resolveTaskStatus,
   taskStatusAnchorFromRoles,
   taskStatusIsDefaultFromRoles,
   taskStatusNameKey,
+  taskStatusPieFraction,
   type QueryTasksOptions,
   type QueryTasksResult,
   type TaskCategoryGroup,

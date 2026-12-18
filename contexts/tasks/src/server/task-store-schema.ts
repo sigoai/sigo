@@ -238,7 +238,6 @@ export function toTaskEvent(raw: Record<string, unknown>): TaskEvent {
 
 export {
   ensureStatusesPresent,
-  readDefaultStatusId,
   readStatusById,
   readTaskStatusRoleStatusId,
   readTaskStatuses,

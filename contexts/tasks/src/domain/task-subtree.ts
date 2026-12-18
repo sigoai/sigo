@@ -1,6 +1,6 @@
 import { compareTaskPositions } from "../contract/task-sort.ts";
 import type { TaskRow } from "../contract/tasks.ts";
-import { isStatusCategoryClosed, type TaskStatusRow } from "./statuses.ts";
+import { isStatusCategoryClosed, resolveTaskStatus, type TaskStatusRow } from "./statuses.ts";
 
 export function indexLiveTaskChildren(
   rows: Iterable<TaskRow>,
@@ -43,12 +43,12 @@ export function selectTaskDisposition(
   parent: TaskRow,
   statuses: readonly TaskStatusRow[],
 ): { readonly openDescendants: readonly TaskRow[]; readonly canAccept: boolean } {
-  const categories = new Map(statuses.map(({ id, category }) => [id, category]));
-  const parentCategory = categories.get(parent.statusId);
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
+  const parentCategory = resolveTaskStatus(parent.statusId, statusById)?.category;
   const openDescendants: TaskRow[] = [];
   let completedCount = 0;
   for (const descendant of liveSubtree(children, [parent]).slice(1)) {
-    const category = categories.get(descendant.statusId);
+    const category = resolveTaskStatus(descendant.statusId, statusById)?.category;
     if (category === "completed") completedCount += 1;
     else if (category !== "canceled") openDescendants.push(descendant);
   }
@@ -74,9 +74,7 @@ export function selectVisibleSubTasks(
   readonly rows: readonly { readonly row: TaskRow; readonly depth: number }[];
   readonly hidden: number;
 } {
-  const closed = new Set(
-    statuses.filter(({ category }) => isStatusCategoryClosed(category)).map(({ id }) => id),
-  );
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
   const rows: { row: TaskRow; depth: number }[] = [];
   const pending: { row: TaskRow; depth: number }[] = [];
   const visited = new Set([parentId]);
@@ -93,7 +91,8 @@ export function selectVisibleSubTasks(
     if (!next || visited.has(next.row.id)) continue;
     const { row, depth } = next;
     visited.add(row.id);
-    if (hideCompleted && closed.has(row.statusId)) {
+    const status = resolveTaskStatus(row.statusId, statusById);
+    if (hideCompleted && status && isStatusCategoryClosed(status.category)) {
       hidden += 1;
       pushChildren(row.id, depth);
     } else {

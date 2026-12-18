@@ -3,6 +3,7 @@ import { useStore } from "@sigo/state/react";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "@sigo/tasks/client";
 import {
   DEFAULT_TASK_STATUSES,
+  resolveTaskStatus,
   taskPaletteItems,
   type TaskRow,
   type TaskStatusRow,
@@ -70,17 +71,14 @@ export function useTaskPaletteSource(includeItems: boolean): TaskPaletteSource {
     if (!includeItems || workspaceId === undefined || workspaceName === undefined) {
       return EMPTY_PALETTE_ITEMS;
     }
-    const statusNames = new Map(
-      (statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES).map((status) => [
-        status.id,
-        status.name,
-      ]),
+    const statusById = new Map(
+      (statuses.length > 0 ? statuses : DEFAULT_TASK_STATUSES).map((status) => [status.id, status]),
     );
     return taskPaletteItems({
       workspaceId,
       workspaceName,
       tasks,
-      statusName: (statusId) => statusNames.get(statusId),
+      statusName: (statusId) => resolveTaskStatus(statusId, statusById)?.name,
     });
   }, [includeItems, workspaceId, workspaceName, statuses, tasks]);
   const collection = session?.getCollection(tasksCollectionDescriptor);

@@ -1,5 +1,11 @@
 import type { CreateTasksOptimisticallyInput } from "@sigo/tasks/client";
-import { resolveSubTaskDefaults, type TaskRow, type TaskStatusRow } from "@sigo/tasks/contract";
+import {
+  DEFAULT_TASK_STATUSES,
+  findTaskStatusByRole,
+  resolveSubTaskDefaults,
+  type TaskRow,
+  type TaskStatusRow,
+} from "@sigo/tasks/contract";
 import {
   uuidv7,
   type Workspace,
@@ -58,7 +64,10 @@ export function SubTaskCreation({
   readonly getToken?: (() => Promise<string>) | undefined;
 }) {
   const [dialogDraft, setDialogDraft] = useState<NewTaskDraft | null>(null);
-  const defaultStatusId = statuses.find((status) => status.isDefault)?.id;
+  const defaultStatusId =
+    findTaskStatusByRole(statuses, "new_task")?.id ??
+    findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")?.id ??
+    "";
 
   function saveDraft(draft: NewTaskDraft) {
     writeNewTaskDraft(serviceOrigin, workspace.id, draft, parent.id);

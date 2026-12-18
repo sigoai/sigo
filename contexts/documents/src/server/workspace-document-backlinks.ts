@@ -35,12 +35,36 @@ const taskBacklinkRowSchema = z.object({
   sourceId: z.string(),
   taskNumber: z.number().int().positive(),
   title: z.string(),
-  statusName: z.string().nullable(),
-  statusCategory: z.string().nullable(),
-  statusAnchor: z.string().nullable(),
+  statusId: z.string().nullable(),
   excerpt: z.string(),
   updatedAt: z.number().int(),
 });
+
+const taskBacklinkStatusSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  category: z.string(),
+  color: z.string(),
+  mergedIntoId: z.string().nullable(),
+  deletedAt: z.number().int().nullable(),
+});
+type TaskBacklinkStatus = z.infer<typeof taskBacklinkStatusSchema>;
+
+function resolveBacklinkTaskStatus(
+  statusId: string | null,
+  statuses: ReadonlyMap<string, TaskBacklinkStatus>,
+): TaskBacklinkStatus | undefined {
+  if (statusId === null) return undefined;
+  const visited = new Set<string>();
+  let current = statuses.get(statusId);
+  while (current && !visited.has(current.id)) {
+    if (current.deletedAt === null && current.mergedIntoId === null) return current;
+    if (current.mergedIntoId === null) return undefined;
+    visited.add(current.id);
+    current = statuses.get(current.mergedIntoId);
+  }
+  return undefined;
+}
 
 const projectBacklinkRowSchema = z.object({
   sourceId: z.string(),
@@ -240,51 +264,44 @@ export function handleListDocumentBacklinksQuery(
   const optionalTables = existingOptionalTables(ctx.store);
 
   if (optionalTables.has("tasks")) {
-    const hasStatuses = optionalTables.has("task_statuses");
+    const statusById = new Map<string, TaskBacklinkStatus>();
+    if (optionalTables.has("task_statuses")) {
+      for (const raw of ctx.store.all(
+        `SELECT id, name, category, color,
+                merged_into_id AS mergedIntoId, deleted_at AS deletedAt
+         FROM task_statuses`,
+      )) {
+        const status = taskBacklinkStatusSchema.parse(raw);
+        statusById.set(status.id, status);
+      }
+    }
     const taskRows = ctx.store.all(
-      hasStatuses
-        ? `SELECT
-             t.id AS sourceId,
-             t.number AS taskNumber,
-             t.title AS title,
-             s.name AS statusName,
-             s.category AS statusCategory,
-             s.anchor AS statusAnchor,
-             b.excerpt AS excerpt,
-             b.updated_at AS updatedAt
-           FROM document_backlinks b
-           INNER JOIN tasks t ON t.id = b.source_id
-           LEFT JOIN task_statuses s ON s.id = t.status_id
-           WHERE b.target_document_id = ?
-             AND b.source_type = 'task'
-             AND t.deleted_at IS NULL`
-        : `SELECT
-             t.id AS sourceId,
-             t.number AS taskNumber,
-             t.title AS title,
-             NULL AS statusName,
-             NULL AS statusCategory,
-             NULL AS statusAnchor,
-             b.excerpt AS excerpt,
-             b.updated_at AS updatedAt
-           FROM document_backlinks b
-           INNER JOIN tasks t ON t.id = b.source_id
-           WHERE b.target_document_id = ?
-             AND b.source_type = 'task'
-             AND t.deleted_at IS NULL`,
+      `SELECT
+         t.id AS sourceId,
+         t.number AS taskNumber,
+         t.title AS title,
+         t.status_id AS statusId,
+         b.excerpt AS excerpt,
+         b.updated_at AS updatedAt
+       FROM document_backlinks b
+       INNER JOIN tasks t ON t.id = b.source_id
+       WHERE b.target_document_id = ?
+         AND b.source_type = 'task'
+         AND t.deleted_at IS NULL`,
       targetDocumentId,
     );
     for (const raw of taskRows) {
       const row = taskBacklinkRowSchema.parse(raw);
+      const status = resolveBacklinkTaskStatus(row.statusId, statusById);
       items.push({
         sourceType: "task",
         sourceId: row.sourceId,
         title: row.title,
         taskKey: `${ctx.workspaceKey}-${String(row.taskNumber)}`,
         taskNumber: row.taskNumber,
-        statusName: row.statusName,
-        statusCategory: row.statusCategory,
-        statusAnchor: row.statusAnchor,
+        statusName: status?.name ?? null,
+        statusCategory: status?.category ?? null,
+        statusColor: status?.color ?? null,
         excerpt: row.excerpt,
         updatedAt: row.updatedAt,
       });

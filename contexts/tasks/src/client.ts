@@ -72,9 +72,11 @@ export {
 } from "./client/task-label-lifecycle.ts";
 
 export {
+  findTaskStatusByRole,
   resolveTaskStatus,
   taskStatusAnchorFromRoles,
   taskStatusIsDefaultFromRoles,
   taskStatusNameKey,
+  taskStatusPieFraction,
   type TaskStatusReference,
 } from "./contract.ts";

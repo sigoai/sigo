@@ -1,5 +1,6 @@
 import {
   canBeTaskOwner,
+  resolveTaskStatus,
   TASK_PRIORITIES,
   TASK_PRIORITY_LABELS,
   type SubTaskDisplayMode,
@@ -87,8 +88,9 @@ export function TaskListToolbar({
       ? "Unassigned"
       : (members.find((member) => member.accountId === id)?.name ?? "Former member"),
   );
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
   const statusNames = (filters.statusIds ?? []).map(
-    (id) => statuses.find((status) => status.id === id)?.name ?? id,
+    (id) => resolveTaskStatus(id, statusById)?.name ?? id,
   );
   const priorityNames = (filters.priorities ?? []).map(
     (priority) => TASK_PRIORITY_LABELS[priority],
@@ -166,7 +168,7 @@ export function TaskListToolbar({
                 }}
                 className="flex items-center gap-2"
               >
-                <TaskStatusGlyph status={status} size="sm" />
+                <TaskStatusGlyph status={status} statuses={statuses} size="sm" />
                 <span className="flex-1 truncate">{status.name}</span>
                 {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
               </DropdownMenuItem>

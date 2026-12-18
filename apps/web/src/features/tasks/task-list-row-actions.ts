@@ -1,5 +1,6 @@
 import {
   TASK_PRIORITY_LABELS,
+  resolveTaskStatus,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
@@ -25,7 +26,7 @@ export function taskListRowActions({
   function handleChangeStatus(task: TaskRow, statusId: string) {
     closePicker();
     if (task.statusId === statusId) return;
-    const statusName = statusById.get(statusId)?.name ?? "Updated";
+    const statusName = resolveTaskStatus(statusId, statusById)?.name ?? "Updated";
     const ref = formatTaskRefForToast(task, workspaceKey);
     updateTask(task, { statusId }, `${ref} moved to ${statusName}`);
   }

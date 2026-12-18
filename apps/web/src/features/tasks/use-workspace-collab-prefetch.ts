@@ -1,6 +1,7 @@
 import { hasLocalCollabDocument } from "@sigo/collab/client";
 import { formatTaskDescriptionRoomId } from "@sigo/collab/schema";
 import { taskStatusesCollectionDescriptor, tasksCollectionDescriptor } from "@sigo/tasks/client";
+import { resolveTaskStatus } from "@sigo/tasks/contract";
 import type { TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { useEffect, useEffectEvent, type RefObject } from "react";
@@ -128,18 +129,13 @@ export function useWorkspaceCollabPrefetch({
       if (controller.signal.aborted) return;
       const tasksCollection = session!.getCollection(tasksCollectionDescriptor);
       const statusesCollection = session!.getCollection(taskStatusesCollectionDescriptor);
-
-      const closedStatusIds = new Set<string>();
-      for (const status of statusesCollection.list()) {
-        if (status.category === "completed" || status.category === "canceled") {
-          closedStatusIds.add(status.id);
-        }
-      }
+      const statusById = new Map(statusesCollection.list().map((status) => [status.id, status]));
 
       const openTasks: TaskRow[] = [];
       for (const task of tasksCollection.list()) {
         if (task.deletedAt !== null || task.number === null) continue;
-        if (!closedStatusIds.has(task.statusId)) {
+        const status = resolveTaskStatus(task.statusId, statusById);
+        if (!status || (status.category !== "completed" && status.category !== "canceled")) {
           openTasks.push(task);
         }
       }
