@@ -7,10 +7,13 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod account;
 #[cfg(target_os = "macos")]
 mod appkit;
 #[cfg(feature = "automation")]
 pub mod automation;
+pub mod confirm_dialog;
+pub mod keychain;
 pub mod runtime;
 pub mod state;
 pub mod workbench;
@@ -20,6 +23,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use nsh_core::prelude::*;
 
+pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
+pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
+pub use crate::keychain::DesktopKeychain;
 pub use crate::runtime::ShellRuntime;
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
@@ -31,6 +37,7 @@ struct CompositionRoot {
     runtime: ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
+    account: AccountController,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
@@ -42,14 +49,18 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let store = ShellStore::new();
         let workbench = WorkbenchManager::new(store.clone());
         workbench.start_auto_connect(&runtime);
+        let account = AccountController::from_env(&runtime, store.clone())?;
         #[cfg(feature = "automation")]
-        if let Err(err) = automation::start_from_env(&runtime, store.clone(), workbench.clone()) {
+        if let Err(err) =
+            automation::start_from_env(&runtime, store.clone(), workbench.clone(), account.clone())
+        {
             tracing::error!(error = %err, "failed to start automation endpoint");
         }
         Ok(CompositionRoot {
             runtime,
             store,
             workbench,
+            account,
         })
     });
     match entry {
@@ -66,19 +77,27 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 }
 
 /// Ensures the NSH engine-thread bridge forwards Rust state updates and quit requests into NSH.
-fn ensure_signal_bridge(store: &ShellStore) {
+fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
     if BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
         return;
     }
     if let Ok(initial) = store.snapshot() {
         global::<ShellSnapshot>().set(initial);
     }
+    global::<AccountSnapshot>().set(account.snapshot());
     let mut snapshots = store.subscribe_snapshots();
+    let mut account_snapshots = account.subscribe();
     let mut quit_rx = store.subscribe_quit();
     drop(spawn(async move {
         while snapshots.changed().await.is_ok() {
             let next = snapshots.borrow_and_update().clone();
             global::<ShellSnapshot>().set(next);
+        }
+    }));
+    drop(spawn(async move {
+        while account_snapshots.changed().await.is_ok() {
+            let next = account_snapshots.borrow_and_update().clone();
+            global::<AccountSnapshot>().set(next);
         }
     }));
     drop(spawn(async move {
@@ -104,6 +123,7 @@ fn native(registry: &mut Registry) {
     // the native module loads so Playwright can connect immediately on app launch.
     let _ = root();
     registry.module::<SigoShell>();
+    registry.module::<SigoAccount>();
 }
 
 /// Sigo-owned macOS native AppKit components (`sigo.pane`, `sigo.input`, `sigo.webview`).
@@ -122,7 +142,7 @@ impl SigoShell {
     /// Returns a read-only reactive signal of the desktop shell view-model snapshot.
     pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShellSnapshot> {
         if let Ok(active) = root() {
-            ensure_signal_bridge(&active.store);
+            ensure_signal_bridge(&active.store, &active.account);
         }
         global::<ShellSnapshot>()
     }
@@ -130,7 +150,7 @@ impl SigoShell {
     /// Dispatches a JSON-encoded typed `ShellIntent` and returns the updated view-model snapshot.
     pub fn dispatch(intent_json: String, _cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store);
+        ensure_signal_bridge(&active.store, &active.account);
         let intent: ShellIntent = serde_json::from_str(&intent_json)
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
         let updated = active.workbench.dispatch_intent(&active.runtime, intent)?;
@@ -141,7 +161,7 @@ impl SigoShell {
     /// Increments the reactive demo counter and returns the updated view-model snapshot.
     pub fn increment(_cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
         let active = root()?;
-        ensure_signal_bridge(&active.store);
+        ensure_signal_bridge(&active.store, &active.account);
         let updated = active.store.dispatch(ShellIntent::IncrementCounter)?;
         global::<ShellSnapshot>().set(updated.clone());
         Ok(updated)
@@ -155,6 +175,89 @@ impl SigoShell {
     /// Reports whether the test-only automation seam feature is compiled into this binary.
     pub fn automation_enabled() -> bool {
         cfg!(feature = "automation")
+    }
+}
+
+/// Native desktop account bridge exposed to TSX via `import { SigoAccount } from "sigo-native"`.
+///
+/// Exposes only acyclic, secret-free snapshots and typed intent dispatchers (never bearer tokens
+/// or Account JWTs).
+#[module]
+pub struct SigoAccount;
+
+#[module]
+impl SigoAccount {
+    /// Returns a read-only reactive signal of the desktop account view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<AccountSnapshot> {
+        if let Ok(active) = root() {
+            ensure_signal_bridge(&active.store, &active.account);
+        }
+        global::<AccountSnapshot>()
+    }
+
+    /// Starts system-browser PKCE sign-in (empty string chooses provider on the browser login page).
+    pub fn sign_in(provider: String, _cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store, &active.account);
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            let chosen = (!provider.trim().is_empty()).then_some(provider.as_str());
+            if let Err(err) = account.begin_sign_in(chosen).await {
+                tracing::warn!(error = %err, "desktop PKCE sign-in initiation failed");
+            }
+        });
+        Ok(active.account.snapshot())
+    }
+
+    /// Reopens the exact pending system-browser sign-in URL.
+    pub fn open_browser_again(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store, &active.account);
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            if let Err(err) = account.open_browser_again().await {
+                tracing::warn!(error = %err, "failed to reopen sign-in browser URL");
+            }
+        });
+        Ok(active.account.snapshot())
+    }
+
+    /// Cancels an in-progress PKCE sign-in and returns to signed-out state.
+    pub fn cancel_sign_in(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store, &active.account);
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            let _ = account.cancel_sign_in().await;
+        });
+        Ok(active.account.snapshot())
+    }
+
+    /// Signs out, wipes Keychain credentials, and notifies listeners.
+    pub fn sign_out(_cx: &mut ModuleCx) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store, &active.account);
+        let account = active.account.clone();
+        active.runtime.spawn_tracked(async move {
+            if let Err(err) = account.sign_out("user_action").await {
+                tracing::warn!(error = %err, "desktop sign-out failed");
+            }
+        });
+        Ok(active.account.snapshot())
+    }
+
+    /// Resolves the active native sensitive-action confirmation dialog.
+    pub fn resolve_confirmation(
+        id: u64,
+        confirmed: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<AccountSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store, &active.account);
+        let _ = active.account.resolve_confirmation(Some(id), confirmed)?;
+        let updated = active.account.snapshot();
+        global::<AccountSnapshot>().set(updated.clone());
+        Ok(updated)
     }
 }
 

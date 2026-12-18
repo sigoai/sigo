@@ -35,6 +35,18 @@ pub enum ShellError {
     #[error("workbench error: {0}")]
     Workbench(String),
 
+    /// User cancelled a native confirmation sheet before contacting the Service.
+    #[error("action cancelled by user")]
+    ActionCancelled,
+
+    /// Operation requires an active Account session.
+    #[error("account session required: {0}")]
+    Unauthenticated(String),
+
+    /// Account client or Service operation failed.
+    #[error("account operation failed: {0}")]
+    Account(String),
+
     /// Internal state lock was poisoned.
     #[error("sigo-native state lock poisoned")]
     StatePoisoned,

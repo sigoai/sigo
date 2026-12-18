@@ -532,6 +532,66 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         other => panic!("expected saved after conflict resolution, got {other:?}"),
     }
 
+    // 6b. SESSION_ONLY sensitive account endpoints (SIGO-1050)
+    let created_pat = client
+        .create_personal_access_token(
+            &f.session_token,
+            &sigo_service_client::pat::CreatePersonalAccessTokenRequest {
+                name: "Rust Contract PAT".to_owned(),
+                expires_in_days: Some(30),
+            },
+        )
+        .await
+        .unwrap();
+    assert!(created_pat.token.expose_secret().starts_with("sigo_pat_"));
+    // Account JWT is forbidden on SESSION_ONLY create_personal_access_token (HTTP 403).
+    let jwt_pat_err = client
+        .create_personal_access_token(
+            account_jwt.expose_secret(),
+            &sigo_service_client::pat::CreatePersonalAccessTokenRequest {
+                name: "Forbidden JWT PAT".to_owned(),
+                expires_in_days: Some(30),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(jwt_pat_err, ServiceError::Forbidden { .. }));
+
+    let add_login = client
+        .issue_add_device_login(&f.session_token)
+        .await
+        .unwrap();
+    assert_eq!(add_login.token.expose_secret().len(), 43);
+    client
+        .cancel_add_device_login(&f.session_token, add_login.token.expose_secret())
+        .await
+        .unwrap();
+
+    let dev_approve = client.request_device_code().await.unwrap();
+    let review_approve = client
+        .review_device_code(&f.session_token, &dev_approve.user_code)
+        .await
+        .unwrap()
+        .expect("device code should be reviewable");
+    assert_eq!(
+        review_approve.status,
+        sigo_service_client::account::DeviceReviewStatus::Pending
+    );
+    client
+        .approve_device_code(&f.session_token, &dev_approve.user_code)
+        .await
+        .unwrap();
+    let dev_deny = client.request_device_code().await.unwrap();
+    let _ = client
+        .review_device_code(&f.session_token, &dev_deny.user_code)
+        .await
+        .unwrap()
+        .expect("device code should be reviewable");
+    client
+        .deny_device_code(&f.session_token, &dev_deny.user_code)
+        .await
+        .unwrap();
+
     // 7. Sign-out invalidates the session
     client.sign_out(&f.session_token).await.unwrap();
     let after_signout = client.get_session(&f.session_token).await;

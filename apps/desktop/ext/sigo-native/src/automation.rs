@@ -4,16 +4,18 @@
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sigo_account_client::ConfirmationDecision;
 use thiserror::Error;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 #[cfg(unix)]
 use tokio::net::{UnixListener, UnixStream};
 use tokio_util::sync::CancellationToken;
 
+use crate::account::{AccountController, SensitiveActionRequest};
 use crate::runtime::ShellRuntime;
 use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::workbench::WorkbenchManager;
@@ -28,7 +30,7 @@ pub const AUTOMATION_SOCKET_ENV: &str = "SIGO_AUTOMATION_SOCKET";
 pub const AUTOMATION_TOKEN_ENV: &str = "SIGO_AUTOMATION_TOKEN";
 
 /// Optional file path backing the test-mode isolated keychain across app restarts.
-pub const TEST_KEYCHAIN_FILE_ENV: &str = "SIGO_TEST_KEYCHAIN_FILE";
+pub const TEST_KEYCHAIN_FILE_ENV: &str = crate::keychain::TEST_KEYCHAIN_FILE_ENV;
 
 /// Automation server setup and transport errors.
 #[derive(Debug, Error)]
@@ -55,11 +57,18 @@ const CAPABILITIES: &[&str] = &[
     "daemon.catalog",
     "daemon.socketInfo",
     "webview.eval",
+    "account.snapshot",
+    "account.signIn",
+    "account.signOut",
+    "account.mintJwt",
+    "account.sensitiveAction",
+    "account.bridgeFrame",
     "test.keychain",
     "test.externalUrls",
     "test.deepLink",
     "test.loginItem",
     "test.quitDialog",
+    "test.confirmDialog",
     "test.tray",
     "test.motion",
     "app.quit",
@@ -124,6 +133,7 @@ pub fn start_from_env(
     runtime: &ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
+    account: AccountController,
 ) -> Result<Option<PathBuf>, AutomationError> {
     let Some(raw) = std::env::var_os(AUTOMATION_SOCKET_ENV) else {
         return Ok(None);
@@ -135,8 +145,7 @@ pub fn start_from_env(
     let token = std::env::var(AUTOMATION_TOKEN_ENV)
         .ok()
         .filter(|value| !value.is_empty());
-    load_test_keychain_if_configured(&store);
-    start_on_socket(runtime, store, workbench, path.clone(), token)?;
+    start_on_socket(runtime, store, workbench, account, path.clone(), token)?;
     Ok(Some(path))
 }
 
@@ -146,6 +155,7 @@ pub fn start_on_socket(
     runtime: &ShellRuntime,
     store: ShellStore,
     workbench: WorkbenchManager,
+    account: AccountController,
     socket_path: PathBuf,
     expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -179,7 +189,16 @@ pub fn start_on_socket(
     let cleanup_path = socket_path;
     let handle = runtime.handle();
     runtime.spawn_tracked(async move {
-        accept_loop(listener, store, workbench, expected_token, shutdown, handle).await;
+        accept_loop(
+            listener,
+            store,
+            workbench,
+            account,
+            expected_token,
+            shutdown,
+            handle,
+        )
+        .await;
         let _ = std::fs::remove_file(&cleanup_path);
     });
     Ok(())
@@ -190,6 +209,7 @@ pub fn start_on_socket(
     _runtime: &ShellRuntime,
     _store: ShellStore,
     _workbench: WorkbenchManager,
+    _account: AccountController,
     socket_path: PathBuf,
     _expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -207,6 +227,7 @@ async fn accept_loop(
     listener: UnixListener,
     store: ShellStore,
     workbench: WorkbenchManager,
+    account: AccountController,
     expected_token: Option<String>,
     shutdown: CancellationToken,
     _handle: tokio::runtime::Handle,
@@ -220,6 +241,7 @@ async fn accept_loop(
                     Ok((stream, _addr)) => {
                         let store_clone = store.clone();
                         let workbench_clone = workbench.clone();
+                        let account_clone = account.clone();
                         let token_clone = expected_token.clone();
                         let shutdown_clone = shutdown.clone();
                         drop(conn_tracker.spawn(async move {
@@ -227,6 +249,7 @@ async fn accept_loop(
                                 stream,
                                 store_clone,
                                 workbench_clone,
+                                account_clone,
                                 token_clone,
                                 shutdown_clone,
                             )
@@ -249,6 +272,7 @@ async fn handle_connection(
     stream: UnixStream,
     store: ShellStore,
     workbench: WorkbenchManager,
+    account: AccountController,
     expected_token: Option<String>,
     shutdown: CancellationToken,
 ) {
@@ -265,8 +289,14 @@ async fn handle_connection(
         if line.trim().is_empty() {
             continue;
         }
-        let response =
-            dispatch_rpc_line(&line, &store, &workbench, expected_token.as_deref()).await;
+        let response = dispatch_rpc_line(
+            &line,
+            &store,
+            &workbench,
+            &account,
+            expected_token.as_deref(),
+        )
+        .await;
         let Ok(mut payload) = serde_json::to_string(&response) else {
             break;
         };
@@ -284,6 +314,7 @@ async fn dispatch_rpc_line(
     line: &str,
     store: &ShellStore,
     workbench: &WorkbenchManager,
+    account: &AccountController,
     expected_token: Option<&str>,
 ) -> RpcResponse {
     let request: RpcRequest = match serde_json::from_str(line) {
@@ -306,6 +337,7 @@ async fn dispatch_rpc_line(
         request.params,
         store,
         workbench,
+        account,
     )
     .await
 }
@@ -316,6 +348,7 @@ async fn dispatch_method(
     params: Value,
     store: &ShellStore,
     workbench: &WorkbenchManager,
+    account: &AccountController,
 ) -> RpcResponse {
     match method {
         "automation.health" => handle_health(id, store),
@@ -353,10 +386,45 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, err),
         },
         "webview.eval" => handle_webview_eval(id, params, store),
-        "test.keychain.get" => handle_keychain_get(id, params, store),
-        "test.keychain.set" => handle_keychain_set(id, params, store),
-        "test.keychain.delete" => handle_keychain_delete(id, params, store),
-        "test.keychain.list" => handle_keychain_list(id, store),
+        "account.snapshot" => RpcResponse::ok(id, json!(account.snapshot())),
+        "account.signIn" => handle_account_sign_in(id, params, account).await,
+        "account.openBrowserAgain" => match account.open_browser_again().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "account.cancelSignIn" => RpcResponse::ok(id, json!(account.cancel_sign_in().await)),
+        "account.signOut" => {
+            let reason = params
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or("user_action");
+            match account.sign_out(reason).await {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "account.mintJwt" => {
+            let force_refresh = params
+                .get("forceRefresh")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            match account.mint_account_jwt(force_refresh).await {
+                Ok(jwt) => RpcResponse::ok(id, json!(jwt)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "account.sensitiveAction" => handle_account_sensitive_action(id, params, account).await,
+        "account.bridgeFrame" => handle_account_bridge_frame(id, params, account).await,
+        "account.signOutEvents" => {
+            RpcResponse::ok(id, json!({ "events": account.sign_out_events() }))
+        }
+        "account.refreshLinkedNotice" => {
+            RpcResponse::ok(id, json!(account.refresh_linked_notice().await))
+        }
+        "test.keychain.get" => handle_keychain_get(id, params, store, account),
+        "test.keychain.set" => handle_keychain_set(id, params, store, account),
+        "test.keychain.delete" => handle_keychain_delete(id, params, store, account),
+        "test.keychain.list" => handle_keychain_list(id, store, account),
         "test.externalUrls.list" => match store.with_hooks(|h| h.opened_urls.clone()) {
             Ok(urls) => RpcResponse::ok(id, json!({ "urls": urls })),
             Err(err) => rpc_shell_error(id, err),
@@ -365,7 +433,7 @@ async fn dispatch_method(
             Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
             Err(err) => rpc_shell_error(id, err),
         },
-        "test.deepLink.inject" => handle_inject_deep_link(id, params, store),
+        "test.deepLink.inject" => handle_inject_deep_link(id, params, store, account).await,
         "test.loginItem.get" => match store.snapshot() {
             Ok(snapshot) => RpcResponse::ok(id, json!({ "openAtLogin": snapshot.open_at_login })),
             Err(err) => rpc_shell_error(id, err),
@@ -376,6 +444,11 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, err),
         },
         "test.quitDialog.answer" => handle_answer_quit_dialog(id, params, store),
+        "test.confirmDialog.list" => {
+            RpcResponse::ok(id, json!({ "dialogs": account.confirmation().records() }))
+        }
+        "test.confirmDialog.setAnswer" => handle_set_confirm_answer(id, params, account),
+        "test.confirmDialog.answer" => handle_answer_confirm_dialog(id, params, account),
         "test.tray.snapshot" => match store.with_hooks(|h| h.tray.clone()) {
             Ok(tray) => RpcResponse::ok(id, json!(tray)),
             Err(err) => rpc_shell_error(id, err),
@@ -459,62 +532,193 @@ fn handle_webview_eval(id: Value, params: Value, store: &ShellStore) -> RpcRespo
     }
 }
 
-fn handle_keychain_get(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
+async fn handle_account_sign_in(
+    id: Value,
+    params: Value,
+    account: &AccountController,
+) -> RpcResponse {
+    let provider = params.get("provider").and_then(Value::as_str);
+    match account.begin_sign_in(provider).await {
+        Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+        Err(err) => rpc_shell_error(id, err),
+    }
+}
+
+async fn handle_account_sensitive_action(
+    id: Value,
+    params: Value,
+    account: &AccountController,
+) -> RpcResponse {
+    let action_value = params.get("action").cloned().unwrap_or(params);
+    let request: SensitiveActionRequest = match serde_json::from_value(action_value) {
+        Ok(req) => req,
+        Err(err) => {
+            return RpcResponse::err(id, -32602, format!("invalid sensitive action: {err}"), None);
+        }
+    };
+    match account.execute_sensitive_action(request).await {
+        Ok(result) => RpcResponse::ok(id, result),
+        Err(err) => rpc_shell_error(id, err),
+    }
+}
+
+async fn handle_account_bridge_frame(
+    id: Value,
+    params: Value,
+    account: &AccountController,
+) -> RpcResponse {
+    let Some(frame_b64) = params.get("frameBase64").and_then(Value::as_str) else {
+        return RpcResponse::err(id, -32602, "missing string param: frameBase64", None);
+    };
+    match account.dispatch_bridge_frame_b64(frame_b64).await {
+        Ok(reply_b64) => RpcResponse::ok(id, json!({ "frameBase64": reply_b64 })),
+        Err(err) => rpc_shell_error(id, err),
+    }
+}
+
+fn handle_keychain_get(
+    id: Value,
+    params: Value,
+    store: &ShellStore,
+    account: &AccountController,
+) -> RpcResponse {
     let Some(key) = params.get("key").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: key", None);
     };
+    if let Some(backend) = account.keychain().test_backend() {
+        return RpcResponse::ok(id, json!({ "key": key, "value": backend.get_raw(key) }));
+    }
     match store.with_hooks(|hooks| hooks.test_keychain.get(key).cloned()) {
         Ok(value) => RpcResponse::ok(id, json!({ "key": key, "value": value })),
         Err(err) => rpc_shell_error(id, err),
     }
 }
 
-fn handle_keychain_set(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
+fn handle_keychain_set(
+    id: Value,
+    params: Value,
+    store: &ShellStore,
+    account: &AccountController,
+) -> RpcResponse {
     let Some(key) = params.get("key").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: key", None);
     };
     let Some(value) = params.get("value").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: value", None);
     };
+    if let Some(backend) = account.keychain().test_backend() {
+        return match backend.set_raw(key, value) {
+            Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
+            Err(err) => rpc_shell_error(id, ShellError::Account(err.to_string())),
+        };
+    }
     match store.with_hooks_mut(|hooks| {
         hooks.test_keychain.insert(key.to_owned(), value.to_owned());
     }) {
-        Ok(()) => {
-            persist_test_keychain_if_configured(store);
-            RpcResponse::ok(id, json!({ "ok": true }))
-        }
+        Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
         Err(err) => rpc_shell_error(id, err),
     }
 }
 
-fn handle_keychain_delete(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
+fn handle_keychain_delete(
+    id: Value,
+    params: Value,
+    store: &ShellStore,
+    account: &AccountController,
+) -> RpcResponse {
     let Some(key) = params.get("key").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: key", None);
     };
+    if let Some(backend) = account.keychain().test_backend() {
+        return match backend.delete_raw(key) {
+            Ok(deleted) => RpcResponse::ok(id, json!({ "deleted": deleted })),
+            Err(err) => rpc_shell_error(id, ShellError::Account(err.to_string())),
+        };
+    }
     match store.with_hooks_mut(|hooks| hooks.test_keychain.remove(key).is_some()) {
-        Ok(deleted) => {
-            persist_test_keychain_if_configured(store);
-            RpcResponse::ok(id, json!({ "deleted": deleted }))
-        }
+        Ok(deleted) => RpcResponse::ok(id, json!({ "deleted": deleted })),
         Err(err) => rpc_shell_error(id, err),
     }
 }
 
-fn handle_keychain_list(id: Value, store: &ShellStore) -> RpcResponse {
+fn handle_keychain_list(id: Value, store: &ShellStore, account: &AccountController) -> RpcResponse {
+    if let Some(backend) = account.keychain().test_backend() {
+        return RpcResponse::ok(id, json!({ "keys": backend.list_keys() }));
+    }
     match store.with_hooks(|hooks| hooks.test_keychain.keys().cloned().collect::<Vec<_>>()) {
         Ok(keys) => RpcResponse::ok(id, json!({ "keys": keys })),
         Err(err) => rpc_shell_error(id, err),
     }
 }
 
-fn handle_inject_deep_link(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
+async fn handle_inject_deep_link(
+    id: Value,
+    params: Value,
+    store: &ShellStore,
+    account: &AccountController,
+) -> RpcResponse {
     let Some(url) = params.get("url").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: url", None);
     };
-    match store.dispatch(ShellIntent::InjectDeepLink {
+    let snapshot = match store.dispatch(ShellIntent::InjectDeepLink {
         url: url.to_owned(),
     }) {
-        Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
+        Ok(snapshot) => snapshot,
+        Err(err) => return rpc_shell_error(id, err),
+    };
+    match account.handle_deep_link(url).await {
+        Ok(handled_by_account) => RpcResponse::ok(
+            id,
+            json!({
+                "ok": true,
+                "snapshot": snapshot,
+                "accountHandled": handled_by_account,
+                "account": account.snapshot(),
+            }),
+        ),
+        Err(err) => rpc_shell_error(id, err),
+    }
+}
+
+fn handle_set_confirm_answer(id: Value, params: Value, account: &AccountController) -> RpcResponse {
+    let answer = params.get("answer");
+    let decision = match answer {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) if s == "confirm" => Some(ConfirmationDecision::Confirmed),
+        Some(Value::String(s)) if s == "cancel" => Some(ConfirmationDecision::Cancelled),
+        _ => {
+            return RpcResponse::err(
+                id,
+                -32602,
+                "answer must be \"confirm\", \"cancel\", or null",
+                None,
+            );
+        }
+    };
+    match account.confirmation().set_auto_answer(decision) {
+        Ok(()) => RpcResponse::ok(id, json!({ "ok": true })),
+        Err(err) => rpc_shell_error(id, err),
+    }
+}
+
+fn handle_answer_confirm_dialog(
+    id: Value,
+    params: Value,
+    account: &AccountController,
+) -> RpcResponse {
+    let Some(answer) = params.get("answer").and_then(Value::as_str) else {
+        return RpcResponse::err(id, -32602, "missing string param: answer", None);
+    };
+    let confirmed = match answer {
+        "confirm" => true,
+        "cancel" => false,
+        _ => {
+            return RpcResponse::err(id, -32602, "answer must be \"confirm\" or \"cancel\"", None);
+        }
+    };
+    let expected_id = params.get("id").and_then(Value::as_u64);
+    match account.resolve_confirmation(expected_id, confirmed) {
+        Ok(record) => RpcResponse::ok(id, json!({ "dialog": record })),
         Err(err) => rpc_shell_error(id, err),
     }
 }
@@ -588,52 +792,23 @@ fn rpc_shell_error(id: Value, err: ShellError) -> RpcResponse {
         }
         ShellError::PaneNotFound(_) => (-32004, "pane_not_found"),
         ShellError::WebViewNotMounted => (-32005, "webview_not_mounted"),
-        ShellError::Workbench(_) => (-32006, "workbench_error"),
+        ShellError::ActionCancelled => (-32006, "action_cancelled"),
+        ShellError::Unauthenticated(_) => (-32007, "unauthenticated"),
+        ShellError::Account(_) => (-32008, "account_error"),
+        ShellError::Workbench(_) => (-32009, "workbench_error"),
         ShellError::RuntimeInit(_) | ShellError::StatePoisoned => (-32000, "internal_error"),
     };
     RpcResponse::err(id, code, err.to_string(), Some(json!({ "code": kind })))
 }
 
-fn keychain_file_path() -> Option<PathBuf> {
-    std::env::var_os(TEST_KEYCHAIN_FILE_ENV)
-        .map(PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty())
-}
-
-fn load_test_keychain_if_configured(store: &ShellStore) {
-    let Some(path) = keychain_file_path() else {
-        return;
-    };
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return;
-    };
-    let Ok(map) = serde_json::from_str::<std::collections::BTreeMap<String, String>>(&text) else {
-        return;
-    };
-    let _ = store.with_hooks_mut(|hooks| {
-        hooks.test_keychain = map;
-    });
-}
-
-fn persist_test_keychain_if_configured(store: &ShellStore) {
-    let Some(path) = keychain_file_path() else {
-        return;
-    };
-    let Ok(map) = store.with_hooks(|hooks| hooks.test_keychain.clone()) else {
-        return;
-    };
-    if let Some(parent) = Path::new(&path).parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(text) = serde_json::to_string_pretty(&map) {
-        let _ = std::fs::write(&path, text);
-    }
-}
-
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::keychain::DesktopKeychain;
     use crate::state::PaneGridSnapshot;
+    use sigo_account_client::HttpServiceAccountPort;
+    use sigo_service_client::{ServiceClient, ServiceOrigin};
+    use std::sync::Arc;
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
     use tokio::net::UnixStream;
 
@@ -658,11 +833,26 @@ mod tests {
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&dir);
+        let origin = ServiceOrigin::parse("https://api.sigo.test").unwrap();
+        let service = Arc::new(HttpServiceAccountPort::new(
+            ServiceClient::new(origin.clone()).unwrap(),
+        ));
+        let account = AccountController::with_ports(
+            &runtime,
+            store.clone(),
+            origin,
+            service,
+            DesktopKeychain::for_test(Some(dir.join("keychain.json"))),
+            false,
+            Some("Test MacBook".into()),
+            None,
+        );
         let socket = dir.join("automation.sock");
         start_on_socket(
             &runtime,
             store.clone(),
             workbench,
+            account,
             socket.clone(),
             Some(String::from("test-secret")),
         )

@@ -116,6 +116,57 @@ export const daemonSocketInfoSchema = z.object({
   isFallback: z.boolean(),
 });
 
+export const accountSnapshotSchema = z.object({
+  phase: z.enum(["signedOut", "signingIn", "signedIn", "failed"]),
+  serviceOrigin: z.string(),
+  serverHost: z.string(),
+  official: z.boolean(),
+  accountId: z.string(),
+  accountName: z.string(),
+  accountEmail: z.string(),
+  provider: z.string(),
+  failureCode: z.string(),
+  linkedNoticeServer: z.string(),
+  linkedNoticeAccount: z.string(),
+  hasCachedJwt: z.boolean(),
+  jwtExpiresAtMs: z.number(),
+  hasPendingConfirmation: z.boolean(),
+  confirmId: z.number(),
+  confirmActionKind: z.string(),
+  confirmTitle: z.string(),
+  confirmMessage: z.string(),
+  confirmTarget: z.string(),
+  confirmLabel: z.string(),
+  confirmCancelLabel: z.string(),
+  confirmDestructive: z.boolean(),
+  revision: z.number(),
+});
+
+export type AccountSnapshot = z.infer<typeof accountSnapshotSchema>;
+
+export const accountJwtSummarySchema = z.object({
+  token: z.string(),
+  accountId: z.string(),
+  serviceOrigin: z.string(),
+  issuedAtMs: z.number().nullable(),
+  expiresAtMs: z.number(),
+});
+
+export type AccountJwtSummary = z.infer<typeof accountJwtSummarySchema>;
+
+export const confirmationRecordSchema = z.object({
+  id: z.number(),
+  actionKind: z.string(),
+  title: z.string(),
+  message: z.string(),
+  target: z.string(),
+  confirmLabel: z.string(),
+  cancelLabel: z.string(),
+  destructive: z.boolean(),
+  decision: z.string().nullable(),
+});
+
+export type ConfirmationRecord = z.infer<typeof confirmationRecordSchema>;
 export const automationHealthSchema = z.object({
   protocol: z.literal("sigo.automation.v1"),
   pid: z.number(),
@@ -327,6 +378,13 @@ export class NativeDesktopClient {
     return res.deleted;
   }
 
+  async keychainList(): Promise<string[]> {
+    const res = z
+      .object({ keys: z.array(z.string()) })
+      .parse(await this.call("test.keychain.list"));
+    return res.keys;
+  }
+
   async externalUrls(): Promise<string[]> {
     const res = z
       .object({ urls: z.array(z.string()) })
@@ -334,11 +392,99 @@ export class NativeDesktopClient {
     return res.urls;
   }
 
+  async clearExternalUrls(): Promise<void> {
+    await this.call("test.externalUrls.clear");
+  }
+
   async injectDeepLink(url: string): Promise<ShellSnapshot> {
     const res = z
       .object({ ok: z.literal(true), snapshot: shellSnapshotSchema })
       .parse(await this.call("test.deepLink.inject", { url }));
     return res.snapshot;
+  }
+
+  async accountSnapshot(): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(await this.call("account.snapshot"));
+  }
+
+  async accountSignIn(provider?: string): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(
+      await this.call("account.signIn", provider ? { provider } : {}),
+    );
+  }
+
+  async accountOpenBrowserAgain(): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(await this.call("account.openBrowserAgain"));
+  }
+
+  async accountCancelSignIn(): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(await this.call("account.cancelSignIn"));
+  }
+
+  async accountSignOut(reason?: string): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(
+      await this.call("account.signOut", reason ? { reason } : {}),
+    );
+  }
+
+  async accountMintJwt(forceRefresh = false): Promise<AccountJwtSummary> {
+    return accountJwtSummarySchema.parse(await this.call("account.mintJwt", { forceRefresh }));
+  }
+
+  async accountSensitiveAction(action: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return z
+      .record(z.string(), z.unknown())
+      .parse(await this.call("account.sensitiveAction", { action }));
+  }
+
+  async accountBridgeFrame(frameBase64: string): Promise<string> {
+    const res = z
+      .object({ frameBase64: z.string() })
+      .parse(await this.call("account.bridgeFrame", { frameBase64 }));
+    return res.frameBase64;
+  }
+
+  async accountSignOutEvents() {
+    const res = z
+      .object({
+        events: z.array(
+          z.object({
+            serviceOrigin: z.string(),
+            accountId: z.string().nullable(),
+            reason: z.string(),
+          }),
+        ),
+      })
+      .parse(await this.call("account.signOutEvents"));
+    return res.events;
+  }
+
+  async accountRefreshLinkedNotice(): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(await this.call("account.refreshLinkedNotice"));
+  }
+
+  async confirmDialogs(): Promise<ConfirmationRecord[]> {
+    const res = z
+      .object({ dialogs: z.array(confirmationRecordSchema) })
+      .parse(await this.call("test.confirmDialog.list"));
+    return res.dialogs;
+  }
+
+  async setConfirmDialogAnswer(answer: "confirm" | "cancel" | null): Promise<void> {
+    await this.call("test.confirmDialog.setAnswer", { answer });
+  }
+
+  async answerConfirmDialog(
+    answer: "confirm" | "cancel",
+    id?: number,
+  ): Promise<ConfirmationRecord> {
+    const res = z.object({ dialog: confirmationRecordSchema }).parse(
+      await this.call("test.confirmDialog.answer", {
+        answer,
+        ...(id !== undefined && { id }),
+      }),
+    );
+    return res.dialog;
   }
 
   async loginItem(): Promise<boolean> {
