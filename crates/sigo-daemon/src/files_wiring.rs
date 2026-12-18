@@ -16,7 +16,7 @@ use crate::streams::TerminalStreamManager;
 use sigo_inbox::AgentProjectionManager;
 use sigo_inbox::AgentState;
 
-/// Resolves the environment ID used by Files roots exactly like `DaemonRpcState::environment_id`.
+/// Resolves the environment ID used by Files roots from the linked snapshot or local fallback.
 pub(crate) fn resolve_environment_id(
     state_dir: &std::path::Path,
     streams: &TerminalStreamManager,
