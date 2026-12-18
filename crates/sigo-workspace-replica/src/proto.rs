@@ -3,7 +3,8 @@ use crate::project_validation::project_short_id;
 use crate::projects::{ProjectProgress, ProjectStatus, WorkspaceProject};
 use crate::types::{
     TaskComment, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole,
-    TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem,
+    TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem, task_status_anchor_from_roles,
+    task_status_is_default_from_roles,
 };
 use sigo_protocol::workspaces::v1::{
     DocumentEntry, DocumentListItemEntry, ProjectEntry, ProjectProgressEntry, ReplicaCacheInfo,
@@ -62,14 +63,15 @@ pub fn workspace_from_proto(entry: WorkspaceEntry) -> Workspace {
 }
 
 pub fn status_to_proto(status: &TaskStatusRow) -> TaskStatusEntry {
+    let legacy_anchor = task_status_anchor_from_roles(&status.roles);
     TaskStatusEntry {
         id: status.id.clone(),
         name: status.name.clone(),
         category: status.category.as_str().to_owned(),
         position: status.position,
-        has_anchor: status.anchor.is_some(),
-        anchor: status.anchor.clone().unwrap_or_default(),
-        is_default: status.is_default,
+        has_anchor: legacy_anchor.is_some(),
+        anchor: legacy_anchor.unwrap_or_default().to_owned(),
+        is_default: task_status_is_default_from_roles(&status.roles),
         name_key: status.name_key.clone(),
         description: status.description.clone(),
         color: status.color.clone(),
@@ -90,6 +92,13 @@ pub fn status_to_proto(status: &TaskStatusRow) -> TaskStatusEntry {
 }
 
 pub fn status_from_proto(entry: TaskStatusEntry) -> TaskStatusRow {
+    let roles: Vec<TaskStatusRole> = entry
+        .roles
+        .iter()
+        .filter_map(|role| TaskStatusRole::parse(role))
+        .collect();
+    let anchor = task_status_anchor_from_roles(&roles).map(ToOwned::to_owned);
+    let is_default = task_status_is_default_from_roles(&roles);
     TaskStatusRow {
         id: entry.id,
         name: entry.name,
@@ -99,15 +108,11 @@ pub fn status_from_proto(entry: TaskStatusEntry) -> TaskStatusRow {
         category: TaskStatusCategory::parse(&entry.category)
             .unwrap_or(TaskStatusCategory::Unstarted),
         position: entry.position,
-        roles: entry
-            .roles
-            .iter()
-            .filter_map(|role| TaskStatusRole::parse(role))
-            .collect(),
+        roles,
         merged_into_id: entry.has_merged_into_id.then_some(entry.merged_into_id),
         deleted_at: entry.has_deleted_at.then_some(entry.deleted_at),
-        anchor: entry.has_anchor.then_some(entry.anchor),
-        is_default: entry.is_default,
+        anchor,
+        is_default,
         created_by: entry.created_by,
         updated_by: entry.updated_by,
         created_at: entry.created_at,

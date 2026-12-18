@@ -252,7 +252,9 @@ fn parse_target(words: &[String]) -> Option<TargetRequest> {
         "computer" if matches!(verb, "view" | "connect" | "update" | "rename" | "unlink") => {
             CompletionKind::Computer
         }
-        "task" if matches!(verb, "view" | "edit" | "close" | "comment") => CompletionKind::Task,
+        "task" if matches!(verb, "view" | "edit" | "done" | "close" | "comment") => {
+            CompletionKind::Task
+        }
         "agent" if matches!(verb, "view" | "reply" | "stop" | "wait") => CompletionKind::Agent,
         _ => return None,
     };
