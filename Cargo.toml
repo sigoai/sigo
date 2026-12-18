@@ -14,6 +14,7 @@ publish = false
 [workspace.dependencies]
 herdr-client = { version = "0.1.0", path = "crates/herdr-client" }
 sigo-access = { version = "0.1.0", path = "crates/sigo-access" }
+sigo-account-client = { version = "0.1.0", path = "crates/sigo-account-client" }
 sigo-bots = { version = "0.1.0", path = "crates/sigo-bots" }
 sigo-channel = { version = "0.1.0", path = "crates/sigo-channel" }
 sigo-cli = { version = "0.1.0", path = "crates/sigo-cli" }

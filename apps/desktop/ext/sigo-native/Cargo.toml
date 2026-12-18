@@ -15,9 +15,15 @@ default = []
 automation = ["tokio/net", "tokio/io-util"]
 
 [dependencies]
+base64 = { workspace = true }
 nsh-core = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sigo-account-client = { workspace = true }
+sigo-host-core = { workspace = true }
+sigo-platform = { workspace = true, features = ["keychain"] }
+sigo-service-client = { workspace = true }
+sigo-types = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }
