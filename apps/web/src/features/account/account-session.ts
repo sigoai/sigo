@@ -11,6 +11,8 @@ import { isCancelledError, useQuery, type QueryClient } from "@tanstack/react-qu
 import { redirect, type ParsedLocation } from "@tanstack/react-router";
 import { z } from "zod";
 
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import {
   AccountSessionExpired,
   readAccountEnvironments,
@@ -35,28 +37,30 @@ export function readAccountNotice(value: unknown): AccountNotice | undefined {
 /** The about: origin keys belong only to disabled observers. */
 const INERT_SERVICE = new URL("about:blank");
 
-export function accountSessionQuery(service: URL) {
+export function accountSessionQuery(service: URL, desktopHost?: DesktopHost) {
   return accountSessionQueryOptions(service.origin, (signal) =>
-    readAccountSession(service, signal),
+    readAccountSession(service, signal, desktopHost),
   );
 }
 
 export function useBrowserAccountSession(service: URL | undefined) {
+  const desktopHost = useDesktopHost();
   return useQuery({
-    ...accountSessionQuery(service ?? INERT_SERVICE),
+    ...accountSessionQuery(service ?? INERT_SERVICE, desktopHost),
     enabled: service !== undefined,
   });
 }
 
-export function accountEnvironmentsQuery(service: URL) {
+export function accountEnvironmentsQuery(service: URL, desktopHost?: DesktopHost) {
   return accountEnvironmentsQueryOptions(service.origin, (signal) =>
-    readAccountEnvironments(service, signal),
+    readAccountEnvironments(service, signal, desktopHost),
   );
 }
 
 export function useBrowserAccountEnvironments(service: URL | undefined) {
+  const desktopHost = useDesktopHost();
   return useQuery({
-    ...accountEnvironmentsQuery(service ?? INERT_SERVICE),
+    ...accountEnvironmentsQuery(service ?? INERT_SERVICE, desktopHost),
     enabled: service !== undefined,
   });
 }
@@ -140,13 +144,24 @@ export async function requireAccount({
   queryClient,
   service,
   location,
+  desktopHost,
 }: {
   queryClient: QueryClient;
   service: URL | undefined;
   location: ParsedLocation;
+  desktopHost?: DesktopHost | undefined;
 }): Promise<void> {
   if (!service) return;
-  const session = accountSessionQuery(service);
+  const session = accountSessionQuery(service, desktopHost);
+  if (desktopHost) {
+    try {
+      await queryClient.ensureQueryData(session);
+    } catch (error) {
+      if (!isCancelledError(error) || queryClient.getQueryData(session.queryKey) !== null)
+        throw error;
+    }
+    return;
+  }
   const handoff = readWebHandoff(location.hash);
   if (handoff) {
     const failed = await redeemHandoff(service, handoff);
@@ -186,7 +201,13 @@ export async function withAccountSession<T>(
     queryClient,
     service,
     location,
-  }: { queryClient: QueryClient; service: URL; location: ParsedLocation },
+    desktopHost,
+  }: {
+    queryClient: QueryClient;
+    service: URL;
+    location: ParsedLocation;
+    desktopHost?: DesktopHost | undefined;
+  },
   load: () => Promise<T>,
 ): Promise<T> {
   try {
@@ -195,6 +216,10 @@ export async function withAccountSession<T>(
     if (!(error instanceof AccountSessionExpired)) throw error;
     clearSessionInviteLinkSecrets(queryClient, service.origin);
     await clearServiceAccountQueries(queryClient, service.origin);
+    if (desktopHost) {
+      desktopHost.requestNativeSignIn("expired", service.origin);
+      throw error;
+    }
     throw toSignIn(location);
   }
 }

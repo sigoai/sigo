@@ -159,14 +159,24 @@ function generatedEnumName(enumeration) {
 }
 
 const binDir = path.join(repoRoot, "node_modules", ".bin");
+const bufEnv = {
+  ...process.env,
+  PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
+};
 execFileSync(process.execPath, [resolveBufScript(), "generate"], {
   cwd: repoRoot,
   stdio: "inherit",
-  env: {
-    ...process.env,
-    PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ""}`,
-  },
+  env: bufEnv,
 });
+execFileSync(
+  process.execPath,
+  [resolveBufScript(), "generate", "--template", "buf.gen.desktop-bridge.yaml"],
+  {
+    cwd: repoRoot,
+    stdio: "inherit",
+    env: bufEnv,
+  },
+);
 
 const pbFiles = collectPbFiles(genDir);
 const files = [];

@@ -10,6 +10,7 @@ import {
   Button,
   cn,
 } from "../../ui/index.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { signOut } from "./account-api.ts";
 import { SigoMark } from "./brand-icons.tsx";
 
@@ -63,10 +64,13 @@ export function AccountHeader({
   image?: string | null | undefined;
 }) {
   const navigate = useNavigate();
+  const desktopHost = useDesktopHost();
   const leave = useEndAccountSession(
     service.origin,
-    () => signOut(service),
-    () => navigate({ to: "/login" }),
+    () => signOut(service, desktopHost),
+    () => {
+      if (!desktopHost) void navigate({ to: "/login" });
+    },
   );
   return (
     <>

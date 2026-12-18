@@ -19,7 +19,7 @@ import {
   AccessTokensIntro,
   AccessTokensLoading,
 } from "./access-token-list.tsx";
-import { AccessTokenLimitReached } from "./access-tokens-api.ts";
+import { AccessTokenCreationCancelled, AccessTokenLimitReached } from "./access-tokens-api.ts";
 import {
   type AccessTokensClient,
   useAccessTokenList,
@@ -74,9 +74,11 @@ export function TokensBody({ tokens }: { tokens: AccessTokensClient }) {
   if (list.isError) return <AccessTokensError onRetry={() => void list.refetch()} />;
 
   const failure = create.isError
-    ? create.error instanceof AccessTokenLimitReached
-      ? "limit"
-      : "failed"
+    ? create.error instanceof AccessTokenCreationCancelled
+      ? undefined
+      : create.error instanceof AccessTokenLimitReached
+        ? "limit"
+        : "failed"
     : undefined;
   return (
     <>

@@ -59,7 +59,7 @@
     "rust:check": "node tooling/check/rust-check.mjs",
     "rust:bloat": "cargo bloat --profile bloat --locked -p sigo --crates -n 20",
     "terms:check": "node tooling/check/terminology.mjs",
-    "vectors:generate": "SIGO_GOLDEN_VECTORS=write vitest run --project secure-channel --project terminals --project layout golden && oxfmt packages/golden-vectors/vectors",
+    "vectors:generate": "SIGO_GOLDEN_VECTORS=write vitest run --project secure-channel --project terminals --project layout --project desktop-bridge golden && oxfmt packages/golden-vectors/vectors",
     "check:full": "node tooling/check/check.mjs",
     "check:full:run": "pnpm check && pnpm build:e2e && pnpm test:e2e && PLAYWRIGHT_JSON_OUTPUT_FILE=\"$SIGO_CHECK_GALLERY_REPORT\" pnpm test:gallery",
     "ticket": "node tooling/ticket/cli.mjs",

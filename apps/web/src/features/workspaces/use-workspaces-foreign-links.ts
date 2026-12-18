@@ -6,6 +6,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { projectLink, taskLink } from "./workspaces-links.ts";
 
@@ -24,6 +25,7 @@ export function useWorkspacesForeignLinks({
   readonly bridge: DesktopWorkbench | undefined;
 }) {
   const navigate = useNavigate();
+  const desktopHost = useDesktopHost();
   const [foreignProjectCheckedKey, setForeignProjectCheckedKey] = useState<string | null>(null);
   const [foreignProjectErrorKey, setForeignProjectErrorKey] = useState<string | null>(null);
   const [foreignProjectRetry, setForeignProjectRetry] = useState(0);
@@ -41,7 +43,7 @@ export function useWorkspacesForeignLinks({
 
     void resolveTaskByIdentifier({
       serviceOrigin: service.origin,
-      getToken: createAccountTokenProvider(service, bridge),
+      getToken: createAccountTokenProvider(service, bridge, desktopHost),
       identifier: targetIdentifier,
       workspaceId: requested,
     })
@@ -63,7 +65,7 @@ export function useWorkspacesForeignLinks({
     return () => {
       cancelled = true;
     };
-  }, [bridge, foreignTaskKey, navigate, requested, resource, service]);
+  }, [bridge, desktopHost, foreignTaskKey, navigate, requested, resource, service]);
 
   const foreignProjectReference =
     isForeignLink &&
@@ -79,7 +81,7 @@ export function useWorkspacesForeignLinks({
     const controller = new AbortController();
     void resolveProjectByWorkspaceKey({
       serviceOrigin: service.origin,
-      getToken: createAccountTokenProvider(service, bridge),
+      getToken: createAccountTokenProvider(service, bridge, desktopHost),
       workspaceKey: requested,
       reference: foreignProjectReference,
       signal: controller.signal,
@@ -101,6 +103,7 @@ export function useWorkspacesForeignLinks({
     return () => controller.abort();
   }, [
     bridge,
+    desktopHost,
     foreignProjectKey,
     foreignProjectReference,
     foreignProjectRetry,

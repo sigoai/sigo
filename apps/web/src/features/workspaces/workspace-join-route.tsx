@@ -36,6 +36,7 @@ import {
 import { MissingService } from "../account/account-states.tsx";
 import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { desktopProxyFetch } from "../desktop/desktop-proxy-fetch.ts";
 import { readDesktopService } from "../desktop/host-relay-account.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
@@ -66,7 +67,9 @@ export function WorkspaceJoinPage() {
   const search = route.useSearch();
   const context = route.useRouteContext();
   const bridge = useDesktopBridge();
-  const service = selectedService(search) ?? (bridge ? readDesktopService(bridge) : undefined);
+  const desktopHost = useDesktopHost();
+  const service =
+    selectedService(search, desktopHost) ?? (bridge ? readDesktopService(bridge) : undefined);
 
   if (!service) return <MissingService />;
   return (
@@ -95,6 +98,7 @@ function WorkspaceJoinWithService({
   const navigate = useNavigate();
   const location = useLocation();
   const bridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const desktopAccount = useDesktopAccount();
   const browserSession = useBrowserAccountSession(isDesktop ? undefined : service);
   const [joinedWorkspace, setJoinedWorkspace] = useState<
@@ -115,13 +119,13 @@ function WorkspaceJoinWithService({
     browserSession.data?.user.id,
   );
 
-  const api: WorkspacesApi =
+  const apiFetch =
     isDesktop && bridge?.cloud
-      ? createWorkspacesApi({ origin: service.origin, fetch: desktopProxyFetch(bridge.cloud) })
-      : createWorkspacesApi({
-          origin: service.origin,
-          fetch: browserAuthFetch(readAccountBearerToken(service)),
-        });
+      ? desktopProxyFetch(bridge.cloud)
+      : desktopHost
+        ? desktopHost.authenticatedFetch(service)
+        : browserAuthFetch(readAccountBearerToken(service));
+  const api: WorkspacesApi = createWorkspacesApi({ origin: service.origin, fetch: apiFetch });
 
   const isLink = isInviteLinkToken(token);
   const invitationPreview = useQuery({
@@ -284,10 +288,8 @@ function WorkspaceJoinWithService({
       onRequestAccess={() => {
         setActionError(undefined);
         if (!isSignedInViewer) {
-          if (isDesktop) {
-            void bridge?.signIn("github");
-            return;
-          }
+          if (desktopHost) return desktopHost.requestNativeSignIn("user_action", service.origin);
+          if (isDesktop) return void bridge?.signIn("github");
           const returnPath = `${location.pathname}${location.searchStr}`;
           saveReturnPath(service, returnPath);
           void navigate({ to: "/login", search: { redirect: returnPath } });
@@ -376,10 +378,8 @@ function WorkspaceJoinWithService({
       }}
       onOpenWorkspace={(workspaceId) => void openWorkspace(workspaceId)}
       onSignIn={(provider) => {
-        if (isDesktop) {
-          void bridge?.signIn(provider);
-          return;
-        }
+        if (desktopHost) return desktopHost.requestNativeSignIn("user_action", service.origin);
+        if (isDesktop) return void bridge?.signIn(provider);
         // Save the full `/join/<token>?service=...` path so OAuth handoff on `/` returns right back here.
         saveReturnPath(service, `${location.pathname}${location.searchStr}`);
         leaveApp(signInHref(service, provider));
@@ -387,10 +387,14 @@ function WorkspaceJoinWithService({
       onUseAnotherAccount={() => {
         setActionError(undefined);
         setJoinLimitHit(false);
+        if (desktopHost) {
+          clearSessionInviteLinkSecrets(queryClient, service.origin);
+          desktopHost.signOut(service.origin);
+          return void clearServiceAccountQueries(queryClient, service.origin).then(refetchPreview);
+        }
         if (isDesktop) {
           clearSessionInviteLinkSecrets(queryClient, service.origin);
-          void bridge?.signOut().then(() => refetchPreview());
-          return;
+          return void bridge?.signOut().then(refetchPreview);
         }
         void signOut(service)
           .catch(() => {

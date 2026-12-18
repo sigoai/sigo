@@ -1,5 +1,9 @@
 import { desktopAccountSchema } from "@sigo/accounts/contract";
-import { accountQueryKeys, hostAccountQueryOptions } from "@sigo/accounts/headless";
+import {
+  accountQueryKeys,
+  clearServiceAccountQueries,
+  hostAccountQueryOptions,
+} from "@sigo/accounts/headless";
 import { isRelayId } from "@sigo/relay/contract";
 import { createSigoQueryClient } from "@sigo/state/react";
 import type { QueryClient } from "@tanstack/react-query";
@@ -7,6 +11,7 @@ import { createRouter, type RouterHistory } from "@tanstack/react-router";
 
 import type { AccountNotice } from "./features/account/account-session.ts";
 import type { DesktopConnectedNavigationState } from "./features/account/desktop-connected-handoff.ts";
+import { readDesktopHost, type DesktopHost } from "./features/desktop-host/desktop-host.ts";
 import { readDesktopBridge, type DesktopWorkbench } from "./features/desktop/desktop-workbench.ts";
 import { readDesktopService } from "./features/desktop/host-relay-account.ts";
 import { readLocalEnvironmentMark } from "./features/environment/local-session.ts";
@@ -28,6 +33,7 @@ import { routeTree } from "./routeTree.gen.ts";
 export interface RouterContext {
   local?: LocalEnvironment;
   host?: DesktopWorkbench;
+  desktopHost?: DesktopHost;
   queryClient: QueryClient;
 }
 
@@ -59,12 +65,13 @@ export function createAppRouter(context: RouterContext, history?: RouterHistory)
  */
 export function detectRouterContext(queryClient: QueryClient): RouterContext {
   const host = readDesktopBridge();
+  const desktopHost = host ? undefined : readDesktopHost();
   const marked = readLocalEnvironmentMark();
   const local =
     marked !== undefined || host
       ? { local: { environmentId: isRelayId(marked) ? marked : undefined } }
       : {};
-  return { ...(host && { host }), ...local, queryClient };
+  return { ...(host && { host }), ...(desktopHost && { desktopHost }), ...local, queryClient };
 }
 
 /** TanStack Start router entrypoint: creates `QueryClient` on startup, detects both dimensions, and invokes the router factory. */
@@ -72,9 +79,39 @@ export function getRouter() {
   const queryClient = createSigoQueryClient();
   const context = detectRouterContext(queryClient);
   const desktop = context.host;
+  const desktopHost = context.desktopHost;
   if (typeof window !== "undefined") {
     bindWebAccessQueries(queryClient);
     restoreWebAccessFences();
+  }
+  if (desktopHost) {
+    let lastStatus = desktopHost.getSnapshot().status;
+    let lastAccountId = desktopHost.getSnapshot().accountId;
+    let lastOrigin = desktopHost.serviceOrigin?.origin;
+    if (lastOrigin) void authorizeWebService(lastOrigin);
+    desktopHost.subscribe(() => {
+      const next = desktopHost.getSnapshot();
+      const origin = next.serviceOrigin ?? lastOrigin ?? desktopHost.serviceOrigin?.origin;
+      const becameAuthenticated =
+        next.status === "authenticated" &&
+        (lastStatus !== "authenticated" ||
+          (lastAccountId !== undefined && next.accountId !== lastAccountId));
+      const becameSignedOut = lastStatus === "authenticated" && next.status === "signed_out";
+      const previousOrigin = lastOrigin;
+      lastStatus = next.status;
+      lastAccountId = next.accountId;
+      if (origin) lastOrigin = origin;
+      if (becameAuthenticated && origin) {
+        void authorizeWebService(origin).then(() =>
+          queryClient.invalidateQueries({ queryKey: accountQueryKeys.scope(origin) }),
+        );
+      } else if (becameSignedOut && (origin ?? previousOrigin)) {
+        const clearedOrigin = origin ?? previousOrigin!;
+        void clearWebService(clearedOrigin).then(() =>
+          clearServiceAccountQueries(queryClient, clearedOrigin),
+        );
+      }
+    });
   }
   if (desktop) {
     let revision = 0;

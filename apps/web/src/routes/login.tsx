@@ -30,11 +30,13 @@ const loginSearchSchema = z.object({
 export const Route = createFileRoute("/login")({
   validateSearch: loginSearchSchema,
   beforeLoad: async ({ context, search }) => {
-    enforceShell(context);
+    enforceShell(context, { requestSignIn: true });
     if (search.desktop_state && search.code_challenge) return;
-    const service = selectedService(search);
+    const service = selectedService(search, context.desktopHost);
     if (!service) return;
-    if (await context.queryClient.ensureQueryData(accountSessionQuery(service))) {
+    if (
+      await context.queryClient.ensureQueryData(accountSessionQuery(service, context.desktopHost))
+    ) {
       const back = returnPathFor(service, search.redirect);
       throw back
         ? redirect({ href: back, replace: true })

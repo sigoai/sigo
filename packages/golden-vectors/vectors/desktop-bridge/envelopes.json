@@ -1,0 +1,178 @@
+{
+  "webToNative": [
+    {
+      "name": "request_account_token_initial",
+      "wireHex": "0a057265712d3112150a1368747470733a2f2f6170692e7369676f2e7368",
+      "wireBase64": "CgVyZXEtMRIVChNodHRwczovL2FwaS5zaWdvLnNo",
+      "expected": {
+        "requestId": "req-1",
+        "payloadCase": "requestAccountToken",
+        "serviceOrigin": "https://api.sigo.sh",
+        "forceRefresh": false
+      }
+    },
+    {
+      "name": "request_account_token_force_refresh",
+      "wireHex": "0a057265712d32121a0a16687474703a2f2f3132372e302e302e313a31383738371001",
+      "wireBase64": "CgVyZXEtMhIaChZodHRwOi8vMTI3LjAuMC4xOjE4Nzg3EAE=",
+      "expected": {
+        "requestId": "req-2",
+        "payloadCase": "requestAccountToken",
+        "serviceOrigin": "http://127.0.0.1:18787",
+        "forceRefresh": true
+      }
+    },
+    {
+      "name": "request_native_sign_in",
+      "wireHex": "1a260a1368747470733a2f2f6170692e7369676f2e7368120f756e61757468656e74696361746564",
+      "wireBase64": "GiYKE2h0dHBzOi8vYXBpLnNpZ28uc2gSD3VuYXV0aGVudGljYXRlZA==",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "requestNativeSignIn",
+        "serviceOrigin": "https://api.sigo.sh",
+        "reason": "unauthenticated"
+      }
+    },
+    {
+      "name": "request_sign_out",
+      "wireHex": "22150a1368747470733a2f2f6170692e7369676f2e7368",
+      "wireBase64": "IhUKE2h0dHBzOi8vYXBpLnNpZ28uc2g=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "requestSignOut",
+        "serviceOrigin": "https://api.sigo.sh"
+      }
+    },
+    {
+      "name": "create_personal_access_token_with_expiry",
+      "wireHex": "0a057265712d332a240a1368747470733a2f2f6170692e7369676f2e7368120d0a094349204465706c6f79105a",
+      "wireBase64": "CgVyZXEtMyokChNodHRwczovL2FwaS5zaWdvLnNoEg0KCUNJIERlcGxveRBa",
+      "expected": {
+        "requestId": "req-3",
+        "payloadCase": "sensitiveAccountAction",
+        "serviceOrigin": "https://api.sigo.sh",
+        "actionCase": "createPersonalAccessToken",
+        "name": "CI Deploy",
+        "expiresInDays": 90
+      }
+    },
+    {
+      "name": "create_personal_access_token_no_expiry",
+      "wireHex": "0a057265712d342a240a1368747470733a2f2f6170692e7369676f2e7368120d0a0b466f726576657220434c49",
+      "wireBase64": "CgVyZXEtNCokChNodHRwczovL2FwaS5zaWdvLnNoEg0KC0ZvcmV2ZXIgQ0xJ",
+      "expected": {
+        "requestId": "req-4",
+        "payloadCase": "sensitiveAccountAction",
+        "serviceOrigin": "https://api.sigo.sh",
+        "actionCase": "createPersonalAccessToken",
+        "name": "Forever CLI",
+        "expiresInDays": null
+      }
+    },
+    {
+      "name": "approve_device_code_intent",
+      "wireHex": "0a057265712d352a240a1368747470733a2f2f6170692e7369676f2e7368220d0a09414243442d454647481001",
+      "wireBase64": "CgVyZXEtNSokChNodHRwczovL2FwaS5zaWdvLnNoIg0KCUFCQ0QtRUZHSBAB",
+      "expected": {
+        "requestId": "req-5",
+        "payloadCase": "sensitiveAccountAction",
+        "serviceOrigin": "https://api.sigo.sh",
+        "actionCase": "approveDeviceCode",
+        "userCode": "ABCD-EFGH",
+        "approve": true
+      }
+    },
+    {
+      "name": "delete_account_intent",
+      "wireHex": "0a057265712d362a170a1368747470733a2f2f6170692e7369676f2e73683200",
+      "wireBase64": "CgVyZXEtNioXChNodHRwczovL2FwaS5zaWdvLnNoMgA=",
+      "expected": {
+        "requestId": "req-6",
+        "payloadCase": "sensitiveAccountAction",
+        "serviceOrigin": "https://api.sigo.sh",
+        "actionCase": "deleteAccount"
+      }
+    }
+  ],
+  "nativeToWeb": [
+    {
+      "name": "account_token_authenticated",
+      "wireHex": "0a057265712d3112450801121368747470733a2f2f6170692e7369676f2e73681a186865616465722e7061796c6f61642e7369676e617475726520a0dad3e4a8342a0b616363742d303139346630",
+      "wireBase64": "CgVyZXEtMRJFCAESE2h0dHBzOi8vYXBpLnNpZ28uc2gaGGhlYWRlci5wYXlsb2FkLnNpZ25hdHVyZSCg2tPkqDQqC2FjY3QtMDE5NGYw",
+      "expected": {
+        "requestId": "req-1",
+        "payloadCase": "accountToken",
+        "status": 1,
+        "serviceOrigin": "https://api.sigo.sh",
+        "token": "header.payload.signature",
+        "expiresAtMs": 1797654900000,
+        "accountId": "acct-0194f0"
+      }
+    },
+    {
+      "name": "account_token_signed_out",
+      "wireHex": "0a057265712d3212170802121368747470733a2f2f6170692e7369676f2e7368",
+      "wireBase64": "CgVyZXEtMhIXCAISE2h0dHBzOi8vYXBpLnNpZ28uc2g=",
+      "expected": {
+        "requestId": "req-2",
+        "payloadCase": "accountToken",
+        "status": 2,
+        "serviceOrigin": "https://api.sigo.sh",
+        "token": "",
+        "expiresAtMs": 0,
+        "accountId": ""
+      }
+    },
+    {
+      "name": "session_cleared_push",
+      "wireHex": "1a240a1368747470733a2f2f6170692e7369676f2e7368120d757365725f7369676e5f6f7574",
+      "wireBase64": "GiQKE2h0dHBzOi8vYXBpLnNpZ28uc2gSDXVzZXJfc2lnbl9vdXQ=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "sessionCleared",
+        "serviceOrigin": "https://api.sigo.sh",
+        "reason": "user_sign_out"
+      }
+    },
+    {
+      "name": "created_personal_access_token_result",
+      "wireHex": "0a057265712d3322600a5e0a057061742d3112094349204465706c6f791a0d7369676f5f7061745f416243642080938ee0c5342880e39ce4a834322d7369676f5f7061745f4162436445664768496a4b6c4d6e4f705172537455765778597a30313233343536373839",
+      "wireBase64": "CgVyZXEtMyJgCl4KBXBhdC0xEglDSSBEZXBsb3kaDXNpZ29fcGF0X0FiQ2QggJOO4MU0KIDjnOSoNDItc2lnb19wYXRfQWJDZEVmR2hJaktsTW5PcFFyU3RVdld4WXowMTIzNDU2Nzg5",
+      "expected": {
+        "requestId": "req-3",
+        "payloadCase": "sensitiveAccountAction",
+        "outcomeCase": "createdPersonalAccessToken",
+        "id": "pat-1",
+        "name": "CI Deploy",
+        "displayPrefix": "sigo_pat_AbCd",
+        "expiresAtMs": 1805430000000,
+        "createdAtMs": 1797654000000,
+        "token": "sigo_pat_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"
+      }
+    },
+    {
+      "name": "sensitive_action_cancelled_error",
+      "wireHex": "0a057265712d3422291a2708011223557365722063616e63656c6c6564206e617469766520636f6e6669726d6174696f6e2e",
+      "wireBase64": "CgVyZXEtNCIpGicIARIjVXNlciBjYW5jZWxsZWQgbmF0aXZlIGNvbmZpcm1hdGlvbi4=",
+      "expected": {
+        "requestId": "req-4",
+        "payloadCase": "sensitiveAccountAction",
+        "outcomeCase": "error",
+        "code": 1,
+        "message": "User cancelled native confirmation.",
+        "httpStatus": 0
+      }
+    },
+    {
+      "name": "bridge_error",
+      "wireHex": "0a057265712d392a240a10756e747275737465645f6f726967696e12104f726967696e2072656a65637465642e",
+      "wireBase64": "CgVyZXEtOSokChB1bnRydXN0ZWRfb3JpZ2luEhBPcmlnaW4gcmVqZWN0ZWQu",
+      "expected": {
+        "requestId": "req-9",
+        "payloadCase": "error",
+        "code": "untrusted_origin",
+        "message": "Origin rejected."
+      }
+    }
+  ]
+}

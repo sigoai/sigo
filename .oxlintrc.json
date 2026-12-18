@@ -28,6 +28,7 @@
     "**/.scratch/**",
     "apps/web/src/routeTree.gen.ts",
     "packages/daemon-protocol/src/gen/**",
+    "packages/desktop-bridge/src/gen/**",
     "**/test-results/**",
     "**/playwright-report/**",
     "apps/mobile/ios/**",

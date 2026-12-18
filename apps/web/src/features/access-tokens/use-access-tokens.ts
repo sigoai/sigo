@@ -7,7 +7,19 @@ import {
   useAccountTransport,
   type AccountSignIn,
 } from "../account/account-transport.ts";
-import { createAccessTokensApi, type AccessTokensApi } from "./access-tokens-api.ts";
+import {
+  DesktopBridgeActionError,
+  SensitiveActionErrorCode,
+  type DesktopHost,
+} from "../desktop-host/desktop-host.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
+import {
+  AccessTokenCreationCancelled,
+  AccessTokenLimitReached,
+  AccessTokenRequestFailed,
+  createAccessTokensApi,
+  type AccessTokensApi,
+} from "./access-tokens-api.ts";
 
 // Personal access token data for Settings over the shared Account transport (Web Bearer, or the Desktop main-process
 // proxy). The list is cached per Service; the full token from `create` lives only in the show-once dialog's component
@@ -38,13 +50,43 @@ export function useAccessTokensAvailable(): boolean {
   return accessTokensAvailable(useAccountSignIn());
 }
 
+function createDesktopHostAccessTokensApi(
+  transport: NonNullable<ReturnType<typeof useAccountTransport>>,
+  desktopHost: DesktopHost,
+): AccessTokensApi {
+  const base = createAccessTokensApi(transport);
+  return {
+    list: (signal) => base.list(signal),
+    revoke: (id) => base.revoke(id),
+    async create(input) {
+      try {
+        return await desktopHost.createPersonalAccessToken(input, transport.origin);
+      } catch (error) {
+        if (error instanceof DesktopBridgeActionError) {
+          if (error.code === SensitiveActionErrorCode.LIMIT_REACHED) {
+            throw new AccessTokenLimitReached();
+          }
+          if (error.code === SensitiveActionErrorCode.CANCELLED) {
+            throw new AccessTokenCreationCancelled();
+          }
+          throw new AccessTokenRequestFailed(error.httpStatus);
+        }
+        throw error;
+      }
+    },
+  };
+}
+
 /** Token management API for the signed-in account, or undefined while signed out or in Desktop agent mode. */
 export function useAccessTokensApi(): AccessTokensClient | undefined {
   const transport = useAccountTransport();
+  const desktopHost = useDesktopHost();
   const available = useAccessTokensAvailable();
-  return transport && available
-    ? { origin: transport.origin, api: createAccessTokensApi(transport) }
-    : undefined;
+  if (!transport || !available) return undefined;
+  const api = desktopHost
+    ? createDesktopHostAccessTokensApi(transport, desktopHost)
+    : createAccessTokensApi(transport);
+  return { origin: transport.origin, api };
 }
 
 export function useAccessTokenList(tokens: AccessTokensClient) {

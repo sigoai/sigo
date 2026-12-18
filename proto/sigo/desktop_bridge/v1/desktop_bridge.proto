@@ -1,0 +1,152 @@
+syntax = "proto3";
+
+package sigo.desktop_bridge.v1;
+
+// Envelope sent from an embedded Web surface (main frame at `sigo-app://web`) to the native
+// Desktop host. Message-only schema (no RPC `service`) so it stays outside DaemonRouter (ADR-0087).
+message WebToNative {
+  // Correlation id echoed back in `NativeToWeb.request_id` for request/response flows; empty for
+  // fire-and-forget notifications.
+  string request_id = 1;
+
+  oneof payload {
+    RequestAccountToken request_account_token = 2;
+    RequestNativeSignIn request_native_sign_in = 3;
+    RequestSignOut request_sign_out = 4;
+    SensitiveAccountActionRequest sensitive_account_action = 5;
+  }
+}
+
+// Envelope sent from the native Desktop host to an embedded Web surface.
+message NativeToWeb {
+  // Echoed correlation id for a `WebToNative` request; empty for unsolicited native push updates.
+  string request_id = 1;
+
+  oneof payload {
+    AccountTokenResponse account_token = 2;
+    SessionCleared session_cleared = 3;
+    SensitiveAccountActionResponse sensitive_account_action = 4;
+    BridgeError error = 5;
+  }
+}
+
+// Request a short-lived Account JWT (15-minute TTL) held in memory only on the Web surface.
+message RequestAccountToken {
+  string service_origin = 1;
+  bool force_refresh = 2;
+}
+
+enum AccountTokenStatus {
+  ACCOUNT_TOKEN_STATUS_UNSPECIFIED = 0;
+  ACCOUNT_TOKEN_STATUS_AUTHENTICATED = 1;
+  ACCOUNT_TOKEN_STATUS_SIGNED_OUT = 2;
+}
+
+// Delivered in response to `RequestAccountToken` or pushed proactively when native sign-in
+// completes or mints a refreshed Account JWT.
+message AccountTokenResponse {
+  AccountTokenStatus status = 1;
+  string service_origin = 2;
+  string token = 3;
+  int64 expires_at_ms = 4;
+  string account_id = 5;
+}
+
+// Sent when the embedded Web surface has no valid Account JWT and needs native sign-in instead of
+// rendering a Web login screen.
+message RequestNativeSignIn {
+  string service_origin = 1;
+  string reason = 2;
+}
+
+// Sent when the user initiates sign-out from an embedded Web surface.
+message RequestSignOut {
+  string service_origin = 1;
+}
+
+// Pushed by native when the Desktop account session ends so the Web surface drops its in-memory
+// JWT and clears cached queries immediately.
+message SessionCleared {
+  string service_origin = 1;
+  string reason = 2;
+}
+
+// Sensitive account action intents that are rejected for Account JWTs on Service (SIGO-1042) and
+// must be confirmed natively and executed with the Keychain interactive session (ADR-0087 §5).
+message SensitiveAccountActionRequest {
+  string service_origin = 1;
+
+  oneof action {
+    CreatePersonalAccessTokenIntent create_personal_access_token = 2;
+    LinkEnvironmentIntent link_environment = 3;
+    ApproveDeviceCodeIntent approve_device_code = 4;
+    IssueAddDeviceLoginIntent issue_add_device_login = 5;
+    DeleteAccountIntent delete_account = 6;
+  }
+}
+
+message CreatePersonalAccessTokenIntent {
+  string name = 1;
+  // Absent means no expiry; otherwise an allowed duration in days (7, 30, 90, 365).
+  optional uint32 expires_in_days = 2;
+}
+
+message LinkEnvironmentIntent {
+  string environment_id = 1;
+  string name = 2;
+}
+
+message ApproveDeviceCodeIntent {
+  string user_code = 1;
+  bool approve = 2;
+}
+
+message IssueAddDeviceLoginIntent {
+  bool cancel = 1;
+  string token = 2;
+}
+
+message DeleteAccountIntent {}
+
+enum SensitiveActionErrorCode {
+  SENSITIVE_ACTION_ERROR_CODE_UNSPECIFIED = 0;
+  SENSITIVE_ACTION_ERROR_CODE_CANCELLED = 1;
+  SENSITIVE_ACTION_ERROR_CODE_UNAUTHENTICATED = 2;
+  SENSITIVE_ACTION_ERROR_CODE_LIMIT_REACHED = 3;
+  SENSITIVE_ACTION_ERROR_CODE_FORBIDDEN = 4;
+  SENSITIVE_ACTION_ERROR_CODE_INVALID_REQUEST = 5;
+  SENSITIVE_ACTION_ERROR_CODE_SERVICE_ERROR = 6;
+  SENSITIVE_ACTION_ERROR_CODE_UNSUPPORTED = 7;
+}
+
+message SensitiveAccountActionError {
+  SensitiveActionErrorCode code = 1;
+  string message = 2;
+  uint32 http_status = 3;
+}
+
+message CreatedPersonalAccessTokenResult {
+  string id = 1;
+  string name = 2;
+  string display_prefix = 3;
+  optional int64 expires_at_ms = 4;
+  int64 created_at_ms = 5;
+  string token = 6;
+}
+
+message SensitiveAccountActionCompleted {
+  string detail = 1;
+}
+
+message SensitiveAccountActionResponse {
+  oneof outcome {
+    CreatedPersonalAccessTokenResult created_personal_access_token = 1;
+    SensitiveAccountActionCompleted completed = 2;
+    SensitiveAccountActionError error = 3;
+  }
+}
+
+message BridgeError {
+  string code = 1;
+  string message = 2;
+}

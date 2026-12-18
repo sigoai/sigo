@@ -1,11 +1,14 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
+import { AccessTokensSection } from "../access-tokens/access-tokens-section.tsx";
 import { AccountHeader } from "../account/account-chrome.tsx";
 import { accountSessionQuery } from "../account/account-session.ts";
 import { MissingService } from "../account/account-states.tsx";
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { selectedService } from "../account/service-choice.ts";
+import { DesktopHostAuthPending } from "../desktop-host/desktop-host-auth-pending.tsx";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { StandaloneProjectCommandPalette } from "../workspaces/projects/project-command-search.tsx";
 import { linkedWorkspaceResource } from "../workspaces/workspaces-links.ts";
@@ -17,16 +20,34 @@ import { MyComputersPage } from "./my-computers-page.tsx";
 const route = getRouteApi("/");
 
 export function ComputersHome() {
-  const service = selectedService(route.useSearch());
+  const desktopHost = useDesktopHost();
+  const service = selectedService(route.useSearch(), desktopHost);
   if (!service) return <MissingService />;
   return <SignedInHome service={service} />;
 }
 
 function SignedInHome({ service }: { service: URL }) {
   const search = route.useSearch();
-  const session = useSuspenseQuery(accountSessionQuery(service)).data;
-  // Brief moment right after sign-out where the session is cleared before navigating to the login page.
-  if (!session) return null;
+  const desktopHost = useDesktopHost();
+  const session = useSuspenseQuery(accountSessionQuery(service, desktopHost)).data;
+  if (!session) {
+    return desktopHost ? (
+      <DesktopHostAuthPending service={service} desktopHost={desktopHost} />
+    ) : null;
+  }
+  if (desktopHost && search.settings === "tokens") {
+    return (
+      <BrowserAccountServiceContext value={service}>
+        <main
+          data-layout="settings"
+          className="mx-auto flex min-h-dvh max-w-180 flex-col gap-6 bg-surface-ground px-8 pt-6 pb-8 text-fg"
+        >
+          <h1 className="m-0 text-headline font-semibold text-fg">Personal access tokens</h1>
+          <AccessTokensSection />
+        </main>
+      </BrowserAccountServiceContext>
+    );
+  }
   if (search.explainers) {
     return (
       <BrowserAccountServiceContext value={service}>

@@ -36,6 +36,7 @@ interface UseWorkspaceTaskActionsOptions {
   readonly currentAccountId: string | null;
   readonly service: URL | undefined;
   readonly bridge: import("../desktop/desktop-workbench.ts").DesktopWorkbench | undefined;
+  readonly desktopHost?: import("../desktop-host/desktop-host.ts").DesktopHost | undefined;
   readonly resolveTaskIdentifierOverride:
     | ((identifier: string, workspaceId?: string) => Promise<ResolvedTask | null>)
     | undefined;
@@ -53,6 +54,7 @@ export function useWorkspaceTaskActions({
   currentAccountId,
   service,
   bridge,
+  desktopHost,
   resolveTaskIdentifierOverride,
   undoStackRef,
   showToast,
@@ -193,7 +195,7 @@ export function useWorkspaceTaskActions({
     if (!service) return null;
     return resolveTaskByIdentifier({
       serviceOrigin: service.origin,
-      getToken: createSyncTokenProvider(service, bridge),
+      getToken: createSyncTokenProvider(service, bridge, desktopHost),
       identifier,
       ...(preferredWorkspaceId !== undefined && { workspaceId: preferredWorkspaceId }),
     });

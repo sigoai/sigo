@@ -15,6 +15,7 @@ import { AccountSessionExpired, removeAccountEnvironment } from "../account/acco
 import { AccountHeader, LaptopIcon } from "../account/account-chrome.tsx";
 import { DeleteAccountSection } from "../account/account-deletion.tsx";
 import { accountEnvironmentsQuery } from "../account/account-session.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { environmentClient } from "../environment/environment-api.ts";
 import { getEnvironmentProjectionStore } from "../environment/environment-projection.ts";
 import { browserRelayAccount } from "../environment/remote-connection.ts";
@@ -216,12 +217,13 @@ function EnvironmentRow({
 }
 
 function EnvironmentList({ service }: { service: URL }) {
-  const environments = useSuspenseQuery(accountEnvironmentsQuery(service));
+  const desktopHost = useDesktopHost();
+  const environments = useSuspenseQuery(accountEnvironmentsQuery(service, desktopHost));
   const { quota, environments: list } = environments.data;
   const refresh = useRefreshAccountEnvironments(service.origin);
   const removal = useComputerRemoval(async ({ id, generation }) => {
     try {
-      return await removeAccountEnvironment(service, id, generation);
+      return await removeAccountEnvironment(service, id, generation, desktopHost);
     } catch (error) {
       // An ended session leaves the page through the session query; the dialog just closes.
       if (error instanceof AccountSessionExpired) return "signed_out";
@@ -281,8 +283,9 @@ export function MyComputersPage({
   name: string;
   image?: string | null | undefined;
 }) {
+  const desktopHost = useDesktopHost();
   const environments = useSuspenseQuery({
-    ...accountEnvironmentsQuery(service),
+    ...accountEnvironmentsQuery(service, desktopHost),
     refetchOnMount: "always",
   });
   return (

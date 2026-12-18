@@ -29,8 +29,16 @@ export const officialService: URL | undefined = readRelayOrigin(officialServiceO
  * by Host daemon), and other pages fall back to the official service. Account route guards, loaders, and pages
  * read from here rather than reading the URL at module load time.
  */
-export function selectedService(search: { service?: string | undefined }): URL | undefined {
-  return readRelayOrigin(search.service) ?? readLocalServiceMark() ?? officialService;
+export function selectedService(
+  search: { service?: string | undefined },
+  desktopHost?: { readonly serviceOrigin?: URL | undefined },
+): URL | undefined {
+  return (
+    readRelayOrigin(search.service) ??
+    desktopHost?.serviceOrigin ??
+    readLocalServiceMark() ??
+    officialService
+  );
 }
 
 export function isOfficial(service: URL): boolean {

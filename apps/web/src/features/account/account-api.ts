@@ -18,6 +18,7 @@ import {
 } from "@sigo/accounts/contract";
 import type { AccountEnvironments, DeviceKey } from "@sigo/relay/contract";
 
+import { hasDesktopHostTransport, type DesktopHost } from "../desktop-host/desktop-host.ts";
 import { authorizeWebService, clearWebService } from "../security/access-scopes.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import { pageOrigin } from "./page-location.ts";
@@ -39,6 +40,7 @@ function tokenKey(service: URL) {
 }
 
 function loadToken(service: URL) {
+  if (hasDesktopHostTransport()) return undefined;
   try {
     return localStorage.getItem(tokenKey(service)) ?? undefined;
   } catch {
@@ -47,12 +49,13 @@ function loadToken(service: URL) {
   }
 }
 
-/** Read the stored Account Bearer token for the selected Service origin; undefined when signed out. */
+/** Read the stored Account Bearer token for the selected Service origin; undefined when signed out or in Desktop host mode. */
 export function readAccountBearerToken(service: URL): string | undefined {
   return loadToken(service);
 }
 
 function saveToken(service: URL, token: string | undefined) {
+  if (hasDesktopHostTransport()) return;
   try {
     if (token) localStorage.setItem(tokenKey(service), token);
     else localStorage.removeItem(tokenKey(service));
@@ -61,16 +64,25 @@ function saveToken(service: URL, token: string | undefined) {
   }
 }
 
-function api(service: URL) {
+function api(service: URL, desktopHost?: DesktopHost) {
   return new AccountApi(service, {
-    bearer: () => loadToken(service),
+    bearer: desktopHost
+      ? () => desktopHost.getToken({ serviceOrigin: service.origin })
+      : () => loadToken(service),
     webOrigin: pageOrigin(),
     redirect: "error",
   });
 }
 
 /** Drop the local token and rethrow when the session has expired; rethrow other errors as-is. */
-async function withSession<T>(service: URL, run: (api: AccountApi) => Promise<T>): Promise<T> {
+async function withSession<T>(
+  service: URL,
+  run: (api: AccountApi) => Promise<T>,
+  desktopHost?: DesktopHost,
+): Promise<T> {
+  if (desktopHost) {
+    return run(api(service, desktopHost));
+  }
   const bearer = loadToken(service);
   try {
     return await run(api(service));
@@ -160,7 +172,38 @@ export function redeemHandoff(service: URL, handoff: WebHandoff): Promise<boolea
 export async function readAccountSession(
   service: URL,
   signal?: AbortSignal,
+  desktopHost?: DesktopHost,
 ): Promise<AccountSession> {
+  if (desktopHost) {
+    const token = await desktopHost.getToken({ serviceOrigin: service.origin });
+    if (!token) return null;
+    const readWith = (jwt: string) =>
+      new AccountApi(service, {
+        bearer: () => jwt,
+        webOrigin: pageOrigin(),
+        redirect: "error",
+      }).readSession(signal);
+    const first = await readWith(token);
+    if (first) {
+      await authorizeWebService(service.origin);
+      return first;
+    }
+    const refreshed = await desktopHost.getToken({
+      forceRefresh: true,
+      serviceOrigin: service.origin,
+    });
+    if (!refreshed || refreshed === token) {
+      desktopHost.requestNativeSignIn("expired", service.origin);
+      return null;
+    }
+    const retry = await readWith(refreshed);
+    if (retry) {
+      await authorizeWebService(service.origin);
+      return retry;
+    }
+    desktopHost.requestNativeSignIn("expired", service.origin);
+    return null;
+  }
   const bearer = loadToken(service);
   const account: AccountSession = await api(service).readSession(signal);
   if (!account && bearer && loadToken(service) === bearer) {
@@ -170,7 +213,12 @@ export async function readAccountSession(
   return account;
 }
 
-export async function signOut(service: URL): Promise<void> {
+export async function signOut(service: URL, desktopHost?: DesktopHost): Promise<void> {
+  if (desktopHost) {
+    desktopHost.signOut(service.origin);
+    await clearWebService(service.origin);
+    return;
+  }
   await api(service).signOut();
   saveToken(service, undefined);
   await clearWebService(service.origin);
@@ -180,8 +228,9 @@ export async function signOut(service: URL): Promise<void> {
 export function readAccountEnvironments(
   service: URL,
   signal?: AbortSignal,
+  desktopHost?: DesktopHost,
 ): Promise<AccountEnvironments> {
-  return withSession(service, (account) => account.readEnvironments(signal));
+  return withSession(service, (account) => account.readEnvironments(signal), desktopHost);
 }
 
 /** "My computers": remove an offline computer, guarded by the link generation read from the list (decision 0103). */
@@ -189,8 +238,13 @@ export function removeAccountEnvironment(
   service: URL,
   environmentId: string,
   generation: string,
+  desktopHost?: DesktopHost,
 ): Promise<EnvironmentRemovalResult> {
-  return withSession(service, (account) => account.removeEnvironment(environmentId, generation));
+  return withSession(
+    service,
+    (account) => account.removeEnvironment(environmentId, generation),
+    desktopHost,
+  );
 }
 
 /** Account JWT (15 min): Relay admits browser tunnels with it; it only proves the account and cannot be used as an AccessSession. */
@@ -232,7 +286,12 @@ export function decideDevice(
  * Delete the account: the service unlinks all computers under the account, removes sessions and sign-in identities, then clears the local token.
  * Do not auto-retry when the outcome is unknown; let the user act again on the page.
  */
-export async function deleteAccount(service: URL): Promise<void> {
+export async function deleteAccount(service: URL, desktopHost?: DesktopHost): Promise<void> {
+  if (desktopHost) {
+    await desktopHost.deleteAccount(service.origin);
+    await clearWebService(service.origin);
+    return;
+  }
   await withSession(service, (account) => account.deleteAccount());
   saveToken(service, undefined);
   await clearWebService(service.origin);

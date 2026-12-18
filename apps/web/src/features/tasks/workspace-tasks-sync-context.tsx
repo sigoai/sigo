@@ -6,6 +6,8 @@ import { createContext, use, useEffect, useEffectEvent, useRef, useState } from 
 
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
@@ -59,6 +61,7 @@ export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProp
         {...props}
         service={undefined}
         bridge={undefined}
+        desktopHost={undefined}
         serviceOrigin="https://api.sigo.sh"
       />
     );
@@ -69,6 +72,7 @@ export function WorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProp
 function LiveWorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProps) {
   const { host, service } = useAccountScope();
   const bridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const desktop = useDesktopAccount().data;
   const browser = useBrowserAccountSession(host ? undefined : service).data;
   const accountId = host
@@ -82,6 +86,7 @@ function LiveWorkspaceTasksSyncProvider(props: WorkspaceTasksSyncProviderProps) 
       service={service}
       accountId={accountId}
       bridge={bridge}
+      desktopHost={desktopHost}
       serviceOrigin={service?.origin ?? ""}
     />
   );
@@ -105,12 +110,14 @@ function ActiveWorkspaceTasksSyncProvider({
   initialToast,
   service,
   bridge,
+  desktopHost,
   serviceOrigin,
   accountId,
   children,
 }: WorkspaceTasksSyncProviderProps & {
   readonly service: URL | undefined;
   readonly bridge: DesktopWorkbench | undefined;
+  readonly desktopHost: DesktopHost | undefined;
   readonly serviceOrigin: string;
   readonly accountId?: string | undefined;
 }) {
@@ -163,6 +170,7 @@ function ActiveWorkspaceTasksSyncProvider({
     serviceOrigin,
     accountId,
     bridge,
+    desktopHost,
     initialFirstLoad,
     initialProgress,
     initialToast,
@@ -233,6 +241,7 @@ function ActiveWorkspaceTasksSyncProvider({
     currentAccountId,
     service,
     bridge,
+    desktopHost,
     resolveTaskIdentifierOverride,
     undoStackRef,
     showToast,
@@ -267,7 +276,7 @@ function ActiveWorkspaceTasksSyncProvider({
 
   async function getAuthToken(): Promise<string> {
     if (!service) return "";
-    return createSyncTokenProvider(service, bridge)();
+    return createSyncTokenProvider(service, bridge, desktopHost)();
   }
 
   const offlineEditRecovery = useOfflineTaskEditRecovery(session);

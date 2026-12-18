@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from "@tanstack/react-router";
 
 import {
   accountEnvironmentsQuery,
+  accountSessionQuery,
   requireAccount,
   withAccountSession,
 } from "../features/account/account-session.ts";
@@ -46,8 +47,13 @@ export const Route = createFileRoute("/")({
         replace: true,
       });
     }
-    const service = selectedService(search);
-    await requireAccount({ queryClient: context.queryClient, service, location });
+    const service = selectedService(search, context.desktopHost);
+    await requireAccount({
+      queryClient: context.queryClient,
+      service,
+      location,
+      desktopHost: context.desktopHost,
+    });
   },
   loaderDeps: ({ search }) => ({
     service: search.service,
@@ -55,12 +61,22 @@ export const Route = createFileRoute("/")({
     workspaces: search.workspaces,
     explainers: search.explainers,
   }),
-  loader: async ({ context: { queryClient, host, local }, deps, location }) => {
+  loader: async ({ context: { queryClient, host, desktopHost, local }, deps, location }) => {
     if (!local?.environmentId && host?.computerService && deps.settings === "general") return;
-    const service = selectedService(deps);
-    if (!service || deps.workspaces || deps.explainers) return;
-    await withAccountSession({ queryClient, service, location }, () =>
-      queryClient.ensureQueryData(accountEnvironmentsQuery(service)),
+    const service = selectedService(deps, desktopHost);
+    if (
+      !service ||
+      deps.workspaces ||
+      deps.explainers ||
+      (desktopHost && deps.settings === "tokens")
+    )
+      return;
+    if (desktopHost) {
+      const session = await queryClient.ensureQueryData(accountSessionQuery(service, desktopHost));
+      if (!session) return;
+    }
+    await withAccountSession({ queryClient, service, location, desktopHost }, () =>
+      queryClient.ensureQueryData(accountEnvironmentsQuery(service, desktopHost)),
     );
   },
   errorComponent: AccountLoadError,

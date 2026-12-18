@@ -26,6 +26,7 @@
     "@sigo/conversations": "workspace:*",
     "@sigo/daemon-protocol": "workspace:*",
     "@sigo/design-tokens": "workspace:*",
+    "@sigo/desktop-bridge": "workspace:*",
     "@sigo/documents": "workspace:*",
     "@sigo/environment": "workspace:*",
     "@sigo/explainers": "workspace:*",

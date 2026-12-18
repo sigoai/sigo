@@ -26,6 +26,7 @@ import {
   Skeleton,
   InitialTile,
 } from "../../ui/index.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { workspaceFailureMessage } from "../workspaces/workspace-copy.ts";
 import { DeleteWorkspaceDialog } from "../workspaces/workspace-delete-dialog.tsx";
 import { workspaceTone } from "../workspaces/workspace-switcher.tsx";
@@ -178,9 +179,17 @@ export function DeleteAccountSection({
   workspacesApi?: WorkspacesApi | undefined;
 }) {
   const navigate = useNavigate();
+  const desktopHost = useDesktopHost();
   const [open, setOpen] = useState(false);
   const [transferWorkspace, setTransferWorkspace] = useState<Workspace | undefined>(undefined);
-  const workspacesApi = providedWorkspacesApi ?? browserWorkspacesApi(service);
+  const workspacesApi =
+    providedWorkspacesApi ??
+    (desktopHost
+      ? createWorkspacesApi({
+          origin: service.origin,
+          fetch: desktopHost.authenticatedFetch(service),
+        })
+      : browserWorkspacesApi(service));
   const workspacesQuery = useWorkspaces(workspacesApi, { enabled: open });
   const workspacesUnavailable =
     workspacesQuery.isError && workspacesLoadProblem(workspacesQuery.error) === "unavailable";
@@ -194,8 +203,11 @@ export function DeleteAccountSection({
   ).length;
   const removal = useEndAccountSession(
     service.origin,
-    () => deleteAccount(service),
-    () => navigate({ to: "/login", state: { accountNotice: "account-deleted" } }),
+    () => deleteAccount(service, desktopHost),
+    () => {
+      if (!desktopHost)
+        void navigate({ to: "/login", state: { accountNotice: "account-deleted" } });
+    },
   );
   const canDelete =
     !workspacesQuery.isPending && !workspacesFailed && blockingWorkspaces.length === 0;

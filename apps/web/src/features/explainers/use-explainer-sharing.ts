@@ -16,6 +16,7 @@ import { useEffect } from "react";
 import { z } from "zod";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { canUseWebLease, webAccess } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
@@ -220,6 +221,7 @@ export function useLiveExplainerSharing(
 ) {
   const queryClient = useQueryClient();
   const bridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const { origin, accountId, lease } = access;
   useEffect(() => {
     if (!origin || !accountId || !workspaceId) return;
@@ -235,7 +237,7 @@ export function useLiveExplainerSharing(
             serviceOrigin: origin,
             workspaceId,
             accountId,
-            getToken: createAccountTokenProvider(new URL(origin), bridge),
+            getToken: createAccountTokenProvider(new URL(origin), bridge, desktopHost),
             collections: [explainerShareCollection],
             indexedDB: null,
             broadcastChannel: null,
@@ -261,5 +263,16 @@ export function useLiveExplainerSharing(
       untrack?.();
       owned?.close();
     };
-  }, [accountId, bridge, connect, entryId, lease, origin, queryClient, session, workspaceId]);
+  }, [
+    accountId,
+    bridge,
+    connect,
+    desktopHost,
+    entryId,
+    lease,
+    origin,
+    queryClient,
+    session,
+    workspaceId,
+  ]);
 }
