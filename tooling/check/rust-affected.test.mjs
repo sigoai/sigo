@@ -382,7 +382,7 @@ test("loads real repository Cargo metadata offline and resolves real workspace c
   });
   expect(rendererAffected).toEqual({
     scope: "partial",
-    crates: [WASM_RENDERER_CRATE],
+    crates: ["sigo-native", WASM_RENDERER_CRATE],
     includesWasmRenderer: true,
     reasons: [`${WASM_RENDERER_CRATE}: crates/sigo-terminal-renderer/src/gpu.rs`],
   });
