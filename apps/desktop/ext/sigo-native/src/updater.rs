@@ -456,7 +456,11 @@ impl UpdaterStore {
     }
 
     /// Starts an asynchronous update check on the owned Tokio runtime.
-    pub fn spawn_check(&self, runtime: &ShellRuntime, manual: bool) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub fn spawn_check(
+        &self,
+        runtime: &ShellRuntime,
+        manual: bool,
+    ) -> Result<UpdaterSnapshot, UpdaterError> {
         let (disabled, current_snapshot) = {
             let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
             (guard.config.disabled, guard.snapshot.clone())
@@ -509,7 +513,11 @@ impl UpdaterStore {
             }
         };
 
-        let Some(public_key) = config.public_key.as_deref().filter(|k| !k.trim().is_empty()) else {
+        let Some(public_key) = config
+            .public_key
+            .as_deref()
+            .filter(|k| !k.trim().is_empty())
+        else {
             return self.finish_check_error(manual);
         };
 
@@ -531,14 +539,14 @@ impl UpdaterStore {
         };
 
         // 1. Fetch and verify Sigo-owned signed `minimum-version.json` beside `latest.json`.
-        let min_policy = match fetch_minimum_version(&client, &feed_url, public_key, &verify_opts).await
-        {
-            Ok(policy) => policy,
-            Err(err) => {
-                tracing::warn!(error = %err, "minimum-version policy verification failed");
-                return self.finish_check_error(manual);
-            }
-        };
+        let min_policy =
+            match fetch_minimum_version(&client, &feed_url, public_key, &verify_opts).await {
+                Ok(policy) => policy,
+                Err(err) => {
+                    tracing::warn!(error = %err, "minimum-version policy verification failed");
+                    return self.finish_check_error(manual);
+                }
+            };
 
         if let Some(policy) = min_policy
             && let Ok(min_semver) = SemVer::parse(&policy.minimum_version)
@@ -550,14 +558,14 @@ impl UpdaterStore {
         }
 
         // 2. Fetch and verify signed `latest.json` + `latest.json.sig`.
-        let manifest = match fetch_signed_nsh_manifest(&client, &feed_url, public_key, &verify_opts).await
-        {
-            Ok(manifest) => manifest,
-            Err(err) => {
-                tracing::warn!(error = %err, "desktop update manifest verification failed");
-                return self.finish_check_error(manual);
-            }
-        };
+        let manifest =
+            match fetch_signed_nsh_manifest(&client, &feed_url, public_key, &verify_opts).await {
+                Ok(manifest) => manifest,
+                Err(err) => {
+                    tracing::warn!(error = %err, "desktop update manifest verification failed");
+                    return self.finish_check_error(manual);
+                }
+            };
 
         let Ok(candidate_semver) = SemVer::parse(&manifest.version) else {
             return self.finish_check_error(manual);
@@ -688,9 +696,10 @@ impl UpdaterStore {
             Err(_) => return self.snapshot_or_fallback(),
         };
 
-        let (Some(archive_url_str), Some(expected_sha256)) =
-            (candidate.archive_url.as_deref(), candidate.archive_sha256.as_deref())
-        else {
+        let (Some(archive_url_str), Some(expected_sha256)) = (
+            candidate.archive_url.as_deref(),
+            candidate.archive_sha256.as_deref(),
+        ) else {
             return self.snapshot_or_fallback();
         };
 
@@ -753,7 +762,8 @@ impl UpdaterStore {
                         return self.finish_download_error();
                     }
                     hasher.update(&chunk);
-                    if let Some(raw_pct) = downloaded.saturating_mul(100).checked_div(total_expected)
+                    if let Some(raw_pct) =
+                        downloaded.saturating_mul(100).checked_div(total_expected)
                     {
                         let pct = raw_pct.min(99) as u32;
                         if pct > last_reported_pct {
@@ -808,15 +818,23 @@ impl UpdaterStore {
             inner.snapshot.state = UpdaterStateKind::ReadyToRestart.as_str().to_owned();
             inner.snapshot.progress_percent = 100;
             inner.snapshot.error_message.clear();
-            inner.snapshot.toast_visible = inner.preferences.dismissed_version.as_deref()
-                != Some(candidate.version.as_str());
+            inner.snapshot.toast_visible =
+                inner.preferences.dismissed_version.as_deref() != Some(candidate.version.as_str());
         })
         .unwrap_or_else(|_| self.snapshot_or_fallback())
     }
 
     /// Installs the staged verified update and triggers relaunch (explicit or silent).
     pub fn install_and_restart(&self, silent: bool) -> Result<UpdaterSnapshot, UpdaterError> {
-        let (target_version, release_notes_url, staged_archive, data_dir, route, active_tab, bounds) = {
+        let (
+            target_version,
+            release_notes_url,
+            staged_archive,
+            data_dir,
+            route,
+            active_tab,
+            bounds,
+        ) = {
             let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
             if guard.snapshot.state != UpdaterStateKind::ReadyToRestart.as_str() {
                 return Err(UpdaterError::NotReady);
@@ -872,8 +890,9 @@ impl UpdaterStore {
                 REDACTED_INSTALL_ERROR.to_owned(),
             )),
             TestInstallBehavior::SucceedAndQuit => {
-                write_handoff_receipt(&data_dir, &receipt)
-                    .map_err(|_| UpdaterError::OperationFailed(REDACTED_INSTALL_ERROR.to_owned()))?;
+                write_handoff_receipt(&data_dir, &receipt).map_err(|_| {
+                    UpdaterError::OperationFailed(REDACTED_INSTALL_ERROR.to_owned())
+                })?;
                 Ok(())
             }
         };
@@ -948,7 +967,10 @@ impl UpdaterStore {
     }
 
     /// Updates `autoCheck` preference and persists it to `<data_dir>/update-preferences.json` (`0600`).
-    pub fn set_auto_check_preference(&self, enabled: bool) -> Result<UpdaterSnapshot, UpdaterError> {
+    pub fn set_auto_check_preference(
+        &self,
+        enabled: bool,
+    ) -> Result<UpdaterSnapshot, UpdaterError> {
         let (data_dir, prefs) = {
             let mut guard = self
                 .inner
@@ -1102,19 +1124,22 @@ impl UpdaterStore {
             enabled: true,
         }];
         let tray_update_label = match snapshot.state.as_str() {
-            "available" if !snapshot.available_version.is_empty() => {
-                Some((format!("Download Update (v{})", snapshot.available_version), true))
-            }
+            "available" if !snapshot.available_version.is_empty() => Some((
+                format!("Download Update (v{})", snapshot.available_version),
+                true,
+            )),
             "downloading" => Some((
                 format!("Downloading Update ({}%)...", snapshot.progress_percent),
                 false,
             )),
-            "readyToRestart" if !snapshot.available_version.is_empty() => {
-                Some((format!("Restart to Update (v{})", snapshot.available_version), true))
-            }
-            "minimumVersionRequired" if !snapshot.minimum_version.is_empty() => {
-                Some((format!("Update Required (v{})", snapshot.minimum_version), true))
-            }
+            "readyToRestart" if !snapshot.available_version.is_empty() => Some((
+                format!("Restart to Update (v{})", snapshot.available_version),
+                true,
+            )),
+            "minimumVersionRequired" if !snapshot.minimum_version.is_empty() => Some((
+                format!("Update Required (v{})", snapshot.minimum_version),
+                true,
+            )),
             _ => None,
         };
         if let Some((label, enabled)) = tray_update_label {
@@ -1395,7 +1420,10 @@ fn write_handoff_receipt(
     write_private_json_atomic(data_dir, &handoff_path(data_dir), &json)
 }
 
-fn consume_matching_handoff(data_dir: &Path, current_version: &str) -> Option<UpdateHandoffReceipt> {
+fn consume_matching_handoff(
+    data_dir: &Path,
+    current_version: &str,
+) -> Option<UpdateHandoffReceipt> {
     let path = handoff_path(data_dir);
     let text = fs::read_to_string(&path).ok()?;
     let receipt = serde_json::from_str::<UpdateHandoffReceipt>(&text).ok()?;
@@ -1608,13 +1636,14 @@ mod tests {
                     .collect();
                 req_clone.lock().unwrap().push((path.clone(), headers));
 
-                let (status, content_type, body) = routes.get(&path).cloned().unwrap_or_else(|| {
-                    (
-                        404,
-                        "application/json".to_owned(),
-                        b"{\"error\":\"not_found\"}".to_vec(),
-                    )
-                });
+                let (status, content_type, body) =
+                    routes.get(&path).cloned().unwrap_or_else(|| {
+                        (
+                            404,
+                            "application/json".to_owned(),
+                            b"{\"error\":\"not_found\"}".to_vec(),
+                        )
+                    });
                 let status_text = match status {
                     200 => "OK",
                     404 => "Not Found",
@@ -1894,7 +1923,11 @@ mod tests {
         write_handoff_receipt(&dir, &receipt).unwrap();
         #[cfg(unix)]
         {
-            let mode = fs::metadata(handoff_path(&dir)).unwrap().permissions().mode() & 0o777;
+            let mode = fs::metadata(handoff_path(&dir))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(mode, 0o600);
         }
 
@@ -1968,7 +2001,11 @@ mod tests {
         let manual = rt.handle().block_on(store.run_check(true));
         assert_eq!(manual.state, "error");
         assert_eq!(manual.error_message, REDACTED_CHECK_ERROR);
-        assert!(!manual.error_message.contains("internal_secret_backend_failure"));
+        assert!(
+            !manual
+                .error_message
+                .contains("internal_secret_backend_failure")
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

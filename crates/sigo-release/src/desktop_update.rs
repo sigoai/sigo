@@ -260,8 +260,8 @@ fn sign_minimum_version_unchecked_urls(
     policy: &DesktopMinimumVersion,
     keypair: &ReleaseKeyPair,
 ) -> Result<SignedManifestEnvelope, ReleaseError> {
-    let payload_bytes = serde_json::to_vec(policy)
-        .map_err(|err| ReleaseError::InvalidManifest(err.to_string()))?;
+    let payload_bytes =
+        serde_json::to_vec(policy).map_err(|err| ReleaseError::InvalidManifest(err.to_string()))?;
     if payload_bytes.len() > MAX_MANIFEST_PAYLOAD_BYTES {
         return Err(ReleaseError::InvalidManifest(
             "serialized minimum-version policy exceeds maximum allowed size".to_owned(),
@@ -439,11 +439,7 @@ mod tests {
         }
     }
 
-    fn sample_min_version(
-        min_ver: &str,
-        published: u64,
-        expires: u64,
-    ) -> DesktopMinimumVersion {
+    fn sample_min_version(min_ver: &str, published: u64, expires: u64) -> DesktopMinimumVersion {
         DesktopMinimumVersion {
             schema_version: MINIMUM_VERSION_SCHEMA_VERSION,
             channel: "stable".to_owned(),
