@@ -12,6 +12,7 @@ serde_json.workspace = true
 sigo-bots.workspace = true
 sigo-channel.workspace = true
 sigo-connectors.workspace = true
+sigo-host-core.workspace = true
 sigo-model-access.workspace = true
 sigo-protocol.workspace = true
 sigo-routines.workspace = true

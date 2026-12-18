@@ -6,12 +6,14 @@
 #![forbid(unsafe_code)]
 
 mod domain_ports;
+mod internal_runtime;
 mod rpc_auth;
 mod runtime_ports;
 mod server;
 mod state_publisher;
 mod wake;
 
+pub use internal_runtime::run_internal_runtime;
 #[cfg(unix)]
 pub use server::serve_runtime_inherited_fd;
 pub use server::{
@@ -28,6 +30,61 @@ pub fn schema_plans() -> Vec<sigo_store::SchemaPlan> {
         sigo_routines::schema_plan(),
         sigo_skills::schema_plan(),
     ]
+}
+
+/// Connector degradations for Host daemon `SupervisionRegistry` probes: reads the fresh
+/// `runtime-state.pb` snapshot when available and otherwise inspects the Runtime store directly.
+pub fn connector_degradations(
+    state_dir: &std::path::Path,
+) -> Vec<sigo_protocol::environment::v1::DegradedCapability> {
+    use sigo_protocol::environment::v1::{DegradedCapability, DegradedCapabilityCode};
+
+    let snapshot_path = sigo_protocol::runtime_state::runtime_state_path(state_dir);
+    let db_path = state_dir.join("bots.sqlite");
+    let snapshot = sigo_protocol::runtime_state::read_runtime_state(state_dir)
+        .ok()
+        .flatten();
+    let snapshot_time = std::fs::metadata(&snapshot_path).and_then(|meta| meta.modified());
+    let mut database_time: Option<std::time::SystemTime> = None;
+    for suffix in ["", "-wal", "-shm"] {
+        let path = if suffix.is_empty() {
+            db_path.clone()
+        } else {
+            state_dir.join(format!("bots.sqlite{suffix}"))
+        };
+        if let Ok(modified) = std::fs::metadata(path).and_then(|meta| meta.modified()) {
+            database_time = Some(match database_time {
+                Some(current) => current.max(modified),
+                None => modified,
+            });
+        }
+    }
+    let snapshot_is_fresh = match (snapshot_time, database_time) {
+        (Ok(snapshot), Some(database)) => snapshot >= database,
+        (Ok(_), None) => true,
+        _ => false,
+    };
+    if let Some(snapshot) = snapshot.filter(|_| snapshot_is_fresh) {
+        return snapshot
+            .degraded_connectors
+            .into_iter()
+            .map(|item| DegradedCapability {
+                module: format!("connector:{}", item.connection_id),
+                code: DegradedCapabilityCode::CredentialUnavailable as i32,
+                message: item.message,
+                recovery_action: item.recovery_action,
+            })
+            .collect();
+    }
+    sigo_connectors::ConnectorsServiceState::inspect_connector_degradations(state_dir)
+        .into_iter()
+        .map(|item| DegradedCapability {
+            module: format!("connector:{}", item.connection_id),
+            code: DegradedCapabilityCode::CredentialUnavailable as i32,
+            message: item.message,
+            recovery_action: item.recovery_action,
+        })
+        .collect()
 }
 
 #[cfg(test)]

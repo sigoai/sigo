@@ -1,6 +1,6 @@
-use sigo::codes::{ErrorCode, ExitCode};
-use sigo::output::{CliError, OutputWriter};
-use sigo::table::format_table;
+use sigo_cli::codes::{ErrorCode, ExitCode};
+use sigo_cli::output::{CliError, OutputWriter};
+use sigo_cli::table::format_table;
 
 #[test]
 fn table_aligns_cjk_and_ascii_by_display_width() {
@@ -35,7 +35,7 @@ fn table_aligns_cjk_emoji_and_ascii_by_display_width() {
                 "Done"
             };
             let prefix = &line[..line.find(marker).unwrap()];
-            sigo::table::display_width(prefix)
+            sigo_cli::table::display_width(prefix)
         })
         .collect();
     assert_eq!(state_cols[0], state_cols[1]);
@@ -45,7 +45,7 @@ fn table_aligns_cjk_emoji_and_ascii_by_display_width() {
         .iter()
         .map(|line| {
             let prefix = &line[..line.find("c:t/s/1.").unwrap()];
-            sigo::table::display_width(prefix)
+            sigo_cli::table::display_width(prefix)
         })
         .collect();
     assert_eq!(selector_cols[0], selector_cols[1]);

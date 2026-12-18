@@ -5,7 +5,7 @@ use tokio::sync::watch;
 use url::Url;
 
 use crate::git_support::{GitRunOutcome, build_hardened_readonly_git_args, run_local_git_full};
-use sigo_host_core::sha256_hex;
+use crate::sha256_hex;
 
 use super::{SourceError, is_oid};
 

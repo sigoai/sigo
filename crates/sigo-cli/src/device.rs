@@ -156,9 +156,9 @@ fn confirm_change(yes: bool, prompt: &str, command: &str) -> Result<(), CliError
     }
 }
 
-fn offline_owner_devices(state_dir: &Path) -> ListOwnerDevicesResponse {
+pub(crate) fn offline_owner_devices(state_dir: &Path) -> ListOwnerDevicesResponse {
     let snapshot = OfflineAccess::new(Config::new(state_dir)).owner_devices();
-    let devices = snapshot
+    let mut devices: Vec<TrustedDevice> = snapshot
         .devices
         .into_iter()
         .map(|d| TrustedDevice {
@@ -176,6 +176,11 @@ fn offline_owner_devices(state_dir: &Path) -> ListOwnerDevicesResponse {
             confirmed: d.confirmed,
         })
         .collect();
+    devices.sort_by(|a, b| {
+        let at = a.has_added_at.then_some(a.added_at_ms);
+        let bt = b.has_added_at.then_some(b.added_at_ms);
+        bt.cmp(&at)
+    });
     let approvals = snapshot
         .approvals
         .into_iter()

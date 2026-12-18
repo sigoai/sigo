@@ -27,10 +27,7 @@ use crate::ports::{
 };
 use crate::prepare::is_valid_target;
 
-/// 4-byte zero sentinel prefixing JSON control notices from daemon to CLI on the
-/// `AttachTerminal` stream. Valid rev-7 binary terminal records always have `length >= 1`,
-/// so `[0, 0, 0, 0]` is collision-free and requires no proto changes.
-pub const ATTACH_NOTICE_SENTINEL: [u8; 4] = [0, 0, 0, 0];
+use sigo_host_core::ATTACH_NOTICE_SENTINEL;
 
 fn encode_attach_notice(payload: &serde_json::Value) -> Vec<u8> {
     let json = payload.to_string();

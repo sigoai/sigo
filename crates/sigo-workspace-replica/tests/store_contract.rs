@@ -239,7 +239,7 @@ fn optimistic_overlay_and_forget_secure_delete_and_completion_schema_parity() {
     assert_eq!(queued_view.task.title, "Queued offline task");
     assert_eq!(queued_view.task.number, None);
 
-    // Verify offline completion SQL query matches `crates/sigo/src/completion.rs` verbatim.
+    // Verify offline completion SQL query matches `crates/sigo-cli/src/completion.rs` verbatim.
     let db_path = dir.join(REPLICA_DATABASE_FILE);
     let ro_conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(1)).unwrap();
     let found: Vec<(String, i64, String)> = ro_conn

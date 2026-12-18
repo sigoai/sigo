@@ -22,7 +22,6 @@ mod prepare;
 mod target;
 mod writes;
 
-pub use attach::ATTACH_NOTICE_SENTINEL;
 pub use config::Config;
 pub use error::PeerEnvironmentError;
 pub use initiator::PeerEnvironmentRpc;
@@ -32,6 +31,7 @@ pub use ports::{
     ApprovalGatePort, ApprovalResponse, LinkedEnvironment, LocalStreamBridgePort, PeerIdentityPort,
     PortFuture,
 };
+pub use sigo_host_core::ATTACH_NOTICE_SENTINEL;
 pub use target::PeerEnvironmentTargetRpc;
 
 /// The crate owns no SQLite database; its empty plan keeps schema-plan aggregation uniform.

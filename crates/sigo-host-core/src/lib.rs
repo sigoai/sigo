@@ -7,8 +7,14 @@
 
 #![forbid(unsafe_code)]
 
+/// Four zero bytes prefixing JSON control notices on the `AttachTerminal` record stream.
+pub const ATTACH_NOTICE_SENTINEL: [u8; 4] = [0, 0, 0, 0];
+
 mod client;
+mod diff_support;
 mod environment_store;
+pub mod explainer_sources;
+pub mod git_support;
 mod health;
 mod local_owner;
 mod logging;

@@ -9,10 +9,10 @@ use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder
 use sigo_types::error::codes;
 
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};
-use crate::git_support::build_hardened_readonly_git_args;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
 use crate::rpc_server::DaemonRpcState;
+use sigo_host_core::git_support::build_hardened_readonly_git_args;
 use sigo_inbox::AgentContext;
 
 /// Generated `sigo.explainers.v1.ExplainerService` implementation mounted on `DaemonRouter`

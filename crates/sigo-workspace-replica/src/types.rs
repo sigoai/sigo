@@ -39,7 +39,7 @@ impl WorkspaceReplicaScope {
     }
 }
 
-/// Canonical SQLite scope key matching `crates/sigo/src/completion.rs` and TS `workspaceScopeKey`.
+/// Canonical SQLite scope key matching `crates/sigo-cli/src/completion.rs` and TS `workspaceScopeKey`.
 pub fn workspace_scope_key(service: &str, account_id: &str) -> String {
     serde_json::json!([service, account_id]).to_string()
 }
@@ -292,7 +292,7 @@ pub fn default_task_statuses() -> Vec<TaskStatusRow> {
 
 /// Full Task row matching `taskRowSchema`.
 ///
-/// NOTE: `deleted_at` MUST always serialize (including `null`) so `crates/sigo/src/completion.rs`'s
+/// NOTE: `deleted_at` MUST always serialize (including `null`) so `crates/sigo-cli/src/completion.rs`'s
 /// `json_type(entity.data, '$.deletedAt') = 'null'` filter matches offline tasks!
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

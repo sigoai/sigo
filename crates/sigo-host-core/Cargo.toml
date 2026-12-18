@@ -21,7 +21,7 @@ sigo-service-client.workspace = true
 sigo-store.workspace = true
 sigo-types = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tokio = { workspace = true, features = ["io-util", "net", "process", "rt", "sync", "time"] }
 tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["fmt", "registry", "std"] }
 url.workspace = true

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use sigo_runtime::RuntimeHostConfig;
+use crate::RuntimeHostConfig;
 
 /// Parses `--state-dir`, `--environment-id`, optional `--environment-name`, and `--fd` and runs
 /// the on-demand Runtime host process until drained, parent-closed, or signalled.
@@ -11,7 +11,7 @@ use sigo_runtime::RuntimeHostConfig;
 /// - `0`: clean idle drain / parent disconnect / signal shutdown.
 /// - `2`: invalid internal invocation arguments (fatal config).
 /// - `1`: runtime/store error (restartable failure).
-pub fn run(args: &[String]) -> i32 {
+pub fn run_internal_runtime(args: &[String]) -> i32 {
     let mut state_dir: Option<PathBuf> = None;
     let mut environment_id: Option<String> = None;
     let mut environment_name: Option<String> = None;
@@ -81,7 +81,7 @@ pub fn run(args: &[String]) -> i32 {
             environment_name,
         };
 
-        match rt.block_on(sigo_runtime::serve_runtime_inherited_fd(fd, config)) {
+        match rt.block_on(crate::serve_runtime_inherited_fd(fd, config)) {
             Ok(()) => 0,
             Err(_) => 1,
         }

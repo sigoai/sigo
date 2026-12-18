@@ -84,7 +84,7 @@ function seedCache() {
   mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
   chmodSync(cacheDir, 0o700);
 
-  // Seed scope, computers, remote agents, and local agents matching crates/sigo/src/completion.rs.
+  // Seed scope, computers, remote agents, and local agents matching crates/sigo-cli/src/completion.rs.
   writeCacheJson(cacheDir, hashedCacheFile("scope", [scope.service]), {
     accountId: scope.accountId,
     receiptId: scope.receiptId,

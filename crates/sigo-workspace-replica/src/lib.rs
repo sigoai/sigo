@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+mod completion;
 mod config;
 mod documents;
 mod error;
@@ -26,6 +27,9 @@ mod store;
 mod sync;
 mod types;
 
+pub use completion::{
+    CompletionTaskCandidate, completion_receipt_revoked, completion_task_candidates,
+};
 pub use config::{
     ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,
     StoredReplicaCredential,

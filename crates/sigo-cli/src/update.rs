@@ -5,7 +5,7 @@ use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[cfg(unix)]
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -13,8 +13,7 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use reqwest::redirect::Policy;
 use serde::Serialize;
 use sigo_host_core::{
-    CutoverOptions, ENVIRONMENT_SCHEMA_PLAN, LocalClientError, LocalDaemonClient,
-    MIGRATION_PROGRESS_PREFIX, REHEARSED_SQLITE_STORES, RuntimeInstallResult, ServiceState,
+    CutoverOptions, LocalClientError, LocalDaemonClient, RuntimeInstallResult, ServiceState,
     UpdateError, daemon_registration, default_platform_verifier, has_service_definition,
     install_bundled_runtime, install_verified_archive_release, installed_runtime_version,
     noop_platform_verifier, query_service_status, resolve_current_runtime, resolve_web_assets_dir,
@@ -25,12 +24,8 @@ use sigo_release::{
     ReleaseArtifact, ReleaseError, SemVer, SignedManifestEnvelope, TargetArch, TargetPlatform,
     VerifyOptions, verify_manifest,
 };
-use sigo_store::{
-    SqliteStore, StoreConfig, StoreError, read_instance_holder, rehearse_and_apply,
-    verify_existing_wal_database,
-};
+use sigo_store::read_instance_holder;
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
-use sigo_workspace_replica::schema_plan;
 use url::Url;
 use uuid::Uuid;
 
@@ -44,7 +39,6 @@ const DEFAULT_UPDATE_ORIGIN: &str = "https://updates.sigo.sh";
 const MANIFEST_FETCH_TIMEOUT: Duration = Duration::from_secs(15);
 const ARCHIVE_DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_MANIFEST_ENVELOPE_BYTES: usize = 32 * 1024;
-const MIGRATION_PROGRESS_THRESHOLD_MS: u64 = 2_000;
 
 const COMMAND_SHIM_CONTENTS: &str = r#"#!/bin/sh
 # Installed by Sigo. Resolve current once before executing it.
@@ -943,92 +937,23 @@ pub fn maybe_update_older_local_daemon_if_running(
     res.map(|_| true).map_err(update_failure)
 }
 
-/// Hidden internal command: `sigo --internal-rehearse-migrations <copyDir>`.
-///
-/// Opens every present SQLite store inside `<copyDir>`, applies any pending Rust schema
-/// migrations (`bots.sqlite`, `workspace-replica.sqlite`), verifies integrity (`PRAGMA quick_check`),
-/// and streams `SIGO_MIGRATION_PROGRESS:` updates to stderr when rehearsal exceeds 2 seconds.
-pub fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
-    if args.len() != 1 || args[0].is_empty() {
-        eprintln!("Migration rehearsal requires a single copy directory path.");
-        return 1;
-    }
-    let copy_dir = Path::new(&args[0]);
-    if !copy_dir.is_dir() {
-        eprintln!(
-            "Migration rehearsal directory does not exist: {}",
-            copy_dir.display()
-        );
-        return 1;
-    }
-
-    let present: Vec<&str> = REHEARSED_SQLITE_STORES
-        .iter()
-        .copied()
-        .filter(|name| copy_dir.join(name).exists())
-        .collect();
-    let total = present.len();
-    let started = Instant::now();
-
-    for (idx, store_name) in present.iter().enumerate() {
-        let path = copy_dir.join(store_name);
-        let namespace = store_name.trim_end_matches(".sqlite");
-        let step_result: Result<(), StoreError> = match *store_name {
-            "environment.sqlite" => SqliteStore::open(
-                &path,
-                Some(&ENVIRONMENT_SCHEMA_PLAN),
-                StoreConfig::default(),
-            )
-            .map(|store| store.close()),
-            "bots.sqlite" => (|| -> Result<(), StoreError> {
-                let store = SqliteStore::open(&path, None, StoreConfig::default())?;
-                let result: Result<(), StoreError> = (|| {
-                    for plan in sigo_runtime::schema_plans() {
-                        let db_path = path.clone();
-                        store.write(move |conn| {
-                            rehearse_and_apply(&db_path, conn, &plan)?;
-                            Ok(())
-                        })?;
-                    }
-                    Ok(())
-                })();
-                store.close();
-                result
-            })(),
-            "workspace-replica.sqlite" => {
-                SqliteStore::open(&path, Some(schema_plan()), StoreConfig::default())
-                    .map(|store| store.close())
-            }
-            "access.sqlite" => SqliteStore::open(
-                &path,
-                Some(sigo_access::schema_plan()),
-                StoreConfig::default(),
-            )
-            .map(|store| store.close()),
-            "inbox.sqlite" => {
-                let plan = sigo_inbox::schema_plan();
-                SqliteStore::open(&path, Some(&plan), StoreConfig::default())
-                    .map(|store| store.close())
-            }
-            _ => verify_existing_wal_database(&path),
-        };
-
-        if let Err(err) = step_result {
-            eprintln!("Migration rehearsal failed for {store_name}: {err}");
-            return 1;
-        }
-
-        let elapsed_ms = started.elapsed().as_millis() as u64;
-        if elapsed_ms > MIGRATION_PROGRESS_THRESHOLD_MS {
-            let secs = (elapsed_ms as f64) / 1000.0;
-            let completed = idx + 1;
-            eprintln!(
-                "{MIGRATION_PROGRESS_PREFIX}Migrating {namespace} ({completed}/{total}, {secs:.1}s)..."
-            );
-        }
-    }
-
-    0
+/// Registers the signed remote updater with `sigo-host-core` when this build has a feed config.
+pub fn maybe_register_remote_updater(
+    state_dir: &Path,
+) -> Option<sigo_host_core::RemoteUpdaterGuard> {
+    resolve_release_feed_config()?;
+    let update_state_dir = state_dir.to_path_buf();
+    Some(sigo_host_core::register_remote_updater(
+        state_dir,
+        Arc::new(move |listening_port| {
+            let dir = update_state_dir.clone();
+            Box::pin(async move {
+                trigger_remote_signed_update(dir, listening_port)
+                    .await
+                    .map_err(Into::into)
+            })
+        }),
+    ))
 }
 
 /// Hidden internal command: `sigo --internal-runtime-cutover <version> [previousTarget]`.
