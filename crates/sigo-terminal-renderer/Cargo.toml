@@ -16,6 +16,8 @@ rustybuzz = { workspace = true }
 swash = { workspace = true }
 # Tables queried per cell per frame (font resolution, atlas, shaping cache) use FxHash: several times faster than default SipHash, and keys are not attacker-controlled.
 rustc-hash = { workspace = true }
+# Terminal column widths for IME preedit layout and wide-character wrapping.
+unicode-width = { workspace = true }
 # webgpu and webgl apply only on wasm (webgl is the fallback when WebGPU is unavailable, SIGO-187); metal applies only on Apple platforms (native target, ADR-0087).
 wgpu = { workspace = true }
 

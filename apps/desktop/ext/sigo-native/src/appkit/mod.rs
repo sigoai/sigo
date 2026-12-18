@@ -3,6 +3,7 @@
 //! Native macOS views (`sigo.pane`, `sigo.input`, `sigo.webview`) register here. Only modules
 //! under `src/appkit/` (and designated AppKit surface modules) may contain `unsafe` code.
 
+pub mod glyph_cache;
 pub mod pane;
 
 use nsh_platform_macos::Components;
@@ -12,7 +13,8 @@ pub fn register(components: &Components) {
     pane::register(components);
 }
 
-/// Gracefully joins background GPU submitter threads owned by AppKit pane surfaces.
+/// Gracefully joins background GPU submitter and glyph cache worker threads owned by AppKit modules.
 pub fn shutdown() {
     pane::GpuContext::shutdown_global();
+    glyph_cache::AsyncGlyphCache::shutdown_global();
 }
