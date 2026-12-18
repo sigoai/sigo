@@ -89,7 +89,7 @@ async function verifyLabelSettings(browser: Browser, platform: ProjectPlatform) 
       "true",
     );
     await expect(member.getByRole("button", { name: "Labels any of Payments" })).toBeVisible();
-    await member.getByRole("button", { name: /Completed\s*1/ }).click();
+    await member.getByRole("button", { name: /Accepted\s*1/ }).click();
     await expect(member.getByRole("link", { name: /Accepted checkout/ })).toBeVisible();
     await member.getByRole("button", { name: /Canceled\s*1/ }).click();
     await expect(member.getByRole("link", { name: /Canceled checkout/ })).toBeVisible();

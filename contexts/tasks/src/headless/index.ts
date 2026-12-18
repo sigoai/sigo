@@ -48,6 +48,7 @@ export {
   type QueryTasksOptions,
   type QueryTasksResult,
   type TaskCategoryGroup,
+  type TaskStatusGroup,
   type TaskDueDateFilter,
   type TaskListFilters,
   type TaskListScope,

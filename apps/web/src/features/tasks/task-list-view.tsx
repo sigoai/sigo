@@ -3,7 +3,6 @@ import {
   type TaskListFilters,
   type TaskListScope,
   type TaskRow,
-  type TaskStatusCategory,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useEffect, useMemo, useState } from "react";
@@ -181,8 +180,8 @@ function TaskListLoaded({
     () =>
       new Set(
         filtered.groups
-          .filter((group) => group.isClosed && (closedOverrides.get(group.category) ?? onlyClosed))
-          .map((group) => group.category),
+          .filter((group) => group.isClosed && (closedOverrides.get(group.statusId) ?? onlyClosed))
+          .map((group) => group.statusId),
       ),
     [filtered.groups, closedOverrides, onlyClosed],
   );
@@ -263,9 +262,9 @@ function TaskListLoaded({
     },
   });
 
-  function toggleClosedGroup(category: TaskStatusCategory) {
+  function toggleClosedGroup(statusId: string) {
     setClosedOverrides((current) =>
-      new Map(current).set(category, !(current.get(category) ?? onlyClosed)),
+      new Map(current).set(statusId, !(current.get(statusId) ?? onlyClosed)),
     );
   }
 

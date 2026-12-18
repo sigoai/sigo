@@ -340,3 +340,58 @@ export function isStatusCategoryClosed(category: TaskStatusCategory): boolean {
 export function isStatusCategoryDefaultFolded(category: TaskStatusCategory): boolean {
   return isStatusCategoryClosed(category);
 }
+
+/** Settings-page order inside one category: lower position first, then id. */
+export function compareTaskStatusSettingsOrder(
+  left: Pick<TaskStatusRow, "id" | "position">,
+  right: Pick<TaskStatusRow, "id" | "position">,
+): number {
+  return left.position - right.position || left.id.localeCompare(right.id);
+}
+
+/**
+ * Live statuses in Task list order (Decision 0154): open categories Started, Unstarted, Backlog
+ * from their last settings status to their first, then Completed and Canceled in settings order.
+ */
+export function orderTaskStatusesForList(
+  statuses: readonly TaskStatusRow[],
+): readonly TaskStatusRow[] {
+  const live = statuses.filter(isCanonicalTaskStatus).toSorted(compareTaskStatusSettingsOrder);
+  return TASK_CATEGORY_LIST_ORDER.flatMap((category) => {
+    const rows = live.filter((status) => status.category === category);
+    return isStatusCategoryClosed(category) ? rows : rows.toReversed();
+  });
+}
+
+/** Stand-in group status for a Task whose stored status id is temporarily missing from the replica. */
+export function fallbackTaskStatus(statusId: string): TaskStatusRow {
+  return {
+    id: statusId,
+    name: TASK_CATEGORY_LABELS.unstarted,
+    nameKey: TASK_CATEGORY_LABELS.unstarted.toLowerCase(),
+    description: "",
+    color: "label-gray",
+    category: "unstarted",
+    position: Number.MAX_SAFE_INTEGER,
+    roles: [],
+    mergedIntoId: null,
+    deletedAt: null,
+    createdBy: "",
+    updatedBy: "",
+    createdAt: 0,
+    updatedAt: 0,
+  };
+}
+
+/**
+ * Live statuses in Kanban column order (Decision 0154): Backlog through Canceled as in settings,
+ * left to right (category order, then settings position inside each category).
+ */
+export function orderTaskStatusesForBoard(
+  statuses: readonly TaskStatusRow[],
+): readonly TaskStatusRow[] {
+  const live = statuses.filter(isCanonicalTaskStatus).toSorted(compareTaskStatusSettingsOrder);
+  return TASK_STATUS_CATEGORIES.flatMap((category) =>
+    live.filter((status) => status.category === category),
+  );
+}

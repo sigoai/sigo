@@ -10,12 +10,48 @@ import {
   selectSubTaskProgress,
   type TaskPriority,
   type TaskRow,
+  type TaskStatusRow,
 } from "./contract.ts";
 
 function cpuMsSince(start: NodeJS.CpuUsage): number {
   const usage = process.cpuUsage(start);
   return (usage.user + usage.system) / 1000;
 }
+
+function makeStatus(
+  overrides: Partial<TaskStatusRow> & {
+    readonly id: string;
+    readonly name: string;
+    readonly category: TaskStatusRow["category"];
+    readonly position: number;
+  },
+): TaskStatusRow {
+  return {
+    nameKey: overrides.name.toLowerCase(),
+    description: "",
+    color: "label-gray",
+    roles: [],
+    mergedIntoId: null,
+    deletedAt: null,
+    createdBy: "acc-1",
+    updatedBy: "acc-1",
+    createdAt: 1_700_000_000_000,
+    updatedAt: 1_700_000_000_000,
+    ...overrides,
+  };
+}
+
+const PAYMENTS_STATUSES: readonly TaskStatusRow[] = [
+  ...DEFAULT_TASK_STATUSES,
+  makeStatus({ id: "status_next_up", name: "Next up", category: "unstarted", position: 1 }),
+  makeStatus({
+    id: "status_staging",
+    name: "Staging",
+    category: "started",
+    position: 3,
+    color: "label-violet",
+  }),
+];
 
 function makeTask(overrides: Partial<TaskRow> & { readonly id: string }): TaskRow {
   return {
@@ -164,7 +200,7 @@ describe("Task local query engine", () => {
     ]);
   });
 
-  it("nests matching siblings in shared order and keeps filtered or cross-category children visible", () => {
+  it("nests matching siblings in shared order and keeps filtered or cross-status children visible", () => {
     const tasks = [
       makeTask({ id: "root", statusId: "status_in_progress", priority: "low" }),
       makeTask({
@@ -193,16 +229,18 @@ describe("Task local query engine", () => {
 
     const nested = queryTasks({ tasks, list: { subTasks: "nested" } });
     const rows = nested.groups.flatMap((group) => group.listRows ?? []);
+    // Different-status children stand alone; same-status children indent under their parent.
     expect(rows.map(({ task, depth, expanded }) => [task.id, depth, expanded])).toEqual([
+      ["second", 0, undefined],
+      ["grandchild", 0, undefined],
       ["root", 0, true],
-      ["first", 1, true],
-      ["grandchild", 2, undefined],
-      ["second", 1, undefined],
+      ["first", 1, undefined],
       ["planned", 0, undefined],
     ]);
-    expect(nested.groups.map(({ category, count }) => [category, count])).toEqual([
-      ["started", 4],
-      ["unstarted", 1],
+    expect(nested.groups.map(({ statusId, count }) => [statusId, count])).toEqual([
+      ["status_in_review", 2],
+      ["status_in_progress", 2],
+      ["status_planned", 1],
     ]);
 
     const mine = queryTasks({
@@ -211,26 +249,31 @@ describe("Task local query engine", () => {
       scope: "mine",
       currentAccountId: "me",
     });
-    expect(mine.groups[0]?.listRows?.map(({ task, depth }) => [task.id, depth])).toEqual([
-      ["second", 0],
-      ["first", 0],
-    ]);
+    expect(
+      mine.groups.map((group) => group.listRows?.map(({ task, depth }) => [task.id, depth])),
+    ).toEqual([[["second", 0]], [["first", 0]]]);
     const collapsed = queryTasks({
       tasks,
       list: { subTasks: "nested", collapsedTaskIds: new Set(["root"]) },
     });
     expect(collapsed.totalCount).toBe(5);
-    expect(collapsed.groups[0]).toMatchObject({
-      count: 4,
+    expect(collapsed.groups[1]).toMatchObject({
+      statusId: "status_in_progress",
+      count: 2,
       listRows: [{ task: { id: "root" }, expanded: false }],
     });
 
     const flat = queryTasks({ tasks, list: { subTasks: "flat" } });
-    expect(flat.groups[0]?.listRows?.map(({ task, depth }) => [task.id, depth])).toEqual([
+    expect(
+      flat.groups.flatMap((group) =>
+        (group.listRows ?? []).map(({ task, depth }) => [task.id, depth]),
+      ),
+    ).toEqual([
       ["second", 0],
+      ["grandchild", 0],
       ["root", 0],
       ["first", 0],
-      ["grandchild", 0],
+      ["planned", 0],
     ]);
     const hidden = queryTasks({ tasks, list: { subTasks: "hidden" }, search: "default" });
     expect(hidden.totalCount).toBe(1);
@@ -238,7 +281,7 @@ describe("Task local query engine", () => {
     expect(hidden.groups.flatMap(({ tasks }) => tasks.map(({ id }) => id))).toEqual(["root"]);
   });
 
-  it("groups by category in Started -> Unstarted -> Backlog -> folded Completed/Canceled order and sorts by priority within groups", () => {
+  it("groups every live status: open categories read last-to-first in settings, closed statuses stay separate and folded", () => {
     const tasks: TaskRow[] = [
       makeTask({
         id: "t-backlog",
@@ -269,6 +312,27 @@ describe("Task local query engine", () => {
         priority: "high",
       }),
       makeTask({
+        id: "t-staging",
+        number: 7,
+        identifier: "PAY-7",
+        statusId: "status_staging",
+        priority: "medium",
+      }),
+      makeTask({
+        id: "t-next",
+        number: 8,
+        identifier: "PAY-8",
+        statusId: "status_next_up",
+        priority: "high",
+      }),
+      makeTask({
+        id: "t-planned",
+        number: 9,
+        identifier: "PAY-9",
+        statusId: "status_planned",
+        priority: "none",
+      }),
+      makeTask({
         id: "t-done",
         number: 5,
         identifier: "PAY-5",
@@ -284,26 +348,207 @@ describe("Task local query engine", () => {
       }),
     ];
 
-    const result = queryTasks({ tasks, statuses: DEFAULT_TASK_STATUSES, now });
+    const result = queryTasks({ tasks, statuses: PAYMENTS_STATUSES, now });
 
-    // Empty open group (`unstarted`) is omitted by default.
-    expect(result.groups.map((g) => g.category)).toEqual([
-      "started",
-      "backlog",
-      "completed",
-      "canceled",
+    expect(result.groups.map((g) => g.statusId)).toEqual([
+      "status_staging",
+      "status_changes_requested",
+      "status_in_review",
+      "status_in_progress",
+      "status_next_up",
+      "status_planned",
+      "status_backlog",
+      "status_accepted",
+      "status_duplicate",
     ]);
-    expect(result.groups[0]?.defaultFolded).toBe(false);
-    expect(result.groups[0]?.tasks.map((t) => t.id)).toEqual([
-      "t-started-urgent",
-      "t-started-high",
-      "t-started-low",
+    expect(
+      result.groups.map((g) => ({ category: g.category, name: g.name, label: g.label })),
+    ).toEqual([
+      { category: "started", name: "Staging", label: "Staging" },
+      { category: "started", name: "Changes requested", label: "Changes requested" },
+      { category: "started", name: "In review", label: "In review" },
+      { category: "started", name: "In progress", label: "In progress" },
+      { category: "unstarted", name: "Next up", label: "Next up" },
+      { category: "unstarted", name: "Planned", label: "Planned" },
+      { category: "backlog", name: "Backlog", label: "Backlog" },
+      { category: "completed", name: "Accepted", label: "Accepted" },
+      { category: "canceled", name: "Duplicate", label: "Duplicate" },
     ]);
-    expect(result.groups[2]?.defaultFolded).toBe(true);
-    expect(result.groups[2]?.count).toBe(1);
-    expect(result.groups[3]?.defaultFolded).toBe(true);
-    expect(result.groups[3]?.count).toBe(1);
-    expect(result.totalCount).toBe(6);
+    expect(result.groups.slice(0, -2).every((group) => !group.defaultFolded)).toBe(true);
+    expect(result.groups.slice(-2).every((group) => group.defaultFolded && group.isClosed)).toBe(
+      true,
+    );
+    expect(result.groups.at(-2)).toMatchObject({
+      statusId: "status_accepted",
+      status: { id: "status_accepted", name: "Accepted", category: "completed" },
+      count: 1,
+      tasks: [{ id: "t-done" }],
+    });
+    expect(result.groups.at(-1)).toMatchObject({
+      statusId: "status_duplicate",
+      count: 1,
+      tasks: [{ id: "t-canceled" }],
+    });
+    expect(result.groups[3]?.tasks.map((t) => t.id)).toEqual(["t-started-low"]);
+    expect(result.groups[4]?.tasks.map((t) => t.id)).toEqual(["t-next"]);
+    expect(result.totalCount).toBe(9);
+    expect(result.openCount).toBe(7);
+  });
+
+  it("keeps each Completed and Canceled status separate and counts filtered matches per status", () => {
+    const statuses = [
+      ...DEFAULT_TASK_STATUSES,
+      makeStatus({ id: "status_shipped", name: "Shipped", category: "completed", position: 1 }),
+      makeStatus({ id: "status_rejected", name: "Rejected", category: "canceled", position: 2 }),
+    ];
+    const tasks = [
+      makeTask({
+        id: "accepted-high",
+        statusId: "status_accepted",
+        priority: "high",
+        title: "Accepted high",
+      }),
+      makeTask({
+        id: "accepted-low",
+        statusId: "status_accepted",
+        priority: "low",
+        title: "Accepted low",
+      }),
+      makeTask({
+        id: "shipped",
+        statusId: "status_shipped",
+        priority: "high",
+        title: "Shipped work",
+      }),
+      makeTask({
+        id: "rejected",
+        statusId: "status_rejected",
+        priority: "high",
+        title: "Rejected work",
+      }),
+      makeTask({
+        id: "open",
+        statusId: "status_planned",
+        priority: "high",
+        title: "Open work",
+      }),
+    ];
+
+    const all = queryTasks({ tasks, statuses });
+    expect(all.groups.map((g) => [g.statusId, g.count, g.defaultFolded])).toEqual([
+      ["status_planned", 1, false],
+      ["status_accepted", 2, true],
+      ["status_shipped", 1, true],
+      ["status_rejected", 1, true],
+    ]);
+
+    const filtered = queryTasks({
+      tasks,
+      statuses,
+      filters: { priorities: ["high"] },
+    });
+    expect(filtered.groups.map((g) => [g.statusId, g.count])).toEqual([
+      ["status_planned", 1],
+      ["status_accepted", 1],
+      ["status_shipped", 1],
+      ["status_rejected", 1],
+    ]);
+    expect(filtered.openCount).toBe(1);
+    expect(filtered.totalCount).toBe(4);
+    expect(Object.fromEntries(filtered.statusCounts)).toEqual({
+      status_planned: 1,
+      status_accepted: 1,
+      status_shipped: 1,
+      status_rejected: 1,
+    });
+
+    const oneStatus = queryTasks({
+      tasks,
+      statuses,
+      filters: { statusIds: ["status_shipped"], priorities: ["high"] },
+    });
+    expect(oneStatus.groups.map((g) => [g.statusId, g.tasks.map((t) => t.id)])).toEqual([
+      ["status_shipped", ["shipped"]],
+    ]);
+    expect(oneStatus.totalCount).toBe(1);
+    expect(oneStatus.openCount).toBe(0);
+    // Status filter counts stay under every filter except statusIds itself.
+    expect(Object.fromEntries(oneStatus.statusCounts)).toEqual(
+      Object.fromEntries(filtered.statusCounts),
+    );
+  });
+
+  it("nests sub-tasks only when parent and child land in the same status group", () => {
+    const tasks = [
+      makeTask({
+        id: "parent",
+        title: "Parent in staging",
+        statusId: "status_staging",
+        priority: "high",
+      }),
+      makeTask({
+        id: "same-child",
+        title: "Child in staging",
+        parentTaskId: "parent",
+        sortKey: "a0",
+        statusId: "status_staging",
+        priority: "medium",
+      }),
+      makeTask({
+        id: "other-child",
+        title: "Child in progress",
+        parentTaskId: "parent",
+        sortKey: "a1",
+        statusId: "status_in_progress",
+        priority: "medium",
+      }),
+    ];
+
+    const nested = queryTasks({
+      tasks,
+      statuses: PAYMENTS_STATUSES,
+      list: { subTasks: "nested" },
+    });
+    expect(
+      nested.groups.map((group) => ({
+        statusId: group.statusId,
+        rows: group.listRows?.map(({ task, depth }) => [task.id, depth]),
+      })),
+    ).toEqual([
+      {
+        statusId: "status_staging",
+        rows: [
+          ["parent", 0],
+          ["same-child", 1],
+        ],
+      },
+      {
+        statusId: "status_in_progress",
+        rows: [["other-child", 0]],
+      },
+    ]);
+
+    const filtered = queryTasks({
+      tasks,
+      statuses: PAYMENTS_STATUSES,
+      filters: { priorities: ["medium"] },
+      list: { subTasks: "nested" },
+    });
+    expect(
+      filtered.groups.map((group) => ({
+        statusId: group.statusId,
+        rows: group.listRows?.map(({ task, depth }) => [task.id, depth]),
+      })),
+    ).toEqual([
+      {
+        statusId: "status_staging",
+        rows: [["same-child", 0]],
+      },
+      {
+        statusId: "status_in_progress",
+        rows: [["other-child", 0]],
+      },
+    ]);
   });
 
   it("filters by My tasks / All tasks, Status, Priority, Owner (including unassigned), and Due date", () => {
