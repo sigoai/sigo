@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (Electron renderer MessagePort path superseded by ADR-0087)
 ---
 
 # Desktop Single Unix Socket Convergence and HTTP-Bridge Removal
+
+> The Electron renderer `MessagePort` path (`bridgeRendererMuxPort` and `DesktopUnixDaemonConnection`) and the loopback Local workbench retention in section 2 are superseded at cutover by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): native Desktop connects directly over `daemon.sock` via `sigo-environment-client` (`MuxSession::open_local_unix`) without an Electron `MessagePort`, and Web retires the loopback workbench. Single-Unix-socket convergence, HTTP-bridge removal, and ADR-0068 observability remain in force.
 
 Date: 2026-12-16. Decided in `SIGO-965` on delegation from the owner ("no legacy constraints, no technical debt, large changes are fine, follow Rust community best practices") as part of the Rust workspace refactoring map (`SIGO-957`); extends [ADR-0066](./0066-one-secure-channel-per-device-and-environment.md), [ADR-0068](./0068-host-daemon-recovery-and-runtime-convergence.md), [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md), [ADR-0081](./0081-rust-protobuf-rpc-and-declarative-auth.md), and [ADR-0082](./0082-rust-crate-dag-and-structured-concurrency.md).
 

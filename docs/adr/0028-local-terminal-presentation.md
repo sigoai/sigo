@@ -1,10 +1,12 @@
 ---
-status: accepted
+status: accepted (transport superseded by ADR-0066; Desktop presentation pipeline superseded by ADR-0087)
 ---
 
 # Client-Local Terminal Presentation: Always-Mounted Terminals, Local VT, and a Single Canvas
 
 > The transport section describing Relay tunnels and per-channel opening is superseded by the Secure channel. Terminal records, local VT, and presentation retain their existing contracts. See [ADR-0066](./0066-one-secure-channel-per-device-and-environment.md).
+>
+> The Desktop presentation pipeline (Electron parser workers, wasm `libghostty-vt`, `SharedArrayBuffer`, single WebGPU canvas, and loopback Local workbench mount policy) is superseded by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): Desktop renders natively with `sigo-vt` and `sigo-terminal-renderer` onto per-pane `CAMetalLayer` surfaces, and Web retires the workbench. The binary terminal record format, mount/control semantics, and Mobile's native presentation stay in force.
 
 Same-machine benchmarks ([terminal-presentation-p0.md](../research/terminal-presentation-p0.md)) showed that clicking Space, Tab, or Inbox in Sigo took ~100 ms to update the sidebar and 200–850 ms for the main pane—with 4–5 intermediate frames on first click—whereas Herdr App updated sidebar and main pane on the exact same frame in 31–63 ms with zero intermediate frames. The browser itself was not slow (toggling a background color in Chromium on the same screen took 9–22 ms). The gap was architectural: VT lived solely in Terminal Host ([ADR-0017](./0017-terminal-host-owns-terminal-state.md)), forcing every switch to take control, resize core, wait for Host redraw (`REPAINT_WAIT` 200 ms), and pass the whole-scene commit gate ([ADR-0025](./0025-unified-workbench-scene-handoff.md)). By contrast, Herdr App (native Rust + GPUI, one Metal surface, in-process libghostty) keeps every terminal mounted with local VT so switching is just a paint.
 

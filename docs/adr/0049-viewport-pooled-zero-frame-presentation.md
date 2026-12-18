@@ -1,8 +1,10 @@
 ---
-status: accepted
+status: accepted (Desktop presentation pipeline and in-pass GPU chrome superseded by ADR-0087)
 ---
 
 # Viewport-Pooled Zero-Frame Presentation and Autonomous Terminal Runtime
+
+> The Desktop presentation pipeline, in-pass Rust/WebGPU pane chrome, `ActiveRendererPool` wasm pool, and `SharedArrayBuffer` execution model below are superseded by [ADR-0087](./0087-native-desktop-workbench-on-nsh.md): Desktop renders terminals onto native per-pane `CAMetalLayer` surfaces via `sigo-vt` and `sigo-terminal-renderer`, renders pane chrome in native TSX, and Web retires the workbench.
 
 Date: 2026-12-09. Decided by the owner.
 
