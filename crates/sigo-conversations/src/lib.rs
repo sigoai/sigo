@@ -20,7 +20,6 @@ mod raw_watch;
 mod rpc;
 mod screen_common;
 mod tail;
-mod time;
 
 pub use adapter::{
     AdapterPaths, AnswerContext, AnswerOutcome, BoxFuture, ChatAdapter, ChatAdapterRegistry,

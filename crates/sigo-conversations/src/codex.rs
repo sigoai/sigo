@@ -52,10 +52,6 @@ const IGNORED_CODEX_ITEMS: &[&str] = &["ImageView", "SubAgentActivity", "CollabA
 /// Verified Codex semver range `[0.174.0, 1.0.0)`.
 pub const CODEX_VERSION_RANGE: VersionRange = VersionRange::new([0, 174, 0], [1, 0, 0]);
 
-pub fn supported_codex_version(version: &str) -> bool {
-    CODEX_VERSION_RANGE.contains(version)
-}
-
 struct CodexResolved {
     pid: u32,
     codex_home: PathBuf,

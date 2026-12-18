@@ -38,10 +38,6 @@ pub struct AgyLineParser {
 }
 
 impl AgyLineParser {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     pub fn with_settings_observer(observer: Arc<StdMutex<TranscriptSettingsState>>) -> Self {
         Self {
             settings_observer: Some(observer),
@@ -520,6 +516,7 @@ pub struct OpenedAgyTranscript {
 /// If `path` does not exist yet (for example immediately after `/clear` before the first prompt),
 /// returns an empty initial entry list with `unreadable = false` so the watcher can tail it once
 /// created.
+#[cfg(test)]
 pub fn open_agy_transcript_reader(
     path: &Path,
 ) -> io::Result<(TranscriptReader, Vec<ConversationEntry>, bool)> {

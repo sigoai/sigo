@@ -753,7 +753,6 @@ impl InboxService {
     }
 
     /// Credits Chat input so subsequent stale checks know `holder` interacted with this terminal.
-
     pub fn credit_chat_handler(&self, core_id: &str, address: &str, holder: HandlerHolder) {
         let _ = self.record_handler(
             core_id,
