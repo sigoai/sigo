@@ -1,0 +1,107 @@
+[
+  {
+    "scenario": "p12-cjk",
+    "nsh_fps_median": 120.0,
+    "nsh_frame_p95_ms_max": 0.7,
+    "nsh_gap_p95_ms_max": 8.33,
+    "nsh_over_pct_max": 1,
+    "render_thread_frame_p95_ms_max": 20.37,
+    "render_thread_frame_p99_ms_max": 65.56,
+    "render_thread_frame_max_ms": 140.03,
+    "pane_fps_median": 115.52,
+    "pane_gap_p95_ms_max": 20.04,
+    "main_thread_cpu_pct_mean": 4.05,
+    "main_thread_cpu_pct_max": 4.8,
+    "process_cpu_pct_median": 358.75,
+    "mem_mb_median": 263.0,
+    "samples": {
+      "fps_lines": 30,
+      "stats_windows": 7,
+      "thread_samples": 30
+    }
+  },
+  {
+    "scenario": "p12-mixed",
+    "nsh_fps_median": 119.5,
+    "nsh_frame_p95_ms_max": 9.75,
+    "nsh_gap_p95_ms_max": 16.67,
+    "nsh_over_pct_max": 7,
+    "render_thread_frame_p95_ms_max": 49.99,
+    "render_thread_frame_p99_ms_max": 81.82,
+    "render_thread_frame_max_ms": 207.01,
+    "pane_fps_median": 66.28,
+    "pane_gap_p95_ms_max": 75.47,
+    "main_thread_cpu_pct_mean": 4.25,
+    "main_thread_cpu_pct_max": 5.3,
+    "process_cpu_pct_median": 143.8,
+    "mem_mb_median": 231.0,
+    "samples": {
+      "fps_lines": 30,
+      "stats_windows": 7,
+      "thread_samples": 30
+    }
+  },
+  {
+    "scenario": "p12-seq",
+    "nsh_fps_median": 120.0,
+    "nsh_frame_p95_ms_max": 2.35,
+    "nsh_gap_p95_ms_max": 8.33,
+    "nsh_over_pct_max": 2,
+    "render_thread_frame_p95_ms_max": 8.71,
+    "render_thread_frame_p99_ms_max": 15.34,
+    "render_thread_frame_max_ms": 54.45,
+    "pane_fps_median": 115.55,
+    "pane_gap_p95_ms_max": 17.71,
+    "main_thread_cpu_pct_mean": 6.0,
+    "main_thread_cpu_pct_max": 7.0,
+    "process_cpu_pct_median": 201.85,
+    "mem_mb_median": 256.55,
+    "samples": {
+      "fps_lines": 30,
+      "stats_windows": 7,
+      "thread_samples": 30
+    }
+  },
+  {
+    "scenario": "p4-cjk",
+    "nsh_fps_median": 120.0,
+    "nsh_frame_p95_ms_max": 0.5,
+    "nsh_gap_p95_ms_max": 8.33,
+    "nsh_over_pct_max": 1,
+    "render_thread_frame_p95_ms_max": 1.64,
+    "render_thread_frame_p99_ms_max": 11.14,
+    "render_thread_frame_max_ms": 43.09,
+    "pane_fps_median": 118.84,
+    "pane_gap_p95_ms_max": 10.31,
+    "main_thread_cpu_pct_mean": 2.7,
+    "main_thread_cpu_pct_max": 3.4,
+    "process_cpu_pct_median": 300.8,
+    "mem_mb_median": 168.8,
+    "samples": {
+      "fps_lines": 30,
+      "stats_windows": 7,
+      "thread_samples": 30
+    }
+  },
+  {
+    "scenario": "p4-seq",
+    "nsh_fps_median": 60.0,
+    "nsh_frame_p95_ms_max": 0.77,
+    "nsh_gap_p95_ms_max": 16.82,
+    "nsh_over_pct_max": 0,
+    "render_thread_frame_p95_ms_max": 1.65,
+    "render_thread_frame_p99_ms_max": 10.45,
+    "render_thread_frame_max_ms": 32.34,
+    "pane_fps_median": 78.93,
+    "pane_gap_p95_ms_max": 20.41,
+    "main_thread_cpu_pct_mean": 2.3,
+    "main_thread_cpu_pct_max": 9.4,
+    "process_cpu_pct_median": 189.25,
+    "mem_mb_median": 130.2,
+    "samples": {
+      "fps_lines": 30,
+      "stats_windows": 7,
+      "thread_samples": 30
+    }
+  }
+]

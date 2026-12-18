@@ -236,6 +236,15 @@ impl NativeComponent for PaneInput {
 
     fn command(&mut self, name: &str, _args: &JsonValue) {
         if name == "focus" {
+            if std::env::var("SIGO_POC_ACTIVATE").is_ok_and(|v| v == "1") {
+                // Benchmark only: bring the PoC to the front so the HID key-to-pixel harness can type into it.
+                let mtm = MainThreadMarker::new().expect("main thread");
+                #[allow(deprecated)]
+                nsh_platform_macos::objc2_app_kit::NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
+                if let Some(w) = self.0.window() {
+                    w.makeKeyAndOrderFront(None);
+                }
+            }
             if let Some(w) = self.0.window() {
                 let responder: &NSResponder = &self.0;
                 w.makeFirstResponder(Some(responder));

@@ -1,0 +1,7 @@
+INFO js: [sigo-poc] 1797569210871 app start
+INFO js: [sigo-poc] 1797569217558 web open requested
+INFO js: [sigo-poc] 1797569217558 shortcut mod+2
+INFO js: [sigo-poc] 1797569217857 web loadStart
+INFO js: [sigo-poc] 1797569217860 probe enter-web {"title":"","root":null,"hasFocus":false,"active":"BODY"}
+INFO js: [sigo-poc] 1797569217914 web load +356ms since open request
+INFO js: [sigo-poc] 1797569218964 web timing requestedAt=1797569217558 {"origin":1797569217856,"fcp":321,"dcl":199,"load":202}

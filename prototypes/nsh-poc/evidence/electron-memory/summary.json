@@ -1,0 +1,143 @@
+{
+  "meta": {
+    "root": "/tmp/sigo-1041-em-ICHmHO",
+    "startedAt": "2026-12-18T03:34:55.206Z",
+    "displays": [
+      {
+        "name": "Built-in Retina Display",
+        "refreshHz": 120,
+        "scaleFactor": 2,
+        "x": 0,
+        "y": 0,
+        "width": 1728,
+        "height": 1117
+      },
+      {
+        "name": "DELL U2421E (2)",
+        "refreshHz": 60,
+        "scaleFactor": 1,
+        "x": 1920,
+        "y": -1080,
+        "width": 1920,
+        "height": 1200
+      },
+      {
+        "name": "DELL U2421E (1)",
+        "refreshHz": 60,
+        "scaleFactor": 1,
+        "x": 0,
+        "y": -1200,
+        "width": 1920,
+        "height": 1200
+      }
+    ],
+    "targetDisplay": {
+      "name": "Built-in Retina Display",
+      "refreshHz": 120,
+      "scaleFactor": 2,
+      "x": 0,
+      "y": 0,
+      "width": 1728,
+      "height": 1117
+    },
+    "versions": {
+      "node": "24.22.3",
+      "acorn": "8.18.0",
+      "ada": "4.0.0",
+      "amaro": "1.1.11",
+      "ares": "1.34.9",
+      "brotli": "1.2.0",
+      "cldr": "48.0",
+      "icu": "78.2",
+      "llhttp": "9.4.4",
+      "merve": "1.2.2",
+      "modules": "150",
+      "napi": "10",
+      "nbytes": "0.1.4",
+      "ncrypto": "0.0.1",
+      "nghttp2": "1.70.0",
+      "nghttp3": "",
+      "ngtcp2": "",
+      "openssl": "0.0.0",
+      "simdjson": "4.6.11",
+      "simdutf": "7.7.0",
+      "sqlite": "3.54.1",
+      "tz": "2026e",
+      "undici": "7.30.2",
+      "unicode": "17.0",
+      "uv": "1.52.1",
+      "uvwasi": "0.0.23",
+      "v8": "15.6.75.57-electron.c2a1644ee688c616",
+      "zlib": "1.3.2.1-motley",
+      "zstd": "1.6.0",
+      "electron": "45.4.1",
+      "chrome": "156.0.8078.100"
+    },
+    "mainPid": 45323,
+    "visiblePanes": 12,
+    "windowProbe": {
+      "innerWidth": 1200,
+      "innerHeight": 800,
+      "devicePixelRatio": 2,
+      "url": "sigo-local://workbench/computers/30c31ff0-240c-41b6-9d0c-ce136863f73b",
+      "canvases": 12
+    },
+    "windowBounds": {
+      "x": 264,
+      "y": 175,
+      "width": 1200,
+      "height": 800
+    },
+    "cgWindowId": "5831",
+    "settingsOpen": true,
+    "settingsUrl": "sigo-local://workbench/computers/30c31ff0-240c-41b6-9d0c-ce136863f73b?settings=general"
+  },
+  "idle12": {
+    "electronFootprintMiB": [
+      468.83414459228516,
+      470.53726959228516,
+      471.05289459228516
+    ],
+    "electronRssMiB": [
+      446.03125,
+      432.828125,
+      397.375
+    ],
+    "medianElectronFootprintMiB": 470.53726959228516,
+    "medianElectronRssMiB": 432.828125,
+    "medianHerdrCoreFootprintMiB": 4.703605651855469,
+    "medianExcludedFootprintMiB": 5.625389099121094
+  },
+  "idle12Settings": {
+    "electronFootprintMiB": [
+      476.11537170410156,
+      475.25599670410156,
+      475.22474670410156
+    ],
+    "electronRssMiB": [
+      410.359375,
+      405.0625,
+      384.59375
+    ],
+    "medianElectronFootprintMiB": 475.25599670410156,
+    "medianElectronRssMiB": 405.0625,
+    "medianHerdrCoreFootprintMiB": 4.734855651855469,
+    "medianExcludedFootprintMiB": 5.766014099121094
+  },
+  "flood12": {
+    "electronFootprintMiB": [
+      957.9443435668945,
+      994.1631851196289,
+      1084.4757080078125
+    ],
+    "electronRssMiB": [
+      1151.0625,
+      1180.6875,
+      1163.21875
+    ],
+    "medianElectronFootprintMiB": 994.1631851196289,
+    "medianElectronRssMiB": 1163.21875,
+    "medianHerdrCoreFootprintMiB": 114.48494720458984,
+    "medianExcludedFootprintMiB": 643.6726989746094
+  }
+}

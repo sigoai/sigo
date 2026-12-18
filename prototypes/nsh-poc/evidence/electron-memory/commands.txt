@@ -1,0 +1,19 @@
+SIGO-1041 gate 5, Electron side. Run 2026-12-18T03:34:55Z (local 11:34 +0800).
+git: a9625c19831dc35e949cb956f31f29e3cc9f2748 (proto/sigo-1041-nsh-poc) + untracked prototypes/nsh-poc/scripts/electron-memory-scene.ts
+host: Mac14,10 Apple M2 Pro 32 GB, macOS 27.2.1 (26B131); load avg at sample time 95-197 (1-min).
+display: Built-in Retina Display 120 Hz, scale 2 (1728x1117 pt); window 1200x800 pt, DPR 2. Also attached: 2x DELL U2421E 60 Hz (not used).
+Electron 45.4.1 / Chromium 156.0.8078.100 / Node 24.22.3 / V8 15.6.75.57-electron; unpackaged production build (apps/desktop dist via tsdown, apps/web/dist prod, no VITE_SIGO_TEST_HOOKS) launched through tooling/tests/desktop-fixture.ts launchDesktop (isolated HOME/XDG/userData under /tmp, --use-mock-keychain, offline service).
+Host daemon: target/release/sigo built from this worktree (cargo build --release --locked -p sigo), spawned by Electron main (SIGO_HOST_DAEMON_BIN).
+herdr-core: hc 0.1.23 isolated (HC_SOCKET=/tmp/sigo-1041-em-*/core/herdr-core/default.sock).
+
+Build:
+  cargo build --release --locked -p sigo        # 4m38s, log: cargo-build-sigo.log
+  pnpm --filter @sigo/brand build                # brand dist was missing
+  pnpm --filter @sigo/desktop build
+Run:
+  node prototypes/nsh-poc/scripts/electron-memory-scene.ts > prototypes/nsh-poc/target/evidence/electron-memory/run.log 2>&1
+Sampling per sample: Electron app.getAppMetrics() (process types), ps -A -o pid=,ppid=,rss=,comm= (descendants of Electron main),
+  /usr/bin/footprint -f bytes --noCategories -p <each pid> (raw: footprint-<scene>-<n>.txt). 3 samples 10 s apart; median reported.
+Scenes: idle12 = 12 idle zsh -f panes (4x3, one Tab), 30 s settle; idle12-settings = + Settings page (?settings=general, router pushState, no reload), 30 s settle;
+  flood12 = all 12 panes running 'while :; do cat prototypes/nsh-poc/target/payloads/sgr-cjk-50mb.txt; done', sampled at 30/40/50 s.
+note: HEAD moved 6b119098 -> a9625c19 during the run; both differ from d0b23685 (integration/sigo-968) only under prototypes/, so apps/, packages/, contexts/, crates/ (everything the Electron side runs) equal d0b23685.

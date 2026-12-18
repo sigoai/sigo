@@ -1,0 +1,7 @@
+INFO js: [sigo-poc] 1797569223427 app start
+INFO js: [sigo-poc] 1797569230316 web open requested
+INFO js: [sigo-poc] 1797569230316 shortcut mod+2
+INFO js: [sigo-poc] 1797569230689 web loadStart
+INFO js: [sigo-poc] 1797569230689 probe enter-web failed ERR_NSH_WEBVIEW_ABORTED
+INFO js: [sigo-poc] 1797569230754 web load +438ms since open request
+INFO js: [sigo-poc] 1797569231806 web timing requestedAt=1797569230316 {"origin":1797569230688,"fcp":333,"dcl":214,"load":216}

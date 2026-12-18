@@ -1,0 +1,26 @@
+INFO js: [sigo-poc] 1797569089355 app start
+INFO js: [sigo-poc] 1797569097375 web open requested
+INFO js: [sigo-poc] 1797569097376 shortcut mod+2
+INFO js: [sigo-poc] 1797569097744 probe enter-web {"title":"","root":null,"hasFocus":false,"active":"BODY"}
+INFO js: [sigo-poc] 1797569097938 web loadStart
+INFO js: [sigo-poc] 1797569097970 web load +595ms since open request
+INFO js: [sigo-poc] 1797569098031 web message {"kind":"ready","t":92,"bootMs":20,"navStart":1797569097938}
+INFO js: [sigo-poc] 1797569098071 web message {"kind":"session","t":115,"authed":200,"anon":401,"body":"{\"user\":\"poc-user\"}"}
+INFO js: [sigo-poc] 1797569099022 web timing requestedAt=1797569097375 {"origin":1797569097938,"fcp":29,"dcl":94,"load":96}
+2026-12-18 12:45:15.303 SigoNSHPoC[52205:18905055] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+INFO js: [sigo-poc] 1797569115616 web message {"kind":"key","t":17675,"key":"b","code":"KeyB","meta":true,"ctrl":false,"shift":false,"prevented":true,"changed":false,"bold":true,"italic":false}
+INFO js: [sigo-poc] 1797569116056 web message {"kind":"key","t":18117,"key":"b","code":"KeyB","meta":true,"ctrl":false,"shift":false,"prevented":true,"changed":false,"bold":false,"italic":false}
+INFO js: [sigo-poc] 1797569116145 web message {"kind":"key","t":18207,"key":"i","code":"KeyI","meta":true,"ctrl":false,"shift":false,"prevented":true,"changed":false,"bold":false,"italic":true}
+INFO js: [sigo-poc] 1797569116408 web message {"kind":"key","t":18470,"key":"i","code":"KeyI","meta":true,"ctrl":false,"shift":false,"prevented":true,"changed":false,"bold":false,"italic":false}
+INFO js: [sigo-poc] 1797569116793 web message {"kind":"key","t":18855,"key":"z","code":"KeyZ","meta":true,"ctrl":false,"shift":false,"prevented":true,"changed":true,"bold":false,"italic":false}
+INFO js: [sigo-poc] 1797569117175 shortcut mod+k
+INFO js: [sigo-poc] 1797569118144 shortcut mod+k
+INFO js: [sigo-poc] 1797569118511 shortcut mod+w
+INFO js: [sigo-poc] 1797569118902 shortcut mod+1
+INFO js: [sigo-poc] 1797569118913 probe leave-web {"html":"<p data-blockid=\"6fd67849-0133-45b0-9f4c-7fcf83a99d62\">Hello from the Sigo Web surface.</p>","from":0,"to":34,"focused":true,"scrollY":0}
+INFO js: [sigo-poc] 1797569119790 shortcut mod+2
+INFO js: [sigo-poc] 1797569120101 probe enter-web {"html":"<p data-blockid=\"6fd67849-0133-45b0-9f4c-7fcf83a99d62\">Hello from the Sigo Web surface.</p>","from":0,"to":34,"focused":false,"scrollY":0}
+INFO js: [sigo-poc] 1797569135717 shortcut mod+1
+INFO js: [sigo-poc] 1797569135727 probe leave-web {"html":"<p data-blockid=\"6fd67849-0133-45b0-9f4c-7fcf83a99d62\">Hello from the Sigo Web surface. kept</p>","from":38,"to":38,"focused":true,"scrollY":0}
+INFO js: [sigo-poc] 1797569136617 shortcut mod+2
+INFO js: [sigo-poc] 1797569136919 probe enter-web {"html":"<p data-blockid=\"6fd67849-0133-45b0-9f4c-7fcf83a99d62\">Hello from the Sigo Web surface. kept</p>","from":38,"to":38,"focused":false,"scrollY":0}

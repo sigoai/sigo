@@ -1,0 +1,47 @@
+6439	420	2147483630	Window Server	StatusIndicator	3816,-1079,28,28
+6438	420	2147483630	Window Server	StatusIndicator	3816,-1079,28,28
+6437	420	2147483630	Window Server	StatusIndicator	1896,-1199,28,28
+6436	420	2147483630	Window Server	StatusIndicator	1896,-1199,28,28
+6435	420	2147483630	Window Server	StatusIndicator	1702,1,28,28
+6434	420	2147483630	Window Server	StatusIndicator	1702,1,28,28
+1251	17950	2147483629	微信输入法		306,344,510,32
+4834	420	24	Window Server	Menubar	0,-1200,1920,30
+4748	420	24	Window Server	Menubar	1920,-1080,1920,30
+12	420	24	Window Server	Menubar	0,0,1728,33
+93	1122	23	Notification Centre	Notification Center	0,0,1728,1117
+6324	25422	0	Sigo NSH PoC		264,158,1200,800
+6364	29276	0	Ghostty	/private/tmp/claude-501/s/788427695671/scratchpad/clean-zsh.sh	2200,-900,1200,800
+5139	36319	0	Sigo	Sigo	0,33,1728,1084
+213	1025	0	ego lite	﻿‌⁡⁣​⁢⁣⁡⁤⁣‬​‍‍⁢‬⁣‍‬​﻿⁡‌‍⁣‌⁢‬​﻿​⁣​​⁢‍​​‬‬‬‌⁤‬‬​‬‌…包 · 后端全栈交接与 grill 输入（Meegle 16810558） - Lark云文档	1920,-1050,1920,1170
+1527	31104	0	Google Chrome	GitHub - herdrdev/herdr-app: herdr desktop app · GitHub	0,-1170,1920,1170
+5118	35751	0	QQ	QQ	609,-1033,1216,686
+1485	4637	0	Device Hub	iPhone 17 Pro	2218,-957,442,953
+197	1057	0	Lark		1943,-955,1534,909
+158	1057	0	Lark	Lark	1943,-955,1534,909
+107	1140	0	Finder	⁨Desktop⁩ — Local	863,-914,920,436
+4649	64997	0	Claude	Sigo design boards — Claude	1920,-1050,1920,1170
+58	1032	0	Activity Monitor	Activity Monitor	2062,-824,1298,835
+160	1073	0	Notes	Notes	34,-1120,1728,1084
+5063	17549	0	Telegram	Telegram @ Leen1998	1254,-1048,502,943
+198	1031	0	System Settings	Storage	1047,-804,740,625
+2475	62200	0	Code	0065-command-registry-and-command-palette.md — sigo	0,33,1728,1084
+675	62200	0	Code	components.json — edgex-web	221,217,1440,900
+3086	31702	0	Zed	sigo — SKILL.md	30,-1113,1536,1084
+4293	14534	0	React Native DevTools	Sigo (iPhone 17 Pro)	485,-1032,1200,600
+4296	25311	0	Problem Reporter	Problem Report for SpringBoard	714,-964,1000,800
+3071	31702	0	Zed	empty project	1950,-993,1536,1084
+2707	31600	0	Rex	zsh ~ - drifting-sierra	0,-1170,1920,1170
+2746	31600	0	Rex	Settings - Shortcuts	590,-1007,740,520
+192	1021	0	Herdr	Herdr	0,33,1728,1084
+194	1121	0	App Store	App Store	620,-933,1137,780
+157	1102	0	Loop		384,-1032,1152,652
+106	1140	0	Finder	⁨Desktop⁩ — Local	2162,-814,1117,602
+114	1140	0	Finder	.worktrees	481,-1070,1181,722
+116	1140	0	Finder	export	582,-1093,881,1084
+111	1140	0	Finder	Downloads	841,-1070,920,436
+115	1140	0	Finder	DeskAddProvider	870,-1041,951,751
+113	1140	0	Finder	iOS_1242x2688	841,-1070,920,436
+193	1111	0	Calendar	Calendar	304,33,1424,1043
+165	1122	-2147483601	Notification Centre	Featured	8,221,360,180
+164	1122	-2147483601	Notification Centre	Forecast	188,41,180,180
+163	1122	-2147483601	Notification Centre	Month	8,41,180,180

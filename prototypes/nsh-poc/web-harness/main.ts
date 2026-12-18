@@ -45,6 +45,16 @@ window.addEventListener(
   true,
 );
 
+// Shared sign-in: the native shell posts the session token; the page never signs in itself.
+window.addEventListener("message", async (e) => {
+  let msg: { kind?: string; token?: string };
+  try { msg = JSON.parse(String(e.data)); } catch { return; }
+  if (msg.kind !== "session" || !msg.token) return;
+  const authed = await fetch("/api/whoami", { headers: { Authorization: `Bearer ${msg.token}` } });
+  const anon = await fetch("/api/whoami");
+  post("session", { authed: authed.status, anon: anon.status, body: await authed.text() });
+});
+
 window.sigoProbe = () =>
   JSON.stringify({
     html: editor.getHTML(),

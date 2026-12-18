@@ -1,0 +1,15 @@
+[electron-memory] 2026-12-18T03:34:55.446Z isolated herdr-core pid 45236 socket /tmp/sigo-1041-em-ICHmHO/core/herdr-core/default.sock
+[electron-memory] 2026-12-18T03:34:57.571Z launching isolated Electron desktop
+[electron-memory] 2026-12-18T03:35:04.096Z 12 panes visible; settling 30 s idle
+[electron-memory] 2026-12-18T03:35:35.318Z idle12#1: electron footprint 468.8 MiB, rss 446.0 MiB (4 procs); load { 129.40 285.42 310.94 }
+[electron-memory] 2026-12-18T03:35:45.593Z idle12#2: electron footprint 470.5 MiB, rss 432.8 MiB (4 procs); load { 122.57 278.84 308.31 }
+[electron-memory] 2026-12-18T03:35:55.850Z idle12#3: electron footprint 471.1 MiB, rss 397.4 MiB (4 procs); load { 113.12 271.67 305.42 }
+[electron-memory] 2026-12-18T03:35:55.850Z opening Settings page (?settings=general) without reload
+[electron-memory] 2026-12-18T03:36:26.447Z idle12-settings#1: electron footprint 476.1 MiB, rss 410.4 MiB (4 procs); load { 98.15 252.74 297.38 }
+[electron-memory] 2026-12-18T03:36:36.712Z idle12-settings#2: electron footprint 475.3 MiB, rss 405.1 MiB (4 procs); load { 100.44 248.12 295.22 }
+[electron-memory] 2026-12-18T03:36:46.978Z idle12-settings#3: electron footprint 475.2 MiB, rss 384.6 MiB (4 procs); load { 95.69 242.23 292.58 }
+[electron-memory] 2026-12-18T03:36:49.019Z starting CJK flood in all 12 panes
+[electron-memory] 2026-12-18T03:37:23.051Z flood12#1: electron footprint 957.9 MiB, rss 1151.1 MiB (4 procs); load { 160.01 239.12 289.04 }
+[electron-memory] 2026-12-18T03:37:33.543Z flood12#2: electron footprint 994.2 MiB, rss 1180.7 MiB (4 procs); load { 177.64 240.26 288.86 }
+[electron-memory] 2026-12-18T03:37:44.040Z flood12#3: electron footprint 1084.5 MiB, rss 1163.2 MiB (4 procs); load { 196.98 242.34 289.03 }
+[electron-memory] 2026-12-18T03:37:48.746Z summary written to /Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/target/evidence/electron-memory/summary.json

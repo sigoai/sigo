@@ -3,6 +3,14 @@
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
+use std::sync::LazyLock;
+
+/// Stand-in for the short-lived Account JWT that Rust `sigo-account-client` would mint (ADR-0086):
+/// held natively, handed to Web surfaces over the bridge, checked by `/api/whoami`.
+pub static SESSION_TOKEN: LazyLock<String> = LazyLock::new(|| {
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    format!("poc.{:x}{:x}", t.as_nanos(), std::process::id())
+});
 
 fn mime(path: &str) -> &'static str {
     match path.rsplit('.').next().unwrap_or("") {
@@ -32,13 +40,30 @@ pub fn serve(root: String) -> String {
                 if reader.read_line(&mut line).is_err() {
                     return;
                 }
+                let mut auth = String::new();
                 loop {
                     let mut h = String::new();
                     if reader.read_line(&mut h).map(|n| n <= 2).unwrap_or(true) {
                         break;
                     }
+                    if let Some(v) = h.strip_prefix("Authorization:").or_else(|| h.strip_prefix("authorization:")) {
+                        auth = v.trim().to_owned();
+                    }
                 }
                 let path = line.split_whitespace().nth(1).unwrap_or("/").split('?').next().unwrap_or("/").to_owned();
+                if path == "/api/whoami" {
+                    let ok = auth == format!("Bearer {}", *SESSION_TOKEN);
+                    let body = if ok { r#"{"user":"poc-user"}"# } else { r#"{"error":"unauthorized"}"# };
+                    let mut s = &stream;
+                    let _ = write!(
+                        s,
+                        "HTTP/1.1 {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        if ok { "200 OK" } else { "401 Unauthorized" },
+                        body.len(),
+                        body
+                    );
+                    return;
+                }
                 let rel = path.trim_start_matches('/');
                 let mut file = root.join(if rel.is_empty() { "index.html" } else { rel });
                 if rel.contains("..") || !file.is_file() {

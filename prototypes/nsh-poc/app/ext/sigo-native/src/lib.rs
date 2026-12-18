@@ -49,6 +49,11 @@ impl Sigo {
         serve::serve(root)
     }
 
+    /// The native session token a Web surface receives over the bridge (Account JWT stand-in).
+    pub fn session_token() -> String {
+        serve::SESSION_TOKEN.clone()
+    }
+
     /// Run a shell command line in pane `id` (as if typed, plus Enter). PoC harness helper.
     pub fn run(id: String, line: String) {
         panes::pane(&id).send_text(&format!("{line}\r"));

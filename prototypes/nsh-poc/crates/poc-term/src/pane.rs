@@ -105,6 +105,7 @@ impl PaneCore {
     }
 
     fn read_loop(&self) {
+        const PARSE_SLICE: usize = 16 * 1024;
         let mut buf = vec![0u8; 256 * 1024];
         loop {
             let n = self.pty.read(&mut buf);
@@ -115,11 +116,15 @@ impl PaneCore {
                 return;
             }
             let bytes = &buf[..n as usize];
-            let answers = {
+            // Parse in slices and hand the lock over fairly between them, so the render thread never
+            // waits behind a whole 256 KiB read being parsed (seq/cjk floods otherwise stall frames).
+            let mut answers = Vec::new();
+            for chunk in bytes.chunks(PARSE_SLICE) {
                 let mut st = self.state.lock();
-                st.vt.write(bytes);
-                st.vt.take_answers()
-            };
+                st.vt.write(chunk);
+                answers.extend(st.vt.take_answers());
+                parking_lot::MutexGuard::unlock_fair(st);
+            }
             if !answers.is_empty() {
                 self.pty.write_all(&answers);
             }
@@ -291,6 +296,7 @@ impl PaneRenderer {
         width: u32,
         height: u32,
         scale: f32,
+        update: bool,
     ) -> RenderStat {
         let t0 = Instant::now();
         self.ensure_gpu(device, queue, format);
@@ -313,6 +319,11 @@ impl PaneRenderer {
             st.cell_pt = (self.metrics.cell_width, self.metrics.cell_height);
             st.pad_pt = self.pad_pt;
             self.need_full = true;
+        }
+        // Over the frame budget: draw last frame's scene again and leave the pane dirty for the next frame.
+        if !update && !self.need_full && self.gpu.is_some() {
+            self.draw(encoder, view, width, height);
+            return RenderStat { total_us: t0.elapsed().as_micros() as u32, ..RenderStat::default() };
         }
         // Capture dirty rows into the renderer grid.
         let mut rows_applied = 0u32;
@@ -379,6 +390,19 @@ impl PaneRenderer {
         gpu.pane.upload_glyphs(&mut gpu.pages, &mut gpu.atlas, false);
         gpu.pane.upload_instances(&self.scene, &update);
         gpu.pane.upload_kitty(&self.metrics, false);
+        self.draw(encoder, view, width, height);
+        self.core.frames.fetch_add(1, Ordering::Relaxed);
+        RenderStat {
+            capture_us,
+            scene_us: t1.elapsed().as_micros() as u32,
+            total_us: t0.elapsed().as_micros() as u32,
+            rows: rows_applied,
+        }
+    }
+
+    fn draw(&mut self, encoder: &mut wgpu::CommandEncoder, view: &wgpu::TextureView, width: u32, height: u32) {
+        let pad = self.pad_pt * self.scale;
+        let Some(gpu) = &mut self.gpu else { return };
         let bg = self.theme.background;
         let clip = [0, 0, width, height];
         let ok = gpu.pane.prepare_draw(clip, [pad, pad], [0.0; 4], [1.0, 1.0], bg, &self.metrics);
@@ -407,14 +431,6 @@ impl PaneRenderer {
             if ok {
                 gpu.pane.record_pane(&mut pass, clip);
             }
-        }
-        let _ = &gpu.shared;
-        self.core.frames.fetch_add(1, Ordering::Relaxed);
-        RenderStat {
-            capture_us,
-            scene_us: t1.elapsed().as_micros() as u32,
-            total_us: t0.elapsed().as_micros() as u32,
-            rows: rows_applied,
         }
     }
 

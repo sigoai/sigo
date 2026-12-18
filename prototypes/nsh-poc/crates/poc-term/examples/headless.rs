@@ -27,7 +27,7 @@ fn main() {
     let mut stats = Vec::new();
     for _ in 0..3 {
         let mut enc = device.create_command_encoder(&Default::default());
-        stats.push(r.render(&device, &queue, format, &view, &mut enc, w, h, scale));
+        stats.push(r.render(&device, &queue, format, &view, &mut enc, w, h, scale, true));
         queue.submit([enc.finish()]);
     }
     println!("stats {stats:?}");

@@ -1,0 +1,9 @@
+INFO js: [sigo-poc] 1797569172311 app start
+INFO js: [sigo-poc] 1797569178919 web open requested
+INFO js: [sigo-poc] 1797569178919 shortcut mod+2
+INFO js: [sigo-poc] 1797569179142 web loadStart
+INFO js: [sigo-poc] 1797569179154 web load +235ms since open request
+INFO js: [sigo-poc] 1797569179182 web message {"kind":"ready","t":40,"bootMs":9,"navStart":1797569179142}
+INFO js: [sigo-poc] 1797569179192 web message {"kind":"session","t":49,"authed":200,"anon":401,"body":"{\"user\":\"poc-user\"}"}
+INFO js: [sigo-poc] 1797569179222 probe enter-web {"html":"<p data-blockid=\"b1fc5635-830c-47ee-9845-96f8845f74e1\">Hello from the Sigo Web surface.</p>","from":33,"to":33,"focused":true,"scrollY":0}
+INFO js: [sigo-poc] 1797569180157 web timing requestedAt=1797569178919 {"origin":1797569179142,"fcp":46,"dcl":40,"load":42}

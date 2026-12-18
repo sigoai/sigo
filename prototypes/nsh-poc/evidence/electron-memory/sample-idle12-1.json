@@ -1,0 +1,105 @@
+{
+  "scene": "idle12",
+  "index": 1,
+  "at": "2026-12-18T03:35:35.308Z",
+  "loadAvg": "{ 129.40 285.42 310.94 }",
+  "electronAppTree": [
+    {
+      "pid": 45323,
+      "ppid": 45140,
+      "comm": "/Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/node_modules/.pnpm/electron@45.4.1/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron",
+      "electronType": "Browser",
+      "electronName": null,
+      "inElectronAppTree": true,
+      "footprintMiB": 112.9237289428711,
+      "rssMiB": 144.65625
+    },
+    {
+      "pid": 45325,
+      "ppid": 45323,
+      "comm": "/Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/node_modules/.pnpm/electron@45.4.1/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Helper.app/Contents/MacOS/Electron Helper",
+      "electronType": "GPU",
+      "electronName": "GPU",
+      "inElectronAppTree": true,
+      "footprintMiB": 70.6729965209961,
+      "rssMiB": 66.75
+    },
+    {
+      "pid": 45326,
+      "ppid": 45323,
+      "comm": "/Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/node_modules/.pnpm/electron@45.4.1/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Helper.app/Contents/MacOS/Electron Helper",
+      "electronType": "Utility",
+      "electronName": "Network Service",
+      "inElectronAppTree": true,
+      "footprintMiB": 7.203926086425781,
+      "rssMiB": 28.875
+    },
+    {
+      "pid": 45338,
+      "ppid": 45323,
+      "comm": "/Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/node_modules/.pnpm/electron@45.4.1/node_modules/electron/dist/Electron.app/Contents/Frameworks/Electron Helper (Renderer).app/Contents/MacOS/Electron Helper (Renderer)",
+      "electronType": "Tab",
+      "electronName": null,
+      "inElectronAppTree": true,
+      "footprintMiB": 278.0334930419922,
+      "rssMiB": 205.75
+    }
+  ],
+  "electronSum": {
+    "footprintMiB": 468.83414459228516,
+    "rssMiB": 446.03125
+  },
+  "excludedDescendants": [
+    {
+      "pid": 45327,
+      "ppid": 45323,
+      "comm": "/Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/target/release/sigo",
+      "electronType": null,
+      "electronName": null,
+      "inElectronAppTree": false,
+      "footprintMiB": 5.625389099121094,
+      "rssMiB": 10.0625
+    }
+  ],
+  "herdrCore": {
+    "pid": 45236,
+    "footprintMiB": 4.703605651855469,
+    "rssMiB": 9.9375,
+    "ptyChildren": 13,
+    "ptyChildrenRssMiB": 47.015625
+  },
+  "electronGetAppMetrics": [
+    {
+      "pid": 45323,
+      "type": "Browser",
+      "serviceName": null,
+      "name": null,
+      "workingSetKiB": 147760,
+      "privateKiB": null
+    },
+    {
+      "pid": 45325,
+      "type": "GPU",
+      "serviceName": "GPU",
+      "name": null,
+      "workingSetKiB": 68352,
+      "privateKiB": null
+    },
+    {
+      "pid": 45326,
+      "type": "Utility",
+      "serviceName": "network.mojom.NetworkService",
+      "name": "Network Service",
+      "workingSetKiB": 29568,
+      "privateKiB": null
+    },
+    {
+      "pid": 45338,
+      "type": "Tab",
+      "serviceName": null,
+      "name": null,
+      "workingSetKiB": 210688,
+      "privateKiB": null
+    }
+  ]
+}

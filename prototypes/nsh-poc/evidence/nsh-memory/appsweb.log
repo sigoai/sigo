@@ -1,0 +1,8 @@
+INFO js: [sigo-poc] 1797569253658 app start
+INFO js: [sigo-poc] 1797569254070 web loadStart
+INFO js: [sigo-poc] 1797569254141 web load +483ms since open request
+INFO js: [sigo-poc] 1797569255183 web timing requestedAt=1797569253658 {"origin":1797569254070,"fcp":357,"dcl":219,"load":222}
+INFO js: [sigo-poc] 1797569408918 app start
+INFO js: [sigo-poc] 1797569409823 web loadStart
+INFO js: [sigo-poc] 1797569409894 web load +976ms since open request
+INFO js: [sigo-poc] 1797569410946 web timing requestedAt=1797569408918 {"origin":1797569409823,"fcp":375,"dcl":235,"load":239}

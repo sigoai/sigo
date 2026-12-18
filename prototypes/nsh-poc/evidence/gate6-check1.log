@@ -1,0 +1,5 @@
+✓ Checked sigo-native (31.2s, 2 warnings: -v shows them)
+✓ Built the Rust crate sigo-native (1m 42s, 1 warning: -v shows it)
+app/App.tsx(92,43): error TS2353: Object literal may only specify known properties, and 'shadowColor' does not exist in type 'RecursiveArray<false | ViewStyle | null | undefined> | ViewStyle'.
+error type check failed (exit status: 1)
+$NSH10 check app  116.14s user 12.75s system 94% cpu 2:16.51 total

@@ -1,0 +1,12 @@
+INFO js: [sigo-poc] 1797569324906 app start
+INFO js: [sigo-poc] 1797569325625 web loadStart
+INFO js: [sigo-poc] 1797569325651 web load +745ms since open request
+INFO js: [sigo-poc] 1797569325700 web message {"kind":"ready","t":73,"bootMs":22,"navStart":1797569325625}
+INFO js: [sigo-poc] 1797569325721 web message {"kind":"session","t":92,"authed":200,"anon":401,"body":"{\"user\":\"poc-user\"}"}
+INFO js: [sigo-poc] 1797569326703 web timing requestedAt=1797569324906 {"origin":1797569325625,"fcp":81,"dcl":76,"load":77}
+INFO js: [sigo-poc] 1797569478680 app start
+INFO js: [sigo-poc] 1797569479148 web loadStart
+INFO js: [sigo-poc] 1797569479162 web load +482ms since open request
+INFO js: [sigo-poc] 1797569479200 web message {"kind":"ready","t":49,"bootMs":16,"navStart":1797569479148}
+INFO js: [sigo-poc] 1797569479212 web message {"kind":"session","t":63,"authed":200,"anon":401,"body":"{\"user\":\"poc-user\"}"}
+INFO js: [sigo-poc] 1797569480169 web timing requestedAt=1797569478680 {"origin":1797569479148,"fcp":58,"dcl":52,"load":53}

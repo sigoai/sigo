@@ -1,6 +1,6 @@
 // PROTOTYPE (SIGO-1041): Sigo desktop workbench shell on nsh. Shell UI only (tabs, pane chrome,
 // palette, Web surface host); terminal bytes, VT, rendering and input live in Rust (`sigo-native`).
-import { gpuView, keymap, mount, nativeComponent, type NativeComponentRef, signal, Text, View, WebView } from "nsh";
+import { gpuView, keymap, mount, nativeComponent, type NativeComponentRef, signal, Text, View, WebView, type WebViewRef } from "nsh";
 import { Popover } from "nsh/base";
 import { Window } from "nsh/desktop";
 import { Sigo } from "sigo-native";
@@ -15,6 +15,21 @@ const startTab = Number(Sigo.env("SIGO_POC_TAB") || "0");
 const tabs = ["Terminals", "Web"] as const;
 const active = signal(startTab);
 const palette = signal(false);
+// First Web surface opens lazily (SIGO_POC_WEB_LAZY=1) so its open time can be measured from the request.
+const webLazy = Sigo.env("SIGO_POC_WEB_LAZY") === "1";
+const webMounted = signal(!webLazy || startTab === 1);
+let webOpenRequestedAt = webLazy ? 0 : Date.now();
+let web: WebViewRef | undefined;
+const probe = (why: string) => {
+  web?.evaluate("typeof window.sigoProbe === 'function' ? window.sigoProbe() : JSON.stringify({ title: document.title, root: document.getElementById('root')?.childElementCount ?? null, hasFocus: document.hasFocus(), active: document.activeElement?.tagName })", { timeout: 3000 })
+    .then((r) => log(`probe ${why} ${String(r.value)}`), (e) => log(`probe ${why} failed ${e?.code ?? e}`));
+};
+const switchTab = (i: number) => {
+  if (i === 1 && !webMounted()) { webOpenRequestedAt = Date.now(); log("web open requested"); webMounted.set(true); }
+  if (active() === 1 && i !== 1) probe("leave-web");
+  active.set(i);
+  if (i === 1) setTimeout(() => probe("enter-web"), 300);
+};
 const log = (msg: string) => console.log(`[sigo-poc] ${Date.now()} ${msg}`);
 
 function Pane(props: { id: string }) {
@@ -53,13 +68,13 @@ function App() {
   keymap.bind("mod+k", () => { palette.set(!palette()); log("shortcut mod+k"); }, { when: "always" });
   keymap.bind("mod+w", () => log("shortcut mod+w"), { when: "always" });
   for (let i = 1; i <= 9; i++)
-    keymap.bind(`mod+${i}`, () => { if (i <= tabs.length) active.set(i - 1); log(`shortcut mod+${i}`); }, { when: "always" });
+    keymap.bind(`mod+${i}`, () => { if (i <= tabs.length) switchTab(i - 1); log(`shortcut mod+${i}`); }, { when: "always" });
   return (
     <View style={{ flex: 1, backgroundColor: "#151515" }}>
       <View style={{ height: 34, flexDirection: "row", alignItems: "center", gap: 4, paddingLeft: 80 }}>
         {tabs.map((name, i) => (
           <Text
-            onPress={() => active.set(i)}
+            onPress={() => switchTab(i)}
             style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 6, color: "#dddddd",
               backgroundColor: active() === i ? "#333333" : "transparent" }}
           >
@@ -79,13 +94,26 @@ function App() {
           <Grid />
         </View>
         <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, visibility: active() === 1 ? "visible" : "hidden" }}>
-          <WebView
-            src={webUrl}
-            style={{ flex: 1 }}
-            onLoadStart={() => log("web loadStart")}
-            onLoad={() => log("web load")}
-            onMessage={(e) => log(`web message ${e.data}`)}
-          />
+          {webMounted() ? (
+            <WebView
+              ref={(r) => { web = r; }}
+              src={webUrl}
+              style={{ flex: 1 }}
+              onLoadStart={() => log("web loadStart")}
+              onLoad={() => {
+                log(`web load +${Date.now() - webOpenRequestedAt}ms since open request`);
+                setTimeout(() => {
+                  web?.evaluate("JSON.stringify({ origin: performance.timeOrigin, fcp: performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? null, dcl: performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd ?? null, load: performance.getEntriesByType('navigation')[0]?.loadEventEnd ?? null })", { timeout: 3000 })
+                    .then((r) => log(`web timing requestedAt=${webOpenRequestedAt} ${String(r.value)}`), (e) => log(`web timing failed ${e?.code ?? e}`));
+                }, 1000);
+              }}
+              onMessage={(e) => {
+                log(`web message ${e.data}`);
+                // Shared sign-in: once the page's bridge listener is up, hand it the natively held session token.
+                if (String(e.data).includes('"kind":"ready"')) web?.postMessage(JSON.stringify({ kind: "session", token: Sigo.sessionToken() }));
+              }}
+            />
+          ) : null}
         </View>
         {palette() ? (
           <View style={{ position: "absolute", top: 40, left: 200, right: 200, padding: 16, borderRadius: 10,
@@ -99,4 +127,10 @@ function App() {
 }
 
 log("app start");
+const statsEvery = Number(Sigo.env("SIGO_POC_STATS_MS") || "0");
+if (statsEvery > 0)
+  setInterval(() => {
+    log(`stats ${Sigo.stats()}`);
+    Sigo.resetStats();
+  }, statsEvery);
 mount(() => <Window id="main">{App}</Window>);

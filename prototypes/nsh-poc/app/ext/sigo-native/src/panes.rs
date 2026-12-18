@@ -9,6 +9,9 @@ use poc_term::PaneCore;
 static PANES: LazyLock<Mutex<HashMap<String, Arc<PaneCore>>>> = LazyLock::new(Default::default);
 /// Render CPU time samples per pane (us), drained by `stats_json`.
 pub static RENDER_US: LazyLock<Mutex<HashMap<String, Vec<u32>>>> = LazyLock::new(Default::default);
+/// Gaps between consecutive renders of a pane (us) and the last render instant.
+static GAPS: LazyLock<Mutex<HashMap<String, (Option<std::time::Instant>, Vec<u32>)>>> = LazyLock::new(Default::default);
+static WINDOW_START: LazyLock<Mutex<std::time::Instant>> = LazyLock::new(|| Mutex::new(std::time::Instant::now()));
 
 pub fn pane(id: &str) -> Arc<PaneCore> {
     let mut panes = PANES.lock();
@@ -46,22 +49,94 @@ fn workload(id: &str) -> Option<String> {
     })
 }
 
-pub fn record(id: &str, us: u32) {
+/// Terminal font size in points (SIGO_POC_FONT_PT, default 14 like the ADR-0019 runs).
+pub fn font_pt() -> f32 {
+    std::env::var("SIGO_POC_FONT_PT").ok().and_then(|v| v.parse().ok()).unwrap_or(14.0)
+}
+
+/// Render-thread work per display frame: all panes render serially on nsh's render thread, so
+/// renders closer than 2 ms apart belong to the same frame and their CPU times add up.
+static FRAME_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+thread_local! {
+    static FRAME_ACC: std::cell::Cell<(Option<std::time::Instant>, u32)> = const { std::cell::Cell::new((None, 0)) };
+}
+
+static SKIPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A budget-skipped pane redraw: counts toward the frame's render-thread time but not the pane's updates.
+fn add_frame_time(us: u32) {
+    let start = std::time::Instant::now() - std::time::Duration::from_micros(u64::from(us));
+    FRAME_ACC.with(|acc| {
+        let (last_end, sum) = acc.get();
+        match last_end {
+            Some(end) if start.saturating_duration_since(end).as_micros() < 2000 => acc.set((Some(std::time::Instant::now()), sum + us)),
+            _ => {
+                if last_end.is_some() {
+                    FRAME_US.lock().push(sum);
+                }
+                acc.set((Some(std::time::Instant::now()), us));
+            }
+        }
+    });
+}
+
+pub fn record_skip(us: u32) {
+    SKIPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    add_frame_time(us);
+}
+
+static CAPTURE_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+
+pub fn record(id: &str, us: u32, capture_us: u32) {
+    CAPTURE_US.lock().push(capture_us);
+    add_frame_time(us);
     RENDER_US.lock().entry(id.to_owned()).or_default().push(us);
+    let now = std::time::Instant::now();
+    let mut gaps = GAPS.lock();
+    let e = gaps.entry(id.to_owned()).or_default();
+    if let Some(last) = e.0 {
+        e.1.push(now.duration_since(last).as_micros() as u32);
+    }
+    e.0 = Some(now);
 }
 
 pub fn reset_stats() {
     RENDER_US.lock().clear();
+    for e in GAPS.lock().values_mut() {
+        e.1.clear();
+    }
+    *WINDOW_START.lock() = std::time::Instant::now();
+    FRAME_US.lock().clear();
+    CAPTURE_US.lock().clear();
+    SKIPS.store(0, std::sync::atomic::Ordering::Relaxed);
 }
 
 pub fn stats_json() -> String {
     let panes = PANES.lock();
     let times = RENDER_US.lock();
+    let gaps = GAPS.lock();
+    let secs = WINDOW_START.lock().elapsed().as_secs_f64();
     let mut out = serde_json::Map::new();
+    out.insert("windowSecs".into(), serde_json::json!(secs));
+    let mut f = FRAME_US.lock().clone();
+    f.sort_unstable();
+    let fp = |q: f64| f.get(((f.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0);
+    let mut c = CAPTURE_US.lock().clone();
+    c.sort_unstable();
+    let cp = |q: f64| c.get(((c.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0);
+    out.insert("skips".into(), serde_json::json!(SKIPS.load(std::sync::atomic::Ordering::Relaxed)));
+    out.insert("capture".into(), serde_json::json!({ "n": c.len(), "p50us": cp(0.5), "p95us": cp(0.95), "maxus": c.last().copied().unwrap_or(0) }));
+    out.insert(
+        "renderThread".into(),
+        serde_json::json!({ "frames": f.len(), "frameP50us": fp(0.5), "frameP95us": fp(0.95), "frameP99us": fp(0.99), "frameMaxus": f.last().copied().unwrap_or(0) }),
+    );
     for (id, p) in panes.iter() {
         let mut t = times.get(id).cloned().unwrap_or_default();
         t.sort_unstable();
         let pct = |q: f64| t.get(((t.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0);
+        let mut g = gaps.get(id).map(|e| e.1.clone()).unwrap_or_default();
+        g.sort_unstable();
+        let gp = |q: f64| g.get(((g.len() as f64 - 1.0) * q).round() as usize).copied().unwrap_or(0);
         out.insert(
             id.clone(),
             serde_json::json!({
@@ -71,6 +146,9 @@ pub fn stats_json() -> String {
                 "renderP50us": pct(0.5),
                 "renderP95us": pct(0.95),
                 "renderMaxus": t.last().copied().unwrap_or(0),
+                "fps": t.len() as f64 / secs.max(0.001),
+                "gapP50us": gp(0.5),
+                "gapP95us": gp(0.95),
             }),
         );
     }
