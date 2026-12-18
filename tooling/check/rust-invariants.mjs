@@ -849,7 +849,6 @@ export function validateCargoDagGraph({ crates }) {
   return violations;
 }
 
-
 /** Layer 3 domain crate roots expose only a minimal facade, never internal store/rpc modules. */
 function checkFacadeEncapsulation({ crates, path, read }) {
   const violations = [];
