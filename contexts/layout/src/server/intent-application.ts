@@ -5,6 +5,7 @@ import {
   layoutIds,
   paneTerminals,
   type LayoutIntent,
+  type SplitDirection,
   type LayoutNode,
   type LayoutSnapshot,
   type LayoutSpace,
@@ -39,7 +40,7 @@ export interface PaneEdit {
   kind: "split-pane" | "open-file-pane" | "close-pane";
   id?: string;
   paneId: string;
-  direction?: "right" | "down";
+  direction?: SplitDirection;
   terminal?: string;
   path?: string;
   title?: string | undefined;
@@ -59,17 +60,13 @@ export function editPane(node: LayoutNode, intent: PaneEdit): LayoutNode | null 
       if (!intent.terminal) return undefined;
       nextPane = pane(paneId, intent.terminal, intent.title);
     }
+    const { direction = "right" } = intent;
+    const added = { ...nextPane, ...(weight !== undefined && { size: { weight } }) };
     return {
       id: groupId,
-      type: intent.direction === "down" ? "column" : "row",
+      type: direction === "down" || direction === "up" ? "column" : "row",
       ...(weight !== undefined && { size: { weight } }),
-      children: [
-        node,
-        {
-          ...nextPane,
-          ...(weight !== undefined && { size: { weight } }),
-        },
-      ],
+      children: direction === "left" || direction === "up" ? [added, node] : [node, added],
     };
   }
   if ((node.type !== "row" && node.type !== "column") || !node.children) return undefined;
@@ -203,7 +200,8 @@ function withSpace(
 }
 
 export type AppliedIntent =
-  | Exclude<LayoutIntent, { kind: "create-terminal" }>
+  // The Rust Host daemon applies `restore-closed`, because it has to ask core which terminals are live.
+  | Exclude<LayoutIntent, { kind: "create-terminal" | "restore-closed" }>
   | (Extract<LayoutIntent, { kind: "split-pane" }> & { title?: string });
 
 /**

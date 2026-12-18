@@ -3,6 +3,7 @@
 // Space naming and Pane-tree queries (contract/spaces.ts).
 
 export {
+  closedSpaceSchema,
   layoutBlockContentSchema,
   layoutFileContentSchema,
   layoutVersionSchema,
@@ -39,6 +40,7 @@ export {
   type MovePaneTarget,
   type MovePaneZone,
   type NewWorktree,
+  type SplitDirection,
   type TerminalLaunch,
   type TerminalPlacement,
 } from "./contract/intents.ts";
@@ -54,6 +56,8 @@ export {
   readLayoutEvents,
   type AgentAvailability,
   type LayoutEdit,
+  type LayoutReceipt,
+  type LayoutRestored,
   type LayoutReleaseFailure,
   type LayoutStreamEvent,
 } from "./contract/protocol.ts";

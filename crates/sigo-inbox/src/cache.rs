@@ -242,6 +242,7 @@ mod tests {
                 cwd: None,
                 request: None,
                 mark: InboxMark::default(),
+                permission: None,
             },
             InboxEntry {
                 reference: TerminalReference::try_new(
@@ -265,6 +266,7 @@ mod tests {
                 cwd: None,
                 request: None,
                 mark: InboxMark::default(),
+                permission: None,
             },
         ];
 

@@ -2,7 +2,10 @@ import { topicCursorSchema } from "@sigo/relay/contract";
 import { z } from "zod";
 
 import { conversationDisplaySnapshotSchema } from "../offline-display.ts";
-import { conversationUnavailableReasonSchema } from "./availability.ts";
+import {
+  conversationNeedsTerminalReasonSchema,
+  conversationUnavailableReasonSchema,
+} from "./availability.ts";
 import { conversationEntrySchema } from "./entry.ts";
 import {
   configOptionsSchema,
@@ -16,6 +19,7 @@ import {
   conversationStopFailureSchema,
   conversationsEndReasonSchema,
   conversationsErrorCodeSchema,
+  MAX_CONVERSATION_MESSAGE_CHARS,
   requestIdSchema,
 } from "./protocol-schemas.ts";
 
@@ -27,7 +31,6 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       conversationId: z.ZodString;
       entries: z.ZodArray<typeof conversationEntrySchema>;
       more: z.ZodOptional<z.ZodLiteral<true>>;
-      images: z.ZodOptional<z.ZodLiteral<false>>;
       configFollows: z.ZodOptional<z.ZodLiteral<true>>;
       cursor: z.ZodOptional<typeof topicCursorSchema>;
       from: z.ZodOptional<typeof topicCursorSchema>;
@@ -77,6 +80,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       op: z.ZodLiteral<"send_failed">;
       seq: z.ZodNumber;
       reason: typeof conversationSendFailureSchema;
+      draft: z.ZodOptional<z.ZodString>;
     }>,
     z.ZodObject<{ id: z.ZodNumber; op: z.ZodLiteral<"stopped">; seq: z.ZodNumber }>,
     z.ZodObject<{
@@ -135,6 +139,12 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
       seq: z.ZodNumber;
       reason: typeof conversationAnswerFailureSchema;
     }>,
+    z.ZodObject<{
+      id: z.ZodNumber;
+      op: z.ZodLiteral<"needs_terminal">;
+      active: z.ZodBoolean;
+      reason: z.ZodOptional<typeof conversationNeedsTerminalReasonSchema>;
+    }>,
   ]
 > = z.discriminatedUnion("op", [
   z.object({
@@ -144,8 +154,6 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     entries: z.array(conversationEntrySchema),
     /** Earlier entries exist; `older` pages them in. */
     more: z.literal(true).optional(),
-    /** The agent takes no images (a Chat bridge whose agent does not declare image input), so Chat attaches none. */
-    images: z.literal(false).optional(),
     /** Initial settings follow immediately in their own frame so the entries keep their full byte budget. */
     configFollows: z.literal(true).optional(),
     cursor: topicCursorSchema.optional(),
@@ -186,6 +194,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("send_failed"),
     seq: requestIdSchema,
     reason: conversationSendFailureSchema,
+    draft: z.string().max(MAX_CONVERSATION_MESSAGE_CHARS).optional(),
   }),
   z.object({ id: requestIdSchema, op: z.literal("stopped"), seq: requestIdSchema }),
   z.object({
@@ -207,7 +216,7 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     seq: requestIdSchema,
     reason: conversationImageFailureSchema,
   }),
-  /** Claude Code's built-in commands first, then the user's own, or a Chat bridge agent's; empty for other agents. */
+  /** Claude Code's built-in commands first, then the user's own; empty for other agents. */
   z.object({
     id: requestIdSchema,
     op: z.literal("commands"),
@@ -249,6 +258,13 @@ export const conversationsResponseSchema: z.ZodDiscriminatedUnion<
     op: z.literal("answer_failed"),
     seq: requestIdSchema,
     reason: conversationAnswerFailureSchema,
+  }),
+  /** The terminal TUI entered or exited a state Chat cannot safely drive (ADR-0086, SIGO-1035). */
+  z.object({
+    id: requestIdSchema,
+    op: z.literal("needs_terminal"),
+    active: z.boolean(),
+    reason: conversationNeedsTerminalReasonSchema.optional(),
   }),
 ]);
 export type ConversationsResponse = z.infer<typeof conversationsResponseSchema>;

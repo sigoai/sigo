@@ -235,7 +235,7 @@ function createWorkerFixture({ relayValue = "v1" } = {}) {
       return spawnSync(VITEST_BIN, ["run", "apps/server/test/worker-bundle.test.mjs"], {
         cwd: root,
         encoding: "utf8",
-        env: { ...process.env, ...extraEnv },
+        env: isolatedTurboEnv(extraEnv),
       });
     },
     readBuildLog() {
@@ -246,6 +246,16 @@ function createWorkerFixture({ relayValue = "v1" } = {}) {
       }
     },
   };
+}
+
+function isolatedTurboEnv(extraEnv = {}) {
+  const env = { ...process.env, ...extraEnv };
+  // Never hit or pollute CI's shared remote Turbo cache from isolated fixture tests.
+  delete env.TURBO_API;
+  delete env.TURBO_TOKEN;
+  delete env.TURBO_TEAM;
+  delete env.TURBO_REMOTE_CACHE_SIGNATURE_KEY;
+  return env;
 }
 
 describe("Worker build globalSetup", () => {
@@ -266,7 +276,7 @@ describe("Worker build globalSetup", () => {
     const fixture = createWorkerFixture({ relayValue: "cached-v1" });
 
     // Simulate an external `pnpm build` / outer turbo task with NODE_ENV unset.
-    const externalEnv = { ...process.env };
+    const externalEnv = isolatedTurboEnv();
     delete externalEnv.NODE_ENV;
     delete externalEnv.TURBO_FORCE;
     delete externalEnv.TURBO_CACHE;

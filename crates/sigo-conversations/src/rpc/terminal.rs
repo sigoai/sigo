@@ -11,20 +11,21 @@ use sigo_protocol::conversations::v1::{
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_types::sync::MutexExt;
 
-use crate::claude::{claude_suggestion, resolve_claude_conversation};
-use crate::codex::{codex_report_path, resolve_codex_conversation};
+use crate::adapter::{
+    AnswerContext, ChatAdapterRegistry, ResolvedConversation, TerminalFacts,
+};
 use crate::ports::{
     ChatHandlerHolder, ConversationCaller, Conversations, ConversationsConfig, NativeCallerInput,
-    NativeCallerPane, TerminalFacts, TerminalInputPort,
+    NativeCallerPane, TerminalInputPort,
 };
 use crate::time::parse_iso_unix_ms;
-use crate::{CLAUDE_CODE_APP, CODEX_APP};
 
 pub(crate) const ANSWER_KEY_PAUSE_MS: u64 = 250;
 
 pub(crate) async fn resolve_caller_context(
     config: &ConversationsConfig,
     terminal: &Arc<dyn TerminalInputPort>,
+    chat_adapters: &Arc<ChatAdapterRegistry>,
     input: NativeCallerInput,
 ) -> (GetCallerContextResponse, Option<u64>) {
     let Some(environment_id) = input.environment_id else {
@@ -44,7 +45,8 @@ pub(crate) async fn resolve_caller_context(
             core_id: pane.core_id.as_str().to_owned(),
             terminal_id: pane.terminal_id.as_str().to_owned(),
         };
-        response.conversation = caller_conversation(config, terminal, &pane, &terminal_ref).await;
+        response.conversation =
+            caller_conversation(config, terminal, chat_adapters, &pane, &terminal_ref).await;
         response.terminal = Some(terminal_ref);
         pane_created_at = pane.created_at;
     }
@@ -54,16 +56,18 @@ pub(crate) async fn resolve_caller_context(
 pub(crate) async fn caller_conversation(
     config: &ConversationsConfig,
     terminal_port: &Arc<dyn TerminalInputPort>,
+    chat_adapters: &Arc<ChatAdapterRegistry>,
     pane: &NativeCallerPane,
     terminal: &TerminalRef,
 ) -> Option<CallerConversation> {
     let facts = terminal_port.resolve_terminal_facts(terminal).await?;
-    conversation_from_facts(config, pane, &facts).await
+    conversation_from_facts(config, pane, chat_adapters, &facts).await
 }
 
 pub(crate) async fn conversation_from_facts(
     config: &ConversationsConfig,
     pane: &NativeCallerPane,
+    chat_adapters: &Arc<ChatAdapterRegistry>,
     facts: &TerminalFacts,
 ) -> Option<CallerConversation> {
     let agent = facts.app.clone()?;
@@ -73,29 +77,14 @@ pub(crate) async fn conversation_from_facts(
     {
         return None;
     }
-    let id = match agent.as_str() {
-        CLAUDE_CODE_APP => {
-            let pid = facts.pid?;
-            let claude_home = config.claude_home.clone();
-            tokio::task::spawn_blocking(move || {
-                resolve_claude_conversation(&claude_home, Some(pid))
-            })
-            .await
-            .ok()?
-            .ok()?
-            .session_id
-        }
-        CODEX_APP => {
-            let path = codex_report_path(&config.codex_reports_dir, facts.codex_chat.as_deref()?)?;
-            tokio::task::spawn_blocking(move || resolve_codex_conversation(&path))
-                .await
-                .ok()?
-                .ok()?
-                .session_id
-        }
-        _ => return None,
-    };
-    Some(CallerConversation { agent, id })
+    let paths = config.adapter_paths();
+    match chat_adapters.resolve(facts, &paths).await {
+        ResolvedConversation::Open(session) => Some(CallerConversation {
+            agent,
+            id: session.conversation_id,
+        }),
+        ResolvedConversation::NotStarted | ResolvedConversation::Unavailable(_) => None,
+    }
 }
 
 pub(crate) fn caller_may_control(service: &Conversations, caller: &ConversationCaller) -> bool {
@@ -134,13 +123,17 @@ pub(crate) async fn stop_agent_turn(
 pub(crate) async fn read_terminal_suggestion(
     terminal: &Arc<dyn TerminalInputPort>,
     reference: &TerminalRef,
+    adapter: &Arc<dyn crate::ChatAdapter>,
 ) -> Option<String> {
+    if !adapter.supports_suggestion() {
+        return None;
+    }
     let facts = terminal.resolve_terminal_facts(reference).await?;
-    if facts.remote_machine || facts.app.as_deref() != Some(CLAUDE_CODE_APP) {
+    if facts.remote_machine {
         return None;
     }
     let text = terminal.read_terminal_text(reference).await?;
-    claude_suggestion(&text)
+    adapter.suggestion(&text)
 }
 
 #[derive(Debug, Clone)]
@@ -199,44 +192,56 @@ pub(crate) async fn answer_open_question(
     ) else {
         return Err(AnswerFailureReason::Stale);
     };
-
-    let mut pressed = 0usize;
-    let result = async {
-        for key in keys {
-            if pressed > 0 {
-                tokio::time::sleep(Duration::from_millis(ANSWER_KEY_PAUSE_MS)).await;
-            }
-            let still_asked = asked_by_sub
+    let Some(session) = service.terminal.live_core_session(reference).await else {
+        service.inbox.restore_answer_handler(reference, claim);
+        return Err(AnswerFailureReason::Unavailable);
+    };
+    let Some(adapter) = service
+        .terminal
+        .resolve_terminal_facts(reference)
+        .await
+        .and_then(|f| f.app.as_deref().and_then(|app| service.chat_adapters.get(app)))
+    else {
+        service.inbox.restore_answer_handler(reference, claim);
+        return Err(AnswerFailureReason::Unavailable);
+    };
+    let asked_map = Arc::clone(asked_by_sub);
+    let entry_owned = entry.to_owned();
+    let terminal = Arc::clone(&service.terminal);
+    let reference_owned = reference.clone();
+    let still_open = Box::new(move || {
+        let asked_map = Arc::clone(&asked_map);
+        let entry = entry_owned.clone();
+        let terminal = Arc::clone(&terminal);
+        let reference = reference_owned.clone();
+        Box::pin(async move {
+            let still_asked = asked_map
                 .lock_unpoisoned()
                 .get(&sub_id)
                 .is_some_and(|a| a.entry == entry);
-            let still_working = still_asked
-                && service
-                    .terminal
-                    .resolve_terminal_facts(reference)
+            still_asked
+                && terminal
+                    .resolve_terminal_facts(&reference)
                     .await
-                    .is_some_and(|f| f.working);
-            if !still_working {
-                return Err(AnswerFailureReason::Stale);
-            }
-            match service.terminal.press_answer_key(reference, key).await {
-                Ok(()) => pressed += 1,
-                Err(crate::ports::AnswerKeyFailure::Unknown) => {
-                    return Err(AnswerFailureReason::Unknown);
-                }
-                Err(crate::ports::AnswerKeyFailure::Unavailable) => {
-                    return Err(AnswerFailureReason::Unavailable);
-                }
-            }
-        }
-        Ok(())
-    }
-    .await;
-
-    if pressed > 0 {
+                    .is_some_and(|f| f.working())
+        }) as crate::adapter::BoxFuture<'static, bool>
+    });
+    let outcome = adapter
+        .answer(AnswerContext {
+            session: &session,
+            terminal_address: &reference.terminal_id,
+            entry_id: entry,
+            keys,
+            still_open,
+        })
+        .await;
+    if outcome.pressed > 0 {
         service.inbox.credit_chat_handler(reference, holder);
     } else {
         service.inbox.restore_answer_handler(reference, claim);
     }
-    result
+    outcome.result
 }
+
+#[allow(dead_code)]
+fn _unused(_: Duration) {}

@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:da3a9a29e1cf5f80`
+- Source hash: `sha256:d0f6bfeae0296512`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -150,7 +150,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Needs you”
 - “claude — SIGO-13 wrap-up”
 - “Waiting for reply · sigo”
-- “⌘J”
 - “Terminal”
 - “Favorites”
 - “B”

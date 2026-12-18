@@ -1,9 +1,10 @@
-//! Opens Claude, Codex, and bridge conversation feeds for an active subscription.
+//! Opens agent conversation feeds through the unified [`ChatAdapterRegistry`].
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use sigo_protocol::conversations::v1::{
-    ChannelErrorCode, ChannelResponse, ErrorEvent, NotStartedEvent, UnavailableEvent,
+    ChannelErrorCode, ChannelResponse, ConfigEvent, NotStartedEvent, UnavailableEvent,
     UnavailableReason, channel_response,
 };
 use sigo_protocol::terminals::v1::TerminalRef;
@@ -11,21 +12,31 @@ use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::bridge::connect_bridge_feed;
-use crate::chat_bridge::bridge_agent_for_app;
-use crate::claude::{resolve_claude_conversation, start_claude_feed};
-use crate::codex::{codex_report_path, resolve_codex_conversation, start_codex_feed};
-use crate::feed::{FeedEvent, OpenFeed};
-use crate::hooks::claude_permission_path;
+use crate::adapter::{
+    ChatAdapter, FeedEvent, OpenFeed, ReadFeedRequest, ResolvedWithAdapter,
+};
 use crate::ports::Conversations;
-use crate::{ANTIGRAVITY_APP, CLAUDE_CODE_APP, CODEX_APP, CONVERSATIONS_OPEN_LATEST_COUNT};
+use crate::CONVERSATIONS_OPEN_LATEST_COUNT;
 
 const NOT_STARTED_POLL_INTERVAL: Duration = Duration::from_millis(1000);
 
 pub(crate) enum InternalEvent {
-    FeedOpened { id: u64, feed: OpenFeed },
-    OpenFinished { id: u64 },
-    Feed { id: u64, event: FeedEvent },
+    NotStarted {
+        id: u64,
+        adapter: Arc<dyn ChatAdapter>,
+    },
+    FeedOpened {
+        id: u64,
+        adapter: Arc<dyn ChatAdapter>,
+        feed: OpenFeed,
+    },
+    OpenFinished {
+        id: u64,
+    },
+    Feed {
+        id: u64,
+        event: FeedEvent,
+    },
 }
 
 pub(crate) fn is_not_started_reason(reason: UnavailableReason) -> bool {
@@ -47,7 +58,8 @@ pub(crate) struct OpenTaskConfig {
 }
 
 pub(crate) async fn run_open_subscription(mut cfg: OpenTaskConfig) {
-    let mut told: Option<&'static str> = None;
+    let mut told_not_started = false;
+    let mut last_config: Vec<sigo_protocol::conversations::v1::ConfigOption> = Vec::new();
     loop {
         if *cfg.cancel_rx.borrow() {
             return;
@@ -60,9 +72,11 @@ pub(crate) async fn run_open_subscription(mut cfg: OpenTaskConfig) {
         else {
             let _ = cfg.out_tx.send(ChannelResponse {
                 id: cfg.id,
-                payload: Some(channel_response::Payload::Error(ErrorEvent {
-                    code: ChannelErrorCode::TerminalNotFound as i32,
-                })),
+                payload: Some(channel_response::Payload::Error(
+                    sigo_protocol::conversations::v1::ErrorEvent {
+                        code: ChannelErrorCode::TerminalNotFound as i32,
+                    },
+                )),
             });
             let _ = cfg
                 .internal_tx
@@ -72,186 +86,152 @@ pub(crate) async fn run_open_subscription(mut cfg: OpenTaskConfig) {
         if *cfg.cancel_rx.borrow() {
             return;
         }
-        if facts.remote_machine {
-            send_unavailable(&cfg.out_tx, cfg.id, UnavailableReason::MachineTarget);
-            let _ = cfg
-                .internal_tx
-                .send(InternalEvent::OpenFinished { id: cfg.id });
-            return;
-        }
-        let Some(app) = facts.app.as_deref() else {
-            send_unavailable(&cfg.out_tx, cfg.id, UnavailableReason::NotAgentTerminal);
-            let _ = cfg
-                .internal_tx
-                .send(InternalEvent::OpenFinished { id: cfg.id });
-            return;
-        };
-
-        let resolved: Result<OpenFeed, UnavailableReason> = match app {
-            CLAUDE_CODE_APP => {
-                let ch = cfg.service.config.claude_home.clone();
-                let pid = facts.pid;
-                let res =
-                    tokio::task::spawn_blocking(move || resolve_claude_conversation(&ch, pid))
-                        .await
-                        .unwrap_or(Err(UnavailableReason::InvalidTranscriptFile));
-                match res {
-                    Ok(conv) => {
-                        let (ftx, mut frx) = mpsc::unbounded_channel();
-                        let forward_tx = cfg.internal_tx.clone();
-                        let sub_id = cfg.id;
-                        let forward_tasks = cfg.tasks.clone();
-                        let forward_cancel = cfg.channel_cancel.clone();
-                        forward_tasks.spawn(async move {
-                            loop {
-                                tokio::select! {
-                                    biased;
-                                    () = forward_cancel.cancelled() => break,
-                                    maybe = frx.recv() => {
-                                        let Some(ev) = maybe else { break; };
-                                        if forward_tx
-                                            .send(InternalEvent::Feed {
-                                                id: sub_id,
-                                                event: ev,
-                                            })
-                                            .is_err()
-                                        {
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        });
-                        let permission_path = facts.claude_chat.as_deref().and_then(|token| {
-                            claude_permission_path(&cfg.service.config.codex_reports_dir, token)
-                        });
-                        start_claude_feed(
-                            cfg.service.config.claude_home.clone(),
-                            conv,
-                            permission_path,
-                            CONVERSATIONS_OPEN_LATEST_COUNT,
-                            NOT_STARTED_POLL_INTERVAL,
-                            ftx,
-                        )
-                        .await
-                        .map_err(|_| UnavailableReason::TranscriptNotFound)
-                    }
-                    Err(reason) => Err(reason),
-                }
-            }
-            CODEX_APP => {
-                let report_path = facts.codex_chat.as_deref().and_then(|token| {
-                    codex_report_path(&cfg.service.config.codex_reports_dir, token)
-                });
-                let Some(report_path) = report_path else {
-                    send_unavailable(&cfg.out_tx, cfg.id, UnavailableReason::NotLaunchedBySigo);
-                    let _ = cfg
-                        .internal_tx
-                        .send(InternalEvent::OpenFinished { id: cfg.id });
-                    return;
-                };
-                let rp = report_path.clone();
-                let res = tokio::task::spawn_blocking(move || resolve_codex_conversation(&rp))
-                    .await
-                    .unwrap_or(Err(UnavailableReason::UnreadableTranscript));
-                match res {
-                    Ok(report) => {
-                        let (ftx, mut frx) = mpsc::unbounded_channel();
-                        let forward_tx = cfg.internal_tx.clone();
-                        let sub_id = cfg.id;
-                        let forward_tasks = cfg.tasks.clone();
-                        let forward_cancel = cfg.channel_cancel.clone();
-                        forward_tasks.spawn(async move {
-                            loop {
-                                tokio::select! {
-                                    biased;
-                                    () = forward_cancel.cancelled() => break,
-                                    maybe = frx.recv() => {
-                                        let Some(ev) = maybe else { break; };
-                                        if forward_tx
-                                            .send(InternalEvent::Feed {
-                                                id: sub_id,
-                                                event: ev,
-                                            })
-                                            .is_err()
-                                        {
-                                            break;
-                                        }
-                                    }
-                                }
-                            }
-                        });
-                        start_codex_feed(
-                            report_path,
-                            report,
-                            CONVERSATIONS_OPEN_LATEST_COUNT,
-                            NOT_STARTED_POLL_INTERVAL,
-                            ftx,
-                        )
-                        .await
-                        .map_err(|_| UnavailableReason::TranscriptNotFound)
-                    }
-                    Err(reason) => Err(reason),
-                }
-            }
-            ANTIGRAVITY_APP => Err(UnavailableReason::NotLaunchedBySigo),
-            other if bridge_agent_for_app(Some(other)).is_some() => match facts.pid {
-                Some(pid) => {
-                    let socket_path = cfg.service.config.bridges_dir.join(format!("{pid}.sock"));
-                    connect_bridge_feed(&socket_path, CONVERSATIONS_OPEN_LATEST_COUNT).await
-                }
-                None => Err(UnavailableReason::NotLaunchedBySigo),
-            },
-            _ => Err(UnavailableReason::UnsupportedAgent),
-        };
-
+        let paths = cfg.service.config.adapter_paths();
+        let outcome = cfg
+            .service
+            .chat_adapters
+            .resolve_with_adapter(&facts, &paths)
+            .await;
         if *cfg.cancel_rx.borrow() {
             return;
         }
-
-        match resolved {
-            Ok(mut feed) => {
-                if feed.unreadable {
-                    feed.stop();
-                    send_unavailable(&cfg.out_tx, cfg.id, UnavailableReason::UnreadableTranscript);
-                    let _ = cfg
-                        .internal_tx
-                        .send(InternalEvent::OpenFinished { id: cfg.id });
+        match outcome {
+            ResolvedWithAdapter::Open { adapter, session } => {
+                let (ftx, mut frx) = mpsc::unbounded_channel();
+                let forward_tx = cfg.internal_tx.clone();
+                let sub_id = cfg.id;
+                let forward_tasks = cfg.tasks.clone();
+                let forward_cancel = cfg.channel_cancel.clone();
+                forward_tasks.spawn(async move {
+                    loop {
+                        tokio::select! {
+                            biased;
+                            () = forward_cancel.cancelled() => break,
+                            maybe = frx.recv() => {
+                                let Some(ev) = maybe else { break; };
+                                if forward_tx
+                                    .send(InternalEvent::Feed { id: sub_id, event: ev })
+                                    .is_err()
+                                {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                });
+                let read_result = adapter
+                    .read(ReadFeedRequest {
+                        terminal: facts.clone(),
+                        resolved: session,
+                        paths: paths.clone(),
+                        latest_count: CONVERSATIONS_OPEN_LATEST_COUNT,
+                        poll_interval: NOT_STARTED_POLL_INTERVAL,
+                        event_tx: ftx,
+                    })
+                    .await;
+                if *cfg.cancel_rx.borrow() {
+                    if let Ok(mut feed) = read_result {
+                        feed.stop();
+                    }
                     return;
                 }
-                let _ = cfg
-                    .internal_tx
-                    .send(InternalEvent::FeedOpened { id: cfg.id, feed });
-                return;
-            }
-            Err(reason)
-                if is_not_started_reason(reason) || reason == UnavailableReason::AgentSignedOut =>
-            {
-                let signed_out = reason == UnavailableReason::AgentSignedOut;
-                let waiting = if signed_out {
-                    "agent_signed_out"
-                } else {
-                    "not_started"
-                };
-                if told != Some(waiting) {
-                    told = Some(waiting);
-                    if signed_out {
-                        send_unavailable(&cfg.out_tx, cfg.id, UnavailableReason::AgentSignedOut);
-                    } else {
-                        let _ = cfg.out_tx.send(ChannelResponse {
+                match read_result {
+                    Ok(mut feed) => {
+                        if feed.unreadable {
+                            feed.stop();
+                            send_unavailable(
+                                &cfg.out_tx,
+                                cfg.id,
+                                UnavailableReason::UnreadableTranscript,
+                            );
+                            let _ = cfg
+                                .internal_tx
+                                .send(InternalEvent::OpenFinished { id: cfg.id });
+                            return;
+                        }
+                        let _ = cfg.internal_tx.send(InternalEvent::FeedOpened {
                             id: cfg.id,
-                            payload: Some(channel_response::Payload::NotStarted(NotStartedEvent {
-                                config: Vec::new(),
-                            })),
+                            adapter,
+                            feed,
                         });
+                        return;
                     }
+                    Err(reason) if is_not_started_reason(reason) => {
+                        let config = if adapter.supports_config() {
+                            adapter.initial_config(&facts, &paths).await
+                        } else {
+                            Vec::new()
+                        };
+                        if !told_not_started {
+                            told_not_started = true;
+                            last_config = config.clone();
+                            let _ = cfg.out_tx.send(ChannelResponse {
+                                id: cfg.id,
+                                payload: Some(channel_response::Payload::NotStarted(
+                                    NotStartedEvent { config },
+                                )),
+                            });
+                            let _ = cfg.internal_tx.send(InternalEvent::NotStarted {
+                                id: cfg.id,
+                                adapter: Arc::clone(&adapter),
+                            });
+                        } else if config != last_config {
+                            last_config = config.clone();
+                            let _ = cfg.out_tx.send(ChannelResponse {
+                                id: cfg.id,
+                                payload: Some(channel_response::Payload::Config(ConfigEvent {
+                                    options: config,
+                                })),
+                            });
+                        }
+                        tokio::select! {
+                            _ = cfg.cancel_rx.wait_for(|&v| v) => return,
+                            _ = tokio::time::sleep(NOT_STARTED_POLL_INTERVAL) => {}
+                        }
+                    }
+                    Err(reason) => {
+                        send_unavailable(&cfg.out_tx, cfg.id, reason);
+                        let _ = cfg
+                            .internal_tx
+                            .send(InternalEvent::OpenFinished { id: cfg.id });
+                        return;
+                    }
+                }
+            }
+            ResolvedWithAdapter::NotStarted { adapter } => {
+                let config = if adapter.supports_config() {
+                    adapter.initial_config(&facts, &paths).await
+                } else {
+                    Vec::new()
+                };
+                if !told_not_started {
+                    told_not_started = true;
+                    last_config = config.clone();
+                    let _ = cfg.out_tx.send(ChannelResponse {
+                        id: cfg.id,
+                        payload: Some(channel_response::Payload::NotStarted(NotStartedEvent {
+                            config,
+                        })),
+                    });
+                    let _ = cfg.internal_tx.send(InternalEvent::NotStarted {
+                        id: cfg.id,
+                        adapter,
+                    });
+                } else if config != last_config {
+                    last_config = config.clone();
+                    let _ = cfg.out_tx.send(ChannelResponse {
+                        id: cfg.id,
+                        payload: Some(channel_response::Payload::Config(ConfigEvent {
+                            options: config,
+                        })),
+                    });
                 }
                 tokio::select! {
                     _ = cfg.cancel_rx.wait_for(|&v| v) => return,
                     _ = tokio::time::sleep(NOT_STARTED_POLL_INTERVAL) => {}
                 }
             }
-            Err(reason) => {
+            ResolvedWithAdapter::Unavailable(reason) => {
                 send_unavailable(&cfg.out_tx, cfg.id, reason);
                 let _ = cfg
                     .internal_tx

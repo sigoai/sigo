@@ -48,6 +48,16 @@ function makeProbes(overrides = {}) {
       detail: "rustc 1.99.1",
       remedy: null,
     }),
+    remoteCache: () => ({
+      available: true,
+      detail: "Turbo: enabled; sccache: enabled (READ_ONLY)",
+      remedy: null,
+    }),
+    agentDevice: () => ({
+      available: true,
+      detail: "agent-device 0.22.5 matches package.json pin; device status ok",
+      remedy: null,
+    }),
     ...overrides,
   };
 }
@@ -74,6 +84,8 @@ test("status --json prints structured capability report and always exits 0", asy
     "canvasSync",
     "designRender",
     "rust",
+    "remoteCache",
+    "agentDevice",
   ]);
   assert.deepEqual(parsed.capabilities.gui, {
     available: true,
@@ -249,6 +261,12 @@ async function defaultRun(command, args) {
       stdout: JSON.stringify([{ id: "ws-1", slug: "sigo", name: "sigo" }]),
       stderr: "",
     };
+  }
+  if (command === "pnpm" && args[0] === "exec" && args[1] === "agent-device") {
+    if (args[2] === "--version") return { stdout: "0.22.5\n", stderr: "" };
+    if (args[2] === "device" && args[3] === "status") {
+      return { stdout: "No active devices\n", stderr: "" };
+    }
   }
   throw new Error(`Unexpected command: ${command} ${args.join(" ")}`);
 }
@@ -762,4 +780,203 @@ test("rust probe rejects a rustc that differs from rust-toolchain.toml", async (
       .filter((remedy) => remedy === "rustup toolchain install 1.99.1").length,
     1,
   );
+});
+
+test("agentDevice probe checks the repo-local pinned version and device status only", async () => {
+  const calls = [];
+  const probes = createBuiltInProbes(
+    makeSystem({
+      run: async (command, args) => {
+        calls.push([command, ...args]);
+        return defaultRun(command, args);
+      },
+    }),
+  );
+  const ready = await probes.agentDevice(new AbortController().signal);
+  assert.equal(ready.available, true);
+  assert.match(ready.detail, /agent-device 0\.22\.5/);
+  assert.match(ready.detail, /package\.json pin/);
+  assert.equal(ready.remedy, null);
+  assert.deepEqual(calls, [
+    ["pnpm", "exec", "agent-device", "--version"],
+    ["pnpm", "exec", "agent-device", "device", "status"],
+  ]);
+});
+
+test("agentDevice probe rejects version mismatch and empty version output", async () => {
+  const calls = [];
+  const mismatchProbes = createBuiltInProbes(
+    makeSystem({
+      run: async (command, args) => {
+        calls.push([command, ...args]);
+        if (command === "pnpm" && args[2] === "--version") {
+          return { stdout: "0.21.37\n", stderr: "" };
+        }
+        return defaultRun(command, args);
+      },
+    }),
+  );
+  const mismatch = await mismatchProbes.agentDevice(new AbortController().signal);
+  assert.equal(mismatch.available, false);
+  assert.match(mismatch.detail, /0\.21\.37/);
+  assert.match(mismatch.detail, /package\.json pin 0\.22\.5/);
+  assert.match(mismatch.remedy, /pnpm install --frozen-lockfile/);
+  assert.equal(
+    calls.some((call) => call.includes("device")),
+    false,
+    "mismatched version must not run device status",
+  );
+
+  const emptyProbes = createBuiltInProbes(
+    makeSystem({
+      run: async (command, args) => {
+        if (command === "pnpm" && args[2] === "--version") {
+          return { stdout: "\n", stderr: "" };
+        }
+        return defaultRun(command, args);
+      },
+    }),
+  );
+  const empty = await emptyProbes.agentDevice(new AbortController().signal);
+  assert.equal(empty.available, false);
+  assert.match(empty.detail, /empty output/);
+});
+
+test("agentDevice probe reports exact device status stderr and a state-directory remedy", async () => {
+  const stderr =
+    "Error (COMMAND_FAILED): Refusing to use the daemon state directory /home/tester/.agent-device: /home/tester is writable by group or others, so another account can steer the path.";
+  const probes = createBuiltInProbes(
+    makeSystem({
+      run: async (command, args) => {
+        if (command === "pnpm" && args[2] === "device") {
+          const error = new Error("command failed");
+          error.stderr = `${stderr}\n`;
+          throw error;
+        }
+        return defaultRun(command, args);
+      },
+    }),
+  );
+  const result = await probes.agentDevice(new AbortController().signal);
+  assert.equal(result.available, false);
+  assert.match(result.detail, /agent-device 0\.22\.5 matches package\.json pin/);
+  assert.ok(result.detail.includes(stderr));
+  assert.match(result.remedy, /AGENT_DEVICE_STATE_DIR/);
+  assert.match(result.remedy, /state-directory parent permissions/);
+});
+
+test("agentDevice probe reports command unavailable with the underlying error", async () => {
+  const probes = createBuiltInProbes(
+    makeSystem({
+      run: async (command, args) => {
+        if (command === "pnpm" && args[2] === "--version") {
+          const error = new Error("spawn pnpm ENOENT");
+          error.stderr = "pnpm: command not found";
+          throw error;
+        }
+        return defaultRun(command, args);
+      },
+    }),
+  );
+  const result = await probes.agentDevice(new AbortController().signal);
+  assert.equal(result.available, false);
+  assert.match(result.detail, /agent-device --version failed: pnpm: command not found/);
+  assert.match(result.remedy, /pnpm install --frozen-lockfile/);
+});
+
+test("remoteCache probe reports full, partial, read-only warning, and unconfigured states without leaking secrets", async () => {
+  const secretToken = "ro-turbo-secret-value-999";
+  const secretEndpoint = "https://acct-secret.r2.cloudflarestorage.com";
+
+  const bothConfigured = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        TURBO_API: "https://turbo-cache.sigo.sh",
+        TURBO_TEAM: "sigo",
+        TURBO_TOKEN: secretToken,
+        RUSTC_WRAPPER: "sccache",
+        SCCACHE_BUCKET: "sigo-rust-sccache",
+        SCCACHE_ENDPOINT: secretEndpoint,
+        SCCACHE_S3_RW_MODE: "READ_ONLY",
+      },
+    }),
+  });
+  assert.equal(bothConfigured.remoteCache.available, true);
+  assert.match(bothConfigured.remoteCache.detail, /Turbo: enabled/);
+  assert.match(bothConfigured.remoteCache.detail, /sccache: enabled \(READ_ONLY\)/);
+  assert.equal(bothConfigured.remoteCache.remedy, null);
+  assert.doesNotMatch(bothConfigured.remoteCache.detail, new RegExp(secretToken));
+  assert.doesNotMatch(bothConfigured.remoteCache.detail, /acct-secret/);
+
+  const turboOnly = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        TURBO_API: "https://turbo-cache.sigo.sh",
+        TURBO_TEAM: "sigo",
+        TURBO_TOKEN: secretToken,
+      },
+    }),
+  });
+  assert.equal(turboOnly.remoteCache.available, true);
+  assert.match(turboOnly.remoteCache.detail, /Turbo: enabled/);
+  assert.match(turboOnly.remoteCache.detail, /sccache: not configured/);
+  assert.equal(turboOnly.remoteCache.remedy, null);
+  assert.doesNotMatch(turboOnly.remoteCache.detail, new RegExp(secretToken));
+
+  const sccacheOnlyReadOnly = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        RUSTC_WRAPPER: "sccache",
+        SCCACHE_BUCKET: "sigo-rust-sccache",
+        SCCACHE_ENDPOINT: secretEndpoint,
+        SCCACHE_S3_RW_MODE: "READ_ONLY",
+      },
+    }),
+  });
+  assert.equal(sccacheOnlyReadOnly.remoteCache.available, true);
+  assert.match(sccacheOnlyReadOnly.remoteCache.detail, /Turbo: not configured/);
+  assert.match(sccacheOnlyReadOnly.remoteCache.detail, /sccache: enabled \(READ_ONLY\)/);
+  assert.equal(sccacheOnlyReadOnly.remoteCache.remedy, null);
+
+  const sccacheWithoutReadOnly = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        RUSTC_WRAPPER: "sccache",
+        SCCACHE_BUCKET: "sigo-rust-sccache",
+        SCCACHE_ENDPOINT: secretEndpoint,
+      },
+    }),
+  });
+  assert.equal(sccacheWithoutReadOnly.remoteCache.available, true);
+  assert.match(sccacheWithoutReadOnly.remoteCache.detail, /sccache: enabled/);
+  assert.match(sccacheWithoutReadOnly.remoteCache.detail, /SCCACHE_S3_RW_MODE=READ_ONLY/);
+  assert.equal(sccacheWithoutReadOnly.remoteCache.remedy, null);
+
+  const partialOnly = await runStatusJson({
+    system: makeSystem({
+      env: {
+        HOME: "/Users/tester",
+        TURBO_API: "https://turbo-cache.sigo.sh",
+        RUSTC_WRAPPER: "sccache",
+      },
+    }),
+  });
+  assert.equal(partialOnly.remoteCache.available, false);
+  assert.match(partialOnly.remoteCache.detail, /missing TURBO_TEAM, TURBO_TOKEN/);
+  assert.match(partialOnly.remoteCache.detail, /missing SCCACHE_BUCKET, SCCACHE_ENDPOINT/);
+  assert.match(partialOnly.remoteCache.detail, /SCCACHE_S3_RW_MODE=READ_ONLY/);
+  assert.match(partialOnly.remoteCache.remedy, /docs\/agents\/remote-cache\.md/);
+
+  const unconfigured = await runStatusJson({
+    system: makeSystem({
+      env: { HOME: "/Users/tester" },
+    }),
+  });
+  assert.equal(unconfigured.remoteCache.available, false);
+  assert.match(unconfigured.remoteCache.detail, /not configured/i);
+  assert.match(unconfigured.remoteCache.remedy, /docs\/agents\/remote-cache\.md/);
 });

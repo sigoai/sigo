@@ -18,23 +18,7 @@ use tokio::sync::watch;
 
 pub type PortFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Everything Conversations needs from the host runtime to drive an agent terminal.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TerminalFacts {
-    pub app: Option<String>,
-    pub working: bool,
-    pub pid: Option<u32>,
-    pub remote_machine: bool,
-    pub codex_chat: Option<String>,
-    pub claude_chat: Option<String>,
-}
-
-impl TerminalFacts {
-    pub fn with_state(self, state: Option<&str>) -> Self {
-        let working = state == Some("working");
-        Self { working, ..self }
-    }
-}
+pub use crate::adapter::TerminalFacts;
 
 /// Inbox handler identity, matching `ControlHolder` at the daemon boundary.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,6 +80,14 @@ pub trait CallerContextPort: Send + Sync {
 pub trait TerminalInputPort: Send + Sync {
     fn environment_id(&self) -> String;
 
+    /// Live local core session for a terminal, used by Chat adapters and screen guards.
+    fn live_core_session<'a>(
+        &'a self,
+        _reference: &'a TerminalRef,
+    ) -> PortFuture<'a, Option<herdr_client::session::CoreSession>> {
+        Box::pin(async { None })
+    }
+
     fn resolve_terminal_facts<'a>(
         &'a self,
         reference: &'a TerminalRef,
@@ -150,6 +142,16 @@ pub trait InboxSeenPort: Send + Sync {
     ) -> Result<AnswerClaim, DomainError>;
 
     fn restore_answer_handler(&self, reference: &TerminalRef, claim: AnswerClaim);
+
+    fn record_answered_request(
+        &self,
+        _reference: &TerminalRef,
+        _turn: u64,
+        _blocked_at: u64,
+        _holder: ChatHandlerHolder,
+        _input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
+    ) {
+    }
 }
 
 /// Host facts gathered for `ConversationsService/GetCallerContext`.
@@ -178,14 +180,31 @@ pub struct ConversationsConfig {
     pub claude_home: PathBuf,
     pub codex_reports_dir: PathBuf,
     pub bridges_dir: PathBuf,
+    pub state_dir: PathBuf,
+    pub agy_home: PathBuf,
 }
 
 impl ConversationsConfig {
     pub fn new(claude_home: PathBuf, codex_reports_dir: PathBuf, bridges_dir: PathBuf) -> Self {
+        let state_dir = codex_reports_dir
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
         Self {
             claude_home,
             codex_reports_dir,
             bridges_dir,
+            state_dir,
+            agy_home: crate::resolve_agy_home(),
+        }
+    }
+
+    pub fn adapter_paths(&self) -> crate::AdapterPaths {
+        crate::AdapterPaths {
+            state_dir: self.state_dir.clone(),
+            claude_home: self.claude_home.clone(),
+            agy_home: self.agy_home.clone(),
+            hook_reports_dir: self.codex_reports_dir.clone(),
         }
     }
 }
@@ -203,18 +222,23 @@ pub fn schema_plan() -> sigo_store::SchemaPlan {
 pub struct ConversationCatalog {
     pub(crate) config: ConversationsConfig,
     terminal: Arc<dyn TerminalInputPort>,
+    chat_adapters: Arc<crate::ChatAdapterRegistry>,
 }
 
 impl ConversationCatalog {
     pub fn new(config: ConversationsConfig, terminal: Arc<dyn TerminalInputPort>) -> Self {
-        Self { config, terminal }
+        Self {
+            config,
+            terminal,
+            chat_adapters: Arc::new(crate::ChatAdapterRegistry::with_builtin_adapters()),
+        }
     }
 
     pub async fn resolve_caller_context(
         &self,
         input: NativeCallerInput,
     ) -> (GetCallerContextResponse, Option<u64>) {
-        crate::rpc::terminal::resolve_caller_context(&self.config, &self.terminal, input).await
+        crate::rpc::terminal::resolve_caller_context(&self.config, &self.terminal, &self.chat_adapters, input).await
     }
 
     pub async fn caller_conversation(
@@ -222,7 +246,7 @@ impl ConversationCatalog {
         pane: &NativeCallerPane,
         terminal: &TerminalRef,
     ) -> Option<CallerConversation> {
-        crate::rpc::terminal::caller_conversation(&self.config, &self.terminal, pane, terminal)
+        crate::rpc::terminal::caller_conversation(&self.config, &self.terminal, &self.chat_adapters, pane, terminal)
             .await
     }
 
@@ -232,14 +256,11 @@ impl ConversationCatalog {
             .map(|conversation| conversation.session_id)
     }
 
-    pub fn codex_report_path(&self, token: &str) -> Option<PathBuf> {
-        crate::codex::codex_report_path(&self.config.codex_reports_dir, token)
+    pub async fn resolve_chat(&self, facts: &TerminalFacts) -> crate::ResolvedConversation {
+        let paths = self.config.adapter_paths();
+        self.chat_adapters.resolve(facts, &paths).await
     }
 
-    pub fn codex_session_id(&self, report_path: &Path) -> Result<String, UnavailableReason> {
-        crate::codex::resolve_codex_conversation(report_path)
-            .map(|conversation| conversation.session_id)
-    }
 }
 
 /// Public service handle implementing the generated `ConversationsService` trait.
@@ -250,6 +271,7 @@ pub struct Conversations {
     pub(crate) inbox: Arc<dyn InboxSeenPort>,
     pub(crate) access: Arc<dyn ConversationAccessPort>,
     pub(crate) context: Arc<dyn CallerContextPort>,
+    pub(crate) chat_adapters: Arc<crate::ChatAdapterRegistry>,
 }
 
 impl Conversations {
@@ -266,11 +288,25 @@ impl Conversations {
             inbox,
             access,
             context,
+            chat_adapters: Arc::new(crate::ChatAdapterRegistry::with_builtin_adapters()),
         }
     }
 
+    pub fn with_chat_adapters(mut self, chat_adapters: Arc<crate::ChatAdapterRegistry>) -> Self {
+        self.chat_adapters = chat_adapters;
+        self
+    }
+
+    pub fn chat_adapters(&self) -> Arc<crate::ChatAdapterRegistry> {
+        Arc::clone(&self.chat_adapters)
+    }
+
     pub fn catalog(&self) -> ConversationCatalog {
-        ConversationCatalog::new(self.config.clone(), Arc::clone(&self.terminal))
+        ConversationCatalog {
+            config: self.config.clone(),
+            terminal: Arc::clone(&self.terminal),
+            chat_adapters: Arc::clone(&self.chat_adapters),
+        }
     }
 
     pub fn resolve_claude_home() -> PathBuf {

@@ -129,7 +129,6 @@ export function startDesktopShortcuts(
   let published = 0;
   let state: DesktopShortcutSnapshot | undefined;
   let bindingsChanged = true;
-  let focusChanged = false;
   let focus: Element | null;
   let terminalView: ReturnType<ShortcutActions["terminalView"]>;
   let workbenchCommands: object | undefined;
@@ -155,12 +154,7 @@ export function startDesktopShortcuts(
     const checkBindings = bindingsChanged;
     bindingsChanged = false;
     const newFocus =
-      focusChanged ||
-      focus !== element ||
-      terminalView !== view ||
-      page !== path ||
-      state?.scope !== scope;
-    focusChanged = false;
+      focus !== element || terminalView !== view || page !== path || state?.scope !== scope;
     if (
       state &&
       !newFocus &&
@@ -236,10 +230,6 @@ export function startDesktopShortcuts(
   }
 
   const stopLayout = subscribeKeyboardLayout(() => updateLayout(getKeyboardLayout()));
-  const onFocusChange = () => {
-    focusChanged = true;
-    publish();
-  };
 
   const stopActions = actions.subscribe(() => {
     bindingsChanged = true;
@@ -278,11 +268,11 @@ export function startDesktopShortcuts(
     subtree: true,
   });
 
-  document.addEventListener("focusin", onFocusChange);
-  document.addEventListener("focusout", onFocusChange);
-  document.addEventListener("visibilitychange", onFocusChange);
-  window.addEventListener("focus", onFocusChange);
-  window.addEventListener("blur", onFocusChange);
+  document.addEventListener("focusin", publish);
+  document.addEventListener("focusout", publish);
+  document.addEventListener("visibilitychange", publish);
+  window.addEventListener("focus", publish);
+  window.addEventListener("blur", publish);
   publish();
 
   return {
@@ -348,11 +338,11 @@ export function startDesktopShortcuts(
       stopActions();
       stopCommands();
       scopeChanges.disconnect();
-      document.removeEventListener("focusin", onFocusChange);
-      document.removeEventListener("focusout", onFocusChange);
-      document.removeEventListener("visibilitychange", onFocusChange);
-      window.removeEventListener("focus", onFocusChange);
-      window.removeEventListener("blur", onFocusChange);
+      document.removeEventListener("focusin", publish);
+      document.removeEventListener("focusout", publish);
+      document.removeEventListener("visibilitychange", publish);
+      window.removeEventListener("focus", publish);
+      window.removeEventListener("blur", publish);
       stopLayout();
     },
   };

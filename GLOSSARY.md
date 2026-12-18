@@ -122,7 +122,11 @@ The short identifier core assigns to a terminal, such as `t7`, or `vps/t3` on a 
 _Avoid_: Terminal address (in UI copy), pane ID
 
 **Close / End**:
-Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `Close tab (keep running)`) removes the terminal from the layout while core keeps running the program, and supports single-window undo for the most recent close. **End** (`End terminal`) removes it from the layout and asks core to terminate the program.
+Two distinct actions in a pane menu. **Close** (`Close pane (keep running)` / `Close tab (keep running)`) removes the terminal from the layout while core keeps running the program, and can be undone repeatedly, most recent first, from the window that closed it; undo covers panes, tabs, and the space removed with its last tab. **End** (`End terminal`) removes it from the layout and asks core to terminate the program.
+
+**Unplaced terminal**:
+A live terminal that no pane in its core's layout displays, whether its pane was closed or it was started without one. The Scratch terminal is not one. User-facing UI groups these under **Running in background**.
+_Avoid_: Background terminal (also used for terminals in hidden tabs), parked terminal, detached terminal
 
 **Workbench scene**:
 The displayed workbench tab and its pane layout, content, and focus, with an optional Peek over the pane grid. A workbench with no Spaces shows an empty scene.
@@ -169,7 +173,7 @@ Triggering a full-screen repaint of the terminal program (`Redraw terminal`) whe
 ### Chat
 
 **Conversation**:
-A context thread an agent keeps under its own ID. One **Terminal** can run several conversations one after another, for example after `/clear` or a resume ([ADR-0012](./docs/adr/0012-chat-view-from-agent-transcripts.md)). Distinct from a **Bot conversation**.
+A context thread an agent keeps under its own ID. One **Terminal** can run several conversations one after another, for example after `/clear` or a resume ([ADR-0086](./docs/adr/0086-chat-view-over-the-agents-own-program.md)). Distinct from a **Bot conversation**.
 _Avoid_: Session, agent session, thread
 
 **Transcript**:
@@ -177,19 +181,15 @@ The record of a **Conversation** that the agent itself writes on its environment
 _Avoid_: Chat log, history file
 
 **Chat view**:
-A view of an agent **Terminal** that shows its current **Conversation** as messages, with a composer whose input goes to that same agent. Its counterpart is the terminal view; switching between them never changes the terminal.
-_Avoid_: Chat mode, chat session, native chat
-
-**Chat bridge**:
-A Sigo program that runs inside a **Terminal** and drives an agent through the protocol its vendor supports, so that terminal's **Chat view** shows the agent's **Conversation** live. Its terminal view is a minimal text interface ([ADR-0012](./docs/adr/0012-chat-view-from-agent-transcripts.md)).
-_Avoid_: Shim, wrapper, native session, protocol session, headless agent
+A view of an agent **Terminal** that shows its current **Conversation** as messages, with a composer whose input goes to that same agent. Its counterpart is the terminal view; switching between them never changes the terminal. The agent is always its own interactive program, however it was started, so one terminal can switch views at any time on any device.
+_Avoid_: Chat mode, chat session, native chat, chat bridge
 
 **Stop**:
-Ending the agent's current turn without ending its **Terminal**, by the agent's own stop key (Esc for Claude Code and Codex). Sigo asks core to press it, from Chat or anywhere else; a **Chat bridge** stops its agent's turn through the agent's protocol instead. A turn stopped from Chat or from the terminal ends with a `Stopped` notice in the **Chat view**. The agent keeps its **Conversation** and takes the next message.
+Ending the agent's current turn without ending its **Terminal**, by the agent's own stop key (Esc for Claude Code and Codex). Sigo asks core to press it, from Chat or anywhere else. A turn stopped from Chat or from the terminal ends with a `Stopped` notice in the **Chat view**. The agent keeps its **Conversation** and takes the next message.
 _Avoid_: Interrupt, interrupted (a terminal lost to a restart, see **Interrupted**), cancel, abort, kill
 
 **Agent setting**:
-A choice an agent offers for its **Conversation**, such as its model, thinking level or mode, named and listed by the agent itself. A **Chat bridge** reports its agent's settings, and the **Chat view** shows one selector per setting; a choice made there sticks to that conversation ([decision 0109](./docs/design/decisions/0109-chat-agent-settings-and-commands.md)).
+A choice an agent offers for its **Conversation**, such as its model, thinking level or mode, named and listed by the agent itself. A choice made in the **Chat view** sticks to that conversation ([decision 0109](./docs/design/decisions/0109-chat-agent-settings-and-commands.md)).
 _Avoid_: Config option (in UI copy), preference, mode (unless the agent names it so)
 
 ### Files

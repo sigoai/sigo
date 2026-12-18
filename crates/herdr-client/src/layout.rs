@@ -14,6 +14,9 @@ pub const HERDR_APP_DOC_NAME: &str = "herdr-app";
 
 const MAX_NODE_ID_LENGTH: usize = 256;
 
+mod restore;
+pub use restore::{RestoreClosed, RestoreOutcome, RestoredPlace, restore_closed};
+
 /// Deterministic layout entity IDs derived from a client-generated intent UUID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LayoutIds {
@@ -206,6 +209,8 @@ fn check_optional_nullable_string(
 pub enum SplitDirection {
     Right,
     Down,
+    Left,
+    Up,
 }
 
 /// Drop zone for `move-pane`.
@@ -628,7 +633,7 @@ fn find_tab_root<'a>(doc: &'a Value, space_id: &str, tab_id: &str) -> Option<&'a
     tab.as_object()?.get("root")
 }
 
-fn find_block_by_id<'a>(node: &'a Value, target_id: &str) -> Option<&'a Value> {
+pub fn find_block_by_id<'a>(node: &'a Value, target_id: &str) -> Option<&'a Value> {
     match node_type(node) {
         Some("block") => (node_id(node) == Some(target_id)).then_some(node),
         t if is_split_type(t) => {
@@ -1267,8 +1272,8 @@ fn edit_pane_node(node: &mut Value, target_pane_id: &str, op: &PaneOp) -> PaneEd
                     "type".into(),
                     Value::String(
                         match direction {
-                            SplitDirection::Right => "row",
-                            SplitDirection::Down => "column",
+                            SplitDirection::Right | SplitDirection::Left => "row",
+                            SplitDirection::Down | SplitDirection::Up => "column",
                         }
                         .into(),
                     ),
@@ -1276,7 +1281,11 @@ fn edit_pane_node(node: &mut Value, target_pane_id: &str, op: &PaneOp) -> PaneEd
                 if let Some(w) = weight {
                     group.insert("size".into(), make_size_weight(w));
                 }
-                group.insert("children".into(), Value::Array(vec![original, sibling]));
+                let children = match direction {
+                    SplitDirection::Right | SplitDirection::Down => vec![original, sibling],
+                    SplitDirection::Left | SplitDirection::Up => vec![sibling, original],
+                };
+                group.insert("children".into(), Value::Array(children));
                 *node = Value::Object(group);
                 PaneEditResult::Replaced
             }

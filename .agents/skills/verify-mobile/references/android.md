@@ -2,6 +2,10 @@
 
 Invoked from [verify-mobile](../SKILL.md). Use `agent-device` (or standard `adb` / Android Emulator controls) for interactions and `adb` for port forwarding and system-level logs/settings.
 
+## Ownership & Lock
+
+Follow [docs/agents/acceptance.md#code--device-ownership](../../../../docs/agents/acceptance.md#code--device-ownership) for the per-device lock, `agent-device` claim, and cleanup rules before starting an emulator, installing, forwarding ports, or driving this device.
+
 ## Prerequisites & Devices
 
 Verify JDK 17, Android SDK, NDK, and CMake per build output:
@@ -59,7 +63,7 @@ adb -s <serial> shell settings put system user_rotation 1
 adb -s <serial> logcat -d -v threadtime > "$EVIDENCE/android-logcat.txt"
 ```
 
-Record test timestamps and app PID alongside logcat output (do not clear global logcat on shared devices). On cleanup, remove only the `adb reverse` mappings you added, restore recorded rotation and navigation-mode values, and run `adb -s <serial> emu kill` only if this run started the emulator.
+Record test timestamps and app PID alongside logcat output (do not clear global logcat on shared devices). On cleanup, close only your own `agent-device` session first, then remove only the `adb reverse` mappings you added, restore recorded rotation and navigation-mode values, run `adb -s <serial> emu kill` only if this run started the emulator, and release your per-device lock token per [docs/agents/acceptance.md#code--device-ownership](../../../../docs/agents/acceptance.md#code--device-ownership).
 
 ## Common Failures
 

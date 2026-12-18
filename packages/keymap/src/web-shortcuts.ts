@@ -50,11 +50,13 @@ const webChords = {
   "toggle-pane-zoom": ["Meta+Shift+Enter", "Ctrl+Shift+Enter"],
   "toggle-right-panel": ["Meta+Alt+KeyB", "Ctrl+Alt+KeyB"],
   "toggle-files": ["Meta+Shift+KeyE", ""],
-  "toggle-scratch": ["Ctrl+`", "Ctrl+`"],
-  "next-attention": ["Meta+KeyJ", ""],
+  "toggle-scratch": ["Meta+KeyJ", "Ctrl+`"],
+  "next-attention": ["", ""],
   "open-ready-explainer": ["Meta+Shift+KeyX", "Ctrl+Shift+KeyX"],
   "terminal-search": ["Meta+KeyF", "Ctrl+Shift+KeyF"],
   "copy-terminal-id": ["Meta+.", "Ctrl+Shift+."],
+  // Browsers keep Command+Shift+T for their own closed tabs, so macOS gets no Web default.
+  "reopen-closed": ["", "Ctrl+Shift+KeyZ"],
   // Root search (ADR-0065). Firefox keeps Ctrl+Shift+K for its Web Console, so it gets no default there.
   "command-palette": ["Meta+KeyK", "Ctrl+Shift+KeyK"],
 } as const satisfies Partial<Record<ShortcutId, readonly [string, string]>>;
@@ -82,7 +84,8 @@ export function webShortcutChord(
     id === "toggle-scratch" ||
     id === "next-attention" ||
     id === "open-ready-explainer" ||
-    id === "terminal-search"
+    id === "terminal-search" ||
+    id === "reopen-closed"
   )
     return webChords[id][apple ? 0 : 1] || undefined;
 }
@@ -102,7 +105,7 @@ export function matchWebShortcut(
     (event.key === "`" || event.code === "Backquote") &&
     (mapped === undefined || mapped === "`")
   )
-    return "toggle-scratch";
+    return apple ? undefined : "toggle-scratch";
   if (event.metaKey !== apple || event.ctrlKey === apple) return undefined;
   if (
     !event.altKey &&
@@ -145,8 +148,10 @@ export function matchWebShortcut(
     [
       "split-right",
       "split-down",
+      "reopen-closed",
       "toggle-right-panel",
       "toggle-files",
+      "toggle-scratch",
       "next-attention",
       "open-ready-explainer",
       "terminal-search",

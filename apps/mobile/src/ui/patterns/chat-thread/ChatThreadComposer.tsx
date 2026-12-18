@@ -347,14 +347,11 @@ export function ChatThreadComposerAttach({
   label,
   icon = "add",
   onPress,
-  refused = false,
 }: {
   readonly testID: string;
   readonly label: string;
   readonly icon?: IconName;
   readonly onPress: () => void;
-  /** The agent takes no images: greyed out, and tapping explains why (decision 0107). */
-  readonly refused?: boolean;
 }) {
   const colors = useThemeColors();
   return (
@@ -362,12 +359,11 @@ export function ChatThreadComposerAttach({
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={label}
-      {...(refused && { accessibilityState: { disabled: true } })}
       onPress={onPress}
       className="items-center justify-center active:opacity-70"
       style={{ width: ROW, height: ROW }}
     >
-      <Icon name={icon} size={20} color={refused ? colors.fgDisabled : colors.fg} />
+      <Icon name={icon} size={20} color={colors.fg} />
     </Pressable>
   );
 }

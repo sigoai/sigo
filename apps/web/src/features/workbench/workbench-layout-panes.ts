@@ -1,6 +1,6 @@
 // Pane split, file-pane, and terminal lifecycle actions for one core workbench: direct split,
 // open-file pane, split-beside, created terminal routing, close/end pane, and per-pane viewers.
-import { findFilePane, layoutIds } from "@sigo/layout/contract";
+import { findFilePane, layoutIds, paneName, type SplitDirection } from "@sigo/layout/contract";
 import type { ControlHolder } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent } from "react";
 
@@ -11,6 +11,7 @@ import { containsPane, findPane } from "./layout-tree.tsx";
 import type { CreatedTerminal } from "./new-terminal.tsx";
 import { requestPaneFocus, useProvideSplitBeside } from "./pane-requests.ts";
 import { paneTerminals } from "./tab-status.ts";
+import { useCloseKeeping } from "./use-close-keeping.ts";
 import { viewerNames } from "./viewer-presence.ts";
 import type { LayoutEditing } from "./workbench-layout-editing.ts";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
@@ -20,6 +21,7 @@ import { paneIds } from "./workbench-tab-panel.tsx";
 
 export function useWorkbenchPanes(scene: WorkbenchScene, editing: LayoutEditing) {
   const { submit, canSplit } = editing;
+  const closeKeeping = useCloseKeeping(scene, submit);
   const {
     core,
     refreshTerminals,
@@ -92,7 +94,7 @@ export function useWorkbenchPanes(scene: WorkbenchScene, editing: LayoutEditing)
   }
 
   /** Split a Pane directly, opening a login shell in the same directory; defaults to the focused Pane. */
-  function split(direction: "right" | "down", targetPaneId = focused): void | false {
+  function split(direction: SplitDirection, targetPaneId = focused): void | false {
     if (!canSplit || !space || !tab || !targetPaneId) return false;
     const targetNode = findPane(tab.root, targetPaneId);
     const opener = captureFocus();
@@ -264,22 +266,38 @@ export function useWorkbenchPanes(scene: WorkbenchScene, editing: LayoutEditing)
 
   /** Close Pane (keep running, SIGO-197): remove from layout and clear shared label; the terminal stays owned by core and reachable by other clients. */
   function close(paneId: string) {
-    if (!space || !tab || findPane(tab.root, paneId)?.type !== "block") return false;
-    return submit({
-      kind: "close-pane",
-      spaceId: space.id,
-      tabId: tab.id,
-      paneId,
-      disposition: "keep",
-    });
+    const node = tab && findPane(tab.root, paneId);
+    if (!space || !tab || node?.type !== "block") return false;
+    const terminal = core.terminals.find(({ address }) => address === node.content?.terminal);
+    const name =
+      paneName(node) ||
+      node.content?.file?.path.split(/[/\\]/).at(-1) ||
+      terminal?.name ||
+      terminal?.title ||
+      terminal?.program?.name ||
+      "Terminal";
+    return closeKeeping(
+      {
+        kind: "close-pane",
+        spaceId: space.id,
+        tabId: tab.id,
+        paneId,
+        disposition: "keep",
+      },
+      name,
+    );
   }
 
   /** End terminal (Herdr App's pane.close): remove from layout first, then ask Environment to end the process. */
   function endTerminal(paneId: string) {
     const node = tab && findPane(tab.root, paneId);
     const address = node?.type === "block" ? node.content?.terminal : undefined;
-    if (!disabled && space && tab && address)
-      setEnding({ spaceId: space.id, tabId: tab.id, paneId, address });
+    if (disabled || !space || !tab || !address) return;
+    const target = { spaceId: space.id, tabId: tab.id, paneId };
+    // The computer ends a shell at its prompt right away. Anything else, or a state it cannot confirm, asks first.
+    return submit({ kind: "close-pane", ...target, disposition: "end-if-idle" }, (applied) => {
+      if (applied?.needsConfirmation) setEnding({ ...target, address });
+    });
   }
 
   const endingNode = ending && tab && findPane(tab.root, ending.paneId);
@@ -315,6 +333,7 @@ export function useWorkbenchPanes(scene: WorkbenchScene, editing: LayoutEditing)
     endingNode,
     canConfirmEnd,
     confirmEnd,
+    closeKeeping,
   };
 }
 

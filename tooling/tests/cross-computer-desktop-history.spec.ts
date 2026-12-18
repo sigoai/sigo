@@ -276,7 +276,7 @@ test.describe("桌面汇总账号下的电脑", () => {
       .locator("textarea");
     const socket = join(remote.root, targetName === "beta-side" ? "scene-side.sock" : "scene.sock");
     const localSocket = join(localRoot, "scene.sock");
-    // Sample every compositor frame of the Cmd+J switch (SIGO-344): each frame is wholly the old Space or wholly the remote page with its first screen.
+    // Sample every compositor frame of the Next switch (SIGO-344): each frame is wholly the old Space or wholly the remote page with its first screen.
     const heading = await title.boundingBox();
     const area = await page.locator(".terminal-viewport:visible").first().boundingBox();
     if (!heading || !area) throw new Error("Missing source pane and title");
@@ -284,9 +284,7 @@ test.describe("桌面汇总账号下的电脑", () => {
     const gate = await holdRemoteLink(channel);
     await input.focus();
     const stop = await captureWorkbench(page);
-    if (await page.evaluate(() => /Mac/.test(navigator.userAgent)))
-      await page.keyboard.press("Meta+j");
-    else await first.click();
+    await first.click();
     await gate.wait();
     await expect(title).toHaveAttribute("aria-label", "alpha tabs");
     await expect(page.getByText("Opening…").first()).toBeVisible();

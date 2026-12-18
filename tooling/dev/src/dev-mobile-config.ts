@@ -259,6 +259,40 @@ export const metroInstanceRecordSchema = z.object({
 
 export type MetroInstanceRecord = z.infer<typeof metroInstanceRecordSchema>;
 
+/** Whether the generated Xcode project already pins a development team. */
+export function hasDevelopmentTeam(pbxproj: string): boolean {
+  return /DEVELOPMENT_TEAM = "?[A-Z0-9]+"?;/.test(pbxproj);
+}
+
+/**
+ * xcodebuild arguments for a signed physical-iPhone debug build. `expo run:ios` omits the
+ * provisioning flags once the project pins a team, so a capability added in app.json would keep
+ * failing against the stale cached profile.
+ */
+export function physicalIosBuildArguments(options: {
+  deviceId: string;
+  derivedDataPath: string;
+}): string[] {
+  return [
+    "-workspace",
+    "Sigo.xcworkspace",
+    "-scheme",
+    "Sigo",
+    "-configuration",
+    "Debug",
+    "-destination",
+    `id=${options.deviceId}`,
+    "-derivedDataPath",
+    options.derivedDataPath,
+    "-allowProvisioningUpdates",
+    "-allowProvisioningDeviceRegistration",
+    "-quiet",
+    "COCOAPODS_PARALLEL_CODE_SIGN=true",
+    "COMPILER_INDEX_STORE_ENABLE=NO",
+    "build",
+  ];
+}
+
 /** Deterministic native fingerprint over manifests and local native Expo modules. */
 export function computeNativeFingerprint(
   entries: readonly { path: string; content: string }[],

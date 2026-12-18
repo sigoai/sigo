@@ -38,6 +38,18 @@ message InboxMark {
   bool pinned = 7;
 }
 
+message InboxPermissionOption {
+  string key = 1;
+  string text = 2;
+}
+
+message InboxPermissionPrompt {
+  string question = 1;
+  optional string command = 2;
+  repeated InboxPermissionOption options = 3;
+  optional string escape = 4;
+}
+
 message InboxEntry {
   TerminalRef reference = 1;
   bool has_created_at = 2;
@@ -59,6 +71,7 @@ message InboxEntry {
   string cwd = 18;
   AgentRequest request = 19;
   InboxMark mark = 20;
+  optional InboxPermissionPrompt permission = 21;
 }
 
 message InboxFallbackTerminal {
@@ -200,6 +213,7 @@ message PreviewInboxResponse {
   repeated string tail = 2;
   InboxAgentSummary agent = 3;
   InboxHandlerInfo handler = 4;
+  optional InboxPermissionPrompt permission = 5;
 }
 
 message ReplyInboxRequest {

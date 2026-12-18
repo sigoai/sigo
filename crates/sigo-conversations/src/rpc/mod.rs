@@ -74,7 +74,7 @@ where
             ));
         }
         Ok(
-            terminal::resolve_caller_context(&self.config, &self.terminal, input)
+            terminal::resolve_caller_context(&self.config, &self.terminal, &self.chat_adapters, input)
                 .await
                 .0,
         )

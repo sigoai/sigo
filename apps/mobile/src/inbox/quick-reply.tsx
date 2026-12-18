@@ -1,9 +1,11 @@
+import { permissionPromptCard } from "@sigo/conversations/headless";
 import { useAccountInbox } from "@sigo/environment/headless";
-import type {
-  InboxEntry,
-  InboxMarkAction,
-  InboxRequest,
-  QuickReplyKey,
+import {
+  QUICK_REPLY_KEYS,
+  type InboxEntry,
+  type InboxMarkAction,
+  type InboxRequest,
+  type QuickReplyKey,
 } from "@sigo/terminals/contract";
 import { useState } from "react";
 import {
@@ -21,10 +23,17 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useTerminalPalette } from "../platform/theme/useTerminalPalette.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Callout, Icon, MIN_HIT_TARGET, SkeletonList, type IconName } from "../ui/index.ts";
+import { Button, Callout, Icon, RequestCard, SkeletonList } from "../ui/index.ts";
 import type { AccountInboxFeed } from "./account-inbox-feed.ts";
 import { elapsed, isOffline } from "./inbox-view.ts";
-import { KEY_ROWS, keyGlyph, keyLabel } from "./quick-reply-view.ts";
+import { quickReplyStyles as styles } from "./quick-reply-styles.ts";
+import {
+  KEY_ROWS,
+  keyGlyph,
+  keyLabel,
+  quickReplyMenuItems,
+  type QuickReplyMenuAction,
+} from "./quick-reply-view.ts";
 import { StaleRequestPanel } from "./stale-request.tsx";
 import { useQuickReply } from "./use-quick-reply.ts";
 
@@ -35,23 +44,6 @@ import { useQuickReply } from "./use-quick-reply.ts";
 
 const THIS_DEVICE =
   Platform.OS === "ios" ? (Platform.isPad ? "this iPad" : "this iPhone") : "this phone";
-
-type MenuAction = InboxMarkAction | "space";
-
-function menuItems(entry: InboxEntry) {
-  const items: { key: MenuAction; label: string; icon: IconName; warn?: boolean }[] = [];
-  if (!entry.mark.read)
-    items.push({ key: "read", label: "Mark as read", icon: "checkmark-circle-outline" });
-  if (entry.mark.snoozedUntil === null)
-    items.push({ key: "snooze", label: "Remind in 1 hour", icon: "time-outline" });
-  items.push({ key: "space", label: "Show in Spaces", icon: "browsers-outline" });
-  items.push(
-    entry.mark.muted
-      ? { key: "unmute", label: "Unmute this terminal", icon: "notifications-outline" }
-      : { key: "mute", label: "Mute this terminal", icon: "notifications-off-outline", warn: true },
-  );
-  return items;
-}
 
 export function QuickReply({
   service,
@@ -89,7 +81,7 @@ export function QuickReply({
   const reply = useQuickReply(service, entry.reference, request, onClose, online, connectionToken);
   const { view } = reply;
 
-  function choose(action: MenuAction) {
+  function choose(action: QuickReplyMenuAction) {
     if (action !== "space" && !connectionToken()) return;
     onClose();
     if (action === "space") onShowInSpaces();
@@ -128,6 +120,15 @@ export function QuickReply({
       </Modal>
     );
   }
+
+  const permission =
+    online && view.kind === "current" ? (view.permission ?? entry.permission) : undefined;
+  const permissionCard = permission
+    ? permissionPromptCard(
+        `quick-reply:${entry.reference.coreId}:${entry.reference.address}:${request.blockedAt}`,
+        permission,
+      )
+    : undefined;
 
   const disabled = !online || view.kind !== "current" || reply.sending;
   const key = (value: QuickReplyKey) => (
@@ -197,7 +198,26 @@ export function QuickReply({
             </Callout>
           </View>
         )}
-        {online && view.kind === "current" && (
+        {online && view.kind === "current" && permissionCard && (
+          <View style={styles.inset}>
+            <RequestCard
+              waitedSince={request.blockedAt}
+              now={now}
+              question={permissionCard.question}
+              options={permissionCard.options}
+              {...(permissionCard.tool && { tool: permissionCard.tool })}
+              others={0}
+              onKey={(value) => {
+                if ((QUICK_REPLY_KEYS as readonly string[]).includes(value)) {
+                  reply.reply({ kind: "key", key: value as QuickReplyKey });
+                }
+              }}
+              onTerminal={openCheckedTerminal}
+              onInbox={onClose}
+            />
+          </View>
+        )}
+        {online && view.kind === "current" && !permissionCard && (
           <Text
             testID="quick-reply-tail"
             style={[
@@ -212,13 +232,15 @@ export function QuickReply({
             {view.tail.join("\n") || " "}
           </Text>
         )}
-        <View accessibilityRole="toolbar" accessibilityLabel="Send keys" style={styles.keys}>
-          {KEY_ROWS.map((row) => (
-            <View key={row.join()} style={styles.keyRow}>
-              {row.map(key)}
-            </View>
-          ))}
-        </View>
+        {!permissionCard && (
+          <View accessibilityRole="toolbar" accessibilityLabel="Send keys" style={styles.keys}>
+            {KEY_ROWS.map((row) => (
+              <View key={row.join()} style={styles.keyRow}>
+                {row.map(key)}
+              </View>
+            ))}
+          </View>
+        )}
         <View style={[styles.compose, { backgroundColor: colors.fillKey }]}>
           <TextInput
             testID="quick-reply-text"
@@ -268,7 +290,7 @@ export function QuickReply({
           { backgroundColor: colors.surfaceFloat, borderColor: colors.lineOverlayDivider },
         ]}
       >
-        {menuItems(entry).map((item, index, items) => (
+        {quickReplyMenuItems(entry).map((item, index, items) => (
           <Pressable
             key={item.key}
             testID={`quick-reply-menu-${item.key}`}
@@ -334,69 +356,3 @@ export function QuickReply({
     </Modal>
   );
 }
-
-const styles = StyleSheet.create({
-  fill: { flex: 1 },
-  scroll: { flexGrow: 1, paddingTop: 36, paddingHorizontal: 12, paddingBottom: 24, gap: 12 },
-  /** Right-pane inline layout: centered width-capped card followed by menu and close button. */
-  inline: {
-    width: "100%",
-    maxWidth: 640,
-    alignSelf: "center",
-    paddingTop: 24,
-    paddingHorizontal: 20,
-    paddingBottom: 24,
-    gap: 12,
-  },
-  card: { borderRadius: 24, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  header: { flexDirection: "row", alignItems: "center", gap: 10, padding: 16, paddingBottom: 10 },
-  dot: { width: 8, height: 8, borderRadius: 999 },
-  heading: { flex: 1, minWidth: 0 },
-  inset: { paddingHorizontal: 12 },
-  tail: {
-    marginHorizontal: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 14,
-    overflow: "hidden",
-  },
-  keys: { paddingTop: 12, paddingHorizontal: 12 },
-  keyRow: { flexDirection: "row", gap: 8 },
-  key: {
-    flex: 1,
-    minWidth: MIN_HIT_TARGET,
-    minHeight: MIN_HIT_TARGET,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dim: { opacity: 0.5 },
-  compose: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    minHeight: 46,
-    marginTop: 10,
-    marginHorizontal: 12,
-    paddingLeft: 14,
-    paddingRight: 4,
-    borderRadius: 23,
-  },
-  send: {
-    width: 38,
-    height: 38,
-    borderRadius: 999,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  input: { flex: 1, minWidth: 0, paddingVertical: 8 },
-  note: { marginTop: 8, marginHorizontal: 16, marginBottom: 14 },
-  menu: { width: 250, borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, overflow: "hidden" },
-  menuRow: {
-    minHeight: 44,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 16,
-  },
-});

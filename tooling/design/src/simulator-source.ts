@@ -13,8 +13,23 @@ import type {
   ImplementationCapture,
   ImplementationSource,
 } from "./conformance.ts";
+import {
+  sharedDeviceClaim,
+  sharedDeviceLock,
+  type DeviceClaimChecker,
+  type DeviceLock,
+} from "./device-lock.ts";
 import { errorMessage } from "./errors.ts";
 import { RENDER_DPR } from "./render-shots.ts";
+
+export {
+  parseDeviceClaimStatus,
+  sharedDeviceLock,
+  type DeviceClaimChecker,
+  type DeviceClaimStatus,
+  type DeviceLock,
+  type DeviceLockScope,
+} from "./device-lock.ts";
 
 /**
  * Implementation screenshots from the mobile Gallery on a booted iOS simulator (`mobile-gallery:<component>` fixtures),
@@ -67,6 +82,12 @@ export type SimulatorSourceOptions = {
   /** How long one state may take to appear and settle. */
   timeoutMs?: number;
   pollMs?: number;
+  /** Repository root whose git common dir holds device-locks/<device>.lock; defaults to process.cwd(). */
+  lockRoot?: string;
+  /** Shared device directory lock override for tests. */
+  lock?: DeviceLock;
+  /** Agent-device claim check override for tests. */
+  claimCheck?: DeviceClaimChecker;
 };
 
 const run = promisify(execFile);
@@ -76,7 +97,7 @@ let cachedDeveloperDir: string | undefined;
 type RunExec = (
   file: string,
   args: string[],
-  options?: { env?: NodeJS.ProcessEnv },
+  options?: { env?: NodeJS.ProcessEnv; cwd?: string },
 ) => Promise<{ stdout: string; stderr: string }>;
 
 /**
@@ -324,6 +345,9 @@ export function simulatorSource(options: SimulatorSourceOptions = {}): Implement
   const driver = options.driver ?? simctlDriver(options.metroPort);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const lockRoot = options.lockRoot ?? process.cwd();
+  const lock = options.lock ?? sharedDeviceLock(lockRoot);
+  const claimCheck = options.claimCheck ?? sharedDeviceClaim(lockRoot);
 
   async function captureOne(
     udid: string,
@@ -360,30 +384,92 @@ export function simulatorSource(options: SimulatorSourceOptions = {}): Implement
     // The board frame pads the component and the capture frame carries the screen background: compare content boxes.
     crop: true,
     capture: async (requests) => {
-      const needed = requests.some(onIos);
-      const device = !needed
-        ? undefined
-        : options.device === undefined
-          ? { problem: OPT_IN }
-          : await pickDevice(driver, options.device);
-      const captures: ImplementationCapture[] = [];
-      for (const request of requests) {
-        if (!onIos(request)) {
-          captures.push({
-            status: "missing",
-            reason: "Android emulator screenshots are not wired into conformance yet",
-          });
-        } else if (device === undefined || "problem" in device) {
-          captures.push({ status: "missing", reason: device?.problem ?? "No simulator" });
-        } else {
-          try {
-            captures.push(await captureOne(device.udid, request));
-          } catch (error) {
-            captures.push({ status: "missing", reason: `Simulator: ${errorMessage(error)}` });
+      const captureWith = async (
+        device: { udid: string } | { problem: string } | undefined,
+      ): Promise<ImplementationCapture[]> => {
+        const captures: ImplementationCapture[] = [];
+        for (const request of requests) {
+          if (!onIos(request)) {
+            captures.push({
+              status: "missing",
+              reason: "Android emulator screenshots are not wired into conformance yet",
+            });
+          } else if (device === undefined || "problem" in device) {
+            captures.push({ status: "missing", reason: device?.problem ?? "No simulator" });
+          } else {
+            try {
+              captures.push(await captureOne(device.udid, request));
+            } catch (error) {
+              captures.push({ status: "missing", reason: `Simulator: ${errorMessage(error)}` });
+            }
           }
         }
+        return captures;
+      };
+      const needed = requests.some(onIos);
+      if (!needed) return captureWith(undefined);
+      if (options.device === undefined) return captureWith({ problem: OPT_IN });
+      const requestedDevice = options.device;
+      let releaseRequested: (() => Promise<void>) | undefined;
+      try {
+        try {
+          releaseRequested = await lock.acquire(`design:conformance:${requestedDevice}`, {
+            kind: "device",
+            id: requestedDevice,
+          });
+        } catch (error) {
+          return captureWith({
+            problem: `Shared device lock unavailable: ${errorMessage(error)}`,
+          });
+        }
+        const requestedClaim = await claimCheck(requestedDevice);
+        if (requestedClaim.status === "claimed") {
+          return captureWith({
+            problem: `Device ${requestedDevice} is claimed by ${requestedClaim.holder}${
+              requestedClaim.blockedBy === undefined ? "" : ` (${requestedClaim.blockedBy})`
+            }; skipping simulator capture.`,
+          });
+        }
+        if (requestedClaim.status === "unknown") {
+          return captureWith({
+            problem: `Unable to verify agent-device claim for device ${requestedDevice}: ${requestedClaim.reason}; skipping simulator capture.`,
+          });
+        }
+        const device = await pickDevice(driver, requestedDevice);
+        if ("problem" in device) return captureWith(device);
+        if (device.udid === requestedDevice) return await captureWith(device);
+        let releaseCanonical: (() => Promise<void>) | undefined;
+        try {
+          try {
+            releaseCanonical = await lock.acquire(`design:conformance:${device.udid}`, {
+              kind: "device",
+              id: device.udid,
+            });
+          } catch (error) {
+            return captureWith({
+              problem: `Shared device lock unavailable: ${errorMessage(error)}`,
+            });
+          }
+          const canonicalClaim = await claimCheck(device.udid);
+          if (canonicalClaim.status === "claimed") {
+            return captureWith({
+              problem: `Device ${device.udid} is claimed by ${canonicalClaim.holder}${
+                canonicalClaim.blockedBy === undefined ? "" : ` (${canonicalClaim.blockedBy})`
+              }; skipping simulator capture.`,
+            });
+          }
+          if (canonicalClaim.status === "unknown") {
+            return captureWith({
+              problem: `Unable to verify agent-device claim for device ${device.udid}: ${canonicalClaim.reason}; skipping simulator capture.`,
+            });
+          }
+          return await captureWith(device);
+        } finally {
+          if (releaseCanonical !== undefined) await releaseCanonical();
+        }
+      } finally {
+        if (releaseRequested !== undefined) await releaseRequested();
       }
-      return captures;
     },
   };
 }

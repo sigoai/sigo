@@ -5,6 +5,18 @@ function browserStorage(): Storage {
   return localStorage;
 }
 
+function tabStorage(): Storage {
+  if (typeof window === "undefined") throw new Error("Browser storage is unavailable");
+  return sessionStorage;
+}
+
+/** State of one browser tab: survives a reload, never reaches other tabs, and ends with the tab. */
+export const tabPreferenceStorage: SyncKeyValueStorage = {
+  getItem: (key) => tabStorage().getItem(key),
+  setItem: (key, value) => tabStorage().setItem(key, value),
+  removeItem: (key) => tabStorage().removeItem(key),
+};
+
 /** Storage events follow writes from other renderers and clear events from the same origin. */
 export const localPreferenceStorage: SyncKeyValueStorage = {
   getItem: (key) => browserStorage().getItem(key),

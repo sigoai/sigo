@@ -15,29 +15,13 @@ import { writeProbeSpaces } from "./space-switch-probe-layout.ts";
 // the page sidebar groups into four colors, collapses "Done / Idle" with counts, bolds unread items, nests helpers under parent entries,
 // and cycles through "Needs you" entries with Cmd+J.
 // Expected order and colors come from independent sources: `hc get`'s status_ms and design-tokens CSS variables.
-// Browser cases hit the Local workbench (Local owner identity, ADR-0014); Desktop case only checks native shell capability: Cmd+J intercepted via main-process menu (`nativeKey`).
+// Browser cases hit the Local workbench (Local owner identity, ADR-0014); Desktop case only checks native shell capability: the sidebar Next button (next-attention has no default chord).
 
 const hc = process.env.SIGO_TEST_HC;
 const terminalInput = (page: Page, address: string) =>
   page.locator(`.terminal-viewport[data-scene-address="${address}"]:visible textarea`);
 
 type ElectronApp = Awaited<ReturnType<typeof launchDesktop>>;
-type Modifier = "meta" | "control" | "shift" | "alt";
-/**
- * Sends a key along the real keyboard path: through main-process before-input-event (where the unified keymap intercepts), then to the page.
- * Playwright's `page.keyboard` goes over CDP directly into the renderer process and cannot test main-process interception.
- */
-async function nativeKey(app: ElectronApp, keyCode: string, modifiers: Modifier[] = []) {
-  await app.evaluate(
-    ({ BrowserWindow }, [code, mods]) => {
-      const contents = BrowserWindow.getAllWindows()[0]!.webContents;
-      contents.sendInputEvent({ type: "keyDown", keyCode: code, modifiers: mods });
-      contents.sendInputEvent({ type: "keyUp", keyCode: code, modifiers: mods });
-    },
-    [keyCode, modifiers] as const,
-  );
-}
-
 const PROBE = String.raw`
 import os, subprocess, sys, tty
 hc = sys.argv[1]
@@ -364,11 +348,10 @@ test("侧栏 Inbox 按四色分组、独立折叠、未读加粗、helper 嵌套
     // Terminals that have not reported do not enter Inbox.
     await expect(sidebar.locator(`[data-inbox-entry*='"${plain}"']`)).toHaveCount(0);
 
-    // Attention and done colors map to design-tokens status-* slots; in the sidebar the In progress spinner is
-    // fg-subtle (decision 0149, tabs and pane headers keep status-active); Idle renders no status indicator.
+    // Attention, In progress and Done colors map to design-tokens status-* slots (decision 0008); Idle renders no status indicator.
     for (const [region, group, token] of [
       [attention, "attention", "status-attention"],
-      [active, "active", "fg-subtle"],
+      [active, "active", "status-active"],
       [done, "done", "status-done"],
     ] as const) {
       const icon = region.locator(`[data-tone=${group}]`).first();
@@ -376,7 +359,7 @@ test("侧栏 Inbox 按四色分组、独立折叠、未读加粗、helper 嵌套
     }
     await expect(idle.locator("[data-slot=status-dot]")).toHaveCount(0);
     expect(await style(helpers.locator("[data-tone=active]"), "color")).toBe(
-      await tokenColor(page, "fg-subtle"),
+      await tokenColor(page, "status-active"),
     );
     expect(await tokenColor(page, "status-active")).not.toBe(await tokenColor(page, "accent"));
 
@@ -392,18 +375,17 @@ test("侧栏 Inbox 按四色分组、独立折叠、未读加粗、helper 嵌套
     expect(await style(titleOf(askA), "color")).toBe(await tokenColor(page, "fg-muted"));
     expect(await style(titleOf(askB), "fontWeight")).toBe("600");
 
-    // Cmd+J starts from the focused pane and leaves focus in each destination.
+    // The sidebar Next button starts from the focused pane and leaves focus in each destination (next-attention has no default chord).
     await expect(terminalInput(page, askA)).toBeFocused();
     let currentIndex = order.findIndex(({ address }) => address === askA);
-    for (let press = 0; process.platform === "darwin" && press < 3; press++) {
+    for (let press = 0; press < 3; press++) {
       currentIndex = (currentIndex + 1) % order.length;
       const next = order[currentIndex]!;
-      await page.keyboard.press("Meta+j");
+      await sidebar.locator('[data-slot="inbox-next-button"]').click();
       await expect(page).toHaveURL(new RegExp(`space=${next.name}`));
       await expect(terminalInput(page, next.address)).toBeFocused();
     }
-    if (process.platform !== "darwin")
-      await sidebar.locator(`[data-inbox-entry*='"${askB}"']`).click();
+    await sidebar.locator(`[data-inbox-entry*='"${askB}"']`).click();
     await expect.poll(() => style(titleOf(askB), "fontWeight")).toBe("400");
     await sidebar.getByRole("button", { name: "Handle one by one" }).click();
     const queue = page.getByRole("dialog", { name: "Handle one by one" });
@@ -615,7 +597,7 @@ test("Inbox 标记归环境：两个浏览器（各自的本机会话）看到�
   }
 });
 
-test("Desktop loads Inbox through the local Host daemon and Command+J opens Needs you @desktop", async () => {
+test("Desktop loads Inbox through the local Host daemon and the Next button opens Needs you @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1" || !hc,
     "需要可运行 Electron 的图形会话及隔离测试用的 hc。",
@@ -668,7 +650,7 @@ test("Desktop loads Inbox through the local Host daemon and Command+J opens Need
     const beforeJump = readInput();
     await sidebar.getByRole("link", { name: /整理提交/ }).click();
     await expect(terminalInput(page, busy)).toBeFocused();
-    await nativeKey(app, "J", ["meta"]);
+    await sidebar.locator('[data-slot="inbox-next-button"]').click();
     await expect(terminalInput(page, ask)).toBeFocused();
     expect(readInput()).toEqual(beforeJump);
     await expect
@@ -681,15 +663,12 @@ test("Desktop loads Inbox through the local Host daemon and Command+J opens Need
       "attention",
     );
     const beforeCycle = readInput();
-    await page.getByRole("button", { name: "Collapse sidebar", exact: true }).click();
-    await expect(sidebar).toBeHidden();
     await terminalInput(page, ask).focus();
-    await nativeKey(app, "J", ["meta"]);
+    await sidebar.locator('[data-slot="inbox-next-button"]').click();
     const peek = page.getByRole("dialog", { name: "desk-busy peek" });
     await expect(peek.locator("textarea")).toBeFocused();
-    await nativeKey(app, "J", ["meta"]);
+    await sidebar.locator('[data-slot="inbox-next-button"]').click();
     await expect(terminalInput(page, ask)).toBeFocused();
-    await expect(sidebar).toBeHidden();
     expect(readInput()).toEqual(beforeCycle);
     await page.screenshot({
       path: join(process.env.SIGO_EVIDENCE_DIR ?? root, "desktop-inbox.png"),

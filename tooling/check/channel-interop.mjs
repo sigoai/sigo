@@ -9,7 +9,7 @@ import {
   randomUUID,
   sign as cryptoSign,
 } from "node:crypto";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
@@ -144,9 +144,64 @@ async function createDeviceSigner(key) {
   };
 }
 
-function buildRustInteropPeer() {
-  console.error("$ cargo build --locked --example interop_peer -p sigo-rpc");
-  execFileSync("cargo", ["build", "--locked", "--example", "interop_peer", "-p", "sigo-rpc"], {
+function parseCliOptions(argv) {
+  let peerBin = process.env.SIGO_INTEROP_PEER_BIN?.trim() || undefined;
+  let cargoPackages = process.env.SIGO_RUST_CARGO_PACKAGES?.trim() || undefined;
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg === "--peer-bin") {
+      peerBin = argv[++i]?.trim();
+    } else if (arg.startsWith("--peer-bin=")) {
+      peerBin = arg.slice("--peer-bin=".length).trim();
+    } else if (arg === "--cargo-packages") {
+      cargoPackages = argv[++i]?.trim();
+    } else if (arg.startsWith("--cargo-packages=")) {
+      cargoPackages = arg.slice("--cargo-packages=".length).trim();
+    } else {
+      throw new Error(`Unknown channel-interop argument: ${arg}`);
+    }
+  }
+
+  return { peerBin, cargoPackages };
+}
+
+function buildRustInteropPeer({ peerBin, cargoPackages } = {}) {
+  if (peerBin) {
+    if (!existsSync(peerBin)) {
+      throw new Error(`Prebuilt interop_peer binary not found: ${peerBin}`);
+    }
+    console.error(`Using prebuilt interop_peer: ${peerBin}`);
+    return peerBin;
+  }
+
+  let cargoArgs;
+  if (cargoPackages === "workspace") {
+    // Match `cargo test --workspace` dev-dependency unification so CI reuses the already-compiled
+    // aws-lc-sys / tokio / sigo-channel artifacts with zero dependency recompilation.
+    cargoArgs = ["build", "--locked", "--workspace", "--tests", "--example", "interop_peer"];
+  } else if (cargoPackages) {
+    const crates = cargoPackages
+      .split(",")
+      .map((crate) => crate.trim())
+      .filter(Boolean);
+    if (crates.length === 0) {
+      throw new Error("SIGO_RUST_CARGO_PACKAGES / --cargo-packages must list at least one crate.");
+    }
+    cargoArgs = [
+      "build",
+      "--locked",
+      ...crates.flatMap((crate) => ["-p", crate]),
+      "--tests",
+      "--example",
+      "interop_peer",
+    ];
+  } else {
+    cargoArgs = ["build", "--locked", "--example", "interop_peer", "-p", "sigo-rpc"];
+  }
+
+  console.error(`$ cargo ${cargoArgs.join(" ")}`);
+  execFileSync("cargo", cargoArgs, {
     cwd: workspaceRoot,
     stdio: "inherit",
   });
@@ -1014,7 +1069,8 @@ async function runLocalPlaintextMuxInterop(binPath, rng) {
 
 async function main() {
   const start = performance.now();
-  const binPath = buildRustInteropPeer();
+  const options = parseCliOptions(process.argv.slice(2));
+  const binPath = buildRustInteropPeer(options);
   const rng = mulberry32(SEED);
 
   console.error(

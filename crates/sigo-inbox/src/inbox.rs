@@ -236,6 +236,24 @@ pub struct InboxMark {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct InboxPermissionOption {
+    pub key: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxPermissionPrompt {
+    pub question: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+    pub options: Vec<InboxPermissionOption>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escape: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct InboxEntry {
     pub reference: TerminalReference,
     pub created_at: Option<u64>,
@@ -255,6 +273,8 @@ pub struct InboxEntry {
     pub cwd: Option<String>,
     pub request: Option<InboxRequest>,
     pub mark: InboxMark,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub permission: Option<InboxPermissionPrompt>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -747,6 +767,7 @@ fn entry_of(
             muted: false,
             pinned: terminal.state == TerminalState::Live && is_pinned(&terminal.labels),
         },
+        permission: None,
     }
 }
 

@@ -3,7 +3,7 @@
 # Desktop · Workbench · Scratch terminal (ScratchTerminal)
 
 - Source: [ScratchTerminal.dc.html](../ScratchTerminal.dc.html)
-- Source hash: `sha256:1c4c43c3c99b7218`
+- Source hash: `sha256:18a226c1f04247f9`
 - Page title: Sigo Workbench · Scratch terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -86,7 +86,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
         - if `{{notZoomed}}`
           - svg
-      - button aria-label=“Hide Scratch” type=“button” title=“Hide ⌃`”
+      - button aria-label=“Hide Scratch” type=“button” title=“Hide ⌘J”
         - svg
     - div role=“region” aria-label=“Terminal output”
       - each `{{lines}}` as `l`
@@ -111,7 +111,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “⌘↵”
 - “{{zoomLabel}} ⌘⇧↵”
 - “Hide Scratch”
-- “Hide ⌃`”
+- “Hide ⌘J”
 - “Terminal output”
 
 ### Script (default data and state-switched copy)

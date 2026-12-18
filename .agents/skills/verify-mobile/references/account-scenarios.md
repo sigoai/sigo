@@ -2,6 +2,8 @@
 
 Read selectively when verifying account, approval, QR pairing, multi-computer Inbox, or push flows. Core startup and device control live in [verify-mobile](../SKILL.md). Run all signals and CLI commands strictly against the isolated verification environment.
 
+All scenarios follow the device ownership and per-device lock rules in [docs/agents/acceptance.md#code--device-ownership](../../../../docs/agents/acceptance.md#code--device-ownership).
+
 - **Standard sign-in**: tap `Continue with GitHub` → system browser returns to the app (local stub user) → `My computers` lists the online computer → open computer → select `acceptance-probe`.
 - **Self-hosted service switching**: `EXPO_PUBLIC_SIGO_SERVICE_ORIGIN` sets the official service; use `Use self-hosted server` / `Change server` on the sign-in screen to point at `http://127.0.0.1:8788` (stored in SecureStore `sigo.service`). To test unreachable official service fallback, build with an unreachable origin (such as `https://official.sigo.invalid`) and confirm the switch control remains accessible.
 - **Grant & trusted device**: first computer open exchanges an account-signed grant; subsequent opens reconnect directly via the hardware device key. Confirm `sigo devices` lists the phone.

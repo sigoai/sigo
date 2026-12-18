@@ -102,6 +102,7 @@ pub fn entry_from_proto(proto: sigo_protocol::terminals::v1::AgentEntry) -> Opti
             muted: false,
             pinned: proto.pinned,
         },
+        permission: None,
     })
 }
 
@@ -131,6 +132,19 @@ pub(crate) fn inbox_entry_to_proto(entry: &InboxEntry) -> ProtoInboxEntry {
             created_at: r.created_at,
             turn: r.turn,
             blocked_at: r.blocked_at,
+        }),
+        permission: entry.permission.as_ref().map(|p| {
+            sigo_protocol::terminals::v1::InboxPermissionPrompt {
+                question: p.question.clone(),
+                command: p.command.clone(),
+                options: p.options.iter().map(|o| {
+                    sigo_protocol::terminals::v1::InboxPermissionOption {
+                        key: o.key.clone(),
+                        text: o.text.clone(),
+                    }
+                }).collect(),
+                escape: p.escape.clone(),
+            }
         }),
         mark: Some(ProtoInboxMark {
             read: entry.mark.read,

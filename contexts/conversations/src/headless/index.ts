@@ -92,15 +92,23 @@ export {
   chatAsked,
   chatPrompt,
   chatPromptKeys,
+  permissionPromptCard,
+  type ChatPermission,
   type ChatPrompt,
   type ChatPromptOption,
   type ChatPromptQuestion,
+  type PermissionPromptInput,
 } from "../display/chat-permission.ts";
 export type * from "../display/chat-view-types.ts";
 export {
   CHAT_ANSWER_FAILURE_COPY,
+  CHAT_DRAFT_GUARD_DESCRIPTION,
+  CHAT_DRAFT_GUARD_OPEN_TERMINAL,
+  CHAT_DRAFT_GUARD_REPLACE,
+  CHAT_DRAFT_GUARD_TITLE,
   CHAT_IMAGE_FAILURE_COPY,
-  CHAT_IMAGES_REFUSED,
+  CHAT_NEEDS_TERMINAL_COPY,
+  CHAT_NEEDS_TERMINAL_TITLE,
   CHAT_SEND_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   CHAT_CONFIG_FAILURE_COPY,
@@ -111,5 +119,12 @@ export {
 } from "./chat-status.ts";
 export { SETTING_CONFIRM_MS, useAgentSettings } from "./use-agent-settings.ts";
 export { SUGGESTION_READS_MS, useAgentSuggestion } from "./use-agent-suggestion.ts";
+export {
+  useDraftGuard,
+  type DraftGuardSend,
+  type DraftGuardState,
+  type UseDraftGuardOptions,
+} from "./use-draft-guard.ts";
+export { useNeedsTerminalDetour } from "./use-needs-terminal-detour.ts";
 export { useOfflineConversation } from "./use-offline-conversation.ts";
 export { useQuestionSteps } from "./use-question-steps.ts";

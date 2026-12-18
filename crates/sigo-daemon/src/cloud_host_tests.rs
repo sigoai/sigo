@@ -311,7 +311,7 @@ async fn raw_http_json(
 
 /// Real Miniflare `CloudEnvironmentDO` end-to-end test:
 /// Run with:
-/// `cargo test --locked -p sigo-daemon --test cloud_host -- --ignored`
+/// `cargo test --locked -p sigo-daemon --test integration cloud_host:: -- --ignored`
 #[tokio::test]
 #[ignore = "requires built apps/server/dist and apps/relay/dist for Miniflare CloudEnvironmentDO"]
 async fn miniflare_cloud_environment_do_heartbeat_quota_flush_hibernate_and_zero_wake_reads() {

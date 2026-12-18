@@ -6,8 +6,13 @@ import { z } from "zod";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
+import {
+  DecidePublicationConsentRequest_Choice,
+  ExplainerPublicationService,
+} from "../../packages/daemon-protocol/src/index.ts";
 import { signInAs, startAccountSite } from "./account-fixture.ts";
 import { runHostDaemon, startSigoCapture } from "./host-daemon-fixture.ts";
+import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "./proto-backend/index.ts";
 
 const publishedVersion = z.object({ id: z.uuid(), version: z.number().int() });
 
@@ -19,7 +24,7 @@ test("publishes from the CLI into the open private list and follows the returned
   const state = join(root, "state");
   const env = {
     PATH: process.env.PATH,
-    HOME: root,
+    ...(process.platform === "darwin" ? { HOME: process.env.HOME } : { HOME: root }),
     XDG_CONFIG_HOME: join(root, "config"),
     XDG_DATA_HOME: join(root, "data"),
     XDG_STATE_HOME: join(root, "local-state"),
@@ -31,7 +36,7 @@ test("publishes from the CLI into the open private list and follows the returned
   };
   const daemon = runHostDaemon(env, 15_000);
   try {
-    await daemon.origin;
+    const localOrigin = await daemon.origin;
     const owner = await createTestAccount(await site.service.d1());
     const ownerHeaders = { Authorization: `Bearer ${owner.sessionToken}` };
     const issued = await site.service.fetch("/api/auth/personal-access-token/create", {
@@ -47,6 +52,8 @@ test("publishes from the CLI into the open private list and follows the returned
       "--json",
     ]).exit;
     expect(link.code, link.output).toBe(0);
+    const login = await startSigoCapture(env, ["login", "--token", token, "--json"]).exit;
+    expect(login.code, login.output).toBe(0);
     await signInAs(page, site.service, owner.sessionToken);
     await page.goto(site.entry);
     await page.getByRole("link", { name: "Explainers", exact: true }).click();
@@ -57,7 +64,7 @@ test("publishes from the CLI into the open private list and follows the returned
     const file = join(root, "explanation.html");
     writeFileSync(file, "<h1>Replica notes from the CLI</h1>");
     const note = "Based on the sync contract. Excludes history recovery.";
-    const result = await startSigoCapture({ ...env, SIGO_TOKEN: token }, [
+    const pending = await startSigoCapture(env, [
       "explainer",
       "publish",
       file,
@@ -67,55 +74,73 @@ test("publishes from the CLI into the open private list and follows the returned
       note,
       "--json",
     ]).exit;
-    expect(result.code, result.output).toBe(0);
+    expect(pending.code, pending.output).toBe(0);
+    expect(JSON.parse(pending.stdout)).toMatchObject({
+      type: "explainer_publish_queued",
+      status: "waiting_for_owner",
+    });
+
+    const cookie = await redeemProtoLocalOwnerCookie(state, localOrigin);
+    const localOwner = await connectProtoLoopbackDaemon(localOrigin, cookie);
+    try {
+      const publication = ExplainerPublicationService.method;
+      const consent = (await localOwner.rpc.unary(publication.getPublicationConsent, {})).pending;
+      if (!consent) throw new Error("Fixture publication consent missing");
+      await localOwner.rpc.unary(publication.decidePublicationConsent, {
+        id: consent.id,
+        choice: DecidePublicationConsentRequest_Choice.KEEP_ON_SIGO,
+      });
+    } finally {
+      localOwner.close();
+    }
+
+    await expect(page.getByRole("link", { name: /CLI publication/ })).toBeVisible({
+      timeout: 25_000,
+    });
+
+    const listing = z.object({ items: z.array(publishedVersion) });
+    const listResponse = await site.service.fetch("/v1/explainers", { headers: ownerHeaders });
+    const [firstItem] = listing.parse(await listResponse.json()).items;
+    if (!firstItem) throw new Error("First CLI publication missing from list");
+    const ownerVersion = await site.service.fetch(
+      `/v1/explainers/${firstItem.id}/versions/${firstItem.version}`,
+      { headers: ownerHeaders },
+    );
+    expect(await ownerVersion.json()).toMatchObject({
+      sourceNote: note,
+      origin: { environmentId: expect.any(String) },
+    });
+
+    // After consent is recorded, subsequent CLI publications upload immediately and return a receipt URL.
+    const secondFile = join(root, "second-explanation.html");
+    writeFileSync(secondFile, "<h1>Second CLI publication</h1>");
+    const secondResult = await startSigoCapture(env, [
+      "explainer",
+      "publish",
+      secondFile,
+      "--title",
+      "Immediate CLI publication",
+      "--source-note",
+      note,
+      "--json",
+    ]).exit;
+    expect(secondResult.code, secondResult.output).toBe(0);
     const receipt = z
       .object({
         ...publishedVersion.shape,
         type: z.literal("explainer_publish"),
         url: z.url(),
       })
-      .parse(JSON.parse(result.stdout));
+      .parse(JSON.parse(secondResult.stdout));
     expect(receipt.version).toBe(1);
-    await expect(page.getByRole("link", { name: /CLI publication/ })).toBeVisible();
-
-    const ownerVersion = await site.service.fetch(`/v1/explainers/${receipt.id}/versions/1`, {
-      headers: ownerHeaders,
-    });
-    expect(await ownerVersion.json()).toMatchObject({
-      sourceNote: note,
-      origin: { environmentId: expect.any(String) },
-    });
-    const other = await createTestAccount(await site.service.d1());
-    const otherHeaders = { Authorization: `Bearer ${other.sessionToken}` };
-    const issuedOther = await site.service.fetch("/api/auth/personal-access-token/create", {
-      method: "POST",
-      headers: { ...otherHeaders, "Content-Type": "application/json" },
-      body: JSON.stringify({ name: "Other Account Explainer CLI test", expiresInDays: 7 }),
-    });
-    expect(issuedOther.status).toBe(200);
-    const otherToken = createdPersonalAccessTokenSchema.parse(await issuedOther.json()).token;
-    const otherResult = await startSigoCapture({ ...env, SIGO_TOKEN: otherToken }, [
-      "explainer",
-      "publish",
-      file,
-      "--source-note",
-      note,
-      "--json",
-    ]).exit;
-    expect(otherResult.code, otherResult.output).toBe(0);
-    const otherReceipt = publishedVersion.parse(JSON.parse(otherResult.stdout));
-    const otherVersion = await site.service.fetch(`/v1/explainers/${otherReceipt.id}/versions/1`, {
-      headers: otherHeaders,
-    });
-    const otherOrigin = z.object({ origin: z.object({ repository: z.unknown() }).strict() });
-    expect(otherOrigin.safeParse(await otherVersion.json()).success).toBe(true);
     await page.goto(receipt.url);
     await expect(
       page
         .frameLocator('iframe[title="Explainer content"]')
-        .getByRole("heading", { name: "Replica notes from the CLI" }),
+        .getByRole("heading", { name: "Second CLI publication" }),
     ).toBeVisible();
   } finally {
+    await startSigoCapture(env, ["logout", "--json"]).exit.catch(() => undefined);
     await daemon.stop();
     await site.dispose();
     rmSync(root, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 // System probes for Sigo harness verification capabilities (SIGO-559).
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -24,12 +24,18 @@ export const CAPABILITY_NAMES = [
   "canvasSync",
   "designRender",
   "rust",
+  "remoteCache",
+  "agentDevice",
 ];
 
 // Canvas sync and design render data come from `design status --json` (tooling/design/src/status.ts), not from probes here.
 const DESIGN_CLI = fileURLToPath(new URL("../design/src/cli.ts", import.meta.url));
+const PACKAGE_JSON = fileURLToPath(new URL("../../package.json", import.meta.url));
 const BROWSER_REMEDY = "pnpm exec playwright install chromium";
 const FONTS_REMEDY = "git checkout -- tooling/design/fonts";
+const AGENT_DEVICE_INSTALL_REMEDY = "pnpm install --frozen-lockfile";
+const AGENT_DEVICE_STATE_REMEDY =
+  "Confirm a private shared AGENT_DEVICE_STATE_DIR that you own or fix the state-directory parent permissions (do not change permissions from a verification run)";
 /** The shared `design status` run has its own deadline, so one probe's abort cannot cancel it for the other. */
 const DESIGN_STATUS_TIMEOUT_MS = 3000;
 
@@ -68,6 +74,9 @@ export const FALLBACK_REMEDIES = {
   canvasSync: "pnpm design:sync",
   designRender: `${BROWSER_REMEDY} && ${FONTS_REMEDY}`,
   rust: RUST_TOOLCHAIN_REMEDY,
+  remoteCache:
+    "Configure read-only Turbo and sccache R2 cache env vars (see docs/agents/remote-cache.md)",
+  agentDevice: AGENT_DEVICE_STATE_REMEDY,
 };
 
 const devCoreStatusSchema = z.object({
@@ -85,6 +94,14 @@ const multicaWorkspaceListSchema = z.array(
 export function errorMessage(error) {
   if (error instanceof Error && error.message) return error.message;
   return String(error);
+}
+
+function commandFailureDetail(error) {
+  if (error && typeof error === "object" && typeof error.stderr === "string") {
+    const stderr = error.stderr.trim();
+    if (stderr) return stderr;
+  }
+  return errorMessage(error);
 }
 
 export function createDefaultSystem() {
@@ -473,6 +490,146 @@ async function probeRust(system, signal) {
   return { available: false, detail: details.join("; "), remedy: [...remedies].join(" && ") };
 }
 
+function hasEnvValue(env, key) {
+  return Boolean(env[key]?.trim());
+}
+
+/**
+ * Inspect local read-only remote cache env vars without ever echoing token or secret values.
+ */
+function probeRemoteCache(system) {
+  const env = system.env ?? {};
+
+  const turboRequired = ["TURBO_API", "TURBO_TEAM", "TURBO_TOKEN"];
+  const turboMissing = turboRequired.filter((key) => !hasEnvValue(env, key));
+  const turboEnabled = turboMissing.length === 0;
+  const turboPartial = !turboEnabled && turboMissing.length < turboRequired.length;
+
+  const hasSccacheWrapper = env.RUSTC_WRAPPER?.trim() === "sccache";
+  const hasSccacheBucket = hasEnvValue(env, "SCCACHE_BUCKET");
+  const hasSccacheEndpoint = hasEnvValue(env, "SCCACHE_ENDPOINT");
+  const sccacheReadOnly = env.SCCACHE_S3_RW_MODE?.trim() === "READ_ONLY";
+
+  const sccacheMissing = [
+    ...(hasSccacheWrapper ? [] : ["RUSTC_WRAPPER=sccache"]),
+    ...(hasSccacheBucket ? [] : ["SCCACHE_BUCKET"]),
+    ...(hasSccacheEndpoint ? [] : ["SCCACHE_ENDPOINT"]),
+  ];
+  const sccacheEnabled = sccacheMissing.length === 0;
+  const sccacheAny =
+    hasSccacheWrapper ||
+    hasSccacheBucket ||
+    hasSccacheEndpoint ||
+    hasEnvValue(env, "SCCACHE_S3_RW_MODE");
+
+  const turboSummary = turboEnabled
+    ? "Turbo: enabled"
+    : turboPartial
+      ? `Turbo: not configured (missing ${turboMissing.join(", ")})`
+      : "Turbo: not configured";
+
+  let sccacheSummary;
+  if (sccacheEnabled) {
+    sccacheSummary = sccacheReadOnly
+      ? "sccache: enabled (READ_ONLY)"
+      : "sccache: enabled (security warning: set SCCACHE_S3_RW_MODE=READ_ONLY on developer machines)";
+  } else if (sccacheAny) {
+    const readOnlyNote = sccacheReadOnly ? "" : "; also set SCCACHE_S3_RW_MODE=READ_ONLY";
+    sccacheSummary = `sccache: not configured (missing ${sccacheMissing.join(", ")}${readOnlyNote})`;
+  } else {
+    sccacheSummary = "sccache: not configured";
+  }
+
+  if (!turboEnabled && !sccacheEnabled) {
+    const detail =
+      !turboPartial && !sccacheAny
+        ? "Turbo and sccache remote caches are not configured"
+        : `${turboSummary}; ${sccacheSummary}`;
+    return {
+      available: false,
+      detail,
+      remedy: FALLBACK_REMEDIES.remoteCache,
+    };
+  }
+
+  return {
+    available: true,
+    detail: `${turboSummary}; ${sccacheSummary}`,
+    remedy: null,
+  };
+}
+
+async function probeAgentDevice(system, signal) {
+  let pin;
+  try {
+    const packageJson = JSON.parse(readFileSync(PACKAGE_JSON, "utf8"));
+    pin =
+      packageJson.devDependencies?.["agent-device"] ?? packageJson.dependencies?.["agent-device"];
+  } catch (error) {
+    return {
+      available: false,
+      detail: `Could not read package.json agent-device pin: ${errorMessage(error)}`,
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+  if (typeof pin !== "string" || !pin.trim()) {
+    return {
+      available: false,
+      detail: "package.json does not declare an agent-device pin",
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+  const expectedVersion = pin.trim();
+
+  let version;
+  try {
+    const { stdout } = await system.run("pnpm", ["exec", "agent-device", "--version"], {
+      env: system.env,
+      signal,
+    });
+    version = stdout.trim().split(/\r?\n/)[0]?.trim() || "";
+  } catch (error) {
+    return {
+      available: false,
+      detail: `agent-device --version failed: ${commandFailureDetail(error)}`,
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+  if (!version) {
+    return {
+      available: false,
+      detail: "agent-device --version produced empty output",
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+  if (version !== expectedVersion) {
+    return {
+      available: false,
+      detail: `agent-device ${version} does not match package.json pin ${expectedVersion}`,
+      remedy: AGENT_DEVICE_INSTALL_REMEDY,
+    };
+  }
+
+  try {
+    await system.run("pnpm", ["exec", "agent-device", "device", "status"], {
+      env: system.env,
+      signal,
+    });
+  } catch (error) {
+    return {
+      available: false,
+      detail: `agent-device ${version} matches package.json pin, but device status failed: ${commandFailureDetail(error)}`,
+      remedy: AGENT_DEVICE_STATE_REMEDY,
+    };
+  }
+
+  return {
+    available: true,
+    detail: `agent-device ${version} matches package.json pin; device status ok`,
+    remedy: null,
+  };
+}
+
 export function createBuiltInProbes(system) {
   // Both design probes read one `design status --json` run, started lazily by whichever probe runs first. It runs under
   // its own deadline rather than the first probe's signal, so aborting that probe leaves the other one its result.
@@ -490,5 +647,7 @@ export function createBuiltInProbes(system) {
     multica: (signal) => probeMultica(system, signal),
     playwright: (signal) => probePlaywright(system, signal),
     rust: (signal) => probeRust(system, signal),
+    remoteCache: () => probeRemoteCache(system),
+    agentDevice: (signal) => probeAgentDevice(system, signal),
   };
 }

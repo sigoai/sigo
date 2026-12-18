@@ -81,7 +81,7 @@
     "@playwright/test": "^1.58.2",
     "@sigo/state": "workspace:*",
     "@types/node": "^26.0.0",
-    "agent-device": "0.21.37",
+    "agent-device": "0.22.5",
     "axe-core": "4.14.0",
     "enhanced-resolve": "5.27.0",
     "es-module-lexer": "2.3.2",

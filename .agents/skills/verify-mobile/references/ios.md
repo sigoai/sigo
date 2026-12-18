@@ -2,6 +2,10 @@
 
 Invoked from [verify-mobile](../SKILL.md). Shared setup, account service, probe checks, and cleanup live in the main skill and [docs/agents/acceptance.md](../../../../docs/agents/acceptance.md).
 
+## Ownership & Lock
+
+Follow [docs/agents/acceptance.md#code--device-ownership](../../../../docs/agents/acceptance.md#code--device-ownership) for the per-device lock, `agent-device` claim, and cleanup rules before booting, installing, or driving this simulator.
+
 ## Prerequisites & Builds
 
 Requires macOS, Xcode, CocoaPods, and an installed iOS simulator runtime (`xcodebuild -version`, `xcrun simctl list runtimes`, `pod --version`). If `xcode-select -p` points to `CommandLineTools` while Xcode is installed under `/Applications/Xcode*.app`, export `DEVELOPER_DIR=/Applications/<Xcode>.app/Contents/Developer` (or run `sudo xcode-select -s ...`). Physical iPhones additionally require Apple signing, device trust, and Developer Mode.
@@ -44,7 +48,7 @@ Rotate simulators via `Device → Rotate Left/Right` (`⌘←` / `⌘→`) or ro
 
 Capture screenshots with `agent-device screenshot` or `xcrun simctl io <UDID> screenshot <abs-path>`.
 
-On cleanup, close your `agent-device` session, terminate `sh.sigo.app` only if launched by this run, and run `xcrun simctl shutdown <UDID>` only if this run booted the simulator. Preserve existing device data.
+On cleanup, close only your own `agent-device` session first, then terminate `sh.sigo.app` only if launched by this run, run `xcrun simctl shutdown <UDID>` only if this run booted the simulator, and release your per-device lock token per [docs/agents/acceptance.md#code--device-ownership](../../../../docs/agents/acceptance.md#code--device-ownership). Preserve existing device data.
 
 ## Common Failures
 

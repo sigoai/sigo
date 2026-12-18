@@ -59,9 +59,10 @@ runs:
       env:
         INSTALL_RUST: ${{ inputs.rust }}
       run: |
-        printf 'SIGO_CI_RUNTIME=%s/%s/%s/%s/%s/%s\n' \
-          "$RUNNER_OS" "$RUNNER_ARCH" "${ImageOS:-}" "${ImageVersion:-}" \
+        printf 'SIGO_CI_RUNTIME=%s/%s\n' \
           "$(node --version)" "$(pnpm --version)" >> "$GITHUB_ENV"
+        printf 'SIGO_CI_PLATFORM=%s/%s\n' \
+          "$RUNNER_OS" "$RUNNER_ARCH" >> "$GITHUB_ENV"
         if [[ "$INSTALL_RUST" == true ]]; then
           printf 'SIGO_CI_RUST=%s/%s\n' "$(rustc --version)" "$(cargo --version)" >> "$GITHUB_ENV"
         fi

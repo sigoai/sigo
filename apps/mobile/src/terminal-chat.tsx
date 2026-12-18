@@ -2,8 +2,6 @@ import { CHAT_AGENTS, missingChatSource } from "@sigo/conversations/contract";
 import {
   CHAT_ANSWER_FAILURE_COPY,
   CHAT_IMAGE_FAILURE_COPY,
-  CHAT_IMAGES_REFUSED,
-  CHAT_SEND_FAILURE_COPY,
   CHAT_STOP_FAILURE_COPY,
   chatAgentName,
   chatAnswerKeys,
@@ -41,6 +39,8 @@ import { useNow } from "./inbox/inbox-screen.tsx";
 import { usePageHeader } from "./page-header/page-header-slot.tsx";
 import type { PageHeader } from "./page-header/page-header.ts";
 import { mobileOfflineSnapshot } from "./security/offline-snapshot.ts";
+import { TerminalChatBanners } from "./terminal-chat-banners.tsx";
+import { TerminalChatDraftGuard, useTerminalChatDraftGuard } from "./terminal-chat-draft-guard.tsx";
 import { useTerminalChatImages } from "./terminal-chat-images.ts";
 import {
   CLIPBOARD_FAILURES,
@@ -48,7 +48,7 @@ import {
 } from "./terminal-clipboard-operation.ts";
 import { useTerminalDraft, type TerminalDraftTarget } from "./terminal-drafts.ts";
 import { TerminalSystemPaste, type ClipboardContent } from "./terminal-system-paste.tsx";
-import { Callout, ChatThread } from "./ui/index.ts";
+import { ChatThread } from "./ui/index.ts";
 
 // Chat view of an agent terminal on the phone (ADR-0012, decisions 0034, 0094, SIGO-496): the conversation from the
 // computer's Chat channel, the request card from its Inbox, and sending into the same terminal.
@@ -61,19 +61,14 @@ const INBOX_RETRY_MS = 3_000;
 const CLIPBOARD_READ_MS = 15_000;
 
 /**
- * Whether a terminal's agent has a Chat source (ADR-0012): Claude Code always; Codex and Antigravity only when Sigo
- * launched them with the Chat hook or the Chat bridge (`chatHook`). The program table resolves the reported app
- * (`claude-code`, `codex`, the bridge's `agy`) to its key, so any agent under that key counts; `agent` says the agent
- * reported it, as Web's `status.app` check does.
+ * Whether a terminal's agent has a Chat adapter (ADR-0086). The program table resolves the reported app
+ * (`claude-code`, `codex`) to its key, so any agent under that key counts; `agent` says the agent reported it, as
+ * Web's `status.app` check does.
  */
-export function hasChatSource(
-  program: ProjectedTerminalProgram | undefined,
-  chatHook: boolean,
-): boolean {
+export function hasChatSource(program: ProjectedTerminalProgram | undefined): boolean {
   if (program?.agent !== true) return false;
   return CHAT_AGENTS.some(
-    (agent) =>
-      agent.program === program.key && missingChatSource(agent.app, chatHook) === undefined,
+    (agent) => agent.program === program.key && missingChatSource(agent.app) === undefined,
   );
 }
 
@@ -129,6 +124,7 @@ export function TerminalChat({
   active,
   pageHeader,
   onTerminal,
+  onNeedsTerminalOpen,
   onInbox,
   onOpenDiff,
   onViewing,
@@ -144,6 +140,8 @@ export function TerminalChat({
   /** Native bar description (title, place subtitle, and More), declared to the stack host while mounted. */
   readonly pageHeader?: PageHeader | undefined;
   readonly onTerminal: () => void;
+  /** Temporary detour to Terminal from the Needs-the-terminal banner that auto-returns on clearance. */
+  readonly onNeedsTerminalOpen?: (() => void) | undefined;
   readonly onInbox: () => void;
   readonly onOpenDiff?: ((file: string) => void) | undefined;
   /** Reading this terminal's conversation counts as viewing it, like the terminal view's live frame. */
@@ -172,9 +170,7 @@ export function TerminalChat({
   const [notice, setNoticeState] = useState({ text: "", terminal: false });
   // `terminal`: the notice offers Open in terminal, where the agent can be handled by hand.
   const setNotice = (text: string, terminal = false) => setNoticeState({ text, terminal });
-  const imagesRefused = state.status === "open" && state.images === false;
-  const canAttach =
-    Boolean(client) && !imagesRefused && (state.status === "open" || state.status === "notStarted");
+  const canAttach = Boolean(client) && (state.status === "open" || state.status === "notStarted");
   const attachments = useTerminalChatImages({
     client,
     reference,
@@ -182,6 +178,14 @@ export function TerminalChat({
     conversationId: state.status === "open" ? state.conversationId : undefined,
     accessSignal: environment.access?.signal,
     onNotice: setNotice,
+  });
+  const draftGuard = useTerminalChatDraftGuard({
+    client,
+    reference,
+    images: attachments.images,
+    onClearImages: attachments.remove,
+    onNotice: setNotice,
+    onTerminal,
   });
   const now = useNow();
   const request = entry?.state === "needs_you" && entry.request ? entry.request : undefined;
@@ -233,19 +237,6 @@ export function TerminalChat({
     reportViewing(viewing);
     return () => reportViewing(false);
   }, [viewing]);
-
-  async function send(text: string): Promise<boolean> {
-    setNotice("");
-    const ready = attachments.images.filter((image) => image.status === "ready");
-    const message = [...ready.map((image) => image.reference), text].filter(Boolean).join(" ");
-    const outcome = client ? await client.send(reference, message) : "not_open";
-    if (outcome === "sent") {
-      if (ready.length) attachments.remove(ready.map(({ id }) => id));
-      return true;
-    }
-    setNotice(CHAT_SEND_FAILURE_COPY[outcome]);
-    return false;
-  }
 
   /** Stops the agent's turn; when core saw no stop, says why and offers the terminal (SIGO-511). */
   async function stop(): Promise<void> {
@@ -347,32 +338,26 @@ export function TerminalChat({
         setNotice("Could not confirm the key reached the terminal. Check the terminal first.");
       else if (outcome.kind === "failed")
         setNotice("Could not reach the computer. Nothing was sent.");
+      else if (outcome.kind === "forbidden") setNotice(CHAT_ANSWER_FAILURE_COPY.forbidden);
       else if (outcome.kind === "refused")
         setNotice("This device can no longer reach this computer. Nothing was sent.");
     });
   }
 
+  const needsTerminal =
+    !saved && (state.status === "open" || state.status === "notStarted")
+      ? state.needsTerminal
+      : undefined;
+
   return (
     <View style={{ flex: 1 }}>
-      {notice.text !== "" && (
-        <View className="px-[16px] pb-[8px]">
-          <Callout
-            tone="warning"
-            alert
-            testID="terminal-chat-notice"
-            {...(notice.terminal && { action: { label: "Open in terminal", onPress: onTerminal } })}
-          >
-            {notice.text}
-          </Callout>
-        </View>
-      )}
-      {saved && (
-        <View className="px-[16px] pb-[8px]">
-          <Callout tone="warning" testID="chat-offline-snapshot">
-            Showing last known messages. This snapshot is not live.
-          </Callout>
-        </View>
-      )}
+      <TerminalChatBanners
+        needsTerminal={needsTerminal}
+        notice={notice}
+        saved={saved}
+        onTerminal={onTerminal}
+        onNeedsTerminalOpen={onNeedsTerminalOpen}
+      />
       <ChatThread
         // While the agent waits on the user, the current turn keeps its steps in view (decision 0102).
         entries={toChatEntries(state.status === "open" ? state.entries : (savedEntries ?? []), {
@@ -401,7 +386,7 @@ export function TerminalChat({
         draft={draft}
         onDraftChange={setDraft}
         offlineSnapshot={saved}
-        onSend={send}
+        onSend={draftGuard.send}
         // Stop shows while core reports the agent working (SIGO-511).
         onStop={client && state.status === "open" && inProgress ? stop : undefined}
         onKey={onKey}
@@ -445,7 +430,13 @@ export function TerminalChat({
             ? (track) => <TerminalSystemPaste plain onStart={() => startPaste(track)} />
             : undefined
         }
-        onAttachRefused={imagesRefused ? () => setNotice(CHAT_IMAGES_REFUSED) : undefined}
+      />
+      <TerminalChatDraftGuard
+        draft={draftGuard.draft}
+        replacing={draftGuard.replacing}
+        onReplace={() => void draftGuard.replace()}
+        onOpenTerminal={draftGuard.openTerminal}
+        onCancel={draftGuard.cancel}
       />
     </View>
   );

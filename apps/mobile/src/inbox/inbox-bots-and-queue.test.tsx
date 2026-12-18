@@ -390,4 +390,86 @@ describe("MobileQueueScreen (IOSQueue)", () => {
     expect(byTestId(root, "queue-done-panel")).toBeDefined();
     act(() => root.unmount());
   });
+
+  it("renders agy permission command and all numbered options in Mobile Queue and sends chosen key (SIGO-1036)", async () => {
+    const onTerminalKey = vi.fn(async () => undefined);
+    const agyEntry = {
+      reference: { environmentId: "env-1", coreId: "core-1", address: "t-agy" },
+      createdAt: 1000,
+      group: "attention" as const,
+      state: "blocked" as const,
+      title: "Antigravity",
+      agent: "antigravity",
+      kind: "permission",
+      message: "Run this command?",
+      progress: null,
+      since: 1500,
+      turn: 2,
+      parent: null,
+      cwd: "/work/sigo",
+      request: {
+        reference: { environmentId: "env-1", coreId: "core-1", address: "t-agy" },
+        createdAt: 1000,
+        turn: 2,
+        blockedAt: 1500,
+      },
+      mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
+      permission: {
+        question: "Run this command?",
+        command: "touch probe.txt",
+        options: [
+          { key: "1", text: "Yes, run command" },
+          {
+            key: "2",
+            text: "Yes, and always allow in this conversation for commands that start with 'touch'",
+          },
+          {
+            key: "3",
+            text: "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)",
+          },
+          { key: "4", text: "No, cancel" },
+        ],
+        escape: "Cancel",
+      },
+    };
+    const root = createRoot({ textComponentTypes: ["Text"] });
+    act(() =>
+      root.render(
+        <MobileQueueScreen
+          visible
+          service={new URL("https://relay.example")}
+          botTasks={[]}
+          terminalEntries={[agyEntry]}
+          now={2000}
+          onClose={vi.fn()}
+          onAnswerBotCard={vi.fn(async () => ({ ok: true }))}
+          onOpenTerminal={vi.fn()}
+          onTerminalKey={onTerminalKey}
+        />,
+      ),
+    );
+
+    const renderedText = root.container
+      .queryAll((node) => node.type === "Text")
+      .map((node) => {
+        const value = node.props.children;
+        return Array.isArray(value) ? value.join("") : String(value ?? "");
+      })
+      .join(" ");
+    expect(renderedText).toContain("Run this command?");
+    expect(renderedText).toContain("touch probe.txt");
+    expect(renderedText).toContain("Yes, run command");
+    expect(renderedText).toContain("No, cancel");
+    expect(byTestId(root, "request-card-option-1")).toBeDefined();
+    expect(byTestId(root, "request-card-option-2")).toBeDefined();
+    expect(byTestId(root, "request-card-option-3")).toBeDefined();
+    expect(byTestId(root, "request-card-option-4")).toBeDefined();
+    expect(byTestId(root, "request-card-option-esc")).toBeDefined();
+
+    await act(async () => {
+      await byTestId(root, "request-card-option-2").props.onPress();
+    });
+    expect(onTerminalKey).toHaveBeenCalledWith(agyEntry, "2");
+    act(() => root.unmount());
+  });
 });

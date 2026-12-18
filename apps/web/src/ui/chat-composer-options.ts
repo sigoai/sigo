@@ -25,8 +25,6 @@ export interface ChatComposerOptions {
   searchFiles?: SearchChatFiles | undefined;
   /** Uploads an image pasted, dropped or picked into the composer; without it, images are not taken. */
   attachImage?: AttachChatImage | undefined;
-  /** Why this agent takes no images: the `+` menu shows Attach image greyed out with it. */
-  imagesRefused?: string | undefined;
   /** The agent's commands for the `/` menu; without it, `/` is plain text. */
   listCommands?: ListChatCommands | undefined;
   /**

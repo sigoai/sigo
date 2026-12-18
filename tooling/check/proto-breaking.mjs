@@ -7,6 +7,7 @@
 // permits the one-shot Phase B breaking consolidation to pass during cutover.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -47,9 +48,10 @@ function resolveTargetRef(cwd = repoRoot, env = process.env) {
   );
 }
 
-function resolveBufBin() {
-  const ext = process.platform === "win32" ? ".cmd" : "";
-  return path.join(repoRoot, "node_modules", ".bin", `buf${ext}`);
+function resolveBufScript() {
+  const requireFromRoot = createRequire(path.join(repoRoot, "package.json"));
+  const pkgPath = requireFromRoot.resolve("@bufbuild/buf/package.json");
+  return path.join(path.dirname(pkgPath), "bin", "buf");
 }
 
 export function readAdrWaiver({
@@ -96,7 +98,7 @@ export function runProtoBreaking({
   waiverPath = path.join(cwd, WAIVER_REL),
   stdio = "inherit",
   runBuf = (ref) =>
-    spawnSync(resolveBufBin(), ["breaking", "--against", `.git#ref=${ref}`], {
+    spawnSync(process.execPath, [resolveBufScript(), "breaking", "--against", `.git#ref=${ref}`], {
       cwd,
       stdio,
     }),

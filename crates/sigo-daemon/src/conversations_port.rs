@@ -75,11 +75,13 @@ impl ConversationsPort {
     }
 
     pub(crate) fn config(&self) -> ConversationsConfig {
-        ConversationsConfig {
-            claude_home: self.claude_home.clone(),
-            codex_reports_dir: self.state_dir.join("codex-chat"),
-            bridges_dir: self.state_dir.join("chat-bridges"),
-        }
+        let mut config = ConversationsConfig::new(
+            self.claude_home.clone(),
+            self.state_dir.join("codex-chat"),
+            self.state_dir.join("chat-bridges"),
+        );
+        config.state_dir = self.state_dir.clone();
+        config
     }
 
     pub(crate) fn catalog_from_port(&self) -> ConversationCatalog {
@@ -159,49 +161,13 @@ impl ConversationsPort {
             return None;
         }
         if reference.terminal_id.contains('/') {
-            return Some(TerminalFacts {
-                remote_machine: true,
-                ..TerminalFacts::default()
-            });
+            return Some(TerminalFacts::remote(None, None));
         }
         if let Some((_, session)) = self.streams.find_core_session(&reference.core_id).await {
             let term = session.terminal_get(&reference.terminal_id).await.ok()?;
-            let app = term
-                .status
-                .as_ref()
-                .and_then(|s| s.app.as_deref())
-                .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned);
-            let working = term
-                .status
-                .as_ref()
-                .is_some_and(|s| s.state == AgentStatusState::Working);
-            let pid = term
-                .foreground
-                .as_ref()
-                .and_then(|fg| u32::try_from(fg.pid).ok())
-                .filter(|&p| p > 0);
-            let codex_chat = term
-                .labels
-                .get(CODEX_CHAT_LABEL)
-                .filter(|s| !s.is_empty())
-                .cloned();
-            let claude_chat = term
-                .labels
-                .get(CLAUDE_CHAT_LABEL)
-                .filter(|s| !s.is_empty())
-                .cloned();
-            return Some(TerminalFacts {
-                app,
-                working,
-                pid,
-                remote_machine: false,
-                codex_chat,
-                claude_chat,
-            });
+            return Some(TerminalFacts::from_local_terminal(&term, false));
         }
 
-        // Check if `core_id` names a remote machine hosted through a local core.
         let cores = self.streams.list_core_sessions().await;
         for (_, _, session) in cores {
             let Ok(machines) = session.machine_list().await else {
@@ -220,18 +186,8 @@ impl ConversationsPort {
                     .and_then(|s| s.app.as_deref())
                     .filter(|s| !s.is_empty())
                     .map(ToOwned::to_owned);
-                let working = term
-                    .status
-                    .as_ref()
-                    .is_some_and(|s| s.state == AgentStatusState::Working);
-                return Some(TerminalFacts {
-                    app,
-                    working,
-                    pid: None,
-                    remote_machine: true,
-                    codex_chat: None,
-                    claude_chat: None,
-                });
+                let term_state = term.status.as_ref().map(|s| s.state.clone());
+                return Some(TerminalFacts::remote(app, term_state));
             }
         }
         None
@@ -250,6 +206,13 @@ fn pane_snapshot(environment_id: &str, pane: &CallerPane) -> Option<NativeCaller
 }
 
 impl TerminalInputPort for ConversationsPort {
+    fn live_core_session<'a>(
+        &'a self,
+        reference: &'a TerminalRef,
+    ) -> PortFuture<'a, Option<herdr_client::session::CoreSession>> {
+        Box::pin(async move { self.find_live_local_core_for_terminal(reference).await })
+    }
+
     fn environment_id(&self) -> String {
         read_environment_snapshot(&self.state_dir)
             .ok()
@@ -486,6 +449,24 @@ impl InboxSeenPort for ConversationsPort {
             reference.core_id.as_str(),
             reference.terminal_id.as_str(),
             previous,
+        );
+    }
+
+    fn record_answered_request(
+        &self,
+        reference: &TerminalRef,
+        turn: u64,
+        blocked_at: u64,
+        holder: ChatHandlerHolder,
+        input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
+    ) {
+        self.inbox.record_answered_request(
+            reference.core_id.as_str(),
+            reference.terminal_id.as_str(),
+            turn,
+            blocked_at,
+            to_handler_holder(holder),
+            input,
         );
     }
 }

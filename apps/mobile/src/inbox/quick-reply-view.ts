@@ -2,13 +2,35 @@ import {
   inboxGroupOf,
   type ControlHolder,
   type InboxAgent,
+  type InboxEntry,
   type InboxGroup,
+  type InboxMarkAction,
   type QuickReplyInput,
   type QuickReplyKey,
   type StaleRequest,
 } from "@sigo/terminals/contract";
 
+import type { IconName } from "../ui/index.ts";
 import { elapsedSpan, formatElapsedSpan } from "./inbox-view.ts";
+
+export type QuickReplyMenuAction = InboxMarkAction | "space";
+
+export function quickReplyMenuItems(
+  entry: InboxEntry,
+): { key: QuickReplyMenuAction; label: string; icon: IconName; warn?: boolean }[] {
+  const items: { key: QuickReplyMenuAction; label: string; icon: IconName; warn?: boolean }[] = [];
+  if (!entry.mark.read)
+    items.push({ key: "read", label: "Mark as read", icon: "checkmark-circle-outline" });
+  if (entry.mark.snoozedUntil === null)
+    items.push({ key: "snooze", label: "Remind in 1 hour", icon: "time-outline" });
+  items.push({ key: "space", label: "Show in Spaces", icon: "browsers-outline" });
+  items.push(
+    entry.mark.muted
+      ? { key: "unmute", label: "Unmute this terminal", icon: "notifications-outline" }
+      : { key: "mute", label: "Mute this terminal", icon: "notifications-off-outline", warn: true },
+  );
+  return items;
+}
 
 // Copy for Quick reply (IOSQuickReply) and Stale request (IOSStateStale). Keys are literal keystrokes without inferring TUI option meanings.
 

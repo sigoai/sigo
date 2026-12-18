@@ -39,7 +39,16 @@
         "$TURBO_ROOT$/tooling/check/run-unit-tests.mjs",
         "$TURBO_ROOT$/tooling/state-test-setup.ts"
       ],
-      "outputs": []
+      "outputs": [],
+      "env": [
+        "CI",
+        "SIGO_CI_PLATFORM",
+        "SIGO_TEST_RUNTIME",
+        "VITEST_MAX_WORKERS",
+        "TZ",
+        "LANG",
+        "LC_ALL"
+      ]
     },
     "build": {
       "dependsOn": ["^build"],
@@ -70,6 +79,7 @@
       "outputs": [],
       "env": [
         "CI",
+        "SIGO_CI_PLATFORM",
         "SIGO_TEST_RUNTIME",
         "VITEST_MAX_WORKERS",
         "TZ",
@@ -96,7 +106,7 @@
         "$TURBO_ROOT$/tooling/check/run-unit-tests.mjs"
       ],
       "outputs": [],
-      "env": ["CI", "VITEST_MAX_WORKERS", "SIGO_TEST_RUNTIME"],
+      "env": ["CI", "SIGO_CI_PLATFORM", "VITEST_MAX_WORKERS", "SIGO_TEST_RUNTIME"],
       "passThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH"]
     },
     "//#test:tooling": {
@@ -105,6 +115,7 @@
       "outputs": [],
       "env": [
         "CI",
+        "SIGO_CI_PLATFORM",
         "SIGO_TEST_RUNTIME",
         "VITEST_MAX_WORKERS",
         "SIGO_TRACKED_TEST_PATHS",
@@ -126,6 +137,7 @@
       "outputs": [],
       "env": [
         "CI",
+        "SIGO_CI_PLATFORM",
         "SIGO_TEST_RUNTIME",
         "VITEST_MAX_WORKERS",
         "SIGO_TRACKED_TEST_PATHS",

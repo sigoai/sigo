@@ -98,6 +98,8 @@ message CloseConversation {}
 message SendMessage {
   uint64 seq = 1 [jstype = JS_NUMBER];
   string text = 2;
+  // Clear user-typed terminal input draft before pasting this message (ADR-0086, SIGO-1037).
+  bool replace_draft = 3;
 }
 
 message ImageSlice {
@@ -413,8 +415,20 @@ enum UnavailableReason {
   UNAVAILABLE_REASON_MACHINE_TARGET = 7;
   UNAVAILABLE_REASON_UNSUPPORTED_AGENT_VERSION = 8;
   UNAVAILABLE_REASON_UNREADABLE_TRANSCRIPT = 9;
-  UNAVAILABLE_REASON_NOT_LAUNCHED_BY_SIGO = 10;
-  UNAVAILABLE_REASON_AGENT_SIGNED_OUT = 11;
+  // Retired by ADR-0086; kept on wire for buf FILE compatibility.
+  UNAVAILABLE_REASON_NOT_LAUNCHED_BY_SIGO = 10 [deprecated = true];
+  // Retired by ADR-0086; kept on wire for buf FILE compatibility.
+  UNAVAILABLE_REASON_AGENT_SIGNED_OUT = 11 [deprecated = true];
+  UNAVAILABLE_REASON_CODEX_DAEMON_MODE = 12;
+}
+
+enum NeedsTerminalReason {
+  NEEDS_TERMINAL_REASON_UNSPECIFIED = 0;
+  NEEDS_TERMINAL_REASON_UNRECOGNIZED_PROMPT = 1;
+  NEEDS_TERMINAL_REASON_UPDATE_PROMPT = 2;
+  NEEDS_TERMINAL_REASON_TRUST_DIALOG = 3;
+  NEEDS_TERMINAL_REASON_PICKER = 4;
+  NEEDS_TERMINAL_REASON_SIGN_IN = 5;
 }
 
 enum ChannelErrorCode {
@@ -441,6 +455,7 @@ enum SendFailureReason {
   SEND_FAILURE_REASON_UNAVAILABLE = 3;
   SEND_FAILURE_REASON_NOT_OPEN = 4;
   SEND_FAILURE_REASON_UNKNOWN = 5;
+  SEND_FAILURE_REASON_HAS_DRAFT = 6;
 }
 
 enum StopFailureReason {
@@ -513,7 +528,8 @@ message OpenedEvent {
   string conversation_id = 1;
   repeated ConversationEntry entries = 2;
   bool more = 3;
-  bool refuses_images = 4;
+  // Retired by ADR-0086; kept on wire for buf FILE compatibility.
+  bool refuses_images = 4 [deprecated = true];
   optional TopicCursor cursor = 5;
   optional TopicCursor from = 6;
   bool config_follows = 7;
@@ -554,6 +570,8 @@ message SentEvent {
 message SendFailedEvent {
   uint64 seq = 1 [jstype = JS_NUMBER];
   SendFailureReason reason = 2;
+  // Present when reason is SEND_FAILURE_REASON_HAS_DRAFT: the unsent text currently in the terminal input line.
+  optional string draft = 3;
 }
 
 message StoppedEvent {
@@ -618,6 +636,11 @@ message AnswerFailedEvent {
   AnswerFailureReason reason = 2;
 }
 
+message NeedsTerminalEvent {
+  bool active = 1;
+  optional NeedsTerminalReason reason = 2;
+}
+
 message ChannelResponse {
   uint64 id = 1 [jstype = JS_NUMBER];
   oneof payload {
@@ -643,5 +666,6 @@ message ChannelResponse {
     ConfigFailedEvent config_failed = 21;
     AnsweredEvent answered = 22;
     AnswerFailedEvent answer_failed = 23;
+    NeedsTerminalEvent needs_terminal = 24;
   }
 }

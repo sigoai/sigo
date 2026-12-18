@@ -41,7 +41,7 @@ hc run --bg --no-parent --no-notify --name shell /bin/sh
 Append platform-specific setup only after this shared block:
 
 - **Desktop**: `bash tooling/accept/isolated-core.sh desktop "$ROOT"` unsets `HC_SOCKET` and starts the desktop app to verify local core discovery.
-- **Mobile**: configure `adb reverse` and simulator/emulator settings per the `verify-mobile` skill.
+- **Mobile**: configure `adb reverse` and simulator/emulator settings per the `verify-mobile` skill, holding the target's per-device lock from Code & Device Ownership.
 
 ## Starting Account Service, Web, and Host daemon
 
@@ -81,7 +81,55 @@ When mobile builds require a fixed port, set `MOBILE_SERVICE_PORT` as documented
 
 The verification server, build artifacts, and Metro bundler must come from the exact checkout under test; even two checkouts at the same `HEAD` with different uncommitted edits must not be mixed. Run device tools and Metro in a shell with the original `HOME`, and run core/Host daemon in the isolated-core shell so temporary `HOME` does not split device daemons or lock records.
 
-Before installing a native build, check active device sessions. Installing the same package/bundle ID on the same device overwrites an existing install regardless of port. When coordinating multiple local sessions on shared devices, use a directory lock (e.g., `<git common dir>/device.lock` created via `mkdir` and released via `rmdir`) or switch to a dedicated simulator/device.
+All local flows touching a shared simulator, emulator, or physical device use per-device directory locks under `<git common dir>/device-locks/` through [tooling/accept/device-lock.sh](../../tooling/accept/device-lock.sh): one lock per target UDID/serial (`device-<UDID-or-serial>.lock`), plus a separate `display.lock` for shared Electron display use. Never create a global device lock or ad hoc `mkdir`/`rmdir` lock commands; every worktree resolves the same lock paths.
+
+This contract covers `verify-mobile`, `run-mobile` / `pnpm dev:mobile` manual flows, `design:conformance` mobile-gallery simulator capture (automatic), `ticket-pipeline` / `ship-ticket` device and display use, and raw `xcrun simctl` / `adb` / `devicectl` commands. All worktrees on the host must use this helper contract; do not run worktrees that still hold the retired global lock concurrently with it.
+
+### Acquire and release
+
+Lock commands:
+
+```sh
+device-lock.sh acquire <owner> --device <UDID-or-serial> [--pid <long-lived-pid>] [--hc-terminal <hc-terminal-id>] [--command <text>] [--wait <seconds>]
+device-lock.sh acquire <owner> --display [--pid <long-lived-pid>] [--hc-terminal <hc-terminal-id>] [--command <text>] [--wait <seconds>]
+device-lock.sh release <token>
+device-lock.sh status [--device <UDID-or-serial> | --display]
+```
+
+Acquire the lock for the exact target UDID/serial before installing, booting, launching, port-forwarding, capturing, or otherwise touching that device. Use `--display` only for shared Electron display use; separate devices can be locked concurrently. Record a holder that outlives the acquire command: pass `--hc-terminal "$HC_TERMINAL_ID"` inside an hc terminal, or `--pid <pid>` for the long-lived process driving the flow (for example the Node process running `dev:mobile` or a conformance CLI). Do not use a short-lived tool shell's `$$` or default `PPID` as the only liveness proof; without `--pid` or `--hc-terminal`, the holder has no recorded liveness identity.
+
+```sh
+export DEVICE_LOCK_OWNER="verify-mobile:$DEVICE_SESSION"
+HOLDER_ARGS=(--command "verify-mobile")
+if [ -n "${HC_TERMINAL_ID:-}" ]; then HOLDER_ARGS+=(--hc-terminal "$HC_TERMINAL_ID"); fi
+DEVICE_LOCK_TOKEN=$(bash tooling/accept/device-lock.sh acquire "$DEVICE_LOCK_OWNER" \
+  --device "$UDID" "${HOLDER_ARGS[@]}")
+trap 'bash tooling/accept/device-lock.sh release "$DEVICE_LOCK_TOKEN"' EXIT
+# ... device work ...
+bash tooling/accept/device-lock.sh release "$DEVICE_LOCK_TOKEN"
+```
+
+`acquire` prints only the token to stdout. By default it fails immediately when that device/display lock is busy, printing the holder and recovery instructions to stderr; do not touch the device, delete a live holder's lock, or proceed silently. Use `--wait <seconds>` when waiting is intended; it retries until the lock is released or prints the holder after the timeout. Unattended `ship-ticket` flows use `--wait 1800`; interactive flows normally fail fast or switch to a different device (per-device locks let another device proceed).
+
+Treat a lock as stale only after confirming its recorded holder is gone: check the recorded hc terminal (`hc ls` / `hc get`), verify a recorded long-lived pid, and confirm no `agent-device` session/claim still owns the device. A missing or dead pid alone is not proof of staleness because shell PIDs are short-lived and PIDs can be reused. Release only with the exact token:
+
+```sh
+bash tooling/accept/device-lock.sh release "$DEVICE_LOCK_TOKEN"
+```
+
+`bash tooling/accept/device-lock.sh status --device <id>` or `--display` inspects the holder. Never use `agent-device device release --stale` for a live owner and never close another agent's session.
+
+### Agent-device claims and cleanup
+
+For `agent-device` flows, acquire the outer per-device directory lock first, then `agent-device open` takes the inner host-local device claim. If `open` reports `DEVICE_IN_USE` or a foreign claim, stop and follow its exact recovery command. Cleanup closes only your own session first (`pnpm exec agent-device close --session <name>`), then releases the directory lock.
+
+Raw `simctl` / `adb` / `devicectl` / design flows must still hold the same per-device directory lock even without an `agent-device` session, and after taking the lock they must check the target's `agent-device` claim before touching the device (`pnpm exec agent-device device status --json`, parsed by `tooling/accept/device-claim.ts`). If the target is claimed, report the holder and stop or skip without touching the device; `design:conformance` skips the capture and `dev:mobile` refuses the physical-iPhone `devicectl` path. An unreadable claim status is also a skip/fail, not permission to proceed.
+
+`pnpm dev:mobile` acquires the per-device lock and inner claim itself, releases the directory lock in `finally` after launch or failure, handle SIGINT/SIGTERM by closing only its own session and releasing the lock, and for simulator/Android leaves its manual session open so the app keeps running while printing the exact `pnpm exec agent-device close --session <session>` command. That manual owner must run the close command before `verify-mobile` takes the device; `verify-mobile` never silently closes another agent's session. Do not rely on default `agent-device` idle expiry to release a device. Physical iPhones keep the `devicectl` build/install/launch path, check claims before touching the device, and open no `agent-device` session; app-less physical-device claim behavior remains unverified.
+
+Device preflight: all agents on the host must share one `agent-device` state directory. Confirm `pnpm exec agent-device session state-dir` and the device commands you need work before relying on sessions or claims; set `AGENT_DEVICE_STATE_DIR` consistently for every agent when the default state directory is unusable. Do not change home permissions or directory modes to work around a refusal; record a blocker and mark device smoke checks `Unverified` if the state directory is unavailable.
+
+Before installing a native build, check active device sessions and claims (`pnpm exec agent-device session list`, `pnpm exec agent-device device status` when available, `adb devices`, `xcrun simctl list devices booted`) because installing the same package/bundle ID on the same device overwrites an existing install regardless of port. Use an idle target or switch to a dedicated simulator/device.
 
 ## Mobile Ghostty prebuild verification
 
@@ -167,6 +215,8 @@ Record at least these five items for every verification run:
 3. **Actions & observable results**: clicks, typing, rotation, or commands alongside observed UI, probe JSON, logs, or screenshots.
 4. **Unverified scope**: explicitly list missing devices, credentials, GUI sessions, or external services and next steps—never report inferred behavior as verified.
 5. **Cleanup**: released sessions, stopped processes, removed port mappings, and any pre-existing resources intentionally left untouched.
+
+For native mobile `agent-device` runs, also record these fields without changing the report structure: **agent-device version**, **agent-device session name**, **platform/target type** (`iOS simulator` / `physical iOS` / `Android emulator` / `physical Android`), and **any native fallback used plus reason**.
 
 Copy logs, probe snapshots, and screenshots out of `$ROOT` before running `down`.
 

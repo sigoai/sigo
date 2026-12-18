@@ -7,7 +7,7 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
-use crate::{ChatInvocation, ProcessCommandRunner};
+use crate::ProcessCommandRunner;
 use crate::{
     account, agent, api, computer, daemon, device, doctor, document, explainer, explainer_answer,
     inbox, project, status, task, terminal, terminal_attach, update, version, workbench, workspace,
@@ -152,16 +152,6 @@ enum Command {
     Device {
         #[command(subcommand)]
         command: DeviceCommand,
-    },
-    /// Start a terminal agent with Sigo Chat.
-    Chat {
-        agent: String,
-        #[arg(long)]
-        executable: String,
-        #[arg(long)]
-        bridges: Option<String>,
-        #[arg(long)]
-        conversation: Option<String>,
     },
 }
 
@@ -1126,20 +1116,6 @@ pub fn dispatch(
             }
             DaemonCommand::Logs => daemon::run_service_action(DaemonServiceAction::Logs, output),
         },
-        Command::Chat {
-            agent,
-            executable,
-            bridges,
-            conversation,
-        } => runner.run_chat(
-            ChatInvocation {
-                agent,
-                executable,
-                bridges,
-                conversation,
-            },
-            output,
-        ),
     }
 }
 

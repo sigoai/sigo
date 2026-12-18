@@ -205,6 +205,20 @@ describe("卡内回复先核对再发送", () => {
     expect(calls).toEqual([]);
   });
 
+  it("reports forbidden on 403 control_denied without warning about unknown delivery", async () => {
+    const outcome = await sendCardReply({
+      environment: ENVIRONMENT,
+      request: REQUEST,
+      key: "1",
+      signal: signal(),
+      preview: previewOf(CURRENT),
+      send: async () => {
+        throw new EnvironmentError(403, "control_denied");
+      },
+    });
+    expect(outcome).toEqual({ kind: "forbidden" });
+  });
+
   it("核对进行中不给提示条动作，结束后恢复", () => {
     const onPress = () => undefined;
     const action = { label: "打开终端", onPress };

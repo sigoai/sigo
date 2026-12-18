@@ -622,7 +622,7 @@ test("finds Explainer body matches and scrolls the isolated reader to the text",
 });
 
 test("opens an Explainer body hit from the Command palette", async ({ context, page }) => {
-  const root = mkdtempSync(join(tmpdir(), "sigo-explainer-palette-"));
+  const root = mkdtempSync("/tmp/sigo-ep-");
   const core = await startCore(join(root, "core"), "explainer-palette");
   let stop: (() => Promise<void>) | undefined;
   let service: TestService | undefined;

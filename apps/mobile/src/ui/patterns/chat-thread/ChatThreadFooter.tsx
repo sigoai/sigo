@@ -35,7 +35,6 @@ export interface ChatThreadComposerState {
   readonly status: ChatStatus;
   readonly images: ChatThreadProps["images"];
   readonly sendingImages: boolean;
-  readonly onAttachRefused: (() => void) | undefined;
   readonly attach: ChatThreadProps["attach"];
   readonly track: (upload: Promise<string | undefined>) => void;
   readonly onAttach: (() => void) | undefined;
@@ -147,14 +146,7 @@ export function ChatThreadFooter({
         }
         sendingLabel={composer.sendingImages ? "Sending" : "Uploading image"}
         leading={
-          composer.onAttachRefused ? (
-            <ChatThreadComposerAttach
-              testID="chat-thread-composer-upload-refused"
-              label="Attach images"
-              onPress={composer.onAttachRefused}
-              refused
-            />
-          ) : composer.attach ? (
+          composer.attach ? (
             composer.attach(composer.track)
           ) : composer.onAttach ? (
             <ChatThreadComposerAttach

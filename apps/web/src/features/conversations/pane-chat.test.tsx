@@ -1,5 +1,4 @@
-import type { ConversationState } from "@sigo/conversations/client";
-import type { ConversationSendFailure } from "@sigo/conversations/contract";
+import type { ConversationSendOutcome, ConversationState } from "@sigo/conversations/client";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
@@ -16,9 +15,10 @@ function renderBody(
   state: ConversationState,
   onTerminal = vi.fn(),
   onRetry = vi.fn(),
-  send: (text: string) => Promise<"sent" | ConversationSendFailure> = vi.fn(
-    async () => "sent" as const,
-  ),
+  send: (
+    text: string,
+    options?: { readonly replaceDraft?: boolean | undefined },
+  ) => Promise<ConversationSendOutcome> = vi.fn(async () => "sent" as const),
   snapshot: Pick<ComponentProps<typeof PaneChatBody>, "offlineEntries" | "connecting"> = {},
 ) {
   const setConfig = vi.fn(async () => "set" as const);
@@ -62,14 +62,14 @@ describe("PaneChatBody", () => {
           tasksFolded: undefined,
           setTasksFolded: vi.fn(),
         }}
-        agentName="agy"
+        agentName="Antigravity"
         onTerminal={vi.fn()}
         onRetry={vi.fn()}
       />,
     );
-    expect(screen.getByRole("textbox", { name: "Message agy" })).toHaveAttribute(
+    expect(screen.getByRole("textbox", { name: "Message Antigravity" })).toHaveAttribute(
       "placeholder",
-      "Message agy",
+      "Message Antigravity",
     );
   });
 
@@ -102,38 +102,6 @@ describe("PaneChatBody", () => {
     fireEvent.change(box, { target: { value: "ship it" } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     await waitFor(() => expect(box).toHaveValue("ship it"));
-  });
-
-  test("greys out Attach image with the reason for an agent that takes no images, and uploads nothing pasted", async () => {
-    const uploadImage = vi.fn();
-    render(
-      <PaneChatBody
-        state={{ status: "open", conversationId: "c1", entries: [], images: false }}
-        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
-        agent={{
-          send: vi.fn(),
-          stop: vi.fn(),
-          handsBack: false,
-          uploadImage,
-          commands: vi.fn(async () => []),
-          setConfig: vi.fn(),
-          loadOlder: vi.fn(),
-          tasksFolded: undefined,
-          setTasksFolded: vi.fn(),
-        }}
-        onTerminal={vi.fn()}
-        onRetry={vi.fn()}
-      />,
-    );
-    const box = screen.getByRole("textbox", { name: "Message claude" });
-    fireEvent.paste(box, {
-      clipboardData: { files: [new File(["png"], "shot.png", { type: "image/png" })] },
-    });
-    await userEvent.setup().click(screen.getByRole("button", { name: "Add image or file" }));
-    const item = screen.getByRole("menuitem", { name: /Attach image/ });
-    expect(item).toHaveAttribute("aria-disabled", "true");
-    expect(item).toHaveTextContent("This agent doesn't take images in Chat.");
-    expect(uploadImage).not.toHaveBeenCalled();
   });
 
   test("offers Stop only while the agent works, and offers the terminal when core saw no stop (SIGO-511)", async () => {
@@ -218,7 +186,7 @@ describe("PaneChatBody", () => {
     },
   );
 
-  test("shows a bridge agent's settings in the composer and says why one did not change (decision 0109)", async () => {
+  test("shows an agent's settings in the composer and says why one did not change (decision 0114)", async () => {
     const setConfig = vi.fn(async () => "failed" as const);
     render(
       <>
@@ -582,5 +550,228 @@ describe("PaneChatBody", () => {
     expect(boundary.getAttribute("aria-expanded")).toBe("true");
     const summary = screen.getByRole("region", { name: "Summary kept after compaction" });
     expect(summary.querySelector("strong")?.textContent).toBe("summary");
+  });
+
+  test("shows Needs-the-terminal top banner with reason and triggers detour on Open in terminal (SIGO-1035)", () => {
+    const onTerminal = vi.fn();
+    const onNeedsTerminalOpen = vi.fn();
+    const baseAgent = {
+      send: vi.fn(async () => "sent" as const),
+      stop: vi.fn(),
+      handsBack: false,
+      uploadImage: vi.fn(),
+      commands: vi.fn(async () => []),
+      setConfig: vi.fn(),
+      loadOlder: vi.fn(),
+      tasksFolded: undefined,
+      setTasksFolded: vi.fn(),
+    };
+    const { rerender } = render(
+      <PaneChatBody
+        state={{
+          status: "open",
+          conversationId: "c1",
+          entries: [{ id: "u1", kind: "user", text: "keep history" }],
+          needsTerminal: { reason: "update_prompt" },
+        }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={baseAgent}
+        onTerminal={onTerminal}
+        onNeedsTerminalOpen={onNeedsTerminalOpen}
+        onRetry={vi.fn()}
+      />,
+    );
+    const banner = screen.getByRole("alert");
+    expect(banner.getAttribute("data-slot")).toBe("chat-needs-terminal");
+    expect(banner.getAttribute("data-reason")).toBe("update_prompt");
+    expect(within(banner).getByText("Needs the terminal")).toBeTruthy();
+    expect(within(banner).getByText(/update prompt/i)).toBeTruthy();
+    expect(screen.getByText("keep history")).toBeTruthy();
+
+    fireEvent.click(within(banner).getByRole("button", { name: "Open in terminal" }));
+    expect(onNeedsTerminalOpen).toHaveBeenCalledOnce();
+    expect(onTerminal).not.toHaveBeenCalled();
+
+    // Also shows on notStarted (e.g. trust dialog before first prompt) and clears once resolved.
+    rerender(
+      <PaneChatBody
+        state={{
+          status: "notStarted",
+          needsTerminal: { reason: "trust_dialog" },
+        }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={baseAgent}
+        onTerminal={onTerminal}
+        onNeedsTerminalOpen={onNeedsTerminalOpen}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("alert").getAttribute("data-reason")).toBe("trust_dialog");
+
+    rerender(
+      <PaneChatBody
+        state={{ status: "open", conversationId: "c1", entries: [] }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={baseAgent}
+        onTerminal={onTerminal}
+        onNeedsTerminalOpen={onNeedsTerminalOpen}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  test("draft guard dialog shows terminal draft, replaces on confirm, and preserves composer draft on Open terminal (SIGO-1037)", async () => {
+    const onTerminal = vi.fn();
+    const send = vi.fn(
+      async (
+        _text: string,
+        options?: { readonly replaceDraft?: boolean | undefined },
+      ): Promise<ConversationSendOutcome> =>
+        options?.replaceDraft
+          ? "sent"
+          : { ok: false, reason: "has_draft", draft: "half typed in terminal" },
+    );
+    renderBody({ status: "open", conversationId: "c1", entries: [] }, onTerminal, vi.fn(), send);
+    const user = userEvent.setup();
+    const box = screen.getByRole("textbox", { name: "Message claude" });
+
+    // 1. Send hits has_draft -> dialog shows draft text; Open terminal restores composer text & switches view.
+    await user.type(box, "from chat");
+    await user.click(screen.getByRole("button", { name: "Send" }));
+
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Terminal has unsent text")).toBeVisible();
+    expect(within(dialog).getByText("half typed in terminal")).toBeVisible();
+
+    await user.click(within(dialog).getByRole("button", { name: "Open terminal" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(box).toHaveValue("from chat"));
+    await waitFor(() => expect(onTerminal).toHaveBeenCalledOnce());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("from chat");
+
+    // 2. Sending again and clicking Replace and send retries with { replaceDraft: true } and clears composer.
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    const retryDialog = await screen.findByRole("alertdialog");
+    await user.click(within(retryDialog).getByRole("button", { name: "Replace and send" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(send).toHaveBeenLastCalledWith("from chat", { replaceDraft: true });
+    await waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  test("Stop then resend on a handsBack agent does not open the draft confirmation dialog (SIGO-1037)", async () => {
+    const send = vi.fn(async (): Promise<ConversationSendOutcome> => "sent");
+    render(
+      <PaneChatBody
+        state={{
+          status: "open",
+          conversationId: "c1",
+          entries: [{ id: "u1", kind: "user", text: "fix the build" }],
+        }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        activity={{ detail: "1 s" }}
+        agent={{
+          send,
+          stop: vi.fn(async () => "stopped" as const),
+          handsBack: true,
+          uploadImage: vi.fn(),
+          commands: vi.fn(async () => []),
+          setConfig: vi.fn(),
+          loadOlder: vi.fn(),
+          tasksFolded: undefined,
+          setTasksFolded: vi.fn(),
+        }}
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Stop" }));
+    const box = screen.getByRole("textbox", { name: /^Message/ });
+    await waitFor(() => expect(box).toHaveValue("fix the build"));
+
+    await user.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith("fix the build"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await waitFor(() => expect(box).toHaveValue(""));
+  });
+
+  test("renders Antigravity model and effort selectors, applies choices, and omits selectors when unreadable (SIGO-1038)", async () => {
+    const setConfig = vi.fn(async () => "set" as const);
+    const agent = {
+      send: vi.fn(async () => "sent" as const),
+      stop: vi.fn(),
+      handsBack: false,
+      uploadImage: vi.fn(),
+      commands: vi.fn(async () => []),
+      setConfig,
+      loadOlder: vi.fn(),
+      tasksFolded: undefined,
+      setTasksFolded: vi.fn(),
+    };
+    const agyConfig = (modelValue: string, effortValue: string) => [
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        value: modelValue,
+        note: "Antigravity also keeps this as its default for new sessions",
+        more: { name: "More models in terminal", command: "model" },
+        choices: [
+          { value: "gemini-4-neon-high", name: "Gemini 4 Neon (High)" },
+          { value: "claude-sonnet-5-5-medium", name: "Claude Sonnet 5.5 (Medium)" },
+        ],
+      },
+      {
+        id: "effort",
+        name: "Effort",
+        category: "thought_level",
+        value: effortValue,
+        note: "For this session only",
+        choices: [
+          { value: "low", name: "Low" },
+          { value: "medium", name: "Medium" },
+          { value: "high", name: "High" },
+        ],
+      },
+    ];
+
+    const { rerender } = render(
+      <PaneChatBody
+        state={{
+          status: "open",
+          conversationId: "conv-agy-1",
+          entries: [],
+          config: agyConfig("gemini-4-neon-high", "high"),
+        }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={agent}
+        agentName="Antigravity"
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Model: Gemini 4 Neon (High)" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Claude Sonnet 5.5 (Medium)" }));
+    expect(setConfig).toHaveBeenCalledExactlyOnceWith("model", "claude-sonnet-5-5-medium");
+
+    await user.click(screen.getByRole("button", { name: "Effort: High" }));
+    await user.click(screen.getByRole("menuitemradio", { name: "Low" }));
+    expect(setConfig).toHaveBeenLastCalledWith("effort", "low");
+
+    // Empty config (unreadable settings) omits the settings group cleanly.
+    rerender(
+      <PaneChatBody
+        state={{ status: "open", conversationId: "conv-agy-1", entries: [], config: [] }}
+        request={{ request: undefined, onKey: vi.fn(), onAnswer: vi.fn() }}
+        agent={agent}
+        agentName="Antigravity"
+        onTerminal={vi.fn()}
+        onRetry={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("group", { name: "Antigravity settings" })).toBeNull();
   });
 });

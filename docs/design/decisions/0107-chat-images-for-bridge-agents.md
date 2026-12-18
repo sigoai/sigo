@@ -7,6 +7,8 @@ date: 2026-12-10
 
 # 0107 Chat images for a Chat bridge: sent as image content when the agent takes images, greyed out with the reason when it does not
 
+> Superseded by [ADR-0086](../../adr/0086-chat-view-over-the-agents-own-program.md) (2026-12-17): the Chat bridge is removed. Images go into every agent terminal as file paths ([0090](./0090-chat-composer-files-and-images.md)).
+
 ## Background
 
 An image pasted into Chat on a transcript terminal is saved next to the terminal and its path goes in front of the message, as terminal image paste does ([0090](./0090-chat-composer-files-and-images.md), [ADR-0027](../../adr/0027-terminal-image-paste.md)). A Chat bridge ([ADR-0012](../../adr/0012-chat-view-from-agent-transcripts.md)) talks to its agent over ACP, which carries images as content in a prompt, but only for an agent that declares image input in `initialize`. Boards [ChatComposer](../ChatComposer.dc.html), [IOSChat](../IOSChat.dc.html).

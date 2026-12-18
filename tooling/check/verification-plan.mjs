@@ -19,6 +19,8 @@ const SHARED_INPUT =
   /^(?:\.github\/|patches\/|tooling\/check\/|tooling\/typescript-config\/|tooling\/(?:state-test-setup|boundaries|oxlint-plugin-sigo)\.|(?:package\.json|pnpm-(?:lock|workspace)\.yaml|turbo\.json|tsconfig\.json|vitest\.config\.ts|\.nvmrc|\.oxfmtrc\.json|\.oxlintrc\.json)$)/;
 const DESIGN_INPUT =
   /^docs\/(?:design|design-system)\/|^tooling\/tests\/(?:playwright-)?gallery[.-]/;
+const CLI_BINARY_TOOLING_INPUT =
+  /^tooling\/tests\/(?:sigo-cli|cli-doctor|cli-agent|cli-workspace|daemon-service|token-login|host-daemon-fixture)\.|^tooling\/check\/(?:rust-(?:bin-cache|size-budget)|measure-(?:cli-(?:startup|completion)|daemon-(?:startup|memory)))\./;
 // Playwright partitions tests by tag. Specs and helpers can be loaded in multiple projects.
 const TEST_INPUT = /^tooling\/tests\//;
 const BROWSER_INPUT = /^tooling\/tests\/(?!.*\.test\.)/;
@@ -59,6 +61,7 @@ const CHECKS = {
   types: { prerequisites: [] },
   rust: {
     prerequisites: ["rustfmt", "clippy"],
+    packages: ["@sigo/terminal-renderer"],
     anyCrate: true,
   },
   test: { prerequisites: ["turbo:test:ordinary"] },
@@ -69,13 +72,15 @@ const CHECKS = {
     matches: (file) => artifactTestFiles.includes(file),
     packages: [...WEB_PROCESSES, "@sigo/turbo-cache", "@sigo/desktop", "@sigo/dev"],
   },
+  "sigo-bin": {
+    prerequisites: ["rust:release-binary"],
+    requiredBy: ["cli-binary", "e2e", "e2e-real-core", "desktop"],
+  },
   "cli-binary": {
-    prerequisites: ["build:e2e", "herdr-core"],
+    prerequisites: ["sigo-bin", "build:test", "herdr-core"],
     crates: ["sigo"],
     matches: (file) =>
-      /^(?:tooling\/tests\/(?:sigo-cli|daemon-service|token-login|conversations-bridge[^/]*|host-daemon-fixture)\.|tooling\/check\/measure-cli-(?:startup|completion)\.)/.test(
-        file,
-      ),
+      CLI_BINARY_TOOLING_INPUT.test(file) || file === "tooling/tests/cli-attach-pty.py",
   },
   "mobile-bundle": {
     prerequisites: ["turbo:build --filter=@sigo/mobile^..."],
@@ -102,7 +107,7 @@ const CHECKS = {
     matches: (file) => DESIGN_INPUT.test(file),
   },
   e2e: {
-    prerequisites: ["build:e2e", "playwright:chromium"],
+    prerequisites: ["sigo-bin", "build:test", "playwright:chromium"],
     packages: [...WEB_PROCESSES, "@sigo/test-fixtures"],
     matches: (file) => BROWSER_INPUT.test(file) && !DESIGN_INPUT.test(file),
   },
@@ -113,7 +118,7 @@ const CHECKS = {
     releaseRisk: true,
   },
   "e2e-real-core": {
-    prerequisites: ["build:e2e", "playwright:chromium", "herdr-core"],
+    prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "herdr-core"],
     packages: [...CORE_PACKAGES, "@sigo/test-fixtures"],
     crates: ["sigo"],
     matches: (file) =>
@@ -123,7 +128,7 @@ const CHECKS = {
     releaseRisk: true,
   },
   desktop: {
-    prerequisites: ["build:e2e", "playwright:chromium", "electron", "herdr-core"],
+    prerequisites: ["sigo-bin", "build:test", "playwright:chromium", "electron", "herdr-core"],
     crates: ["sigo"],
     matches: (file) =>
       DESKTOP_INPUTS.some((input) => input.test(file)) ||
@@ -194,10 +199,12 @@ function describePlan({
   fallbackReasons = [],
 }) {
   const docsOnly = files !== null && isDocsOnly(files);
-  const checks = {};
+  const selected = new Map();
   const releaseRisk = [];
   for (const [id, check] of Object.entries(CHECKS)) {
-    const { prerequisites, packages, crates, anyCrate, matches, releaseRisk: risk } = check;
+    const { prerequisites, packages, crates, anyCrate, matches, requiredBy, releaseRisk: risk } =
+      check;
+    if (requiredBy) continue;
     const reasons = new Set(fallbackReasons);
     if (fallbackReasons.length === 0) {
       if (id === "static" || (!docsOnly && !packages && !crates && !anyCrate && !matches)) {
@@ -221,11 +228,29 @@ function describePlan({
       if (reasons.size === 0 && id === "static") reasons.add("No changed paths");
       if (reasons.size === 0) continue;
     }
-    checks[id] = {
+    selected.set(id, {
       prerequisites: docsOnly ? [] : prerequisites,
       reasons: [...reasons].sort((a, b) => a.localeCompare(b)),
-    };
+    });
     if (risk) releaseRisk.push(id);
+  }
+  for (const [id, { prerequisites, requiredBy }] of Object.entries(CHECKS)) {
+    if (!requiredBy) continue;
+    const consumers = requiredBy.filter((consumer) => selected.has(consumer));
+    if (consumers.length === 0) continue;
+    const reasons = new Set(
+      fallbackReasons.length > 0
+        ? fallbackReasons
+        : consumers.flatMap((consumer) => selected.get(consumer).reasons),
+    );
+    selected.set(id, {
+      prerequisites: docsOnly ? [] : prerequisites,
+      reasons: [...reasons].sort((a, b) => a.localeCompare(b)),
+    });
+  }
+  const checks = {};
+  for (const id of Object.keys(CHECKS)) {
+    if (selected.has(id)) checks[id] = selected.get(id);
   }
   return {
     base,

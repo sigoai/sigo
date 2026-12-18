@@ -7,6 +7,7 @@ import {
   type BotProofMedia,
   type BotTaskInboxEntry,
 } from "@sigo/bots/contract";
+import { permissionPromptCard } from "@sigo/conversations/headless";
 import type { InboxEntry } from "@sigo/terminals/contract";
 import { Text, View } from "react-native";
 
@@ -135,6 +136,12 @@ export function QueueTerminalItem({
   readonly onOpenTerminal: () => void;
   readonly onInbox: () => void;
 }) {
+  const permissionCard = entry.permission
+    ? permissionPromptCard(
+        `inbox:${entry.reference.coreId}:${entry.reference.address}:${entry.turn}`,
+        entry.permission,
+      )
+    : undefined;
   return (
     <View
       testID={`queue-terminal-item-${entry.reference.terminalId}`}
@@ -155,7 +162,9 @@ export function QueueTerminalItem({
         quickKeys
         waitedSince={entry.since}
         now={now}
-        question={entry.message ?? "Waiting for your reply"}
+        question={permissionCard?.question ?? entry.message ?? "Waiting for your reply"}
+        {...(permissionCard?.options && { options: permissionCard.options })}
+        {...(permissionCard?.tool && { tool: permissionCard.tool })}
         others={others}
         onKey={onKey}
         onTerminal={onOpenTerminal}

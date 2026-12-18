@@ -6,9 +6,7 @@ pub const CLAUDE_CODE_APP: &str = "claude-code";
 pub const CODEX_APP: &str = "codex";
 /// `status.app` reported by Antigravity TUI.
 pub const ANTIGRAVITY_APP: &str = "antigravity";
-/// `status.app` reported by Antigravity Chat bridge.
-pub const AGY_BRIDGE_APP: &str = "agy";
-/// Label attached to Codex terminals launched by Sigo with the SessionStart/PermissionRequest hook.
+/// Label attached to Codex terminals launched by Sigo with the PermissionRequest hook.
 pub const CODEX_CHAT_LABEL: &str = "sigo.codex-chat";
 /// Label attached to Claude Code terminals launched by Sigo with the PermissionRequest hook.
 pub const CLAUDE_CHAT_LABEL: &str = "sigo.claude-chat";

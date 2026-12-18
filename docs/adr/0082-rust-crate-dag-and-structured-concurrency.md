@@ -17,7 +17,7 @@ Following the initial Rust rewrite (`SIGO-818`), three monolithic crates accumul
 
 ### 1. Strict 5-Layer Acyclic Cargo Workspace DAG
 
-Decompose the native Rust workspace (`crates/*`, excluding the isolated WASM `packages/terminal-renderer`) into a strict, compiler-enforced 5-layer DAG aligned with `GLOSSARY.md` and `docs/domain-model.md`. Because `[profile.release]` uses `lto = "fat"` and `codegen-units = 1`, crate boundaries improve incremental builds (`pnpm check:affected`) and enforce encapsulation with zero penalty against ADR-0072's `<= 15 MiB` stripped binary budget.
+Decompose the native Rust workspace (`crates/*`, excluding the isolated WASM `packages/terminal-renderer`) into a strict, compiler-enforced 5-layer DAG aligned with `GLOSSARY.md` and `docs/domain-model.md`. Because `[profile.release]` uses `lto = "fat"` and `codegen-units = 1`, crate boundaries improve incremental builds (`pnpm check:affected`) and enforce encapsulation with zero penalty against ADR-0072's `<= 16 MiB` stripped binary budget.
 
 ```text
 Layer 0 -- Foundation (ADR-0079):
@@ -114,7 +114,7 @@ Layer 4 -- Thin Process Assembly Shells and Binary Entrypoint:
 
 ### 3. God-Object Removal, Encapsulation, Port Traits, and Module Hygiene
 
-- **Delete `DaemonRpcState`**: Each Layer 3 domain crate implements its own ADR-0081 generated Protobuf `*Service` trait(s) using constructor-injected narrow Port traits (`Arc<dyn ...Port>`). Using object-safe dynamic dispatch at cross-crate domain boundaries avoids generic cascades, speeds incremental compilation, and protects the `<= 15 MiB` budget, while hot inner loops (`ResumeRing`, `sigo-records`, `sigo-channel`) remain concrete and zero-allocation.
+- **Delete `DaemonRpcState`**: Each Layer 3 domain crate implements its own ADR-0081 generated Protobuf `*Service` trait(s) using constructor-injected narrow Port traits (`Arc<dyn ...Port>`). Using object-safe dynamic dispatch at cross-crate domain boundaries avoids generic cascades, speeds incremental compilation, and protects the `<= 16 MiB` budget, while hot inner loops (`ResumeRing`, `sigo-records`, `sigo-channel`) remain concrete and zero-allocation.
 - **Strict crate-root facade visibility**:
   - Layer 3 domain crates must not expose internal storage or RPC handler modules (`pub mod store`, `pub mod rpc` forbidden). `lib.rs` re-exports only the minimal public facade: `Service` constructors/handles, `Config`, narrow `Port` traits, public domain DTOs/Errors, `schema_plan()`, and generated Service trait implementations.
   - `sigo-daemon/src/lib.rs` shrinks from 39 `pub mod` exports to a minimal host shell (`start_daemon`, `DaemonOptions`, `RunningDaemon`, `DaemonRestartOutcome`, and host error/status types).

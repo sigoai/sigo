@@ -1,5 +1,6 @@
 // Scoped quality gate (`pnpm check:affected`) using merge-base + working tree changes
 // and workspace/turbo dependency graph resolution (SIGO-562).
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path, { dirname, join, resolve } from "node:path";
 import process from "node:process";
@@ -18,7 +19,7 @@ import {
   resolveToolBin,
 } from "./diagnostic-runner.mjs";
 import { git } from "./git.mjs";
-import { rustAffected } from "./rust-affected.mjs";
+import { rustAffected, WASM_RENDERER_CRATE } from "./rust-affected.mjs";
 import {
   loadWorkspaceGraph,
   ownerPackageForFile,
@@ -159,6 +160,75 @@ function detectRustImpact(cwd, files) {
   }
 }
 
+function probeCargoNextest(cwd) {
+  try {
+    execFileSync("cargo", ["nextest", "--version"], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Plans produced by CI (`scope` shape) schedule cargo steps directly.
+function buildRustSteps(cwd, rust, { hasNextest } = {}) {
+  if (!rust || rust.scope === "none") return [];
+  if (rust.scope === "all") {
+    return [{ name: "rust:check", command: "pnpm", args: ["run", "--silent", "rust:check"] }];
+  }
+  if (rust.crates.length === 0) return [];
+
+  const packageArgs = rust.crates.flatMap((crate) => ["-p", crate]);
+  const steps = [
+    { name: "rust:fmt", command: "cargo", args: ["fmt", "--all", "--check"] },
+    {
+      name: "rust:clippy",
+      command: "cargo",
+      args: ["clippy", "--locked", ...packageArgs, "--all-targets", "--", "-D", "warnings"],
+    },
+  ];
+  const useNextest = hasNextest ?? probeCargoNextest(cwd);
+  if (useNextest) {
+    steps.push({
+      name: "rust:nextest",
+      command: "cargo",
+      args: ["nextest", "run", "--locked", ...packageArgs],
+    });
+    steps.push({
+      name: "rust:doctest",
+      command: "cargo",
+      args: ["test", "--doc", "--locked", ...packageArgs],
+    });
+  } else {
+    steps.push({
+      name: "rust:test",
+      command: "cargo",
+      args: ["test", "--locked", ...packageArgs],
+    });
+  }
+  if (rust.includesWasmRenderer) {
+    steps.push({
+      name: "rust:clippy:wasm",
+      command: "cargo",
+      args: [
+        "clippy",
+        "--locked",
+        "-p",
+        WASM_RENDERER_CRATE,
+        "--target",
+        "wasm32-unknown-unknown",
+        "--",
+        "-D",
+        "warnings",
+      ],
+    });
+  }
+  return steps;
+}
+
 export function planAffected({ cwd = process.cwd(), baseRef } = {}) {
   const { baseRef: resolvedRef, mergeBase, files } = changedFilesSinceBase(cwd, baseRef);
   const graph = loadWorkspaceGraph(cwd, mergeBase);
@@ -266,7 +336,7 @@ function buildDesignStep(cwd, design, graph) {
   };
 }
 
-export function buildAffectedSteps(cwd, plan) {
+export function buildAffectedSteps(cwd, plan, { hasNextest } = {}) {
   const steps = [];
   const oxfmtBin = resolveToolBin(cwd, "oxfmt");
   const oxlintBin = resolveToolBin(cwd, "oxlint");
@@ -341,8 +411,10 @@ export function buildAffectedSteps(cwd, plan) {
   const designStep = buildDesignStep(cwd, plan.design, plan.graph);
   if (designStep) steps.push(designStep);
 
-  // 6. Rust checks: the whole gate, or the crate-level checks of the affected crates
-  if (plan.rust.all || plan.rust.crates.length > 0) {
+  // 6. Rust checks
+  if (plan.rust?.scope !== undefined) {
+    steps.push(...buildRustSteps(cwd, plan.rust, { hasNextest }));
+  } else if (plan.rust?.all || plan.rust?.crates.length > 0) {
     steps.push({
       name: "rust:check",
       command: process.execPath,
@@ -399,8 +471,8 @@ function summarizeScope(plan) {
       `${plan.design.boards.length} design board${plan.design.boards.length === 1 ? "" : "s"}`,
     );
   }
-  if (plan.rust.all) parts.push("all crates");
-  else if (plan.rust.crates.length > 0) {
+  if (plan.rust?.scope === "all" || plan.rust?.all) parts.push("all crates");
+  else if (plan.rust?.crates.length > 0 && plan.rust?.scope !== "none") {
     parts.push(`${plan.rust.crates.length} crate${plan.rust.crates.length === 1 ? "" : "s"}`);
   }
   return parts.length > 0 ? parts.join(", ") : `${plan.changedFiles.length} changed file(s)`;

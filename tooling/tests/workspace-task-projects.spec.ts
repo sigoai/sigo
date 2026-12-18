@@ -204,9 +204,10 @@ async function verifyTaskProjects(browser: Browser, platform: ProjectPlatform) {
 
     await filters.getByRole("button", { name: "Display" }).click();
     await page.getByRole("menuitemradio", { name: "Project", exact: true }).click();
-    await expect(page.getByRole("heading", { name: /^Payments v2 / })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /^Instant payouts / })).toBeVisible();
-    await expect(page.getByRole("heading", { name: /^No Project / })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /\bPayments v2 \d+$/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /\bInstant payouts \d+$/ })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /\bNo Project \d+$/ })).toBeVisible();
+    await filters.getByRole("button", { name: "Display" }).click();
     await expect(page.getByRole("menu", { name: "Display" })).toBeVisible();
     await captureProjectDesign(page, platform, "DeskTaskList", {
       tab: "tasks",

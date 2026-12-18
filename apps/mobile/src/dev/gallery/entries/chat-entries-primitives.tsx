@@ -191,17 +191,6 @@ export const chatPrimitiveEntries: readonly GalleryEntry[] = [
           />
         ),
       },
-      {
-        label: "Refused (agent takes no images)",
-        render: () => (
-          <ChatThreadComposerAttach
-            testID="gallery-attach-refused"
-            label="Attach"
-            onPress={noop}
-            refused
-          />
-        ),
-      },
     ],
   },
   {

@@ -672,15 +672,6 @@ describe("ChatThread (IOSChat)", () => {
     expect(byTestID(renderer, "chat-thread-composer-send").props.accessibilityLabel).toBe("Send");
   });
 
-  it("greys out attach for an agent that takes no images, and says why when tapped (decision 0107)", () => {
-    const onAttachRefused = vi.fn();
-    const { renderer } = renderThread({ onAttachRefused });
-    const button = byTestID(renderer, "chat-thread-composer-upload-refused");
-    expect(button.props.accessibilityState).toEqual({ disabled: true });
-    act(() => button.props.onPress());
-    expect(onAttachRefused).toHaveBeenCalledOnce();
-  });
-
   it("while the agent works, an empty draft shows Stop instead of Send; typing brings Send back (decision 0108)", async () => {
     let finish: () => void = () => undefined;
     const onStop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));

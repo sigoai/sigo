@@ -1,5 +1,4 @@
-//! Claude Code slash command discovery for the Chat composer `/` menu
-//! (mirrors `contexts/conversations/src/server/claude-commands.ts`).
+//! Claude Code slash command discovery for the Chat composer `/` menu.
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -8,10 +7,27 @@ use std::path::Path;
 
 use sigo_protocol::conversations::v1::ConversationCommand;
 
-use crate::chat_bridge::protocol::{
-    CONVERSATION_COMMAND_DESCRIPTION_CHARS, CONVERSATIONS_MAX_COMMANDS, is_valid_command_name,
-};
 use crate::claude::read_claude_session_file;
+
+/// Max commands offered in the `/` menu.
+pub const CONVERSATIONS_MAX_COMMANDS: usize = 400;
+/// Max characters for command description.
+pub const CONVERSATION_COMMAND_DESCRIPTION_CHARS: usize = 300;
+
+/// Validated slash command name (`^\w[\w:.-]{0,127}$`).
+pub fn is_valid_command_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    if bytes.is_empty() || bytes.len() > 128 {
+        return false;
+    }
+    let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    if !is_word(bytes[0]) {
+        return false;
+    }
+    bytes[1..]
+        .iter()
+        .all(|&b| is_word(b) || matches!(b, b':' | b'.' | b'-'))
+}
 
 const HEAD_BYTES: usize = 8 * 1024;
 
@@ -294,5 +310,20 @@ fn strip_quotes(s: &str) -> &str {
         &s[1..s.len() - 1]
     } else {
         s
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_slash_command_names() {
+        assert!(is_valid_command_name("compact"));
+        assert!(is_valid_command_name("review:pr-1.2_ok"));
+        assert!(!is_valid_command_name(""));
+        assert!(!is_valid_command_name("-leading-dash"));
+        assert!(!is_valid_command_name("has space"));
+        assert!(!is_valid_command_name(&"a".repeat(129)));
     }
 }

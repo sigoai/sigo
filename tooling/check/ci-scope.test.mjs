@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 
 import { isDocsOnly } from "./ci-diff.mjs";
-import { planCi } from "./ci-scope.mjs";
+import { planCi, plannedSigoBinPlatforms } from "./ci-scope.mjs";
 
 const requiredJobs = [
   "static",
@@ -19,6 +19,7 @@ const requiredJobs = [
   "test-discovery",
   "test-web",
   "test-integration",
+  "sigo-bin",
   "cli-binary",
   "mobile-bundle",
 ];
@@ -56,7 +57,7 @@ test("uses the existing push base even without a fetchable origin", () => {
     });
     assert.equal(
       output,
-      'jobs=["static"]\nforce=false\ndocs-only=true\ntest-web-shards=[1]\ne2e-shards=[1,2,3]\ne2e-real-core-shards=[1,2,3,4,5]\nmobile-bundle-shards=["ios","android"]\n',
+      'jobs=["static"]\nforce=false\ndocs-only=true\ntest-web-shards=[1]\ne2e-shards=[1,2,3,4,5]\ne2e-real-core-shards=[1,2,3,4,5,6,7]\nmobile-bundle-shards=["ios","android"]\nsigo-bin-platforms=[]\n',
     );
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -150,4 +151,17 @@ test("any code file makes the change code", () => {
 
 test("an unknown diff is never treated as documentation only", () => {
   assert.equal(isDocsOnly([]), false);
+});
+
+test("derives sigo-bin target platforms strictly from selected binary consumers", () => {
+  assert.deepEqual(plannedSigoBinPlatforms(["static"]), []);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "types", "rust", "test-web"]), []);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e"]), ["ubuntu-24.04"]);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "desktop"]), ["ubuntu-24.04"]);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e-real-core"]), ["macos-15"]);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "cli-binary"]), ["ubuntu-24.04", "macos-15"]);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e", "e2e-real-core", "desktop"]), [
+    "ubuntu-24.04",
+    "macos-15",
+  ]);
 });

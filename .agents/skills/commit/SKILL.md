@@ -73,6 +73,8 @@ Limitations:
 
 Apply the [repository quality gates](../../../AGENTS.md#pointers) for the task before committing.
 
+Do not run the `verify` skill as part of a commit, even if built-in tool guidance says to. Run it only when the user asks for it, and name anything unverified in the summary.
+
 ## 4. Write Commit Message
 
 - Use verbatim if the user provided an exact commit message.

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { closedSpaceSchema } from "./document.ts";
 import { id, name } from "./shared.ts";
 
 // Layout intents: every write the Host daemon may apply to the shared layout document, plus the
@@ -11,7 +12,13 @@ const creationId = z.uuid();
 const terminal = id;
 const tabTarget = { spaceId: id, tabId: id };
 const paneTarget = { ...tabTarget, paneId: id };
-const direction: z.ZodEnum<{ right: "right"; down: "down" }> = z.enum(["right", "down"]);
+const direction: z.ZodEnum<{ right: "right"; down: "down"; left: "left"; up: "up" }> = z.enum([
+  "right",
+  "down",
+  "left",
+  "up",
+]);
+export type SplitDirection = z.infer<typeof direction>;
 type SplitTarget = {
   paneId: z.ZodString;
   spaceId: z.ZodString;
@@ -164,7 +171,7 @@ type ClosePaneIntentSchema = z.ZodObject<{
   spaceId: z.ZodString;
   tabId: z.ZodString;
   kind: z.ZodLiteral<"close-pane">;
-  disposition: z.ZodOptional<z.ZodEnum<{ keep: "keep"; end: "end" }>>;
+  disposition: z.ZodOptional<z.ZodEnum<{ keep: "keep"; end: "end"; "end-if-idle": "end-if-idle" }>>;
 }>;
 type CloseTabIntentSchema = z.ZodObject<{
   spaceId: z.ZodString;
@@ -234,6 +241,15 @@ type MovePaneIntentSchema = z.ZodObject<{
   id: z.ZodOptional<z.ZodUUID>;
   target: MovePaneTargetSchema;
 }>;
+type RestoreClosedIntentSchema = z.ZodObject<{
+  kind: z.ZodLiteral<"restore-closed">;
+  id: z.ZodUUID;
+  closedSpace: typeof closedSpaceSchema;
+  paneId: z.ZodOptional<z.ZodString>;
+  spaceIndex: z.ZodNumber;
+  tabIndex: z.ZodNumber;
+  sharedTerminals: z.ZodArray<z.ZodString>;
+}>;
 export type LayoutIntentSchema = z.ZodDiscriminatedUnion<
   [
     CreateTerminalIntentSchema,
@@ -247,6 +263,7 @@ export type LayoutIntentSchema = z.ZodDiscriminatedUnion<
     ResizeSplitIntentSchema,
     ReorderSpacesIntentSchema,
     MovePaneIntentSchema,
+    RestoreClosedIntentSchema,
   ],
   "kind"
 >;
@@ -281,7 +298,12 @@ export const layoutIntentSchema: LayoutIntentSchema = z.discriminatedUnion("kind
     path: absoluteFilePath,
     direction,
   }),
-  z.object({ kind: z.literal("close-pane"), ...paneTarget, disposition: closeDisposition }),
+  // `end-if-idle` ends only an idle shell; otherwise nothing changes and the receipt has `needsConfirmation`.
+  z.object({
+    kind: z.literal("close-pane"),
+    ...paneTarget,
+    disposition: z.enum(["keep", "end", "end-if-idle"]).optional(),
+  }),
   z.object({ kind: z.literal("close-tab"), ...tabTarget, disposition: closeDisposition }),
   // Rename a Space (no tabId) or a Tab within it (with tabId) using one intent; empty name restores auto-naming.
   z.object({ kind: z.literal("rename"), spaceId: id, tabId: id.optional(), name: renameName }),
@@ -311,9 +333,22 @@ export const layoutIntentSchema: LayoutIntentSchema = z.discriminatedUnion("kind
     id: creationId.optional(),
     target: movePaneTargetSchema,
   }),
+  // Undo a close that kept its programs running: `closedSpace` is the Space before the close with only the affected Tab.
+  // `paneId` names the one closed Pane; without it the whole Tab was closed. Replaying is safe: it never adds a second copy.
+  z.object({
+    kind: z.literal("restore-closed"),
+    id: creationId,
+    closedSpace: closedSpaceSchema,
+    paneId: id.optional(),
+    spaceIndex: z.number().int().nonnegative(),
+    tabIndex: z.number().int().nonnegative(),
+    /** Closed terminals other Panes were already showing, so a second Pane is intended. */
+    sharedTerminals: z.array(id),
+  }),
 ]);
 export type LayoutIntent = z.infer<typeof layoutIntentSchema>;
 export type RenamePaneIntent = Extract<LayoutIntent, { kind: "rename-pane" }>;
+export type RestoreClosedIntent = Extract<LayoutIntent, { kind: "restore-closed" }>;
 export type MovePaneIntent = Extract<LayoutIntent, { kind: "move-pane" }>;
 
 /** Intent kinds recognized by the environment. */

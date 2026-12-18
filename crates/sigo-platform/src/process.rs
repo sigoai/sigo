@@ -1,6 +1,7 @@
 //! Process signals, liveness, and kernel-reported identity.
 
 use std::io;
+use std::path::PathBuf;
 
 /// Signals that Sigo sends to processes it supervises.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -194,3 +195,159 @@ mod inspect {
         Some(now_ms.saturating_sub((uptime_seconds * 1_000.0) as i64))
     }
 }
+
+
+// Process open-file inspection (macOS libproc / Linux procfs).
+pub fn open_files_for_pid(pid: u32) -> io::Result<Vec<PathBuf>> {
+    if pid == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "pid must be non-zero",
+        ));
+    }
+    platform::open_files_for_pid(pid)
+}
+
+#[cfg(target_os = "macos")]
+mod platform {
+    use std::ffi::OsStr;
+    use std::io;
+    use std::mem::{MaybeUninit, size_of};
+    use std::os::unix::ffi::OsStrExt;
+    use std::path::PathBuf;
+    use std::ptr;
+
+    const PROC_PIDLISTFDS: libc::c_int = 1;
+    const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
+    const PROX_FDTYPE_VNODE: u32 = 1;
+
+    // Mirrors `struct proc_fileinfo` and `struct vnode_fdinfowithpath` from `<sys/proc_info.h>`.
+    #[repr(C)]
+    struct ProcFileInfo {
+        fi_openflags: u32,
+        fi_status: u32,
+        fi_offset: libc::off_t,
+        fi_type: i32,
+        fi_guardflags: u32,
+    }
+
+    #[repr(C)]
+    struct VnodeFdInfoWithPath {
+        pfi: ProcFileInfo,
+        pvip: libc::vnode_info_path,
+    }
+
+    pub fn open_files_for_pid(pid: u32) -> io::Result<Vec<PathBuf>> {
+        let pid_t = libc::pid_t::try_from(pid).map_err(|_| {
+            io::Error::new(io::ErrorKind::InvalidInput, "pid exceeds platform pid_t")
+        })?;
+
+        // First call with null buffer returns the current byte size of the fd list.
+        // SAFETY: `proc_pidinfo` accepts a null pointer and zero length to query the required size.
+        let required = unsafe { libc::proc_pidinfo(pid_t, PROC_PIDLISTFDS, 0, ptr::null_mut(), 0) };
+        if required < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if required == 0 {
+            // Confirm whether the process still exists; `kill(pid, 0)` returns ESRCH if gone.
+            // SAFETY: signal 0 only checks process existence/permission.
+            if unsafe { libc::kill(pid_t, 0) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            return Ok(Vec::new());
+        }
+
+        let fd_size = size_of::<libc::proc_fdinfo>();
+        let estimated = (required as usize / fd_size).saturating_add(32);
+        let mut fds = vec![MaybeUninit::<libc::proc_fdinfo>::zeroed(); estimated];
+        let buf_bytes = libc::c_int::try_from(estimated.saturating_mul(fd_size))
+            .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "fd buffer overflow"))?;
+
+        // SAFETY: `fds` has capacity `buf_bytes` bytes of writable `proc_fdinfo` entries.
+        let written = unsafe {
+            libc::proc_pidinfo(
+                pid_t,
+                PROC_PIDLISTFDS,
+                0,
+                fds.as_mut_ptr().cast(),
+                buf_bytes,
+            )
+        };
+        if written < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let count = (written as usize / fd_size).min(fds.len());
+
+        let expected_vnode = size_of::<VnodeFdInfoWithPath>() as libc::c_int;
+        let mut paths = Vec::new();
+        for slot in &fds[..count] {
+            // SAFETY: `proc_pidinfo` initialized the first `count` `proc_fdinfo` entries.
+            let fd_info = unsafe { slot.assume_init() };
+            if fd_info.proc_fdtype != PROX_FDTYPE_VNODE {
+                continue;
+            }
+            let mut vnode = MaybeUninit::<VnodeFdInfoWithPath>::zeroed();
+            // SAFETY: `vnode` is a writable `vnode_fdinfowithpath` buffer of `expected_vnode` bytes.
+            let vnode_written = unsafe {
+                libc::proc_pidfdinfo(
+                    pid_t,
+                    fd_info.proc_fd,
+                    PROC_PIDFDVNODEPATHINFO,
+                    vnode.as_mut_ptr().cast(),
+                    expected_vnode,
+                )
+            };
+            if vnode_written != expected_vnode {
+                continue;
+            }
+            // SAFETY: `proc_pidfdinfo` filled all `expected_vnode` bytes.
+            let vnode = unsafe { vnode.assume_init() };
+            let raw = vnode.pvip.vip_path.as_flattened();
+            let Some(nul_pos) = raw.iter().position(|&b| b == 0) else {
+                continue;
+            };
+            if nul_pos == 0 {
+                continue;
+            }
+            let bytes: Vec<u8> = raw[..nul_pos].iter().map(|&b| b as u8).collect();
+            paths.push(PathBuf::from(OsStr::from_bytes(&bytes)));
+        }
+        Ok(paths)
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod platform {
+    use std::fs;
+    use std::io;
+    use std::path::PathBuf;
+
+    pub fn open_files_for_pid(pid: u32) -> io::Result<Vec<PathBuf>> {
+        let fd_dir = format!("/proc/{pid}/fd");
+        let entries = fs::read_dir(fd_dir)?;
+        let mut paths = Vec::new();
+        for entry in entries.flatten() {
+            let Ok(target) = fs::read_link(entry.path()) else {
+                continue;
+            };
+            if target.is_absolute() {
+                paths.push(target);
+            }
+        }
+        Ok(paths)
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+mod platform {
+    use std::io;
+    use std::path::PathBuf;
+
+    pub fn open_files_for_pid(_pid: u32) -> io::Result<Vec<PathBuf>> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "open_files_for_pid is unsupported on this platform",
+        ))
+    }
+}
+

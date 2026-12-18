@@ -3,6 +3,7 @@
 // BigInt allocations on Hermes when decoded through `@sigo/daemon-protocol`).
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -57,9 +58,10 @@ const packageDir = path.dirname(scriptDir);
 const repoRoot = path.resolve(packageDir, "../..");
 const genDir = path.join(packageDir, "src/gen");
 
-function resolveBufBin() {
-  const ext = process.platform === "win32" ? ".cmd" : "";
-  return path.join(repoRoot, "node_modules", ".bin", `buf${ext}`);
+function resolveBufScript() {
+  const requireFromRoot = createRequire(path.join(repoRoot, "package.json"));
+  const pkgPath = requireFromRoot.resolve("@bufbuild/buf/package.json");
+  return path.join(path.dirname(pkgPath), "bin", "buf");
 }
 
 function collectPbFiles(dir) {
@@ -157,7 +159,7 @@ function generatedEnumName(enumeration) {
 }
 
 const binDir = path.join(repoRoot, "node_modules", ".bin");
-execFileSync(resolveBufBin(), ["generate"], {
+execFileSync(process.execPath, [resolveBufScript(), "generate"], {
   cwd: repoRoot,
   stdio: "inherit",
   env: {

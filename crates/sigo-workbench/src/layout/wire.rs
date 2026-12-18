@@ -69,6 +69,8 @@ pub(super) fn settled_response(
             created_pane_id,
             focused_pane_id,
             release_failures: Vec::new(),
+            restored: None,
+            needs_confirmation: false,
         })),
     })
 }
@@ -494,7 +496,7 @@ pub(super) fn parse_split_direction(raw: i32) -> Result<SplitDirection, Trailer>
 pub(super) fn parse_close_disposition(raw: i32) -> Result<CloseMode, Trailer> {
     match CloseDisposition::try_from(raw) {
         Ok(CloseDisposition::Unspecified) | Ok(CloseDisposition::Keep) => Ok(CloseMode::Keep),
-        Ok(CloseDisposition::End) => Ok(CloseMode::End),
+        Ok(CloseDisposition::End) | Ok(CloseDisposition::EndIfIdle) => Ok(CloseMode::End),
         Err(_) => Err(invalid_req("Invalid close disposition.")),
     }
 }
@@ -847,5 +849,10 @@ pub(super) fn parse_proto_intent(
                 closing: None,
             })
         }
+        edit_layout_request::Intent::RestoreClosed(_) => Err(Trailer::error(
+            StatusCode::InvalidArgument,
+            codes::UNSUPPORTED_INTENT,
+            "restore-closed is not supported by this Host daemon.",
+        )),
     }
 }

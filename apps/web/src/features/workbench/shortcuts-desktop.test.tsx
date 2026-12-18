@@ -165,18 +165,34 @@ test("a native menu command cannot follow focus into another view of the same te
     expect(result).toHaveBeenCalledWith(expect.objectContaining({ outcome: "executed" }));
     expect(pasteLayout).toHaveBeenCalledTimes(1);
 
-    scratch.focus();
+    // Redundant focus events on the same terminal view (such as X11/Xvfb window activation) must not invalidate an in-flight menu command.
+    const syncCount = sync.mock.calls.length;
+    window.dispatchEvent(new Event("focus"));
+    layout.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
     deliver({
       document: source.document,
       generation: source.generation,
       request: 2,
       action: "paste",
     });
-    expect(result).toHaveBeenCalledWith(expect.objectContaining({ outcome: "stale" }));
+    expect(result).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: "executed" }));
+    expect(pasteLayout).toHaveBeenCalledTimes(2);
+    expect(sync).toHaveBeenCalledTimes(syncCount);
+
+    scratch.focus();
+    deliver({
+      document: source.document,
+      generation: source.generation,
+      request: 3,
+      action: "paste",
+    });
+    expect(result).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: "stale" }));
     const command = { key: "v", code: "KeyV", metaKey: true };
     fireEvent.keyDown(scratch, command);
     fireEvent.keyUp(scratch, command);
-    expect(pasteLayout).toHaveBeenCalledTimes(1);
+    expect(pasteLayout).toHaveBeenCalledTimes(2);
     expect(pasteScratch).toHaveBeenCalledTimes(1);
   } finally {
     stop();
@@ -397,11 +413,11 @@ test("动作集合变了但这条提示没变时，读提示的组件不重渲�
 });
 
 test.each([
-  { ua: "Macintosh", label: "⌃`", reboundLabel: "⌃⇧Y" },
+  { ua: "Macintosh", label: "⌘J", reboundLabel: "⌃⇧Y" },
   { ua: "Windows", label: "Ctrl+`", reboundLabel: "Ctrl+Shift+Y" },
   { ua: "Linux", label: "Ctrl+`", reboundLabel: "Ctrl+Shift+Y" },
 ])(
-  "Desktop $ua toggles Scratch on Ctrl+`, allows toggle inside .scratch-sheet, blocks modal dialogs, and applies rebinding",
+  "Desktop $ua toggles Scratch on its default chord (Cmd+J on macOS, Ctrl+` elsewhere), allows toggle inside .scratch-sheet, blocks modal dialogs, and applies rebinding",
   async ({ ua, label, reboundLabel }) => {
     const platformName = ua === "Macintosh" ? "macos" : ua === "Windows" ? "windows" : "linux";
     const storageKey = `sigo:keyboard:desktop:${platformName}`;
@@ -412,6 +428,7 @@ test.each([
       value: async () =>
         new Map([
           ["Backquote", "`"],
+          ["KeyJ", "j"],
           ["KeyY", "y"],
         ]),
     });
@@ -453,7 +470,10 @@ test.each([
         }),
       );
 
-      const ctrlBackquote = { key: "`", code: "Backquote", ctrlKey: true };
+      const ctrlBackquote =
+        ua === "Macintosh"
+          ? { key: "j", code: "KeyJ", metaKey: true }
+          : { key: "`", code: "Backquote", ctrlKey: true };
       expect(fireEvent.keyDown(mainInput, ctrlBackquote)).toBe(false);
       expect(fireEvent.keyUp(mainInput, ctrlBackquote)).toBe(false);
       expect(toggle).toHaveBeenCalledTimes(1);

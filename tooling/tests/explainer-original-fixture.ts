@@ -245,6 +245,7 @@ export function writeCodexFixture(params: {
   repo: string;
   serviceOrigin: string;
   initialPage: string;
+  rolloutPath: string;
 }) {
   writeFileSync(
     params.binPath,
@@ -282,6 +283,7 @@ if "interactive" not in sys.argv:
     osc("done")
     sys.exit(0)
 
+rollout_fd = open(${JSON.stringify(params.rolloutPath)}, "rb")
 osc("working")
 time.sleep(0.5)
 run_sigo("explainer", "publish", ${JSON.stringify(params.initialPage)},

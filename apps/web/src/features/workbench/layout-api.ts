@@ -156,7 +156,7 @@ export function layoutQuery(
   });
 }
 
-async function sendLayoutEdit(
+export async function sendLayoutEdit(
   computer: EnvironmentClient | undefined,
   coreId: string,
   version: number,
@@ -171,7 +171,7 @@ async function sendLayoutEdit(
     if (error instanceof EnvironmentRequestUnsent) throw new LayoutWriteUnsent(undefined, error);
     if (error instanceof LayoutEditUnconfirmed) throw new LayoutWriteOutcomeUnknown();
     if (
-      intent.kind === "rename-pane" &&
+      (intent.kind === "rename-pane" || intent.kind === "restore-closed") &&
       error instanceof LayoutEditRefused &&
       error.code === DOMAIN_CODES.UNSUPPORTED_INTENT
     )
@@ -236,7 +236,7 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
       const { intent, version, preview } = variables;
       if (computer?.access?.signal.aborted || variables.epoch !== stores.attachments.epoch)
         throw new LayoutWriteUnsent();
-      return sendLayoutEdit(computer, coreId, version, intent, async (snapshot) => {
+      const sent = sendLayoutEdit(computer, coreId, version, intent, async (snapshot) => {
         if (computer?.access?.signal.aborted || variables.epoch !== stores.attachments.epoch)
           throw new LayoutWriteUnsent();
         if (preview) {
@@ -246,7 +246,7 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
         }
         if (
           (intent.kind === "close-pane" || intent.kind === "close-tab") &&
-          intent.disposition === "end"
+          (intent.disposition === "end" || intent.disposition === "end-if-idle")
         ) {
           await client.cancelQueries({ queryKey });
           publish(snapshot);
@@ -254,6 +254,17 @@ export function useLayout(computer: EnvironmentClient | undefined, coreId: strin
         }
         const { tracker } = variables;
         if (tracker) tracker.latestAuthoritative = snapshot;
+      });
+      if (intent.kind !== "close-pane" || intent.disposition !== "end-if-idle") return sent;
+      return sent.catch((error: unknown) => {
+        // An older Sigo rejects `end-if-idle` without changing anything, so the user confirms instead.
+        const current = client.getQueryData<LayoutView>(queryKey);
+        if (!current || !(error instanceof HTTPError) || error.response.status !== 400) throw error;
+        return layoutReceiptSchema.parse({
+          snapshot: { version: current.version, value: current.value },
+          obsolete: false,
+          needsConfirmation: true,
+        });
       });
     },
     onSuccess: async (receipt, variables) => {

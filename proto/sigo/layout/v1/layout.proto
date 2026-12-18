@@ -19,12 +19,16 @@ enum SplitDirection {
   SPLIT_DIRECTION_UNSPECIFIED = 0;
   SPLIT_DIRECTION_RIGHT = 1;
   SPLIT_DIRECTION_DOWN = 2;
+  SPLIT_DIRECTION_LEFT = 3;
+  SPLIT_DIRECTION_UP = 4;
 }
 
 enum CloseDisposition {
   CLOSE_DISPOSITION_UNSPECIFIED = 0;
   CLOSE_DISPOSITION_KEEP = 1;
   CLOSE_DISPOSITION_END = 2;
+  // Panes only: end the terminal if its shell is idle at the prompt, otherwise change nothing and ask.
+  CLOSE_DISPOSITION_END_IF_IDLE = 3;
 }
 
 enum MovePaneZone {
@@ -213,6 +217,19 @@ message RenamePaneIntent {
   string name = 4;
 }
 
+// Puts back a pane or tab this client closed with CLOSE_DISPOSITION_KEEP, without starting a program.
+// `closed_space_json` is the Space as it was before the close, holding only the affected Tab.
+message RestoreClosedIntent {
+  string id = 1;
+  string closed_space_json = 2;
+  // Set when one pane was closed; absent when the whole Tab was closed.
+  optional string pane_id = 3;
+  uint32 space_index = 4;
+  uint32 tab_index = 5;
+  // Closed terminals that other panes were already showing, so showing them twice is intended.
+  repeated string shared_terminals = 6;
+}
+
 message EditLayoutRequest {
   string core_id = 1;
   uint64 version = 2 [jstype = JS_NUMBER];
@@ -228,6 +245,7 @@ message EditLayoutRequest {
     ReorderSpacesIntent reorder_spaces = 11;
     MovePaneIntent move_pane = 12;
     RenamePaneIntent rename_pane = 13;
+    RestoreClosedIntent restore_closed = 14;
   }
 }
 
@@ -237,6 +255,19 @@ message LayoutReleaseFailure {
   string reason = 3;
 }
 
+// Where a RestoreClosedIntent ended up.
+message LayoutRestored {
+  string space_id = 1;
+  string tab_id = 2;
+  string pane_id = 3;
+  // The original position was gone, so the pane went into a new Tab of its Space.
+  bool moved = 4;
+  // Nothing was written because the terminal is already shown at this position.
+  bool already_open = 5;
+  // Terminals that had exited and were left out.
+  uint32 exited = 6;
+}
+
 message LayoutEditSettled {
   VersionedLayoutDocument snapshot = 1;
   bool obsolete = 2;
@@ -244,6 +275,9 @@ message LayoutEditSettled {
   optional string created_pane_id = 4;
   optional string focused_pane_id = 5;
   repeated LayoutReleaseFailure release_failures = 6;
+  optional LayoutRestored restored = 7;
+  // Nothing was written: the terminal is busy, or its state is unknown, so the user must confirm ending it.
+  bool needs_confirmation = 8;
 }
 
 message LayoutEditConflict {

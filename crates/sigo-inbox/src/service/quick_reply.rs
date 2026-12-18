@@ -62,6 +62,7 @@ impl InboxService {
                 tail: Vec::new(),
                 agent: None,
                 handler: None,
+                permission: None,
             });
         }
 
@@ -101,6 +102,7 @@ impl InboxService {
                     request.reference.address.as_ref(),
                     request.blocked_at,
                 ),
+                permission: None,
             });
         }
 
@@ -138,6 +140,7 @@ impl InboxService {
             tail,
             agent: agent_summary_of(&projected, &request.reference),
             handler: None,
+            permission: None,
         })
     }
 

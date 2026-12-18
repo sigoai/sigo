@@ -50,7 +50,7 @@ use std::time::Instant;
 
 use sigo_cli::codes::{ErrorCode, ExitCode};
 use sigo_cli::output::{CliError, OutputWriter};
-use sigo_cli::{ChatInvocation, ProcessCommandRunner};
+use sigo_cli::ProcessCommandRunner;
 use sigo_daemon::{
     ForegroundFailureKind, ForegroundOutput, ForegroundReadyRecord, ReplicaCredentialProvider,
     run_foreground,
@@ -109,34 +109,7 @@ impl ForegroundOutput for ForegroundAdapter<'_, '_> {
     }
 }
 
-/// Bridges the `sigo chat` personality onto the CLI presentation writer.
-struct ChatAdapter<'output, 'streams> {
-    output: &'output mut OutputWriter<'streams>,
-}
-
-impl sigo_conversations::ChatCliOutput for ChatAdapter<'_, '_> {
-    fn is_json(&self) -> bool {
-        self.output.is_json()
-    }
-
-    fn stderr_is_tty(&self) -> bool {
-        self.output.stderr_is_tty()
-    }
-
-    fn no_color(&self) -> bool {
-        self.output.no_color()
-    }
-
-    fn write_stdout(&mut self, bytes: &[u8]) {
-        let _ = self.output.write_raw_stdout(bytes);
-    }
-
-    fn write_stderr(&mut self, bytes: &[u8]) {
-        let _ = self.output.write_raw_stderr(bytes);
-    }
-}
-
-/// Host daemon and Chat process personalities for the `sigo` binary.
+/// Host daemon process personality for the `sigo` binary.
 struct ProcessRunner;
 
 impl ProcessCommandRunner for ProcessRunner {
@@ -145,20 +118,6 @@ impl ProcessCommandRunner for ProcessRunner {
         ExitCode::Custom(run_foreground(&mut adapter))
     }
 
-    fn run_chat(&self, invocation: ChatInvocation, output: &mut OutputWriter<'_>) -> ExitCode {
-        let state_dir = sigo_host_core::default_state_dir();
-        let mut adapter = ChatAdapter { output };
-        ExitCode::Custom(sigo_conversations::run_chat_command(
-            sigo_conversations::ChatCommand {
-                agent: &invocation.agent,
-                executable: &invocation.executable,
-                bridges: invocation.bridges.as_deref(),
-                conversation: invocation.conversation.as_deref(),
-                state_dir: &state_dir,
-            },
-            &mut adapter,
-        ))
-    }
 }
 
 /// Hidden `--internal-rehearse-migrations <copyDir>` upgrade rehearsal personality: aggregates

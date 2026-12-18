@@ -12,7 +12,7 @@ use herdr_client::types::{
 
 use super::CORE_TIMEOUT;
 use crate::explainer_follow_ups::ExplainerDeps;
-use sigo_conversations::{CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL};
+use sigo_conversations::{CLAUDE_CODE_APP, CODEX_APP, ResolvedConversation, TerminalFacts};
 use sigo_inbox::is_bot_owned_terminal;
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(15);
@@ -114,49 +114,12 @@ pub(super) async fn verify_live_original_conversation(
     if app != expected_agent {
         return LiveOriginalLookup::Unavailable;
     }
-    let live_id = match app {
-        CLAUDE_CODE_APP => {
-            let Some(pid) = term
-                .foreground
-                .as_ref()
-                .and_then(|fg| u32::try_from(fg.pid).ok())
-                .filter(|&p| p > 0)
-                .or_else(|| {
-                    term.foreground
-                        .is_none()
-                        .then_some(term.pid)
-                        .flatten()
-                        .filter(|&p| p > 0)
-                })
-            else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            let catalog = crate::conversations_port::catalog(&state.conversations());
-            let Ok(Ok(session_id)) =
-                tokio::task::spawn_blocking(move || catalog.claude_session_id(Some(pid))).await
-            else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            session_id
-        }
-        CODEX_APP => {
-            let Some(token) = term.labels.get(CODEX_CHAT_LABEL).filter(|s| !s.is_empty()) else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            let catalog = crate::conversations_port::catalog(&state.conversations());
-            let Some(path) = catalog.codex_report_path(token) else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            let Ok(Ok(session_id)) =
-                tokio::task::spawn_blocking(move || catalog.codex_session_id(&path)).await
-            else {
-                return LiveOriginalLookup::Unavailable;
-            };
-            session_id
-        }
-        _ => return LiveOriginalLookup::Unavailable,
+    let facts = TerminalFacts::from_local_terminal(term, true);
+    let catalog = crate::conversations_port::catalog(&state.conversations());
+    let ResolvedConversation::Open(resolved) = catalog.resolve_chat(&facts).await else {
+        return LiveOriginalLookup::Unavailable;
     };
-    if live_id != expected_conversation_id {
+    if resolved.conversation_id != expected_conversation_id {
         return LiveOriginalLookup::Unavailable;
     }
     LiveOriginalLookup::Live(LiveOriginalTerminal {

@@ -603,6 +603,17 @@ impl InboxService {
     }
 
     /// Credits Chat input so subsequent stale checks know `holder` interacted with this terminal.
+    pub fn record_answered_request(
+        &self,
+        _core_id: &str,
+        _address: &str,
+        _turn: u64,
+        _blocked_at: u64,
+        _holder: HandlerHolder,
+        _input: Option<sigo_protocol::terminals::v1::InboxQuickReplyInput>,
+    ) {
+    }
+
     pub fn credit_chat_handler(&self, core_id: &str, address: &str, holder: HandlerHolder) {
         let _ = self.record_handler(
             core_id,

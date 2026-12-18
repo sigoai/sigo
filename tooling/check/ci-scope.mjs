@@ -8,6 +8,16 @@ import { ciBaseRef, isDocsOnly } from "./ci-diff.mjs";
 import { plannedMatrices } from "./ci-shard-plan.mjs";
 import { planRunVerification } from "./verification-plan.mjs";
 
+const SIGO_BIN_LINUX_JOBS = ["cli-binary", "e2e", "desktop"];
+const SIGO_BIN_MACOS_JOBS = ["cli-binary", "e2e-real-core"];
+
+export function plannedSigoBinPlatforms(jobs) {
+  const platforms = [];
+  if (SIGO_BIN_LINUX_JOBS.some((job) => jobs.includes(job))) platforms.push("ubuntu-24.04");
+  if (SIGO_BIN_MACOS_JOBS.some((job) => jobs.includes(job))) platforms.push("macos-15");
+  return platforms;
+}
+
 function requiresFullCi(event, labels) {
   return (
     event === "schedule" ||
@@ -28,6 +38,7 @@ export function planCi({ event, labels, files }) {
       "test-discovery",
       "test-web",
       "test-integration",
+      "sigo-bin",
       "cli-binary",
       "mobile-bundle",
     );
@@ -99,10 +110,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   const { jobs, force = false, docsOnly } = plan;
   const shards = plannedMatrices(process.env.CI_WEB_SHARDS ?? "1");
+  const sigoBinPlatforms = plannedSigoBinPlatforms(jobs);
   const matrix = Object.entries(shards).map(
     ([name, ids]) => `${name}-shards=${JSON.stringify(ids)}\n`,
   );
-  const outputs = `jobs=${JSON.stringify(jobs)}\nforce=${force}\ndocs-only=${docsOnly}\n${matrix.join("")}`;
+  const outputs = `jobs=${JSON.stringify(jobs)}\nforce=${force}\ndocs-only=${docsOnly}\n${matrix.join("")}sigo-bin-platforms=${JSON.stringify(sigoBinPlatforms)}\n`;
   process.stdout.write(outputs);
   if (GITHUB_OUTPUT) appendFileSync(GITHUB_OUTPUT, outputs);
 }

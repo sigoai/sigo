@@ -45,21 +45,10 @@ use std::io::{IsTerminal, Write};
 use crate::codes::ExitCode;
 use crate::output::OutputWriter;
 
-/// Parsed `sigo chat` arguments handed to the `sigo-conversations` personality.
-#[derive(Debug, Clone)]
-pub struct ChatInvocation {
-    pub agent: String,
-    pub executable: String,
-    pub bridges: Option<String>,
-    pub conversation: Option<String>,
-}
-
-/// Process-personality hooks for `sigo daemon run` / `sigo start` and `sigo chat`, implemented
-/// by the `sigo` binary on top of `sigo-daemon` and `sigo-conversations` so `sigo-cli` stays
-/// free of Host daemon and Runtime dependencies (ADR-0082).
+/// Process-personality hooks for `sigo daemon run` / `sigo start`, implemented by the `sigo`
+/// binary on top of `sigo-daemon` so `sigo-cli` stays free of Host daemon dependencies (ADR-0082).
 pub trait ProcessCommandRunner {
     fn run_foreground(&self, output: &mut OutputWriter<'_>) -> ExitCode;
-    fn run_chat(&self, invocation: ChatInvocation, output: &mut OutputWriter<'_>) -> ExitCode;
 }
 
 /// Multi-personality entry used by the `sigo` binary.

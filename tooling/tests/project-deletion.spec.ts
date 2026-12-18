@@ -133,7 +133,7 @@ test("Deleted Project link, restore permissions, Undo, and associated content", 
         guestPage.getByRole("heading", { name: "Payments v2 was deleted" }),
       ).toBeVisible();
       await expect(guestPage.getByRole("button", { name: "Restore", exact: true })).toHaveCount(0);
-      await expect(taskPage.getByRole("heading", { name: /^No Project / })).toBeVisible();
+      await expect(taskPage.getByRole("heading", { name: /\bNo Project \d+$/ })).toBeVisible();
       await expect(taskProjectLabel).toHaveCount(0);
       await expect(filters.getByRole("button", { name: "Project", exact: true })).toHaveCount(0);
       await taskPage.getByRole("link", { name: /Settle card payments/ }).click();

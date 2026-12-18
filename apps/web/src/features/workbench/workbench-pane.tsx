@@ -113,7 +113,6 @@ export const WorkbenchPane = memo(function WorkbenchPane({
     reference,
     live && computerActive,
     reported?.agent,
-    entry?.chatHook === true,
     `${viewportKey}:view`,
   );
   const chatView = usePaneChatView(`${viewportKey}:chat-view`);
@@ -315,6 +314,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
               usage={chatUsage}
               draftKey={JSON.stringify([environmentId, coreId, address])}
               onTerminal={chat.openTerminal}
+              onNeedsTerminalOpen={chat.openTerminalForNeedsTerminal}
               onRetry={chat.retry}
             />
           }

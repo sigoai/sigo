@@ -1,3 +1,4 @@
+import { tabLabel } from "@sigo/terminals/contract";
 import { useLayoutEffect } from "react";
 
 // Pane navigation and lifecycle shortcuts for one core workbench: zoom toggle, split/close/end
@@ -8,6 +9,7 @@ import { cancelPaneNavigation } from "./pane-requests.ts";
 import { pausePaneInput, requestPaneFocus } from "./pane-requests.ts";
 import { useScratchFocused } from "./scratch/scratch-focus.ts";
 import { useShortcut } from "./shortcuts.ts";
+import { paneTerminals } from "./tab-status.ts";
 import type { LayoutEditing } from "./workbench-layout-editing.ts";
 import type { WorkbenchPanes } from "./workbench-layout-panes.ts";
 import type { WorkbenchScene } from "./workbench-layout-scene.ts";
@@ -20,8 +22,8 @@ export function useWorkbenchNavigation(
   panes: WorkbenchPanes,
   spaces: WorkbenchSpaces,
 ) {
-  const { submit, canSplit } = editing;
-  const { split, close, endTerminal } = panes;
+  const { canSplit } = editing;
+  const { split, close, closeKeeping, endTerminal } = panes;
   const { paneTarget } = spaces;
   const {
     core,
@@ -70,6 +72,8 @@ export function useWorkbenchNavigation(
   });
   useShortcut("split-right", () => split("right"), splitTarget);
   useShortcut("split-down", () => split("down"), splitTarget);
+  useShortcut("split-left", () => split("left"), splitTarget);
+  useShortcut("split-up", () => split("up"), splitTarget);
   useShortcut(
     "close-pane",
     () => {
@@ -144,10 +148,16 @@ export function useWorkbenchNavigation(
   function closeTab(tabId: string, inSpace = space, current = tab?.id) {
     if (!inSpace) return;
     const index = inSpace.tabs.findIndex(({ id }) => id === tabId);
+    const closing = inSpace.tabs[index];
+    if (!closing) return;
     const neighbour = inSpace.tabs[index + 1] ?? inSpace.tabs[index - 1];
-    submit({ kind: "close-tab", spaceId: inSpace.id, tabId, disposition: "keep" }, () => {
-      if (tabId === current && neighbour) selectTab(neighbour.id, undefined, inSpace, current);
-    });
+    closeKeeping(
+      { kind: "close-tab", spaceId: inSpace.id, tabId, disposition: "keep" },
+      tabLabel({ name: closing.name, panes: paneTerminals(closing.root) }, core.terminals),
+      () => {
+        if (tabId === current && neighbour) selectTab(neighbour.id, undefined, inSpace, current);
+      },
+    );
   }
 
   return {

@@ -1,3 +1,9 @@
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
 import sharp from "sharp";
 import { describe, expect, test } from "vitest";
 
@@ -9,9 +15,13 @@ import {
   CAPTURE_INSET,
   CAPTURE_NO_MATCH,
   discoverXcodeDeveloperDirs,
+  parseDeviceClaimStatus,
   runSimctl,
+  sharedDeviceLock,
   simulatorSource,
   type BootedSimulator,
+  type DeviceClaimChecker,
+  type DeviceLock,
   type SimulatorDriver,
 } from "./simulator-source.ts";
 
@@ -123,7 +133,24 @@ function request(
   };
 }
 
-const FAST = { pollMs: 1, timeoutMs: 2000, device: IPHONE.udid };
+const noopLock: DeviceLock = { acquire: async () => async () => undefined };
+const freeClaim: DeviceClaimChecker = async () => ({ status: "free" });
+
+const FAST = {
+  pollMs: 1,
+  timeoutMs: 2000,
+  device: IPHONE.udid,
+  lock: noopLock,
+  claimCheck: freeClaim,
+};
+
+const DEVICE_LOCK_HELPER = fileURLToPath(new URL("../../accept/device-lock.sh", import.meta.url));
+
+function tempGitRepo(): string {
+  const repo = mkdtempSync(join(tmpdir(), "sigo-device-lock-"));
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  return repo;
+}
 
 const missingReasons = (captures: ImplementationCapture[]) =>
   captures.map((capture) => (capture.status === "missing" ? capture.reason : "captured"));
@@ -234,6 +261,8 @@ describe("iOS simulator implementation screenshots", () => {
       device: IPHONE.udid,
       pollMs: 1,
       timeoutMs: 30,
+      lock: noopLock,
+      claimCheck: freeClaim,
     }).capture([request({ requestMode: "options" })]);
     expect(missingReasons(captures)).toEqual([expect.stringContaining("Metro")]);
   });
@@ -283,5 +312,379 @@ describe("iOS simulator implementation screenshots", () => {
       undefined,
       "/Applications/Xcode-27.1.0.app/Contents/Developer",
     ]);
+  });
+});
+
+describe("shared device directory lock", () => {
+  test("holds the target device lock during simulator capture and releases it afterwards", async () => {
+    const repo = tempGitRepo();
+    try {
+      const lockPath = join(repo, ".git", "device-locks", `device-${IPHONE.udid}.lock`);
+      const seen: boolean[] = [];
+      const fake = driver([IPHONE], { RequestCard: ["platform=ios requestMode=options"] });
+      const watched: SimulatorDriver = {
+        devices: async () => {
+          seen.push(existsSync(lockPath));
+          return fake.devices();
+        },
+        launch: async (udid, link) => {
+          seen.push(existsSync(lockPath));
+          return fake.launch(udid, link);
+        },
+        screenshot: async (udid) => {
+          seen.push(existsSync(lockPath));
+          return fake.screenshot(udid);
+        },
+      };
+      const captures = await simulatorSource({
+        driver: watched,
+        device: IPHONE.udid,
+        pollMs: 1,
+        timeoutMs: 2000,
+        lockRoot: repo,
+        claimCheck: freeClaim,
+      }).capture([request({ platform: "ios", requestMode: "options" })]);
+      expect(missingReasons(captures)).toEqual(["captured"]);
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every(Boolean)).toBe(true);
+      expect(existsSync(lockPath)).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test("does not touch the simulator when the target device lock is busy and reports holder/recovery", async () => {
+    const repo = tempGitRepo();
+    const release = await sharedDeviceLock(repo).acquire("other-flow", {
+      kind: "device",
+      id: IPHONE.udid,
+    });
+    try {
+      const fake = driver([IPHONE], { RequestCard: ["platform=ios requestMode=options"] });
+      let touched = false;
+      const watched: SimulatorDriver = {
+        devices: async () => {
+          touched = true;
+          return fake.devices();
+        },
+        launch: async (udid, link) => {
+          touched = true;
+          return fake.launch(udid, link);
+        },
+        screenshot: async (udid) => {
+          touched = true;
+          return fake.screenshot(udid);
+        },
+      };
+      const captures = await simulatorSource({
+        driver: watched,
+        device: IPHONE.udid,
+        pollMs: 1,
+        timeoutMs: 2000,
+        lockRoot: repo,
+        claimCheck: freeClaim,
+      }).capture([request({ platform: "ios", requestMode: "options" })]);
+      expect(missingReasons(captures)).toEqual([expect.stringContaining("Device lock busy")]);
+      const reason = missingReasons(captures)[0] ?? "";
+      expect(reason).toContain("Holder: other-flow");
+      expect(reason).toContain("Recovery:");
+      expect(reason).toContain("Never use agent-device device release --stale for a live owner");
+      expect(touched).toBe(false);
+    } finally {
+      await release();
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test("skips the simulator without touching it when agent-device already claims the target", async () => {
+    const fake = driver([IPHONE], { RequestCard: ["platform=ios requestMode=options"] });
+    let touched = false;
+    let released = false;
+    const watched: SimulatorDriver = {
+      devices: async () => {
+        touched = true;
+        return fake.devices();
+      },
+      launch: async (udid, link) => {
+        touched = true;
+        return fake.launch(udid, link);
+      },
+      screenshot: async (udid) => {
+        touched = true;
+        return fake.screenshot(udid);
+      },
+    };
+    const lock: DeviceLock = {
+      acquire: async () => async () => {
+        released = true;
+      },
+    };
+    const captures = await simulatorSource({
+      driver: watched,
+      device: IPHONE.udid,
+      pollMs: 1,
+      timeoutMs: 2000,
+      lock,
+      claimCheck: async () => ({
+        status: "claimed",
+        holder: "sigo-dev-manual",
+        blockedBy: "live-owner",
+      }),
+    }).capture([request({ platform: "ios", requestMode: "options" })]);
+    expect(missingReasons(captures)).toEqual([
+      expect.stringContaining("claimed by sigo-dev-manual"),
+    ]);
+    expect(missingReasons(captures)[0]).toContain("skipping simulator capture");
+    expect(touched).toBe(false);
+    expect(released).toBe(true);
+  });
+
+  test("skips the simulator when the agent-device claim check is unreadable", async () => {
+    const fake = driver([IPHONE], { RequestCard: ["platform=ios requestMode=options"] });
+    const captures = await simulatorSource({
+      driver: fake,
+      device: IPHONE.udid,
+      pollMs: 1,
+      timeoutMs: 2000,
+      lock: noopLock,
+      claimCheck: async () => ({ status: "unknown", reason: "device status failed" }),
+    }).capture([request({ platform: "ios", requestMode: "options" })]);
+    expect(missingReasons(captures)).toEqual([
+      expect.stringContaining("Unable to verify agent-device claim"),
+    ]);
+    expect(fake.opened).toEqual([]);
+  });
+
+  test("releases the shared device lock when a simulator capture fails", async () => {
+    const events: string[] = [];
+    const lock: DeviceLock = {
+      acquire: async () => {
+        events.push("acquire");
+        return async () => {
+          events.push("release");
+        };
+      },
+    };
+    const failing: SimulatorDriver = {
+      devices: async () => [IPHONE],
+      launch: async () => {
+        events.push("launch");
+        throw new Error("launch failed");
+      },
+      screenshot: async () => {
+        throw new Error("unreachable");
+      },
+    };
+    const captures = await simulatorSource({
+      driver: failing,
+      device: IPHONE.udid,
+      pollMs: 1,
+      timeoutMs: 30,
+      lock,
+      claimCheck: freeClaim,
+    }).capture([request({ platform: "ios", requestMode: "options" })]);
+    expect(missingReasons(captures)).toEqual([expect.stringContaining("launch failed")]);
+    expect(events).toEqual(["acquire", "launch", "release"]);
+  });
+
+  test("locks are scoped per device and display lock is separate", async () => {
+    const repo = tempGitRepo();
+    try {
+      const lock = sharedDeviceLock(repo);
+      const releaseIphone = await lock.acquire("iphone-owner", {
+        kind: "device",
+        id: IPHONE.udid,
+      });
+      const releaseOther = await lock.acquire("other-owner", {
+        kind: "device",
+        id: "other-udid",
+      });
+      const releaseDisplay = await lock.acquire("display-owner", { kind: "display" });
+      expect(existsSync(join(repo, ".git", "device-locks", `device-${IPHONE.udid}.lock`))).toBe(
+        true,
+      );
+      expect(existsSync(join(repo, ".git", "device-locks", "device-other-udid.lock"))).toBe(true);
+      expect(existsSync(join(repo, ".git", "device-locks", "display.lock"))).toBe(true);
+      await expect(lock.acquire("contender", { kind: "device", id: IPHONE.udid })).rejects.toThrow(
+        /Device lock busy/,
+      );
+      await releaseOther();
+      await releaseDisplay();
+      await releaseIphone();
+      expect(existsSync(join(repo, ".git", "device-locks", "device-other-udid.lock"))).toBe(false);
+      expect(existsSync(join(repo, ".git", "device-locks", "display.lock"))).toBe(false);
+      expect(existsSync(join(repo, ".git", "device-locks", `device-${IPHONE.udid}.lock`))).toBe(
+        false,
+      );
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test("device-lock.sh refuses a mismatched token and releases the exact holder token", () => {
+    const repo = tempGitRepo();
+    try {
+      const lockPath = join(repo, ".git", "device-locks", "device-HELPER-UDID.lock");
+      const token = execFileSync(
+        "bash",
+        [
+          DEVICE_LOCK_HELPER,
+          "acquire",
+          "helper-owner",
+          "--device",
+          "HELPER-UDID",
+          "--pid",
+          String(process.pid),
+          "--hc-terminal",
+          "t2gn",
+        ],
+        { cwd: repo, encoding: "utf8" },
+      ).trim();
+      expect(token).not.toBe("");
+      expect(existsSync(lockPath)).toBe(true);
+
+      const busy = spawnSync(
+        "bash",
+        [DEVICE_LOCK_HELPER, "acquire", "second-owner", "--device", "HELPER-UDID"],
+        { cwd: repo, encoding: "utf8" },
+      );
+      expect(busy.status).toBe(1);
+      expect(busy.stderr).toContain("Device lock busy");
+      expect(busy.stderr).toContain("Holder: helper-owner");
+      expect(busy.stderr).toContain("hc terminal t2gn");
+      expect(busy.stderr).toContain("Recovery:");
+      expect(busy.stderr).toContain(
+        "Never use agent-device device release --stale for a live owner",
+      );
+
+      const wrong = spawnSync("bash", [DEVICE_LOCK_HELPER, "release", "wrong-token"], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+      expect(wrong.status).toBe(1);
+      expect(wrong.stderr).toContain("token does not match");
+      expect(existsSync(lockPath)).toBe(true);
+
+      const released = spawnSync("bash", [DEVICE_LOCK_HELPER, "release", token], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+      expect(released.status).toBe(0);
+      expect(existsSync(lockPath)).toBe(false);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test("device-lock.sh --wait times out with holder details and succeeds when released", () => {
+    const repo = tempGitRepo();
+    try {
+      const held = execFileSync(
+        "bash",
+        [
+          DEVICE_LOCK_HELPER,
+          "acquire",
+          "holder-owner",
+          "--device",
+          "WAIT-UDID",
+          "--pid",
+          String(process.pid),
+        ],
+        { cwd: repo, encoding: "utf8" },
+      ).trim();
+      const waited = spawnSync(
+        "bash",
+        [DEVICE_LOCK_HELPER, "acquire", "waiter", "--device", "WAIT-UDID", "--wait", "1"],
+        { cwd: repo, encoding: "utf8" },
+      );
+      expect(waited.status).toBe(1);
+      expect(waited.stderr).toContain("after waiting 1 seconds");
+      expect(waited.stderr).toContain("Holder: holder-owner");
+      const released = spawnSync("bash", [DEVICE_LOCK_HELPER, "release", held], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+      expect(released.status).toBe(0);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test("device-lock.sh --wait acquires after a concurrent holder releases", async () => {
+    const repo = tempGitRepo();
+    try {
+      const held = execFileSync(
+        "bash",
+        [
+          DEVICE_LOCK_HELPER,
+          "acquire",
+          "holder-owner",
+          "--device",
+          "WAIT-UDID",
+          "--pid",
+          String(process.pid),
+        ],
+        { cwd: repo, encoding: "utf8" },
+      ).trim();
+      const waiter = spawn(
+        "bash",
+        [DEVICE_LOCK_HELPER, "acquire", "waiter", "--device", "WAIT-UDID", "--wait", "5"],
+        { cwd: repo },
+      );
+      let stdout = "";
+      waiter.stdout?.on("data", (data: Buffer) => {
+        stdout += data.toString();
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      execFileSync("bash", [DEVICE_LOCK_HELPER, "release", held], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+      const code = await new Promise<number | null>((resolve) =>
+        waiter.once("close", (exitCode: number | null) => resolve(exitCode)),
+      );
+      expect(code).toBe(0);
+      const token = stdout.trim();
+      expect(token).not.toBe("");
+      execFileSync("bash", [DEVICE_LOCK_HELPER, "release", token], {
+        cwd: repo,
+        encoding: "utf8",
+      });
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  });
+
+  test("parses device status JSON claims and reports holder details", () => {
+    const claimed = parseDeviceClaimStatus(
+      JSON.stringify({
+        success: true,
+        data: {
+          claims: [],
+          devices: [
+            {
+              device: { id: IPHONE.udid, name: IPHONE.name },
+              acquirable: false,
+              blockedBy: "live-owner",
+              owner: { session: "manual-session", workspace: "/repo" },
+            },
+          ],
+        },
+      }),
+      IPHONE.udid,
+    );
+    expect(claimed).toEqual({
+      status: "claimed",
+      holder: "manual-session",
+      blockedBy: "live-owner",
+      session: "manual-session",
+    });
+    expect(
+      parseDeviceClaimStatus(
+        JSON.stringify({ success: true, data: { claims: [], devices: [] } }),
+        IPHONE.udid,
+      ),
+    ).toEqual({ status: "free" });
+    expect(parseDeviceClaimStatus("not json", IPHONE.udid).status).toBe("unknown");
   });
 });

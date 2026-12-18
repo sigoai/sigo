@@ -45,7 +45,7 @@ test.describe("Scratch entry, running dot, offline, and core-lost states (SIGO-6
         await expect(page.locator("[data-scratch-toggle]")).toHaveCount(0);
         await maybeCapture(page, "scratch-hidden.dark");
         await create.click();
-        await expect(openScratch).toContainText(/(?:⌃`|Ctrl\+`)$/);
+        await expect(openScratch).toContainText(/(?:⌘J|Ctrl\+`)$/);
         await expect(runningDot).toHaveCount(0);
 
         // Open via the keyboard and verify that input can start immediately.

@@ -2445,6 +2445,7 @@ name = "sigo-conversations"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "herdr-client",
  "prost",
  "serde",
  "serde_json",

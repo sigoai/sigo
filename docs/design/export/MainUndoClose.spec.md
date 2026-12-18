@@ -3,7 +3,7 @@
 # Desktop · Workbench · Undo close (MainUndoClose)
 
 - Source: [MainUndoClose.dc.html](../MainUndoClose.dc.html)
-- Source hash: `sha256:1c8478c3872c63d4`
+- Source hash: `sha256:b0725bc394efcdd7`
 - Page title: Sigo Workbench · Undo close
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,14 +16,18 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `undo` | enum | offer / fallback / failed | "offer" |
+| `undo` | enum | offer / several / fallback / partial / failed | "offer" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| undo=offer / fallback / failed | desktop | not-started | 0 |
-| undo=offer / fallback / failed | web | not-started | 0 |
+| undo=offer / several | desktop | partial | 0 |
+| undo=fallback / partial | desktop | partial | 1 |
+| undo=failed | desktop | partial | 1 |
+| undo=offer / several | web | partial | 0 |
+| undo=fallback / partial | web | partial | 1 |
+| undo=failed | web | partial | 1 |
 
 State screenshots (run `pnpm design:render MainUndoClose` into `docs/design/export/MainUndoClose/`, 2×, not committed):
 
@@ -31,8 +35,12 @@ State screenshots (run `pnpm design:render MainUndoClose` into `docs/design/expo
 | --- | --- | --- |
 | undo=offer | dark | `MainUndoClose/undo-offer.dark.png` |
 | undo=offer | light | `MainUndoClose/undo-offer.light.png` |
+| undo=several | dark | `MainUndoClose/undo-several.dark.png` |
+| undo=several | light | `MainUndoClose/undo-several.light.png` |
 | undo=fallback | dark | `MainUndoClose/undo-fallback.dark.png` |
 | undo=fallback | light | `MainUndoClose/undo-fallback.light.png` |
+| undo=partial | dark | `MainUndoClose/undo-partial.dark.png` |
+| undo=partial | light | `MainUndoClose/undo-partial.light.png` |
 | undo=failed | dark | `MainUndoClose/undo-failed.dark.png` |
 | undo=failed | light | `MainUndoClose/undo-failed.light.png` |
 
@@ -58,13 +66,15 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “Closed pane "zsh", terminal still running”
+- “Closed "zsh", still running”
 - “Undo”
-- “⌘⇧T”
-- “Restored "zsh" in a new tab”
-- “The original tab layout was changed by iPhone, so it did not fit back in place”
-- “Could not restore "zsh"”
-- “This terminal has exited; the current layout stays as is”
+- “⇧⌘T”
+- “Closed 2 panes and 1 tab, still running”
+- “Reopened "zsh" in a new tab”
+- “Its original place in the layout is gone.”
+- “Reopened tab "main"”
+- “Could not reopen "zsh"”
+- “Its program has ended.”
 - “SIGO-13 wrap-up”
 - “claude · sigo-13 · feat/sigo-13”
 - “Waiting for reply · 4 min”

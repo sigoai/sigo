@@ -46,7 +46,7 @@ Follow [AGENTS.md](../../../AGENTS.md), [GLOSSARY.md](../../../GLOSSARY.md), and
 - **Test-driven slices**: work in red -> green vertical slices through public seams (CLI entrypoints, HTTP/protocol boundaries, public exports) rather than testing internal helpers.
 - **Iterative checks**: run `pnpm check:affected` between slices for fast feedback on affected packages (format, lint, types, unit tests, and affected design checks).
 - **Single-session implementation**: do not spawn subagents or `hc` child terminals to write code.
-- **Device lock**: before using a shared simulator or Electron display, acquire `until mkdir "$(git rev-parse --git-common-dir)/ticket-pipeline/device.lock" 2>/dev/null; do sleep 20; done` and `rmdir` it on completion.
+- **Device/display lock**: use `tooling/accept/device-lock.sh` with per-device/display locks per [docs/agents/acceptance.md#code--device-ownership](../../../docs/agents/acceptance.md#code--device-ownership). Unattended flows acquire with `--wait 1800`; on timeout stop and follow the holder/recovery guidance. Close only your own `agent-device` session before releasing your token; never delete a live lock or close another agent's session.
 - **Transitional artifacts**: temporary workarounds bridging sibling tickets must name the downstream sibling ticket (`removed by SIGO-x`). If no parent/sibling exists, remove them immediately.
 
 ## 3. Verify (Select by Diff)

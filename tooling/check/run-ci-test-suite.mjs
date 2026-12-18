@@ -1,12 +1,58 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
 import { readPlannedJobs, selectSuite, shardFlags, suiteEnv } from "./ci-test-suites.mjs";
-import { coverageDigest, playwrightEntries, vitestEntries } from "./test-shards.mjs";
+import { balanceE2eShards, loadE2eSuiteTimings } from "./e2e-shard-balance.mjs";
+import {
+  coverageDigest,
+  playwrightEntries,
+  playwrightSpecGroups,
+  vitestEntries,
+} from "./test-shards.mjs";
+
+function listPlaywrightSpecGroups(suite) {
+  const [runner, subcommand, ...args] = suite.command;
+  const env = suiteEnv(suite, process.env, true);
+  delete env.PLAYWRIGHT_JSON_OUTPUT_FILE;
+  const result = spawnSync(
+    "pnpm",
+    ["exec", runner, subcommand, "--list", "--reporter=json", ...args],
+    {
+      env,
+      encoding: "utf8",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const detail = result.stderr?.trim() || result.stdout?.trim() || `exit ${result.status}`;
+    throw new Error(`Failed to list Playwright specs: ${detail}`);
+  }
+  return playwrightSpecGroups(JSON.parse(result.stdout));
+}
+
+export function selectBalancedShard(name, specGroups, index, count, timingsPath) {
+  const timings = loadE2eSuiteTimings(name, timingsPath);
+  const balanced = balanceE2eShards(specGroups, count, timings);
+  return balanced[index - 1];
+}
+
+function writeEmptyPlaywrightReport(path) {
+  writeFileSync(
+    path,
+    `${JSON.stringify({
+      config: {},
+      suites: [],
+      errors: [],
+      stats: { expected: 0, skipped: 0, unexpected: 0, flaky: 0, duration: 0 },
+    })}\n`,
+  );
+}
 
 function main([name, shard = "1"]) {
   const suite = selectSuite(name, readPlannedJobs(process.env.CI_TEST_JOBS));
@@ -27,17 +73,37 @@ function main([name, shard = "1"]) {
     ? env.PLAYWRIGHT_JSON_OUTPUT_FILE || join(reportDir, "playwright.json")
     : join(reportDir, "vitest.json");
   try {
+    let selectionArgs;
+    if (playwright && suite.sharding === "lpt" && count > 1) {
+      const specGroups = listPlaywrightSpecGroups(suite);
+      const selectedShard = selectBalancedShard(name, specGroups, index, count);
+      if (selectedShard.files.length === 0) {
+        if (env.PLAYWRIGHT_JSON_OUTPUT_FILE) writeEmptyPlaywrightReport(report);
+        if (expected && coverageDigest([]) !== expected[index - 1]) {
+          throw new Error(
+            `${name} shard ${index}/${count} has no assigned specs but discovery expected non-empty coverage`,
+          );
+        }
+        console.log(
+          `Verified ${name} shard ${index}/${count}: 0 identities (no spec files assigned)`,
+        );
+        return 0;
+      }
+      console.log(
+        `Balanced ${name} shard ${index}/${count}: ${selectedShard.files.length} spec file(s), est. ${selectedShard.estimatedSeconds}s`,
+      );
+      selectionArgs = selectedShard.files;
+    } else {
+      selectionArgs = shardFlags(index, count);
+    }
+
     const reporters = playwright
       ? ["--reporter=line,json"]
       : ["--reporter=default", "--reporter=./tooling/check/vitest-test-files-reporter.mjs"];
-    const result = spawnSync(
-      "pnpm",
-      ["exec", runner, ...args, ...shardFlags(index, count), ...reporters],
-      {
-        env: { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: report, SIGO_VITEST_REPORT: report },
-        stdio: "inherit",
-      },
-    );
+    const result = spawnSync("pnpm", ["exec", runner, ...args, ...selectionArgs, ...reporters], {
+      env: { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: report, SIGO_VITEST_REPORT: report },
+      stdio: "inherit",
+    });
     if (result.error) throw result.error;
     if (result.status !== 0) return result.status ?? 1;
     if (expected) {
@@ -56,9 +122,11 @@ function main([name, shard = "1"]) {
   }
 }
 
-try {
-  process.exitCode = main(process.argv.slice(2));
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

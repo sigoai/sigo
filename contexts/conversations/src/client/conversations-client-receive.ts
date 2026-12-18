@@ -3,7 +3,6 @@ import {
   type ConversationCommand,
   type ConversationConfigFailure,
   type ConversationImageFailure,
-  type ConversationSendFailure,
   type ConversationStopFailure,
   type ConversationsEndReason,
   type ConversationsResponse,
@@ -12,6 +11,7 @@ import { appendConversationDisplay } from "../offline-display.ts";
 import {
   FINAL_END_REASONS,
   matches,
+  type ConversationSendOutcome,
   type ConversationState,
   type ConversationsStoreOptions,
   type Subscription,
@@ -19,7 +19,7 @@ import {
 
 interface ConversationReceiverOptions {
   onEnd: ConversationsStoreOptions["onEnd"];
-  sends: Map<number, (outcome: "sent" | ConversationSendFailure) => void>;
+  sends: Map<number, (outcome: ConversationSendOutcome) => void>;
   stops: Map<number, (outcome: "stopped" | ConversationStopFailure) => void>;
   answers: Map<number, (outcome: "sent" | ConversationAnswerFailure) => void>;
   configs: Map<number, (outcome: "set" | ConversationConfigFailure) => void>;
@@ -65,7 +65,13 @@ export function createConversationReceiver(
       return disconnect(FINAL_END_REASONS.has(frame.reason) ? frame.reason : undefined);
     }
     if (frame.op === "sent" || frame.op === "send_failed") {
-      sends.get(frame.seq)?.(frame.op === "sent" ? "sent" : frame.reason);
+      const outcome: ConversationSendOutcome =
+        frame.op === "sent"
+          ? "sent"
+          : frame.reason === "has_draft"
+            ? { ok: false, reason: "has_draft", draft: frame.draft ?? "" }
+            : frame.reason;
+      sends.get(frame.seq)?.(outcome);
       sends.delete(frame.seq);
       return;
     }
@@ -146,7 +152,9 @@ export function createConversationReceiver(
         conversationId: frame.conversationId,
         entries,
         ...(frame.more && { older: "available" as const }),
-        ...(frame.images === false && { images: false as const }),
+        ...(frame.from &&
+          previous.status === "open" &&
+          previous.needsTerminal && { needsTerminal: previous.needsTerminal }),
       };
       if (frame.configFollows) subscription.opening = opened;
       else setState(subscription, opened);
@@ -159,13 +167,37 @@ export function createConversationReceiver(
         conversationId: state.conversationId,
         entries: [...frame.entries.filter(({ id }) => !seen.has(id)), ...state.entries],
         ...(frame.more && { older: "available" as const }),
-        ...(state.images === false && { images: false as const }),
         ...(state.config && { config: state.config }),
+        ...(state.needsTerminal && { needsTerminal: state.needsTerminal }),
       });
     } else if (frame.op === "config") {
       const state = subscription.opening ?? subscription.state;
       if (state.status !== "open" && state.status !== "notStarted") return;
       setState(subscription, { ...state, config: frame.options });
+    } else if (frame.op === "needs_terminal") {
+      const reason = frame.active ? (frame.reason ?? "unrecognized_prompt") : undefined;
+      if (subscription.opening) {
+        const opening = subscription.opening;
+        if (reason !== undefined) {
+          if (opening.needsTerminal?.reason !== reason) {
+            subscription.opening = { ...opening, needsTerminal: { reason } };
+          }
+        } else if (opening.needsTerminal) {
+          const { needsTerminal: _cleared, ...rest } = opening;
+          subscription.opening = rest;
+        }
+        return;
+      }
+      const state = subscription.state;
+      if (state.status !== "open" && state.status !== "notStarted") return;
+      if (reason !== undefined) {
+        if (state.needsTerminal?.reason === reason) return;
+        setState(subscription, { ...state, needsTerminal: { reason } });
+      } else {
+        if (!state.needsTerminal) return;
+        const { needsTerminal: _cleared, ...rest } = state;
+        setState(subscription, rest);
+      }
     } else if (frame.op === "entries") {
       if (subscription.state.status !== "open") return;
       if (

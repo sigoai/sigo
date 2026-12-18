@@ -1,5 +1,6 @@
 import { queryKeys } from "@sigo/state/react";
 import type {
+  InboxPermissionPrompt,
   InboxRequest,
   QuickReplyInput,
   StaleRequest,
@@ -17,7 +18,7 @@ const REPLY_TIMEOUT_MS = 25_000;
 
 export type QuickReplyView =
   | { kind: "loading" }
-  | { kind: "current"; tail: string[] }
+  | { kind: "current"; tail: string[]; permission?: InboxPermissionPrompt | undefined }
   | { kind: "stale"; stale: StaleRequest }
   | { kind: "failed" };
 
@@ -71,8 +72,13 @@ export function useQuickReply(
 
   let view: QuickReplyView = { kind: "loading" };
   if (stale) view = { kind: "stale", stale };
-  else if (preview.data?.status === "current") view = { kind: "current", tail: preview.data.tail };
-  else if (preview.data) view = { kind: "stale", stale: preview.data };
+  else if (preview.data?.status === "current") {
+    view = {
+      kind: "current",
+      tail: preview.data.tail,
+      ...(preview.data.permission && { permission: preview.data.permission }),
+    };
+  } else if (preview.data) view = { kind: "stale", stale: preview.data };
   else if (preview.isError) view = { kind: "failed" };
   return {
     view,

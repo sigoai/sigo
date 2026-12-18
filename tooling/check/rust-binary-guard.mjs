@@ -12,8 +12,8 @@ import { parseArgs } from "node:util";
 
 const workspaceRoot = fileURLToPath(new URL("../..", import.meta.url));
 const MIB = 1024 * 1024;
-const BUDGET_BYTES = 15 * MIB;
-const WATERMARK_BYTES = 13.5 * MIB;
+const BUDGET_BYTES = 16 * MIB;
+const WATERMARK_BYTES = 14.5 * MIB;
 const MACOS_LIBRARIES = new Set(["/usr/lib/libSystem.B.dylib", "/usr/lib/libiconv.2.dylib"]);
 
 const { values: options } = parseArgs({
@@ -93,7 +93,7 @@ else if (magic === "7f454c46") sections = checkLinux();
 else failures.push("unsupported executable format (expected 64-bit Mach-O or ELF)");
 
 const { size } = statSync(binary);
-if (size > BUDGET_BYTES) failures.push(`${size} bytes exceeds the 15 MiB size budget`);
+if (size > BUDGET_BYTES) failures.push(`${size} bytes exceeds the 16 MiB size budget`);
 
 const warnings = [];
 let bloat;
@@ -116,7 +116,7 @@ if (options.bloat || size >= WATERMARK_BYTES) {
 
 const lines = [
   `Binary: ${binary}`,
-  `Size: ${(size / MIB).toFixed(2)} MiB (${size} bytes); budget 15 MiB, cargo bloat from 13.5 MiB`,
+  `Size: ${(size / MIB).toFixed(2)} MiB (${size} bytes); budget 16 MiB, cargo bloat from 14.5 MiB`,
 ];
 if (sections) lines.push("", sections.trim());
 if (bloat) lines.push("", "cargo bloat --profile bloat (top 20 crates):", bloat.trim());

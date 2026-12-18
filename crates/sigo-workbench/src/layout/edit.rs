@@ -321,6 +321,8 @@ impl LayoutManager {
                     created_pane_id,
                     focused_pane_id,
                     release_failures: Vec::new(),
+                    restored: None,
+                    needs_confirmation: false,
                 })),
             });
         };
@@ -376,6 +378,8 @@ impl LayoutManager {
                 created_pane_id,
                 focused_pane_id,
                 release_failures,
+                restored: None,
+                needs_confirmation: false,
             })),
         })
     }

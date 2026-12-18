@@ -15,10 +15,9 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use serde_json::json;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_conversations::{
-    AnswerClaim, AnswerKeyFailure, CallerContextPort, ChatBridgeOptions, ChatHandlerHolder,
-    ConversationAccessPort, Conversations, ConversationsConfig, InboxSeenPort, NativeCallerInput,
-    NativeCallerPane, PortFuture, TerminalFacts, TerminalInputPort, bridge_agent_at,
-    lookup_bridge_agent, run_chat_bridge,
+    AnswerClaim, AnswerKeyFailure, CallerContextPort, ChatHandlerHolder, ConversationAccessPort,
+    Conversations, ConversationsConfig, InboxSeenPort, NativeCallerInput, NativeCallerPane,
+    PortFuture, TerminalFacts, TerminalInputPort,
 };
 use sigo_protocol::conversations::v1::{
     ChannelEndReason, ChannelRequest, ChannelResponse, CloseConversation, ConfigFailureReason,
@@ -505,7 +504,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
                 TerminalFacts {
                     app: Some("codex".to_owned()),
                     pid: Some(1002),
-                    codex_chat: Some(codex_token.clone()),
+                    labels: std::collections::BTreeMap::from([("sigo.codex-chat".to_owned(), codex_token.clone())]),
                     ..TerminalFacts::default()
                 },
             ),
@@ -514,7 +513,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
                 TerminalFacts {
                     app: Some("codex".to_owned()),
                     pid: Some(7777),
-                    codex_chat: Some(codex_token.clone()),
+                    labels: std::collections::BTreeMap::from([("sigo.codex-chat".to_owned(), codex_token.clone())]),
                     ..TerminalFacts::default()
                 },
             ),
@@ -657,6 +656,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
         payload: Some(channel_request::Payload::Send(SendMessage {
             seq: 2,
             text: "hello agent".to_owned(),
+            replace_draft: false,
         })),
     })
     .await
@@ -903,269 +903,3 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
     let _ = fs::remove_dir_all(&root);
 }
 
-#[tokio::test]
-async fn chat_bridge_channel_supports_commands_config_prompt_and_stop() {
-    let root = temp_dir("sigo-conv-bridge");
-    let state_dir = root.join("state");
-    let bridges_dir = state_dir.join("chat-bridges");
-    let bin_dir = root.join("bin");
-    fs::create_dir_all(&bridges_dir).unwrap();
-    fs::create_dir_all(&bin_dir).unwrap();
-
-    let fake_agent = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../contexts/conversations/test/fixtures/fake-acp-agent.mjs");
-    let shim = bin_dir.join("agy");
-    fs::write(
-        &shim,
-        format!("#!/bin/sh\nexec node '{}' \"$@\"\n", fake_agent.display()),
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::set_permissions(&shim, fs::Permissions::from_mode(0o755)).unwrap();
-    }
-
-    let bridge_pid = std::process::id();
-    let bridge_sock = bridges_dir.join(format!("{bridge_pid}.sock"));
-    let (stdin_tx, stdin_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-    let agent = bridge_agent_at(
-        lookup_bridge_agent("agy").expect("agy bridge agent"),
-        &shim.to_string_lossy(),
-    );
-    let bridge_task = tokio::spawn(run_chat_bridge(ChatBridgeOptions {
-        agent,
-        socket_path: bridge_sock.clone(),
-        cwd: root.clone(),
-        conversation_file: None,
-        output: Arc::new(|_| {}),
-        stdin_rx: Some(stdin_rx),
-        handle_signals: false,
-    }));
-    for _ in 0..100 {
-        if bridge_sock.exists() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    assert!(bridge_sock.exists(), "bridge socket should be listening");
-
-    let env_id = "env-bridge";
-    let terminal_state = Arc::new(StdMutex::new(FakeTerminalState {
-        facts: HashMap::from([(
-            "t-agy".to_owned(),
-            TerminalFacts {
-                app: Some("agy".to_owned()),
-                pid: Some(bridge_pid),
-                ..TerminalFacts::default()
-            },
-        )]),
-        put_dir: root.clone(),
-        interrupt_outcome: "stopped".to_owned(),
-        ..FakeTerminalState::default()
-    }));
-    let inbox_state = Arc::new(StdMutex::new(FakeInboxState::default()));
-    let service = Conversations::new(
-        ConversationsConfig::new(
-            root.join(".claude"),
-            state_dir.join("codex-chat"),
-            bridges_dir.clone(),
-        ),
-        Arc::new(FakeTerminal::new(env_id, Arc::clone(&terminal_state))),
-        Arc::new(FakeInbox {
-            state: Arc::clone(&inbox_state),
-        }),
-        Arc::new(FakeAccess),
-        Arc::new(FakeContext {
-            input: NativeCallerInput::default(),
-        }),
-    );
-    let (_tx, rx) = watch::channel(false);
-    let auth = FakeAuthorizer {
-        native_input: NativeCallerInput::default(),
-        revocation: rx,
-    };
-    let (rpc, _session, dispatch) = spawn_router(auth, service, FakeCaller::Owner);
-    let client = ConversationsServiceClient::new(rpc);
-    let mut call = client.channel(Default::default()).unwrap();
-
-    call.send(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::Open(OpenConversation {
-            reference: Some(TerminalRef {
-                environment_id: env_id.to_owned(),
-                core_id: "core-bridge-1".to_owned(),
-                terminal_id: "t-agy".to_owned(),
-            }),
-            resume: None,
-        })),
-    })
-    .await
-    .unwrap();
-
-    let mut saw_opened = false;
-    let mut saw_config = false;
-    for _ in 0..4 {
-        let resp = recv_response(&mut call).await.unwrap();
-        match resp.payload {
-            Some(channel_response::Payload::Opened(ev)) => {
-                assert!(!ev.conversation_id.is_empty());
-                assert!(ev.refuses_images);
-                saw_opened = true;
-            }
-            Some(channel_response::Payload::Config(ev)) => {
-                assert_eq!(ev.options.len(), 2);
-                assert_eq!(ev.options[0].id, "model");
-                assert_eq!(ev.options[1].id, "mode");
-                assert_eq!(ev.options[1].value, "default");
-                saw_config = true;
-            }
-            _ => {}
-        }
-        if saw_opened && saw_config {
-            break;
-        }
-    }
-    assert!(
-        saw_opened && saw_config,
-        "expected Opened and Config events"
-    );
-
-    call.send(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::Commands(ListCommands { seq: 1 })),
-    })
-    .await
-    .unwrap();
-    let cmds = recv_response(&mut call).await.unwrap();
-    match cmds.payload {
-        Some(channel_response::Payload::Commands(ev)) => {
-            assert_eq!(ev.seq, 1);
-            assert_eq!(ev.commands.len(), 2);
-            assert_eq!(ev.commands[0].name, "compact");
-            assert_eq!(ev.commands[1].name, "review");
-            assert_eq!(ev.commands[1].hint.as_deref(), Some("what to review"));
-        }
-        other => panic!("expected Commands, got {other:?}"),
-    }
-
-    call.send(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::SetConfig(SetConfig {
-            seq: 2,
-            config_id: "mode".to_owned(),
-            value: "plan".to_owned(),
-        })),
-    })
-    .await
-    .unwrap();
-    let mut saw_plan = false;
-    let mut saw_set = false;
-    for _ in 0..4 {
-        let resp = recv_response(&mut call).await.unwrap();
-        match resp.payload {
-            Some(channel_response::Payload::Config(ev)) => {
-                if ev
-                    .options
-                    .iter()
-                    .any(|o| o.id == "mode" && o.value == "plan")
-                {
-                    saw_plan = true;
-                }
-            }
-            Some(channel_response::Payload::ConfigSet(ev)) if ev.seq == 2 => {
-                saw_set = true;
-            }
-            _ => {}
-        }
-        if saw_plan && saw_set {
-            break;
-        }
-    }
-    assert!(saw_plan && saw_set, "expected mode=plan Config + ConfigSet");
-
-    call.send(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::SetConfig(SetConfig {
-            seq: 3,
-            config_id: "mode".to_owned(),
-            value: "nonexistent".to_owned(),
-        })),
-    })
-    .await
-    .unwrap();
-    let bad_cfg = recv_response(&mut call).await.unwrap();
-    assert!(matches!(
-        bad_cfg.payload,
-        Some(channel_response::Payload::ConfigFailed(ev))
-            if ev.seq == 3 && ev.reason == ConfigFailureReason::Failed as i32
-    ));
-
-    call.send(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::Send(SendMessage {
-            seq: 4,
-            text: "answer slowly".to_owned(),
-        })),
-    })
-    .await
-    .unwrap();
-    let mut saw_working = false;
-    for _ in 0..10 {
-        let resp = recv_response(&mut call).await.unwrap();
-        if let Some(channel_response::Payload::Entries(ev)) = resp.payload
-            && ev.entries.iter().any(|e| {
-                matches!(
-                    e.kind.as_ref(),
-                    Some(conversation_entry::Kind::Message(m)) if m.text.contains("Working on it")
-                )
-            })
-        {
-            saw_working = true;
-            break;
-        }
-    }
-    assert!(saw_working, "expected partial Working on it message");
-
-    call.send(&ChannelRequest {
-        id: 1,
-        payload: Some(channel_request::Payload::Stop(StopTurn { seq: 5 })),
-    })
-    .await
-    .unwrap();
-    let mut saw_stopped_ack = false;
-    let mut saw_stopped_notice = false;
-    for _ in 0..8 {
-        let resp = recv_response(&mut call).await.unwrap();
-        match resp.payload {
-            Some(channel_response::Payload::Stopped(ev)) if ev.seq == 5 => {
-                saw_stopped_ack = true;
-            }
-            Some(channel_response::Payload::Entries(ev))
-                if ev.entries.iter().any(|e| {
-                    matches!(
-                        e.kind.as_ref(),
-                        Some(conversation_entry::Kind::Notice(n))
-                            if n.text == "Stopped" && n.tone == NoticeTone::Stopped as i32
-                    )
-                }) =>
-            {
-                saw_stopped_notice = true;
-            }
-            _ => {}
-        }
-        if saw_stopped_ack && saw_stopped_notice {
-            break;
-        }
-    }
-    assert!(
-        saw_stopped_ack && saw_stopped_notice,
-        "expected Stopped ack and Stopped notice"
-    );
-
-    call.close_requests();
-    drop(stdin_tx);
-    let _ = tokio::time::timeout(Duration::from_secs(5), bridge_task).await;
-    dispatch.abort();
-    let _ = fs::remove_dir_all(&root);
-}
