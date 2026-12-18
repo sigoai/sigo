@@ -142,9 +142,9 @@ test("compiled CLI reads and writes Workspace Tasks without a daemon", async () 
       queued: false,
       task: { title: "Match invoices" },
     });
-    const close = runSigoCapture(env, ["task", "close", "PAY-2", "--json"]);
-    expect(close.code, close.output).toBe(0);
-    expect(JSON.parse(close.stdout)).toMatchObject({
+    const done = runSigoCapture(env, ["task", "done", "PAY-2", "--json"]);
+    expect(done.code, done.output).toBe(0);
+    expect(JSON.parse(done.stdout)).toMatchObject({
       queued: false,
       task: { statusId: "status_accepted" },
     });

@@ -9,7 +9,9 @@ use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
 use sigo_workspace_replica::{
     COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, CacheInfo, ReplicaMutation, TaskComment,
     TaskFilters, TaskListRow, TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory,
-    TaskStatusRow, UPDATE_TASK_MUTATION, parse_task_identifier, validate_replica_mutation,
+    TaskStatusRole, TaskStatusRow, UPDATE_TASK_MUTATION, find_task_status_by_name,
+    parse_task_identifier, resolve_task_status, suggest_task_statuses, task_status_for_role,
+    validate_replica_mutation,
 };
 use uuid::Uuid;
 
@@ -164,6 +166,32 @@ async fn read_statuses(
     }
 }
 
+fn resolve_status_argument<'a>(
+    statuses: &'a [TaskStatusRow],
+    raw: &str,
+) -> Result<&'a TaskStatusRow, CliError> {
+    find_task_status_by_name(raw, statuses).ok_or_else(|| {
+        let suggestions = suggest_task_statuses(raw, statuses, 3);
+        let mut message = format!("Unknown Task status: \"{}\".", sanitize_display(raw.trim()));
+        if !suggestions.is_empty() {
+            let rendered: Vec<String> = suggestions
+                .iter()
+                .map(|status| {
+                    let name = sanitize_display(&status.name);
+                    let description = sanitize_display(&status.description);
+                    if description.is_empty() {
+                        name
+                    } else {
+                        format!("{name} ({description})")
+                    }
+                })
+                .collect();
+            message.push_str(&format!(" Did you mean {}?", rendered.join(" or ")));
+        }
+        CliError::new(ErrorCode::Usage, message, "sigo task list --json")
+    })
+}
+
 async fn resolve_task_fields(
     state_dir: &Path,
     workspace: &Workspace,
@@ -174,20 +202,9 @@ async fn resolve_task_fields(
 ) -> Result<Map<String, Value>, CliError> {
     let mut map = Map::new();
     if let Some(raw_status) = status {
-        let value = raw_status.trim().to_lowercase();
         let statuses = read_statuses(state_dir, &workspace.id).await?;
-        let matches: Vec<&TaskStatusRow> = statuses
-            .iter()
-            .filter(|s| s.id.to_lowercase() == value || s.name.to_lowercase() == value)
-            .collect();
-        if matches.len() != 1 {
-            return Err(CliError::new(
-                ErrorCode::Usage,
-                "Use an unambiguous Task status name or ID.",
-                "sigo task list --json",
-            ));
-        }
-        map.insert("statusId".to_owned(), Value::String(matches[0].id.clone()));
+        let resolved = resolve_status_argument(&statuses, raw_status)?;
+        map.insert("statusId".to_owned(), Value::String(resolved.id.clone()));
     }
     if let Some(raw_owner) = owner {
         if raw_owner == "unassigned" {
@@ -213,17 +230,16 @@ async fn resolve_task_fields(
 }
 
 fn completed_status(statuses: &[TaskStatusRow]) -> Option<&TaskStatusRow> {
-    let mut completed: Vec<&TaskStatusRow> = statuses
-        .iter()
-        .filter(|s| s.category == TaskStatusCategory::Completed)
-        .collect();
-    if let Some(accepted) = completed
-        .iter()
-        .copied()
-        .find(|s| s.anchor.as_deref() == Some("accepted"))
-    {
+    if let Some(accepted) = task_status_for_role(statuses, TaskStatusRole::Accepted) {
         return Some(accepted);
     }
+    let mut completed: Vec<&TaskStatusRow> = statuses
+        .iter()
+        .filter(|s| {
+            s.category == TaskStatusCategory::Completed
+                && resolve_task_status(&s.id, statuses).is_some_and(|resolved| resolved.id == s.id)
+        })
+        .collect();
     completed.sort_by_key(|s| s.position);
     completed.into_iter().next()
 }
@@ -596,10 +612,26 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
         }
     };
 
-    let status_names: HashMap<&str, String> = result
+    let live_statuses: Vec<TaskStatusRow> = result
         .statuses
         .iter()
+        .filter(|s| s.deleted_at.is_none() && s.merged_into_id.is_none())
+        .cloned()
+        .collect();
+    let status_names: HashMap<&str, String> = live_statuses
+        .iter()
         .map(|s| (s.id.as_str(), sanitize_display(&s.name)))
+        .collect();
+    let resolved_tasks: Vec<TaskListRow> = result
+        .tasks
+        .iter()
+        .map(|row| {
+            let mut display = row.clone();
+            if let Some(status) = resolve_task_status(&row.status_id, &result.statuses) {
+                display.status_id = status.id.clone();
+            }
+            display
+        })
         .collect();
 
     let mut lines = Vec::new();
@@ -610,10 +642,10 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
     ));
     lines.push(workspace_role_text(&result.workspace).to_owned());
     lines.push(String::new());
-    if result.tasks.is_empty() {
+    if resolved_tasks.is_empty() {
         lines.push("No Tasks.".to_owned());
     } else {
-        for row in &result.tasks {
+        for row in &resolved_tasks {
             let ident = row.identifier.as_deref().unwrap_or(&row.id);
             let status_name = status_names
                 .get(row.status_id.as_str())
@@ -632,8 +664,8 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
         &TaskListRecord {
             record_type: "task_list",
             workspace: &result.workspace,
-            tasks: &result.tasks,
-            statuses: &result.statuses,
+            tasks: &resolved_tasks,
+            statuses: &live_statuses,
             cache: &result.cache,
         },
         &lines.join("\n"),
@@ -669,12 +701,15 @@ async fn view_async(
     output: &mut OutputWriter<'_>,
 ) -> Result<(), CliError> {
     let state_dir = cli_state_dir();
-    let result = match task {
+    let mut result = match task {
         Some(selector) => {
             read_task_reference(&state_dir, workspace_flag, selector, output.is_json()).await?
         }
         None => choose_task(&state_dir, workspace_flag, output.is_json()).await?,
     };
+    if let Some(ref status) = result.status {
+        result.task.status_id = status.id.clone();
+    }
 
     if web {
         let Some(ref ident) = result.task.identifier else {
@@ -699,6 +734,10 @@ async fn view_async(
     sections.push(workspace_role_text(&result.workspace).to_owned());
     if let Some(ref st) = result.status {
         sections.push(format!("Status: {}", sanitize_display(&st.name)));
+        let status_description = sanitize_display(&st.description);
+        if !status_description.is_empty() {
+            sections.push(format!("Status description: {status_description}"));
+        }
     }
     sections.push(format!("Priority: {}", result.task.priority.label()));
 
@@ -867,7 +906,7 @@ async fn edit_async(
     .await
 }
 
-pub fn run_close(
+pub fn run_done(
     selector: String,
     workspace: Option<String>,
     no_wait: bool,
@@ -877,13 +916,13 @@ pub fn run_close(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(close_async(selector, workspace.as_deref(), no_wait, output)) {
+    match rt.block_on(done_async(selector, workspace.as_deref(), no_wait, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
 }
 
-async fn close_async(
+async fn done_async(
     selector: String,
     workspace_flag: Option<&str>,
     no_wait: bool,
@@ -898,7 +937,7 @@ async fn close_async(
     let Some(status) = completed_status(&statuses) else {
         return Err(CliError::new(
             ErrorCode::Usage,
-            "This Workspace has no completed Task status.",
+            "This Workspace has no accepted Task status.",
             "sigo task list --json",
         ));
     };
@@ -911,7 +950,7 @@ async fn close_async(
             state_dir: &state_dir,
             workspace: &viewed.workspace,
             no_wait,
-            operation: "close",
+            operation: "done",
             mutation_type: UPDATE_TASK_MUTATION,
             id: viewed.task.id,
             payload,
@@ -975,4 +1014,81 @@ async fn comment_async(
         output,
     )
     .await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sigo_workspace_replica::default_task_statuses;
+    use std::path::PathBuf;
+
+    fn shared_statuses() -> Vec<TaskStatusRow> {
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../contexts/tasks/fixtures/resolve-task-statuses.json");
+        let raw = std::fs::read_to_string(path).expect("read shared status fixture");
+        let fixture: Value = serde_json::from_str(&raw).expect("parse shared status fixture");
+        serde_json::from_value(fixture["statuses"].clone()).expect("parse fixture statuses")
+    }
+
+    #[test]
+    fn done_uses_accepted_role_when_the_status_is_renamed() {
+        let mut statuses = default_task_statuses();
+        let accepted = statuses
+            .iter_mut()
+            .find(|status| status.id == "status_accepted")
+            .expect("accepted status");
+        accepted.name = "Done".to_owned();
+        accepted.name_key = "done".to_owned();
+        accepted.description = "Work is finished".to_owned();
+        accepted.anchor = None;
+        accepted.position = 1;
+        let mut closed = accepted.clone();
+        closed.id = "status_closed".to_owned();
+        closed.name = "Closed".to_owned();
+        closed.name_key = "closed".to_owned();
+        closed.description = String::new();
+        closed.color = "label-teal".to_owned();
+        closed.roles.clear();
+        closed.position = 0;
+        statuses.push(closed);
+
+        let target = completed_status(&statuses).expect("accepted role target");
+        assert_eq!(target.id, "status_accepted");
+        assert_eq!(target.name, "Done");
+        assert_eq!(target.roles, vec![TaskStatusRole::Accepted]);
+    }
+
+    #[test]
+    fn setting_status_by_name_resolves_merged_names_and_normalizes() {
+        let statuses = shared_statuses();
+        for (query, expected_id) in [
+            ("Staging", "status_staging"),
+            ("Staging alias", "status_staging"),
+            ("Old staging alias", "status_staging"),
+            ("Deleted planned", "status_planned"),
+            ("  ＳＴＡＧＩＮＧ  ", "status_staging"),
+        ] {
+            let status = resolve_status_argument(&statuses, query)
+                .unwrap_or_else(|err| panic!("status {query} failed: {}", err.message));
+            assert_eq!(
+                status.id, expected_id,
+                "status {query} resolved unexpectedly"
+            );
+        }
+    }
+
+    #[test]
+    fn unknown_status_name_fails_with_closest_status_and_description_as_data() {
+        let statuses = shared_statuses();
+        let err = resolve_status_argument(&statuses, "Stagin").expect_err("unknown status fails");
+        assert_eq!(err.code, ErrorCode::Usage);
+        assert!(
+            err.message.contains("Unknown Task status"),
+            "{}",
+            err.message
+        );
+        assert!(err.message.contains("Staging"), "{}", err.message);
+        assert!(err.message.contains("Ready for QA"), "{}", err.message);
+        assert_eq!(err.next, "sigo task list --json");
+    }
 }

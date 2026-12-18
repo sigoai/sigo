@@ -35,8 +35,9 @@ use sigo_workspace_replica::{
     TaskStatusRow, WorkspaceDocument, WorkspaceDocumentListItem, WorkspaceProject,
     cache_from_proto, comment_from_proto, document_from_proto, document_list_item_from_proto,
     effective_task_project_id, matching_workspace_projects, project_context_from_proto,
-    project_from_proto, project_progress_from_proto, select_task_rows, sort_workspace_projects,
-    status_from_proto, task_from_proto, task_project_progress, workspace_from_proto,
+    project_from_proto, project_progress_from_proto, resolve_task_status, select_task_rows,
+    sort_workspace_projects, status_from_proto, task_from_proto, task_project_progress,
+    workspace_from_proto,
 };
 use unicode_width::UnicodeWidthStr;
 use url::Url;
@@ -837,13 +838,41 @@ async fn read_workspace_http(
             fn default_untrusted() -> String {
                 "untrusted".to_owned()
             }
-            let detail: LiveTaskContext = serde_json::from_value(output.result).map_err(|_| {
-                CliError::new(
-                    ErrorCode::Failed,
-                    "Could not read your Workspace from the Service.",
-                    "sigo workspace list",
-                )
-            })?;
+            let mut detail: LiveTaskContext =
+                serde_json::from_value(output.result).map_err(|_| {
+                    CliError::new(
+                        ErrorCode::Failed,
+                        "Could not read your Workspace from the Service.",
+                        "sigo workspace list",
+                    )
+                })?;
+            let status_is_live = detail.status.as_ref().is_some_and(|status| {
+                status.deleted_at.is_none()
+                    && status.merged_into_id.is_none()
+                    && status.id == detail.task.status_id
+            });
+            if !status_is_live {
+                let pulled = client
+                    .pull_workspace(account.credential.bearer.expose_secret(), &workspace.id, 0)
+                    .await
+                    .map_err(workspace_read_error)?;
+                if let WorkspacePullOutput::Snapshot { collections, .. } = pulled {
+                    let mut statuses = Vec::new();
+                    for col in collections {
+                        if col.collection == TASK_STATUSES_COLLECTION {
+                            for item in col.items {
+                                if let Ok(status) = serde_json::from_value::<TaskStatusRow>(item) {
+                                    statuses.push(status);
+                                }
+                            }
+                        }
+                    }
+                    if !statuses.is_empty() {
+                        detail.status =
+                            resolve_task_status(&detail.task.status_id, &statuses).cloned();
+                    }
+                }
+            }
             Ok(WorkspaceReply::TaskView(Box::new(TaskViewData {
                 workspace,
                 task: detail.task,

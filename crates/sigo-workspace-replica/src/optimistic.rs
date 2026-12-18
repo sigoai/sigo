@@ -9,8 +9,9 @@ use crate::sort_key::{
 };
 use crate::types::{
     COMMENT_TASK_MUTATION, CREATE_TASK_MUTATION, DEFAULT_NEW_TASK_STATUS_ID, MOVE_TASK_MUTATION,
-    TaskComment, TaskPriority, TaskRow, TaskStatusCategory, TaskStatusRow, UPDATE_TASK_MUTATION,
-    default_task_statuses,
+    TaskComment, TaskPriority, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
+    UPDATE_TASK_MUTATION, default_task_statuses, find_task_status_by_name, resolve_task_status,
+    task_status_for_role,
 };
 
 pub fn optimistic_task_rows(
@@ -23,9 +24,7 @@ pub fn optimistic_task_rows(
         return tasks;
     }
     let mut rows: HashMap<String, TaskRow> = tasks.into_iter().map(|t| (t.id.clone(), t)).collect();
-    let default_status_id = statuses
-        .iter()
-        .find(|s| s.is_default)
+    let default_status_id = task_status_for_role(statuses, TaskStatusRole::NewTask)
         .map(|s| s.id.as_str())
         .unwrap_or(DEFAULT_NEW_TASK_STATUS_ID);
 
@@ -296,17 +295,11 @@ pub fn select_task_rows(
         statuses.to_vec()
     };
 
-    let status_id_filter: Option<HashSet<&str>> = if let Some(ref raw_status) = filters.status {
-        let lower = raw_status.to_lowercase();
-        let matched: HashSet<&str> = effective_statuses
-            .iter()
-            .filter(|s| s.id.to_lowercase() == lower || s.name.to_lowercase() == lower)
-            .map(|s| s.id.as_str())
-            .collect();
-        if matched.is_empty() {
-            return Vec::new();
+    let status_id_filter: Option<&str> = if let Some(ref raw_status) = filters.status {
+        match find_task_status_by_name(raw_status, &effective_statuses) {
+            Some(status) => Some(status.id.as_str()),
+            None => return Vec::new(),
         }
-        Some(matched)
     } else {
         None
     };
@@ -332,18 +325,14 @@ pub fn select_task_rows(
         normalized_search.split_whitespace().collect()
     };
 
-    let category_by_status: HashMap<&str, TaskStatusCategory> = effective_statuses
-        .iter()
-        .map(|s| (s.id.as_str(), s.category))
-        .collect();
-
     let mut buckets: HashMap<TaskStatusCategory, Vec<TaskRow>> = HashMap::new();
     for task in tasks {
         if task.deleted_at.is_some() {
             continue;
         }
-        if let Some(ref allowed) = status_id_filter
-            && !allowed.contains(task.status_id.as_str())
+        let resolved_status = resolve_task_status(&task.status_id, &effective_statuses);
+        if let Some(status_id) = status_id_filter
+            && resolved_status.map(|status| status.id.as_str()) != Some(status_id)
         {
             continue;
         }
@@ -362,9 +351,8 @@ pub fn select_task_rows(
         {
             continue;
         }
-        let category = category_by_status
-            .get(task.status_id.as_str())
-            .copied()
+        let category = resolved_status
+            .map(|status| status.category)
             .unwrap_or(TaskStatusCategory::Unstarted);
         buckets.entry(category).or_default().push(task);
     }

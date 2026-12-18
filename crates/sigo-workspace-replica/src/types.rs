@@ -4,6 +4,7 @@
 use crate::sort_key::{document_short_id_from_id, generate_trailing_sort_key};
 use serde::{Deserialize, Serialize};
 use sigo_types::id::AccountId;
+use unicode_normalization::UnicodeNormalization;
 
 pub const REPLICA_DATABASE_FILE: &str = "workspace-replica.sqlite";
 
@@ -459,6 +460,277 @@ pub fn resolve_task_status<'a>(
         let next_id = current.merged_into_id.as_deref()?;
         current = statuses.iter().find(|status| status.id == next_id)?;
     }
+}
+
+/// Legacy status glyph anchor derived from roles. Compatibility output only until SIGO-1074.
+pub fn task_status_anchor_from_roles(roles: &[TaskStatusRole]) -> Option<&'static str> {
+    const ANCHORS: [(&str, TaskStatusRole); 6] = [
+        ("in_progress", TaskStatusRole::WorkStarted),
+        ("in_review", TaskStatusRole::ReviewRequested),
+        ("changes_requested", TaskStatusRole::ChangesRequested),
+        ("accepted", TaskStatusRole::Accepted),
+        ("canceled", TaskStatusRole::Canceled),
+        ("duplicate", TaskStatusRole::Duplicate),
+    ];
+    ANCHORS
+        .iter()
+        .find_map(|(anchor, role)| roles.contains(role).then_some(*anchor))
+}
+
+/// Legacy default-status flag derived from roles. Compatibility output only until SIGO-1074.
+pub fn task_status_is_default_from_roles(roles: &[TaskStatusRole]) -> bool {
+    roles.contains(&TaskStatusRole::NewTask)
+}
+
+/// Finds the status that holds a role, resolving a deleted or merged holder to its live receiver.
+pub fn task_status_for_role(
+    statuses: &[TaskStatusRow],
+    role: TaskStatusRole,
+) -> Option<&TaskStatusRow> {
+    statuses.iter().find_map(|status| {
+        if status.roles.contains(&role) {
+            resolve_task_status(&status.id, statuses)
+        } else {
+            None
+        }
+    })
+}
+
+/// Normalizes a status name like `taskStatusNameKey` / `taskLabelNameKey` in the shared contract:
+/// NFKC, trim, collapse whitespace runs to one space, then default Unicode case folding per character.
+pub fn task_status_name_key(name: &str) -> String {
+    let normalized: String = name
+        .nfkc()
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut key = String::with_capacity(normalized.len());
+    for character in normalized.chars() {
+        key.push_str(&case_fold_char(character));
+    }
+    key
+}
+
+fn case_fold_char(character: char) -> String {
+    // Default Unicode case folding keeps dotless I and folds Cherokee to uppercase.
+    if character == '\u{0131}' {
+        return character.to_string();
+    }
+    if is_cherokee(character) {
+        return character.to_uppercase().collect();
+    }
+    let mut folded = String::new();
+    for lower in character.to_lowercase() {
+        for upper in lower.to_uppercase() {
+            folded.extend(upper.to_lowercase());
+        }
+    }
+    folded
+}
+
+fn is_cherokee(character: char) -> bool {
+    let code = character as u32;
+    (0x13A0..=0x13FF).contains(&code) || (0xAB70..=0xABBF).contains(&code)
+}
+
+fn status_stored_name_key(status: &TaskStatusRow) -> String {
+    if status.name_key.is_empty() {
+        task_status_name_key(&status.name)
+    } else {
+        status.name_key.clone()
+    }
+}
+
+/// Resolves a status name or ID to the live status a Task should use.
+///
+/// A deleted or merged status resolves through `resolve_task_status` to its live receiver. When a
+/// deleted status name was reused by a live status, the live status wins. Unknown names return
+/// `None` and never create a status.
+pub fn find_task_status_by_name<'a>(
+    query: &str,
+    statuses: &'a [TaskStatusRow],
+) -> Option<&'a TaskStatusRow> {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(status) = statuses
+        .iter()
+        .find(|status| status.id.eq_ignore_ascii_case(trimmed))
+        && let Some(resolved) = resolve_task_status(&status.id, statuses)
+    {
+        return Some(resolved);
+    }
+    let key = task_status_name_key(trimmed);
+    if key.is_empty() {
+        return None;
+    }
+    if let Some(live) = statuses.iter().find(|status| {
+        status.deleted_at.is_none()
+            && status.merged_into_id.is_none()
+            && status_stored_name_key(status) == key
+    }) {
+        return Some(live);
+    }
+    statuses
+        .iter()
+        .filter(|status| status_stored_name_key(status) == key)
+        .find_map(|status| resolve_task_status(&status.id, statuses))
+}
+
+fn is_dash_punctuation(character: char) -> bool {
+    matches!(
+        character,
+        '-' | '\u{058A}' | '\u{05BE}' | '\u{1400}' | '\u{1806}' | '\u{2010}'
+            ..='\u{2015}'
+                | '\u{2E17}'
+                | '\u{2E1A}'
+                | '\u{2E3A}'
+                | '\u{2E3B}'
+                | '\u{2E40}'
+                | '\u{301C}'
+                | '\u{3030}'
+                | '\u{30A0}'
+                | '\u{FE31}'
+                | '\u{FE32}'
+                | '\u{FE58}'
+                | '\u{FE63}'
+                | '\u{FF0D}'
+    )
+}
+
+fn names_match_key(name_key: &str) -> String {
+    name_key
+        .chars()
+        .filter(|character| !character.is_whitespace() && !is_dash_punctuation(*character))
+        .collect()
+}
+
+fn singular_forms(name: &str) -> Vec<String> {
+    let characters: Vec<char> = name.chars().collect();
+    let length = characters.len();
+    if name.ends_with("ies") && length >= 3 {
+        let stem: String = characters[..length - 3].iter().collect();
+        let without_last: String = characters[..length - 1].iter().collect();
+        return vec![format!("{stem}y"), without_last];
+    }
+    if (name.ends_with("ches")
+        || name.ends_with("shes")
+        || name.ends_with("xes")
+        || name.ends_with("zes")
+        || name.ends_with("ses"))
+        && length >= 2
+    {
+        let without_two: String = characters[..length - 2].iter().collect();
+        let without_one: String = characters[..length - 1].iter().collect();
+        return vec![without_two, without_one];
+    }
+    if name.ends_with('s') && length > 1 {
+        return vec![characters[..length - 1].iter().collect()];
+    }
+    Vec::new()
+}
+
+fn is_one_letter_apart(left: &str, right: &str) -> bool {
+    let a: Vec<char> = left.chars().collect();
+    let b: Vec<char> = right.chars().collect();
+    if a.len().abs_diff(b.len()) > 1 {
+        return false;
+    }
+    let first_difference = (0..a.len().min(b.len())).find(|&index| a[index] != b[index]);
+    let index = first_difference.unwrap_or(a.len().min(b.len()));
+    if a.len() == b.len() {
+        let (Some(left_char), Some(right_char)) = (a.get(index), b.get(index)) else {
+            return false;
+        };
+        return left_char.is_alphabetic()
+            && right_char.is_alphabetic()
+            && a.get(index + 1..) == b.get(index + 1..);
+    }
+    let (shorter, longer) = if a.len() < b.len() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    longer
+        .get(index)
+        .is_some_and(|character| character.is_alphabetic())
+        && shorter.get(index..) == longer.get(index + 1..)
+}
+
+/// Near-name rule shared by status suggestions, mirroring `areTaskLabelNamesSimilar`.
+pub fn task_status_names_similar(left: &str, right: &str) -> bool {
+    let a = names_match_key(&task_status_name_key(left));
+    let b = names_match_key(&task_status_name_key(right));
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    a == b
+        || singular_forms(&a).iter().any(|form| form == &b)
+        || singular_forms(&b).iter().any(|form| form == &a)
+        || is_one_letter_apart(&a, &b)
+}
+
+fn levenshtein_distance(left: &str, right: &str) -> usize {
+    let left: Vec<char> = left.chars().collect();
+    let right: Vec<char> = right.chars().collect();
+    let mut previous: Vec<usize> = (0..=right.len()).collect();
+    let mut current = vec![0; right.len() + 1];
+    for (i, left_char) in left.iter().enumerate() {
+        current[0] = i + 1;
+        for (j, right_char) in right.iter().enumerate() {
+            let cost = usize::from(left_char != right_char);
+            current[j + 1] = (previous[j + 1] + 1)
+                .min(current[j] + 1)
+                .min(previous[j] + cost);
+        }
+        std::mem::swap(&mut previous, &mut current);
+    }
+    previous[right.len()]
+}
+
+/// Returns the closest live statuses for an unknown name, ranked by the shared near-name rule and
+/// edit distance. Status descriptions stay attached as data.
+pub fn suggest_task_statuses<'a>(
+    query: &str,
+    statuses: &'a [TaskStatusRow],
+    limit: usize,
+) -> Vec<&'a TaskStatusRow> {
+    let query_key = task_status_name_key(query);
+    if query_key.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let query_match_key = names_match_key(&query_key);
+    let mut ranked: Vec<(u8, usize, usize, &TaskStatusRow)> = statuses
+        .iter()
+        .enumerate()
+        .filter(|(_, status)| status.deleted_at.is_none() && status.merged_into_id.is_none())
+        .map(|(index, status)| {
+            let name_key = status_stored_name_key(status);
+            let candidate_match_key = names_match_key(&name_key);
+            let similar = !query_match_key.is_empty()
+                && !candidate_match_key.is_empty()
+                && task_status_names_similar(query, &status.name);
+            let contains = !name_key.is_empty()
+                && (name_key.contains(&query_key) || query_key.contains(&name_key));
+            let rank = if similar {
+                0
+            } else if contains {
+                1
+            } else {
+                2
+            };
+            let distance = levenshtein_distance(&query_match_key, &candidate_match_key);
+            (rank, distance, index, status)
+        })
+        .collect();
+    ranked.sort_by_key(|(rank, distance, index, _)| (*rank, *distance, *index));
+    ranked
+        .into_iter()
+        .take(limit)
+        .map(|(_, _, _, status)| status)
+        .collect()
 }
 
 /// Full Task row matching `taskRowSchema`.

@@ -95,8 +95,10 @@ pub use types::{
     TaskPriority, TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRole, TaskStatusRow,
     UPDATE_TASK_MUTATION, WORKSPACE_MUTATION_RETENTION_MS, WorkspaceDocument,
     WorkspaceDocumentListItem, WorkspaceReplicaScope, default_task_statuses,
-    format_task_identifier, is_replica_collection, is_valid_iso_date, is_valid_workspace_key,
-    parse_task_identifier, resolve_task_status, workspace_scope_key,
+    find_task_status_by_name, format_task_identifier, is_replica_collection, is_valid_iso_date,
+    is_valid_workspace_key, parse_task_identifier, resolve_task_status, suggest_task_statuses,
+    task_status_anchor_from_roles, task_status_for_role, task_status_is_default_from_roles,
+    task_status_name_key, task_status_names_similar, workspace_scope_key,
 };
 
 /// The `workspace-replica.sqlite` schema plan owned by this crate.

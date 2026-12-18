@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::project_validation::{is_strict_uuid, is_valid_short_id, project_short_id};
-use crate::types::{TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow};
+use crate::types::{
+    TaskProjectContext, TaskRow, TaskStatusCategory, TaskStatusRow, resolve_task_status,
+};
 
 pub const CREATE_PROJECT_MUTATION: &str = "projects.create";
 pub const UPDATE_PROJECT_MUTATION: &str = "projects.update";
@@ -488,7 +490,12 @@ pub fn task_project_progress(
 ) -> ProjectProgress {
     let categories: HashMap<&str, TaskStatusCategory> = statuses
         .iter()
-        .map(|s| (s.id.as_str(), s.category))
+        .map(|s| {
+            let category = resolve_task_status(&s.id, statuses)
+                .map(|resolved| resolved.category)
+                .unwrap_or(s.category);
+            (s.id.as_str(), category)
+        })
         .collect();
     calculate_project_progress(
         tasks
