@@ -3115,6 +3115,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-account-client"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "prost",
+ "serde",
+ "serde_json",
+ "sha2",
+ "sigo-platform",
+ "sigo-protocol",
+ "sigo-service-client",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "zeroize",
+]
+
+[[package]]
 name = "sigo-bots"
 version = "0.1.0"
 dependencies = [
@@ -3411,10 +3432,16 @@ dependencies = [
 name = "sigo-native"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "nsh-core",
  "nsh-platform-macos",
  "serde",
  "serde_json",
+ "sigo-account-client",
+ "sigo-host-core",
+ "sigo-platform",
+ "sigo-service-client",
+ "sigo-types",
  "thiserror",
  "tokio",
  "tokio-util",

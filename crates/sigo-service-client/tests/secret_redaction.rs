@@ -1,4 +1,7 @@
-use sigo_service_client::account::{BrowserTokenExchange, DeviceCode, DeviceTokenPoll};
+use sigo_service_client::account::{
+    AddDeviceLogin, BrowserTokenExchange, DeviceCode, DeviceTokenPoll,
+};
+use sigo_service_client::pat::CreatedPersonalAccessToken;
 
 const SENTINEL: &str = "sentinel-account-credential";
 
@@ -29,4 +32,22 @@ fn account_responses_never_render_credentials() {
     assert_redacted(&code);
 
     assert_redacted(&DeviceTokenPoll::Token(SENTINEL.to_owned().into()));
+
+    let add_device: AddDeviceLogin = serde_json::from_value(serde_json::json!({
+        "token": SENTINEL,
+        "expiresAt": 1_800_000_000_000_i64,
+    }))
+    .unwrap();
+    assert_redacted(&add_device);
+
+    let pat: CreatedPersonalAccessToken = serde_json::from_value(serde_json::json!({
+        "id": "pat-1",
+        "name": "CI",
+        "displayPrefix": "sigo_pat_0000",
+        "expiresAt": null,
+        "createdAt": 1_700_000_000_000_i64,
+        "token": SENTINEL,
+    }))
+    .unwrap();
+    assert_redacted(&pat);
 }
