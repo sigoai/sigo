@@ -1,0 +1,8 @@
+3 秒后切到 nsh-poc 并开始注入按键，期间不要动键盘鼠标…
+  样本 0
+  样本 20
+  样本 40
+  样本 60
+  样本 80
+  样本 100
+写入 /Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/evidence/round2/g1-fifo/nsh-120hz-fifo.json（120 个样本，120 Hz）

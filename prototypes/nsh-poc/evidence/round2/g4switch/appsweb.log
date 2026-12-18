@@ -1,0 +1,278 @@
+=== load before 21.51
+INFO js: [sigo-poc] 1797589793606 app start
+[sigo-poc] pane-0: render thread qos user-interactive rc=0
+INFO js: [sigo-poc] 1797589794060 web loadStart
+INFO js: [sigo-poc] 1797589794118 web load +512ms since open request
+INFO js: [sigo-poc] 1797589795154 web timing requestedAt=1797589793606 {"origin":1797589794060,"fcp":319,"dcl":210,"load":211}
+{"type":"moved","window":{"height":800,"width":1200,"x":264,"y":158}}
+policy 0 bundle sh.sigo.nshpoc
+activate true front 70118
+=== iter 1 load 21.64
+INFO js: [sigo-poc] 1797589802325 web switch requested at 1797589802325
+INFO js: [sigo-poc] 1797589802325 shortcut mod+2
+INFO js: [sigo-poc] 1797589802342 web message {"kind":"visibility","at":1797589802331,"vis":"visible"}
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589802350 web message {"kind":"visible","at":1797589802349,"gap":1797589802349,"vis":"visible"}
+INFO js: [sigo-poc] 1797589802350 web switch visible +24.0ms (switch 1797589802325)
+INFO js: [sigo-poc] 1797589802650 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589803395 shortcut mod+1
+INFO js: [sigo-poc] 1797589803405 web message {"kind":"visibility","at":1797589803402,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589803406 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 2 load 21.19
+INFO js: [sigo-poc] 1797589804176 web switch requested at 1797589804176
+INFO js: [sigo-poc] 1797589804176 shortcut mod+2
+INFO js: [sigo-poc] 1797589804183 web message {"kind":"visibility","at":1797589804179,"vis":"visible"}
+INFO js: [sigo-poc] 1797589804183 web message {"kind":"visible","at":1797589804179,"gap":797,"vis":"visible"}
+INFO js: [sigo-poc] 1797589804183 web switch visible +3.0ms (switch 1797589804176)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589804478 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589805273 shortcut mod+1
+INFO js: [sigo-poc] 1797589805287 web message {"kind":"visibility","at":1797589805283,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589805287 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 3 load 21.19
+INFO js: [sigo-poc] 1797589806062 web switch requested at 1797589806062
+INFO js: [sigo-poc] 1797589806062 shortcut mod+2
+INFO js: [sigo-poc] 1797589806065 web message {"kind":"visibility","at":1797589806064,"vis":"visible"}
+INFO js: [sigo-poc] 1797589806065 web message {"kind":"visible","at":1797589806064,"gap":790,"vis":"visible"}
+INFO js: [sigo-poc] 1797589806065 web switch visible +2.0ms (switch 1797589806062)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589806364 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589807147 shortcut mod+1
+INFO js: [sigo-poc] 1797589807161 web message {"kind":"visibility","at":1797589807154,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589807161 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 4 load 21.19
+INFO js: [sigo-poc] 1797589807930 web switch requested at 1797589807930
+INFO js: [sigo-poc] 1797589807930 shortcut mod+2
+INFO js: [sigo-poc] 1797589807939 web message {"kind":"visibility","at":1797589807933,"vis":"visible"}
+INFO js: [sigo-poc] 1797589807939 web message {"kind":"visible","at":1797589807933,"gap":788,"vis":"visible"}
+INFO js: [sigo-poc] 1797589807939 web switch visible +3.0ms (switch 1797589807930)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589808231 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589809008 shortcut mod+1
+INFO js: [sigo-poc] 1797589809030 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+INFO js: [sigo-poc] 1797589809041 web message {"kind":"visibility","at":1797589809030,"vis":"hidden"}
+ok
+=== iter 5 load 20.21
+INFO js: [sigo-poc] 1797589809784 web switch requested at 1797589809784
+INFO js: [sigo-poc] 1797589809785 shortcut mod+2
+INFO js: [sigo-poc] 1797589809795 web message {"kind":"visibility","at":1797589809787,"vis":"visible"}
+INFO js: [sigo-poc] 1797589809795 web message {"kind":"visible","at":1797589809788,"gap":758,"vis":"visible"}
+INFO js: [sigo-poc] 1797589809795 web switch visible +4.0ms (switch 1797589809784)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589810087 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589810855 shortcut mod+1
+INFO js: [sigo-poc] 1797589810866 web message {"kind":"visibility","at":1797589810865,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589810866 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 6 load 20.21
+INFO js: [sigo-poc] 1797589811638 web switch requested at 1797589811638
+INFO js: [sigo-poc] 1797589811638 shortcut mod+2
+INFO js: [sigo-poc] 1797589811645 web message {"kind":"visibility","at":1797589811641,"vis":"visible"}
+INFO js: [sigo-poc] 1797589811645 web message {"kind":"visible","at":1797589811641,"gap":796,"vis":"visible"}
+INFO js: [sigo-poc] 1797589811645 web switch visible +3.0ms (switch 1797589811638)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589811939 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589812720 shortcut mod+1
+INFO js: [sigo-poc] 1797589812734 web message {"kind":"visibility","at":1797589812727,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589812734 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 7 load 20.21
+INFO js: [sigo-poc] 1797589813499 web switch requested at 1797589813499
+INFO js: [sigo-poc] 1797589813499 shortcut mod+2
+INFO js: [sigo-poc] 1797589813510 web message {"kind":"visibility","at":1797589813502,"vis":"visible"}
+INFO js: [sigo-poc] 1797589813510 web message {"kind":"visible","at":1797589813502,"gap":776,"vis":"visible"}
+INFO js: [sigo-poc] 1797589813510 web switch visible +3.0ms (switch 1797589813499)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589813802 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589814570 shortcut mod+1
+INFO js: [sigo-poc] 1797589814584 web message {"kind":"visibility","at":1797589814577,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589814585 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 8 load 19.31
+INFO js: [sigo-poc] 1797589815366 web switch requested at 1797589815366
+INFO js: [sigo-poc] 1797589815366 shortcut mod+2
+INFO js: [sigo-poc] 1797589815373 web message {"kind":"visibility","at":1797589815369,"vis":"visible"}
+INFO js: [sigo-poc] 1797589815373 web message {"kind":"visible","at":1797589815370,"gap":810,"vis":"visible"}
+INFO js: [sigo-poc] 1797589815373 web switch visible +4.0ms (switch 1797589815366)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589815677 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589816450 shortcut mod+1
+INFO js: [sigo-poc] 1797589816460 web message {"kind":"visibility","at":1797589816456,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589816460 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 9 load 19.31
+INFO js: [sigo-poc] 1797589817240 web switch requested at 1797589817240
+INFO js: [sigo-poc] 1797589817240 shortcut mod+2
+INFO js: [sigo-poc] 1797589817247 web message {"kind":"visibility","at":1797589817243,"vis":"visible"}
+INFO js: [sigo-poc] 1797589817247 web message {"kind":"visible","at":1797589817243,"gap":794,"vis":"visible"}
+INFO js: [sigo-poc] 1797589817247 web switch visible +3.0ms (switch 1797589817240)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589817543 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589818322 shortcut mod+1
+INFO js: [sigo-poc] 1797589818333 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+INFO js: [sigo-poc] 1797589818334 web message {"kind":"visibility","at":1797589818332,"vis":"hidden"}
+ok
+=== iter 10 load 18.24
+INFO js: [sigo-poc] 1797589819099 web switch requested at 1797589819099
+INFO js: [sigo-poc] 1797589819099 shortcut mod+2
+INFO js: [sigo-poc] 1797589819102 web message {"kind":"visibility","at":1797589819101,"vis":"visible"}
+INFO js: [sigo-poc] 1797589819103 web message {"kind":"visible","at":1797589819102,"gap":770,"vis":"visible"}
+INFO js: [sigo-poc] 1797589819103 web switch visible +3.0ms (switch 1797589819099)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589819401 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589820187 shortcut mod+1
+INFO js: [sigo-poc] 1797589820197 web message {"kind":"visibility","at":1797589820194,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589820197 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 11 load 18.24
+INFO js: [sigo-poc] 1797589821004 web switch requested at 1797589821004
+INFO js: [sigo-poc] 1797589821004 shortcut mod+2
+INFO js: [sigo-poc] 1797589821015 web message {"kind":"visibility","at":1797589821007,"vis":"visible"}
+INFO js: [sigo-poc] 1797589821015 web message {"kind":"visible","at":1797589821007,"gap":825,"vis":"visible"}
+INFO js: [sigo-poc] 1797589821015 web switch visible +3.0ms (switch 1797589821004)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589821311 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589822080 shortcut mod+1
+INFO js: [sigo-poc] 1797589822091 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+INFO js: [sigo-poc] 1797589822095 web message {"kind":"visibility","at":1797589822087,"vis":"hidden"}
+ok
+=== iter 12 load 18.24
+INFO js: [sigo-poc] 1797589822865 web switch requested at 1797589822865
+INFO js: [sigo-poc] 1797589822866 shortcut mod+2
+INFO js: [sigo-poc] 1797589822869 web message {"kind":"visibility","at":1797589822868,"vis":"visible"}
+INFO js: [sigo-poc] 1797589822869 web message {"kind":"visible","at":1797589822868,"gap":781,"vis":"visible"}
+INFO js: [sigo-poc] 1797589822869 web switch visible +3.0ms (switch 1797589822865)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589823167 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589823962 shortcut mod+1
+INFO js: [sigo-poc] 1797589823972 web message {"kind":"visibility","at":1797589823967,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589823972 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 13 load 17.34
+INFO js: [sigo-poc] 1797589824762 web switch requested at 1797589824762
+INFO js: [sigo-poc] 1797589824762 shortcut mod+2
+INFO js: [sigo-poc] 1797589824765 web message {"kind":"visibility","at":1797589824764,"vis":"visible"}
+INFO js: [sigo-poc] 1797589824765 web message {"kind":"visible","at":1797589824764,"gap":816,"vis":"visible"}
+INFO js: [sigo-poc] 1797589824765 web switch visible +2.0ms (switch 1797589824762)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589825064 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589825847 shortcut mod+1
+INFO js: [sigo-poc] 1797589825858 web message {"kind":"visibility","at":1797589825855,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589825858 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 14 load 17.34
+INFO js: [sigo-poc] 1797589826642 web switch requested at 1797589826642
+INFO js: [sigo-poc] 1797589826643 shortcut mod+2
+INFO js: [sigo-poc] 1797589826653 web message {"kind":"visibility","at":1797589826645,"vis":"visible"}
+INFO js: [sigo-poc] 1797589826653 web message {"kind":"visible","at":1797589826645,"gap":808,"vis":"visible"}
+INFO js: [sigo-poc] 1797589826653 web switch visible +3.0ms (switch 1797589826642)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589826944 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589827737 shortcut mod+1
+INFO js: [sigo-poc] 1797589827754 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+INFO js: [sigo-poc] 1797589827760 web message {"kind":"visibility","at":1797589827753,"vis":"hidden"}
+ok
+=== iter 15 load 17.34
+INFO js: [sigo-poc] 1797589828538 web switch requested at 1797589828538
+INFO js: [sigo-poc] 1797589828538 shortcut mod+2
+INFO js: [sigo-poc] 1797589828547 web message {"kind":"visibility","at":1797589828540,"vis":"visible"}
+INFO js: [sigo-poc] 1797589828547 web message {"kind":"visible","at":1797589828541,"gap":789,"vis":"visible"}
+INFO js: [sigo-poc] 1797589828547 web switch visible +3.0ms (switch 1797589828538)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589828841 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589829615 shortcut mod+1
+INFO js: [sigo-poc] 1797589829626 web message {"kind":"visibility","at":1797589829621,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589829626 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 16 load 16.44
+INFO js: [sigo-poc] 1797589830400 web switch requested at 1797589830400
+INFO js: [sigo-poc] 1797589830400 shortcut mod+2
+INFO js: [sigo-poc] 1797589830410 web message {"kind":"visibility","at":1797589830402,"vis":"visible"}
+INFO js: [sigo-poc] 1797589830410 web message {"kind":"visible","at":1797589830402,"gap":781,"vis":"visible"}
+INFO js: [sigo-poc] 1797589830410 web switch visible +2.0ms (switch 1797589830400)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589830701 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589831497 shortcut mod+1
+INFO js: [sigo-poc] 1797589831511 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+INFO js: [sigo-poc] 1797589831511 web message {"kind":"visibility","at":1797589831510,"vis":"hidden"}
+ok
+=== iter 17 load 16.44
+INFO js: [sigo-poc] 1797589832287 web switch requested at 1797589832287
+INFO js: [sigo-poc] 1797589832287 shortcut mod+2
+INFO js: [sigo-poc] 1797589832293 web message {"kind":"visibility","at":1797589832289,"vis":"visible"}
+INFO js: [sigo-poc] 1797589832293 web message {"kind":"visible","at":1797589832289,"gap":779,"vis":"visible"}
+INFO js: [sigo-poc] 1797589832293 web switch visible +2.0ms (switch 1797589832287)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589832589 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589833376 shortcut mod+1
+INFO js: [sigo-poc] 1797589833390 web message {"kind":"visibility","at":1797589833383,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589833390 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 18 load 16.32
+INFO js: [sigo-poc] 1797589834145 web switch requested at 1797589834145
+INFO js: [sigo-poc] 1797589834145 shortcut mod+2
+INFO js: [sigo-poc] 1797589834156 web message {"kind":"visibility","at":1797589834147,"vis":"visible"}
+INFO js: [sigo-poc] 1797589834157 web message {"kind":"visible","at":1797589834148,"gap":780,"vis":"visible"}
+INFO js: [sigo-poc] 1797589834157 web switch visible +3.0ms (switch 1797589834145)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589834447 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589835237 shortcut mod+1
+INFO js: [sigo-poc] 1797589835253 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+INFO js: [sigo-poc] 1797589835274 web message {"kind":"visibility","at":1797589835252,"vis":"hidden"}
+ok
+=== iter 19 load 16.32
+INFO js: [sigo-poc] 1797589836038 web switch requested at 1797589836038
+INFO js: [sigo-poc] 1797589836038 shortcut mod+2
+INFO js: [sigo-poc] 1797589836049 web message {"kind":"visibility","at":1797589836040,"vis":"visible"}
+INFO js: [sigo-poc] 1797589836049 web message {"kind":"visible","at":1797589836041,"gap":814,"vis":"visible"}
+INFO js: [sigo-poc] 1797589836049 web switch visible +3.0ms (switch 1797589836038)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589836341 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589837112 shortcut mod+1
+INFO js: [sigo-poc] 1797589837122 web message {"kind":"visibility","at":1797589837118,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589837122 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== iter 20 load 16.32
+INFO js: [sigo-poc] 1797589837907 web switch requested at 1797589837907
+INFO js: [sigo-poc] 1797589837908 shortcut mod+2
+INFO js: [sigo-poc] 1797589837917 web message {"kind":"visibility","at":1797589837910,"vis":"visible"}
+INFO js: [sigo-poc] 1797589837917 web message {"kind":"visible","at":1797589837910,"gap":792,"vis":"visible"}
+INFO js: [sigo-poc] 1797589837917 web switch visible +3.0ms (switch 1797589837907)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589838210 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589838993 shortcut mod+1
+INFO js: [sigo-poc] 1797589839003 web message {"kind":"visibility","at":1797589839001,"vis":"hidden"}
+INFO js: [sigo-poc] 1797589839003 probe leave-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+INFO js: [sigo-poc] 1797589839766 web switch requested at 1797589839766
+INFO js: [sigo-poc] 1797589839766 shortcut mod+2
+INFO js: [sigo-poc] 1797589839773 web message {"kind":"visibility","at":1797589839768,"vis":"visible"}
+INFO js: [sigo-poc] 1797589839773 web message {"kind":"visible","at":1797589839769,"gap":779,"vis":"visible"}
+INFO js: [sigo-poc] 1797589839773 web switch visible +3.0ms (switch 1797589839766)
+[sigo-poc] focus_web NSKVONotifying_WKWebView hidden=false makeFirstResponder=true
+INFO js: [sigo-poc] 1797589840073 probe enter-web {"title":"Sigo","root":2,"hasFocus":true,"active":"BODY"}
+ok
+=== load after 16.05

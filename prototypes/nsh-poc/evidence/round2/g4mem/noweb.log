@@ -1,0 +1,41 @@
+=== load before 36.13
+INFO js: [sigo-poc] 1797589075031 app start
+[sigo-poc] pane-0: render thread qos user-interactive rc=0
+[sigo-poc] pane-1: render thread qos user-interactive rc=0
+[sigo-poc] pane-2: render thread qos user-interactive rc=0
+[sigo-poc] pane-3: render thread qos user-interactive rc=0
+[sigo-poc] pane-4: render thread qos user-interactive rc=0
+[sigo-poc] pane-5: render thread qos user-interactive rc=0
+[sigo-poc] pane-6: render thread qos user-interactive rc=0
+[sigo-poc] pane-7: render thread qos user-interactive rc=0
+[sigo-poc] pane-8: render thread qos user-interactive rc=0
+[sigo-poc] pane-9: render thread qos user-interactive rc=0
+[sigo-poc] pane-10: render thread qos user-interactive rc=0
+[sigo-poc] pane-11: render thread qos user-interactive rc=0
+2026-12-18 18:17:59.375 SigoNSHPoC[19441:21714105] TSM AdjustCapsLockLEDForKeyTransitionHandling - _ISSetPhysicalKeyboardCapsLockLED Inhibit
+2026-12-18 18:17:59.391 SigoNSHPoC[19441:21714105] error messaging the mach port for IMKCFRunLoopWakeUpReliable
+[sigo-poc] pane-9: gpu error: Validation Error
+
+Caused by:
+  In Surface::configure
+    Failed to wait for GPU to come idle before reconfiguring the Surface
+
+[sigo-poc] pane-9: gpu error: Validation Error
+
+Caused by:
+  In Surface::configure
+    Failed to wait for GPU to come idle before reconfiguring the Surface
+
+{"type":"moved","window":{"height":800,"width":1200,"x":264,"y":158}}
+=== sample 1 load 25.13
+  19441     105.6 MiB  SigoNSHPoC
+  19521       4.1 MiB  com.apple.WebKit.GPU
+  total     109.7 MiB
+=== sample 2 load 22.18
+  19441     105.6 MiB  SigoNSHPoC
+  19521       4.1 MiB  com.apple.WebKit.GPU
+  total     109.7 MiB
+=== sample 3 load 19.31
+  19441     105.6 MiB  SigoNSHPoC
+  19521       4.1 MiB  com.apple.WebKit.GPU
+  total     109.7 MiB

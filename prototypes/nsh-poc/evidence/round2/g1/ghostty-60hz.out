@@ -1,0 +1,9 @@
+3 秒后切到 ghostty 并开始注入按键，期间不要动键盘鼠标…
+k2p-capture: 第 0 次前目标失去前台，等了 60 秒
+  样本 0
+  样本 20
+  样本 40
+  样本 60
+  样本 80
+  样本 100
+写入 /Users/leen/repos/github/sigoai/sigo/.worktrees/proto-sigo-1041-nsh-poc/prototypes/nsh-poc/evidence/round2/g1/ghostty-60hz.json（120 个样本，60 Hz）

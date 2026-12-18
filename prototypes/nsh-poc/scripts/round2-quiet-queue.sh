@@ -16,6 +16,9 @@ for s in "12 cjk" "12 mixed" "4 cjk" "12 seq"; do
   QUIET_WAIT_STEPS=$W step "$HERE/scripts/gate2.sh" "$1" "$2" "$E/gate2-run2"
 done
 python3 "$HERE/scripts/gate2-summary.py" "$E/gate2-run2"
+# A/B: same worst case with the render-thread QoS class left at the default.
+SIGO_POC_QOS=0 QUIET_WAIT_STEPS=$W step "$HERE/scripts/gate2.sh" 12 cjk "$E/gate2-run2-noqos"
+python3 "$HERE/scripts/gate2-summary.py" "$E/gate2-run2-noqos"
 # Gate 4 memory (footprint is not latency-sensitive, but load is still recorded).
 quiet; step "$HERE/scripts/g4-memory.sh" "$E/g4mem" noweb
 quiet; step "$HERE/scripts/g4-memory.sh" "$E/g4mem" prewarm

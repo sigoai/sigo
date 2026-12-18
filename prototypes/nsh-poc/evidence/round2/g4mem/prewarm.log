@@ -1,0 +1,42 @@
+=== load before 15.20
+INFO js: [sigo-poc] 1797589158602 app start
+[sigo-poc] pane-0: render thread qos user-interactive rc=0
+[sigo-poc] pane-1: render thread qos user-interactive rc=0
+[sigo-poc] pane-2: render thread qos user-interactive rc=0
+[sigo-poc] pane-3: render thread qos user-interactive rc=0
+[sigo-poc] pane-4: render thread qos user-interactive rc=0
+[sigo-poc] pane-5: render thread qos user-interactive rc=0
+[sigo-poc] pane-6: render thread qos user-interactive rc=0
+[sigo-poc] pane-7: render thread qos user-interactive rc=0
+[sigo-poc] pane-8: render thread qos user-interactive rc=0
+[sigo-poc] pane-10: render thread qos user-interactive rc=0
+[sigo-poc] pane-9: render thread qos user-interactive rc=0
+[sigo-poc] pane-11: render thread qos user-interactive rc=0
+INFO js: [sigo-poc] 1797589159159 web loadStart
+INFO js: [sigo-poc] 1797589159211 web load +609ms since open request
+INFO js: [sigo-poc] 1797589160218 web timing requestedAt=1797589158602 {"origin":1797589159159,"fcp":328,"dcl":203,"load":204}
+[sigo-poc] pane-2: gpu error: Validation Error
+
+Caused by:
+  In Surface::configure
+    Failed to wait for GPU to come idle before reconfiguring the Surface
+
+{"type":"moved","window":{"height":800,"width":1200,"x":264,"y":158}}
+=== sample 1 load 11.12
+  20474     124.5 MiB  SigoNSHPoC
+  20504      83.6 MiB  com.apple.WebKit.WebContent
+  20503      11.8 MiB  com.apple.WebKit.GPU
+  20506       6.9 MiB  com.apple.WebKit.Networking
+  total     226.8 MiB
+=== sample 2 load 10.50
+  20474     124.5 MiB  SigoNSHPoC
+  20504      83.6 MiB  com.apple.WebKit.WebContent
+  20503      11.8 MiB  com.apple.WebKit.GPU
+  20506       6.9 MiB  com.apple.WebKit.Networking
+  total     226.8 MiB
+=== sample 3 load 9.42
+  20474     124.5 MiB  SigoNSHPoC
+  20504      83.6 MiB  com.apple.WebKit.WebContent
+  20503      11.8 MiB  com.apple.WebKit.GPU
+  20506       6.9 MiB  com.apple.WebKit.Networking
+  total     226.8 MiB

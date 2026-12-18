@@ -1,0 +1,36 @@
+load_before 12.52
+{"type":"moved","window":{"height":800,"width":1200,"x":2100,"y":-1000}}
+policy 0 bundle com.mitchellh.ghostty
+activate true front 76338
+load_during 13.31
+load_during 13.05
+load_during 12.72
+load_during 12.34
+load_during 12.15
+load_during 12.30
+load_during 11.96
+load_during 11.88
+load_during 12.29
+load_during 12.27
+load_during 12.17
+load_during 12.07
+load_during 11.75
+load_during 11.44
+load_during 12.13
+load_during 11.64
+load_during 11.67
+load_during 11.77
+load_during 11.31
+load_during 10.97
+load_during 11.93
+load_during 11.61
+load_during 11.24
+load_during 11.46
+load_during 11.03
+load_during 10.70
+load_during 11.77
+load_during 15.79
+load_during 25.90
+load_during 29.99
+load_during 28.55
+load_after 27.22 rc 0

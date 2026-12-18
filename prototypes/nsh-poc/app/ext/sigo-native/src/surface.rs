@@ -293,6 +293,17 @@ impl NativeComponent for PaneSurface {
 
 /// The pane's render thread: wait for a wake, pace to the display period, render, present.
 fn render_loop(id: String, core: Arc<PaneCore>, shared: Arc<Shared>, layer: LayerPtr) {
+    // Render threads run at the user-interactive QoS class (macOS guidance for threads that produce frames
+    // the user is waiting on), so a loaded machine does not deschedule them mid-frame. SIGO_POC_QOS=0 opts out.
+    if std::env::var("SIGO_POC_QOS").as_deref() != Ok("0") {
+        unsafe extern "C" {
+            fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+        }
+        const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+        // SAFETY: plain libSystem call on the current thread.
+        let rc = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
+        eprintln!("[sigo-poc] {id}: render thread qos user-interactive rc={rc}");
+    }
     let gpu = &*GPU;
     // SAFETY: `layer` is the view's CAMetalLayer, alive until this thread is joined.
     let surface = match unsafe { gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer.0)) } {
