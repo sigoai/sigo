@@ -4,22 +4,23 @@ import { join } from "node:path";
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
 import {
-  accountLinkStatusSchema,
-  coreLogSchema,
-  corePowerReplySchema,
-  coreSelectReplySchema,
-  coreStateSchema,
   hostDaemonStatusSchema,
   localEnvironmentSchema,
 } from "../../contexts/environment/src/contract.ts";
 import {
-  decodeDownstreamRecord,
-  encodeTerminalRecords,
-  TERMINAL_RECORDS_VERSION,
-  TerminalRecordReader,
-  type DownstreamRecord,
-} from "../../contexts/terminals/src/contract.ts";
-import { startCore } from "./core-fixture.ts";
+  CoreManagementService,
+  CorePowerEventKind,
+  CorePowerState,
+  CoreSelectOutcome,
+  StatusCode,
+} from "../../packages/daemon-protocol/src/index.ts";
+import { seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import {
+  findLocalTerminal,
+  requestWorkbenchApi,
+  terminalPagePath,
+  withLocalDaemon,
+} from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
 import { isProtoTestBackend } from "./proto-backend/switch.ts";
@@ -30,10 +31,11 @@ import { startRustDesktopContract } from "./workbench-contract/desktop.ts";
 // 1. Desktop connects directly to the Rust daemon over its Unix domain socket without spawning an
 //    in-process Electron utility Host daemon.
 // 2. Renderer completes `hello`, `status`, and `diagnostics` over main's shared Unix socket mux
-//    bridge, and `sigo-local://workbench/api/companion` reports the live Rust daemon PID.
+//    bridge, and `sigo-local://workbench/api/*` is refused.
 // 3. Long `SIGO_STATE_DIR` paths exceeding `sun_path` limits use the short private fallback socket.
 // 4. Restarting the Rust daemon triggers silent auto-reconnect with zero renderer disconnect events.
-// 5. The `workbench-contract` Desktop adapter drives the Rust binary over the Unix socket.
+// 5. The page's terminal uses the one Secure channel port, and resumes on it after a daemon restart.
+// 6. The `workbench-contract` Desktop adapter drives the Rust binary over the Unix socket.
 
 const isProtoLane = isProtoTestBackend();
 const rustCli = (() => {
@@ -145,18 +147,11 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
       const hello = await bridge.daemon.hello();
       const status = await bridge.daemon.status();
       const diagnostics = await bridge.daemon.diagnostics();
-      const companionReply = await fetch("/api/companion", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-      });
       return {
         protocol: bridge.daemon.protocol,
         hello,
         status,
         diagnostics,
-        companionStatus: companionReply.status,
-        companionBody: (await companionReply.json()) as unknown,
       };
     });
 
@@ -167,8 +162,7 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
     expect(initial.status.workbenchOrigin).toBe(firstOrigin);
     expect(initial.status.linkState).toBe("not_linked");
     expect(initial.diagnostics.daemon?.pid).toBe(firstPid);
-    expect(initial.companionStatus).toBe(200);
-    expect(hostDaemonStatusSchema.parse(initial.companionBody).pid).toBe(firstPid);
+    expect(await requestWorkbenchApi(window, "/api/companion")).toEqual({ status: 404, body: "" });
 
     // Restart the Rust daemon on the same state directory: Desktop reconnects silently.
     await daemon.stop();
@@ -278,23 +272,9 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
       expect(companion.status).toBe(200);
       expect(hostDaemonStatusSchema.parse(companion.body).pid).toBeGreaterThan(0);
 
-      const hello = await client.request("/api/protocol/hello");
-      expect(hello.status).toBe(200);
-
       const localEnv = await client.request("/api/environment");
       expect(localEnv.status).toBe(200);
-      expect((localEnv.body as { id?: string }).id).toBe(env.environmentId);
-
-      for (const removed of ["/api/onboarding", "/api/onboarding/complete"]) {
-        const reply = await client.request(removed);
-        expect({ status: reply.status, body: reply.body }).toEqual({
-          status: 404,
-          body: { error: "not_found" },
-        });
-      }
-
-      const oversized = await client.requestText("/api/companion", "x".repeat(70 * 1024));
-      expect(oversized.status).toBe(413);
+      expect(localEnvironmentSchema.parse(localEnv.body).id).toBe(env.environmentId);
     } finally {
       await env.stop();
     }
@@ -351,69 +331,53 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
         ),
       );
 
-      const post = (path: string, body: unknown = {}) =>
-        window.evaluate(
-          async ({ targetPath, payload }) => {
-            const response = await fetch(targetPath, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
-            return { status: response.status, body: (await response.json()) as unknown };
-          },
-          { targetPath: path, payload: body },
+      expect(await requestWorkbenchApi(window, "/api/core")).toEqual({ status: 404, body: "" });
+
+      const core = CoreManagementService.method;
+      const options = { deadlineMs: 10_000 };
+      await withLocalDaemon(stateDir, async ({ rpc }) => {
+        const localEnv = await rpc.unary(core.getLocalEnvironment, {}, options);
+        expect(localEnv.id.length).toBeGreaterThan(0);
+
+        const link = await rpc.unary(core.getAccountLinkStatus, {}, options);
+        expect(link.linked).toBeUndefined();
+        expect(link.login).toBeUndefined();
+
+        const initial = await rpc.unary(core.getCoreState, {}, options);
+        expect(initial.current?.source?.kind).toBe("scanned");
+        expect(initial.current?.state).toBe("reachable");
+        expect(initial.candidates.map((candidate) => candidate.socket)).toEqual(
+          expect.arrayContaining([coreA.socketPath, coreB.socketPath]),
         );
 
-      const envReply = await post("/api/environment");
-      expect(envReply.status).toBe(200);
-      const localEnv = localEnvironmentSchema.parse(envReply.body);
-      expect(localEnv.id.length).toBeGreaterThan(0);
+        const selected = await rpc.unary(core.selectCore, { socket: coreB.socketPath }, options);
+        expect(selected.outcome).toBe(CoreSelectOutcome.SELECTED);
+        await expect(
+          rpc.unary(core.selectCore, { socket: "relative.sock" }, options),
+        ).rejects.toMatchObject({ status: StatusCode.INVALID_ARGUMENT });
 
-      const linkReply = await post("/api/account/link/status");
-      expect(linkReply.status).toBe(200);
-      expect(accountLinkStatusSchema.parse(linkReply.body)).toEqual({ linked: null, login: null });
+        const suspended = await rpc.unary(
+          core.reportCorePower,
+          { event: CorePowerEventKind.SUSPEND, atMs: Date.now() },
+          options,
+        );
+        expect(suspended.state).toBe(CorePowerState.SUSPENDED);
+        const resumed = await rpc.unary(
+          core.reportCorePower,
+          { event: CorePowerEventKind.RESUME, atMs: Date.now() },
+          options,
+        );
+        expect(resumed.state).toBe(CorePowerState.PROBING);
 
-      const initialCoreReply = await post("/api/core");
-      expect(initialCoreReply.status).toBe(200);
-      const initialCore = coreStateSchema.parse(initialCoreReply.body);
-      expect(initialCore.current.source.kind).toBe("scanned");
-      expect(initialCore.current.state).toBe("reachable");
-      expect(initialCore.candidates.map((c) => c.socket)).toEqual(
-        expect.arrayContaining([coreA.socketPath, coreB.socketPath]),
-      );
-
-      const selectReply = await post("/api/core/select", { socket: coreB.socketPath });
-      expect(selectReply.status).toBe(200);
-      expect(coreSelectReplySchema.parse(selectReply.body)).toEqual({ outcome: "selected" });
-
-      const invalidSelect = await post("/api/core/select", { socket: "relative.sock" });
-      expect(invalidSelect.status).toBe(400);
-      expect(invalidSelect.body).toEqual({ error: "invalid_request" });
-
-      const powerSuspend = await post("/api/core/power", { event: "suspend", at: Date.now() });
-      expect(powerSuspend.status).toBe(200);
-      expect(corePowerReplySchema.parse(powerSuspend.body)).toEqual({
-        ok: true,
-        state: "suspended",
+        const { entries } = await rpc.unary(core.getCoreLog, {}, options);
+        expect(
+          entries.some(
+            (entry) => entry.kind === "selected" && entry.detail.includes("core-b.sock"),
+          ),
+        ).toBe(true);
+        expect(entries.some((entry) => entry.code === "power_suspend")).toBe(true);
+        expect(entries.some((entry) => entry.code === "power_resume")).toBe(true);
       });
-
-      const powerResume = await post("/api/core/power", { event: "resume", at: Date.now() });
-      expect(powerResume.status).toBe(200);
-      expect(corePowerReplySchema.parse(powerResume.body)).toEqual({
-        ok: true,
-        state: "probing",
-      });
-
-      const logReply = await post("/api/core/log");
-      expect(logReply.status).toBe(200);
-      const logEntries = coreLogSchema.parse(logReply.body).entries;
-      expect(
-        logEntries.some(
-          (entry) => entry.kind === "selected" && entry.detail.includes("core-b.sock"),
-        ),
-      ).toBe(true);
-      expect(logEntries.some((entry) => entry.code === "power_suspend")).toBe(true);
-      expect(logEntries.some((entry) => entry.code === "power_resume")).toBe(true);
 
       // Restart Rust daemon: saved core-b selection persists across restarts.
       await daemon.stop();
@@ -422,22 +386,27 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
 
       await expect
         .poll(
-          async () => {
-            const reply = await post("/api/core");
-            if (reply.status !== 200) return undefined;
-            const parsed = coreStateSchema.parse(reply.body);
-            return `${parsed.current.source.kind}:${parsed.current.source.sockets.join(",")}`;
-          },
+          () =>
+            withLocalDaemon(stateDir, async ({ rpc }) => {
+              const { current } = await rpc.unary(core.getCoreState, {}, options);
+              return `${current?.source?.kind}:${current?.source?.sockets.join(",")}`;
+            }),
           { timeout: 15_000 },
         )
         .toBe(`selected:${coreB.socketPath}`);
+
+      // Settings reads the same core state through the renderer's own channel.
+      await window.goto("sigo-local://workbench/?settings=general");
+      await expect(window.getByRole("region", { name: "Local core" })).toContainText(
+        "Connected to core-b",
+      );
     } finally {
       await coreA.stop();
       await coreB.stop();
     }
   });
 
-  test("streams rev-7 local terminal records over Desktop Unix socket mux with takeover, CJK input, and restart continuity @desktop", async () => {
+  test("carries terminal takeover, CJK input, and restart continuity over the one Secure channel port @desktop", async () => {
     const hc = process.env.SIGO_TEST_HC;
     test.skip(
       !isProtoLane || !rustCli || !existsSync(rustCli) || !hc,
@@ -450,6 +419,7 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
     const stateDir = join(root, "state");
     mkdirSync(stateDir, { mode: 0o700 });
     const core = await startCore(join(root, "core"), "desktop-proto-probe");
+    await seedSinglePaneSpace(core.socketPath);
 
     const daemonEnv = {
       PATH: process.env.PATH ?? "",
@@ -471,215 +441,47 @@ test.describe("Desktop Rust Unix socket lane @desktop", () => {
         env: { SIGO_STATE_DIR: stateDir, HC_SOCKET: core.socketPath },
       });
       const window = await app.firstWindow();
-      await window.waitForFunction(() =>
-        Boolean(
-          (globalThis as { desktopWorkbench?: RendererDesktopBridge }).desktopWorkbench?.daemon,
-        ),
-      );
+      await expect.poll(() => findLocalTerminal(stateDir), { timeout: 15_000 }).toBeDefined();
+      const reference = await findLocalTerminal(stateDir);
+      if (!reference) throw new Error("The probe terminal is missing from the catalog.");
 
-      // Resolve environmentId & coreId via Desktop's Unix-socket-backed `/api/terminals`.
-      const directory = (await window.evaluate(async () => {
-        const res = await fetch("/api/terminals", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-        });
-        if (!res.ok) throw new Error(`terminals failed: ${res.status}`);
-        return res.json();
-      })) as {
-        environmentId: string;
-        cores: { coreId: string; terminals: { address: string }[] }[];
-      };
-      const targetCore = directory.cores.find((c) => c.terminals.some((t) => t.address === "t7"));
-      expect(targetCore).toBeDefined();
-      const reference = {
-        environmentId: directory.environmentId,
-        coreId: targetCore!.coreId,
-        address: "t7",
-      };
-
-      const mountBytes = Array.from(
-        encodeTerminalRecords([
-          { kind: "mount", mountId: 1, visible: true, reference, resume: {} },
-        ]),
-      );
-      const takeAndInputBytes = Array.from(
-        encodeTerminalRecords([
-          { kind: "take", mountId: 1, takeId: 1, cols: 84, rows: 26 },
-          {
-            kind: "input",
-            mountId: 1,
-            epoch: 2,
-            seq: 1,
-            data: new Uint8Array(Buffer.from("A中文", "utf8")),
-          },
-        ]),
-      );
-
-      // Drive the real Electron preload `terminalRecords.connect()` -> `bridgeRendererRecordsPort` -> Rust Unix mux.
-      const firstChunks = await window.evaluate(
-        async ({ mountFrame, takeFrame }) => {
-          const bridge = (
-            globalThis as {
-              desktopWorkbench?: { terminalRecords?: { connect(): void } };
-            }
-          ).desktopWorkbench;
-          if (!bridge?.terminalRecords) throw new Error("Missing desktopWorkbench.terminalRecords");
-          const port = await new Promise<MessagePort>((resolve, reject) => {
-            const timer = setTimeout(() => reject(new Error("Timed out waiting for port")), 10_000);
-            const onMessage = (event: MessageEvent<unknown>) => {
-              const data = event.data as { sigo?: string; link?: { kind?: string } } | null;
-              if (data?.sigo !== "terminal-records-link") return;
-              globalThis.removeEventListener("message", onMessage);
-              clearTimeout(timer);
-              const received = event.ports[0];
-              if (data.link?.kind === "port" && received) resolve(received);
-              else reject(new Error(`Unexpected link: ${JSON.stringify(data.link)}`));
-            };
-            globalThis.addEventListener("message", onMessage);
-            bridge.terminalRecords!.connect();
-          });
-
-          const collected: number[][] = [];
-          let sentTake = false;
-          let totalText = "";
-          const decoder = new TextDecoder();
-
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(() => {
-              port.close();
-              reject(new Error(`Timed out waiting for PTY echo; saw: ${totalText}`));
-            }, 15_000);
-            port.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-              if (!(data instanceof Uint8Array)) return;
-              collected.push(Array.from(data));
-              port.postMessage({ ack: data.byteLength });
-              totalText += decoder.decode(data, { stream: true });
-              if (!sentTake && totalText.includes("KEYS[]")) {
-                sentTake = true;
-                port.postMessage(new Uint8Array(takeFrame));
-              }
-              if (sentTake && totalText.includes("KEYS[41e4b8ade69687]")) {
-                clearTimeout(timer);
-                port.close();
-                resolve();
-              }
-            });
-            port.start();
-            port.postMessage(new Uint8Array(mountFrame));
-          });
-          return collected;
-        },
-        { mountFrame: mountBytes, takeFrame: takeAndInputBytes },
-      );
-
-      const reader = new TerminalRecordReader(decodeDownstreamRecord);
-      const records: DownstreamRecord[] = [];
-      for (const chunk of firstChunks) {
-        records.push(...reader.push(new Uint8Array(chunk)));
-      }
-      expect(records[0]).toMatchObject({ kind: "hello", version: TERMINAL_RECORDS_VERSION });
-      expect(records).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            kind: "control",
-            mountId: 1,
-            takeId: 1,
-            take: "taken",
-            owner: "self",
-          }),
-          expect.objectContaining({
-            kind: "input_receipt",
-            mountId: 1,
-            seq: 1,
-            result: "accepted",
-          }),
-          expect.objectContaining({
-            kind: "size",
-            mountId: 1,
-            cols: 84,
-            rows: 26,
-          }),
-        ]),
-      );
-
+      // Drive the real page: channel worker -> Secure channel port -> main's Unix socket mux -> Rust daemon.
+      await window.goto(`sigo-local://workbench${terminalPagePath(reference)}`);
+      const screen = window.getByRole("region", { name: "Terminal screen" });
+      await expect(screen).toBeVisible({ timeout: 20_000 });
+      await screen.press("Enter");
+      await window.keyboard.type("A");
+      await window.keyboard.insertText("中文");
+      const typed = Buffer.from("A中文", "utf8").toString("hex");
+      await expect.poll(async () => (await core.probe()).keys, { timeout: 15_000 }).toBe(typed);
       const beforeRestart = await core.probe();
-      expect(beforeRestart.keys).toBe(Buffer.from("A中文", "utf8").toString("hex"));
 
-      // Restart Rust daemon (new PID) and verify Desktop reconnects & preserves the live PTY.
+      // Restart the daemon (new PID): the page recovers on the same port, and the PTY receives each byte once.
+      await window.evaluate(() => Reflect.set(globalThis, "sigoRestartMarker", true));
       await daemon.stop();
       daemon = runHostDaemon(daemonEnv, 20_000, false, rustCli);
       await daemon.origin;
       expect(daemon.pid).not.toBe(firstPid);
-
       await expect
         .poll(
-          async () => {
-            const hello = await window.evaluate(async () => {
+          () =>
+            window.evaluate(async () => {
               const bridge = (globalThis as { desktopWorkbench?: RendererDesktopBridge })
                 .desktopWorkbench;
-              return bridge?.daemon?.hello();
-            });
-            return hello?.daemon?.pid;
-          },
+              return (await bridge?.daemon?.hello())?.daemon?.pid;
+            }),
           { timeout: 15_000 },
         )
         .toBe(daemon.pid);
-
-      const resumeMountBytes = Array.from(
-        encodeTerminalRecords([
-          { kind: "mount", mountId: 2, visible: true, reference, resume: {} },
-        ]),
-      );
-      const resumedText = await window.evaluate(async (mountFrame) => {
-        const bridge = (
-          globalThis as {
-            desktopWorkbench?: { terminalRecords?: { connect(): void } };
-          }
-        ).desktopWorkbench;
-        const port = await new Promise<MessagePort>((resolve, reject) => {
-          const timer = setTimeout(
-            () => reject(new Error("Timed out waiting for resume port")),
-            10_000,
-          );
-          const onMessage = (event: MessageEvent<unknown>) => {
-            const data = event.data as { sigo?: string; link?: { kind?: string } } | null;
-            if (data?.sigo !== "terminal-records-link") return;
-            globalThis.removeEventListener("message", onMessage);
-            clearTimeout(timer);
-            const received = event.ports[0];
-            if (data.link?.kind === "port" && received) resolve(received);
-            else reject(new Error(`Unexpected link: ${JSON.stringify(data.link)}`));
-          };
-          globalThis.addEventListener("message", onMessage);
-          bridge!.terminalRecords!.connect();
-        });
-        let seen = "";
-        const decoder = new TextDecoder();
-        await new Promise<void>((resolve, reject) => {
-          const timer = setTimeout(() => {
-            port.close();
-            reject(new Error(`Timed out waiting for resumed frame; saw: ${seen}`));
-          }, 15_000);
-          port.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
-            if (!(data instanceof Uint8Array)) return;
-            port.postMessage({ ack: data.byteLength });
-            seen += decoder.decode(data, { stream: true });
-            if (seen.includes("KEYS[41e4b8ade69687]")) {
-              clearTimeout(timer);
-              port.close();
-              resolve();
-            }
-          });
-          port.start();
-          port.postMessage(new Uint8Array(mountFrame));
-        });
-        return seen;
-      }, resumeMountBytes);
-
-      expect(resumedText).toContain("KEYS[41e4b8ade69687]");
-      const afterRestart = await core.probe();
-      expect(afterRestart.pid).toBe(beforeRestart.pid);
+      await expect(async () => {
+        await screen.press("Enter");
+        await window.keyboard.type("b");
+        await expect
+          .poll(async () => (await core.probe()).keys, { timeout: 2_000 })
+          .toMatch(new RegExp(`^${typed}(?:0d)*62`));
+      }).toPass({ timeout: 30_000 });
+      expect(await window.evaluate(() => Reflect.get(globalThis, "sigoRestartMarker"))).toBe(true);
+      expect((await core.probe()).pid).toBe(beforeRestart.pid);
     } finally {
       await core.stop();
     }

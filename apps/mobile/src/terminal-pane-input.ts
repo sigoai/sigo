@@ -23,7 +23,7 @@ export function closedPanes(
   const live = new Map<string, Set<string>>();
   for (const core of directory.cores) {
     if (core.freshness !== undefined && core.freshness !== "fresh") continue;
-    live.set(core.coreId, new Set(core.terminals.map((terminal) => terminal.address)));
+    live.set(core.coreId, new Set(core.terminals.map((terminal) => terminal.terminalId)));
   }
   return panes.filter((pane) => {
     const addresses = live.get(pane.coreId);
@@ -78,7 +78,7 @@ export function livePaneSignature(directory: EnvironmentDirectory | undefined): 
       .map(
         (core) =>
           `${core.coreId}\n${core.terminals
-            .map((terminal) => terminal.address)
+            .map((terminal) => terminal.terminalId)
             .sort()
             .join("\n")}`,
       )

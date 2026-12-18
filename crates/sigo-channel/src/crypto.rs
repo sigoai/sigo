@@ -7,6 +7,8 @@ use aws_lc_rs::signature::{
     ECDSA_P256_SHA256_FIXED, ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair,
     UnparsedPublicKey as SignaturePublicKey,
 };
+use sigo_types::secret::SecretKey32;
+use zeroize::Zeroizing;
 
 use crate::device_signature::{is_low_s_device_signature, normalize_device_signature};
 use crate::error::HandshakeError;
@@ -37,14 +39,14 @@ pub trait CryptoProvider: Send + Sync {
         &self,
         secret: &Self::EphemeralKey,
         peer_public: &[u8; POINT_SIZE],
-    ) -> Result<[u8; 32], HandshakeError>;
+    ) -> Result<SecretKey32, HandshakeError>;
 
     /// Computes the 32-byte raw P-256 ECDH shared secret from a static 32-byte scalar and peer point.
     fn ecdh_p256_static(
         &self,
         static_scalar: &[u8; 32],
         peer_public: &[u8; POINT_SIZE],
-    ) -> Result<[u8; 32], HandshakeError>;
+    ) -> Result<SecretKey32, HandshakeError>;
 
     /// Derives the 65-byte uncompressed SEC1 public point for a 32-byte P-256 private scalar.
     fn public_point_from_scalar(
@@ -60,7 +62,7 @@ pub trait CryptoProvider: Send + Sync {
         &self,
         salt: &[u8; 32],
         ikm: &[u8],
-    ) -> Result<([u8; 32], [u8; 32]), HandshakeError>;
+    ) -> Result<(SecretKey32, SecretKey32), HandshakeError>;
 
     /// Encrypts `plaintext` with AES-256-GCM using `key`, 12-byte `nonce`, and `aad`.
     fn aes_256_gcm_seal(
@@ -121,12 +123,12 @@ impl KeyType for HkdfOutput64 {
 }
 
 /// Wraps a raw 32-byte P-256 scalar into RFC 5915 SEC1 ECPrivateKey DER for `aws-lc-rs`.
-fn p256_scalar_to_sec1_der(scalar: &[u8; 32]) -> [u8; 51] {
+fn p256_scalar_to_sec1_der(scalar: &[u8; 32]) -> Zeroizing<[u8; 51]> {
     // SEQUENCE (0x31 = 49 bytes):
     //   INTEGER 1: 02 01 01
     //   OCTET STRING (32 bytes): 04 20 <scalar>
     //   [0] OID prime256v1 (1.2.840.10045.3.1.7): a0 0a 06 08 2a 86 48 ce 3d 03 01 07
-    let mut der = [0u8; 51];
+    let mut der = Zeroizing::new([0u8; 51]);
     der[..7].copy_from_slice(&[0x30, 0x31, 0x02, 0x01, 0x01, 0x04, 0x20]);
     der[7..39].copy_from_slice(scalar);
     der[39..].copy_from_slice(&[
@@ -154,18 +156,12 @@ impl CryptoProvider for AwsLcCryptoProvider {
         &self,
         secret: &Self::EphemeralKey,
         peer_public: &[u8; POINT_SIZE],
-    ) -> Result<[u8; 32], HandshakeError> {
+    ) -> Result<SecretKey32, HandshakeError> {
         validate_p256_point(peer_public)?;
         let peer = AgreementPublicKey::new(&ECDH_P256, peer_public);
         agreement::agree(secret, peer, HandshakeError::InvalidPoint, |shared| {
-            let mut out = [0u8; 32];
-            if shared.len() != 32 {
-                return Err(HandshakeError::Crypto(
-                    "unexpected ECDH shared secret length".into(),
-                ));
-            }
-            out.copy_from_slice(shared);
-            Ok(out)
+            SecretKey32::try_from(shared)
+                .map_err(|_| HandshakeError::Crypto("unexpected ECDH shared secret length".into()))
         })
     }
 
@@ -173,20 +169,14 @@ impl CryptoProvider for AwsLcCryptoProvider {
         &self,
         static_scalar: &[u8; 32],
         peer_public: &[u8; POINT_SIZE],
-    ) -> Result<[u8; 32], HandshakeError> {
+    ) -> Result<SecretKey32, HandshakeError> {
         validate_p256_point(peer_public)?;
         let private = PrivateKey::from_private_key(&ECDH_P256, static_scalar)
             .map_err(|_| HandshakeError::Crypto("invalid static P-256 private scalar".into()))?;
         let peer = AgreementPublicKey::new(&ECDH_P256, peer_public);
         agreement::agree(&private, peer, HandshakeError::InvalidPoint, |shared| {
-            let mut out = [0u8; 32];
-            if shared.len() != 32 {
-                return Err(HandshakeError::Crypto(
-                    "unexpected ECDH shared secret length".into(),
-                ));
-            }
-            out.copy_from_slice(shared);
-            Ok(out)
+            SecretKey32::try_from(shared)
+                .map_err(|_| HandshakeError::Crypto("unexpected ECDH shared secret length".into()))
         })
     }
 
@@ -217,20 +207,20 @@ impl CryptoProvider for AwsLcCryptoProvider {
         &self,
         salt: &[u8; 32],
         ikm: &[u8],
-    ) -> Result<([u8; 32], [u8; 32]), HandshakeError> {
+    ) -> Result<(SecretKey32, SecretKey32), HandshakeError> {
         let salt = Salt::new(HKDF_SHA256, salt);
         let prk = salt.extract(ikm);
         let okm = prk
             .expand(&[], HkdfOutput64)
             .map_err(|_| HandshakeError::Crypto("HKDF expand failed".into()))?;
-        let mut raw = [0u8; 64];
-        okm.fill(&mut raw)
+        let mut raw = Zeroizing::new([0u8; 64]);
+        okm.fill(raw.as_mut_slice())
             .map_err(|_| HandshakeError::Crypto("HKDF fill failed".into()))?;
-        let mut ck = [0u8; 32];
-        let mut k = [0u8; 32];
-        ck.copy_from_slice(&raw[..32]);
-        k.copy_from_slice(&raw[32..]);
-        Ok((ck, k))
+        let half = |bytes: &[u8]| {
+            SecretKey32::try_from(bytes)
+                .map_err(|_| HandshakeError::Crypto("HKDF output has the wrong length".into()))
+        };
+        Ok((half(&raw[..32])?, half(&raw[32..])?))
     }
 
     fn aes_256_gcm_seal(
@@ -300,7 +290,7 @@ impl CryptoProvider for AwsLcCryptoProvider {
     ) -> Result<[u8; DEVICE_SIGNATURE_SIZE], HandshakeError> {
         let der = p256_scalar_to_sec1_der(private_scalar);
         let key_pair =
-            EcdsaKeyPair::from_private_key_der(&ECDSA_P256_SHA256_FIXED_SIGNING, &der)
+            EcdsaKeyPair::from_private_key_der(&ECDSA_P256_SHA256_FIXED_SIGNING, der.as_slice())
                 .map_err(|_| HandshakeError::Crypto("invalid P-256 ECDSA private scalar".into()))?;
         let rng = SystemRandom::new();
         let sig = key_pair
@@ -337,8 +327,9 @@ impl AwsLcDeviceSigner {
     /// Loads a P-256 device signing key from a raw 32-byte big-endian private scalar.
     pub fn from_scalar(scalar: &[u8; 32]) -> Result<Self, HandshakeError> {
         let der = p256_scalar_to_sec1_der(scalar);
-        let key_pair = EcdsaKeyPair::from_private_key_der(&ECDSA_P256_SHA256_FIXED_SIGNING, &der)
-            .map_err(|_| HandshakeError::Crypto("invalid P-256 ECDSA scalar".into()))?;
+        let key_pair =
+            EcdsaKeyPair::from_private_key_der(&ECDSA_P256_SHA256_FIXED_SIGNING, der.as_slice())
+                .map_err(|_| HandshakeError::Crypto("invalid P-256 ECDSA scalar".into()))?;
         let public_key = validate_p256_point(key_pair.public_key().as_ref())?;
         Ok(Self {
             key_pair,

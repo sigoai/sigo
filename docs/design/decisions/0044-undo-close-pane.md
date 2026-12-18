@@ -7,7 +7,7 @@ date: 2026-12-03
 
 # 0044 Undo closing a pane
 
-> Superseded by [0152](./0152-close-keys-and-repeatable-undo.md) (2026-12-17): undo is repeatable and also covers tabs and Spaces.
+> Superseded by [0153](./0153-close-keys-and-repeatable-undo.md) (2026-12-17): undo is repeatable and also covers tabs and Spaces.
 
 ## Background
 

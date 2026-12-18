@@ -1,12 +1,12 @@
+import { DaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import ky from "ky";
 import { describe, expect, test, vi } from "vitest";
 
-import type { EnvironmentClient } from "../environment/environment-api.ts";
 import type { DialogComputer } from "./new-terminal.ts";
 import { NewTerminalDialog } from "./new-terminal.tsx";
+import { layoutComputer, settled } from "./testing/layout-computer.ts";
 import { WorkbenchContext, type Workbench } from "./workbench-context.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 
@@ -46,33 +46,15 @@ function makeLayout(version: number, extraTab?: { id: string; paneId: string; te
 
 describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦截（SIGO-260）", () => {
   test("创建回执丢失后展示结果未知且不自动重放，恢复后经共享目录发现新终端并阻止重复提交", async () => {
-    let editCalls = 0;
     const currentLayout = makeLayout(1);
-    const client = {
-      target: { via: "local", environmentId: "env-1" },
-      api: {
-        post: (path: string) => {
-          if (path === "/api/layout") return { json: async () => currentLayout };
-          if (path === "/api/terminals") {
-            return { json: async () => ({ environmentId: "env-1", name: "本机", cores: [] }) };
-          }
-          if (path === "/api/layout/edit") {
-            editCalls += 1;
-            return ky.post("http://localhost/unknown", {
-              retry: 0,
-              fetch: async () =>
-                new Response(JSON.stringify({ error: "outcome_unknown", outcomeUnknown: true }), {
-                  status: 504,
-                  headers: { "Content-Type": "application/json" },
-                }),
-            });
-          }
-          return { json: async () => ({}) };
-        },
+    const { client, edits } = layoutComputer({
+      environmentId: "env-1",
+      read: () => currentLayout,
+      edit() {
+        throw new DaemonRpcError(StatusCode.DEADLINE_EXCEEDED, "outcome_unknown", "Unknown.");
       },
-      connection: undefined,
-      keyScope: "local",
-    } as unknown as EnvironmentClient;
+      other: () => ({ directory: { environmentId: "env-1", name: "本机" } }),
+    });
 
     const workbench: Workbench = {
       client,
@@ -102,7 +84,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
     ];
 
     const initialComputers = makeComputers(
-      [{ address: "t7", name: null, title: "probe", state: "live" }],
+      [{ terminalId: "t7", name: null, title: "probe", state: "live" }],
       { state: "connected", generation: 1, freshness: "fresh", lastSyncedAt: 100 },
     );
 
@@ -134,7 +116,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(
-                [{ address: "t7", name: null, title: "probe", state: "live" }],
+                [{ terminalId: "t7", name: null, title: "probe", state: "live" }],
                 { state: "reconnecting", generation: 1, freshness: "stale", lastSyncedAt: 100 },
               )}
               current={{ environmentId: "env-1", coreId: "core-1", spaceId: "sp-a" }}
@@ -153,7 +135,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
         screen.getByText(/Creation outcome unknown\. Checking the shared directory/),
       ).toBeInTheDocument(),
     );
-    expect(editCalls).toBe(1);
+    expect(edits).toHaveLength(1);
     expect(screen.getByRole("button", { name: /Create/ })).toBeDisabled();
 
     // Connection recovers and pushes a fresh shared directory snapshot (including t8): auto-reconciles to found_in_directory and never resends create.
@@ -164,8 +146,8 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
             <NewTerminalDialog
               computers={makeComputers(
                 [
-                  { address: "t7", name: null, title: "probe", state: "live" },
-                  { address: "t8", name: null, title: "新任务", state: "live" },
+                  { terminalId: "t7", name: null, title: "probe", state: "live" },
+                  { terminalId: "t8", name: null, title: "新任务", state: "live" },
                 ],
                 { state: "connected", generation: 2, freshness: "fresh", lastSyncedAt: 200 },
               )}
@@ -187,32 +169,21 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
         ),
       ).toBeInTheDocument(),
     );
-    expect(editCalls).toBe(1);
+    expect(edits).toHaveLength(1);
     expect(onCreated).not.toHaveBeenCalled();
   });
 
   test("迟到的旧会话创建回执到达时（会话已进入新代次）绝不触发 onCreated 改变新会话状态", async () => {
     let resolveLateEdit: ((value: unknown) => void) | undefined;
     const currentLayout = makeLayout(1);
-    const client = {
-      target: { via: "local", environmentId: "env-late" },
-      api: {
-        post: (path: string) => {
-          if (path === "/api/layout") return { json: async () => currentLayout };
-          if (path === "/api/layout/edit") {
-            return {
-              json: () =>
-                new Promise((resolve) => {
-                  resolveLateEdit = resolve;
-                }),
-            };
-          }
-          return { json: async () => ({}) };
-        },
-      },
-      connection: undefined,
-      keyScope: "local",
-    } as unknown as EnvironmentClient;
+    const { client } = layoutComputer({
+      environmentId: "env-late",
+      read: () => currentLayout,
+      edit: () =>
+        new Promise((resolve) => {
+          resolveLateEdit = resolve;
+        }),
+    });
 
     const workbench: Workbench = {
       client,
@@ -241,7 +212,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
           {
             coreId: "core-1",
             name: "default",
-            terminals: [{ address: "t7", name: null, title: "probe", state: "live" }],
+            terminals: [{ terminalId: "t7", name: null, title: "probe", state: "live" }],
           },
         ],
       },
@@ -287,37 +258,24 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       </QueryClientProvider>,
     );
 
-    // Late receipt from the old session now returns 200; must be ignored and never call onCreated.
-    resolveLateEdit?.({ snapshot: makeLayout(2), obsolete: false });
+    // Late receipt from the old session now arrives; must be ignored and never call onCreated.
+    resolveLateEdit?.(settled(makeLayout(2)));
     await new Promise((done) => setTimeout(done, 50));
     expect(onCreated).not.toHaveBeenCalled();
   });
 
-  test("断线重连先推进到新代次后才收到 504 outcome_unknown，仍进入目录核对并发现新建终端", async () => {
+  test("断线重连先推进到新代次后才得知创建结果未知，仍进入目录核对并发现新建终端", async () => {
     let rejectWithUnknown: ((error: unknown) => void) | undefined;
     const currentLayout = makeLayout(1);
-    const client = {
-      target: { via: "local", environmentId: "env-race" },
-      api: {
-        post: (path: string) => {
-          if (path === "/api/layout") return { json: async () => currentLayout };
-          if (path === "/api/terminals") {
-            return { json: async () => ({ environmentId: "env-race", name: "本机", cores: [] }) };
-          }
-          if (path === "/api/layout/edit") {
-            return {
-              json: () =>
-                new Promise((_resolve, reject) => {
-                  rejectWithUnknown = reject;
-                }),
-            };
-          }
-          return { json: async () => ({}) };
-        },
-      },
-      connection: undefined,
-      keyScope: "local",
-    } as unknown as EnvironmentClient;
+    const { client } = layoutComputer({
+      environmentId: "env-race",
+      read: () => currentLayout,
+      edit: () =>
+        new Promise((_resolve, reject) => {
+          rejectWithUnknown = reject;
+        }),
+      other: () => ({ directory: { environmentId: "env-race", name: "本机" } }),
+    });
 
     const workbench: Workbench = {
       client,
@@ -354,7 +312,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(1, [
-                { address: "t7", name: null, title: "probe", state: "live" },
+                { terminalId: "t7", name: null, title: "probe", state: "live" },
               ])}
               current={{ environmentId: "env-race", coreId: "core-1", spaceId: "sp-a" }}
               focused={undefined}
@@ -379,8 +337,8 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
           <WorkbenchContext.Provider value={workbench}>
             <NewTerminalDialog
               computers={makeComputers(2, [
-                { address: "t7", name: null, title: "probe", state: "live" },
-                { address: "t8", name: null, title: "并发新建", state: "live" },
+                { terminalId: "t7", name: null, title: "probe", state: "live" },
+                { terminalId: "t8", name: null, title: "并发新建", state: "live" },
               ])}
               current={{ environmentId: "env-race", coreId: "core-1", spaceId: "sp-a" }}
               focused={undefined}
@@ -393,7 +351,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
       </QueryClientProvider>,
     );
 
-    // Then the /api/layout/edit network disconnect / outcome-unknown error arrives; must still enter directory reconciliation and confirm t8.
+    // Then the lost edit answer arrives; must still enter directory reconciliation and confirm t8.
     rejectWithUnknown?.(new TypeError("Failed to fetch"));
     await waitFor(() =>
       expect(
@@ -406,17 +364,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
 
   test("renders Cancel before accent Create CTA in footer and closes via Close button", async () => {
     const currentLayout = makeLayout(1);
-    const client = {
-      target: { via: "local", environmentId: "env-ui" },
-      api: {
-        post: (path: string) => {
-          if (path === "/api/layout") return { json: async () => currentLayout };
-          return { json: async () => ({}) };
-        },
-      },
-      connection: undefined,
-      keyScope: "local",
-    } as unknown as EnvironmentClient;
+    const { client } = layoutComputer({ environmentId: "env-ui", read: () => currentLayout });
     const workbench: Workbench = {
       client,
       host: false,
@@ -443,7 +391,7 @@ describe("NewTerminalDialog 结果未知态、目录核对与迟到旧回执拦�
                     {
                       coreId: "core-1",
                       name: "default",
-                      terminals: [{ address: "t7", name: null, title: "probe", state: "live" }],
+                      terminals: [{ terminalId: "t7", name: null, title: "probe", state: "live" }],
                     },
                   ],
                 },

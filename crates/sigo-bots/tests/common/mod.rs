@@ -1,0 +1,188 @@
+#![allow(dead_code)]
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use sigo_bots::{ActivityLease, ActivityPort, BotsServiceState, BotsStore, Config};
+use sigo_rpc::{RpcAuthorizer, RpcCapability, RpcContext, StatusCode, Trailer, WorkbenchCall};
+use sigo_types::time::{Clock, FakeClock, SystemClock, UnixMs};
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+struct LeaseGuard {
+    active: Arc<AtomicUsize>,
+}
+
+impl Drop for LeaseGuard {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+#[derive(Clone)]
+pub struct FakeActivity {
+    active: Arc<AtomicUsize>,
+}
+
+impl FakeActivity {
+    pub fn new() -> Self {
+        Self {
+            active: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    pub fn active_leases(&self) -> usize {
+        self.active.load(Ordering::SeqCst)
+    }
+}
+
+impl ActivityPort for FakeActivity {
+    fn acquire_lease(&self) -> ActivityLease {
+        self.active.fetch_add(1, Ordering::SeqCst);
+        Box::new(LeaseGuard {
+            active: Arc::clone(&self.active),
+        })
+    }
+}
+
+pub fn open_state(
+    state_dir: &Path,
+    environment_id: &str,
+    environment_name: Option<&str>,
+    activity: &FakeActivity,
+    clock: Option<Arc<FakeClock>>,
+) -> Arc<BotsServiceState> {
+    let store = BotsStore::open_in_state_dir(state_dir).unwrap();
+    let mut config = Config::new(
+        state_dir,
+        environment_id,
+        environment_name.map(ToOwned::to_owned),
+        store,
+        Arc::new(activity.clone()),
+        CancellationToken::new(),
+        CancellationToken::new(),
+        TaskTracker::new(),
+    );
+    if let Some(clock) = clock {
+        config = config.with_clock(clock as Arc<dyn Clock>);
+    } else {
+        config = config.with_clock(Arc::new(SystemClock) as Arc<dyn Clock>);
+    }
+    Arc::new(BotsServiceState::open(config).unwrap())
+}
+
+#[derive(Clone)]
+pub struct TestCaller {
+    pub revocation: watch::Receiver<bool>,
+}
+
+pub struct Capability {
+    context: RpcContext,
+    revocation: watch::Receiver<bool>,
+}
+
+impl RpcCapability for Capability {
+    fn revalidate(&self) -> Result<(), Trailer> {
+        if *self.revocation.borrow() {
+            return Err(Trailer::error(
+                StatusCode::Unauthenticated,
+                "session_required",
+                "Access was revoked.",
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl WorkbenchCall for Capability {
+    fn rpc_context(&self) -> &RpcContext {
+        &self.context
+    }
+
+    fn record_activity(&self) {}
+
+    fn session_id(&self) -> String {
+        "test".to_owned()
+    }
+}
+
+pub struct TestAuthorizer;
+
+impl RpcAuthorizer for TestAuthorizer {
+    type Caller = TestCaller;
+    type PublicCtx = Capability;
+    type LocalOwnerCtx = Capability;
+    type RelayDeviceCtx = Capability;
+    type TrustedRelayCtx = Capability;
+    type WorkbenchCtx = Capability;
+    type RuntimeInternalCtx = Capability;
+
+    fn caller_kind(&self, _caller: &Self::Caller) -> &'static str {
+        "test"
+    }
+
+    fn revocation_signal(&self, caller: &Self::Caller) -> Option<watch::Receiver<bool>> {
+        Some(caller.revocation.clone())
+    }
+
+    fn authorize_public(
+        &self,
+        caller: &Self::Caller,
+        context: RpcContext,
+    ) -> Result<Self::PublicCtx, Trailer> {
+        Ok(Capability {
+            context,
+            revocation: caller.revocation.clone(),
+        })
+    }
+
+    fn authorize_local_owner(
+        &self,
+        caller: &Self::Caller,
+        context: RpcContext,
+    ) -> Result<Self::LocalOwnerCtx, Trailer> {
+        self.authorize_public(caller, context)
+    }
+
+    fn authorize_relay_device(
+        &self,
+        caller: &Self::Caller,
+        context: RpcContext,
+    ) -> Result<Self::RelayDeviceCtx, Trailer> {
+        self.authorize_public(caller, context)
+    }
+
+    fn authorize_trusted_relay(
+        &self,
+        caller: &Self::Caller,
+        context: RpcContext,
+    ) -> Result<Self::TrustedRelayCtx, Trailer> {
+        self.authorize_public(caller, context)
+    }
+
+    fn authorize_workbench(
+        &self,
+        caller: &Self::Caller,
+        context: RpcContext,
+    ) -> Result<Self::WorkbenchCtx, Trailer> {
+        self.authorize_public(caller, context)
+    }
+
+    fn authorize_runtime_internal(
+        &self,
+        caller: &Self::Caller,
+        context: RpcContext,
+    ) -> Result<Self::RuntimeInternalCtx, Trailer> {
+        self.authorize_public(caller, context)
+    }
+
+    fn authorize_remote_write(&self, _caller: &Self::Caller) -> Result<(), Trailer> {
+        Ok(())
+    }
+}
+
+pub fn clock() -> Arc<FakeClock> {
+    Arc::new(FakeClock::new(UnixMs(1_760_000_000_000)))
+}

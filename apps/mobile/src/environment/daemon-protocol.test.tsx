@@ -1,19 +1,16 @@
 import {
+  createDaemonRpcClient,
   createDaemonRpcServer,
   DaemonRpcError,
   DeviceAccessService,
+  DOMAIN_CODES,
   EnvironmentService,
   RedeemGrantOutcome,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
-import { EnvironmentUpdateRequired } from "@sigo/environment/client";
-import {
-  beginProtoChannelGrant,
-  callProtoAccessOrCatalogRoute,
-} from "@sigo/environment/proto-relay";
+import { EnvironmentUpdateRequired, listTrustedDevices } from "@sigo/environment/client";
+import { beginGrantEnrollment } from "@sigo/environment/device-enrollment";
 import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root, type TestInstance } from "test-renderer";
@@ -136,13 +133,13 @@ describe("mobile Protobuf daemon protocol", () => {
   it("renders the matching update callout for update_client and update_daemon trailers", async () => {
     for (const { domainCode, action, expectedTitle, expectedBody } of [
       {
-        domainCode: UPDATE_CLIENT_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.UPDATE_CLIENT,
         action: "update_client",
         expectedTitle: "Update Sigo on this phone",
         expectedBody: "Install the latest Sigo app and reopen this computer.",
       },
       {
-        domainCode: UPDATE_DAEMON_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.UPDATE_DAEMON,
         action: "update_daemon",
         expectedTitle: "Update this computer",
         expectedBody: "sigo update",
@@ -223,7 +220,7 @@ describe("mobile Protobuf daemon protocol", () => {
     });
 
     try {
-      const enrollment = await beginProtoChannelGrant(
+      const enrollment = await beginGrantEnrollment(
         {
           key: { kty: "EC", crv: "P-256", x: "x".repeat(43), y: "y".repeat(43) },
           pin: "pin-value",
@@ -237,14 +234,9 @@ describe("mobile Protobuf daemon protocol", () => {
         enrollment.complete(pair.clientSession, "c".repeat(43), AbortSignal.timeout(5_000)),
       ).resolves.toEqual({});
 
-      const listed = await callProtoAccessOrCatalogRoute(
-        pair.clientSession,
-        "/api/devices",
-        {},
-        AbortSignal.timeout(5_000),
-      );
-      expect(listed?.status).toBe(200);
-      expect(listed?.body).toMatchObject({ currentDeviceId: deviceId, policy: "trust" });
+      await expect(
+        listTrustedDevices(createDaemonRpcClient(pair.clientSession), AbortSignal.timeout(5_000)),
+      ).resolves.toMatchObject({ currentDeviceId: deviceId, policy: "trust" });
     } finally {
       pair.close();
     }

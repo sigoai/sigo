@@ -147,7 +147,7 @@ export function DetailContent(props: DetailContentProps) {
   return (
     <TerminalScreen
       link={entry.link}
-      title={entry.title ?? entry.link.reference.address}
+      title={entry.title ?? entry.link.reference.terminalId}
       place={entry.place}
       active={foregroundActive && isTop && !pushPending}
       resume={resume}

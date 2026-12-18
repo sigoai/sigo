@@ -19,6 +19,10 @@ import {
   type UpstreamRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import {
+  encodeOpenHeader,
+  METHOD_TERMINAL_RECORDS,
+} from "../../packages/daemon-protocol/src/index.ts";
+import {
   aggregateTreeMemory,
   collectProcessTree,
   parsePsSnapshot,
@@ -32,7 +36,7 @@ import {
   type ProcessMemorySample,
 } from "../bench/host-daemon-memory-metrics.ts";
 import {
-  openTestStream,
+  openTestChannel,
   type EnvironmentTarget,
   type TestEnvironmentChannel,
   type TestDevice,
@@ -428,34 +432,40 @@ export async function openMeasuredRelayChannel(
   _session?: TestEnvironmentChannel,
 ): Promise<MeasuredRecordsChannel> {
   // Always open a fresh Secure channel for the trusted device so restarts between scenarios never reuse a closed session.
-  const tunnel = await openTestStream(
-    target,
-    device,
-    null,
-    TERMINAL_RECORDS_PATH,
-    "interactive-terminal",
-  );
-  if (tunnel.head.status !== 200) {
-    tunnel.close();
-    throw new Error(`Relay records channel rejected with status ${tunnel.head.status}.`);
+  const { session, status } = await openTestChannel(target, device);
+  if (status.status !== "trusted") {
+    session.close();
+    throw new Error(`Relay records channel rejected with status ${status.status}.`);
   }
+  const stream = session.openStream({
+    priority: "interactive-terminal",
+    compressible: false,
+    metadata: encodeOpenHeader({
+      method: METHOD_TERMINAL_RECORDS,
+      deadlineMs: 0,
+      traceId: "",
+    }),
+  });
   let sending = Promise.resolve();
   const client = createMeasuredClient(
     {
       send(bytes) {
-        sending = sending.then(() => tunnel.send(bytes)).catch(() => undefined);
+        sending = sending.then(() => stream.send(new Uint8Array(bytes))).catch(() => undefined);
       },
       close() {
-        tunnel.close();
+        stream.reset();
+        session.close();
       },
     },
     performance.now(),
   );
   const closed = (async () => {
     try {
-      for await (const chunk of tunnel.body) client.receive(chunk);
+      for await (const chunk of stream.messages) client.receive(chunk);
     } catch {
       // Tunnel closed or disconnected.
+    } finally {
+      session.close();
     }
   })();
   return { ...client, closed };

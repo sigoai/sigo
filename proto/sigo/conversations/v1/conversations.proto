@@ -2,19 +2,31 @@ syntax = "proto3";
 
 package sigo.conversations.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/terminal.proto";
+
 // Bidirectional multiplexed Chat channel for observing and interacting with
 // Claude Code and Codex conversations running in local herdr-core terminals
 // (ADR-0012, ADR-0072, SIGO-845).
 service ConversationsService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc Channel(stream ChannelRequest) returns (stream ChannelResponse);
   // Resolves the native Unix socket caller. Available only to the local owner.
-  rpc GetCallerContext(GetCallerContextRequest) returns (GetCallerContextResponse);
+  rpc GetCallerContext(GetCallerContextRequest) returns (GetCallerContextResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_LOCAL_OWNER;
+  }
 }
 
 // Native owner-only CLI procedures. The daemon can attribute Unix socket peers
 // to a terminal and signs the Service request only after admission.
 service NativeExplainerService {
-  rpc Execute(NativeExplainerServiceExecuteRequest) returns (NativeExplainerServiceExecuteResponse);
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  rpc Execute(NativeExplainerServiceExecuteRequest) returns (NativeExplainerServiceExecuteResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
 }
 
 enum NativeExplainerAction {
@@ -40,12 +52,6 @@ message NativeExplainerServiceExecuteResponse {
   bytes result_json = 1;
 }
 
-message ConversationTerminalRef {
-  string environment_id = 1;
-  string core_id = 2;
-  string address = 3;
-}
-
 message GetCallerContextRequest {}
 
 message CallerConversation {
@@ -55,7 +61,7 @@ message CallerConversation {
 
 message GetCallerContextResponse {
   string environment_id = 1;
-  optional ConversationTerminalRef terminal = 2;
+  optional sigo.terminals.v1.TerminalRef terminal = 2;
   optional CallerConversation conversation = 3;
   optional string account_id = 4;
   optional string service_origin = 5;
@@ -83,7 +89,7 @@ message ConversationResume {
 }
 
 message OpenConversation {
-  ConversationTerminalRef reference = 1;
+  sigo.terminals.v1.TerminalRef reference = 1;
   optional ConversationResume resume = 2;
 }
 
@@ -403,10 +409,10 @@ enum UnavailableReason {
   UNAVAILABLE_REASON_NOT_AGENT_TERMINAL = 1;
   UNAVAILABLE_REASON_UNSUPPORTED_AGENT = 2;
   UNAVAILABLE_REASON_NO_FOREGROUND_PROCESS = 3;
-  UNAVAILABLE_REASON_NO_SESSION_FOR_PID = 4;
-  UNAVAILABLE_REASON_INVALID_SESSION_FILE = 5;
+  UNAVAILABLE_REASON_NO_CONVERSATION_FOR_PID = 4;
+  UNAVAILABLE_REASON_INVALID_TRANSCRIPT_FILE = 5;
   UNAVAILABLE_REASON_TRANSCRIPT_NOT_FOUND = 6;
-  UNAVAILABLE_REASON_REMOTE_MACHINE = 7;
+  UNAVAILABLE_REASON_MACHINE_TARGET = 7;
   UNAVAILABLE_REASON_UNSUPPORTED_AGENT_VERSION = 8;
   UNAVAILABLE_REASON_UNREADABLE_TRANSCRIPT = 9;
   // Retired by ADR-0086; kept on wire for buf FILE compatibility.
@@ -437,7 +443,7 @@ enum ChannelEndReason {
   CHANNEL_END_REASON_UNSPECIFIED = 0;
   CHANNEL_END_REASON_PROTOCOL_ERROR = 1;
   CHANNEL_END_REASON_ACCESS_REVOKED = 2;
-  CHANNEL_END_REASON_SESSION_ENDED = 3;
+  CHANNEL_END_REASON_CONVERSATION_ENDED = 3;
   CHANNEL_END_REASON_CORE_CHANGED = 4;
   CHANNEL_END_REASON_SHUTDOWN = 5;
 }

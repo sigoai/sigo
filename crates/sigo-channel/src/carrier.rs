@@ -2,6 +2,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
+use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc};
 
@@ -65,7 +66,7 @@ impl CarrierCloser {
     pub fn close(&self, reason: impl Into<String>) {
         let msg = reason.into();
         let should_fire = {
-            let mut guard = self.inner.reason.lock().expect("close lock poisoned");
+            let mut guard = self.inner.reason.lock_unpoisoned();
             if guard.is_some() {
                 false
             } else {
@@ -74,13 +75,7 @@ impl CarrierCloser {
             }
         };
         if should_fire {
-            if let Some(cb) = self
-                .inner
-                .on_close
-                .lock()
-                .expect("cb lock poisoned")
-                .as_ref()
-            {
+            if let Some(cb) = self.inner.on_close.lock_unpoisoned().as_ref() {
                 cb(&msg);
             }
             self.inner.notify.notify_waiters();
@@ -88,19 +83,11 @@ impl CarrierCloser {
     }
 
     pub fn closed_reason(&self) -> Option<String> {
-        self.inner
-            .reason
-            .lock()
-            .expect("close lock poisoned")
-            .clone()
+        self.inner.reason.lock_unpoisoned().clone()
     }
 
     pub fn is_closed(&self) -> bool {
-        self.inner
-            .reason
-            .lock()
-            .expect("close lock poisoned")
-            .is_some()
+        self.inner.reason.lock_unpoisoned().is_some()
     }
 
     pub async fn closed(&self) -> String {
@@ -169,7 +156,7 @@ impl CarrierSender for MemorySender {
             }
             let len = frame.len();
             {
-                let mut bytes = self.peer_queued_bytes.lock().expect("queue lock poisoned");
+                let mut bytes = self.peer_queued_bytes.lock_unpoisoned();
                 if *bytes + len > MAX_QUEUED_FRAME_BYTES {
                     self.closer.close("Invalid or excessive carrier frames.");
                     return Err(MuxError::SessionClosed(
@@ -212,7 +199,7 @@ impl CarrierReceiver for MemoryReceiver {
                         )
                     })?;
                     {
-                        let mut bytes = self.queued_bytes.lock().expect("queue lock poisoned");
+                        let mut bytes = self.queued_bytes.lock_unpoisoned();
                         *bytes = bytes.saturating_sub(frame.len());
                     }
                     if frame.is_empty() || frame.len() > self.max_frame_size {

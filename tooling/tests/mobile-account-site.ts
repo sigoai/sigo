@@ -338,7 +338,7 @@ async function printAddPhoneLink(bearer: string) {
     })
   ).json()) as { token: string };
   const access = new Access(stateDir);
-  const { ticket } = access.issueTicket();
+  const { code } = access.issueAddDeviceCode();
   access.close();
   const link = addDeviceLink({
     service: front,
@@ -346,7 +346,7 @@ async function printAddPhoneLink(bearer: string) {
     fingerprint: createHash("sha256")
       .update(Buffer.from(computer.publicKey, "base64url"))
       .digest("base64url"),
-    ticket,
+    code,
     login: login.token,
     account: "Ada Lovelace",
     provider: "github",

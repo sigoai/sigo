@@ -155,26 +155,26 @@ async function signedRequest(
 
 function entry(
   environmentId: string,
-  address: string,
-  state: "blocked" | "working" | "done",
+  terminalId: string,
+  state: "needs_you" | "in_progress" | "done",
 ): InboxEntry {
-  const reference = { environmentId, coreId: "core", address };
+  const reference = { environmentId, coreId: "core", terminalId };
   const since = Date.now();
   const request: InboxRequest = { reference, createdAt: 1, turn: 1, blockedAt: since };
   return {
     reference,
-    group: state === "blocked" ? "attention" : state === "working" ? "active" : "done",
+    group: state === "needs_you" ? "attention" : state === "in_progress" ? "active" : "done",
     state,
     title: SECRET_TITLE,
     agent: null,
-    kind: state === "blocked" ? "question" : null,
-    message: state === "blocked" ? SECRET_QUESTION : null,
+    kind: state === "needs_you" ? "question" : null,
+    message: state === "needs_you" ? SECRET_QUESTION : null,
     progress: null,
     since,
     turn: 1,
     parent: null,
     cwd: null,
-    request: state === "blocked" ? request : null,
+    request: state === "needs_you" ? request : null,
     createdAt: 1,
     mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
   };
@@ -320,7 +320,7 @@ test("两台电脑汇总成一个实时活动：只发计数和密文，启动�
   });
 
   // First item needing attention: push-to-start, priority 10, sandbox host.
-  set([entry(laptop.id, "t1", "blocked")]);
+  set([entry(laptop.id, "t1", "needs_you")]);
   await expect.poll(() => apns.calls.length).toBe(1);
   const [start] = apns.calls;
   if (!start) throw new Error("Missing start push.");
@@ -405,7 +405,7 @@ test("两台电脑汇总成一个实时活动：只发计数和密文，启动�
   expect(end?.aps["dismissal-date"]).toBeTypeOf("number");
 
   // New request: trigger push-to-start again.
-  set([entry(laptop.id, "t2", "blocked"), entry(laptop.id, "t1", "done")]);
+  set([entry(laptop.id, "t2", "needs_you"), entry(laptop.id, "t1", "done")]);
   await expect.poll(() => apns.calls.length).toBe(7);
   expect(apns.calls[6]?.aps.event).toBe("start");
   expect(apns.calls[6]?.token).toBe(START_TOKEN);
@@ -423,8 +423,8 @@ test("两台电脑汇总成一个实时活动：只发计数和密文，启动�
   await scheduled(service);
   expect(apns.calls.length).toBe(8);
   set([
-    entry(laptop.id, "t3", "blocked"),
-    entry(laptop.id, "t2", "blocked"),
+    entry(laptop.id, "t3", "needs_you"),
+    entry(laptop.id, "t2", "needs_you"),
     entry(laptop.id, "t1", "done"),
   ]);
   await expect.poll(() => apns.calls.length).toBe(9);
@@ -498,16 +498,16 @@ test("电脑上报的计数：静音不计，稍后提醒中的不算等你处�
   const { service, laptop } = await fixture();
   const { source, set } = projection();
   runComputer(service, laptop, source);
-  const muted = entry(laptop.id, "t1", "blocked");
+  const muted = entry(laptop.id, "t1", "needs_you");
   muted.mark = { ...muted.mark, muted: true };
-  const snoozed = entry(laptop.id, "t2", "blocked");
+  const snoozed = entry(laptop.id, "t2", "needs_you");
   snoozed.mark = { ...snoozed.mark, snoozedUntil: Date.now() + 60_000 };
   const failed: InboxEntry = {
-    ...entry(laptop.id, "t3", "working"),
+    ...entry(laptop.id, "t3", "in_progress"),
     group: "attention",
     state: "error",
   };
-  const mutedWorking = entry(laptop.id, "t4", "working");
+  const mutedWorking = entry(laptop.id, "t4", "in_progress");
   mutedWorking.mark = { ...mutedWorking.mark, muted: true };
   const done = entry(laptop.id, "t5", "done");
   const d1 = await service.d1();
@@ -552,7 +552,7 @@ test("start 和 update 带 stale-date；登记安装的回应告诉 App 网关�
     platform: "ios",
     liveActivity: { installation, displayKey: randomBytes(32).toString("base64") },
   });
-  set([entry(laptop.id, "t1", "blocked")]);
+  set([entry(laptop.id, "t1", "needs_you")]);
   await expect.poll(() => apns.calls.length).toBe(1);
   // Gateway cannot send end if App never reported an update token: stale-date marks outdated counts as stale in the OS.
   const staleAfter = (LIVE_ACTIVITY_REPORT_TTL_MS + LIVE_ACTIVITY_IDLE_END_MS) / 1000;

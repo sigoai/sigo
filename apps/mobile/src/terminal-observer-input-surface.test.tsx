@@ -230,7 +230,7 @@ describe("one input surface: message box and direct typing (SIGO-717)", () => {
     terminalDraftTargetFromLink({
       service: new URL("https://example.test"),
       environmentId: "env",
-      reference: { environmentId: "env", coreId, address: "t1" },
+      reference: { environmentId: "env", coreId, terminalId: "t1" },
       href: `sigo://remote?environment=env&core=${coreId}&terminal=t1`,
     });
 

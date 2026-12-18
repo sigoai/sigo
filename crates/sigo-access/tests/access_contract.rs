@@ -1,0 +1,523 @@
+//! Black-box contract tests for `sigo-access` driven only through its public facade.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use sigo_access::{
+    AccessEvent, AccessManager, AccessPolicy, ApprovalDeferred, ApprovalFacts, ApprovalFuture,
+    ApprovalGatePort, ChannelGrantRedemption, ChannelGrantResult, Config, DaemonAuthorizer,
+    DeviceAccess, DeviceId, DeviceTrust, EnvironmentLink, EnvironmentPort, OfflineAccess,
+    OwnerAccess, PeerCredentials, RelayDeviceContext, SessionCaller, TicketRedemptionOutcome,
+    UnixMs, ValidatedDeviceLabel, validate_device_label, verification_code,
+};
+use sigo_channel::carrier::memory_carrier_pair;
+use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
+use sigo_protocol::access::v1::{
+    AddDeviceCodeState, CancelAddDeviceCodeRequest, CancelAddDeviceCodeResponse,
+    DeviceAccessServiceServer, GetAddDeviceCodeStatusRequest, GetAddDeviceCodeStatusResponse,
+    IssueAddDeviceCodeRequest, IssueAddDeviceCodeResponse, ListDevicesRequest, ListDevicesResponse,
+    ListOwnerDevicesRequest, ListOwnerDevicesResponse, OwnerAccessServiceServer,
+    RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse, SetOwnerPolicyRequest,
+    SetOwnerPolicyResponse, device_access_service, owner_access_service,
+};
+use sigo_rpc::{RpcClient, RpcRouter, Trailer};
+use sigo_service_client::signing::DeviceKeyJwk;
+use sigo_types::time::FakeClock;
+use uuid::Uuid;
+
+#[derive(Default)]
+struct TestEnvironment {
+    link: Mutex<Option<EnvironmentLink>>,
+    public_key: Mutex<Option<String>>,
+}
+
+impl TestEnvironment {
+    fn linked(environment_id: &str, service_origin: &str, account_id: &str) -> Self {
+        Self {
+            link: Mutex::new(Some(EnvironmentLink {
+                environment_id: environment_id.to_owned(),
+                service_origin: service_origin.to_owned(),
+                account_id: account_id.to_owned(),
+            })),
+            public_key: Mutex::new(Some("env-public-key".to_owned())),
+        }
+    }
+}
+
+impl EnvironmentPort for TestEnvironment {
+    fn environment_id(&self) -> String {
+        "env-test".to_owned()
+    }
+
+    fn environment_name(&self) -> String {
+        "Test Computer".to_owned()
+    }
+
+    fn active_link(&self) -> Option<EnvironmentLink> {
+        self.link.lock().unwrap().clone()
+    }
+
+    fn environment_public_key_b64u(&self) -> Option<String> {
+        self.public_key.lock().unwrap().clone()
+    }
+}
+
+fn temp_state_dir(prefix: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "{prefix}-{}-{}",
+        std::process::id(),
+        Uuid::new_v4()
+    ));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn manager(
+    state_dir: &Path,
+    clock: Arc<FakeClock>,
+    environment: Arc<TestEnvironment>,
+) -> AccessManager {
+    AccessManager::new(Config::new(state_dir).with_clock(clock), environment)
+}
+
+fn device_id(fill: char) -> DeviceId {
+    DeviceId::try_from(fill.to_string().repeat(64)).unwrap()
+}
+
+#[test]
+fn schema_plan_and_offline_facade_are_lazy_and_manage_policy() {
+    let dir = temp_state_dir("sigo-access-offline");
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let offline = OfflineAccess::new(Config::new(&dir).with_clock(clock));
+
+    let plan = sigo_access::schema_plan();
+    assert_eq!(plan.namespace, "access");
+    assert_eq!(plan.migrations.len(), 1);
+    assert_eq!(plan.migrations[0].version, 1);
+    assert!(AccessManager::schema_plan().namespace == "access");
+    assert!(OfflineAccess::schema_plan().namespace == "access");
+
+    assert_eq!(offline.policy(), AccessPolicy::Trust);
+    assert!(offline.list_devices().is_empty());
+    assert!(offline.pending_approvals().is_empty());
+    assert!(offline.revoked_devices().is_empty());
+    assert!(!dir.join("access.sqlite").exists());
+
+    offline.set_policy(AccessPolicy::Approve).unwrap();
+    assert_eq!(offline.policy(), AccessPolicy::Approve);
+    assert!(dir.join("access.sqlite").exists());
+    offline.set_policy(AccessPolicy::Trust).unwrap();
+    assert_eq!(offline.policy(), AccessPolicy::Trust);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn add_device_code_issue_redeem_replay_revocation_and_events() {
+    let dir = temp_state_dir("sigo-access-ticket");
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let env = Arc::new(TestEnvironment::default());
+    let access = manager(&dir, clock.clone(), env);
+    let offline = OfflineAccess::new(Config::new(&dir).with_clock(clock.clone()));
+
+    let issued = access.issue_add_device_code().unwrap();
+    assert_eq!(issued.code.len(), 43);
+    assert_eq!(issued.expires_at, UnixMs(1_000_000 + 5 * 60 * 1000));
+
+    let first = device_id('a');
+    let second = device_id('b');
+    let label = ValidatedDeviceLabel {
+        name: "\u{5c0f}\u{660e} iPhone".to_owned(),
+        kind: "phone".to_owned(),
+    };
+    let mut events = access.subscribe_events();
+    assert_eq!(
+        access.redeem_channel_ticket(&first, &issued.code, Some(&label)),
+        TicketRedemptionOutcome::Trusted
+    );
+    assert!(access.is_trusted(&first));
+    assert_eq!(access.check_device_trust(&first), DeviceTrust::Trusted);
+    assert_eq!(access.trusted_device_ids(), vec![first.clone()]);
+    assert_eq!(
+        access.device_enrollment(&first),
+        Some(Some(UnixMs(1_000_000)))
+    );
+    let listed = access.list_trusted_devices();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, first);
+    assert_eq!(listed[0].name.as_deref(), Some("\u{5c0f}\u{660e} iPhone"));
+    assert_eq!(listed[0].kind.as_deref(), Some("phone"));
+    assert_eq!(listed[0].added_via, "ticket");
+    assert!(listed[0].confirmed);
+
+    let watch = access.watch_device(&first);
+    assert!(access.online_device_ids().contains(&first));
+    assert!(!watch.is_revoked());
+
+    // The same Add-device code is single-use.
+    assert_eq!(
+        access.redeem_channel_ticket(&second, &issued.code, None),
+        TicketRedemptionOutcome::Invalid
+    );
+
+    // Revocation emits DeviceRevoked and wakes live watches immediately.
+    assert!(access.revoke_known_device(&first).unwrap());
+    assert!(watch.is_revoked());
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(1), events.recv())
+            .await
+            .unwrap()
+            .unwrap(),
+        AccessEvent::DeviceRevoked(first.clone())
+    );
+    assert_eq!(access.check_device_trust(&first), DeviceTrust::Revoked);
+    assert!(!access.is_trusted(&first));
+    assert!(access.watch_device(&first).is_revoked());
+    assert!(access.online_device_ids().is_empty());
+
+    // An unknown device cannot be revoked as a known device.
+    assert!(!access.revoke_known_device(&second).unwrap());
+    assert_eq!(access.check_device_trust(&second), DeviceTrust::Untrusted);
+
+    // A revoked device cannot redeem a fresh code and does not consume it.
+    let fresh = access.issue_add_device_code().unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&first, &fresh.code, None),
+        TicketRedemptionOutcome::Revoked
+    );
+    assert_eq!(
+        access.redeem_channel_ticket(&second, &fresh.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+
+    // Offline facade exposes the same owner snapshot without storage types.
+    let snapshot = offline.owner_devices();
+    assert_eq!(snapshot.policy, AccessPolicy::Trust);
+    assert_eq!(snapshot.devices.len(), 1);
+    assert_eq!(snapshot.devices[0].id, second);
+    assert_eq!(snapshot.revoked.len(), 1);
+    assert_eq!(snapshot.revoked[0].id, first);
+    assert!(offline.is_trusted(&second));
+    assert!(offline.restore_device(&first).unwrap());
+    assert_eq!(offline.check_device_trust(&first), DeviceTrust::Untrusted);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn add_device_code_expiry_cancel_and_offline_mutations() {
+    let dir = temp_state_dir("sigo-access-expiry");
+    let clock = Arc::new(FakeClock::new(UnixMs(5_000_000)));
+    let env = Arc::new(TestEnvironment::default());
+    let access = manager(&dir, clock.clone(), env);
+    let offline = OfflineAccess::new(Config::new(&dir).with_clock(clock.clone()));
+
+    let expiring = access.issue_add_device_code().unwrap();
+    clock.advance(Duration::from_millis(5 * 60 * 1000 + 1));
+    assert_eq!(
+        access.redeem_channel_ticket(&device_id('c'), &expiring.code, None),
+        TicketRedemptionOutcome::Invalid
+    );
+
+    // Offline approve/deny/confirm/revoke/restore operate on real rows.
+    let dev = device_id('d');
+    let code = access.issue_add_device_code().unwrap();
+    assert_eq!(
+        access.redeem_channel_ticket(&dev, &code.code, None),
+        TicketRedemptionOutcome::Trusted
+    );
+    assert!(offline.confirm_device(&dev).unwrap());
+    assert!(offline.revoke_known_device(&dev).unwrap());
+    assert_eq!(offline.check_device_trust(&dev), DeviceTrust::Revoked);
+    assert!(offline.restore_device(&dev).unwrap());
+    assert_eq!(offline.check_device_trust(&dev), DeviceTrust::Untrusted);
+    assert!(!offline.deny_device(&dev).unwrap());
+    assert!(!offline.approve_device(&dev, None).unwrap());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[tokio::test]
+async fn grant_redemption_rejects_bad_commitment_link_and_grant() {
+    let dir = temp_state_dir("sigo-access-grant");
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let unlinked = Arc::new(TestEnvironment::default());
+    let access = manager(&dir, Arc::clone(&clock), Arc::clone(&unlinked));
+    let public_key = [4u8; 65];
+    let first = device_id('a');
+
+    let result = access
+        .redeem_channel_grant(ChannelGrantRedemption {
+            device_id: &first,
+            device_public_key: &public_key,
+            environment_key_b64u: "env-key",
+            challenge: "challenge",
+            commitment: "not-the-commitment",
+            grant_jwt: "not-a-jwt",
+            nonce: "0123456789abcdef0123456789abcdef",
+            label: None,
+        })
+        .await;
+    assert!(matches!(result, ChannelGrantResult::InvalidGrant));
+
+    let dir2 = temp_state_dir("sigo-access-grant-linked");
+    let linked = Arc::new(TestEnvironment::linked(
+        "env-id",
+        "http://127.0.0.1:1",
+        "acct-1",
+    ));
+    let access = manager(&dir2, clock, linked);
+    let result = access
+        .redeem_channel_grant(ChannelGrantRedemption {
+            device_id: &first,
+            device_public_key: &public_key,
+            environment_key_b64u: "env-key",
+            challenge: "challenge",
+            commitment: "not-the-commitment",
+            grant_jwt: "not-a-jwt",
+            nonce: "0123456789abcdef0123456789abcdef",
+            label: None,
+        })
+        .await;
+    assert!(matches!(result, ChannelGrantResult::InvalidGrant));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&dir2);
+}
+
+struct AllowImmediateGate;
+
+impl ApprovalGatePort for AllowImmediateGate {
+    fn admit(
+        &self,
+        _peer: PeerCredentials,
+        _facts: ApprovalFacts,
+        immediate: ApprovalFuture<Result<bool, Trailer>>,
+        _deferred: ApprovalDeferred,
+    ) -> ApprovalFuture<Result<bool, Trailer>> {
+        immediate
+    }
+}
+
+fn spawn_router(
+    router: Arc<RpcRouter<DaemonAuthorizer>>,
+    session: MuxSession,
+    caller: Arc<SessionCaller>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        while let Some(stream) = session.accept_stream().await {
+            let router = Arc::clone(&router);
+            let caller = Arc::clone(&caller);
+            tokio::spawn(async move {
+                router.dispatch_stream(stream, &caller).await;
+            });
+        }
+    })
+}
+
+#[tokio::test]
+async fn generated_owner_and_device_access_services_drive_facade_ports() {
+    let dir = temp_state_dir("sigo-access-rpc");
+    let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
+    let env = Arc::new(TestEnvironment::default());
+    let access = manager(&dir, clock, env);
+    let router = Arc::new(
+        RpcRouter::new(DaemonAuthorizer::new(access.clone(), false))
+            .with_service(OwnerAccessServiceServer::new(OwnerAccess::new(
+                access.clone(),
+                Arc::new(AllowImmediateGate),
+            )))
+            .with_service(DeviceAccessServiceServer::new(DeviceAccess::new(
+                access.clone(),
+            ))),
+    );
+
+    let (client_carrier, server_carrier) = memory_carrier_pair(65_536);
+    let server_session = MuxSession::open_local(
+        server_carrier,
+        SessionRole::Responder,
+        SessionOptions::default(),
+    );
+    let client_session = MuxSession::open_local(
+        client_carrier,
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    );
+    let owner_task = spawn_router(
+        Arc::clone(&router),
+        server_session,
+        Arc::new(SessionCaller::Local(PeerCredentials::loopback_owner(0))),
+    );
+    let owner_rpc = RpcClient::new(client_session.clone());
+
+    let issued: IssueAddDeviceCodeResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
+            &IssueAddDeviceCodeRequest {},
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(issued.code.len(), 43);
+    assert_eq!(issued.environment_id, "env-test");
+    assert_eq!(issued.environment_name, "Test Computer");
+    assert_eq!(issued.expires_at_ms, 1_300_000);
+
+    let waiting: GetAddDeviceCodeStatusResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+            &GetAddDeviceCodeStatusRequest {
+                code: issued.code.clone(),
+            },
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(waiting.state, AddDeviceCodeState::Waiting as i32);
+
+    let cancelled: CancelAddDeviceCodeResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::CANCEL_ADD_DEVICE_CODE,
+            &CancelAddDeviceCodeRequest {
+                code: issued.code.clone(),
+            },
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert!(cancelled.done);
+    let expired: GetAddDeviceCodeStatusResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
+            &GetAddDeviceCodeStatusRequest { code: issued.code },
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(expired.state, AddDeviceCodeState::Expired as i32);
+
+    // The approval gate port is invoked by owner policy changes.
+    let policy: SetOwnerPolicyResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::SET_OWNER_POLICY,
+            &SetOwnerPolicyRequest {
+                policy: "approve".to_owned(),
+            },
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(policy.policy, "approve");
+    let policy: SetOwnerPolicyResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::SET_OWNER_POLICY,
+            &SetOwnerPolicyRequest {
+                policy: "trust".to_owned(),
+            },
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(policy.policy, "trust");
+
+    let fresh: IssueAddDeviceCodeResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
+            &IssueAddDeviceCodeRequest {},
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    let id = device_id('e');
+    let (relay_ctx, _logout_rx, _rev_rx) = RelayDeviceContext::new(
+        id.clone(),
+        [4u8; 65],
+        "env-key".to_owned(),
+        None,
+        None,
+        None,
+    );
+    let (relay_client_carrier, relay_server_carrier) = memory_carrier_pair(65_536);
+    let relay_server_session = MuxSession::open_local(
+        relay_server_carrier,
+        SessionRole::Responder,
+        SessionOptions::default(),
+    );
+    let relay_client_session = MuxSession::open_local(
+        relay_client_carrier,
+        SessionRole::Initiator,
+        SessionOptions::default(),
+    );
+    let relay_task = spawn_router(
+        Arc::clone(&router),
+        relay_server_session,
+        Arc::new(SessionCaller::Relay(relay_ctx)),
+    );
+    let relay_rpc = RpcClient::new(relay_client_session.clone());
+    let redeemed: RedeemAddDeviceCodeResponse = relay_rpc
+        .unary(
+            device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
+            &RedeemAddDeviceCodeRequest {
+                code: fresh.code,
+                device: None,
+            },
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert!(redeemed.trusted);
+
+    let listed: ListDevicesResponse = relay_rpc
+        .unary(
+            device_access_service::methods::LIST_DEVICES,
+            &ListDevicesRequest {},
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(listed.current_device_id, id.to_string());
+    assert_eq!(listed.devices.len(), 1);
+    assert!(listed.devices[0].online);
+
+    let owner_list: ListOwnerDevicesResponse = owner_rpc
+        .unary(
+            owner_access_service::methods::LIST_OWNER_DEVICES,
+            &ListOwnerDevicesRequest {},
+            Default::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(owner_list.devices.len(), 1);
+    assert_eq!(owner_list.devices[0].id, id.to_string());
+
+    relay_client_session.close("done");
+    client_session.close("done");
+    relay_task.abort();
+    owner_task.abort();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn label_and_verification_helpers_match_wire_contract() {
+    assert!(validate_device_label("  iPhone 16  ", "phone").is_some());
+    assert!(validate_device_label("   ", "phone").is_none());
+    assert!(validate_device_label("Phone", "invalid").is_none());
+    assert!(validate_device_label("two\nlines", "phone").is_none());
+    assert!(validate_device_label("hidden\u{200b}char", "phone").is_none());
+
+    let jwk = DeviceKeyJwk {
+        kty: "EC".to_owned(),
+        crv: "P-256".to_owned(),
+        x: "MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4".to_owned(),
+        y: "4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM".to_owned(),
+    };
+    let code = verification_code(
+        "env-pub-key",
+        &jwk,
+        "challenge-123456",
+        "abcdefghijklmnopqrstuvwxyz012345",
+    );
+    assert_eq!(code.len(), 9);
+    assert_eq!(&code[4..5], "-");
+}

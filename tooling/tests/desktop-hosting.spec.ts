@@ -7,7 +7,7 @@ import { expect, test, type ElectronApplication, type Page } from "@playwright/t
 import { launchDesktop } from "./desktop-fixture.ts";
 
 // Desktop protocol directly serves web build assets (SIGO-120, ADR-0011): deep-link reload gets the SPA shell and boots under CSP,
-// unknown paths under `/api/` return 4xx and not HTML, and encoded path traversal cannot read files outside the dist directory.
+// every path under `/api/` returns an empty 404, and encoded path traversal cannot read files outside the dist directory.
 // Expected values come from independent sources: CSP text copied from the pre-change private listener, and outside-dist file read from real `apps/web/package.json`.
 
 const workbench = "sigo-local://workbench/";
@@ -15,7 +15,7 @@ const apiCsp =
   "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=' 'sha256-GZaDvQqe7HN8xDq72RijckVKlF3u0b+7aKQO+6k/F6w=' 'sha256-r8ZpELWxYY/C9VyWCH0y3fEU40DHx5vtDvGvUSn7S3w='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'";
 // Page and static assets allow the loopback records channel and the default Account Service's HTTPS and WebSocket endpoints.
 // API replies keep the original security headers.
-const csp = `${apiCsp}; connect-src 'self' ws://127.0.0.1:* https://api.sigo.sh wss://api.sigo.sh;`;
+const csp = `${apiCsp}; connect-src 'self' https://api.sigo.sh wss://api.sigo.sh;`;
 // File one level above the dist directory (apps/web/dist): traversal would read it if vulnerable.
 const outside = readFileSync(
   fileURLToPath(new URL("../../apps/web/package.json", import.meta.url)),
@@ -92,7 +92,7 @@ function watchLoadFailures(page: Page) {
   return failures;
 }
 
-test("desktop protocol serves built web assets directly: deep-link reload keeps workbench SPA shell, unknown /api/ paths return 4xx, and traversal cannot escape dist @desktop", async () => {
+test("desktop protocol serves built web assets directly: deep-link reload keeps workbench SPA shell, /api/ paths return 404, and traversal cannot escape dist @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires a graphical session able to run Electron.",
@@ -114,8 +114,7 @@ test("desktop protocol serves built web assets directly: deep-link reload keeps 
     timeout: 20_000,
   });
 
-  // Main process listens on no local TCP ports: workbench API is forwarded by the protocol handler to Host daemon's loopback listener in the utility process (ADR-0014).
-  // Managed Host daemon runs in a separate utility process, not under the main process pid.
+  // Main process listens on no local TCP ports: it calls the separate Rust Host daemon process over a Unix socket (ADR-0083).
   // Playwright launches Electron with `--inspect=0 --remote-debugging-port=0`: exclude these two harness debug ports from results;
   // read port numbers from Node inspector URL and Chromium's DevToolsActivePort, and fail on any other listening port.
   const main = await app.evaluate(({ app: electronApp }) => {
@@ -182,9 +181,12 @@ test("desktop protocol serves built web assets directly: deep-link reload keeps 
   await expect(page.locator('[data-slot="sidebar-spaces"]')).toBeVisible();
   expect(failures).toEqual([]);
 
-  // `/api/` is a reserved prefix: unknown paths (including invalid computer segments, wrong methods, encoded or uppercase first segments, extra leading slashes, unknown endpoints on another computer)
-  // return 4xx with non-HTML body and security headers.
+  // `/api/` is a reserved prefix with no endpoints (ADR-0083): every path and method returns an empty 404 with security headers,
+  // including former endpoints, encoded or uppercase first segments, and extra leading slashes.
   for (const [path, method] of [
+    ["/api/terminals", "POST"],
+    ["/api/layout", "POST"],
+    ["/api/companion", "POST"],
     ["/api/not-a-route", "POST"],
     ["/api/not-a-route", "GET"],
     ["/api", "GET"],
@@ -201,10 +203,8 @@ test("desktop protocol serves built web assets directly: deep-link reload keeps 
     [`${workbench}/api/not-a-route`, "GET"],
   ] as const) {
     const reply = await probe(page, path, method);
-    expect(reply.status, `${method} ${path}`).toBeGreaterThanOrEqual(400);
-    expect(reply.status, `${method} ${path}`).toBeLessThan(500);
-    expect(reply.type, `${method} ${path}`).not.toMatch(/html/);
-    expect(reply.body, `${method} ${path}`).not.toMatch(/<html|<!doctype/i);
+    expect(reply.status, `${method} ${path}`).toBe(404);
+    expect(reply.body, `${method} ${path}`).toBe("");
     expect(reply.csp, `${method} ${path}`).toBe(apiCsp);
     expect(reply.nosniff, `${method} ${path}`).toBe("nosniff");
   }

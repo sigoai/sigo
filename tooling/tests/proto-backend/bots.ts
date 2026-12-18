@@ -1,13 +1,34 @@
+import { z } from "zod";
+
 import {
-  callProtoBotRoute,
-  mapProtoBotErrorToHttpReply,
-  openProtoBotStreamResponse,
-  PROTO_BOT_PATHS,
-} from "../../../contexts/bots/src/client/proto-bots.ts";
+  answerDecisionCard,
+  correctDelegatedAnswer,
+  createBot,
+  createBotTask,
+  deleteBot,
+  getBot,
+  getBotDocument,
+  getProofDiff,
+  listBotInbox,
+  listBots,
+  listBotTasks,
+  listDeliveryProofs,
+  markBotRead,
+  openLivePreview,
+  replyDecisionCard,
+  saveBotDocument,
+  sendBotMessage,
+  stopBotTurn,
+  streamBots,
+  submitDeliveryProof,
+  updateBot,
+  updateBotPolicy,
+  updateBotTask,
+  wakeLivePreview,
+} from "../../../contexts/bots/src/client.ts";
 import {
   answerDecisionCardRequestSchema,
-  BOT_API_PATHS,
-  botStreamRequestSchema,
+  BOT_CONVERSATION_PROTOCOL_VERSION,
   correctDelegatedAnswerRequestSchema,
   createBotRequestSchema,
   createBotTaskRequestSchema,
@@ -27,224 +48,157 @@ import {
   updateBotPolicyRequestSchema,
   updateBotRequestSchema,
   updateBotTaskRequestSchema,
+  type BotStreamEvent,
 } from "../../../contexts/bots/src/contract.ts";
 import {
+  BotsService,
   createDaemonRpcClient,
-  INVALID_REQUEST_DOMAIN_CODE,
+  DOMAIN_CODES,
+  type DaemonRpcClient,
 } from "../../../packages/daemon-protocol/src/index.ts";
-import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
-import { connectProtoLocalDaemon } from "./local-client.ts";
-import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
+import { botErrorResponse } from "./bot-errors.ts";
+import type { ProtoBackendRegistry } from "./registry.ts";
+import { BOT_API_PATHS } from "./test-paths.ts";
+import { isTestSession, registerTypedDeviceRoutes } from "./typed-device-routes.ts";
+import { registerTypedRoutes, typedRoute } from "./typed-routes.ts";
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+const anyBody = z.unknown();
+
+const BOT_ROUTES = {
+  [BOT_API_PATHS.list]: typedRoute(anyBody, (rpc, _body, signal) => listBots(rpc, signal)),
+  [BOT_API_PATHS.create]: typedRoute(createBotRequestSchema, createBot),
+  // The product always asks for its own version, so a spec that probes another one calls the RPC.
+  [BOT_API_PATHS.get]: typedRoute(
+    getBotRequestSchema,
+    async (rpc, { botId, protocolVersion = BOT_CONVERSATION_PROTOCOL_VERSION }, signal) => {
+      if (protocolVersion !== BOT_CONVERSATION_PROTOCOL_VERSION)
+        return rpc.unary(
+          BotsService.method.getBot,
+          { botId, protocolVersion },
+          signal && { signal },
+        );
+      return { ...(await getBot(rpc, botId, signal)), protocolVersion };
+    },
+  ),
+  [BOT_API_PATHS.update]: typedRoute(updateBotRequestSchema, updateBot),
+  [BOT_API_PATHS.delete]: typedRoute(deleteBotRequestSchema, (rpc, { botId }, signal) =>
+    deleteBot(rpc, botId, signal),
+  ),
+  [BOT_API_PATHS.getDocument]: typedRoute(
+    getBotDocumentRequestSchema,
+    (rpc, { botId, kind }, signal) => getBotDocument(rpc, botId, kind, signal),
+  ),
+  [BOT_API_PATHS.saveDocument]: typedRoute(
+    saveBotDocumentRequestSchema,
+    (rpc, { botId, kind, content }, signal) => saveBotDocument(rpc, botId, kind, content, signal),
+  ),
+  [BOT_API_PATHS.message]: typedRoute(sendBotMessageRequestSchema, sendBotMessage),
+  [BOT_API_PATHS.stop]: typedRoute(stopBotTurnRequestSchema, stopBotTurn),
+  [BOT_API_PATHS.markRead]: typedRoute(
+    markBotReadRequestSchema,
+    (rpc, { botId, readSeq }, signal) => markBotRead(rpc, botId, readSeq, signal),
+  ),
+  [BOT_API_PATHS.answerDecision]: typedRoute(answerDecisionCardRequestSchema, answerDecisionCard),
+  [BOT_API_PATHS.replyDecision]: typedRoute(replyDecisionCardRequestSchema, replyDecisionCard),
+  [BOT_API_PATHS.listTasks]: typedRoute(listBotTasksRequestSchema, (rpc, { botId }, signal) =>
+    listBotTasks(rpc, botId, signal),
+  ),
+  [BOT_API_PATHS.createTask]: typedRoute(createBotTaskRequestSchema, createBotTask),
+  [BOT_API_PATHS.updateTask]: typedRoute(updateBotTaskRequestSchema, updateBotTask),
+  [BOT_API_PATHS.correctDelegated]: typedRoute(
+    correctDelegatedAnswerRequestSchema,
+    correctDelegatedAnswer,
+  ),
+  [BOT_API_PATHS.updatePolicy]: typedRoute(updateBotPolicyRequestSchema, updateBotPolicy),
+  [BOT_API_PATHS.inbox]: typedRoute(anyBody, (rpc, _body, signal) => listBotInbox(rpc, signal)),
+  [BOT_API_PATHS.submitDelivery]: typedRoute(submitDeliveryProofRequestSchema, submitDeliveryProof),
+  [BOT_API_PATHS.listProofs]: typedRoute(
+    listDeliveryProofsRequestSchema,
+    (rpc, { botId, taskId }, signal) => listDeliveryProofs(rpc, botId, taskId, signal),
+  ),
+  [BOT_API_PATHS.getProofDiff]: typedRoute(getProofDiffRequestSchema, getProofDiff),
+  [BOT_API_PATHS.openPreview]: typedRoute(openLivePreviewRequestSchema, openLivePreview),
+  [BOT_API_PATHS.wakePreview]: typedRoute(
+    openLivePreviewRequestSchema,
+    (rpc, { botId, proofId }, signal) => wakeLivePreview(rpc, botId, proofId, signal),
+  ),
+};
+
+const streamRequestSchema = z.object({ botId: z.string().min(1).optional() });
+
+/** Open the product's Bot stream; a refusal before its first event becomes the response status. */
+async function openBotEvents(rpc: DaemonRpcClient, botId: string | undefined, signal: AbortSignal) {
+  const events: BotStreamEvent[] = [];
+  let wake = () => {};
+  let ended = false;
+  let failure: unknown;
+  const finished = streamBots(rpc, {
+    botId,
+    signal,
+    onEvent(event) {
+      events.push(event);
+      wake();
+    },
+  })
+    .catch((error: unknown) => {
+      failure = error;
+    })
+    .finally(() => {
+      ended = true;
+      wake();
+    });
+  const waitForChange = async () => {
+    if (events.length > 0 || ended) return;
+    await new Promise<void>((resolve) => {
+      wake = resolve;
+    });
+  };
+  await waitForChange();
+  if (events.length === 0) {
+    await finished;
+    const { status } = botErrorResponse(failure);
+    return { status, lines: (async function* () {})() };
+  }
+  async function* lines(): AsyncGenerator {
+    while (true) {
+      await waitForChange();
+      const event = events.shift();
+      if (!event) return;
+      yield event;
+    }
+  }
+  return { status: 200, lines: lines() };
 }
-
-function isSession(value: unknown): value is Session {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "openStream" in value &&
-    typeof value.openStream === "function" &&
-    "close" in value &&
-    typeof value.close === "function"
-  );
-}
-
-function validateRouteInput(path: string, body: Record<string, unknown>): boolean {
-  if (path === BOT_API_PATHS.list) return true;
-  if (path === BOT_API_PATHS.create) return createBotRequestSchema.safeParse(body).success;
-  if (path === BOT_API_PATHS.get) return getBotRequestSchema.safeParse(body).success;
-  if (path === BOT_API_PATHS.update) return updateBotRequestSchema.safeParse(body).success;
-  if (path === BOT_API_PATHS.delete) return deleteBotRequestSchema.safeParse(body).success;
-  if (path === BOT_API_PATHS.getDocument) {
-    return getBotDocumentRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.saveDocument) {
-    return saveBotDocumentRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.message) return sendBotMessageRequestSchema.safeParse(body).success;
-  if (path === BOT_API_PATHS.stop) return stopBotTurnRequestSchema.safeParse(body).success;
-  if (path === BOT_API_PATHS.markRead) return markBotReadRequestSchema.safeParse(body).success;
-  if (path === BOT_API_PATHS.answerDecision) {
-    return answerDecisionCardRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.replyDecision) {
-    return replyDecisionCardRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.listTasks) {
-    return listBotTasksRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.createTask) {
-    return createBotTaskRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.updateTask) {
-    return updateBotTaskRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.correctDelegated) {
-    return correctDelegatedAnswerRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.updatePolicy) {
-    return updateBotPolicyRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.inbox) return true;
-  if (path === BOT_API_PATHS.submitDelivery) {
-    return submitDeliveryProofRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.listProofs) {
-    return listDeliveryProofsRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.getProofDiff) {
-    return getProofDiffRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.openPreview || path === BOT_API_PATHS.wakePreview) {
-    return openLivePreviewRequestSchema.safeParse(body).success;
-  }
-  if (path === BOT_API_PATHS.stream) return botStreamRequestSchema.safeParse(body).success;
-  return false;
-}
-
-async function handleLocalOwnerBotRoute(
-  path: string,
-  context: ProtoLocalOwnerContext,
-  body: unknown,
-): Promise<Response> {
-  const payload = body === undefined ? {} : body;
-  if (!isRecord(payload) || !validateRouteInput(path, payload)) {
-    return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
-  }
-  const client = await connectProtoLocalDaemon(context.stateDirectory);
-  if (path === BOT_API_PATHS.stream) {
-    return openProtoBotStreamResponse(client.rpc, payload, context.signal, () => client.close());
-  }
-  try {
-    const result = await callProtoBotRoute(client.rpc, path, payload, context.signal);
-    return Response.json(result, { status: 200 });
-  } catch (error) {
-    const reply = mapProtoBotErrorToHttpReply(error);
-    return Response.json(reply.body, { status: reply.status });
-  } finally {
-    client.close();
-  }
-}
-
-async function dispatchBotRouteOnSession(
-  session: Session,
-  path: string,
-  body: unknown,
-  signal?: AbortSignal,
-): Promise<{ status: number; body: unknown }> {
-  const payload = body === undefined ? {} : body;
-  if (!isRecord(payload) || !validateRouteInput(path, payload)) {
-    return { status: 400, body: { error: INVALID_REQUEST_DOMAIN_CODE } };
-  }
-  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-  try {
-    const result = await callProtoBotRoute(rpc, path, payload, signal);
-    return { status: 200, body: result };
-  } catch (error) {
-    return mapProtoBotErrorToHttpReply(error);
-  } finally {
-    rpc.dispose();
-  }
-}
-
-const BOT_UNARY_ROUTES: readonly string[] = [...PROTO_BOT_PATHS];
 
 /**
- * Register Bots CRUD, Materials, durable turn, decision card, and streaming Protobuf routes onto
- * the shared proto test-helper registry (see `docs/agents/proto-test-helpers.md`).
+ * Register the Bots calls for the Local owner and Trusted devices, plus the device event stream
+ * (see `docs/agents/proto-test-helpers.md`).
  */
 export function registerProtoBotRoutes(registry: ProtoBackendRegistry): void {
-  for (const route of [...BOT_UNARY_ROUTES, BOT_API_PATHS.stream]) {
-    registry.registerLocalOwnerRoute(route, (context, body) =>
-      handleLocalOwnerBotRoute(route, context, body),
-    );
-  }
-
-  for (const route of BOT_UNARY_ROUTES) {
-    registry.registerDeviceRequestHandler(
-      route,
-      async (target, routePath, body, existingSession) => {
-        const envTarget = target as EnvironmentTarget;
-        const provided = isSession(existingSession) ? existingSession : undefined;
-        if (!provided) {
-          const temporary = await openTestChannel(envTarget, await createDevice());
-          try {
-            const reply = await dispatchBotRouteOnSession(
-              temporary.session,
-              routePath,
-              body,
-              AbortSignal.timeout(15_000),
-            );
-            return { status: reply.status, body: reply.body, session: undefined };
-          } finally {
-            temporary.session.close();
-          }
-        }
-        const reply = await dispatchBotRouteOnSession(
-          provided,
-          routePath,
-          body,
-          AbortSignal.timeout(15_000),
-        );
-        return { status: reply.status, body: reply.body, session: provided };
-      },
-    );
-  }
+  registerTypedRoutes(registry, BOT_ROUTES, botErrorResponse);
+  registerTypedDeviceRoutes(registry, BOT_ROUTES, botErrorResponse);
 
   registry.registerDeviceStreamHandler(
     BOT_API_PATHS.stream,
-    async (target, _path, body, existingSession) => {
-      const payload = body === undefined ? {} : body;
-      const envTarget = target as EnvironmentTarget;
-      const provided = isSession(existingSession) ? existingSession : undefined;
-      const temporary = provided
+    async (target, _path, body, existing) => {
+      const request = streamRequestSchema.safeParse(body ?? {});
+      if (!request.success) throw new Error(DOMAIN_CODES.INVALID_REQUEST);
+      const temporary = isTestSession(existing)
         ? undefined
-        : await openTestChannel(envTarget, await createDevice());
-      const session = provided ?? temporary!.session;
+        : await openTestChannel(target as EnvironmentTarget, await createDevice());
+      const session = isTestSession(existing) ? existing : temporary!.session;
       const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
       const controller = new AbortController();
-      let closed = false;
-      const cleanup = () => {
-        if (closed) return;
-        closed = true;
-        rpc.dispose();
-        temporary?.session.close();
-      };
-      const response = await openProtoBotStreamResponse(
-        rpc,
-        isRecord(payload) ? payload : {},
-        AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]),
-        cleanup,
-      );
-      async function* lines() {
-        let pending = "";
-        const decode = new TextDecoder();
-        const reader = response.body?.getReader();
-        try {
-          if (!reader) return;
-          while (true) {
-            const chunk = await reader.read();
-            if (chunk.done) break;
-            pending += decode.decode(chunk.value, { stream: true });
-            for (let end = pending.indexOf("\n"); end !== -1; end = pending.indexOf("\n")) {
-              yield JSON.parse(pending.slice(0, end)) as unknown;
-              pending = pending.slice(end + 1);
-            }
-          }
-        } finally {
-          await reader?.cancel();
-          cleanup();
-        }
-      }
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)]);
+      const { status, lines } = await openBotEvents(rpc, request.data.botId, signal);
       return {
-        status: response.status,
-        lines: lines(),
-        close: () => {
+        status,
+        lines,
+        close() {
           controller.abort();
-          cleanup();
+          rpc.dispose();
+          temporary?.session.close();
         },
       };
     },

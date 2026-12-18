@@ -3,9 +3,15 @@ syntax = "proto3";
 package sigo.files.v1;
 
 import "sigo/files/v1/files.proto";
+import "sigo/rpc/v1/rpc.proto";
 
 service SourceComparisonService {
-  rpc AuthorizeFollowUp(AuthorizeFollowUpRequest) returns (AuthorizeFollowUpResponse);
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
+  rpc AuthorizeFollowUp(AuthorizeFollowUpRequest) returns (AuthorizeFollowUpResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_TRUSTED_RELAY_DEVICE;
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
   rpc ProbeFollowUpResponder(ProbeFollowUpResponderRequest) returns (ProbeFollowUpResponderResponse);
   rpc CompareSources(CompareSourcesRequest) returns (CompareSourcesResponse);
   rpc ReadSourceDiff(ReadSourceDiffRequest) returns (ReadSourceDiffResponse);
@@ -80,7 +86,7 @@ enum FollowUpResponderKind {
 message ProbeFollowUpResponderRequest {
   string operation_id = 1;
   string core_id = 2;
-  string terminal_address = 3;
+  string terminal_id = 3;
   string agent = 4;
   string conversation_id = 5;
 }

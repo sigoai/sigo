@@ -1,18 +1,13 @@
-import {
-  CONVERSATIONS_CHANNEL_PATH,
-  CONVERSATIONS_CHANNEL_PROTOCOL,
-  decodeConversationsResponse,
-  type ConversationsResponse,
-} from "../../contexts/conversations/src/contract.ts";
-import {
-  openTestStream,
-  type EnvironmentTarget,
-  type TestDevice,
-  type TestEnvironmentChannel,
+import type { ConversationsChannelRequest } from "../../contexts/conversations/src/client/conversations-client-types.ts";
+import type { ConversationsResponse } from "../../contexts/conversations/src/contract.ts";
+import type {
+  EnvironmentTarget,
+  TestDevice,
+  TestEnvironmentChannel,
 } from "./environment-client.ts";
-import { defaultProtoBackendRegistry, isProtoTestBackend } from "./proto-backend/index.ts";
+import { defaultProtoBackendRegistry } from "./proto-backend/index.ts";
 
-// Node-side Chat channel helpers: Host daemon loopback WebSocket and the Relay streaming tunnel (ADR-0012, SIGO-490).
+// Node-side Chat channel helpers: `ConversationsService/Channel` over Host daemon's loopback WebSocket and over Relay.
 
 export const FAKE_CLAUDE_SESSION_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -96,7 +91,7 @@ for line in sys.stdin:
 export interface TestConversationsChannel {
   /** Every server message received so far, in order. */
   readonly frames: readonly ConversationsResponse[];
-  send(frame: unknown): void;
+  send(request: ConversationsChannelRequest): void;
   close(): void;
 }
 
@@ -104,98 +99,23 @@ export async function openLoopbackConversationsChannel(
   origin: string,
   cookie: string | undefined,
 ): Promise<{ status: number; channel?: TestConversationsChannel }> {
-  if (isProtoTestBackend()) {
-    return (await defaultProtoBackendRegistry.openLoopbackConversations(origin, cookie)) as {
-      status: number;
-      channel?: TestConversationsChannel;
-    };
-  }
-  const url = new URL(CONVERSATIONS_CHANNEL_PATH, origin);
-  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  const socket = new WebSocket(url, {
-    protocols: [CONVERSATIONS_CHANNEL_PROTOCOL],
-    headers: { Origin: origin, ...(cookie ? { Cookie: cookie } : {}) },
-  } as unknown as string[]);
-  socket.binaryType = "arraybuffer";
-  const frames: ConversationsResponse[] = [];
-  socket.addEventListener("message", (event) => {
-    const data = event.data;
-    const frame = decodeConversationsResponse(
-      data instanceof ArrayBuffer ? new Uint8Array(data) : String(data),
-    );
-    if (!frame) throw new Error("Chat channel sent an invalid frame.");
-    frames.push(frame);
-  });
-  const opened = await new Promise<boolean>((resolve) => {
-    socket.addEventListener("open", () => resolve(true), { once: true });
-    socket.addEventListener("error", () => resolve(false), { once: true });
-    socket.addEventListener("close", () => resolve(false), { once: true });
-  });
-  if (!opened) return { status: 403 };
-  return {
-    status: 200,
-    channel: {
-      frames,
-      send: (frame) => socket.send(new TextEncoder().encode(JSON.stringify(frame))),
-      close: () => socket.close(),
-    },
+  return (await defaultProtoBackendRegistry.openLoopbackConversations(origin, cookie)) as {
+    status: number;
+    channel?: TestConversationsChannel;
   };
 }
 
-/** Open the Chat channel over the Relay end-to-end encrypted streaming tunnel as a Trusted device. */
+/** Open the Chat channel over Relay as a Trusted device. */
 export async function openRelayConversationsChannel(
   target: EnvironmentTarget,
   device: TestDevice | null,
   session: TestEnvironmentChannel | null,
   proof?: unknown,
 ): Promise<{ status: number; channel?: TestConversationsChannel & { ended: Promise<void> } }> {
-  if (isProtoTestBackend()) {
-    return (await defaultProtoBackendRegistry.openRelayConversations(
-      target,
-      device,
-      session,
-      proof,
-    )) as { status: number; channel?: TestConversationsChannel & { ended: Promise<void> } };
-  }
-  const stream = await openTestStream(
+  return (await defaultProtoBackendRegistry.openRelayConversations(
     target,
     device,
     session,
-    CONVERSATIONS_CHANNEL_PATH,
-    "metadata",
     proof,
-  );
-
-  if (stream.head.status !== 200) {
-    stream.close();
-    return { status: stream.head.status };
-  }
-  const frames: ConversationsResponse[] = [];
-  const decoder = new TextDecoder();
-  const ended = (async () => {
-    try {
-      for await (const chunk of stream.body) {
-        const frame = decodeConversationsResponse(decoder.decode(chunk));
-        if (!frame) throw new Error("Chat channel sent an invalid frame.");
-        frames.push(frame);
-      }
-    } catch {
-      // Secure channel stream closed or interrupted.
-    }
-  })();
-  let sendChain = Promise.resolve();
-  return {
-    status: 200,
-    channel: {
-      frames,
-      ended,
-      send: (frame) => {
-        const bytes = new TextEncoder().encode(JSON.stringify(frame));
-        sendChain = sendChain.then(() => stream.send(bytes)).catch(() => undefined);
-      },
-      close: () => {
-        stream.close();
-      },
-    },
-  };
+  )) as { status: number; channel?: TestConversationsChannel & { ended: Promise<void> } };
 }

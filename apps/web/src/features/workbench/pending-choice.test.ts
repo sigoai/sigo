@@ -20,7 +20,7 @@ import {
   type WindowSceneTarget,
 } from "./window-scene.ts";
 
-const reference = { environmentId: "env", coreId: "core", address: "t1" };
+const reference = { environmentId: "env", coreId: "core", terminalId: "t1" };
 const space = { environmentId: "env", coreId: "core", spaceId: "s1" };
 const workbench = { kind: "workbench", ...space, tabId: "b" } as const;
 
@@ -66,7 +66,7 @@ describe("inboxRowSelected", () => {
 
   it("点了终端后只高亮它，旧的当前行让出底色", () => {
     expect(inboxRowSelected(pending, reference, false)).toBe(true);
-    expect(inboxRowSelected(pending, { ...reference, address: "t2" }, true)).toBe(false);
+    expect(inboxRowSelected(pending, { ...reference, terminalId: "t2" }, true)).toBe(false);
   });
 
   it("点了工作区时 Inbox 不高亮任何行", () => {

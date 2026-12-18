@@ -18,7 +18,6 @@ import { Alert, Linking } from "react-native";
 import type { Computer } from "../account/use-computers.ts";
 import { AddProviderSheet, type AddProviderInitialStep } from "../bots/add-provider/index.ts";
 import { useAccountBots } from "../bots/use-account-bots.ts";
-import { createMobileBotTransport } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { useSheetWith } from "../ui/index.ts";
 import { buildRowsForComputer, formatComputerHeaderName } from "./models-screen-summary.ts";
@@ -75,7 +74,7 @@ export function ModelsScreen({
         return {
           environmentId: computer.id,
           queryKey: connection.id,
-          transport: createMobileBotTransport(connection),
+          rpc: connection.rpc,
         };
       }),
     );
@@ -90,7 +89,7 @@ export function ModelsScreen({
       readonly codingPlan: CliSubscriptionKind;
     }) => {
       const connection = relayConnectionFor(service, input.environmentId);
-      const started = await startCodingPlanSignIn(createMobileBotTransport(connection), {
+      const started = await startCodingPlanSignIn(connection.rpc, {
         codingPlan: input.codingPlan,
       });
       return {

@@ -84,7 +84,7 @@ function seedCache() {
   mkdirSync(cacheDir, { recursive: true, mode: 0o700 });
   chmodSync(cacheDir, 0o700);
 
-  // Seed scope, computers, remote agents, and local agents matching crates/sigo/src/completion.rs.
+  // Seed scope, computers, remote agents, and local agents matching crates/sigo-cli/src/completion.rs.
   writeCacheJson(cacheDir, hashedCacheFile("scope", [scope.service]), {
     accountId: scope.accountId,
     receiptId: scope.receiptId,
@@ -141,7 +141,7 @@ function seedCache() {
   }
   chmodSync(envDbPath, 0o600);
 
-  // Seed workspace-replica.sqlite matching crates/sigo-daemon/src/workspace_replica/store.rs.
+  // Seed workspace-replica.sqlite matching crates/sigo-workspace-replica/src/store.
   const replicaDbPath = join(state, "workspace-replica.sqlite");
   {
     using replicaDb = new DatabaseSync(replicaDbPath);

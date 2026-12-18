@@ -206,7 +206,7 @@ async function createLocalChannel(): Promise<LocalChannel> {
     },
     mount(reference, visible, onEvent, options) {
       const id = nextMount++;
-      mounts.push({ address: reference.address, mountId: id });
+      mounts.push({ address: reference.terminalId, mountId: id });
       lifecycle?.push({ kind: "mount", mountId: id });
       listeners.set(id, onEvent);
       mountRoutes.set(id, reference.environmentId);
@@ -217,19 +217,19 @@ async function createLocalChannel(): Promise<LocalChannel> {
         ...options,
         environmentId: reference.environmentId,
         coreId: reference.coreId,
-        address: reference.address,
+        address: reference.terminalId,
       });
       return {
         id,
         take(cols, rows) {
           const takeId = nextTake++;
-          takes.push({ address: reference.address, cols, rows });
+          takes.push({ address: reference.terminalId, cols, rows });
           post({ t: "take", mountId: id, takeId, cols, rows });
           return takeId;
         },
         presize(cols, rows) {
           const takeId = nextTake++;
-          presizes.push({ address: reference.address, cols, rows });
+          presizes.push({ address: reference.terminalId, cols, rows });
           post({ t: "take", mountId: id, takeId, cols, rows });
           return takeId;
         },

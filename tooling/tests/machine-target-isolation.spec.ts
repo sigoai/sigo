@@ -225,7 +225,7 @@ test("隔离多目标场景：切断机器 A 只隔离自身，本机与机器 B
     expect(
       dropSnap.directory.cores
         .find((c) => c.coreId === "machine-a")
-        ?.terminals.map((t) => t.address),
+        ?.terminals.map((t) => t.terminalId),
     ).toEqual(["t1"]);
 
     // 2. Machine A's page shows only its own lost state and pauses its Pane, keeping the last frame without showing a global lost banner.
@@ -301,7 +301,7 @@ test("隔离多目标场景：切断机器 A 只隔离自身，本机与机器 B
           const alpha = snap?.machines.find((m) => m.id === "machine-a");
           const addrs = snap?.directory.cores
             .find((c) => c.coreId === "machine-a")
-            ?.terminals.map((t) => t.address);
+            ?.terminals.map((t) => t.terminalId);
           return (
             alpha?.state === "connected" && alpha.generation === 2 && Boolean(addrs?.includes("t2"))
           );
@@ -418,7 +418,7 @@ test("同址/同名机器目标永久身份变化时标为 identity_mismatch，�
     expect(
       mismatchSnap.directory.cores
         .find((c) => c.coreId === "machine-a")
-        ?.terminals.map((t) => ({ address: t.address, name: t.name })),
+        ?.terminals.map((t) => ({ address: t.terminalId, name: t.name })),
     ).toEqual([{ address: "t1", name: "alpha-shell" }]);
 
     // Sidebar, main area, and Pane explicitly indicate the identity change without offering a misleading Retry button.

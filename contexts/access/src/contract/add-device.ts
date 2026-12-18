@@ -4,21 +4,21 @@ import { z } from "zod";
 
 import { deviceKindSchema, deviceLabelSchema, token } from "./device.ts";
 
-// AddDeviceTicket: one-time credential issued locally by the Environment and redeemed by scanning ("Add phone" QR code).
+// Add-device code: one-time credential issued locally by the Environment and redeemed by scanning ("Add phone" QR code).
 
 /** QR code is valid for 5 minutes. */
-export const ADD_DEVICE_TICKET_LIFETIME_MS: number = 5 * 60 * 1000;
+export const ADD_DEVICE_CODE_LIFETIME_MS: number = 5 * 60 * 1000;
 
-/** Redeem a one-time ticket over the Secure channel. The new device becomes Trusted immediately. */
-export const channelTicketSchema: z.ZodObject<
-  { ticket: z.ZodString; device: z.ZodOptional<typeof deviceLabelSchema> },
+/** Redeem a one-time Add-device code over the Secure channel. The new device becomes Trusted immediately. */
+export const addDeviceCodeRedemptionSchema: z.ZodObject<
+  { code: z.ZodString; device: z.ZodOptional<typeof deviceLabelSchema> },
   z.core.$strict
-> = z.strictObject({ ticket: token, device: deviceLabelSchema.optional() });
-export type ChannelTicket = z.infer<typeof channelTicketSchema>;
-export type TicketRejection = "invalid_ticket" | "device_revoked";
+> = z.strictObject({ code: token, device: deviceLabelSchema.optional() });
+export type AddDeviceCodeRedemption = z.infer<typeof addDeviceCodeRedemptionSchema>;
+export type AddDeviceCodeRejection = "invalid_ticket" | "device_revoked";
 
-/** Environment checks a ticket it issued locally: waiting to be scanned, redeemed by a device, or expired (including cancelled). */
-export const ticketStatusSchema: z.ZodDiscriminatedUnion<
+/** Environment checks an Add-device code it issued locally: waiting to be scanned, redeemed by a device, or expired (including cancelled). */
+export const addDeviceCodeStatusSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{ state: z.ZodLiteral<"waiting">; expiresAt: z.ZodNumber }>,
     z.ZodObject<{
@@ -39,11 +39,11 @@ export const ticketStatusSchema: z.ZodDiscriminatedUnion<
   }),
   z.object({ state: z.literal("expired") }),
 ]);
-export type TicketStatus = z.infer<typeof ticketStatusSchema>;
+export type AddDeviceCodeStatus = z.infer<typeof addDeviceCodeStatusSchema>;
 
 /**
  * Contents of the AddDevice QR code: Service, Environment, Environment public key fingerprint
- * (`environmentKeyFingerprint`), AddDeviceTicket, one-time Account login handoff credential, and
+ * (`environmentKeyFingerprint`), one-time Add-device code, one-time Account login handoff credential, and
  * display fields (Account name, sign-in provider, Computer name, and Computer count) shown on the
  * scanner's confirmation page. Display fields only help the user recognize "is this my computer" and
  * play no part in trust decisions.
@@ -52,7 +52,7 @@ export const addDeviceCodeSchema: z.ZodObject<{
   service: z.ZodString;
   environmentId: z.ZodString;
   fingerprint: z.ZodString;
-  ticket: z.ZodString;
+  code: z.ZodString;
   login: z.ZodString;
   account: z.ZodString;
   provider: z.ZodOptional<z.ZodEnum<{ github: "github"; google: "google"; apple: "apple" }>>;
@@ -62,7 +62,7 @@ export const addDeviceCodeSchema: z.ZodObject<{
   service: z.string().refine((value) => readRelayOrigin(value)?.origin === value),
   environmentId: z.string().refine(isRelayId),
   fingerprint: token,
-  ticket: token,
+  code: token,
   login: token,
   account: z
     .string()
@@ -90,7 +90,7 @@ export function addDeviceLink(code: AddDeviceCode): string {
     s: code.service,
     e: code.environmentId,
     k: code.fingerprint,
-    t: code.ticket,
+    t: code.code,
     l: code.login,
     a: code.account,
   });
@@ -115,7 +115,7 @@ export function readAddDeviceLink(link: string): AddDeviceCode | undefined {
     service: read("s"),
     environmentId: read("e"),
     fingerprint: read("k"),
-    ticket: read("t"),
+    code: read("t"),
     login: read("l"),
     account: read("a"),
     provider: read("p"),

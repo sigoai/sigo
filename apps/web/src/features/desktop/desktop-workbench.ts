@@ -21,7 +21,7 @@ import { z } from "zod";
  * shell capabilities (title bar, menu shortcut interception, launch at login, Host daemon process lifecycle)
  * and the Desktop Account session kept in the main process (PKCE + deep-link sign-in; the Account bearer
  * token never leaves the main process and is used to broker Relay credentials, grants, and "Add phone"
- * login handoffs). Environment capabilities all go through same-origin `/api` served by Host daemon; the
+ * login handoffs). Environment capabilities all go through the Secure channel to Host daemon; the
  * local Environment ID comes from the page's local-environment meta tag.
  */
 export interface DesktopWorkbench {
@@ -113,16 +113,28 @@ export interface DesktopWorkbench {
   /**
    * Local Host daemon lifecycle callback (host-managed utility process) invoked when serving state changes;
    * `serving` is unvalidated. Returns an unsubscribe function. Host daemon ownership status itself is read
-   * via the local `/api/companion` endpoint.
+   * over the Local owner channel.
    */
   onHostDaemonChange(listener: (serving: unknown) => void): () => void;
+  /**
+   * The main process's single connection to the local Host daemon (ADR-0083; older Desktop builds lack `state`).
+   * `state` returns the current connection state (`desktopDaemonStateSchema`, unvalidated): connection phase,
+   * degraded modules, required update side, and the recorded startup failure. The other calls are raw RPCs.
+   */
+  daemon?: {
+    protocol: unknown;
+    state?(): Promise<unknown>;
+    hello(): Promise<unknown>;
+    status(): Promise<unknown>;
+    diagnostics(): Promise<unknown>;
+  };
+  /** Invoked with every later connection state (`desktopDaemonStateSchema`, unvalidated); returns an unsubscribe function. */
+  onDaemonStateChange?(listener: (state: unknown) => void): () => void;
   /** System-managed local service controls, available even with no running Host daemon. */
   computerService?: {
     state(): Promise<unknown>;
     change(action: "start" | "stop" | "uninstall"): Promise<unknown>;
   };
-  /** Sanitized exit/restart diagnostics for main-process-managed Host daemon and Terminal Host (fetched via IPC for the connection log dialog). */
-  processLog?: () => Promise<unknown>;
   /** "Start Sigo in background on login": reads and updates the system login item. */
   loginItem: { state(): Promise<unknown>; set(openAtLogin: boolean): Promise<unknown> };
   /** Invoked when the launch-at-login setting changes automatically with the Account; returns an unsubscribe function. */
@@ -146,11 +158,7 @@ export interface DesktopWorkbench {
   };
   /** Authenticated Live Preview window (Decision 0050): opens an isolated separate BrowserWindow with a one-time Host daemon grant. */
   livePreview?: {
-    open(input: {
-      readonly title: string;
-      readonly grantToken: string;
-      readonly redeemUrl?: string | undefined;
-    }): Promise<void>;
+    open(input: { readonly title: string; readonly redeemUrl: string }): Promise<void>;
   };
   /** Invoked when the main-process Account state changes; returns an unsubscribe function. */
   onAccountChange(listener: (endedOrigin?: string) => void): () => void;

@@ -1418,13 +1418,14 @@ fn resolve_group_id(root: &Value, intent_id: Option<&str>, fallback_base: &str) 
     if !existing.contains(&base) {
         return base;
     }
-    for suffix in 2u64.. {
+    let mut suffix = 2u64;
+    loop {
         let candidate = format!("{base}-{suffix}");
         if !existing.contains(&candidate) {
             return candidate;
         }
+        suffix += 1;
     }
-    unreachable!()
 }
 
 fn swap_blocks(node: &Value, source: &Value, target: &Value) -> Value {
@@ -1523,12 +1524,11 @@ fn remove_block(node: &Value, pane_id: &str) -> RemoveBlockResult {
             RemoveBlockResult::RemovedSelf => {
                 let mut next_children = children.clone();
                 next_children.remove(idx);
-                if next_children.is_empty() {
-                    return RemoveBlockResult::RemovedSelf;
-                }
-                if next_children.len() == 1 {
-                    let only = next_children.into_iter().next().unwrap();
-                    return RemoveBlockResult::Updated(with_slot_size(only, node));
+                if next_children.len() <= 1 {
+                    return match next_children.pop() {
+                        Some(only) => RemoveBlockResult::Updated(with_slot_size(only, node)),
+                        None => RemoveBlockResult::RemovedSelf,
+                    };
                 }
                 let mut updated = node.clone();
                 if let Some(obj) = updated.as_object_mut() {
@@ -1788,20 +1788,19 @@ pub fn resolve_placement_target(
     doc: &Value,
     placement: &CreateTerminalPlacement,
 ) -> Option<PlacementTargetInfo> {
-    if matches!(placement, CreateTerminalPlacement::Space { .. }) {
-        return Some(PlacementTargetInfo {
-            space_folder: None,
-            source_terminal: None,
-        });
-    }
-    let spaces = doc.as_object()?.get("spaces")?.as_array()?;
     let space_id = match placement {
-        CreateTerminalPlacement::Space { .. } => unreachable!(),
+        CreateTerminalPlacement::Space { .. } => {
+            return Some(PlacementTargetInfo {
+                space_folder: None,
+                source_terminal: None,
+            });
+        }
         CreateTerminalPlacement::Tab { space_id }
         | CreateTerminalPlacement::TabCurrentDirectory { space_id, .. }
         | CreateTerminalPlacement::Split { space_id, .. }
         | CreateTerminalPlacement::SplitCurrentDirectory { space_id, .. } => space_id.as_str(),
     };
+    let spaces = doc.as_object()?.get("spaces")?.as_array()?;
     let space = spaces.iter().find(|sp| node_id(sp) == Some(space_id))?;
     let space_folder = space
         .as_object()
@@ -1812,11 +1811,12 @@ pub fn resolve_placement_target(
         .map(ToOwned::to_owned);
 
     match placement {
-        CreateTerminalPlacement::Space { .. } => unreachable!(),
-        CreateTerminalPlacement::Tab { .. } => Some(PlacementTargetInfo {
-            space_folder,
-            source_terminal: None,
-        }),
+        CreateTerminalPlacement::Space { .. } | CreateTerminalPlacement::Tab { .. } => {
+            Some(PlacementTargetInfo {
+                space_folder,
+                source_terminal: None,
+            })
+        }
         CreateTerminalPlacement::TabCurrentDirectory { terminal, .. } => {
             let mut terminals = Vec::new();
             collect_space_terminals(space, &mut terminals);

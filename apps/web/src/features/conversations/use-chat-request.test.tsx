@@ -13,26 +13,26 @@ vi.mock("../inbox/inbox-api.ts", () => ({ previewRequest: vi.fn(), replyToReques
 vi.mock("../workbench/use-now.ts", () => ({ useNow: () => 0 }));
 
 const client = { target: { via: "relay" } } as unknown as EnvironmentClient;
-const reference = { environmentId: "e", coreId: "c", address: "w1" };
+const reference = { environmentId: "e", coreId: "c", terminalId: "w1" };
 const request: InboxRequest = { reference, createdAt: 1, turn: 1, blockedAt: 5 };
 const attention = { since: 5, others: 0 };
 
-function entry(state: "blocked" | "working"): InboxEntry {
+function entry(state: "needs_you" | "in_progress"): InboxEntry {
   return {
     reference,
     createdAt: 1,
-    group: state === "blocked" ? "attention" : "active",
+    group: state === "needs_you" ? "attention" : "active",
     state,
     title: "claude",
     agent: "claude-code",
-    kind: state === "blocked" ? "question" : null,
-    message: state === "blocked" ? "Push now?" : null,
+    kind: state === "needs_you" ? "question" : null,
+    message: state === "needs_you" ? "Push now?" : null,
     progress: null,
     since: 5,
     turn: 1,
     parent: null,
     cwd: null,
-    request: state === "blocked" ? request : null,
+    request: state === "needs_you" ? request : null,
     mark: NO_INBOX_MARK,
   };
 }
@@ -45,7 +45,7 @@ function permissionEntries(options: { key: "1" | "2"; text: string }[]): Convers
 function mount(initial: InboxEntry) {
   return renderHook(
     ({ current }: { current: InboxEntry }) =>
-      useChatRequest(client, current, current.state === "blocked" ? attention : undefined, true),
+      useChatRequest(client, current, current.state === "needs_you" ? attention : undefined, true),
     { initialProps: { current: initial } },
   );
 }
@@ -62,14 +62,14 @@ afterEach(() => {
 describe("useChatRequest", () => {
   test("sends a key through Quick reply; the answered card leaves without asking who answered", async () => {
     vi.mocked(replyToRequest).mockResolvedValue({ status: "sent", agent: null });
-    const hook = mount(entry("blocked"));
+    const hook = mount(entry("needs_you"));
     expect(hook.result.current.request).toMatchObject({ question: "Push now?", waitedSince: 5 });
 
     act(() => hook.result.current.onKey("esc"));
     await waitFor(() => expect(replyToRequest).toHaveBeenCalledOnce());
     expect(replyToRequest).toHaveBeenCalledWith(client, request, { kind: "key", key: "esc" });
 
-    await act(async () => hook.rerender({ current: entry("working") }));
+    await act(async () => hook.rerender({ current: entry("in_progress") }));
     expect(hook.result.current.request).toBeUndefined();
     // Only the live card's read of the terminal tail; nobody is asked who answered.
     expect(previewRequest).toHaveBeenCalledOnce();
@@ -84,7 +84,7 @@ describe("useChatRequest", () => {
     const permission = permissionEntries([{ key: "1", text: "Allow" }]);
     const hook = renderHook(
       ({ asked }: { asked: ConversationEntry[] | undefined }) =>
-        useChatRequest(client, entry("blocked"), attention, true, asked),
+        useChatRequest(client, entry("needs_you"), attention, true, asked),
       { initialProps: { asked: undefined as ConversationEntry[] | undefined } },
     );
     await waitFor(() =>
@@ -104,7 +104,7 @@ describe("useChatRequest", () => {
     const next = ["Allow Computer Use to click?", "› 1. Allow", "  2. Cancel"];
     vi.mocked(previewRequest).mockResolvedValue({ status: "current", tail: first, agent: null });
     // Codex reports no prompt text, only its window title.
-    const titled = { ...entry("blocked"), title: "Action Required | sigo", message: null };
+    const titled = { ...entry("needs_you"), title: "Action Required | sigo", message: null };
     const hook = mount(titled);
     expect(hook.result.current.request?.question).toBe("Action Required | sigo");
 
@@ -116,7 +116,7 @@ describe("useChatRequest", () => {
     expect(hook.result.current.request?.tail).toEqual(next);
 
     // Once the request is gone, nothing reads the terminal any more.
-    await act(async () => hook.rerender({ current: entry("working") }));
+    await act(async () => hook.rerender({ current: entry("in_progress") }));
     const reads = vi.mocked(previewRequest).mock.calls.length;
     await act(async () => vi.advanceTimersByTimeAsync(TAIL_REFRESH_MS * 3));
     expect(previewRequest).toHaveBeenCalledTimes(reads);
@@ -128,7 +128,7 @@ describe("useChatRequest", () => {
       tail: ["› 1. Yes"],
       agent: null,
     });
-    const hook = mount(entry("blocked"));
+    const hook = mount(entry("needs_you"));
     await waitFor(() => expect(hook.result.current.request?.tail).toEqual(["› 1. Yes"]));
     expect(hook.result.current.request?.question).toBe("Push now?");
   });
@@ -144,14 +144,14 @@ describe("useChatRequest", () => {
         useChatRequest(client, current, attention, true, asked),
       {
         initialProps: {
-          current: entry("blocked"),
+          current: entry("needs_you"),
           asked: undefined as ConversationEntry[] | undefined,
         },
       },
     );
     expect(hook.result.current.request?.options).toBeUndefined();
     // The conversation brings the options a moment after Inbox reports the request.
-    hook.rerender({ current: entry("blocked"), asked: permission });
+    hook.rerender({ current: entry("needs_you"), asked: permission });
     expect(hook.result.current.request).toMatchObject({ question: "Push now?", options });
 
     vi.mocked(previewRequest).mockResolvedValue({
@@ -163,7 +163,7 @@ describe("useChatRequest", () => {
         input: { kind: "key", key: "1" },
       },
     });
-    hook.rerender({ current: entry("working"), asked: undefined });
+    hook.rerender({ current: entry("in_progress"), asked: undefined });
     await waitFor(() => expect(hook.result.current.request?.settled).toBeDefined());
     expect(hook.result.current.request).toMatchObject({
       options,
@@ -190,7 +190,7 @@ describe("useChatRequest", () => {
     ];
     const hook = renderHook(
       ({ asked }: { asked: ConversationAsk | undefined }) =>
-        useChatRequest(client, entry("blocked"), attention, true, asked && called(asked)),
+        useChatRequest(client, entry("needs_you"), attention, true, asked && called(asked)),
       { initialProps: { asked: undefined as ConversationAsk | undefined } },
     );
     await waitFor(() => expect(previewRequest).toHaveBeenCalledOnce());
@@ -225,8 +225,8 @@ describe("useChatRequest", () => {
         input: { kind: "key", key: "2" },
       },
     });
-    const hook = mount(entry("blocked"));
-    hook.rerender({ current: entry("working") });
+    const hook = mount(entry("needs_you"));
+    hook.rerender({ current: entry("in_progress") });
     await waitFor(() =>
       expect(hook.result.current.request?.settled).toEqual({
         device: "iPhone",
@@ -246,7 +246,7 @@ describe("useChatRequest", () => {
       agent: null,
       handler: null,
     });
-    const hook = mount(entry("blocked"));
+    const hook = mount(entry("needs_you"));
     act(() => hook.result.current.onKey("1"));
     await waitFor(() => expect(hook.result.current.request?.settled).toEqual({ device: null }));
     act(() => hook.result.current.onKey("2"));
@@ -256,7 +256,7 @@ describe("useChatRequest", () => {
   test("keys outside Quick reply and repeat taps in flight send nothing", async () => {
     let finish: (value: { status: "sent"; agent: null }) => void = () => undefined;
     vi.mocked(replyToRequest).mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    const hook = mount(entry("blocked"));
+    const hook = mount(entry("needs_you"));
     act(() => hook.result.current.onKey("tab"));
     act(() => hook.result.current.onKey("1"));
     act(() => hook.result.current.onKey("1"));
@@ -285,7 +285,7 @@ describe("useChatRequest", () => {
     const hook = renderHook(
       ({ current }: { current: InboxEntry }) =>
         useChatRequest(client, current, undefined, true, asked, answer),
-      { initialProps: { current: entry("working") } },
+      { initialProps: { current: entry("in_progress") } },
     );
     expect(hook.result.current.request).toMatchObject({
       question: "Which color?",
@@ -317,7 +317,7 @@ describe("useChatRequest", () => {
         ask: { question: "Which?", options: [] },
       },
     ];
-    const idle = { ...entry("working"), state: "done" as const };
+    const idle = { ...entry("in_progress"), state: "done" as const };
     const hook = renderHook(() => useChatRequest(client, idle, undefined, true, asked, vi.fn()));
     expect(hook.result.current.request).toBeUndefined();
   });
@@ -331,7 +331,7 @@ describe("useChatRequest", () => {
     );
     vi.mocked(replyToRequest).mockRejectedValueOnce(forbidden);
     const agyEntry: InboxEntry = {
-      ...entry("blocked"),
+      ...entry("needs_you"),
       agent: "antigravity",
       title: "agy",
       message: null,

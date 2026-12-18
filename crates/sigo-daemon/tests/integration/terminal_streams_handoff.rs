@@ -5,15 +5,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sigo_daemon::client::LocalDaemonClient;
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::handoff::{
-    HANDOFF_FORMAT_VERSION, HandoffCore, HandoffEnvelope, write_handoff_file,
-};
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
+use sigo_host_core::LocalDaemonClient;
+use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder, TakeResult,
     TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
+};
+use sigo_terminal_streams::{
+    HANDOFF_FORMAT_VERSION, HandoffCore, HandoffEnvelope, write_handoff_file,
 };
 
 struct TempDirGuard(PathBuf);
@@ -80,7 +80,7 @@ impl IsolatedHc {
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         while !socket_path.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::yield_now();
         }
         socket_path.exists().then_some(Self {
             hc_bin,
@@ -198,13 +198,14 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         managed: false,
         core_config: CoreConfig::from_env(Some(Vec::new())),
         handoff_path: Some(handoff_path.clone()),
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
     {
-        StartOutcome::Started(d) => d,
-        StartOutcome::AlreadyRunning(_) => panic!("unexpected AlreadyRunning"),
-        StartOutcome::Failed { message, .. } => panic!("daemon start failed: {message}"),
+        DaemonRestartOutcome::Started(d) => d,
+        DaemonRestartOutcome::AlreadyRunning(_) => panic!("unexpected AlreadyRunning"),
+        DaemonRestartOutcome::Failed { message, .. } => panic!("daemon start failed: {message}"),
     };
 
     // Handoff file must be unlinked on load, and daemon_id/generation preserved.
@@ -231,9 +232,11 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         .expect("hello over swapped symlink");
     assert_eq!(hello.protocol_version, 1);
     let catalog = client
-        .list_catalog(Duration::from_secs(2))
+        .get_workbench_catalog(Duration::from_secs(2))
         .await
-        .expect("list_catalog after skipped core adoption");
+        .expect("get_workbench_catalog after skipped core adoption")
+        .catalog
+        .expect("catalog payload");
     assert!(catalog.targets.is_empty());
 
     client.close();
@@ -267,13 +270,14 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
     {
-        StartOutcome::Started(d) => d,
-        StartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
-        StartOutcome::Failed { code, message, .. } => {
+        DaemonRestartOutcome::Started(d) => d,
+        DaemonRestartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
+        DaemonRestartOutcome::Failed { code, message, .. } => {
             panic!("daemon failed to start ({code}): {message}")
         }
     };
@@ -287,15 +291,17 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
     let mut target_ref = None;
     for _ in 0..40 {
         let catalog = client
-            .list_catalog(Duration::from_secs(2))
+            .get_workbench_catalog(Duration::from_secs(2))
             .await
-            .expect("list catalog");
+            .expect("get workbench catalog")
+            .catalog
+            .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "cat-lat") {
                 target_ref = Some(TerminalReference {
                     environment_id: catalog.environment_id.clone(),
                     core_id: target.id.clone(),
-                    address: t.address.clone(),
+                    address: t.terminal_id.clone(),
                 });
                 break;
             }
@@ -303,7 +309,7 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
         if target_ref.is_some() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::task::yield_now().await;
     }
     let reference = target_ref.expect("cat-lat terminal present");
 
@@ -489,13 +495,14 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
     {
-        StartOutcome::Started(d) => d,
-        StartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
-        StartOutcome::Failed { code, message, .. } => {
+        DaemonRestartOutcome::Started(d) => d,
+        DaemonRestartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
+        DaemonRestartOutcome::Failed { code, message, .. } => {
             panic!("daemon failed to start ({code}): {message}")
         }
     };
@@ -507,15 +514,17 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
     let mut target_ref = None;
     for _ in 0..40 {
         let catalog = client
-            .list_catalog(Duration::from_secs(2))
+            .get_workbench_catalog(Duration::from_secs(2))
             .await
-            .expect("list catalog");
+            .expect("get workbench catalog")
+            .catalog
+            .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "seq-ring") {
                 target_ref = Some(TerminalReference {
                     environment_id: catalog.environment_id.clone(),
                     core_id: target.id.clone(),
-                    address: t.address.clone(),
+                    address: t.terminal_id.clone(),
                 });
                 break;
             }
@@ -523,7 +532,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
         if target_ref.is_some() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::task::yield_now().await;
     }
     let reference = target_ref.expect("seq-ring terminal present");
 
@@ -579,15 +588,14 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
 
     // Extract emitter PID before sleeping.
     let text1 = String::from_utf8_lossy(&collected).into_owned();
-    let pid: i32 = text1
+    let pid: u32 = text1
         .split("PID=")
         .nth(1)
         .and_then(|s| s.split_whitespace().next())
         .and_then(|s| s.trim_end_matches('\r').parse().ok())
         .expect("emitter PID");
 
-    // Disconnect briefly while output continues, then resume from saved cursor.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Disconnect while output continues, then resume from saved cursor and keep reading.
     {
         let stream = client.open_terminal_records_stream().unwrap();
         let mut decoder = RecordDecoder::downstream();
@@ -660,11 +668,47 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
     }
 
     // Now overflow the 256 KiB ring while disconnected and verify snapshot=true fallback!
-    // SAFETY: `pid` is the isolated Python emitter spawned by this test.
-    unsafe {
-        libc::kill(pid, libc::SIGUSR1);
+    signal_process(pid, Signal::User1).unwrap();
+    {
+        // Observe the burst to completion on a separate mount while `cursor` stays disconnected.
+        let observer = client.open_terminal_records_stream().unwrap();
+        let mut observer_decoder = RecordDecoder::downstream();
+        let mut burst_seen = Vec::new();
+        let observer_deadline = Instant::now() + Duration::from_secs(5);
+        while !String::from_utf8_lossy(&burst_seen).contains("BURST_DONE")
+            && Instant::now() < observer_deadline
+        {
+            let raw = observer.recv().await.unwrap().unwrap();
+            for rec in observer_decoder.push(&raw).unwrap() {
+                match rec {
+                    DownstreamRecord::Hello { .. } => {
+                        observer
+                            .send(
+                                encode_upstream(&UpstreamRecord::Mount {
+                                    mount_id: 1,
+                                    visible: true,
+                                    screen_only: false,
+                                    reference: reference.clone(),
+                                    mode: MountMode::Resume(None),
+                                })
+                                .unwrap(),
+                            )
+                            .await
+                            .unwrap();
+                    }
+                    DownstreamRecord::Output { data, .. } => {
+                        burst_seen.extend_from_slice(&data);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(
+            String::from_utf8_lossy(&burst_seen).contains("BURST_DONE"),
+            "burst producer must finish before overflow resume check"
+        );
+        observer.close();
     }
-    tokio::time::sleep(Duration::from_millis(600)).await;
 
     let stream = client.open_terminal_records_stream().unwrap();
     let mut decoder = RecordDecoder::downstream();

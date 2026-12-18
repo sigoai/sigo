@@ -42,8 +42,6 @@ export { registerProtoCoreOwnerRoutes } from "./core-owner.ts";
 export { openProtoUnixFilesChannel, registerProtoFilesChannels } from "./files.ts";
 export {
   callProtoInboxUnaryAsResponse,
-  getProtoInboxAsResponse,
-  markProtoInboxAsResponse,
   registerProtoInboxRoutes,
   streamProtoInboxAsNdjsonResponse,
   streamProtoInboxDisplayAsNdjsonResponse,
@@ -54,11 +52,7 @@ export {
   streamProtoLayoutWatchAsNdjsonResponse,
 } from "./layout.ts";
 export { registerProtoModelAccessRoutes } from "./model-access.ts";
-export {
-  callProtoNotificationsAsResponse,
-  isProtoNotificationsPath,
-  registerProtoNotificationsRoutes,
-} from "./notifications.ts";
+export { callProtoNotificationsRoute, registerProtoNotificationsRoutes } from "./notifications.ts";
 export { registerProtoRoutineRoutes } from "./routines.ts";
 export { registerProtoSkillRoutes } from "./skills.ts";
 export { registerProtoWorktreeRoutes } from "./worktree.ts";

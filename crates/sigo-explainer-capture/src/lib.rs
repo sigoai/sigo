@@ -1,5 +1,7 @@
 //! Resource capture runs only for an explicit publication. It parses static markup and never runs it.
 
+#![forbid(unsafe_code)]
+
 mod css;
 mod dom;
 mod http;
@@ -404,7 +406,9 @@ pub async fn capture(html: &str, source: &impl ResourceSource) -> Result<String,
     if !changed && items.is_empty() && stylesheets.is_empty() {
         return Ok(html.to_owned());
     }
-    let bundled = document.to_html();
+    let bundled = document
+        .to_html()
+        .map_err(|_| resource_error("the page", "could not serialize the HTML"))?;
     check_size(bundled.len())?;
     Ok(bundled)
 }

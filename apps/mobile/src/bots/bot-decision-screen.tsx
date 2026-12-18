@@ -95,13 +95,20 @@ export function BotDecisionScreen({
     | undefined
   >(undefined);
 
-  const terminalRef: TerminalReference | undefined =
+  const rawTerminalRef =
     card.kind === "guardrail" ||
     card.kind === "delivery" ||
     card.kind === "error" ||
     card.kind === "question"
       ? card.payload.terminalRef
       : undefined;
+  const terminalRef: TerminalReference | undefined = rawTerminalRef
+    ? {
+        environmentId: rawTerminalRef.environmentId,
+        coreId: rawTerminalRef.coreId,
+        terminalId: rawTerminalRef.address,
+      }
+    : undefined;
 
   async function handleAnswer(answer: BotDecisionAnswer) {
     setNotice(null);

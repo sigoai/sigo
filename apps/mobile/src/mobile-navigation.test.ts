@@ -27,7 +27,7 @@ function makeLink(environmentId: string, address: string) {
   return terminalLink(SERVICE, environmentId, {
     environmentId,
     coreId: "core-1",
-    address,
+    terminalId: address,
   });
 }
 

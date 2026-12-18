@@ -2,8 +2,10 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::Instant;
+use tokio_util::task::TaskTracker;
 
 use crate::carrier::{BoxFuture, CarrierCloser, CarrierParts};
 use crate::compression::{decompress_message, try_compress_message};
@@ -53,7 +55,7 @@ pub struct KeepaliveConfig {
     pub interval: Duration,
     /// Dead-peer timeout when no inbound activity arrives (default 30s).
     pub dead_timeout: Duration,
-    /// Optional active probe invoked every `interval` (e.g., `/api/channel/ping` control stream).
+    /// Optional active probe invoked every `interval` (e.g., `EnvironmentService/Ping`).
     pub probe: Option<HeartbeatProbeFn>,
 }
 
@@ -119,12 +121,14 @@ struct StreamState {
     failure: Option<MuxError>,
     cancel_tx: watch::Sender<bool>,
     finished_tx: watch::Sender<bool>,
+    close_sent_tx: watch::Sender<bool>,
 }
 
 impl StreamState {
     fn new(id: u32, options: StreamOptions, opened: bool, max_incoming_bytes: usize) -> Self {
         let (cancel_tx, _) = watch::channel(false);
         let (finished_tx, _) = watch::channel(false);
+        let (close_sent_tx, _) = watch::channel(false);
         Self {
             id,
             options,
@@ -142,6 +146,7 @@ impl StreamState {
             failure: None,
             cancel_tx,
             finished_tx,
+            close_sent_tx,
         }
     }
 
@@ -291,6 +296,7 @@ impl SessionState {
             if let Some(reader) = stream.reader.take() {
                 let _ = reader.send(Err(err));
             }
+            let _ = stream.close_sent_tx.send(true);
             let _ = stream.finished_tx.send(true);
         }
     }
@@ -301,6 +307,7 @@ impl SessionState {
             .get(&id)
             .is_some_and(|s| s.received_close && s.sent_close && s.incoming.is_none());
         if should_retire && let Some(stream) = self.remove_stream(id) {
+            let _ = stream.close_sent_tx.send(true);
             let _ = stream.finished_tx.send(true);
         }
     }
@@ -368,17 +375,19 @@ struct SessionInner {
     state: Mutex<SessionState>,
     write_notify: Notify,
     closer: CarrierCloser,
+    // Publish with `send_replace`: `send` drops the value while nobody is subscribed.
     auth_tx: watch::Sender<Option<Result<(), MuxError>>>,
     closed_tx: watch::Sender<Option<MuxError>>,
     reply: Vec<u8>,
     peer_device: Option<PeerDevice>,
     incoming_stream_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<MuxStream>>,
+    tasks: TaskTracker,
 }
 
 impl SessionInner {
     fn fail(&self, err: MuxError) {
         let should_notify = {
-            let mut state = self.state.lock().expect("session lock poisoned");
+            let mut state = self.state.lock_unpoisoned();
             if state.failure.is_some() {
                 false
             } else {
@@ -388,19 +397,19 @@ impl SessionInner {
         };
         if should_notify {
             if self.auth_tx.borrow().is_none() {
-                let _ = self.auth_tx.send(Some(Err(err.clone())));
+                self.auth_tx.send_replace(Some(Err(err.clone())));
             }
-            let _ = self.closed_tx.send(Some(err.clone()));
+            self.closed_tx.send_replace(Some(err.clone()));
             self.closer.close(err.to_string());
             self.write_notify.notify_waiters();
         }
     }
 
     fn mark_authenticated(&self) {
-        let mut state = self.state.lock().expect("session lock poisoned");
+        let mut state = self.state.lock_unpoisoned();
         if !state.authenticated {
             state.authenticated = true;
-            let _ = self.auth_tx.send(Some(Ok(())));
+            self.auth_tx.send_replace(Some(Ok(())));
         }
     }
 }
@@ -571,17 +580,18 @@ impl MuxSession {
             reply,
             peer_device,
             incoming_stream_rx: tokio::sync::Mutex::new(incoming_stream_rx),
+            tasks: TaskTracker::new(),
         });
 
         // Auth timeout guard for Noise sessions.
         if !initially_auth {
             let auth_inner = Arc::clone(&inner);
             let auth_timeout = options.auth_timeout.unwrap_or(AUTHENTICATION_TIMEOUT);
-            tokio::spawn(async move {
+            inner.tasks.spawn(async move {
                 let mut rx = auth_inner.auth_tx.subscribe();
                 tokio::select! {
                     _ = tokio::time::sleep(auth_timeout) => {
-                        let not_auth = !auth_inner.state.lock().expect("lock").authenticated;
+                        let not_auth = !auth_inner.state.lock_unpoisoned().authenticated;
                         if not_auth {
                             auth_inner.fail(MuxError::AuthenticationTimeout);
                         }
@@ -594,11 +604,11 @@ impl MuxSession {
         // Writer pump task.
         let writer_inner = Arc::clone(&inner);
         let mut carrier_tx = carrier.sender;
-        tokio::spawn(async move {
+        inner.tasks.spawn(async move {
             loop {
                 let notified = writer_inner.write_notify.notified();
                 let work = {
-                    let mut state = writer_inner.state.lock().expect("session lock poisoned");
+                    let mut state = writer_inner.state.lock_unpoisoned();
                     if state.failure.is_some() {
                         break;
                     }
@@ -641,7 +651,7 @@ impl MuxSession {
                             writer_inner.fail(err);
                             break;
                         }
-                        let mut state = writer_inner.state.lock().expect("session lock poisoned");
+                        let mut state = writer_inner.state.lock_unpoisoned();
                         if finished_message {
                             let released = if let Some(stream) = state.streams.get_mut(&stream_id)
                                 && let Some(mut out) = stream.outgoing.take()
@@ -658,6 +668,9 @@ impl MuxSession {
                             }
                         }
                         if sent_close {
+                            if let Some(stream) = state.streams.get(&stream_id) {
+                                let _ = stream.close_sent_tx.send(true);
+                            }
                             state.try_retire(stream_id);
                         }
                     }
@@ -668,7 +681,7 @@ impl MuxSession {
         // Reader task.
         let reader_inner = Arc::clone(&inner);
         let mut carrier_rx = carrier.receiver;
-        tokio::spawn(async move {
+        inner.tasks.spawn(async move {
             loop {
                 match transport_rx.next(&mut *carrier_rx).await {
                     Ok(frame) => {
@@ -694,7 +707,7 @@ impl MuxSession {
             let ka_session = session.clone();
             let ka_inner = Arc::clone(&inner);
             let first_tick = Instant::now() + keepalive.interval;
-            tokio::spawn(async move {
+            inner.tasks.spawn(async move {
                 let mut closed_rx = ka_inner.closed_tx.subscribe();
                 let mut ticker = tokio::time::interval_at(first_tick, keepalive.interval);
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -703,7 +716,7 @@ impl MuxSession {
                         _ = closed_rx.wait_for(|v| v.is_some()) => break,
                         _ = ticker.tick() => {
                             let idle = {
-                                let state = ka_inner.state.lock().expect("session lock poisoned");
+                                let state = ka_inner.state.lock_unpoisoned();
                                 if state.failure.is_some() {
                                     break;
                                 }
@@ -718,14 +731,13 @@ impl MuxSession {
                                 let probe_session = ka_session.clone();
                                 let probe_inner = Arc::clone(&ka_inner);
                                 let remaining = keepalive.dead_timeout.saturating_sub(idle);
-                                tokio::spawn(async move {
+                                ka_inner.tasks.spawn(async move {
                                     match tokio::time::timeout(remaining, probe_fn(probe_session)).await {
                                         Ok(Ok(())) => {}
                                         Ok(Err(_)) | Err(_) => {
                                             let elapsed = probe_inner
                                                 .state
-                                                .lock()
-                                                .expect("session lock poisoned")
+                                                .lock_unpoisoned()
                                                 .last_inbound
                                                 .elapsed();
                                             if elapsed >= keepalive.dead_timeout {
@@ -753,7 +765,8 @@ impl MuxSession {
             .wait_for(|v| v.is_some())
             .await
             .map_err(|_| MuxError::SessionClosed("session dropped".into()))?;
-        val.clone().expect("auth value present")
+        val.clone()
+            .unwrap_or_else(|| Err(MuxError::SessionClosed("session dropped".into())))
     }
 
     /// Resolves with the terminal error when the session closes.
@@ -777,10 +790,20 @@ impl MuxSession {
         self.inner.peer_device.as_ref()
     }
 
+    /// Number of streams currently tracked by this session (not yet retired).
+    pub fn active_stream_count(&self) -> usize {
+        self.inner.state.lock_unpoisoned().streams.len()
+    }
+
+    /// Bytes currently buffered across all streams and control queues in this session.
+    pub fn buffered_bytes(&self) -> usize {
+        self.inner.state.lock_unpoisoned().buffered_bytes
+    }
+
     /// Opens a new mux stream with the next local stream ID (odd for initiator, even for responder).
     pub fn open_stream(&self, options: StreamOptions) -> Result<MuxStream, MuxError> {
         let stream = {
-            let mut state = self.inner.state.lock().expect("session lock poisoned");
+            let mut state = self.inner.state.lock_unpoisoned();
             if let Some(err) = &state.failure {
                 return Err(err.clone());
             }
@@ -799,6 +822,7 @@ impl MuxSession {
             let stream_state = StreamState::new(id, normalized.clone(), false, max_incoming);
             let cancel_rx = stream_state.cancel_tx.subscribe();
             let finished_rx = stream_state.finished_tx.subscribe();
+            let close_sent_rx = stream_state.close_sent_tx.subscribe();
             state.streams.insert(id, stream_state);
             state.stream_order.push(id);
             state.openings.push_back(PendingOpening {
@@ -811,6 +835,7 @@ impl MuxSession {
                 session: Arc::clone(&self.inner),
                 cancel_rx,
                 finished_rx,
+                close_sent_rx,
             }
         };
         self.inner.write_notify.notify_one();
@@ -837,7 +862,7 @@ impl MuxSession {
 fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), MuxError> {
     let mut wake_writer = false;
     let res = {
-        let mut state = inner.state.lock().expect("session lock poisoned");
+        let mut state = inner.state.lock_unpoisoned();
         state.last_inbound = Instant::now();
 
         if state.pending_auth {
@@ -846,7 +871,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
             }
             state.pending_auth = false;
             state.authenticated = true;
-            let _ = inner.auth_tx.send(Some(Ok(())));
+            inner.auth_tx.send_replace(Some(Ok(())));
             return Ok(());
         }
 
@@ -881,6 +906,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
             let stream_state = StreamState::new(id, options.clone(), true, max_incoming);
             let cancel_rx = stream_state.cancel_tx.subscribe();
             let finished_rx = stream_state.finished_tx.subscribe();
+            let close_sent_rx = stream_state.close_sent_tx.subscribe();
             state.streams.insert(id, stream_state);
             state.stream_order.push(id);
             let handle = MuxStream {
@@ -889,6 +915,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
                 session: Arc::clone(inner),
                 cancel_rx,
                 finished_rx,
+                close_sent_rx,
             };
             let _ = state.incoming_stream_tx.send(handle);
             return Ok(());
@@ -929,7 +956,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
                 }
                 state.abort_stream(id, MuxError::StreamReset);
             }
-            _ => unreachable!(),
+            _ => return Err(MuxError::InvalidFrame),
         }
         Ok(())
     };
@@ -1060,10 +1087,17 @@ fn receive_data(state: &mut SessionState, id: u32, payload: &[u8]) -> Result<boo
                 decompress_message(&inc.wire, inc.original_len)?
             };
             if let Some(reader) = stream.reader.take() {
-                consumed_reserved = Some(inc.reserved);
-                stream.incoming = None;
-                credit_frame_to_send = Some(stream.grant_credit_frame(true));
-                let _ = reader.send(Ok(Some(result)));
+                match reader.send(Ok(Some(result))) {
+                    Ok(()) => {
+                        consumed_reserved = Some(inc.reserved);
+                        stream.incoming = None;
+                        credit_frame_to_send = Some(stream.grant_credit_frame(true));
+                    }
+                    Err(Ok(Some(undelivered))) => {
+                        inc.completed = Some(undelivered);
+                    }
+                    Err(_) => {}
+                }
             } else {
                 inc.completed = Some(result);
             }
@@ -1110,6 +1144,7 @@ pub struct MuxStream {
     session: Arc<SessionInner>,
     cancel_rx: watch::Receiver<bool>,
     finished_rx: watch::Receiver<bool>,
+    close_sent_rx: watch::Receiver<bool>,
 }
 
 impl MuxStream {
@@ -1167,7 +1202,7 @@ impl MuxStream {
         };
 
         let rx = {
-            let mut state = self.session.state.lock().expect("session lock poisoned");
+            let mut state = self.session.state.lock_unpoisoned();
             if let Some(err) = &state.failure {
                 return Err(err.clone());
             }
@@ -1204,7 +1239,7 @@ impl MuxStream {
     /// Reads the next complete message from the peer, returning `Ok(None)` on clean peer `CLOSE`.
     pub async fn recv(&self) -> Result<Option<Vec<u8>>, MuxError> {
         let pending_rx = {
-            let mut state = self.session.state.lock().expect("session lock poisoned");
+            let mut state = self.session.state.lock_unpoisoned();
             if let Some(err) = &state.failure {
                 return Err(err.clone());
             }
@@ -1230,9 +1265,14 @@ impl MuxStream {
                 stream.incoming = None;
                 let credit_frame = stream.grant_credit_frame(true);
                 state.release(reserved);
-                state.enqueue_control(credit_frame)?;
+                let queued = state.enqueue_control(credit_frame);
                 state.try_retire(self.id);
                 drop(state);
+                if let Err(err) = queued {
+                    // Without this credit the peer could never send on the stream again.
+                    self.session.fail(err.clone());
+                    return Err(err);
+                }
                 self.session.write_notify.notify_one();
                 return Ok(Some(result));
             }
@@ -1244,13 +1284,37 @@ impl MuxStream {
             rx
         };
 
-        pending_rx.await.map_err(|_| MuxError::StreamReset)?
+        struct ReaderGuard<'a> {
+            session: &'a Arc<SessionInner>,
+            id: u32,
+            armed: bool,
+        }
+
+        impl Drop for ReaderGuard<'_> {
+            fn drop(&mut self) {
+                if self.armed {
+                    let mut state = self.session.state.lock_unpoisoned();
+                    if let Some(stream) = state.streams.get_mut(&self.id) {
+                        stream.reader = None;
+                    }
+                }
+            }
+        }
+
+        let mut guard = ReaderGuard {
+            session: &self.session,
+            id: self.id,
+            armed: true,
+        };
+        let outcome = pending_rx.await.map_err(|_| MuxError::StreamReset)?;
+        guard.armed = false;
+        outcome
     }
 
     /// Half-closes the sending direction after any queued write finishes.
     pub fn close(&self) {
         let should_wake = {
-            let mut state = self.session.state.lock().expect("session lock poisoned");
+            let mut state = self.session.state.lock_unpoisoned();
             if let Some(stream) = state.streams.get_mut(&self.id)
                 && !stream.closing
                 && stream.failure.is_none()
@@ -1266,11 +1330,23 @@ impl MuxStream {
         }
     }
 
+    /// Half-closes the sending direction and waits until the `CLOSE` frame is flushed on the wire
+    /// (or the stream/session fails), so a trailer written immediately before is never raced by
+    /// session shutdown or a subsequent `RESET`.
+    pub async fn close_and_flush(&self) {
+        self.close();
+        let mut rx = self.close_sent_rx.clone();
+        if *rx.borrow() {
+            return;
+        }
+        let _ = rx.wait_for(|&sent| sent).await;
+    }
+
     /// Aborts both sending and receiving halves and transmits `RESET` if `OPEN` was already sent.
     pub fn reset(&self) {
         let mut wake = false;
         let overflow_err = {
-            let mut state = self.session.state.lock().expect("session lock poisoned");
+            let mut state = self.session.state.lock_unpoisoned();
             let send_reset = state
                 .streams
                 .get(&self.id)
@@ -1299,3 +1375,6 @@ impl MuxStream {
 pub fn handshake_to_mux(err: HandshakeError) -> MuxError {
     MuxError::Transport(err)
 }
+
+#[cfg(test)]
+mod prop_tests;

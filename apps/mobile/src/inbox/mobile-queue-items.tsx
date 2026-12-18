@@ -42,7 +42,7 @@ export function buildMobileQueueItems(
       .filter((entry) => entry.group === "attention" && !entry.mark.muted)
       .map((entry) => ({
         kind: "terminal" as const,
-        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.address}`,
+        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.terminalId}`,
         entry,
       })),
   ];
@@ -138,13 +138,13 @@ export function QueueTerminalItem({
 }) {
   const permissionCard = entry.permission
     ? permissionPromptCard(
-        `inbox:${entry.reference.coreId}:${entry.reference.address}:${entry.turn}`,
+        `inbox:${entry.reference.coreId}:${entry.reference.terminalId}:${entry.turn}`,
         entry.permission,
       )
     : undefined;
   return (
     <View
-      testID={`queue-terminal-item-${entry.reference.address}`}
+      testID={`queue-terminal-item-${entry.reference.terminalId}`}
       className="gap-3 rounded-card border border-line-hair bg-surface-card p-4"
     >
       <View className="flex-row items-center gap-2.5">

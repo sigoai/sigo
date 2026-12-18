@@ -161,8 +161,8 @@ export interface Stream {
   readonly paused: (() => void)[];
 }
 
-export function streamKey({ coreId, address }: TerminalReference): string {
-  return JSON.stringify([coreId, address]);
+export function streamKey({ coreId, terminalId }: TerminalReference): string {
+  return JSON.stringify([coreId, terminalId]);
 }
 
 export function sameGrid(a: TerminalGrid | undefined, b: TerminalGrid | undefined): boolean {

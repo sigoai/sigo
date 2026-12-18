@@ -1,5 +1,7 @@
 import { ipcMain } from "electron";
 
+import { serializeDaemonState } from "./daemon-connection-state.ts";
+import { daemonStateChannels } from "./main-constants.ts";
 import type { DesktopIpcDeps } from "./main-ipc.ts";
 import type { DaemonStatusResponse } from "./unix-daemon-connection.ts";
 
@@ -39,9 +41,14 @@ function ipcSignal(deps: DesktopIpcDeps): AbortSignal {
 export function registerDaemonProtoIpc(deps: DesktopIpcDeps): void {
   const { services, guard } = deps;
 
+  ipcMain.handle(daemonStateChannels.state, (event) => {
+    guard.assertWorkbench(event);
+    return serializeDaemonState(services.unixConnection.state);
+  });
+
   ipcMain.handle("desktop-daemon-hello", async (event) => {
     guard.assertWorkbench(event);
-    const result = await services.hostDaemonClient.protoHello(ipcSignal(deps));
+    const result = await services.unixConnection.hello(ipcSignal(deps));
     return {
       protocolVersion: result.raw.protocolVersion,
       appVersion: result.raw.appVersion,
@@ -53,7 +60,7 @@ export function registerDaemonProtoIpc(deps: DesktopIpcDeps): void {
 
   ipcMain.handle("desktop-daemon-status", async (event) => {
     guard.assertWorkbench(event);
-    const status = await services.hostDaemonClient.protoStatus(ipcSignal(deps));
+    const status = await services.unixConnection.status(ipcSignal(deps));
     return {
       daemon: serializeDaemonDescriptor(status.daemon),
       linkState: status.linkState,
@@ -66,7 +73,7 @@ export function registerDaemonProtoIpc(deps: DesktopIpcDeps): void {
 
   ipcMain.handle("desktop-daemon-diagnostics", async (event) => {
     guard.assertWorkbench(event);
-    const diag = await services.hostDaemonClient.protoDiagnostics(ipcSignal(deps));
+    const diag = await services.unixConnection.diagnostics(ipcSignal(deps));
     return {
       daemon: serializeDaemonDescriptor(diag.daemon),
       core: diag.core ? { state: diag.core.state, source: diag.core.source } : undefined,

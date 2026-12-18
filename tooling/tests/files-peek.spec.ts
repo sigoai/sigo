@@ -51,7 +51,7 @@ async function findTerminalReference(
       return {
         environmentId: directory.environmentId,
         coreId: core.coreId,
-        address: terminal.address,
+        terminalId: terminal.terminalId,
       };
     }
   }
@@ -299,7 +299,7 @@ test.describe("File Peek browser E2E (SIGO-421)", () => {
       const owner = await env.owner();
       const refA = await findTerminalReference(() => owner("/api/terminals"), "pane-a");
       const refB = await findTerminalReference(() => owner("/api/terminals"), "pane-b");
-      await seedSplitLayout(core.socketPath, fixture.repoDir, refA.address, refB.address);
+      await seedSplitLayout(core.socketPath, fixture.repoDir, refA.terminalId, refB.terminalId);
 
       await env.signIn(page);
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -438,7 +438,12 @@ test.describe("File Peek browser E2E (SIGO-421)", () => {
       const owner = await env.owner();
       const leftRef = await findTerminalReference(() => owner("/api/terminals"), "probe-left");
       const rightRef = await findTerminalReference(() => owner("/api/terminals"), "probe-right");
-      await seedSplitLayout(core.socketPath, fixture.repoDir, leftRef.address, rightRef.address);
+      await seedSplitLayout(
+        core.socketPath,
+        fixture.repoDir,
+        leftRef.terminalId,
+        rightRef.terminalId,
+      );
 
       await env.signIn(page);
       await page.setViewportSize({ width: 1920, height: 900 });
@@ -588,7 +593,7 @@ test.describe("Syntax highlighting & Markdown preview (SIGO-424)", () => {
       const owner = await env.owner();
       const refA = await findTerminalReference(() => owner("/api/terminals"), "pane-a");
       const refB = await findTerminalReference(() => owner("/api/terminals"), "pane-b");
-      await seedSplitLayout(core.socketPath, fixture.repoDir, refA.address, refB.address);
+      await seedSplitLayout(core.socketPath, fixture.repoDir, refA.terminalId, refB.terminalId);
 
       await page.emulateMedia({ colorScheme: "light" });
       await env.signIn(page);

@@ -30,16 +30,16 @@ export function indexTerminals(
     const old = previousCores.get(core.coreId);
     previousCores.delete(core.coreId);
     if (old?.terminals === core.terminals) continue;
-    const removed = new Set(old?.terminals.map(({ address }) => address));
+    const removed = new Set(old?.terminals.map(({ terminalId }) => terminalId));
     for (const terminal of core.terminals) {
-      removed.delete(terminal.address);
-      terminals.set(terminalStoreKey(core.coreId, terminal.address), terminal);
+      removed.delete(terminal.terminalId);
+      terminals.set(terminalStoreKey(core.coreId, terminal.terminalId), terminal);
     }
-    for (const address of removed) terminals.delete(terminalStoreKey(core.coreId, address));
+    for (const terminalId of removed) terminals.delete(terminalStoreKey(core.coreId, terminalId));
   }
   for (const core of previousCores.values()) {
     for (const terminal of core.terminals)
-      terminals.delete(terminalStoreKey(core.coreId, terminal.address));
+      terminals.delete(terminalStoreKey(core.coreId, terminal.terminalId));
   }
 }
 

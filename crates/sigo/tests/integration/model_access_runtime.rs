@@ -14,9 +14,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sigo_channel::rpc::RpcClient;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse};
+use sigo_protocol::bots::v1::{BotAvatar, CreateBotRequest, CreateBotResponse, bots_service};
 use sigo_protocol::model_access::v1::{
     ClearQuotaRequest, ClearQuotaResponse, ConnectCredentialRequest, ConnectCredentialResponse,
     ConnectCustomEndpointRequest, ConnectCustomEndpointResponse, DisconnectCredentialRequest,
@@ -24,16 +23,9 @@ use sigo_protocol::model_access::v1::{
     GetOverviewRequest, GetOverviewResponse, GetQuotaRequest, GetQuotaResponse, ModelSlotTarget,
     RecheckCredentialRequest, RecheckCredentialResponse, ReplaceCredentialRequest,
     ReplaceCredentialResponse, ReportQuotaRequest, ReportQuotaResponse, UpdateSlotsRequest,
-    UpdateSlotsResponse,
+    UpdateSlotsResponse, model_access_service,
 };
-use sigo_protocol::{
-    METHOD_BOTS_CREATE, METHOD_MODEL_ACCESS_CLEAR_QUOTA, METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL,
-    METHOD_MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT, METHOD_MODEL_ACCESS_DISCONNECT_CREDENTIAL,
-    METHOD_MODEL_ACCESS_GET_CREDENTIAL_BALANCE, METHOD_MODEL_ACCESS_GET_OVERVIEW,
-    METHOD_MODEL_ACCESS_GET_QUOTA, METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL,
-    METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL, METHOD_MODEL_ACCESS_REPORT_QUOTA,
-    METHOD_MODEL_ACCESS_UPDATE_SLOTS,
-};
+use sigo_rpc::RpcClient;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixStream};
 use uuid::Uuid;
@@ -226,7 +218,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
     // 2. First Model Access RPC transparently wakes Runtime and returns empty overview.
     let initial: GetOverviewResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_GET_OVERVIEW,
+            model_access_service::methods::GET_OVERVIEW,
             &GetOverviewRequest {
                 bot_id: String::new(),
             },
@@ -244,7 +236,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
     // 3. Create a Bot, connect OpenRouter key, verify balance & secret hygiene.
     let created: CreateBotResponse = rpc
         .unary(
-            METHOD_BOTS_CREATE,
+            bots_service::methods::CREATE_BOT,
             &CreateBotRequest {
                 name: "Nova".to_owned(),
                 preset: "blank".to_owned(),
@@ -262,7 +254,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
 
     let connected: ConnectCredentialResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_CONNECT_CREDENTIAL,
+            model_access_service::methods::CONNECT_CREDENTIAL,
             &ConnectCredentialRequest {
                 provider: "openrouter".to_owned(),
                 api_key: "sk-or-rust-test-key-1122".to_owned(),
@@ -294,7 +286,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
     // 4. Query live balance against the mock OpenRouter server.
     let balance: GetCredentialBalanceResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_GET_CREDENTIAL_BALANCE,
+            model_access_service::methods::GET_CREDENTIAL_BALANCE,
             &GetCredentialBalanceRequest {
                 credential_id: cred.id.clone(),
             },
@@ -312,7 +304,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
     *valid_keys.lock().unwrap() = vec!["sk-or-rust-rotated-9988".to_owned()];
     let rechecked: RecheckCredentialResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_RECHECK_CREDENTIAL,
+            model_access_service::methods::RECHECK_CREDENTIAL,
             &RecheckCredentialRequest {
                 credential_id: cred.id.clone(),
             },
@@ -326,7 +318,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
 
     let replaced: ReplaceCredentialResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_REPLACE_CREDENTIAL,
+            model_access_service::methods::REPLACE_CREDENTIAL,
             &ReplaceCredentialRequest {
                 credential_id: cred.id.clone(),
                 api_key: "sk-or-rust-rotated-9988".to_owned(),
@@ -341,7 +333,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
     // 6. SSRF guard rejects plain HTTP custom endpoints.
     let http_err = rpc
         .unary::<ConnectCustomEndpointRequest, ConnectCustomEndpointResponse>(
-            METHOD_MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT,
+            model_access_service::methods::CONNECT_CUSTOM_ENDPOINT,
             &ConnectCustomEndpointRequest {
                 base_url: "http://api.example.com/v1".to_owned(),
                 protocol: "openai-completions".to_owned(),
@@ -358,7 +350,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
     // 7. Disconnect without replacement fails with credential_in_use; with replacement succeeds.
     let in_use_err = rpc
         .unary::<DisconnectCredentialRequest, DisconnectCredentialResponse>(
-            METHOD_MODEL_ACCESS_DISCONNECT_CREDENTIAL,
+            model_access_service::methods::DISCONNECT_CREDENTIAL,
             &DisconnectCredentialRequest {
                 credential_id: cred.id.clone(),
                 replacement: None,
@@ -379,7 +371,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
     };
     let disconnected: DisconnectCredentialResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_DISCONNECT_CREDENTIAL,
+            model_access_service::methods::DISCONNECT_CREDENTIAL,
             &DisconnectCredentialRequest {
                 credential_id: cred.id.clone(),
                 replacement: Some(replacement.clone()),
@@ -394,7 +386,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
     // 8. UpdateSlots + Quota report/get/clear roundtrip.
     let updated_slots: UpdateSlotsResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_UPDATE_SLOTS,
+            model_access_service::methods::UPDATE_SLOTS,
             &UpdateSlotsRequest {
                 bot_id: bot_id.clone(),
                 brain: Some(replacement),
@@ -408,7 +400,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
 
     let rep: ReportQuotaResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_REPORT_QUOTA,
+            model_access_service::methods::REPORT_QUOTA,
             &ReportQuotaRequest {
                 subscription_key: "cli:codex".to_owned(),
                 has_resets_at: false,
@@ -424,7 +416,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
 
     let quota: GetQuotaResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_GET_QUOTA,
+            model_access_service::methods::GET_QUOTA,
             &GetQuotaRequest {},
             Default::default(),
         )
@@ -434,7 +426,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
 
     let cleared: ClearQuotaResponse = rpc
         .unary(
-            METHOD_MODEL_ACCESS_CLEAR_QUOTA,
+            model_access_service::methods::CLEAR_QUOTA,
             &ClearQuotaRequest {
                 subscription_key: "cli:codex".to_owned(),
             },

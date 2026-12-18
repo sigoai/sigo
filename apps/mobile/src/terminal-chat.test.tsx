@@ -16,8 +16,8 @@ import { publishInto } from "./page-header/testing.ts";
 import { hasChatSource, TerminalChat } from "./terminal-chat.tsx";
 import { terminalDrafts } from "./terminal-drafts.ts";
 
-const reference = { environmentId: "env", coreId: "core", address: "t1" };
-const other = { environmentId: "env", coreId: "core", address: "t2" };
+const reference = { environmentId: "env", coreId: "core", terminalId: "t1" };
+const other = { environmentId: "env", coreId: "core", terminalId: "t2" };
 const defaultDraftTarget = {
   serviceOrigin: "https://chat-default.test",
   environmentId: "env",
@@ -105,7 +105,7 @@ function entry(at: typeof reference, fields: Partial<InboxEntry>): InboxEntry {
     reference: at,
     createdAt: 1,
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title: "claude",
     agent: "claude-code",
     kind: "question",
@@ -389,7 +389,7 @@ test("iOS keeps selected photos outside the text and restores them when sending 
 test("offers Stop only while the agent works; when core saw no stop it says so and offers the terminal (SIGO-511)", async () => {
   fake.state = { status: "open", conversationId: "c1", entries: [] };
   fake.inbox = {
-    entries: [entry(reference, { state: "working", kind: null, message: null, request: null })],
+    entries: [entry(reference, { state: "in_progress", kind: null, message: null, request: null })],
     fallback: null,
   };
   const onTerminal = vi.fn();
@@ -434,7 +434,7 @@ test("a question the agent did not stop for is answered through the conversation
     ],
   };
   fake.inbox = {
-    entries: [entry(reference, { state: "working", kind: null, message: null, request: null })],
+    entries: [entry(reference, { state: "in_progress", kind: null, message: null, request: null })],
     fallback: null,
   };
   const renderer = await screen();

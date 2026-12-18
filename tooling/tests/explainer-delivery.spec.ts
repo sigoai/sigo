@@ -16,7 +16,6 @@ import { z } from "zod";
 import {
   explainerVersionSchema,
   followUpAuthorizationBytes,
-  followUpAuthorizationPath,
   followUpAuthorizationResponseSchema,
   followUpHash,
   followUpListSchema,
@@ -25,9 +24,13 @@ import {
   type FollowUpIntent,
   type FollowUpLaunch,
 } from "../../contexts/explainers/src/contract.ts";
+import { getProtoInbox } from "../../contexts/terminals/src/client.ts";
 import {
   DecidePublicationConsentRequest_Choice,
   ExplainerPublicationService,
+  isDaemonRpcError,
+  SourceComparisonService,
+  StatusCode,
 } from "../../packages/daemon-protocol/src/index.ts";
 import { coreRpc } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
@@ -83,7 +86,7 @@ test("a real isolated Host delivers signed work once and records explicit answer
         const device = await createDevice();
         const trusted = await fixtureSecureChannel(service, account, environmentId, device, true);
         try {
-          expect((await trusted.request(environmentId, "/api/inbox", {})).status).toBe(200);
+          await getProtoInbox(trusted.rpc);
         } finally {
           trusted.dispose();
         }
@@ -539,8 +542,8 @@ subprocess.run([
         revokedDevice,
         true,
       );
-      expect((await trusted.request(destinationId, "/api/inbox", {})).status).toBe(200);
-      expect((await revokedChannel.request(destinationId, "/api/inbox", {})).status).toBe(200);
+      await getProtoInbox(trusted.rpc);
+      await getProtoInbox(revokedChannel.rpc);
 
       const list = `${base}/${first.id}/follow-ups`;
       const read = async () =>
@@ -605,50 +608,74 @@ subprocess.run([
         const intentDigest = await followUpHash(
           followUpAuthorizationBytes(account.accountId, v2Intent),
         );
-        expect(
-          (
-            await trusted.request(destinationId, followUpAuthorizationPath, {
-              accountId: account.accountId,
-              intentDigest,
-              repositoryIdentity: "0".repeat(64),
-              commit,
-              agent: "codex",
+        const expectAuthorizeStatus = async (
+          input: {
+            accountId: string;
+            intentDigest: string;
+            repositoryIdentity: string;
+            commit: string;
+            agent: string;
+          },
+          expected: StatusCode,
+        ) => {
+          const caught = await trusted.rpc
+            .unary(SourceComparisonService.method.authorizeFollowUp, {
+              operationId: crypto.randomUUID(),
+              ...input,
             })
-          ).status,
-        ).toBe(404);
-        expect(
-          (
-            await trusted.request(destinationId, followUpAuthorizationPath, {
-              accountId: account.accountId,
-              intentDigest,
-              repositoryIdentity,
-              commit: "f".repeat(40),
-              agent: "codex",
-            })
-          ).status,
-        ).toBe(404);
-        expect(
-          (
-            await trusted.request(destinationId, followUpAuthorizationPath, {
-              accountId: account.accountId,
-              intentDigest,
-              repositoryIdentity,
-              commit,
-              agent: "bash",
-            })
-          ).status,
-        ).toBe(400);
+            .then(
+              () => undefined,
+              (error: unknown) => error,
+            );
+          expect(isDaemonRpcError(caught) ? caught.status : caught).toBe(expected);
+        };
+        await expectAuthorizeStatus(
+          {
+            accountId: account.accountId,
+            intentDigest,
+            repositoryIdentity: "0".repeat(64),
+            commit,
+            agent: "codex",
+          },
+          StatusCode.NOT_FOUND,
+        );
+        const repoId = repositoryIdentity!;
+        await expectAuthorizeStatus(
+          {
+            accountId: account.accountId,
+            intentDigest,
+            repositoryIdentity: repoId,
+            commit: "f".repeat(40),
+            agent: "codex",
+          },
+          StatusCode.NOT_FOUND,
+        );
+        await expectAuthorizeStatus(
+          {
+            accountId: account.accountId,
+            intentDigest,
+            repositoryIdentity: repoId,
+            commit,
+            agent: "bash",
+          },
+          StatusCode.INVALID_ARGUMENT,
+        );
 
         // 3. Positive AuthorizeFollowUp + daemon restart persistence + v2 retarget delivery.
-        const authorized = await trusted.request(destinationId, followUpAuthorizationPath, {
-          accountId: account.accountId,
-          intentDigest,
-          repositoryIdentity,
-          commit,
-          agent: "codex",
+        const authorized = await trusted.rpc.unary(
+          SourceComparisonService.method.authorizeFollowUp,
+          {
+            operationId: crypto.randomUUID(),
+            accountId: account.accountId,
+            intentDigest,
+            repositoryIdentity: repoId,
+            commit,
+            agent: "codex",
+          },
+        );
+        const { capability } = followUpAuthorizationResponseSchema.parse({
+          capability: authorized.capability,
         });
-        expect(authorized.status).toBe(200);
-        const { capability } = followUpAuthorizationResponseSchema.parse(authorized.body);
 
         // Mint capability for revokedDevice before revoking it and restarting Computer B.
         const revokedFollowUpId = crypto.randomUUID();
@@ -661,17 +688,20 @@ subprocess.run([
         const revokedDigest = await followUpHash(
           followUpAuthorizationBytes(account.accountId, revokedIntent),
         );
-        const revokedAuth = await revokedChannel.request(destinationId, followUpAuthorizationPath, {
-          accountId: account.accountId,
-          intentDigest: revokedDigest,
-          repositoryIdentity,
-          commit,
-          agent: "codex",
-        });
-        expect(revokedAuth.status).toBe(200);
-        const { capability: revokedCapability } = followUpAuthorizationResponseSchema.parse(
-          revokedAuth.body,
+        const revokedAuth = await revokedChannel.rpc.unary(
+          SourceComparisonService.method.authorizeFollowUp,
+          {
+            operationId: crypto.randomUUID(),
+            accountId: account.accountId,
+            intentDigest: revokedDigest,
+            repositoryIdentity: repoId,
+            commit,
+            agent: "codex",
+          },
         );
+        const { capability: revokedCapability } = followUpAuthorizationResponseSchema.parse({
+          capability: revokedAuth.capability,
+        });
         trusted.dispose();
         revokedChannel.dispose();
 

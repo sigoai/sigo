@@ -2,7 +2,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use sigo_daemon::explainer_sources::{
+use sigo_host_core::explainer_sources::{
     SourceChangeKind, SourceError, compare_sources, read_source_diff, read_source_origin,
 };
 use tokio::sync::watch;

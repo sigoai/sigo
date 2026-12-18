@@ -168,7 +168,7 @@ export function TerminalScreen({
 
   const accessRefusal = refusal ?? projection.state.refusal;
   if (accessRefusal) {
-    const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
+    const subtitle = terminalPlaceSubtitle(place, link.reference.terminalId, link.reference.coreId);
     return (
       <View style={styles.screen}>
         <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
@@ -190,7 +190,7 @@ export function TerminalScreen({
   }
 
   if (projection.state.updateAction) {
-    const subtitle = terminalPlaceSubtitle(place, link.reference.address, link.reference.coreId);
+    const subtitle = terminalPlaceSubtitle(place, link.reference.terminalId, link.reference.coreId);
     return (
       <View style={styles.screen}>
         <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
@@ -223,7 +223,11 @@ export function TerminalScreen({
     },
     panes: panes.menu,
   };
-  const subtitle = terminalPlaceSubtitle(shownPlace, link.reference.address, link.reference.coreId);
+  const subtitle = terminalPlaceSubtitle(
+    shownPlace,
+    link.reference.terminalId,
+    link.reference.coreId,
+  );
   const pageHeader = terminalPageHeader({
     title: viewTitle,
     subtitle,
@@ -339,7 +343,7 @@ function TerminalChatPage({
   readonly destinations: TerminalDestinations;
 }) {
   const tools = useTerminalTools({
-    address: chat.reference.address,
+    address: chat.reference.terminalId,
     coreId: chat.reference.coreId,
     href,
     terminalId,

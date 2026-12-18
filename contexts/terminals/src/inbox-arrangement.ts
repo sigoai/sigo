@@ -16,8 +16,8 @@ export interface InboxSection {
   rows: InboxRow[];
 }
 
-function key({ environmentId, coreId, address }: TerminalReference): string {
-  return JSON.stringify([environmentId, coreId, address]);
+function key({ environmentId, coreId, terminalId }: TerminalReference): string {
+  return JSON.stringify([environmentId, coreId, terminalId]);
 }
 
 function urgency({ entry, helpers }: InboxRow): InboxGroup {

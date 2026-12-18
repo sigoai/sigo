@@ -149,7 +149,7 @@ test.describe("File pane in shared layout (SIGO-432)", () => {
         (item) => item.name === "repo-term" || item.title === "repo-term",
       );
       expect(term).toBeDefined();
-      const termAddress = term!.address;
+      const termAddress = term!.terminalId;
       await seedSingleTerminalLayout(core.socketPath, repoDir, termAddress);
 
       await env.signIn(page1);
@@ -300,7 +300,7 @@ test.describe("File pane in shared layout (SIGO-432)", () => {
       const finalDoc = await readLayoutDoc(core.socketPath);
       expect(nodeTerminals(finalDoc.value.spaces[0]!.tabs[0]!.root)).toEqual([termAddress]);
       const finalDir = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
-      const liveTerm = finalDir.cores[0]?.terminals.find((item) => item.address === termAddress);
+      const liveTerm = finalDir.cores[0]?.terminals.find((item) => item.terminalId === termAddress);
       expect(liveTerm?.state).toBe("live");
     } finally {
       await context1.close().catch(() => undefined);

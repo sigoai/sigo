@@ -8,38 +8,20 @@ import { z } from "zod";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createEnvironment, link, readLinkTag } from "../../apps/server/test/environments.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
-import { beginChannelGrant } from "../../contexts/access/src/channel-client.ts";
 import { AccountApi } from "../../contexts/accounts/src/client.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import {
-  beginProtoChannelGrant,
-  createProtoChannelTopicHandler,
-} from "../../contexts/environment/src/client/proto-relay.ts";
-import { ENVIRONMENT_STREAM_PATH } from "../../contexts/environment/src/contract.ts";
+import { beginGrantEnrollment } from "../../contexts/environment/src/client/device-enrollment.ts";
 import {
   createCertifiedChannelConnector,
   createChannelManager,
   openRelayCarrier,
-  type ChannelManagerOptions,
-  type ChannelRead,
+  type ChannelManager,
 } from "../../contexts/relay/src/channel-client.ts";
+import { readEnvironmentLinkETag } from "../../contexts/relay/src/contract.ts";
 import {
-  CHANNEL_PING_PATH,
-  readEnvironmentLinkETag,
-  type TopicCursor,
-} from "../../contexts/relay/src/contract.ts";
-import {
-  acceptProtoEarlyInboxTopic,
-  openProtoInboxDisplayChannelRead,
-  streamProtoInboxTopic,
-} from "../../contexts/terminals/src/client/proto-inbox.ts";
-import {
-  INBOX_DISPLAY_SUBSCRIPTION_PATH,
-  INBOX_SUBSCRIPTION_PATH,
-  TERMINAL_PREVIEWS_PATH,
-  TERMINAL_RECORDS_PATH,
-} from "../../contexts/terminals/src/contract.ts";
-import { encodeOpenHeader } from "../../packages/daemon-protocol/src/index.ts";
+  createDaemonRpcSession,
+  type DaemonRpcClient,
+} from "../../packages/daemon-protocol/src/index.ts";
 import { startLocalService } from "./account-fixture.ts";
 import { cleanUp, startCore, type ProbeReading } from "./core-fixture.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
@@ -51,11 +33,6 @@ import {
   type TestDevice,
 } from "./environment-client.ts";
 import { runHostDaemon, runSigoCapture, startSigoCapture } from "./host-daemon-fixture.ts";
-import {
-  isProtoTestBackend,
-  protoEnvironmentFetch,
-  TERMINAL_RECORDS_MUX_METHOD,
-} from "./proto-backend/index.ts";
 
 const catalog = z.object({
   computers: z.array(z.object({ id: z.string(), online: z.boolean(), local: z.boolean() })),
@@ -122,8 +99,6 @@ export async function fixtureSecureChannel(
   const [directory, token] = await Promise.all([api.readEnvironments(), api.readAccountToken()]);
   const environment = directory.environments.find(({ id }) => id === environmentId);
   if (!environment?.channelKeyCertificate) throw new Error("Missing Environment certificate.");
-  const useProto = isProtoTestBackend();
-  const grantStarter = useProto ? beginProtoChannelGrant : beginChannelGrant;
   const connect = createCertifiedChannelConnector({
     environmentId,
     identityPin: environment.publicKey,
@@ -150,7 +125,7 @@ export async function fixtureSecureChannel(
       ).carrier,
     ...(enroll && {
       enrollment: (signal) =>
-        grantStarter(
+        beginGrantEnrollment(
           {
             key: device.key,
             pin: environment.publicKey,
@@ -162,265 +137,21 @@ export async function fixtureSecureChannel(
         ),
     }),
   });
-  const protoOptions: Pick<
-    ChannelManagerOptions,
-    "openProtoRequest" | "openProtoTopic" | "acceptProtoEarlyTopic" | "openProtoStream"
-  > = useProto
-    ? {
-        openProtoRequest(session, path, body, options) {
-          if (path === CHANNEL_PING_PATH) return undefined;
-          if (path === INBOX_DISPLAY_SUBSCRIPTION_PATH) {
-            return openProtoInboxDisplayChannelRead(session, body, options.signal);
-          }
-          return (async (): Promise<ChannelRead> => {
-            const { response } = await protoEnvironmentFetch(
-              path,
-              JSON.stringify(body ?? {}),
-              session,
-              options.signal ?? new AbortController().signal,
-            );
-            const headers: Record<string, string> = {};
-            response.headers.forEach((value, key) => {
-              headers[key] = value;
-            });
-            return {
-              head: { status: response.status, headers },
-              body: {
-                async *[Symbol.asyncIterator]() {
-                  const reader = response.body?.getReader();
-                  if (!reader) return;
-                  try {
-                    while (true) {
-                      const next = await reader.read();
-                      if (next.done) break;
-                      yield new Uint8Array(next.value);
-                    }
-                  } finally {
-                    await reader.cancel().catch(() => undefined);
-                    reader.releaseLock();
-                  }
-                },
-              },
-            };
-          })();
-        },
-        openProtoTopic(session, topic, cursor: TopicCursor | undefined, signal) {
-          if (topic.path === INBOX_SUBSCRIPTION_PATH) {
-            return streamProtoInboxTopic(session, cursor, signal);
-          }
-          if (topic.path === ENVIRONMENT_STREAM_PATH) {
-            return createProtoChannelTopicHandler()(session, topic, cursor, signal);
-          }
-          if (topic.path === "/api/layout/watch") {
-            return (async function* () {
-              const { watchProtoLayoutFrames } =
-                await import("../../contexts/layout/src/client/proto-layout.ts");
-              const { parseLayoutView } = await import("../../contexts/layout/src/client.ts");
-              const { layoutWatchTargetSchema } =
-                await import("../../contexts/layout/src/contract.ts");
-              const { applyTopicPatch } = await import("../../contexts/relay/src/contract.ts");
-              const { createDaemonRpcClient } =
-                await import("../../packages/daemon-protocol/src/index.ts");
-              const parsed = layoutWatchTargetSchema.safeParse(topic.request?.(cursor) ?? {});
-              if (!parsed.success) return;
-              const coreIds = "coreIds" in parsed.data ? parsed.data.coreIds : [parsed.data.coreId];
-              const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-              let lastCursor: TopicCursor | undefined = cursor;
-              let pendingFull: Record<string, unknown> | undefined;
-              let caughtUp = false;
-              try {
-                for await (const frame of watchProtoLayoutFrames(rpc, coreIds, cursor, signal)) {
-                  if (frame.kind === "caught-up") {
-                    if (pendingFull) {
-                      const value = pendingFull;
-                      pendingFull = undefined;
-                      lastCursor = frame.cursor;
-                      yield { kind: "snapshot" as const, cursor: frame.cursor, apply: () => value };
-                    }
-                    if (!caughtUp) {
-                      caughtUp = true;
-                      lastCursor = frame.cursor;
-                      yield { kind: "caught-up" as const, cursor: frame.cursor };
-                    }
-                    continue;
-                  }
-                  if (frame.kind === "patch") {
-                    const coreId = frame.coreId || coreIds[0];
-                    if (!coreId || !lastCursor) continue;
-                    const patchOps: unknown = JSON.parse(frame.patchJson);
-                    const from = lastCursor;
-                    lastCursor = frame.cursor;
-                    yield {
-                      kind: "changes" as const,
-                      from,
-                      cursor: frame.cursor,
-                      apply(previous: unknown) {
-                        const map = (previous as Record<string, unknown> | undefined) ?? {};
-                        const before = map[coreId];
-                        if (!before) return map;
-                        return {
-                          ...map,
-                          [coreId]: parseLayoutView(applyTopicPatch(before, patchOps)),
-                        };
-                      },
-                    };
-                    continue;
-                  }
-                  const coreId = frame.event.coreId ?? coreIds[0];
-                  if (!coreId) continue;
-                  const view = parseLayoutView({
-                    ...frame.event.snapshot,
-                    ...(frame.event.places && { places: frame.event.places }),
-                    ...(frame.event.home && { home: frame.event.home }),
-                  });
-                  if (!caughtUp) {
-                    pendingFull ??= {};
-                    pendingFull[coreId] = view;
-                    if (frame.cursor) lastCursor = frame.cursor;
-                  } else if (frame.cursor) {
-                    const from = lastCursor;
-                    lastCursor = frame.cursor;
-                    if (from) {
-                      yield {
-                        kind: "changes" as const,
-                        from,
-                        cursor: frame.cursor,
-                        apply(previous: unknown) {
-                          const map = (previous as Record<string, unknown> | undefined) ?? {};
-                          return { ...map, [coreId]: view };
-                        },
-                      };
-                    } else {
-                      yield {
-                        kind: "snapshot" as const,
-                        cursor: frame.cursor,
-                        apply: () => ({ [coreId]: view }),
-                      };
-                    }
-                  }
-                }
-              } finally {
-                rpc.dispose();
-              }
-            })();
-          }
-          if (topic.path === TERMINAL_PREVIEWS_PATH) {
-            return (async function* () {
-              const { terminalPreviewsRequestSchema } =
-                await import("../../contexts/terminals/src/contract.ts");
-              const { createDaemonRpcClient, TerminalDirectoryService } =
-                await import("../../packages/daemon-protocol/src/index.ts");
-              const parsed = terminalPreviewsRequestSchema.safeParse(topic.request?.(cursor) ?? {});
-              if (!parsed.success) return;
-              const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-              let lastCursor: TopicCursor | undefined = cursor;
-              let caughtUp = false;
-              try {
-                for await (const frame of rpc.serverStream(
-                  TerminalDirectoryService.method.streamTerminalPreviews,
-                  {
-                    references: parsed.data.references,
-                    ...(parsed.data.lines !== undefined && { lines: parsed.data.lines }),
-                    resumeCursor: cursor
-                      ? { generation: cursor.generation, seq: cursor.seq }
-                      : { generation: "", seq: 0 },
-                  },
-                  { signal, priority: "metadata", compressible: true },
-                )) {
-                  const frameCursor: TopicCursor | undefined =
-                    frame.cursor && frame.cursor.generation && frame.cursor.seq > 0
-                      ? { generation: frame.cursor.generation, seq: frame.cursor.seq }
-                      : undefined;
-                  if (frame.event.case === "caughtUp") {
-                    const c =
-                      frame.event.value.cursor &&
-                      frame.event.value.cursor.generation &&
-                      frame.event.value.cursor.seq > 0
-                        ? {
-                            generation: frame.event.value.cursor.generation,
-                            seq: frame.event.value.cursor.seq,
-                          }
-                        : (frameCursor ?? lastCursor);
-                    if (!caughtUp && c) {
-                      caughtUp = true;
-                      lastCursor = c;
-                      yield { kind: "caught-up" as const, cursor: c };
-                    }
-                    continue;
-                  }
-                  if (frame.event.case === "snapshot") {
-                    const c = frameCursor ?? {
-                      generation: crypto.randomUUID(),
-                      seq: frame.revision,
-                    };
-                    lastCursor = c;
-                    const value = { ...frame.event.value.previews };
-                    yield { kind: "snapshot" as const, cursor: c, apply: () => value };
-                    continue;
-                  }
-                  if (frame.event.case === "delta") {
-                    if (!frameCursor || !lastCursor) continue;
-                    const from = lastCursor;
-                    lastCursor = frameCursor;
-                    const removes = [...frame.event.value.removes];
-                    const upserts = { ...frame.event.value.upserts };
-                    yield {
-                      kind: "changes" as const,
-                      from,
-                      cursor: frameCursor,
-                      apply(previous: unknown) {
-                        const next: Record<string, string> = {
-                          ...(previous as Record<string, string> | undefined),
-                        };
-                        for (const removed of removes) delete next[removed];
-                        for (const [k, v] of Object.entries(upserts)) next[k] = v;
-                        return next;
-                      },
-                    };
-                  }
-                }
-              } finally {
-                rpc.dispose();
-              }
-            })();
-          }
-          return undefined;
-        },
-        acceptProtoEarlyTopic(stream, topic, cursor, signal) {
-          if (topic.path !== INBOX_SUBSCRIPTION_PATH) return undefined;
-          return acceptProtoEarlyInboxTopic(stream, cursor, signal);
-        },
-        openProtoStream(session, path, options, signal) {
-          if (path !== TERMINAL_RECORDS_PATH) return undefined;
-          return Promise.resolve().then(() => {
-            signal?.throwIfAborted();
-            const stream = session.openStream({
-              ...options,
-              compressible: false,
-              metadata: encodeOpenHeader({
-                method: TERMINAL_RECORDS_MUX_METHOD,
-                deadlineMs: 0,
-                traceId: "",
-              }),
-            });
-            const cancel = () => stream.reset();
-            signal?.addEventListener("abort", cancel, { once: true });
-            void stream.finished.then(() => signal?.removeEventListener("abort", cancel));
-            return {
-              stream,
-              opened: {
-                head: { status: 200, headers: {} },
-                body: stream.messages,
-              },
-            };
-          });
-        },
-      }
-    : {};
-  return createChannelManager({
+  const manager = createChannelManager({
     connect: (_id, early, signal) => connect(early, signal),
-    ...protoOptions,
   });
+  const rpcSession = createDaemonRpcSession({
+    open: (options, signal) => manager.openRawStream(environmentId, options, signal),
+    isGateError: () => false,
+  });
+  return {
+    ...manager,
+    rpc: rpcSession.rpc,
+    dispose() {
+      rpcSession.close();
+      manager.dispose();
+    },
+  } satisfies ChannelManager & { readonly rpc: DaemonRpcClient };
 }
 
 export async function withComputers(

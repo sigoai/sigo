@@ -14,9 +14,9 @@ import { WorkbenchAssets } from "../src/workbench-assets.ts";
 const SHELL = "<!doctype html><title>Sigo</title>";
 const SCRIPT = "console.log('asset')";
 const SECRET = "outside the build output";
-// Pages and static files (including worker scripts) allow loopback WebSocket: data channel workers connect directly when Host daemon is not managed by Desktop (SIGO-289).
+// Without a Relay or Account Service, pages and static files (including worker scripts) connect only to their own origin.
 const CSP =
-  "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=' 'sha256-GZaDvQqe7HN8xDq72RijckVKlF3u0b+7aKQO+6k/F6w=' 'sha256-r8ZpELWxYY/C9VyWCH0y3fEU40DHx5vtDvGvUSn7S3w='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; connect-src 'self' ws://127.0.0.1:*;";
+  "default-src 'self'; img-src 'self' blob: data:; script-src 'self' 'wasm-unsafe-eval' 'sha256-/Q9kq/ZjEkRGqo/eFts/+G0Cjcj0U4DYOAngV7hIqaE=' 'sha256-GZaDvQqe7HN8xDq72RijckVKlF3u0b+7aKQO+6k/F6w=' 'sha256-r8ZpELWxYY/C9VyWCH0y3fEU40DHx5vtDvGvUSn7S3w='; font-src 'self' data:; media-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'; form-action 'self'; connect-src 'self';";
 
 let root: string;
 let assets: WorkbenchAssets;
@@ -96,13 +96,14 @@ describe("WorkbenchAssets", () => {
     expectSecurityHeaders(response);
   });
 
-  test("SPA 壳带本机环境标记：本机环境 id 经页面给出，不经 Host 接口（ADR-0014）", async () => {
+  test("SPA 壳带本机环境和服务标记：本机环境 id 与服务地址经页面给出，不经 Host 接口（ADR-0014）", async () => {
     const marked = new WorkbenchAssets(join(root, "dist"), {
       environmentId: "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d",
+      service: new URL("https://api.sigo.test"),
     });
     const response = await marked.serve("/login/");
     expect(await response.text()).toBe(
-      '<meta name="sigo-local-environment" content="0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d"><!doctype html><title>Sigo</title>',
+      '<meta name="sigo-local-environment" content="0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d"><meta name="sigo-local-service" content="https://api.sigo.test"><!doctype html><title>Sigo</title>',
     );
     // Static files are returned verbatim.
     expect(await (await marked.serve("/assets/app.js")).text()).toBe(SCRIPT);

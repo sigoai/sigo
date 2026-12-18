@@ -31,7 +31,7 @@ import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { loadSnapshotKey } from "../security/access-scopes.ts";
 import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts";
-import { createBotTransport, resolveCloudClientOptions, snapshotLease } from "./cloud-client.ts";
+import { resolveCloudClientOptions, snapshotLease } from "./cloud-client.ts";
 
 export { resolveCloudClientOptions } from "./cloud-client.ts";
 export {
@@ -120,8 +120,6 @@ export async function executeBotMigration(input: {
 }): Promise<BotMigrationResult> {
   const sourceClient = computerClient(input.workbench, input.sourceEnvironmentId);
   const targetClient = computerClient(input.workbench, input.targetEnvironmentId);
-  const sourceTransport = createBotTransport(sourceClient);
-  const targetTransport = createBotTransport(targetClient);
   const cloudOptions = resolveCloudClientOptions(input.workbench, input.desktopBridge);
 
   let migrationId: string;
@@ -132,7 +130,7 @@ export async function executeBotMigration(input: {
   let sourceWasOffline = false;
 
   try {
-    const exported = await exportBotMigration(sourceTransport, {
+    const exported = await exportBotMigration(sourceClient.rpc, {
       botId: input.botId,
       targetEnvironmentId: input.targetEnvironmentId,
       targetRuntime: input.targetRuntime,
@@ -205,7 +203,7 @@ export async function executeBotMigration(input: {
     stagedContentHash = staged.contentHash;
   }
 
-  const imported = await importBotMigration(targetTransport, {
+  const imported = await importBotMigration(targetClient.rpc, {
     migrationId,
     botId: input.botId,
     sourceEnvironmentId,
@@ -228,9 +226,9 @@ export async function executeBotMigration(input: {
 
   if (sourceWasOffline) {
     // Source environment is offline/hibernated/quota-locked; clean up best-effort without blocking migration.
-    await deleteBot(sourceTransport, input.botId).catch(() => undefined);
+    await deleteBot(sourceClient.rpc, input.botId).catch(() => undefined);
   } else {
-    await deleteBot(sourceTransport, input.botId);
+    await deleteBot(sourceClient.rpc, input.botId);
   }
 
   if (cloudOptions) {

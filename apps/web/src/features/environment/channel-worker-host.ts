@@ -1,16 +1,15 @@
-import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import { environmentTopic } from "@sigo/environment/client";
 import {
   ChannelPrewarm,
   createChannelManager,
   type ChannelTopic,
   type TopicState,
-  valueTopic,
   type RelayPhase,
 } from "@sigo/relay/channel-client";
 import type { TopicCursor } from "@sigo/relay/contract";
 import { inboxChannelTopic } from "@sigo/terminals/client";
 
-import { serveChannelOperation } from "./channel-operation.ts";
+import { serveTerminalRecords } from "./channel-operation.ts";
 import {
   channelPortInputSchema,
   channelPortPhaseSchema,
@@ -37,16 +36,13 @@ import {
   connectRelay,
   localConnect,
 } from "./channel-worker-admission.ts";
-import { serveProtoStream } from "./channel-worker-proto-stream.ts";
-import { createWebProtoChannelHandlers } from "./channel-worker-proto.ts";
+import { refuseProtoStream, serveProtoStream } from "./channel-worker-proto-stream.ts";
+import { topicOf } from "./channel-worker-topics.ts";
+
 export function createChannelWorkerHost(
   connect: ScopeConnect = connectRelay,
-  options?: {
-    readonly protoHandlers?: ReturnType<typeof createWebProtoChannelHandlers>;
-  },
 ): (port: ChannelPort) => void {
   const bindings = new Map<string, Binding>();
-  const protoHandlers = options?.protoHandlers ?? createWebProtoChannelHandlers();
   const manager = createChannelManager({
     connect(key, intent, signal) {
       const binding = bindings.get(key);
@@ -58,7 +54,6 @@ export function createChannelWorkerHost(
       const binding = bindings.get(key);
       return binding !== undefined && hasForeground(binding);
     },
-    ...protoHandlers,
   });
 
   function mark(key: string, phase: RelayPhase) {
@@ -144,7 +139,7 @@ export function createChannelWorkerHost(
     publish: (state: TopicState<unknown>) => void,
     seed?: { cursor: TopicCursor; value: unknown },
   ) {
-    const key = definition.key ?? definition.path;
+    const { key } = definition;
     const entry = topicDefinitions.get(key) ?? { definition, references: 0 };
     topicDefinitions.set(key, entry);
     entry.references++;
@@ -159,7 +154,7 @@ export function createChannelWorkerHost(
     const binding = bindings.get(key);
     if (!binding || "type" in binding.scope) return noOp;
     binding.warm = true;
-    const stop = subscribeValue(binding, valueTopic(ENVIRONMENT_STREAM_PATH, {}), noOp);
+    const stop = subscribeValue(binding, environmentTopic, noOp);
     for (const owner of binding.owners) {
       syncInbox(owner);
       syncTopics(owner);
@@ -323,14 +318,13 @@ export function createChannelWorkerHost(
           owner.topics.has(input.request)
         )
           return;
-        const { path, ...parameters } = input.target;
-        const definition = valueTopic(path, parameters);
+        const { definition, light } = topicOf(input.target);
         let seed =
           input.seed && "value" in input.seed
             ? { cursor: input.seed.cursor, value: input.seed.value }
             : undefined;
         const topic: OwnerTopic = {
-          light: path === ENVIRONMENT_STREAM_PATH || path === "/api/layout/watch",
+          light,
           start: () =>
             subscribeValue(
               owner.binding,
@@ -348,16 +342,16 @@ export function createChannelWorkerHost(
         syncTopics(owner);
         return;
       }
-      if (input.kind === "request" || input.kind === "upgrade") {
+      if (input.kind === "terminal-records") {
         if (peer && foreground(owner) && bindings.get(owner.binding.key) === owner.binding)
-          serveChannelOperation(manager, owner.binding.key, input, peer, owner.activity.signal);
+          serveTerminalRecords(manager, owner.binding.key, input, peer, owner.activity.signal);
         else peer?.close();
         return;
       }
       if (input.kind === "proto-stream") {
         if (peer && foreground(owner) && bindings.get(owner.binding.key) === owner.binding)
           serveProtoStream(manager, owner.binding.key, input, peer, owner.activity.signal);
-        else peer?.close();
+        else if (peer) refuseProtoStream(peer);
         return;
       }
       if (input.kind === "cancel-approval") {

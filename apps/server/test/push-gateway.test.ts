@@ -148,13 +148,13 @@ function open(key: Buffer, { registration, sealed }: ExpoMessage["data"]): PushC
 }
 
 function blocked(environmentId: string): InboxEntry {
-  const reference = { environmentId, coreId: "core", address: "t1" };
+  const reference = { environmentId, coreId: "core", terminalId: "t1" };
   const since = Date.now() + 1000;
   const request: InboxRequest = { reference, createdAt: 1, turn: 1, blockedAt: since };
   return {
     reference,
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title: SECRET_TITLE,
     agent: null,
     kind: "question",

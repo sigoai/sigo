@@ -1,4 +1,11 @@
 import {
+  decodeOpenHeader,
+  encodeMessageFrame,
+  encodeTrailerFrame,
+  EnvironmentService,
+  StatusCode,
+} from "@sigo/daemon-protocol";
+import {
   createMemoryCarrierPair,
   openInitiator,
   openLocalSession,
@@ -13,52 +20,113 @@ import {
   ChannelPendingTrust,
   ChannelRevoked,
   createChannelManager,
-  valueTopic,
+  topicKey,
   type ChannelTopic,
   type TopicState,
   TopicReader,
+  TopicUnavailable,
 } from "./channel-client.ts";
-import { readChannelEvents } from "./channel-stream.ts";
 import { RelayCloseError } from "./client.ts";
-import { CHANNEL_PING_PATH, RELAY_V2_CLOSE, topicCursorSchema } from "./contract.ts";
+import {
+  applyTopicPatch,
+  RELAY_V2_CLOSE,
+  topicCursorSchema,
+  type TopicPublication,
+} from "./contract.ts";
 
 const cursor = { generation: "0ac42c3c-6eb3-4346-98e4-31a73b3d5b55", seq: 1 };
-const topicPath = "/api/channel/topics/inbox";
+const PING_METHOD = EnvironmentService.method.ping.path;
+const topicMethod = "/sigo.terminals.v1.InboxService/StreamInbox";
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 const decode = (bytes: Uint8Array | undefined): unknown =>
   bytes && JSON.parse(new TextDecoder().decode(bytes));
 const metadata = z.object({ path: z.string() });
-const topic: ChannelTopic<string> = {
-  path: topicPath,
-  early: true,
-  parse(input) {
-    const frame = z
-      .object({
-        kind: z.enum(["snapshot", "caught-up"]),
-        value: z.string().optional(),
-        cursor: topicCursorSchema,
-      })
-      .parse(input);
-    if (frame.kind === "caught-up") return { kind: "caught-up", cursor: frame.cursor };
-    return { kind: "snapshot", cursor: frame.cursor, apply: () => z.string().parse(frame.value) };
+const topicFrameSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("snapshot"), cursor: topicCursorSchema, value: z.unknown() }),
+  z.object({
+    kind: z.literal("changes"),
+    from: topicCursorSchema,
+    cursor: topicCursorSchema,
+    changes: z.unknown(),
+  }),
+  z.object({ kind: z.literal("caught-up"), cursor: topicCursorSchema }),
+]);
+
+function isPingStream(stream: Stream): boolean {
+  try {
+    return decodeOpenHeader(stream.options.metadata).method === PING_METHOD;
+  } catch {
+    return false;
+  }
+}
+
+async function respondPing(stream: Stream): Promise<void> {
+  for await (const _ of stream.messages) {
+    /* Consume the empty PingRequest frame. */
+  }
+  await stream.send(encodeMessageFrame(EnvironmentService.method.ping.output, {}));
+  await stream.send(encodeTrailerFrame({ status: StatusCode.OK }));
+  stream.close();
+}
+
+async function* decodeTopicMessages(stream: Stream): AsyncGenerator<TopicPublication<unknown>> {
+  for await (const bytes of stream.messages) {
+    const raw = decode(bytes);
+    const frame = topicFrameSchema.parse(raw);
+    if (frame.kind === "caught-up") yield frame;
+    else if (frame.kind === "snapshot") yield { ...frame, apply: () => frame.value };
+    else yield { ...frame, apply: (before) => applyTopicPatch(before, frame.changes) };
+  }
+}
+
+/** Minimal topic over stream messages, so these tests drive the manager without a context. */
+function valueTopic(path: string): ChannelTopic<unknown> {
+  return {
+    key: topicKey({ path }),
+    name: path.slice(path.lastIndexOf("/") + 1),
+    async *open(session, resumeCursor, signal) {
+      const stream = session.openStream({
+        priority: "metadata",
+        compressible: true,
+        metadata: encode({ path }),
+      });
+      const cancel = () => stream.reset();
+      signal.addEventListener("abort", cancel, { once: true });
+      try {
+        await stream.send(encode({ subscription: true, cursor: resumeCursor }));
+        stream.close();
+        const messages = stream.messages[Symbol.asyncIterator]();
+        const head = await messages.next();
+        if (head.done) throw new Error("Missing topic response head.");
+        const parsedHead = z.object({ status: z.number() }).parse(decode(head.value));
+        if (parsedHead.status === 503) throw new TopicUnavailable();
+        if (parsedHead.status !== 200) throw new Error("Topic subscription refused.");
+        for (let next = await messages.next(); !next.done; next = await messages.next()) {
+          const frame = topicFrameSchema.parse(decode(next.value));
+          if (frame.kind === "caught-up") yield frame;
+          else if (frame.kind === "snapshot") yield { ...frame, apply: () => frame.value };
+          else yield { ...frame, apply: (before) => applyTopicPatch(before, frame.changes) };
+        }
+      } finally {
+        signal.removeEventListener("abort", cancel);
+        stream.reset();
+      }
+    },
+  };
+}
+
+const topic: ChannelTopic<unknown> = {
+  ...valueTopic(topicMethod),
+  early: {
+    intent: (applied) => ({ operation: topicMethod, payload: encode({ cursor: applied }) }),
+    accept(stream) {
+      const route = metadata.safeParse(decode(stream.options.metadata));
+      return route.success && route.data.path === topicMethod
+        ? decodeTopicMessages(stream)
+        : undefined;
+    },
   },
 };
-
-test("topic limits apply to UTF-8 bytes across transport chunks", async () => {
-  const value = { title: "\u00e9\u00e9" };
-  const serialized = encode(value);
-  async function* body() {
-    yield serialized.subarray(0, serialized.length - 3);
-    yield serialized.subarray(serialized.length - 3);
-    yield Uint8Array.of(10);
-  }
-  const events = readChannelEvents(body(), serialized.length);
-  expect((await events.next()).value).toEqual(value);
-  expect((await events.next()).done).toBe(true);
-  await expect(readChannelEvents(body(), serialized.length - 1).next()).rejects.toThrow(
-    "Topic publication exceeds the frame limit.",
-  );
-});
 
 test("shared subscribers resume their applied cursor after a drop without replaying a mutation", async () => {
   const keys = await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, [
@@ -80,14 +148,18 @@ test("shared subscribers resume their applied cursor after a drop without replay
   const calls: string[] = [];
   let server: Session | undefined;
   async function reply(stream: Stream) {
+    if (isPingStream(stream)) {
+      calls.push(PING_METHOD);
+      await respondPing(stream);
+      return;
+    }
     const { path } = metadata.parse(decode(stream.options.metadata));
     for await (const _body of stream.messages) calls.push(path);
-    if (path === "/api/inbox/reply") {
+    if (path === "raw:hold") {
       await stream.finished;
       return;
     }
-    await stream.send(encode({ status: path === CHANNEL_PING_PATH ? 204 : 200, headers: {} }));
-    if (path !== CHANNEL_PING_PATH) await stream.send(encode({ saved: true }));
+    await stream.send(encode({ saved: true }));
     stream.close();
   }
   const manager = createChannelManager({
@@ -103,16 +175,12 @@ test("shared subscribers resume their applied cursor after a drop without replay
           admissions.push(decode(earlyData.payload));
           const stream = session.openStream({
             priority: "metadata",
-            metadata: encode({ path: topicPath }),
+            metadata: encode({ path: topicMethod }),
           });
-          const head = JSON.stringify({ status: 200, headers: {} });
-          const snapshot = JSON.stringify({ kind: "snapshot", cursor, value: "Ready" });
-          const watermark = JSON.stringify({ kind: "caught-up", cursor });
-          await stream.send(
-            new TextEncoder().encode(
-              head + "\n" + (admissions.length === 1 ? snapshot + "\n" : "") + watermark + "\n",
-            ),
-          );
+          if (admissions.length === 1) {
+            await stream.send(encode({ kind: "snapshot", cursor, value: "Ready" }));
+          }
+          await stream.send(encode({ kind: "caught-up", cursor }));
         },
       );
       return {
@@ -126,8 +194,8 @@ test("shared subscribers resume their applied cursor after a drop without replay
   });
   try {
     const statuses: string[] = [];
-    let first: TopicState<string> | undefined;
-    let second: TopicState<string> | undefined;
+    let first: TopicState<unknown> | undefined;
+    let second: TopicState<unknown> | undefined;
     const status = manager.observe("computer", (next) => statuses.push(next.status));
     const stopFirst = manager.subscribe("computer", topic, (next) => {
       first = next;
@@ -139,29 +207,34 @@ test("shared subscribers resume their applied cursor after a drop without replay
     expect(second).toEqual(first);
     expect(admissions).toEqual([{}]);
 
-    expect(await manager.request("computer", "/api/inbox/mark", {})).toMatchObject({
-      body: { saved: true },
-    });
+    await manager.ping("computer");
     manager.probe("computer");
-    await expect.poll(() => calls).toEqual(["/api/inbox/mark", CHANNEL_PING_PATH]);
+    await expect.poll(() => calls).toEqual([PING_METHOD, PING_METHOD]);
 
     stopFirst();
-    const uncertain = manager
-      .request("computer", "/api/inbox/reply", {})
-      .catch((error: unknown) => error);
-    await expect
-      .poll(() => calls)
-      .toEqual(["/api/inbox/mark", CHANNEL_PING_PATH, "/api/inbox/reply"]);
+    const held = await manager.openRawStream("computer", {
+      priority: "control",
+      metadata: encode({ path: "raw:hold" }),
+    });
+    await held.send(encode({}));
+    held.close();
+    const uncertain = (async () => {
+      for await (const _chunk of held.messages) {
+        /* Wait until the channel drops. */
+      }
+    })().catch((error: unknown) => error);
+    await expect.poll(() => calls).toEqual([PING_METHOD, PING_METHOD, "raw:hold"]);
     server?.close();
     expect(await uncertain).toBeInstanceOf(Error);
     await expect.poll(() => second).toMatchObject({ value: "Ready", live: false, cursor });
     manager.probe("computer");
     await expect.poll(() => second).toMatchObject({ value: "Ready", live: true, cursor });
     expect(admissions).toEqual([{}, { cursor }]);
-    expect(calls).toEqual(["/api/inbox/mark", CHANNEL_PING_PATH, "/api/inbox/reply"]);
+    expect(calls).toEqual([PING_METHOD, PING_METHOD, "raw:hold"]);
     expect(statuses).toEqual(["offline", "connecting", "live", "offline", "connecting", "live"]);
-    const terminal = await manager.openStream("computer", "/api/terminal", {
+    const terminal = await manager.openRawStream("computer", {
       priority: "interactive-terminal",
+      metadata: encode({ path: "raw:terminal" }),
     });
     let closed = false;
     void server?.closed.then(() => {
@@ -195,8 +268,12 @@ test("a value topic commits the catch-up atomically and discards duplicate or re
       servers.push(server);
       server.onStream((stream) => {
         void (async () => {
+          if (isPingStream(stream)) {
+            await respondPing(stream);
+            return;
+          }
           for await (const body of stream.messages) requests.push(decode(body));
-          await stream.send(encode({ status: 200, headers: {} }));
+          await stream.send(encode({ status: 200 }));
           streams.push(stream);
         })().catch(() => stream.reset());
       });
@@ -206,12 +283,11 @@ test("a value topic commits the catch-up atomically and discards duplicate or re
   const events: TopicState<unknown>[] = [];
   const oldCursor = { ...cursor, seq: cursor.seq + 1 };
   const current = { generation: "aca62958-a3d7-4405-9433-3ed31afdddaf", seq: 1 };
-  const send = (stream: Stream, ...frames: unknown[]) =>
-    stream.send(
-      new TextEncoder().encode(frames.map((frame) => JSON.stringify(frame) + "\n").join("")),
-    );
+  const send = async (stream: Stream, ...frames: unknown[]) => {
+    for (const frame of frames) await stream.send(encode(frame));
+  };
   try {
-    manager.subscribe("computer", valueTopic(topicPath), (state) => events.push(state), {
+    manager.subscribe("computer", valueTopic(topicMethod), (state) => events.push(state), {
       cursor,
       value: { count: 1 },
     });
@@ -303,9 +379,7 @@ test("approval, host version, and authenticated revocation stay distinct from a 
     await vi.advanceTimersByTimeAsync(0);
     expect(states.at(-1)).toBe("revoked");
     manager.probe("computer");
-    await expect(manager.request("computer", "/api/inbox/mark", {})).rejects.toThrow(
-      "The Environment revoked this device.",
-    );
+    await expect(manager.ping("computer")).rejects.toThrow("The Environment revoked this device.");
     expect(attempts).toBe(3);
   } finally {
     vi.useRealTimers();
@@ -313,7 +387,7 @@ test("approval, host version, and authenticated revocation stay distinct from a 
   }
 });
 
-test("a canceled streamed request leaves the shared channel and other requests live", async () => {
+test("a canceled raw stream leaves the shared channel and other streams live", async () => {
   const calls: string[] = [];
   let connects = 0;
   const manager = createChannelManager({
@@ -326,11 +400,15 @@ test("a canceled streamed request leaves the shared channel and other requests l
       ]);
       server.onStream((stream) => {
         void (async () => {
+          if (isPingStream(stream)) {
+            calls.push(PING_METHOD);
+            await respondPing(stream);
+            return;
+          }
           const { path } = metadata.parse(decode(stream.options.metadata));
-          for await (const _body of stream.messages) calls.push(path);
-          await stream.send(encode({ status: 200, headers: {} }));
+          calls.push(path);
           await stream.send(encode({ path }));
-          if (path === "/api/watch") await stream.finished;
+          if (path === "raw:watch") await stream.finished;
           else stream.close();
         })().catch(() => stream.reset());
       });
@@ -339,45 +417,28 @@ test("a canceled streamed request leaves the shared channel and other requests l
   });
   try {
     const controller = new AbortController();
-    const watch = await manager.openRequest(
+    const watch = await manager.openRawStream(
       "computer",
-      "/api/watch",
-      {},
       {
-        signal: controller.signal,
         priority: "metadata",
+        metadata: encode({ path: "raw:watch" }),
       },
+      controller.signal,
     );
-    expect(watch.head.status).toBe(200);
-    const messages = watch.body[Symbol.asyncIterator]();
-    expect(decode((await messages.next()).value)).toEqual({ path: "/api/watch" });
-    const canceled = new Error("Scope retired");
-    await expect(
-      manager.request(
-        "computer",
-        "/api/blocked",
-        {},
-        {
-          beforeSend() {
-            throw canceled;
-          },
-        },
-      ),
-    ).rejects.toBe(canceled);
+    const messages = watch.messages[Symbol.asyncIterator]();
+    expect(decode((await messages.next()).value)).toEqual({ path: "raw:watch" });
     const next = messages.next();
-    controller.abort(canceled);
+    controller.abort(new Error("Scope retired"));
     await expect(next).rejects.toThrow("Stream reset.");
-    expect(await manager.request("computer", "/api/snapshot", {})).toMatchObject({
-      body: { path: "/api/snapshot" },
-    });
-    expect(calls).toEqual(["/api/watch", "/api/snapshot"]);
+    await manager.ping("computer");
+    expect(calls).toEqual(["raw:watch", PING_METHOD]);
     expect(connects).toBe(1);
   } finally {
     manager.dispose();
   }
 });
 
-test("a temporarily unavailable Inbox retries without interrupting other Environment requests", async () => {
+test("a temporarily unavailable Inbox retries without interrupting other Environment calls", async () => {
   let connections = 0;
   let subscriptions = 0;
   const manager = createChannelManager({
@@ -390,26 +451,24 @@ test("a temporarily unavailable Inbox retries without interrupting other Environ
       ]);
       server.onStream((stream) => {
         void (async () => {
+          if (isPingStream(stream)) {
+            await respondPing(stream);
+            return;
+          }
           const { path } = metadata.parse(decode(stream.options.metadata));
           for await (const _ of stream.messages) {
             /* Consume the request. */
           }
-          if (path === topicPath) {
+          if (path === topicMethod) {
             subscriptions++;
             const status = subscriptions === 1 ? 503 : 200;
-            await stream.send(encode({ status, headers: {} }));
+            await stream.send(encode({ status }));
             if (status === 503) {
-              await stream.send(encode({ error: "core_unavailable" }));
               stream.close();
               return;
             }
-            const snapshot = JSON.stringify({ kind: "snapshot", cursor, value: "Ready" });
-            const caughtUp = JSON.stringify({ kind: "caught-up", cursor });
-            await stream.send(new TextEncoder().encode(snapshot + "\n" + caughtUp + "\n"));
-          } else {
-            await stream.send(encode({ status: 200, headers: {} }));
-            await stream.send(encode({ reachable: true }));
-            stream.close();
+            await stream.send(encode({ kind: "snapshot", cursor, value: "Ready" }));
+            await stream.send(encode({ kind: "caught-up", cursor }));
           }
         })().catch(() => stream.reset());
       });
@@ -417,14 +476,12 @@ test("a temporarily unavailable Inbox retries without interrupting other Environ
     },
   });
   try {
-    let state: TopicState<string> | undefined;
+    let state: TopicState<unknown> | undefined;
     manager.subscribe("computer", topic, (next) => {
       state = next;
     });
     await expect.poll(() => subscriptions).toBe(1);
-    expect(await manager.request("computer", "/api/companion", {})).toMatchObject({
-      body: { reachable: true },
-    });
+    await manager.ping("computer");
     await expect.poll(() => state).toMatchObject({ value: "Ready", live: true });
     expect(connections).toBe(1);
   } finally {
@@ -432,11 +489,65 @@ test("a temporarily unavailable Inbox retries without interrupting other Environ
   }
 });
 
-test("Mobile reuses a background channel, probes immediately, and resumes an expired cursor", async () => {
+test("a probe retries a waiting topic at once from its applied cursor", async () => {
+  const cursors: unknown[] = [];
+  let topicStream: Stream | undefined;
+  const manager = createChannelManager({
+    async connect() {
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      server.onStream((stream) => {
+        void (async () => {
+          if (isPingStream(stream)) {
+            await respondPing(stream);
+            return;
+          }
+          let body: unknown;
+          for await (const bytes of stream.messages) body = decode(bytes);
+          cursors.push(z.object({ cursor: topicCursorSchema.optional() }).parse(body).cursor);
+          topicStream = stream;
+          await stream.send(encode({ status: 200 }));
+          const frames = [
+            { kind: "snapshot", cursor, value: "Ready" },
+            { kind: "caught-up", cursor },
+          ];
+          const sent = cursors.length === 1 ? frames : frames.slice(1);
+          for (const frame of sent) await stream.send(encode(frame));
+        })().catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false };
+    },
+  });
+  try {
+    const live: boolean[] = [];
+    let closedAt = 0;
+    let resumedAfter = Number.POSITIVE_INFINITY;
+    manager.subscribe("computer", topic, (state) => {
+      live.push(state.live);
+      if (closedAt && !state.live) queueMicrotask(() => manager.probe("computer"));
+      if (closedAt && state.live) resumedAfter = performance.now() - closedAt;
+    });
+    await expect.poll(() => live.at(-1)).toBe(true);
+    closedAt = performance.now();
+    topicStream?.reset();
+    await expect.poll(() => cursors.length, { interval: 5 }).toBe(2);
+    await expect.poll(() => live.at(-1)).toBe(true);
+    expect(cursors[1]).toEqual(cursor);
+    // Without the probe, the topic waits at least 150 ms before it subscribes again.
+    expect(resumedAfter).toBeLessThan(140);
+  } finally {
+    manager.dispose();
+  }
+});
+
+test("Mobile reuses a background channel, probes with EnvironmentService/Ping, and resumes an expired cursor", async () => {
   const requests: unknown[] = [];
-  const heartbeats: unknown[] = [];
+  let pings = 0;
   const servers: Session[] = [];
-  const light = valueTopic("/api/environment/stream");
+  const light = valueTopic("/sigo.environment.v1.EnvironmentStreamService/StreamEnvironment");
   const manager = createChannelManager({
     mobile: true,
     async connect() {
@@ -448,31 +559,17 @@ test("Mobile reuses a background channel, probes immediately, and resumes an exp
       servers.push(server);
       server.onStream((stream) => {
         void (async () => {
-          const { path } = metadata.parse(decode(stream.options.metadata));
-          for await (const bytes of stream.messages) {
-            const body = decode(bytes);
-            if (path === CHANNEL_PING_PATH) heartbeats.push(body);
-            else requests.push(body);
+          if (isPingStream(stream)) {
+            pings += 1;
+            await respondPing(stream);
+            return;
           }
-          const ping = path === CHANNEL_PING_PATH;
-          await stream.send(encode({ status: ping ? 204 : 200, headers: {} }));
-          if (ping) stream.close();
-          else {
-            const next =
-              requests.length === 1
-                ? JSON.stringify({ kind: "snapshot", cursor, value: { name: "Ready" } }) + "\n"
-                : "";
-            await stream.send(
-              new TextEncoder().encode(
-                next +
-                  JSON.stringify({
-                    kind: "caught-up",
-                    cursor,
-                  }) +
-                  "\n",
-              ),
-            );
+          for await (const bytes of stream.messages) requests.push(decode(bytes));
+          await stream.send(encode({ status: 200 }));
+          if (requests.length === 1) {
+            await stream.send(encode({ kind: "snapshot", cursor, value: { name: "Ready" } }));
           }
+          await stream.send(encode({ kind: "caught-up", cursor }));
         })().catch(() => stream.reset());
       });
       return { session };
@@ -484,11 +581,11 @@ test("Mobile reuses a background channel, probes immediately, and resumes an exp
       state = next;
     });
     await expect.poll(() => state?.live).toBe(true);
-    await expect.poll(() => heartbeats).toEqual([{ mobile: true }]);
+    await expect.poll(() => pings).toBe(1);
 
     manager.setForeground(false);
     manager.setForeground(true);
-    await expect.poll(() => heartbeats.length).toBe(2);
+    await expect.poll(() => pings).toBe(2);
     expect(servers).toHaveLength(1);
 
     manager.setForeground(false);
@@ -502,6 +599,49 @@ test("Mobile reuses a background channel, probes immediately, and resumes an exp
     expect(requests).toEqual([{ subscription: true }, { subscription: true, cursor }]);
     expect(servers).toHaveLength(2);
   } finally {
+    manager.dispose();
+  }
+});
+
+test("heartbeat: false skips periodic pings while explicit ping and probe still run EnvironmentService/Ping", async () => {
+  vi.useFakeTimers();
+  let pings = 0;
+  const manager = createChannelManager({
+    async connect() {
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      server.onStream((stream) => {
+        void (async () => {
+          if (isPingStream(stream)) {
+            pings += 1;
+            await respondPing(stream);
+            return;
+          }
+          for await (const _ of stream.messages) {
+            /* Consume topic request. */
+          }
+          await stream.send(encode({ status: 200 }));
+          await stream.send(encode({ kind: "snapshot", cursor, value: "Ready" }));
+          await stream.send(encode({ kind: "caught-up", cursor }));
+        })().catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false, heartbeat: false };
+    },
+  });
+  try {
+    manager.subscribe("computer", topic, () => {});
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(pings).toBe(0);
+    await manager.ping("computer");
+    expect(pings).toBe(1);
+    manager.probe("computer");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(pings).toBe(2);
+  } finally {
+    vi.useRealTimers();
     manager.dispose();
   }
 });
@@ -526,18 +666,16 @@ test("reconnect backoff starts quickly for ordinary restarts and resets once the
       server = responder;
       responder.onStream((stream) => {
         void (async () => {
+          if (isPingStream(stream)) {
+            await respondPing(stream);
+            return;
+          }
           for await (const _ of stream.messages) {
             /* Consume request. */
           }
-          await stream.send(encode({ status: 200, headers: {} }));
-          await stream.send(
-            new TextEncoder().encode(
-              JSON.stringify({ kind: "snapshot", cursor, value: "Ready" }) +
-                "\n" +
-                JSON.stringify({ kind: "caught-up", cursor }) +
-                "\n",
-            ),
-          );
+          await stream.send(encode({ status: 200 }));
+          await stream.send(encode({ kind: "snapshot", cursor, value: "Ready" }));
+          await stream.send(encode({ kind: "caught-up", cursor }));
         })().catch(() => stream.reset());
       });
       return { session, earlyAccepted: false };
@@ -580,7 +718,7 @@ test("reconnect backoff starts quickly for ordinary restarts and resets once the
   }
 });
 
-test("openUpgrade delegates to openProtoStream for raw binary streams and falls back to legacy UPGRADE", async () => {
+test("openRawStream sends caller metadata directly and exposes no pseudo-HTTP request methods", async () => {
   const seenMetadata: Uint8Array[] = [];
   let responder: Session | undefined;
   const rawMetadata = new Uint8Array([0x0a, 0x05, 0x70, 0x72, 0x6f, 0x74, 0x6f]);
@@ -593,17 +731,8 @@ test("openUpgrade delegates to openProtoStream for raw binary streams and falls 
       ]);
       responder = server;
       server.onStream((stream) => {
-        const meta = stream.options.metadata ?? new Uint8Array();
-        seenMetadata.push(meta);
+        seenMetadata.push(stream.options.metadata ?? new Uint8Array());
         void (async () => {
-          if (meta[0] === 0x0a) {
-            for await (const frame of stream.messages) {
-              await stream.send(frame);
-            }
-            stream.close();
-            return;
-          }
-          await stream.send(encode({ status: 200, headers: {} }));
           for await (const frame of stream.messages) {
             await stream.send(frame);
           }
@@ -612,51 +741,95 @@ test("openUpgrade delegates to openProtoStream for raw binary streams and falls 
       });
       return { session, earlyAccepted: false };
     },
-    openProtoStream(session, path, options) {
-      if (path !== "/api/terminal/records") return undefined;
-      const stream = session.openStream({
-        ...options,
-        compressible: false,
-        metadata: rawMetadata,
-      });
-      return Promise.resolve({
-        stream,
-        opened: {
-          head: { status: 200, headers: {} },
-          body: stream.messages,
-        },
-      });
-    },
   });
 
   try {
-    const raw = await manager.openUpgrade("computer", "/api/terminal/records", {
+    expect("request" in manager).toBe(false);
+    expect("openRequest" in manager).toBe(false);
+    expect("openUpgrade" in manager).toBe(false);
+    expect("openStream" in manager).toBe(false);
+
+    const raw = await manager.openRawStream("computer", {
       priority: "interactive-terminal",
+      compressible: false,
+      metadata: rawMetadata,
     });
-    expect(raw.opened.head.status).toBe(200);
-    await raw.stream.send(new Uint8Array([7, 1, 2, 3]));
-    const rawIterator = raw.opened.body[Symbol.asyncIterator]();
+    await raw.send(new Uint8Array([7, 1, 2, 3]));
+    const rawIterator = raw.messages[Symbol.asyncIterator]();
     const echoedRaw = await rawIterator.next();
     expect(echoedRaw.done).toBe(false);
     expect(Array.from(echoedRaw.value ?? [])).toEqual([7, 1, 2, 3]);
-    raw.stream.close();
+    raw.close();
 
-    const legacy = await manager.openUpgrade("computer", "/api/files/channel", {
-      priority: "metadata",
-    });
-    expect(legacy.opened.head.status).toBe(200);
-    await legacy.stream.send(new Uint8Array([9, 8]));
-    const legacyIterator = legacy.opened.body[Symbol.asyncIterator]();
-    const echoedLegacy = await legacyIterator.next();
-    expect(echoedLegacy.done).toBe(false);
-    expect(Array.from(echoedLegacy.value ?? [])).toEqual([9, 8]);
-    legacy.stream.close();
-
-    expect(seenMetadata).toHaveLength(2);
+    expect(seenMetadata).toHaveLength(1);
     expect(Array.from(seenMetadata[0] ?? [])).toEqual(Array.from(rawMetadata));
-    expect(decode(seenMetadata[1])).toEqual({ path: "/api/files/channel", method: "UPGRADE" });
   } finally {
     responder?.close();
+    manager.dispose();
+  }
+});
+
+test("a typed topic keeps one mux stream for every subscriber and ends it with the last one", async () => {
+  const opened: string[] = [];
+  const ended: string[] = [];
+  let connects = 0;
+  const manager = createChannelManager({
+    async connect() {
+      connects++;
+      const [client, host] = createMemoryCarrierPair();
+      const [session, server] = await Promise.all([
+        openLocalSession(client, "initiator"),
+        openLocalSession(host, "responder"),
+      ]);
+      server.onStream((stream) => {
+        if (isPingStream(stream)) {
+          void respondPing(stream).catch(() => stream.reset());
+          return;
+        }
+        const name = new TextDecoder().decode(stream.options.metadata);
+        opened.push(name);
+        void stream.finished.then(() => ended.push(name));
+        void stream.send(encode("Ready")).catch(() => stream.reset());
+      });
+      return { session, earlyAccepted: false };
+    },
+  });
+  const method = { path: "/sigo.layout.v1.LayoutService/WatchLayouts" };
+  const layoutTopic = (coreId: string): ChannelTopic<unknown> => ({
+    key: topicKey(method, { coreId }),
+    name: "layouts",
+    async *open(session, _cursor, signal) {
+      const stream = session.openStream({ priority: "metadata", metadata: encode(coreId) });
+      signal.addEventListener("abort", () => stream.reset(), { once: true });
+      for await (const message of stream.messages) {
+        yield { kind: "snapshot", cursor, apply: () => decode(message) };
+        yield { kind: "caught-up", cursor };
+      }
+    },
+  });
+  const first = layoutTopic("a");
+  const other = layoutTopic("b");
+  try {
+    const live: string[] = [];
+    const listen = (name: string) => (state: TopicState<unknown>) => {
+      if (state.live) live.push(name);
+    };
+    const keepConnection = manager.observe("computer", () => {});
+    const stops = ["tab 1", "tab 2", "tab 3"].map((name) =>
+      manager.subscribe("computer", first, listen(name)),
+    );
+    const stopOther = manager.subscribe("computer", other, listen("other core"));
+    await expect.poll(() => live.toSorted()).toEqual(["other core", "tab 1", "tab 2", "tab 3"]);
+    expect(opened.toSorted()).toEqual(['"a"', '"b"']);
+    stops[0]?.();
+    stops[1]?.();
+    expect(ended).toEqual([]);
+    stops[2]?.();
+    await expect.poll(() => ended).toEqual(['"a"']);
+    expect(connects).toBe(1);
+    stopOther();
+    keepConnection();
+  } finally {
     manager.dispose();
   }
 });

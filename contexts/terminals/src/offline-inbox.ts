@@ -9,10 +9,10 @@ import {
 } from "./inbox.ts";
 import { terminalReferenceSchema } from "./reference.ts";
 
+export const OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION = 2 as const;
 export const MAX_INBOX_SNAPSHOT_ENTRIES = 50;
 export const MAX_INBOX_SNAPSHOT_BYTES: number = 32 * 1024;
 export const MAX_INBOX_SNAPSHOT_TITLE_LENGTH = 120;
-export const INBOX_DISPLAY_SUBSCRIPTION_PATH = "/api/channel/topics/inbox-display";
 const ENVELOPE_BYTES = 256;
 
 const encoder = new TextEncoder();
@@ -86,12 +86,14 @@ type SanitizedInboxEntry = Pick<
 >;
 
 export interface OfflineInboxSnapshot {
+  readonly schemaVersion: typeof OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION;
   readonly savedAt: number;
   readonly entries: SanitizedInboxEntry[];
 }
 
 export const cachedInboxSnapshotSchema: z.ZodType<OfflineInboxSnapshot> = z
   .object({
+    schemaVersion: z.literal(OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION),
     savedAt: timestampSchema,
     entries: z.array(sanitizedInboxEntrySchema).max(MAX_INBOX_SNAPSHOT_ENTRIES),
   })
@@ -159,10 +161,18 @@ export function serializeBoundedInboxSnapshot(
   while (sanitized.length > MAX_INBOX_SNAPSHOT_ENTRIES) {
     sanitized.splice(selectEvictionIndex(sanitized), 1);
   }
-  let serialized = JSON.stringify({ savedAt, entries: sanitized });
+  let serialized = JSON.stringify({
+    schemaVersion: OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
+    savedAt,
+    entries: sanitized,
+  });
   while (sanitized.length > 0 && utf8ByteLength(serialized) > maxBytes) {
     sanitized.splice(selectEvictionIndex(sanitized), 1);
-    serialized = JSON.stringify({ savedAt, entries: sanitized });
+    serialized = JSON.stringify({
+      schemaVersion: OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
+      savedAt,
+      entries: sanitized,
+    });
   }
   return serialized;
 }

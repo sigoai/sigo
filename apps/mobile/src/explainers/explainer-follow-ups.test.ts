@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { ExplainerVersion } from "@sigo/explainers/contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("expo-crypto", () => ({ randomUUID: () => crypto.randomUUID() }));
 vi.mock("../account/account-api.ts", () => ({ accountApi: vi.fn() }));
 vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: vi.fn() }));
 vi.mock("./explainer-follow-up-device.ts", () => ({ trustedExplainerDevice: vi.fn() }));

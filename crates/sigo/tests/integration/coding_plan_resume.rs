@@ -15,29 +15,24 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
-use sigo_channel::rpc::RpcCallOptions;
-use sigo_daemon::client::LocalDaemonClient;
+use sigo_host_core::LocalDaemonClient;
+use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     BotAvatar, CompactBotContextRequest, CompactBotContextResponse, CreateBotRequest,
     CreateBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
     GetBotResponse, SaveBotDocumentRequest, SaveBotDocumentResponse, SendBotMessageRequest,
-    SendBotMessageResponse,
+    SendBotMessageResponse, bots_service,
 };
 use sigo_protocol::connectors::v1::{
     InspectMcpServerRequest, InspectMcpServerResponse, SaveMcpServerRequest, SaveMcpServerResponse,
-    SetConnectionGrantRequest, SetConnectionGrantResponse,
+    SetConnectionGrantRequest, SetConnectionGrantResponse, connectors_service,
 };
 use sigo_protocol::model_access::v1::{
     DetectCliAgentsRequest, DetectCliAgentsResponse, GetOverviewRequest, GetOverviewResponse,
     GetQuotaRequest, GetQuotaResponse, ModelSlotTarget, UpdateSlotsRequest, UpdateSlotsResponse,
+    model_access_service,
 };
-use sigo_protocol::{
-    METHOD_BOTS_COMPACT, METHOD_BOTS_CREATE, METHOD_BOTS_GET, METHOD_BOTS_GET_DOCUMENT,
-    METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_SEND_MESSAGE, METHOD_CONNECTORS_MCP_INSPECT,
-    METHOD_CONNECTORS_MCP_SAVE, METHOD_CONNECTORS_SET_GRANT, METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS,
-    METHOD_MODEL_ACCESS_GET_OVERVIEW, METHOD_MODEL_ACCESS_GET_QUOTA,
-    METHOD_MODEL_ACCESS_UPDATE_SLOTS,
-};
+use sigo_rpc::RpcCallOptions;
 use sigo_store::ensure_private_dir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -81,10 +76,7 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
 }
 
 fn sigkill_pid(pid: u32) {
-    // SAFETY: `pid` is a child Runtime process spawned by this test's daemon.
-    unsafe {
-        libc::kill(pid as libc::pid_t, libc::SIGKILL);
-    }
+    let _ = signal_process(pid, Signal::Kill);
 }
 
 async fn wait_for_runtime_exit(parent_pid: u32, dead_pid: u32) {
@@ -152,10 +144,7 @@ impl SpawnedDaemon {
     }
 
     fn stop(mut self) {
-        // SAFETY: `self.pid` is owned by this test.
-        unsafe {
-            libc::kill(self.pid as libc::pid_t, libc::SIGTERM);
-        }
+        let _ = signal_process(self.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             if let Ok(Some(_)) = self.child.try_wait() {
@@ -215,7 +204,7 @@ async fn poll_bot(
             let res: Result<GetBotResponse, _> = client
                 .rpc()
                 .unary(
-                    METHOD_BOTS_GET,
+                    bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
                         protocol_version: 2,
@@ -339,7 +328,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
     let detected: DetectCliAgentsResponse = client
         .rpc()
         .unary(
-            METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS,
+            model_access_service::methods::DETECT_CLI_AGENTS,
             &DetectCliAgentsRequest {},
             RpcCallOptions::default(),
         )
@@ -409,7 +398,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
         let created: CreateBotResponse = client
             .rpc()
             .unary(
-                METHOD_BOTS_CREATE,
+                bots_service::methods::CREATE_BOT,
                 &CreateBotRequest {
                     name: case.name.to_owned(),
                     preset: "blank".to_owned(),
@@ -428,7 +417,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
         let _: UpdateSlotsResponse = client
             .rpc()
             .unary(
-                METHOD_MODEL_ACCESS_UPDATE_SLOTS,
+                model_access_service::methods::UPDATE_SLOTS,
                 &UpdateSlotsRequest {
                     bot_id: bot_id.clone(),
                     brain: Some(ModelSlotTarget {
@@ -450,7 +439,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
         let _: SendBotMessageResponse = client
             .rpc()
             .unary(
-                METHOD_BOTS_SEND_MESSAGE,
+                bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_1", case.trace_prefix),
@@ -526,7 +515,7 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
         let _: SendBotMessageResponse = client2
             .rpc()
             .unary(
-                METHOD_BOTS_SEND_MESSAGE,
+                bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
                     bot_id: bot_id.clone(),
                     operation_id: format!("op_{}_2", case.trace_prefix),
@@ -628,7 +617,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     let _: DetectCliAgentsResponse = client
         .rpc()
         .unary(
-            METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS,
+            model_access_service::methods::DETECT_CLI_AGENTS,
             &DetectCliAgentsRequest {},
             RpcCallOptions::default(),
         )
@@ -638,7 +627,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     let created: CreateBotResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_CREATE,
+            bots_service::methods::CREATE_BOT,
             &CreateBotRequest {
                 name: "InvalidationBot".to_owned(),
                 preset: "blank".to_owned(),
@@ -658,7 +647,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         let _: UpdateSlotsResponse = c
             .rpc()
             .unary(
-                METHOD_MODEL_ACCESS_UPDATE_SLOTS,
+                model_access_service::methods::UPDATE_SLOTS,
                 &UpdateSlotsRequest {
                     bot_id: bid.to_owned(),
                     brain: Some(ModelSlotTarget {
@@ -682,7 +671,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_1".to_owned(),
@@ -703,7 +692,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_2".to_owned(),
@@ -730,7 +719,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     let _: SaveBotDocumentResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SAVE_DOCUMENT,
+            bots_service::methods::SAVE_BOT_DOCUMENT,
             &SaveBotDocumentRequest {
                 bot_id: bot_id.clone(),
                 kind: "soul".to_owned(),
@@ -743,7 +732,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_3".to_owned(),
@@ -766,7 +755,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     let compacted: CompactBotContextResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_COMPACT,
+            bots_service::methods::COMPACT_BOT_CONTEXT,
             &CompactBotContextRequest {
                 bot_id: bot_id.clone(),
                 instructions: "Preserve latency rules".to_owned(),
@@ -781,7 +770,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_4".to_owned(),
@@ -806,7 +795,7 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 operation_id: "inv_op_5".to_owned(),
@@ -999,7 +988,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     let _: DetectCliAgentsResponse = client
         .rpc()
         .unary(
-            METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS,
+            model_access_service::methods::DETECT_CLI_AGENTS,
             &DetectCliAgentsRequest {},
             RpcCallOptions::default(),
         )
@@ -1009,7 +998,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     let created: CreateBotResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_CREATE,
+            bots_service::methods::CREATE_BOT,
             &CreateBotRequest {
                 name: "ConnectorBot".to_owned(),
                 preset: "blank".to_owned(),
@@ -1028,7 +1017,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     let _: UpdateSlotsResponse = client
         .rpc()
         .unary(
-            METHOD_MODEL_ACCESS_UPDATE_SLOTS,
+            model_access_service::methods::UPDATE_SLOTS,
             &UpdateSlotsRequest {
                 bot_id: bot_id.clone(),
                 brain: Some(ModelSlotTarget {
@@ -1050,7 +1039,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     let inspected: InspectMcpServerResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_MCP_INSPECT,
+            connectors_service::methods::INSPECT_MCP_SERVER,
             &InspectMcpServerRequest {
                 server_url: remote_mcp_url.clone(),
                 bearer_token: None,
@@ -1063,7 +1052,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     let saved: SaveMcpServerResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_MCP_SAVE,
+            connectors_service::methods::SAVE_MCP_SERVER,
             &SaveMcpServerRequest {
                 server_url: remote_mcp_url.clone(),
                 server_name: "ReleaseNotesMCP".to_owned(),
@@ -1082,7 +1071,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     let _: SetConnectionGrantResponse = client
         .rpc()
         .unary(
-            METHOD_CONNECTORS_SET_GRANT,
+            connectors_service::methods::SET_CONNECTION_GRANT,
             &SetConnectionGrantRequest {
                 bot_id: bot_id.clone(),
                 connection_id: conn_id,
@@ -1098,7 +1087,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_1".to_owned(),
@@ -1166,7 +1155,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     let mem_doc: GetBotDocumentResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_GET_DOCUMENT,
+            bots_service::methods::GET_BOT_DOCUMENT,
             &GetBotDocumentRequest {
                 bot_id: bot_id.clone(),
                 kind: "memory".to_owned(),
@@ -1188,7 +1177,7 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 operation_id: "mcp_op_2".to_owned(),
@@ -1271,7 +1260,7 @@ exit 1
     let _: DetectCliAgentsResponse = client
         .rpc()
         .unary(
-            METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS,
+            model_access_service::methods::DETECT_CLI_AGENTS,
             &DetectCliAgentsRequest {},
             RpcCallOptions::default(),
         )
@@ -1281,7 +1270,7 @@ exit 1
     let created: CreateBotResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_CREATE,
+            bots_service::methods::CREATE_BOT,
             &CreateBotRequest {
                 name: "SupervisionBot".to_owned(),
                 preset: "blank".to_owned(),
@@ -1300,7 +1289,7 @@ exit 1
     let _: UpdateSlotsResponse = client
         .rpc()
         .unary(
-            METHOD_MODEL_ACCESS_UPDATE_SLOTS,
+            model_access_service::methods::UPDATE_SLOTS,
             &UpdateSlotsRequest {
                 bot_id: bot_id.clone(),
                 brain: Some(ModelSlotTarget {
@@ -1323,7 +1312,7 @@ exit 1
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_1".to_owned(),
@@ -1360,7 +1349,7 @@ exit 1
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 operation_id: "sup_op_2".to_owned(),
@@ -1378,7 +1367,7 @@ exit 1
         let quota: GetQuotaResponse = client
             .rpc()
             .unary(
-                METHOD_MODEL_ACCESS_GET_QUOTA,
+                model_access_service::methods::GET_QUOTA,
                 &GetQuotaRequest {},
                 RpcCallOptions::default(),
             )
@@ -1398,7 +1387,7 @@ exit 1
         let quota: GetQuotaResponse = client
             .rpc()
             .unary(
-                METHOD_MODEL_ACCESS_GET_QUOTA,
+                model_access_service::methods::GET_QUOTA,
                 &GetQuotaRequest {},
                 RpcCallOptions::default(),
             )
@@ -1407,7 +1396,7 @@ exit 1
         let bot_state: GetBotResponse = client
             .rpc()
             .unary(
-                METHOD_BOTS_GET,
+                bots_service::methods::GET_BOT,
                 &GetBotRequest {
                     bot_id: bot_id.clone(),
                     protocol_version: 2,
@@ -1427,7 +1416,7 @@ exit 1
     let overview: GetOverviewResponse = client
         .rpc()
         .unary(
-            METHOD_MODEL_ACCESS_GET_OVERVIEW,
+            model_access_service::methods::GET_OVERVIEW,
             &GetOverviewRequest {
                 bot_id: bot_id.clone(),
             },

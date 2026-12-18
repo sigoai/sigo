@@ -14,7 +14,7 @@ import {
   type BotConversationItem,
   type BotDocument,
 } from "./conversation-schemas.ts";
-import { botIdSchema, requestedBotConversationVersion } from "./core-schemas.ts";
+import { botIdSchema } from "./core-schemas.ts";
 import { botDeliveryProofSchema, type BotDeliveryProof } from "./delivery.ts";
 import { botModelReadinessSchema, type BotModelReadiness } from "./model-readiness-schemas.ts";
 import {
@@ -25,16 +25,6 @@ import {
   type BotDelegatedAnswer,
   type BotTask,
 } from "./tasks.ts";
-
-export interface BotStreamRequest {
-  readonly botId?: string | undefined;
-  readonly protocolVersion?: number | undefined;
-}
-
-export const botStreamRequestSchema: z.ZodType<BotStreamRequest> = z.object({
-  botId: botIdSchema.optional(),
-  protocolVersion: requestedBotConversationVersion,
-});
 
 const botPartEventTargetSchema = {
   revision: z.number().int().nonnegative(),
@@ -50,7 +40,7 @@ interface BotPartEventTarget {
 
 const botTurnFinishedStatuses = ["done", "stopped", "interrupted", "failed"] as const;
 
-/** NDJSON stream events emitted by Host daemon `/api/bots/stream`. */
+/** Events of one `StreamBots` subscription. */
 export type BotStreamEvent =
   | {
       readonly kind: "snapshot";

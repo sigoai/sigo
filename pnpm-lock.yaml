@@ -85,15 +85,9 @@ importers:
 
   apps/desktop:
     dependencies:
-      '@sigo/access':
-        specifier: workspace:*
-        version: link:../../contexts/access
       '@sigo/accounts':
         specifier: workspace:*
         version: link:../../contexts/accounts
-      '@sigo/bots':
-        specifier: workspace:*
-        version: link:../../contexts/bots
       '@sigo/brand':
         specifier: workspace:*
         version: link:../../packages/brand
@@ -103,9 +97,6 @@ importers:
       '@sigo/collab':
         specifier: workspace:*
         version: link:../../packages/collab
-      '@sigo/conversations':
-        specifier: workspace:*
-        version: link:../../contexts/conversations
       '@sigo/daemon-protocol':
         specifier: workspace:*
         version: link:../../packages/daemon-protocol
@@ -118,18 +109,9 @@ importers:
       '@sigo/explainers':
         specifier: workspace:*
         version: link:../../contexts/explainers
-      '@sigo/files':
-        specifier: workspace:*
-        version: link:../../contexts/files
       '@sigo/keymap':
         specifier: workspace:*
         version: link:../../packages/keymap
-      '@sigo/model-access':
-        specifier: workspace:*
-        version: link:../../contexts/model-access
-      '@sigo/notifications':
-        specifier: workspace:*
-        version: link:../../contexts/notifications
       '@sigo/relay':
         specifier: workspace:*
         version: link:../../contexts/relay
@@ -988,12 +970,6 @@ importers:
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
-      '@sigo/relay':
-        specifier: workspace:*
-        version: link:../relay
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store
@@ -1102,9 +1078,6 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -1253,9 +1226,6 @@ importers:
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/state':
         specifier: workspace:*
         version: link:../../packages/state
@@ -1296,6 +1266,9 @@ importers:
       '@sigo/environment':
         specifier: workspace:*
         version: link:../environment
+      '@sigo/relay':
+        specifier: workspace:*
+        version: link:../relay
       '@sigo/secure-channel':
         specifier: workspace:*
         version: link:../../packages/secure-channel
@@ -1355,9 +1328,6 @@ importers:
       '@sigo/relay':
         specifier: workspace:*
         version: link:../relay
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/terminals':
         specifier: workspace:*
         version: link:../terminals
@@ -1374,6 +1344,9 @@ importers:
 
   contexts/relay:
     dependencies:
+      '@sigo/daemon-protocol':
+        specifier: workspace:*
+        version: link:../../packages/daemon-protocol
       '@sigo/secure-channel':
         specifier: workspace:*
         version: link:../../packages/secure-channel
@@ -1439,9 +1412,6 @@ importers:
       '@sigo/daemon-protocol':
         specifier: workspace:*
         version: link:../../packages/daemon-protocol
-      '@sigo/secure-channel':
-        specifier: workspace:*
-        version: link:../../packages/secure-channel
       '@sigo/sqlite-store':
         specifier: workspace:*
         version: link:../../packages/sqlite-store

@@ -2,10 +2,26 @@ syntax = "proto3";
 
 package sigo.environment.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 service EnvironmentService {
-  rpc Hello(HelloRequest) returns (HelloResponse);
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  rpc Hello(HelloRequest) returns (HelloResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_PUBLIC_NEGOTIATION;
+  }
+  rpc Ping(PingRequest) returns (PingResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_PUBLIC_NEGOTIATION;
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
   rpc Status(StatusRequest) returns (StatusResponse);
   rpc Diagnostics(DiagnosticsRequest) returns (DiagnosticsResponse);
+  rpc PrepareRestart(PrepareRestartRequest) returns (PrepareRestartResponse);
+  rpc MutateEnvironment(MutateEnvironmentRequest) returns (MutateEnvironmentResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc RefreshLink(RefreshLinkRequest) returns (RefreshLinkResponse);
 }
 
 message HelloRequest {
@@ -13,6 +29,10 @@ message HelloRequest {
   string app_version = 2;
   repeated string features = 3;
 }
+
+message PingRequest {}
+
+message PingResponse {}
 
 message DaemonDescriptor {
   string environment_id = 1;
@@ -95,4 +115,49 @@ message DiagnosticsResponse {
   CoreDiagnostics core = 2;
   RelayHealthState relay = 3;
   repeated DegradedCapability degraded = 4;
+}
+
+message PrepareRestartRequest {
+  string next_executable = 1;
+}
+
+message PrepareRestartResponse {
+  uint64 new_pid = 1 [jstype = JS_NUMBER];
+  uint32 transferred_streams = 2;
+  bool listener_inherited = 3;
+}
+
+enum EnvironmentMutationAction {
+  ENVIRONMENT_MUTATION_ACTION_UNSPECIFIED = 0;
+  ENVIRONMENT_MUTATION_ACTION_RENAME = 1;
+  ENVIRONMENT_MUTATION_ACTION_UNLINK = 2;
+}
+
+message MutateEnvironmentRequest {
+  EnvironmentMutationAction action = 1;
+  string service_origin = 2;
+  string environment_id = 3;
+  string generation = 4;
+  string bearer = 5;
+  string name = 6;
+}
+
+enum EnvironmentMutationOutcome {
+  ENVIRONMENT_MUTATION_OUTCOME_UNSPECIFIED = 0;
+  ENVIRONMENT_MUTATION_OUTCOME_RENAMED = 1;
+  ENVIRONMENT_MUTATION_OUTCOME_UNLINKED = 2;
+  ENVIRONMENT_MUTATION_OUTCOME_ERROR = 3;
+}
+
+message MutateEnvironmentResponse {
+  EnvironmentMutationOutcome outcome = 1;
+  string error_code = 2;
+}
+
+message RefreshLinkRequest {}
+
+message RefreshLinkResponse {
+  string link_state = 1;
+  string environment_id = 2;
+  string service_origin = 3;
 }

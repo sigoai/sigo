@@ -1,0 +1,40 @@
+[package]
+name = "sigo-inbox"
+description = "Layer 3 Inbox domain: Agent projection, Inbox arrangement and marks (own inbox.sqlite), Desktop handoff tracking, Agent context classification, and operation approvals (ADR-0082)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+herdr-client.workspace = true
+prost.workspace = true
+rusqlite.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sigo-channel.workspace = true
+sigo-host-core.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-store.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "rt", "sync", "time"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+sigo-platform = { workspace = true, features = ["host", "process"] }
+
+[dev-dependencies]
+proptest.workspace = true
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+sigo-platform = { workspace = true, features = ["peer-auth", "test-support"] }
+
+[lints]
+workspace = true

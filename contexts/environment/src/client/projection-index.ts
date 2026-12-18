@@ -15,8 +15,8 @@ export interface SpaceTabDescriptor {
   readonly panes: readonly string[];
 }
 
-export function terminalStoreKey(coreId: string, address: string): string {
-  return `${coreId}\0${address}`;
+export function terminalStoreKey(coreId: string, terminalId: string): string {
+  return `${coreId}\0${terminalId}`;
 }
 
 function sameProgram(a: ProjectedTerminal["program"], b: ProjectedTerminal["program"]): boolean {
@@ -28,7 +28,7 @@ function sameProgram(a: ProjectedTerminal["program"], b: ProjectedTerminal["prog
 export function sameProjectedTerminal(a: ProjectedTerminal, b: ProjectedTerminal): boolean {
   return (
     a === b ||
-    (a.address === b.address &&
+    (a.terminalId === b.terminalId &&
       a.name === b.name &&
       a.title === b.title &&
       a.state === b.state &&
@@ -84,14 +84,14 @@ export function sameProjectedMachine(
   );
 }
 
-function sameTerminalAddressSet(
+function sameTerminalIdSet(
   a: readonly ProjectedTerminal[],
   b: readonly ProjectedTerminal[],
 ): boolean {
   if (a === b) return true;
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index += 1) {
-    if (a[index]?.address !== b[index]?.address) return false;
+    if (a[index]?.terminalId !== b[index]?.terminalId) return false;
   }
   return true;
 }
@@ -106,7 +106,7 @@ function shareCoreDirectory(
   const sharedTerminals: ProjectedTerminal[] = [];
   for (let index = 0; index < nextCore.terminals.length; index += 1) {
     const nextTerminal = nextCore.terminals[index]!;
-    const existing = readTerminal(terminalStoreKey(nextCore.coreId, nextTerminal.address));
+    const existing = readTerminal(terminalStoreKey(nextCore.coreId, nextTerminal.terminalId));
     const chosen =
       existing && sameProjectedTerminal(existing, nextTerminal) ? existing : nextTerminal;
     sharedTerminals.push(chosen);
@@ -276,7 +276,7 @@ export function sameTopologyState(
       ca.name !== cb.name ||
       ca.freshness !== cb.freshness ||
       !sameProjectedMachine(ca.machine, cb.machine) ||
-      !sameTerminalAddressSet(ca.terminals, cb.terminals)
+      !sameTerminalIdSet(ca.terminals, cb.terminals)
     ) {
       return false;
     }

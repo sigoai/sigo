@@ -1,0 +1,667 @@
+//! SQLite WAL store for Routines inside `<state_dir>/bots.sqlite` sharing `BotStore::sqlite()`
+//! (ADR-0031, ADR-0072).
+//!
+//! All tables strictly use the `routine_` prefix under the `"routines"` migration namespace:
+//! - `routine_routines`
+//! - `routine_condition_states`
+//! - `routine_webhook_endpoints`
+//! - `routine_inbound_deliveries`
+//! - `routine_outputs`
+//! - `routine_bot_preferences`
+//! - `routine_proposals`
+//! - `routine_execution_ledger` (cross-restart idempotent operation ledger)
+
+use rusqlite::{Connection, OptionalExtension, Row, params};
+use serde::{Deserialize, Serialize};
+use sigo_protocol::routines::v1::{
+    ConditionSource, ConditionStateSnapshot, ConditionTrigger, RoutineOutputRecord, RoutineSummary,
+    RoutineTrigger, ScheduleTrigger, WebhookTrigger, routine_trigger::Trigger as TriggerOneof,
+};
+use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError};
+use sigo_types::secret::SecretString;
+
+use crate::condition::create_uninitialized_condition_state;
+use crate::crypto::RoutineVault;
+
+mod rows;
+mod webhooks;
+use rows::*;
+
+/// Non-suppressed Routine output retained for Bot push alerts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushableRoutineOutput {
+    pub output_id: String,
+    pub routine_id: String,
+    pub bot_id: String,
+    pub turn_id: Option<String>,
+    pub routine_name: String,
+    pub trigger_summary: String,
+    pub output_text: String,
+    pub created_at: i64,
+}
+
+const ROUTINES_MIG_V1_SQL: &str = "
+CREATE TABLE IF NOT EXISTS routine_routines (
+    id TEXT PRIMARY KEY,
+    environment_id TEXT NOT NULL,
+    bot_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('schedule', 'condition', 'webhook')),
+    trigger_json TEXT NOT NULL,
+    model_slot TEXT NOT NULL CHECK (model_slot IN ('routineCheap', 'brain')),
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0, 1)),
+    cooldown_ms INTEGER NOT NULL DEFAULT 300000,
+    last_notified_at INTEGER,
+    last_fired_at INTEGER,
+    next_run_at INTEGER,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS routine_routines_bot_idx
+    ON routine_routines (bot_id, created_at ASC);
+
+CREATE INDEX IF NOT EXISTS routine_routines_next_run_idx
+    ON routine_routines (enabled, next_run_at ASC);
+
+CREATE TABLE IF NOT EXISTS routine_condition_states (
+    routine_id TEXT PRIMARY KEY REFERENCES routine_routines(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK (state IN ('uninitialized', 'armed', 'triggered')),
+    baseline_value REAL,
+    last_value REAL,
+    last_fingerprint TEXT,
+    last_checked_at INTEGER,
+    triggered_at INTEGER,
+    rearmed_at INTEGER,
+    consecutive_errors INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS routine_webhook_endpoints (
+    route_id TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL UNIQUE REFERENCES routine_routines(id) ON DELETE CASCADE,
+    bot_id TEXT NOT NULL,
+    environment_id TEXT NOT NULL,
+    token_hash TEXT NOT NULL UNIQUE,
+    url_origin TEXT NOT NULL,
+    ingress_public_key TEXT NOT NULL,
+    ingress_private_key_enc TEXT NOT NULL,
+    hmac_secret_enc TEXT,
+    hmac_header TEXT,
+    hmac_algorithm TEXT NOT NULL DEFAULT 'sha256',
+    relay_registered INTEGER NOT NULL DEFAULT 0 CHECK (relay_registered IN (0, 1)),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS routine_webhook_bot_idx
+    ON routine_webhook_endpoints (bot_id);
+
+CREATE INDEX IF NOT EXISTS routine_webhook_token_hash_idx
+    ON routine_webhook_endpoints (token_hash);
+
+CREATE TABLE IF NOT EXISTS routine_inbound_deliveries (
+    delivery_id TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine_routines(id) ON DELETE CASCADE,
+    route_id TEXT NOT NULL,
+    bot_id TEXT NOT NULL,
+    dedup_key TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (
+        status IN ('queued', 'coalesced', 'processed', 'expired', 'rejected_hmac', 'duplicate')
+    ),
+    received_at INTEGER NOT NULL,
+    processed_at INTEGER,
+    coalesced_count INTEGER NOT NULL DEFAULT 1,
+    payload_summary TEXT,
+    entity_key TEXT,
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS routine_deliveries_dedup_idx
+    ON routine_inbound_deliveries (routine_id, dedup_key);
+
+CREATE INDEX IF NOT EXISTS routine_deliveries_status_idx
+    ON routine_inbound_deliveries (routine_id, status, received_at ASC);
+
+CREATE TABLE IF NOT EXISTS routine_outputs (
+    id TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine_routines(id) ON DELETE CASCADE,
+    bot_id TEXT NOT NULL,
+    turn_id TEXT,
+    trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('schedule', 'condition', 'webhook')),
+    trigger_summary TEXT NOT NULL,
+    output_text TEXT NOT NULL,
+    model_slot TEXT NOT NULL CHECK (model_slot IN ('routineCheap', 'brain')),
+    tainted INTEGER NOT NULL DEFAULT 0 CHECK (tainted IN (0, 1)),
+    push_suppressed_reason TEXT CHECK (
+        push_suppressed_reason IS NULL OR push_suppressed_reason IN ('cooldown', 'bot_muted', 'paused')
+    ),
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS routine_outputs_routine_idx
+    ON routine_outputs (routine_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS routine_bot_preferences (
+    bot_id TEXT PRIMARY KEY,
+    notifications_muted INTEGER NOT NULL DEFAULT 0 CHECK (notifications_muted IN (0, 1)),
+    updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS routine_proposals (
+    id TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL,
+    card_id TEXT,
+    action TEXT NOT NULL CHECK (action IN ('create', 'update', 'toggle', 'delete')),
+    target_routine_id TEXT,
+    expected_version INTEGER,
+    proposal_json TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'applied', 'rejected', 'stale')),
+    stale_reason TEXT,
+    created_at INTEGER NOT NULL,
+    settled_at INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS routine_proposals_card_idx
+    ON routine_proposals (card_id);
+";
+
+const ROUTINES_MIG_V2_SQL: &str = "
+CREATE TABLE IF NOT EXISTS routine_execution_ledger (
+    operation_id TEXT PRIMARY KEY,
+    routine_id TEXT NOT NULL REFERENCES routine_routines(id) ON DELETE CASCADE,
+    trigger_kind TEXT NOT NULL CHECK (trigger_kind IN ('schedule', 'condition', 'webhook')),
+    created_at INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS routine_execution_ledger_routine_idx
+    ON routine_execution_ledger (routine_id, created_at DESC);
+";
+
+const ROUTINES_MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        name: "create_routine_tables",
+        sql: ROUTINES_MIG_V1_SQL,
+    },
+    Migration {
+        version: 2,
+        name: "create_routine_execution_ledger",
+        sql: ROUTINES_MIG_V2_SQL,
+    },
+];
+
+/// Copy-rehearsed schema migration plan for the `routines` namespace inside `bots.sqlite`.
+pub(crate) const ROUTINES_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
+    namespace: "routines",
+    migrations: ROUTINES_MIGRATIONS,
+};
+
+/// Decrypted webhook endpoint material loaded from `routine_webhook_endpoints`.
+#[derive(Debug, Clone)]
+pub struct WebhookEndpointRecord {
+    pub route_id: String,
+    pub routine_id: String,
+    pub bot_id: String,
+    pub environment_id: String,
+    pub token_hash: String,
+    pub url_origin: String,
+    pub ingress_public_key: String,
+    pub ingress_private_key_pkcs8_b64: SecretString,
+    pub hmac_secret: Option<SecretString>,
+    pub hmac_header: Option<String>,
+    pub hmac_algorithm: String,
+    pub relay_registered: bool,
+}
+
+/// Parameters for creating or rotating a webhook endpoint row.
+#[derive(Debug, Clone)]
+pub struct UpsertWebhookEndpoint {
+    pub route_id: String,
+    pub routine_id: String,
+    pub bot_id: String,
+    pub environment_id: String,
+    pub token_hash: String,
+    pub url_origin: String,
+    pub ingress_public_key: String,
+    pub ingress_private_key_pkcs8_b64: SecretString,
+    pub hmac_secret: Option<SecretString>,
+    pub hmac_header: Option<String>,
+    pub hmac_algorithm: String,
+    pub relay_registered: bool,
+    pub now_ms: i64,
+}
+
+/// Persisted inbound webhook delivery record (`routine_inbound_deliveries`).
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub struct InboundDeliveryRecord {
+    pub delivery_id: String,
+    pub routine_id: String,
+    pub route_id: String,
+    pub bot_id: String,
+    pub dedup_key: String,
+    pub status: String,
+    pub received_at: i64,
+    pub processed_at: Option<i64>,
+    pub coalesced_count: u32,
+    pub payload_summary: Option<String>,
+    pub entity_key: Option<String>,
+}
+
+/// Parameters for inserting a new Routine.
+#[derive(Debug, Clone)]
+pub struct InsertRoutineParams {
+    pub id: String,
+    pub environment_id: String,
+    pub bot_id: String,
+    pub name: String,
+    pub instructions: String,
+    pub trigger: RoutineTrigger,
+    pub model_slot: String,
+    pub enabled: bool,
+    pub cooldown_ms: i64,
+    pub next_run_at: Option<i64>,
+    pub webhook: Option<UpsertWebhookEndpoint>,
+    pub now_ms: i64,
+}
+
+/// Parameters for updating an existing Routine with CAS version guard.
+#[derive(Debug, Clone)]
+pub struct UpdateRoutineParams {
+    pub routine_id: String,
+    pub expected_version: Option<u32>,
+    pub name: Option<String>,
+    pub instructions: Option<String>,
+    pub trigger: Option<RoutineTrigger>,
+    pub model_slot: Option<String>,
+    pub enabled: Option<bool>,
+    pub cooldown_ms: Option<i64>,
+    pub next_run_at: Option<Option<i64>>,
+    pub upsert_webhook: Option<UpsertWebhookEndpoint>,
+    pub delete_webhook: bool,
+    pub now_ms: i64,
+}
+
+/// CAS mutation outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CasFailure {
+    NotFound,
+    VersionConflict,
+}
+
+/// Thread-safe Routines SQLite WAL store sharing `bots.sqlite` with `BotStore`.
+#[derive(Clone)]
+pub struct RoutineStore {
+    sqlite: SqliteStore,
+    vault: RoutineVault,
+}
+
+impl RoutineStore {
+    /// Wraps an already-migrated `sqlite` (`bots.sqlite`) authored by the Runtime schema shell.
+    pub fn open(sqlite: SqliteStore, vault: RoutineVault) -> Result<Self, StoreError> {
+        Ok(Self { sqlite, vault })
+    }
+
+    pub fn vault(&self) -> &RoutineVault {
+        &self.vault
+    }
+
+    pub fn list_routines(&self, bot_id: Option<&str>) -> Result<Vec<RoutineSummary>, StoreError> {
+        let bot_id = bot_id.map(str::to_owned);
+        self.sqlite.read(|conn| {
+            let mut out = Vec::new();
+            if let Some(ref bid) = bot_id {
+                let mut stmt = conn.prepare(
+                    "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
+                            trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
+                            last_fired_at, next_run_at, version, created_at, updated_at
+                     FROM routine_routines
+                     WHERE bot_id = ?1
+                     ORDER BY created_at ASC",
+                )?;
+                let rows = stmt.query_map(params![bid], map_routine_row)?;
+                for r in rows {
+                    out.push(r?);
+                }
+            } else {
+                let mut stmt = conn.prepare(
+                    "SELECT id, environment_id, bot_id, name, instructions, trigger_kind,
+                            trigger_json, model_slot, enabled, cooldown_ms, last_notified_at,
+                            last_fired_at, next_run_at, version, created_at, updated_at
+                     FROM routine_routines
+                     ORDER BY created_at ASC",
+                )?;
+                let rows = stmt.query_map([], map_routine_row)?;
+                for r in rows {
+                    out.push(r?);
+                }
+            }
+            for routine in &mut out {
+                attach_condition_state_if_needed(conn, routine)?;
+            }
+            Ok(out)
+        })
+    }
+
+    pub fn get_routine(&self, routine_id: &str) -> Result<Option<RoutineSummary>, StoreError> {
+        let routine_id = routine_id.to_owned();
+        self.sqlite
+            .read(|conn| query_routine_by_id(conn, &routine_id))
+    }
+
+    pub fn list_due_routines(
+        &self,
+        trigger_kind: &str,
+        now_ms: i64,
+    ) -> Result<Vec<RoutineSummary>, StoreError> {
+        let kind = trigger_kind.to_owned();
+        self.sqlite.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT r.id, r.environment_id, r.bot_id, r.name, r.instructions, r.trigger_kind,
+                        r.trigger_json, r.model_slot, r.enabled, r.cooldown_ms, r.last_notified_at,
+                        r.last_fired_at, r.next_run_at, r.version, r.created_at, r.updated_at
+                 FROM routine_routines r
+                 WHERE r.enabled = 1
+                   AND r.trigger_kind = ?1
+                   AND r.next_run_at IS NOT NULL
+                   AND r.next_run_at <= ?2
+                 ORDER BY r.next_run_at ASC",
+            )?;
+            let rows = stmt.query_map(params![kind, now_ms], map_routine_row)?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r?);
+            }
+            for routine in &mut out {
+                attach_condition_state_if_needed(conn, routine)?;
+            }
+            Ok(out)
+        })
+    }
+
+    /// Lists `(bot_id, next_run_at)` for every enabled schedule or condition routine due to wake.
+    pub fn list_scheduled_wakes(&self) -> Result<Vec<(String, i64)>, StoreError> {
+        self.sqlite.read(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT bot_id, next_run_at
+                 FROM routine_routines
+                 WHERE enabled = 1
+                   AND trigger_kind IN ('schedule', 'condition')
+                   AND next_run_at IS NOT NULL",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            })?;
+            let mut out = Vec::new();
+            for row in rows {
+                out.push(row?);
+            }
+            Ok(out)
+        })
+    }
+
+    pub fn insert_routine(&self, input: InsertRoutineParams) -> Result<RoutineSummary, StoreError> {
+        let trigger_kind = trigger_kind_str(&input.trigger).to_owned();
+        let trigger_json = encode_trigger_json(&input.trigger)?;
+        let vault = self.vault.clone();
+
+        let encrypted_webhook = if let Some(wh) = input.webhook {
+            let priv_enc = vault
+                .encrypt(wh.ingress_private_key_pkcs8_b64.expose_secret())
+                .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+            let hmac_enc = match wh.hmac_secret {
+                Some(ref s) if !s.expose_secret().is_empty() => Some(
+                    vault
+                        .encrypt(s.expose_secret())
+                        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?,
+                ),
+                _ => None,
+            };
+            Some((wh, priv_enc, hmac_enc))
+        } else {
+            None
+        };
+
+        self.sqlite.write(move |conn| {
+            let tx = conn.transaction()?;
+            tx.execute(
+                "INSERT INTO routine_routines (
+                    id, environment_id, bot_id, name, instructions, trigger_kind, trigger_json,
+                    model_slot, enabled, cooldown_ms, last_notified_at, last_fired_at,
+                    next_run_at, version, created_at, updated_at
+                 ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                    ?8, ?9, ?10, NULL, NULL,
+                    ?11, 1, ?12, ?12
+                 )",
+                params![
+                    input.id,
+                    input.environment_id,
+                    input.bot_id,
+                    input.name,
+                    input.instructions,
+                    trigger_kind,
+                    trigger_json,
+                    input.model_slot,
+                    i32::from(input.enabled),
+                    input.cooldown_ms,
+                    input.next_run_at,
+                    input.now_ms,
+                ],
+            )?;
+
+            if trigger_kind == "condition" {
+                tx.execute(
+                    "INSERT INTO routine_condition_states (
+                        routine_id, state, baseline_value, last_value, last_fingerprint,
+                        last_checked_at, triggered_at, rearmed_at, consecutive_errors,
+                        last_error, updated_at
+                     ) VALUES (?1, 'uninitialized', NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?2)",
+                    params![input.id, input.now_ms],
+                )?;
+            }
+
+            if let Some((wh, priv_enc, hmac_enc)) = encrypted_webhook {
+                upsert_webhook_tx(&tx, &wh, &priv_enc, hmac_enc.as_deref())?;
+            }
+
+            let routine = query_routine_by_id(&tx, &input.id)?.ok_or_else(|| {
+                StoreError::Io(std::io::Error::other("inserted routine missing"))
+            })?;
+            tx.commit()?;
+            Ok(routine)
+        })
+    }
+
+    pub fn update_routine(
+        &self,
+        input: UpdateRoutineParams,
+    ) -> Result<Result<RoutineSummary, CasFailure>, StoreError> {
+        let vault = self.vault.clone();
+        let encoded_trigger = match input.trigger.as_ref() {
+            Some(t) => Some((trigger_kind_str(t).to_owned(), encode_trigger_json(t)?)),
+            None => None,
+        };
+        let encrypted_webhook = if let Some(wh) = input.upsert_webhook {
+            let priv_enc = vault
+                .encrypt(wh.ingress_private_key_pkcs8_b64.expose_secret())
+                .map_err(|e| StoreError::Io(std::io::Error::other(e)))?;
+            let hmac_enc = match wh.hmac_secret {
+                Some(ref s) if !s.expose_secret().is_empty() => Some(
+                    vault
+                        .encrypt(s.expose_secret())
+                        .map_err(|e| StoreError::Io(std::io::Error::other(e)))?,
+                ),
+                _ => None,
+            };
+            Some((wh, priv_enc, hmac_enc))
+        } else {
+            None
+        };
+
+        self.sqlite.write(move |conn| {
+            let tx = conn.transaction()?;
+            let Some(current) = query_routine_by_id(&tx, &input.routine_id)? else {
+                return Ok(Err(CasFailure::NotFound));
+            };
+            let check_version = input.expected_version.unwrap_or(current.version);
+            if current.version != check_version {
+                return Ok(Err(CasFailure::VersionConflict));
+            }
+
+            let next_name = input.name.unwrap_or(current.name);
+            let next_instructions = input.instructions.unwrap_or(current.instructions);
+            let (next_kind, next_trigger_json) = match encoded_trigger {
+                Some(pair) => pair,
+                None => {
+                    let cur_trig = current.trigger.as_ref().ok_or_else(|| {
+                        StoreError::Io(std::io::Error::other("stored routine missing trigger"))
+                    })?;
+                    (
+                        trigger_kind_str(cur_trig).to_owned(),
+                        encode_trigger_json(cur_trig)?,
+                    )
+                }
+            };
+            let next_model_slot = input.model_slot.unwrap_or(current.model_slot);
+            let next_enabled = input.enabled.unwrap_or(current.enabled);
+            let next_cooldown = input.cooldown_ms.unwrap_or(current.cooldown_ms);
+            let next_run_at = match input.next_run_at {
+                Some(explicit) => explicit,
+                None => current.has_next_run_at.then_some(current.next_run_at),
+            };
+
+            let changed = tx.execute(
+                "UPDATE routine_routines
+                 SET name = ?1,
+                     instructions = ?2,
+                     trigger_kind = ?3,
+                     trigger_json = ?4,
+                     model_slot = ?5,
+                     enabled = ?6,
+                     cooldown_ms = ?7,
+                     next_run_at = ?8,
+                     version = version + 1,
+                     updated_at = ?9
+                 WHERE id = ?10 AND version = ?11",
+                params![
+                    next_name,
+                    next_instructions,
+                    next_kind,
+                    next_trigger_json,
+                    next_model_slot,
+                    i32::from(next_enabled),
+                    next_cooldown,
+                    next_run_at,
+                    input.now_ms,
+                    input.routine_id,
+                    check_version,
+                ],
+            )?;
+            if changed == 0 {
+                return Ok(Err(CasFailure::VersionConflict));
+            }
+
+            if next_kind == "condition" {
+                tx.execute(
+                    "INSERT OR IGNORE INTO routine_condition_states (
+                        routine_id, state, baseline_value, last_value, last_fingerprint,
+                        last_checked_at, triggered_at, rearmed_at, consecutive_errors,
+                        last_error, updated_at
+                     ) VALUES (?1, 'uninitialized', NULL, NULL, NULL, NULL, NULL, NULL, 0, NULL, ?2)",
+                    params![input.routine_id, input.now_ms],
+                )?;
+            }
+
+            if let Some((wh, priv_enc, hmac_enc)) = encrypted_webhook {
+                upsert_webhook_tx(&tx, &wh, &priv_enc, hmac_enc.as_deref())?;
+            } else if input.delete_webhook {
+                tx.execute(
+                    "DELETE FROM routine_webhook_endpoints WHERE routine_id = ?1",
+                    params![input.routine_id],
+                )?;
+            }
+
+            invalidate_proposals_tx(&tx, &input.routine_id, input.now_ms)?;
+
+            let updated = query_routine_by_id(&tx, &input.routine_id)?.ok_or_else(|| {
+                StoreError::Io(std::io::Error::other("updated routine missing"))
+            })?;
+            tx.commit()?;
+            Ok(Ok(updated))
+        })
+    }
+
+    pub fn delete_routine(
+        &self,
+        routine_id: &str,
+        expected_version: Option<u32>,
+        now_ms: i64,
+    ) -> Result<Result<(), CasFailure>, StoreError> {
+        let routine_id = routine_id.to_owned();
+        self.sqlite.write(move |conn| {
+            let tx = conn.transaction()?;
+            let existing: Option<u32> = tx
+                .query_row(
+                    "SELECT version FROM routine_routines WHERE id = ?1",
+                    params![routine_id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(current_version) = existing else {
+                return Ok(Err(CasFailure::NotFound));
+            };
+            if let Some(exp) = expected_version
+                && exp != current_version
+            {
+                return Ok(Err(CasFailure::VersionConflict));
+            }
+            invalidate_proposals_tx(&tx, &routine_id, now_ms)?;
+            let changed = if let Some(exp) = expected_version {
+                tx.execute(
+                    "DELETE FROM routine_routines WHERE id = ?1 AND version = ?2",
+                    params![routine_id, exp],
+                )?
+            } else {
+                tx.execute(
+                    "DELETE FROM routine_routines WHERE id = ?1",
+                    params![routine_id],
+                )?
+            };
+            if changed == 0 {
+                return Ok(Err(CasFailure::VersionConflict));
+            }
+            tx.commit()?;
+            Ok(Ok(()))
+        })
+    }
+}
+
+pub struct InsertRoutineProposal {
+    pub id: String,
+    pub bot_id: String,
+    pub card_id: Option<String>,
+    pub action: String,
+    pub target_routine_id: Option<String>,
+    pub expected_version: Option<u32>,
+    pub proposal_json: String,
+    pub now_ms: i64,
+}
+
+#[derive(Debug, Clone)]
+#[allow(dead_code)]
+pub struct RoutineProposalRecord {
+    pub id: String,
+    pub bot_id: String,
+    pub card_id: Option<String>,
+    pub action: String,
+    pub target_routine_id: Option<String>,
+    pub expected_version: Option<u32>,
+    pub proposal_json: String,
+    pub status: String,
+    pub stale_reason: Option<String>,
+}

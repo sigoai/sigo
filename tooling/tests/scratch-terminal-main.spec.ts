@@ -146,6 +146,7 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
         pressToggleScratch,
         readTerminalScreen,
         listCoreTerminals,
+        readDirectory,
       }) => {
         const sidebar = page.getByRole("complementary", { name: "Sidebar" });
         const tabsBefore = await page.getByRole("tab").allTextContents();
@@ -169,26 +170,11 @@ test.describe("Scratch visibility and Toggle Scratch command (SIGO-605)", () => 
           .poll(() => readTerminalScreen(scratchAddress), { timeout: 10_000 })
           .toContain("SCRATCH_TITLE_READY");
 
-        // Verify /api/terminals exposes derived readonly `scratch: { root }` without leaking raw `labels`.
-        const directoryPayload = await page.evaluate(async () => {
-          const response = await fetch("/api/terminals", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: "{}",
-          });
-          return response.json() as Promise<{
-            cores: Array<{
-              terminals: Array<{
-                address: string;
-                scratch?: { root: string; foregroundBusy?: boolean };
-                labels?: unknown;
-              }>;
-            }>;
-          }>;
-        });
+        // Verify the terminal directory exposes derived readonly `scratch: { root }` without leaking raw `labels`.
+        const directoryPayload = await readDirectory();
         const projectedScratch = directoryPayload.cores
           .flatMap((core) => core.terminals)
-          .find((terminal) => terminal.address === scratchAddress);
+          .find((terminal) => terminal.terminalId === scratchAddress);
         expect(projectedScratch?.scratch?.root).toBe(files.repoDir);
         expect(projectedScratch?.scratch?.foregroundBusy ?? false).toBe(false);
         expect("labels" in (projectedScratch ?? {})).toBe(false);

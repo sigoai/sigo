@@ -1,14 +1,16 @@
+import { reportHandoffFocus } from "@sigo/notifications/client";
 import type { HandoffFocus, TerminalReference } from "@sigo/terminals/contract";
 import { useEffect } from "react";
 
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
+import { onDaemonConnected } from "./daemon-connection.ts";
 import type { DesktopWorkbench } from "./desktop-workbench.ts";
 import { useDesktopBridge } from "./use-desktop-bridge.ts";
 
 // Handoff (Desktop): as a regular client of the local Host daemon, the workbench reports the last focused
-// terminal via `POST /api/handoff/focus` (ADR-0014) along with its focus start timestamp. Terminal Peek
-// reports on mount; layout panes report on focus or pointer down.
+// terminal via `NotificationsService/ReportHandoffFocus` (ADR-0014) along with its focus start timestamp.
+// Terminal Peek reports on mount; layout panes report on focus or pointer down.
 // When a terminal view unmounts while it is still the last focused one, it reports no focus. Window blur
 // does not clear the last focused terminal. After Host daemon restarts, focus is re-reported with the
 // original start timestamp. Only Desktop reports focus (only Desktop tracks idle state), and nothing is
@@ -16,23 +18,22 @@ import { useDesktopBridge } from "./use-desktop-bridge.ts";
 
 let reported: { key: string; focus: HandoffFocus } | undefined;
 
-function keyOf({ coreId, address }: TerminalReference) {
-  return JSON.stringify([coreId, address]);
+function keyOf({ coreId, terminalId }: TerminalReference) {
+  return JSON.stringify([coreId, terminalId]);
 }
 
 function send(client: EnvironmentClient, focus: HandoffFocus) {
   // Reporting failures (e.g., while Host daemon is restarting) do not affect terminal viewing; focus is re-reported once restart completes or on the next focus event.
-  client.api
-    .post("/api/handoff/focus", { json: focus })
-    .catch((error: unknown) => console.error(error));
+  reportHandoffFocus(client.rpc, focus).catch((error: unknown) => console.error(error));
 }
 
 function focus(client: EnvironmentClient, reference: TerminalReference) {
   const key = keyOf(reference);
   if (key === reported?.key) return;
-  const terminal = { coreId: reference.coreId, address: reference.address };
-  reported = { key, focus: { terminal, since: Date.now() } };
-  send(client, reported.focus);
+  const terminal = { coreId: reference.coreId, terminalId: reference.terminalId };
+  const next = { key, focus: { terminal, since: Date.now() } };
+  reported = next;
+  send(client, next.focus);
 }
 
 function release(client: EnvironmentClient, reference: TerminalReference) {
@@ -41,15 +42,15 @@ function release(client: EnvironmentClient, reference: TerminalReference) {
   send(client, { terminal: null, since: Date.now() });
 }
 
-/** Re-report the last focused view with its original start time after Host daemon restarts (Host daemon does not persist pre-restart focus). */
+/** Re-report the last focused view with its original start time on every new Host daemon connection (Host daemon does not persist pre-restart focus). */
 function resendAfterRestart(
   desktop: DesktopWorkbench,
   client: EnvironmentClient,
   reference: TerminalReference,
 ) {
-  return desktop.onHostDaemonChange((serving) => {
+  return onDaemonConnected(desktop, () => {
     const current = reported;
-    if (serving === true && current?.key === keyOf(reference)) send(client, current.focus);
+    if (current?.key === keyOf(reference)) send(client, current.focus);
   });
 }
 
@@ -62,17 +63,17 @@ export function useDesktopFocus(reference: TerminalReference, peek: boolean) {
   const desktop = useDesktopBridge();
   const { local, client } = useWorkbench();
   const bridge = local ? desktop : undefined;
-  const { environmentId, coreId, address } = reference;
+  const { environmentId, coreId, terminalId } = reference;
   useEffect(() => {
     if (!bridge) return;
-    const current = { environmentId, coreId, address };
+    const current = { environmentId, coreId, terminalId };
     if (peek) focus(client, current);
     const stopResending = resendAfterRestart(bridge, client, current);
     return () => {
       stopResending();
       release(client, current);
     };
-  }, [bridge, client, environmentId, coreId, address, peek]);
+  }, [bridge, client, environmentId, coreId, terminalId, peek]);
   if (!bridge) return {};
   return {
     onFocusCapture: () => focus(client, reference),

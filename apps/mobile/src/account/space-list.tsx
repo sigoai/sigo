@@ -206,19 +206,19 @@ export function SpaceListSectionContent({
             const label = terminalLabel(terminal);
             return (
               <SettingsRow
-                key={`${coreId}/${terminal.address}`}
+                key={`${coreId}/${terminal.terminalId}`}
                 label={label}
-                sub={`${coreName} · ${terminal.address} · Running`}
+                sub={`${coreName} · ${terminal.terminalId} · Running`}
                 leading={<TerminalTile label={label} size="sm" />}
                 chevron
                 accessibilityRole="button"
-                testID={`unplaced-terminal-${coreId}-${terminal.address}`}
+                testID={`unplaced-terminal-${coreId}-${terminal.terminalId}`}
                 onPress={() =>
                   onOpenTerminal(
                     {
                       environmentId: directory.environmentId,
                       coreId,
-                      address: terminal.address,
+                      terminalId: terminal.terminalId,
                     },
                     label,
                     terminalPlaceOf(terminal, directory.name),

@@ -7,11 +7,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-import {
-  CHANNEL_ENROLLMENT_INTENT,
-  DEVICE_ACCESS_PATHS,
-  grantCommitmentMessage,
-} from "@sigo/access/contract";
+import { CHANNEL_ENROLLMENT_INTENT, grantCommitmentMessage } from "@sigo/access/contract";
 import { identifyChannelDevice } from "@sigo/access/server";
 import {
   linkEnvironmentToAccount,
@@ -19,13 +15,7 @@ import {
   readEnvironmentChannelKeys,
   runRelayConnector,
 } from "@sigo/environment/server";
-import {
-  createCertifiedChannelConnector,
-  openChannelStream,
-  openRelayCarrier,
-  readChannelStream,
-  requestChannelSession,
-} from "@sigo/relay/channel-client";
+import { createCertifiedChannelConnector, openRelayCarrier } from "@sigo/relay/channel-client";
 import {
   BOOTSTRAP_GRANT_TYPE,
   ENVIRONMENT_LINK_STATUS_PATH,
@@ -42,13 +32,19 @@ import {
   type Session,
   type Stream,
 } from "@sigo/secure-channel";
-import { INBOX_SUBSCRIPTION_PATH } from "@sigo/terminals/contract";
 import { exportJWK, SignJWT, type JWTPayload } from "jose";
 import { Miniflare, type MiniflareOptions } from "miniflare";
 import { afterEach, expect, test } from "vitest";
 import { unstable_getMiniflareWorkerOptions } from "wrangler";
 
-import { createTestHostResponder } from "./test-host-responder.ts";
+import { TEST_HOST_PATHS } from "./test-host-paths.ts";
+import {
+  createTestHostResponder,
+  openTestChannelStream,
+  readTestChannelStream,
+  requestTestChannelSession,
+  TEST_EARLY_INBOX_OPERATION,
+} from "./test-host-responder.ts";
 const SERVICE = "https://api.service.test";
 const WEB = "https://web.test";
 const migrations = fileURLToPath(new URL("../../server/migrations", import.meta.url).href);
@@ -183,7 +179,7 @@ function comingStream(session: Session) {
 }
 async function topicLines(stream: Stream) {
   stream.close();
-  const { head, body } = await readChannelStream(stream, true);
+  const { head, body } = await readTestChannelStream(stream, true);
   expect(head.status).toBe(200);
   const messages = body[Symbol.asyncIterator]();
   const decode = new TextDecoder();
@@ -378,38 +374,38 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     phase = "untrusted connection";
     const untrusted = await connect();
     phase = "untrusted approval status";
-    expect(await requestChannelSession(untrusted, DEVICE_ACCESS_PATHS.approval, {})).toMatchObject({
+    expect(await requestTestChannelSession(untrusted, TEST_HOST_PATHS.approval, {})).toMatchObject({
       status: 200,
       body: {
         state: "expired",
       },
     });
-    expect(await requestChannelSession(untrusted, DEVICE_ACCESS_PATHS.devices, {})).toMatchObject({
+    expect(await requestTestChannelSession(untrusted, TEST_HOST_PATHS.devices, {})).toMatchObject({
       status: 401,
     });
-    const ticket = access.issueTicket().ticket;
+    const code = access.issueAddDeviceCode().code;
     expect(
-      await requestChannelSession(untrusted, DEVICE_ACCESS_PATHS.ticket, {
-        ticket,
+      await requestTestChannelSession(untrusted, TEST_HOST_PATHS.ticket, {
+        code,
       }),
     ).toMatchObject({
       status: 200,
     });
     phase = "replay attempt";
     const stranger = await connect(await deviceSigner(), {
-      operation: DEVICE_ACCESS_PATHS.ticket,
+      operation: TEST_HOST_PATHS.ticket,
       payload: encode({
-        ticket,
+        code,
       }),
     });
     expect(
-      await requestChannelSession(stranger, DEVICE_ACCESS_PATHS.ticket, {
-        ticket,
+      await requestTestChannelSession(stranger, TEST_HOST_PATHS.ticket, {
+        code,
       }),
     ).toMatchObject({
       status: 403,
     });
-    expect(await requestChannelSession(stranger, DEVICE_ACCESS_PATHS.devices, {})).toMatchObject({
+    expect(await requestTestChannelSession(stranger, TEST_HOST_PATHS.devices, {})).toMatchObject({
       status: 401,
     });
     untrusted.close();
@@ -427,7 +423,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     const initial = await connect(
       device,
       {
-        operation: INBOX_SUBSCRIPTION_PATH,
+        operation: TEST_EARLY_INBOX_OPERATION,
         payload: encode({}),
       },
       (carrier) => ({
@@ -465,7 +461,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     initial.close();
     phase = "resume";
     const same = await connect(device, {
-      operation: INBOX_SUBSCRIPTION_PATH,
+      operation: TEST_EARLY_INBOX_OPERATION,
       payload: encode({
         cursor,
       }),
@@ -477,7 +473,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     });
     resumed.close();
     const replaced = await connect(device, {
-      operation: INBOX_SUBSCRIPTION_PATH,
+      operation: TEST_EARLY_INBOX_OPERATION,
       payload: encode({
         cursor: {
           generation: randomUUID(),
@@ -539,7 +535,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     sessions.add(refreshed.session);
     expect(attempts).toBe(2);
     expect(
-      await requestChannelSession(refreshed.session, DEVICE_ACCESS_PATHS.devices, {}),
+      await requestTestChannelSession(refreshed.session, TEST_HOST_PATHS.devices, {}),
     ).toMatchObject({
       status: 200,
     });
@@ -562,7 +558,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
         length: 24,
       },
       async () => {
-        const stream = await openChannelStream(
+        const stream = await openTestChannelStream(
           contended,
           "/api/fixture-bulk",
           {
@@ -575,7 +571,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
           lifetime,
         );
         try {
-          const { head } = await readChannelStream(stream);
+          const { head } = await readTestChannelStream(stream);
           expect(head.status).toBe(404);
           bulkCompleted++;
         } finally {
@@ -585,9 +581,9 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     );
     const drained = Promise.all(bulk);
     void drained.catch(() => {});
-    const foreground = await openChannelStream(
+    const foreground = await openTestChannelStream(
       contended,
-      DEVICE_ACCESS_PATHS.devices,
+      TEST_HOST_PATHS.devices,
       {
         priority: "interactive-terminal",
       },
@@ -597,9 +593,9 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
       },
       lifetime,
     );
-    expect((await readChannelStream(foreground)).head.status).toBe(200);
+    expect((await readTestChannelStream(foreground)).head.status).toBe(200);
     expect(
-      await requestChannelSession(contended, DEVICE_ACCESS_PATHS.devices, {}, lifetime),
+      await requestTestChannelSession(contended, TEST_HOST_PATHS.devices, {}, lifetime),
     ).toMatchObject({
       status: 200,
     });
@@ -670,7 +666,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     await expect(abandoned).rejects.toThrow("Relay data carrier closed.");
     const replacementApplicant = await connect(applicant, intent);
     expect(
-      await requestChannelSession(replacementApplicant, DEVICE_ACCESS_PATHS.grant, {
+      await requestTestChannelSession(replacementApplicant, TEST_HOST_PATHS.grant, {
         grant,
         nonce,
       }),
@@ -683,7 +679,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
       },
     });
     expect(
-      await requestChannelSession(replacementApplicant, DEVICE_ACCESS_PATHS.approval, {}),
+      await requestTestChannelSession(replacementApplicant, TEST_HOST_PATHS.approval, {}),
     ).toMatchObject({
       status: 200,
       body: {
@@ -697,7 +693,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     ]);
     const repeated = await connect(applicant, intent);
     expect(
-      await requestChannelSession(repeated, DEVICE_ACCESS_PATHS.grant, {
+      await requestTestChannelSession(repeated, TEST_HOST_PATHS.grant, {
         grant,
         nonce,
       }),
@@ -706,7 +702,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
     });
     expect(access.approveLocal(applicantId)).toBe(true);
     expect(
-      await requestChannelSession(replacementApplicant, DEVICE_ACCESS_PATHS.approval, {}),
+      await requestTestChannelSession(replacementApplicant, TEST_HOST_PATHS.approval, {}),
     ).toMatchObject({
       status: 200,
       body: {
@@ -714,7 +710,7 @@ test("Secure channel dispatches through Miniflare to the Host with early Inbox r
       },
     });
     expect(
-      await requestChannelSession(replacementApplicant, DEVICE_ACCESS_PATHS.devices, {}),
+      await requestTestChannelSession(replacementApplicant, TEST_HOST_PATHS.devices, {}),
     ).toMatchObject({
       status: 200,
     });

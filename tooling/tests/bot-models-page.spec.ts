@@ -4,10 +4,10 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { BOT_API_PATHS } from "../../contexts/bots/src/contract.ts";
 import { startCore } from "./core-fixture.ts";
 import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 // SIGO-805: Settings > Models (DeskModels) + Manage / Replace key / Check again / Disconnect
 // (DeskAddProvider) against a real isolated herdr-core and local fake Anthropic HTTP server.

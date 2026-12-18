@@ -97,7 +97,7 @@ export function scratchMetadataFromLabels(
 
 /** Single terminal entry in the projection (matches `terminalSchema` in `@sigo/terminals/contract`). */
 export const projectedTerminalSchema: z.ZodObject<{
-  address: z.ZodString;
+  terminalId: z.ZodString;
   name: z.ZodDefault<z.ZodNullable<z.ZodString>>;
   title: z.ZodDefault<z.ZodString>;
   state: z.ZodEnum<{ live: "live"; finished: "finished" }>;
@@ -108,7 +108,7 @@ export const projectedTerminalSchema: z.ZodObject<{
   chatHook: z.ZodOptional<z.ZodLiteral<true>>;
   scratch: z.ZodOptional<typeof projectedTerminalScratchSchema>;
 }> = z.object({
-  address: referencePart,
+  terminalId: referencePart,
   name: z.string().nullable().default(null),
   title: z.string().default(""),
   state: z.enum(["live", "finished"]),

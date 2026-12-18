@@ -241,7 +241,7 @@ export function WorkbenchLayoutView({
           <AlertDescription>
             Layout updated, but cleanup could not be confirmed for these terminals. Check their
             status:
-            {edit.data.releaseFailures.map(({ address, operation, reason }) => (
+            {edit.data.releaseFailures.map(({ terminalId: address, operation, reason }) => (
               <span key={`${operation}:${address}`}>
                 {" "}
                 {address} (

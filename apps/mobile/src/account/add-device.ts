@@ -3,7 +3,7 @@ import { AddDeviceRefused } from "@sigo/access/client";
 import { environmentKeyFingerprint, type AddDeviceCode } from "@sigo/access/contract";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
-import { redeemMobileTicket } from "../environment/relay.ts";
+import { redeemAddDeviceCode } from "../environment/relay.ts";
 import { authorizeMobileService, clearMobileService } from "../security/access-scopes.ts";
 import { accountApi, AccountSessionExpired } from "./account-api.ts";
 import { readBearer, signInWithAddDeviceLogin } from "./account-client.ts";
@@ -33,12 +33,12 @@ export async function addThisPhone(code: AddDeviceCode, signal: AbortSignal): Pr
   if ((await environmentKeyFingerprint(pin, sha256)) !== code.fingerprint)
     throw new AddDeviceRefused("key_mismatch");
   signal.throwIfAborted();
-  await redeemMobileTicket(
+  await redeemAddDeviceCode(
     service,
     code.environmentId,
     pin,
     {
-      ticket: code.ticket,
+      code: code.code,
       device: mobileDeviceLabel(),
     },
     signal,

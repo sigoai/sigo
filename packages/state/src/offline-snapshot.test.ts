@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   decodeOfflineSnapshot,
   encodeOfflineSnapshot,
+  OFFLINE_SNAPSHOT_SCHEMA_VERSION,
   offlineSnapshotKey,
   offlineSnapshotMatches,
   offlineSnapshotTtl,
@@ -19,6 +20,7 @@ describe("offline snapshot records", () => {
   it("commits display state and its cursor in one scoped record", () => {
     const value = { name: "My computer" };
     const record = encodeOfflineSnapshot(value, 400, cursor, 100);
+    expect(JSON.parse(record!)).toMatchObject({ schemaVersion: OFFLINE_SNAPSHOT_SCHEMA_VERSION });
     expect(decodeOfflineSnapshot(record!, 400, 100)).toEqual({ value, cursor, savedAt: 100 });
     expect(offlineSnapshotKey(scope, "environment")).not.toBe(
       offlineSnapshotKey({ ...scope, origin: "https://other.example" }, "environment"),
@@ -29,6 +31,23 @@ describe("offline snapshot records", () => {
     expect(offlineSnapshotKey(scope, "environment")).not.toBe(
       offlineSnapshotKey({ ...scope, environmentId: "different-environment" }, "environment"),
     );
+  });
+
+  it("rejects legacy v1 records without the current schema version so upgrades rebuild cleanly", () => {
+    const legacyUnversioned = JSON.stringify({
+      savedAt: 100,
+      cursor,
+      value: { name: "My computer" },
+    });
+    const legacyV1 = JSON.stringify({
+      schemaVersion: 1,
+      savedAt: 100,
+      cursor,
+      value: { name: "My computer" },
+    });
+    expect(OFFLINE_SNAPSHOT_SCHEMA_VERSION).toBe(2);
+    expect(decodeOfflineSnapshot(legacyUnversioned, 400, 100)).toBeUndefined();
+    expect(decodeOfflineSnapshot(legacyV1, 400, 100)).toBeUndefined();
   });
 
   it("rejects records beyond their byte and time budgets", () => {

@@ -2,10 +2,47 @@
 // 64-bit integer fields marked `[jstype = JS_NUMBER]` to `number` (avoiding
 // BigInt allocations on Hermes when decoded through `@sigo/daemon-protocol`).
 import { execFileSync } from "node:child_process";
-import { readdirSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+
+const DOMAIN_CODES_JSON_REL = "proto/sigo/rpc/v1/domain_codes.json";
+const DOMAIN_CODE_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
+function readDomainCodes(repoRootPath) {
+  const raw = readFileSync(path.join(repoRootPath, DOMAIN_CODES_JSON_REL), "utf8");
+  const parsed = JSON.parse(raw);
+  if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.codes)) {
+    throw new Error(`${DOMAIN_CODES_JSON_REL} must contain a top-level "codes" array.`);
+  }
+  const seen = new Set();
+  for (const code of parsed.codes) {
+    if (typeof code !== "string" || !DOMAIN_CODE_PATTERN.test(code)) {
+      throw new Error(`Invalid domain code ${JSON.stringify(code)} in ${DOMAIN_CODES_JSON_REL}.`);
+    }
+    if (seen.has(code)) {
+      throw new Error(`Duplicate domain code "${code}" in ${DOMAIN_CODES_JSON_REL}.`);
+    }
+    seen.add(code);
+  }
+  return parsed.codes;
+}
+
+function renderTsDomainCodes(codes) {
+  const entries = codes.map((code) => `  ${code.toUpperCase()}: ${JSON.stringify(code)},`);
+  return [
+    "// @generated from proto/sigo/rpc/v1/domain_codes.json by packages/daemon-protocol/scripts/generate.mjs.",
+    "// Do not edit by hand; run `pnpm proto:gen`.",
+    "",
+    "export const DOMAIN_CODES = {",
+    ...entries,
+    "} as const;",
+    "",
+    "export type DomainCode = (typeof DOMAIN_CODES)[keyof typeof DOMAIN_CODES];",
+    "",
+  ].join("\n");
+}
 
 const JS_NUMBER = 2;
 const INT64_SCALARS = new Set([
@@ -111,6 +148,16 @@ function messageOverrides(message, affectedMessages) {
   return overrides;
 }
 
+function enumsInMessage(message) {
+  return [...message.nestedEnums, ...message.nestedMessages.flatMap(enumsInMessage)];
+}
+
+// protobuf-es joins enclosing message names with underscores, as in `Request_Choice`.
+function generatedEnumName(enumeration) {
+  const packageName = enumeration.file.proto.package;
+  return enumeration.typeName.slice(packageName.length + 1).replaceAll(".", "_");
+}
+
 const binDir = path.join(repoRoot, "node_modules", ".bin");
 execFileSync(process.execPath, [resolveBufScript(), "generate"], {
   cwd: repoRoot,
@@ -170,8 +217,11 @@ for (const { rel, descFile } of files) {
   const valueImports = [];
   const typeImports = [];
 
-  for (const enumeration of descFile.enums) {
-    valueImports.push(enumeration.name, `${enumeration.name}Schema`);
+  const enumNames = [...descFile.enums, ...descFile.messages.flatMap(enumsInMessage)].map(
+    generatedEnumName,
+  );
+  for (const enumName of enumNames) {
+    valueImports.push(enumName, `${enumName}Schema`);
   }
   for (const message of descFile.messages) {
     valueImports.push(`${message.name}Schema as Raw${message.name}Schema`);
@@ -188,8 +238,8 @@ for (const { rel, descFile } of files) {
     lines.push(`import type { ${typeImports.join(", ")} } from "${importPath}";`);
   }
 
-  for (const enumeration of descFile.enums) {
-    body.push(`export { ${enumeration.name}, ${enumeration.name}Schema };`);
+  for (const enumName of enumNames) {
+    body.push(`export { ${enumName}, ${enumName}Schema };`);
   }
 
   for (const message of descFile.messages) {
@@ -254,3 +304,9 @@ for (const { rel, descFile } of files) {
 
 const outPath = path.join(genDir, "index.ts");
 writeFileSync(outPath, `${lines.join("\n")}\n\n${body.join("\n\n")}\n`, "utf8");
+
+writeFileSync(
+  path.join(genDir, "domain-codes.ts"),
+  renderTsDomainCodes(readDomainCodes(repoRoot)),
+  "utf8",
+);

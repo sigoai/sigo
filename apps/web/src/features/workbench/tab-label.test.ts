@@ -30,8 +30,8 @@ function tabLabel(
 }
 
 describe("tabLabel", () => {
-  const shell: TabLabelTerminal = { address: "t1", title: "leen@mac:~/repo", program: zsh };
-  const agent: TabLabelTerminal = { address: "t2", title: "✳ 修复标签标题", program: claude };
+  const shell: TabLabelTerminal = { terminalId: "t1", title: "leen@mac:~/repo", program: zsh };
+  const agent: TabLabelTerminal = { terminalId: "t2", title: "✳ 修复标签标题", program: claude };
 
   it("起过名的标签原样显示名字（与 herdr-app 一样不 trim）", () => {
     expect(tabLabel({ name: "开发", root: pane("p", "t2") }, terminals(agent))).toBe("开发");

@@ -15,43 +15,6 @@ export const MODEL_ACCESS_NAMESPACE = "model-access" as const;
 /** Required SQLite table/index/trigger prefix for `@sigo/model-access` in `bots.sqlite`. */
 export const MODEL_ACCESS_TABLE_PREFIX = "model_" as const;
 
-/** Host daemon HTTP API paths for `@sigo/model-access` (POST-only per ADR-0014). */
-export const MODEL_ACCESS_API_PATHS: {
-  readonly overview: "/api/models/overview";
-  readonly detectCli: "/api/models/cli/detect";
-  readonly connectCredential: "/api/models/credentials/connect";
-  // Custom endpoint (SIGO-806)
-  readonly discoverCustomModels: "/api/models/custom/models";
-  readonly connectCustomEndpoint: "/api/models/credentials/connect-custom";
-  // Credential management (SIGO-805)
-  readonly replaceCredential: "/api/models/credentials/replace";
-  readonly recheckCredential: "/api/models/credentials/recheck";
-  readonly disconnectCredential: "/api/models/credentials/disconnect";
-  readonly getCredentialBalance: "/api/models/credentials/balance";
-  readonly updateSlots: "/api/models/slots/update";
-  readonly getQuota: "/api/models/quota";
-  readonly reportQuota: "/api/models/quota/report";
-  readonly clearQuota: "/api/models/quota/clear";
-  readonly signIn: "/api/models/sign-in";
-} = {
-  overview: "/api/models/overview",
-  detectCli: "/api/models/cli/detect",
-  connectCredential: "/api/models/credentials/connect",
-  // Custom endpoint (SIGO-806)
-  discoverCustomModels: "/api/models/custom/models",
-  connectCustomEndpoint: "/api/models/credentials/connect-custom",
-  // Credential management (SIGO-805)
-  replaceCredential: "/api/models/credentials/replace",
-  recheckCredential: "/api/models/credentials/recheck",
-  disconnectCredential: "/api/models/credentials/disconnect",
-  getCredentialBalance: "/api/models/credentials/balance",
-  updateSlots: "/api/models/slots/update",
-  getQuota: "/api/models/quota",
-  reportQuota: "/api/models/quota/report",
-  clearQuota: "/api/models/quota/clear",
-  signIn: "/api/models/sign-in",
-};
-
 /**
  * Orthogonal model billing/access modes (ADR-0032); never silently fall back across modes. A Sigo
  * hosted mode returns with the Free model (ADR-0057), not before.

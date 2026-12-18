@@ -4,9 +4,13 @@ import { basename, join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { terminalRerunReceiptSchema } from "#test-fixtures/terminals-contract";
-
-import { captureScreen, evidenceDir, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import {
+  captureScreen,
+  evidenceDir,
+  hcRunReceiptSchema,
+  seedSinglePaneSpace,
+  startCore,
+} from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { decodePng } from "./png-pixels.ts";
 
@@ -95,10 +99,7 @@ test("kitty image printed in a real PTY draws on the canvas and moves with its t
       "PS1=$ ",
       "/bin/sh",
     );
-    await seedSinglePaneSpace(
-      core.socketPath,
-      terminalRerunReceiptSchema.parse(JSON.parse(shell)).address,
-    );
+    await seedSinglePaneSpace(core.socketPath, hcRunReceiptSchema.parse(JSON.parse(shell)).address);
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const screen = await captureScreen(page);
     await local.signIn(page);

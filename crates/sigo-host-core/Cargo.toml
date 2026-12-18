@@ -1,0 +1,43 @@
+[package]
+name = "sigo-host-core"
+description = "Shared Layer 2 host infrastructure: canonical environment.sqlite owner, paths, startup health, supervision, logging, local daemon client, OS service facade, and release updater primitives (ADR-0082)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+prost.workspace = true
+rusqlite.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sigo-channel.workspace = true
+sigo-protocol.workspace = true
+sigo-release.workspace = true
+sigo-rpc.workspace = true
+sigo-service-client.workspace = true
+sigo-store.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "process", "rt", "sync", "time"] }
+tracing.workspace = true
+tracing-subscriber = { workspace = true, features = ["fmt", "registry", "std"] }
+url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+zeroize.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+sigo-platform = { workspace = true, features = ["host", "service"] }
+
+[dev-dependencies]
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+
+[target.'cfg(unix)'.dev-dependencies]
+sigo-platform = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

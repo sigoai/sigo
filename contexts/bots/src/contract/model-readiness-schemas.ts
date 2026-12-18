@@ -80,21 +80,6 @@ export const botModelReadinessSchema: z.ZodType<BotModelReadiness> = z.object({
   checkedAt: z.number().int().nullable(),
 });
 
-/** HTTP status of a send refused because the Bot model is not `Ready` (ADR-0057). */
-export const BOT_MODEL_NOT_READY_STATUS = 412;
-
-/**
- * Body of a send refused because the Bot model is not `Ready`: no turn ran and nothing was added
- * to the conversation; clients show the fix card for `modelReadiness` (decision 0122).
- */
-export interface BotModelNotReadyResponse {
-  readonly error: "model_not_ready";
-  readonly message: string;
-  readonly modelReadiness: BotModelReadiness;
-  /** The typed `ModelAccessError` behind the refusal (for example `sign_in_required`). */
-  readonly normalizedError?: BotModelAccessError | undefined;
-}
-
 /**
  * Normalized `ModelAccessError` of a refused send. Mirrors `@sigo/model-access`
  * `NormalizedModelError` without importing it (ADR-0031); Host daemon fills it.
@@ -117,11 +102,4 @@ export const botModelAccessErrorSchema: z.ZodType<BotModelAccessError> = z.objec
   billingMode: z.string().min(1).max(40).optional(),
   resetsAt: z.number().int().positive().optional(),
   detail: z.string().max(1000).optional(),
-});
-
-export const botModelNotReadyResponseSchema: z.ZodType<BotModelNotReadyResponse> = z.object({
-  error: z.literal("model_not_ready"),
-  message: z.string(),
-  modelReadiness: botModelReadinessSchema,
-  normalizedError: botModelAccessErrorSchema.optional(),
 });

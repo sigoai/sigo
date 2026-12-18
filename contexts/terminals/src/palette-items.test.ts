@@ -7,10 +7,10 @@ const environmentId = "env-1";
 
 function entry(overrides: Partial<InboxEntry>): InboxEntry {
   return {
-    reference: { environmentId, coreId: "core-1", address: "t2" },
+    reference: { environmentId, coreId: "core-1", terminalId: "t2" },
     createdAt: 1,
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title: "SIGO-13 收尾",
     agent: "claude",
     kind: "question",
@@ -30,16 +30,16 @@ const cores: TerminalPaletteSnapshot["cores"] = [
   {
     coreId: "core-1",
     terminals: [
-      { address: "t1", name: "zsh", title: "", state: "live" },
-      { address: "t2", name: "pnpm dev", title: "", state: "live" },
-      { address: "t3", name: "finished", title: "", state: "finished" },
-      { address: "s1", name: "scratch", title: "", state: "live", scratch: true },
+      { terminalId: "t1", name: "zsh", title: "", state: "live" },
+      { terminalId: "t2", name: "pnpm dev", title: "", state: "live" },
+      { terminalId: "t3", name: "finished", title: "", state: "finished" },
+      { terminalId: "s1", name: "scratch", title: "", state: "live", scratch: true },
     ],
   },
   {
     coreId: "machine-1",
     machine: { name: "tx" },
-    terminals: [{ address: "m1", name: "remote", title: "", state: "live" }],
+    terminals: [{ terminalId: "m1", name: "remote", title: "", state: "live" }],
   },
 ];
 
@@ -60,8 +60,8 @@ describe("terminalPaletteItems", () => {
     const rows = items({
       entries: [
         entry({}),
-        entry({ reference: { environmentId, coreId: "core-1", address: "s1" }, title: "stale" }),
-        entry({ reference: { environmentId: "env-2", coreId: "core-1", address: "t1" } }),
+        entry({ reference: { environmentId, coreId: "core-1", terminalId: "s1" }, title: "stale" }),
+        entry({ reference: { environmentId: "env-2", coreId: "core-1", terminalId: "t1" } }),
       ],
     });
     expect(rows.map(({ title, subtitle }) => [title, subtitle])).toEqual([
@@ -83,9 +83,9 @@ describe("terminalPaletteItems", () => {
       entries: [
         entry({ state: "error" }),
         entry({
-          reference: { environmentId, coreId: "core-1", address: "t1" },
+          reference: { environmentId, coreId: "core-1", terminalId: "t1" },
           group: "active",
-          state: "working",
+          state: "in_progress",
         }),
       ],
     });

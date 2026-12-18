@@ -11,7 +11,7 @@ export function TerminalLinkEntry() {
   const { environmentId, coreId, terminalId } = route.useParams();
   const open = useOpenWorkbenchTerminal();
   const openEntry = useEffectEvent((environmentId: string, coreId: string, address: string) => {
-    void open({ environmentId, coreId, address }, undefined, { legacy: true });
+    void open({ environmentId, coreId, terminalId: address }, undefined, { legacy: true });
   });
   useLayoutEffect(() => {
     openEntry(environmentId, coreId, terminalId);

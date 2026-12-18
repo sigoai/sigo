@@ -1,9 +1,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use rusqlite::backup::Backup;
 use rusqlite::{Connection, OpenFlags, params};
+use sigo_types::time::{Clock, SystemClock};
 use uuid::Uuid;
 
 use crate::error::StoreError;
@@ -141,13 +142,6 @@ fn validate_plan(plan: &SchemaPlan) -> Result<(), StoreError> {
     Ok(())
 }
 
-fn now_unix_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
-}
-
 fn apply_pending_tx(
     conn: &mut Connection,
     namespace: &str,
@@ -155,7 +149,7 @@ fn apply_pending_tx(
 ) -> Result<(), StoreError> {
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute_batch(CREATE_MIGRATIONS_TABLE)?;
-    let now = now_unix_ms();
+    let now = SystemClock.now().0;
     for m in pending {
         tx.execute_batch(m.sql)?;
         tx.execute(
@@ -167,12 +161,18 @@ fn apply_pending_tx(
     Ok(())
 }
 
-fn check_integrity(conn: &Connection) -> Result<(), String> {
-    let status: String = conn
-        .query_row("PRAGMA quick_check(1)", [], |row| row.get(0))
-        .map_err(|err| err.to_string())?;
+#[derive(Debug, thiserror::Error)]
+enum IntegrityError {
+    #[error(transparent)]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("quick_check returned: {0}")]
+    CheckFailed(String),
+}
+
+fn check_integrity(conn: &Connection) -> Result<(), IntegrityError> {
+    let status: String = conn.query_row("PRAGMA quick_check(1)", [], |row| row.get(0))?;
     if status != "ok" {
-        return Err(format!("quick_check returned: {status}"));
+        return Err(IntegrityError::CheckFailed(status));
     }
     Ok(())
 }
@@ -228,11 +228,11 @@ pub fn rehearse_and_apply(
             detail: err.to_string(),
         });
     }
-    if let Err(detail) = check_integrity(&copy_conn) {
+    if let Err(err) = check_integrity(&copy_conn) {
         return Err(StoreError::MigrationRehearsalFailed {
             namespace: plan.namespace.to_owned(),
             path: db_path.to_path_buf(),
-            detail,
+            detail: err.to_string(),
         });
     }
     drop(copy_conn);

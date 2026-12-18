@@ -1,59 +1,40 @@
 //! Loopback HTTP/1.1 & WebSocket mux gateway for Local workbench assets, Local owner auth,
 //! and Protobuf RPC/streams over `/api/channel/local` (ADR-0014, ADR-0068, ADR-0072).
 
-use std::collections::{HashMap, HashSet};
-use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::collections::HashSet;
+use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::time::Duration;
 
-#[cfg(unix)]
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL;
 use futures_util::{SinkExt, StreamExt};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
+use serde::Deserialize;
 use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
 };
 use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
+use sigo_types::secret::SecretString;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
-use uuid::Uuid;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
-use crate::account_link::AccountLinkError;
-use crate::core_manage::{
-    SelectCoreError, account_link_status_to_json, core_log_to_json, core_state_to_json,
-};
+use crate::clock::now_ms_u64;
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
-use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session_with_options};
-use crate::terminal_directory::directory_response_to_json;
+use crate::rpc_router::DaemonRouter;
+use crate::rpc_server::{HostRuntime, serve_authenticated_mux_session_with_token};
 
-/// Persisted owner-only local signing key (`0600`), reused across ordinary daemon restarts so
-/// open Local workbenches stay signed in (ADR-0068, ADR-0072).
-pub const LOCAL_OWNER_KEY_FILE: &str = "local-owner.key";
-
-/// Ephemeral per-run local credential (`0600`) recording the active loopback origin and secret.
-pub const LOCAL_CREDENTIAL_FILE: &str = "local-credential.json";
-
-/// Lifetime of a single-use Local owner token (5 minutes).
-pub const LOCAL_TOKEN_TTL_MS: u64 = 5 * 60_000;
-
-/// Max-Age for the Local owner cookie (30 days).
-const SESSION_MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
+pub use sigo_host_core::{
+    LocalOwnerAuth, LocalOwnerInfo, is_loopback_origin, load_or_create_local_owner_secret,
+    local_workbench_url, resolve_web_assets_dir,
+};
 
 /// Loopback WebSocket mux endpoint and subprotocol matching `@sigo/relay/contract`.
 pub const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
@@ -61,16 +42,6 @@ pub const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
 pub const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 
 const LOCAL_SESSION_PATH: &str = "/api/local/session";
-const PROTOCOL_HELLO_PATH: &str = "/api/protocol/hello";
-const HOST_DAEMON_STATUS_PATH: &str = "/api/companion";
-const TERMINALS_PATH: &str = "/api/terminals";
-const LOCAL_ENVIRONMENT_PATH: &str = "/api/environment";
-const ACCOUNT_LINK_PATH: &str = "/api/account/link";
-const ACCOUNT_LINK_STATUS_PATH: &str = "/api/account/link/status";
-const CORE_STATE_PATH: &str = "/api/core";
-const CORE_SELECT_PATH: &str = "/api/core/select";
-const CORE_LOG_PATH: &str = "/api/core/log";
-const CORE_POWER_PATH: &str = "/api/core/power";
 
 const MAX_HTTP_HEADER_BYTES: usize = 16 * 1024;
 const MAX_API_BODY_BYTES: usize = 4096;
@@ -90,14 +61,6 @@ const API_SECURITY_HEADERS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Persisted / published local credential file shape (aligned with `@sigo/access/server`).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub struct LocalOwnerInfo {
-    pub origin: String,
-    pub secret: String,
-}
-
 /// Live handle to a bound loopback listener before RPC state is attached.
 pub struct BoundLoopback {
     listener: TcpListener,
@@ -111,200 +74,31 @@ pub struct BoundLoopback {
 /// Live handle to a running loopback gateway; call `stop()` to remove `local-credential.json`.
 pub struct RunningLoopback {
     auth: Arc<LocalOwnerAuth>,
-    close_tx: watch::Sender<bool>,
-    accept_task: Option<tokio::task::JoinHandle<()>>,
+    accept_token: CancellationToken,
+    sessions_token: CancellationToken,
+    tracker: TaskTracker,
 }
 
 impl RunningLoopback {
-    /// Issues a fresh single-use workbench URL for this running daemon.
-    pub fn issue_workbench_url(&self, origin: &str) -> String {
-        let token = self.auth.issue_token(now_unix_ms());
-        local_workbench_url(origin, &token)
-    }
-
-    /// Closes Local owner auth, removing `local-credential.json` (while preserving `local-owner.key`).
+    /// Cancels the loopback subsystem token and closes Local owner auth, removing
+    /// `local-credential.json` (while preserving `local-owner.key`).
     pub fn stop(&self) {
-        let _ = self.close_tx.send(true);
+        self.accept_token.cancel();
+        self.sessions_token.cancel();
         self.auth.close();
     }
 
-    /// Stops the loopback accept loop and waits for the `TcpListener` to be dropped so a
-    /// handed-off replacement daemon can rebind the same port without `EADDRINUSE`.
-    pub async fn stop_and_wait(mut self) {
+    /// Phase 1: stops accepting new loopback connections without cancelling in-flight sessions.
+    pub fn stop_admission(&self) {
+        self.accept_token.cancel();
+        self.tracker.close();
+    }
+
+    /// Phase 2/3: cancels sessions, drops the `TcpListener`, and waits for all loopback tasks.
+    pub async fn stop_and_wait(self) {
         self.stop();
-        if let Some(handle) = self.accept_task.take() {
-            let _ = tokio::time::timeout(Duration::from_secs(2), handle).await;
-        }
-    }
-}
-
-/// Thread-safe Local owner authentication matching `@sigo/access/server`'s `LocalOwnerAuth`.
-pub struct LocalOwnerAuth {
-    state_dir: PathBuf,
-    secret: String,
-    secret_bytes: Vec<u8>,
-    cookie_name: String,
-    redeemed: Mutex<HashMap<String, u64>>,
-    closed: AtomicBool,
-    published: AtomicBool,
-}
-
-impl LocalOwnerAuth {
-    pub fn new(state_dir: PathBuf, secret: String) -> std::io::Result<Self> {
-        if !is_valid_secret(&secret) {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Local owner secret must be 43 base64url characters.",
-            ));
-        }
-        let secret_bytes = BASE64_URL.decode(&secret).map_err(|_| {
-            std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "Local owner secret must be valid base64url.",
-            )
-        })?;
-        let cookie_name = local_owner_cookie_name(&state_dir);
-        Ok(Self {
-            state_dir,
-            secret,
-            secret_bytes,
-            cookie_name,
-            redeemed: Mutex::new(HashMap::new()),
-            closed: AtomicBool::new(false),
-            published: AtomicBool::new(false),
-        })
-    }
-
-    pub fn cookie_name(&self) -> &str {
-        &self.cookie_name
-    }
-
-    pub fn secret(&self) -> &str {
-        &self.secret
-    }
-
-    /// Publishes `local-credential.json` (`0600`) atomically so `sigo open` can sign tokens.
-    pub fn publish(&self, origin: &str) -> std::io::Result<LocalOwnerInfo> {
-        let info = LocalOwnerInfo {
-            origin: origin.to_owned(),
-            secret: self.secret.clone(),
-        };
-        let encoded = serde_json::to_string(&info)
-            .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-        write_private_atomic(&self.state_dir.join(LOCAL_CREDENTIAL_FILE), &encoded)?;
-        self.published.store(true, Ordering::Release);
-        Ok(info)
-    }
-
-    /// Signs a fresh single-use token (`<expiresMs>.<nonce>.<HMAC>`).
-    pub fn issue_token(&self, now_ms: u64) -> String {
-        issue_local_owner_token(&self.secret, now_ms)
-    }
-
-    /// Redeems a single-use token into a signed session cookie value, rejecting invalid, expired,
-    /// or replayed tokens.
-    pub fn redeem(&self, token: &str, now_ms: u64) -> Option<String> {
-        if self.closed.load(Ordering::Acquire) {
-            return None;
-        }
-        let mut parts = token.split('.');
-        let expires_str = parts.next()?;
-        let nonce = parts.next()?;
-        let given_mac = parts.next()?;
-        if parts.next().is_some() {
-            return None;
-        }
-        if expires_str.len() != 13
-            || !expires_str.bytes().all(|b| b.is_ascii_digit())
-            || nonce.len() != 22
-            || !is_base64url(nonce)
-            || given_mac.len() != 43
-            || !is_base64url(given_mac)
-        {
-            return None;
-        }
-
-        let payload = format!("{expires_str}.{nonce}");
-        let expected_mac = token_mac(&self.secret_bytes, &payload);
-        if !constant_time_eq(given_mac.as_bytes(), expected_mac.as_bytes()) {
-            return None;
-        }
-
-        let expires: u64 = expires_str.parse().ok()?;
-        if expires <= now_ms || expires > now_ms.saturating_add(LOCAL_TOKEN_TTL_MS) {
-            return None;
-        }
-
-        let mut redeemed = self.redeemed.lock().expect("redeemed lock poisoned");
-        redeemed.retain(|_, &mut until| until > now_ms);
-        if redeemed.contains_key(nonce) {
-            return None;
-        }
-        redeemed.insert(nonce.to_owned(), expires);
-        drop(redeemed);
-
-        let session_nonce = BASE64_URL.encode(random_bytes_16());
-        let mac = session_mac(&self.secret_bytes, &session_nonce);
-        Some(format!("{session_nonce}.{mac}"))
-    }
-
-    /// Extracts and verifies this instance's Local owner session from an HTTP `Cookie` header.
-    pub fn verify_cookie(&self, cookie_header: Option<&str>) -> Option<String> {
-        if self.closed.load(Ordering::Acquire) {
-            return None;
-        }
-        let header = cookie_header?;
-        let prefix = format!("{}=", self.cookie_name);
-        for part in header.split(';') {
-            let trimmed = part.trim();
-            if let Some(value) = trimmed.strip_prefix(&prefix)
-                && self.verify_session(value)
-            {
-                return Some(value.to_owned());
-            }
-        }
-        None
-    }
-
-    /// Verifies a raw session cookie value (`<22-char-nonce>.<43-char-mac>`).
-    pub fn verify_session(&self, session: &str) -> bool {
-        if self.closed.load(Ordering::Acquire) {
-            return false;
-        }
-        let Some((nonce, given_mac)) = session.split_once('.') else {
-            return false;
-        };
-        if nonce.len() != 22
-            || !is_base64url(nonce)
-            || given_mac.len() != 43
-            || !is_base64url(given_mac)
-        {
-            return false;
-        }
-        let expected_mac = session_mac(&self.secret_bytes, nonce);
-        constant_time_eq(given_mac.as_bytes(), expected_mac.as_bytes())
-    }
-
-    /// Builds the `Set-Cookie` header value establishing this session.
-    pub fn set_cookie_header(&self, session: &str) -> String {
-        format!(
-            "{}={session}; Path=/; HttpOnly; SameSite=Strict; Max-Age={SESSION_MAX_AGE_SECS}",
-            self.cookie_name
-        )
-    }
-
-    /// Invalidates in-memory sessions and deletes `local-credential.json` if still owned by this
-    /// instance. Leaves `local-owner.key` intact so ordinary restarts preserve browser cookies.
-    pub fn close(&self) {
-        self.closed.store(true, Ordering::Release);
-        if !self.published.swap(false, Ordering::AcqRel) {
-            return;
-        }
-        if read_local_owner_info(&self.state_dir)
-            .is_some_and(|current| current.secret == self.secret)
-        {
-            let _ = fs::remove_file(self.state_dir.join(LOCAL_CREDENTIAL_FILE));
-        }
+        self.tracker.close();
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.tracker.wait()).await;
     }
 }
 
@@ -329,7 +123,7 @@ pub async fn bind_loopback_listener(
     let secret = load_or_create_local_owner_secret(state_dir)?;
     let auth = Arc::new(LocalOwnerAuth::new(state_dir.to_path_buf(), secret)?);
     let info = auth.publish(&origin)?;
-    let initial_url = local_workbench_url(&origin, &auth.issue_token(now_unix_ms()));
+    let initial_url = local_workbench_url(&origin, auth.issue_token(now_ms_u64()).expose_secret());
 
     let assets_dir = resolve_web_assets_dir(state_dir);
     let page_headers = Arc::new(load_page_headers(assets_dir.as_deref()));
@@ -346,13 +140,15 @@ pub async fn bind_loopback_listener(
 }
 
 impl BoundLoopback {
-    /// Starts serving HTTP & WebSocket mux traffic on the already-bound `127.0.0.1` listener.
-    pub fn spawn(
+    /// Starts serving HTTP & WebSocket mux traffic under `subsystem_token` (`daemon_token ->
+    /// loopback_token -> session_token -> rpc_call_token`) and tracks both the accept loop and
+    /// every connection in `parent_tracker` as well as the loopback's own tracker.
+    pub fn spawn_with_token(
         self,
-        rpc_state: Arc<DaemonRpcState>,
-        shutdown: watch::Receiver<bool>,
+        router: Arc<DaemonRouter>,
+        subsystem_token: CancellationToken,
+        parent_tracker: &TaskTracker,
     ) -> RunningLoopback {
-        let (close_tx, close_rx) = watch::channel(false);
         let auth = Arc::clone(&self.auth);
         let ctx = Arc::new(GatewayContext {
             port: self.addr.port(),
@@ -360,35 +156,42 @@ impl BoundLoopback {
             page_origins: self.page_origins,
             assets_root: self.assets_dir.and_then(|dir| fs::canonicalize(dir).ok()),
             page_headers: self.page_headers,
-            rpc_state,
+            rpc_state: Arc::clone(router.host()),
+            router,
         });
 
         let listener = self.listener;
-        let accept_task = tokio::spawn(async move {
-            let mut shutdown = shutdown;
-            let mut close_rx_accept = close_rx.clone();
+        let tracker = TaskTracker::new();
+        let accept_token = subsystem_token.child_token();
+        let sessions_token = subsystem_token.child_token();
+        let loop_token = accept_token.clone();
+        let loop_sessions = sessions_token.clone();
+        let loop_tracker = tracker.clone();
+        let loop_parent = parent_tracker.clone();
+        tracker.spawn(parent_tracker.track_future(async move {
             loop {
                 tokio::select! {
+                    biased;
+                    () = loop_token.cancelled() => break,
                     accepted = listener.accept() => {
                         let Ok((stream, _)) = accepted else {
                             break;
                         };
                         let conn_ctx = Arc::clone(&ctx);
-                        let mut conn_close = close_rx.clone();
-                        tokio::spawn(async move {
-                            let _ = handle_connection(stream, conn_ctx, &mut conn_close).await;
-                        });
+                        let session_token = loop_sessions.child_token();
+                        loop_tracker.spawn(loop_parent.track_future(async move {
+                            let _ = handle_connection(stream, conn_ctx, session_token).await;
+                        }));
                     }
-                    _ = shutdown.wait_for(|&v| v) => break,
-                    _ = close_rx_accept.wait_for(|&v| v) => break,
                 }
             }
-        });
+        }));
 
         RunningLoopback {
             auth,
-            close_tx,
-            accept_task: Some(accept_task),
+            accept_token,
+            sessions_token,
+            tracker,
         }
     }
 }
@@ -399,92 +202,17 @@ struct GatewayContext {
     page_origins: Arc<HashSet<String>>,
     assets_root: Option<PathBuf>,
     page_headers: Arc<Vec<(String, String)>>,
-    rpc_state: Arc<DaemonRpcState>,
+    rpc_state: Arc<HostRuntime>,
+    router: Arc<DaemonRouter>,
 }
 
-/// Reads the published `local-credential.json` without creating files.
-pub fn read_local_owner_info(state_dir: &Path) -> Option<LocalOwnerInfo> {
-    let raw = fs::read_to_string(state_dir.join(LOCAL_CREDENTIAL_FILE)).ok()?;
-    let info: LocalOwnerInfo = serde_json::from_str(&raw).ok()?;
-    if !is_valid_secret(&info.secret) || !is_loopback_origin(&info.origin) {
-        return None;
-    }
-    Some(info)
-}
-
-/// Loads or creates the persisted owner-only local signing key (`local-owner.key`, mode `0600`).
-pub fn load_or_create_local_owner_secret(state_dir: &Path) -> std::io::Result<String> {
-    ensure_private_dir(state_dir)?;
-    let path = state_dir.join(LOCAL_OWNER_KEY_FILE);
-    if let Ok(raw) = fs::read_to_string(&path) {
-        let trimmed = raw.trim();
-        if is_valid_secret(trimmed) {
-            return Ok(trimmed.to_owned());
-        }
-    }
-    let created = random_secret_43();
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-    match opts.open(&path) {
-        Ok(mut file) => {
-            #[cfg(unix)]
-            file.set_permissions(fs::Permissions::from_mode(0o600))?;
-            file.write_all(created.as_bytes())?;
-            // The key is regenerated or atomically replaced if torn by a crash; skip fsync on the
-            // daemon start-to-hello path (ADR-0072).
-            Ok(created)
-        }
-        Err(_) => {
-            if let Ok(raw) = fs::read_to_string(&path) {
-                let trimmed = raw.trim();
-                if is_valid_secret(trimmed) {
-                    return Ok(trimmed.to_owned());
-                }
-            }
-            write_private_atomic(&path, &created)?;
-            Ok(created)
-        }
-    }
-}
-
-/// Computes the instance-scoped cookie name `sigo_local_<sha256(realpath(state_dir))[0..24]>`.
-pub fn local_owner_cookie_name(state_dir: &Path) -> String {
-    let canonical = fs::canonicalize(state_dir).unwrap_or_else(|_| state_dir.to_path_buf());
-    let digest = Sha256::digest(canonical.to_string_lossy().as_bytes());
-    let mut hex = String::with_capacity(24);
-    for byte in &digest[..12] {
-        use std::fmt::Write as _;
-        let _ = write!(&mut hex, "{byte:02x}");
-    }
-    format!("sigo_local_{hex}")
-}
-
-/// Signs a single-use Local owner token (`<expiresMs>.<nonce>.<HMAC>`).
-pub fn issue_local_owner_token(secret: &str, now_ms: u64) -> String {
-    let secret_bytes = BASE64_URL.decode(secret).unwrap_or_default();
-    let expires = now_ms.saturating_add(LOCAL_TOKEN_TTL_MS);
-    let nonce = BASE64_URL.encode(random_bytes_16());
-    let payload = format!("{expires}.{nonce}");
-    let mac = token_mac(&secret_bytes, &payload);
-    format!("{payload}.{mac}")
-}
-
-/// Formats a Local workbench URL carrying a single-use token.
-pub fn local_workbench_url(origin: &str, token: &str) -> String {
-    format!("{}/?token={token}", origin.trim_end_matches('/'))
-}
-
-/// Returns current UNIX epoch time in milliseconds.
-pub fn now_unix_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64)
-}
+/// A configured page origin that is not a loopback HTTP origin.
+#[derive(Debug, thiserror::Error)]
+#[error("Page origin must be loopback: {0}")]
+pub struct PageOriginError(String);
 
 /// Validates a list of loopback `pageOrigins` (`http://127.0.0.1:<port>` or `http://localhost:<port>`).
-pub fn parse_page_origins(origins: &[String]) -> Result<HashSet<String>, String> {
+pub fn parse_page_origins(origins: &[String]) -> Result<HashSet<String>, PageOriginError> {
     let mut out = HashSet::with_capacity(origins.len());
     for origin in origins {
         let trimmed = origin.trim();
@@ -492,14 +220,14 @@ pub fn parse_page_origins(origins: &[String]) -> Result<HashSet<String>, String>
             continue;
         }
         if !is_loopback_origin(trimmed) {
-            return Err(format!("Page origin must be loopback: {trimmed}"));
+            return Err(PageOriginError(trimmed.to_owned()));
         }
         out.insert(trimmed.to_owned());
     }
     Ok(out)
 }
 
-fn parse_page_origins_from_env() -> Result<HashSet<String>, String> {
+fn parse_page_origins_from_env() -> Result<HashSet<String>, PageOriginError> {
     let Ok(raw) = std::env::var("SIGO_PAGE_ORIGINS") else {
         return Ok(HashSet::new());
     };
@@ -509,17 +237,6 @@ fn parse_page_origins_from_env() -> Result<HashSet<String>, String> {
         .filter(|part| !part.is_empty())
         .collect();
     parse_page_origins(&items)
-}
-
-fn is_loopback_origin(origin: &str) -> bool {
-    let rest = if let Some(r) = origin.strip_prefix("http://127.0.0.1:") {
-        r
-    } else if let Some(r) = origin.strip_prefix("http://localhost:") {
-        r
-    } else {
-        return false;
-    };
-    !rest.is_empty() && rest.len() <= 5 && rest.parse::<u16>().is_ok()
 }
 
 /// Host & Origin validation matching `apps/host-daemon/src/loopback.ts` (`loopbackRefusal`).
@@ -545,85 +262,6 @@ pub fn loopback_refusal(
         Some(o) if o == same_origin || page_origins.contains(o) => None,
         _ => Some("wrong_origin"),
     }
-}
-
-/// Searches for Local workbench static assets per ADR-0072:
-/// 1. `SIGO_WEB_ASSETS` (exclusive when set — if empty/missing `index.html`, serves diagnostic page).
-/// 2. Sibling `web/` directory next to the `sigo` executable.
-/// 3. Runtime store (`versions/<ver>/web` via `current` symlink in state dir or `paths::runtime_store_dir`).
-/// 4. Development checkout fallback (`apps/web/dist` relative to `target/{debug,release}/sigo`).
-pub fn resolve_web_assets_dir(state_dir: &Path) -> Option<PathBuf> {
-    if let Ok(explicit) = std::env::var("SIGO_WEB_ASSETS")
-        && !explicit.is_empty()
-    {
-        let p = PathBuf::from(explicit);
-        return p.join("index.html").is_file().then_some(p);
-    }
-
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        let next_to_exe = dir.join("web");
-        if next_to_exe.join("index.html").is_file() {
-            return Some(next_to_exe);
-        }
-    }
-
-    if let Some(runtime_web) = resolve_runtime_store_web_assets(state_dir) {
-        return Some(runtime_web);
-    }
-
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(root) = exe.parent().and_then(Path::parent).and_then(Path::parent)
-    {
-        let repo_web = root.join("apps/web/dist");
-        if repo_web.join("index.html").is_file() {
-            return Some(repo_web);
-        }
-    }
-
-    None
-}
-
-fn resolve_runtime_store_web_assets(state_dir: &Path) -> Option<PathBuf> {
-    let runtime_dir = if let Ok(home) = std::env::var("HOME")
-        && !home.is_empty()
-    {
-        Some(crate::paths::runtime_store_dir(&PathBuf::from(home)))
-    } else {
-        std::env::var("SIGO_RUNTIME_DIR")
-            .ok()
-            .filter(|dir| !dir.is_empty())
-            .map(PathBuf::from)
-    };
-    resolve_runtime_store_web_assets_in(state_dir, runtime_dir.as_deref())
-}
-
-fn resolve_runtime_store_web_assets_in(
-    state_dir: &Path,
-    runtime_store_dir: Option<&Path>,
-) -> Option<PathBuf> {
-    let mut store_roots = vec![state_dir.join("runtime")];
-    if let Some(dir) = runtime_store_dir
-        && !store_roots.iter().any(|existing| existing == dir)
-    {
-        store_roots.push(dir.to_path_buf());
-    }
-
-    for store in store_roots {
-        let current = store.join("current");
-        let direct_web = current.join("web");
-        if direct_web.join("index.html").is_file() {
-            return Some(direct_web);
-        }
-        if let Ok(resolved) = fs::canonicalize(&current) {
-            let resolved_web = resolved.join("web");
-            if resolved_web.join("index.html").is_file() {
-                return Some(resolved_web);
-            }
-        }
-    }
-    None
 }
 
 /// Loads Cross-Origin Isolation + security headers for Local workbench pages, merging `/*`
@@ -988,9 +626,14 @@ enum BodyReadError {
 async fn handle_connection(
     mut stream: TcpStream,
     ctx: Arc<GatewayContext>,
-    close_rx: &mut watch::Receiver<bool>,
+    session_token: CancellationToken,
 ) -> std::io::Result<()> {
-    let Some(req) = read_http_head(&mut stream).await? else {
+    let head = tokio::select! {
+        biased;
+        () = session_token.cancelled() => return Ok(()),
+        res = read_http_head(&mut stream) => res?,
+    };
+    let Some(req) = head else {
         return Ok(());
     };
 
@@ -999,7 +642,7 @@ async fn handle_connection(
 
     // 1. WebSocket upgrade on `/api/channel/local`
     if is_upgrade && path_only == LOCAL_CHANNEL_PATH {
-        return handle_local_channel_upgrade(stream, req, ctx, close_rx).await;
+        return handle_local_channel_upgrade(stream, req, ctx, session_token).await;
     }
 
     // 2. Host & Origin validation on every HTTP request.
@@ -1021,12 +664,7 @@ async fn handle_connection(
                 .rpc_state
                 .runtime
                 .live_preview()
-                .handle_main_origin_http(
-                    &mut stream,
-                    &req.method,
-                    &req.target,
-                    Some(ctx.rpc_state.access.clone()),
-                )
+                .handle_main_origin_http(&mut stream, &req.method, &req.target)
                 .await;
         }
         if req.method != "GET" && req.method != "HEAD" {
@@ -1074,46 +712,7 @@ async fn handle_connection(
         .await;
     }
 
-    if req.method != "POST" {
-        return write_api_error(
-            &mut stream,
-            "405 Method Not Allowed",
-            "method_not_allowed",
-            Some(("Allow", "POST")),
-        )
-        .await;
-    }
-
-    let body = match read_body_limited(&mut stream, &req, MAX_API_BODY_BYTES).await {
-        Ok(b) => b,
-        Err(BodyReadError::TooLarge) => {
-            return write_api_error(
-                &mut stream,
-                "413 Payload Too Large",
-                "payload_too_large",
-                None,
-            )
-            .await;
-        }
-        Err(BodyReadError::Invalid) => {
-            return write_api_error(&mut stream, "400 Bad Request", "invalid_request", None).await;
-        }
-        Err(BodyReadError::Io) => return Ok(()),
-    };
-
-    match path_only {
-        PROTOCOL_HELLO_PATH => handle_protocol_hello_http(&mut stream, &body, &ctx).await,
-        HOST_DAEMON_STATUS_PATH => handle_companion_status_http(&mut stream, &ctx).await,
-        TERMINALS_PATH => handle_terminals_directory_http(&mut stream, &ctx).await,
-        LOCAL_ENVIRONMENT_PATH => handle_local_environment_http(&mut stream, &ctx).await,
-        ACCOUNT_LINK_STATUS_PATH => handle_account_link_status_http(&mut stream, &ctx).await,
-        ACCOUNT_LINK_PATH => handle_account_link_http(&mut stream, &body, &ctx).await,
-        CORE_STATE_PATH => handle_core_state_http(&mut stream, &ctx).await,
-        CORE_SELECT_PATH => handle_core_select_http(&mut stream, &body, &ctx).await,
-        CORE_LOG_PATH => handle_core_log_http(&mut stream, &ctx).await,
-        CORE_POWER_PATH => handle_core_power_http(&mut stream, &body, &ctx).await,
-        _ => write_api_error(&mut stream, "404 Not Found", "not_found", None).await,
-    }
+    write_api_error(&mut stream, "404 Not Found", "not_found", None).await
 }
 
 async fn handle_local_session_http(
@@ -1144,18 +743,18 @@ async fn handle_local_session_http(
 
     #[derive(Deserialize)]
     struct RedeemBody {
-        token: String,
+        token: SecretString,
     }
     let parsed = match serde_json::from_slice::<RedeemBody>(&body) {
-        Ok(v) if v.token.len() <= 200 => v,
+        Ok(v) if v.token.expose_secret().len() <= 200 => v,
         _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
     };
 
-    let Some(session) = ctx.auth.redeem(&parsed.token, now_unix_ms()) else {
+    let Some(session) = ctx.auth.redeem(parsed.token.expose_secret(), now_ms_u64()) else {
         return write_api_error(stream, "403 Forbidden", "invalid_token", None).await;
     };
 
-    let cookie = ctx.auth.set_cookie_header(&session);
+    let cookie = ctx.auth.set_cookie_header(session.expose_secret());
     let mut headers: Vec<(&str, &str)> = API_SECURITY_HEADERS.to_vec();
     headers.push(("Set-Cookie", &cookie));
     write_http_response(
@@ -1164,256 +763,6 @@ async fn handle_local_session_http(
         Some("application/json"),
         &headers,
         br#"{"owner":true}"#,
-    )
-    .await
-}
-
-async fn handle_protocol_hello_http(
-    stream: &mut TcpStream,
-    body: &[u8],
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    #[derive(Deserialize)]
-    #[serde(rename_all = "camelCase")]
-    struct ClientHello {
-        protocol_version: Vec<u32>,
-        app_version: String,
-        features: Vec<String>,
-    }
-    let parsed = match serde_json::from_slice::<ClientHello>(body) {
-        Ok(v) if !v.protocol_version.is_empty() && v.protocol_version.len() <= 16 => v,
-        _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
-    };
-    if !is_valid_app_version(&parsed.app_version)
-        || parsed.features.len() > 32
-        || parsed.features.iter().any(|f| !is_valid_feature_name(f))
-    {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    }
-
-    let daemon_features = &ctx.rpc_state.features;
-    let result = match negotiate_hello(
-        &parsed.protocol_version,
-        &parsed.features,
-        SUPPORTED_PROTOCOL_VERSIONS,
-        daemon_features,
-    ) {
-        Ok((protocol_version, features)) => serde_json::json!({
-            "kind": "compatible",
-            "protocolVersion": protocol_version,
-            "features": features,
-        }),
-        Err(action) => serde_json::json!({
-            "kind": "incompatible",
-            "action": action,
-        }),
-    };
-    let reply = serde_json::json!({
-        "daemon": {
-            "protocolVersion": SUPPORTED_PROTOCOL_VERSIONS,
-            "appVersion": ctx.rpc_state.app_version,
-            "features": daemon_features,
-        },
-        "result": result,
-    });
-    let encoded = serde_json::to_vec(&reply).unwrap_or_default();
-    write_http_response(
-        stream,
-        "200 OK",
-        Some("application/json"),
-        API_SECURITY_HEADERS,
-        &encoded,
-    )
-    .await
-}
-
-async fn write_json_ok(stream: &mut TcpStream, value: &serde_json::Value) -> std::io::Result<()> {
-    let encoded = serde_json::to_vec(value).unwrap_or_default();
-    write_http_response(
-        stream,
-        "200 OK",
-        Some("application/json"),
-        API_SECURITY_HEADERS,
-        &encoded,
-    )
-    .await
-}
-
-async fn handle_local_environment_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let env = ctx.rpc_state.streams.account_linker().local_environment();
-    write_json_ok(
-        stream,
-        &serde_json::json!({ "id": env.id, "name": env.name }),
-    )
-    .await
-}
-
-async fn handle_account_link_status_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let status = ctx.rpc_state.streams.account_linker().status();
-    let payload = account_link_status_to_json(status.linked.as_ref(), status.login.as_ref());
-    write_json_ok(stream, &payload).await
-}
-
-async fn handle_account_link_http(
-    stream: &mut TcpStream,
-    body: &[u8],
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    #[derive(Deserialize)]
-    struct LinkBody {
-        service: String,
-        #[serde(default)]
-        bearer: Option<String>,
-    }
-    let Ok(parsed) = serde_json::from_slice::<LinkBody>(body) else {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    };
-    match ctx
-        .rpc_state
-        .streams
-        .account_linker()
-        .link(&parsed.service, parsed.bearer.as_deref())
-        .await
-    {
-        Ok(resp) => {
-            let payload = account_link_status_to_json(resp.linked.as_ref(), resp.login.as_ref());
-            write_json_ok(stream, &payload).await
-        }
-        Err(AccountLinkError::InvalidRequest(_)) => {
-            write_api_error(stream, "400 Bad Request", "invalid_request", None).await
-        }
-    }
-}
-
-async fn handle_core_state_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let state = ctx.rpc_state.streams.core_manager().get_core_state().await;
-    write_json_ok(stream, &core_state_to_json(&state)).await
-}
-
-async fn handle_core_select_http(
-    stream: &mut TcpStream,
-    body: &[u8],
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    #[derive(Deserialize)]
-    struct SelectBody {
-        socket: String,
-    }
-    let Ok(parsed) = serde_json::from_slice::<SelectBody>(body) else {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    };
-    match ctx
-        .rpc_state
-        .streams
-        .core_manager()
-        .select_core(&parsed.socket)
-        .await
-    {
-        Ok(resp) => {
-            let outcome =
-                match sigo_protocol::environment::v1::CoreSelectOutcome::try_from(resp.outcome) {
-                    Ok(sigo_protocol::environment::v1::CoreSelectOutcome::Selected) => "selected",
-                    Ok(sigo_protocol::environment::v1::CoreSelectOutcome::Explicit) => "explicit",
-                    _ => "not_found",
-                };
-            write_json_ok(stream, &serde_json::json!({ "outcome": outcome })).await
-        }
-        Err(SelectCoreError::InvalidRequest(_)) => {
-            write_api_error(stream, "400 Bad Request", "invalid_request", None).await
-        }
-        Err(SelectCoreError::Internal(_)) => {
-            write_api_error(stream, "500 Internal Server Error", "internal_error", None).await
-        }
-    }
-}
-
-async fn handle_core_log_http(stream: &mut TcpStream, ctx: &GatewayContext) -> std::io::Result<()> {
-    let log = ctx.rpc_state.streams.core_manager().get_core_log();
-    write_json_ok(stream, &core_log_to_json(&log)).await
-}
-
-async fn handle_core_power_http(
-    stream: &mut TcpStream,
-    body: &[u8],
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    #[derive(Deserialize)]
-    struct PowerBody {
-        event: String,
-        at: i64,
-    }
-    let Ok(parsed) = serde_json::from_slice::<PowerBody>(body) else {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    };
-    let event = match parsed.event.as_str() {
-        "suspend" => sigo_protocol::environment::v1::CorePowerEventKind::Suspend,
-        "resume" => sigo_protocol::environment::v1::CorePowerEventKind::Resume,
-        _ => return write_api_error(stream, "400 Bad Request", "invalid_request", None).await,
-    };
-    if parsed.at < 0 {
-        return write_api_error(stream, "400 Bad Request", "invalid_request", None).await;
-    }
-    let resp = ctx
-        .rpc_state
-        .streams
-        .core_manager()
-        .report_power(event, parsed.at)
-        .await;
-    let state = match sigo_protocol::environment::v1::CorePowerState::try_from(resp.state) {
-        Ok(sigo_protocol::environment::v1::CorePowerState::Suspended) => "suspended",
-        Ok(sigo_protocol::environment::v1::CorePowerState::Probing) => "probing",
-        _ => "idle",
-    };
-    write_json_ok(stream, &serde_json::json!({ "ok": true, "state": state })).await
-}
-
-async fn handle_companion_status_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let payload = serde_json::json!({
-        "host": ctx.rpc_state.host,
-        "pid": ctx.rpc_state.pid,
-        "version": ctx.rpc_state.app_version,
-        "startedAt": ctx.rpc_state.started_at_ms,
-    });
-    let encoded = serde_json::to_vec(&payload).unwrap_or_default();
-    write_http_response(
-        stream,
-        "200 OK",
-        Some("application/json"),
-        API_SECURITY_HEADERS,
-        &encoded,
-    )
-    .await
-}
-
-async fn handle_terminals_directory_http(
-    stream: &mut TcpStream,
-    ctx: &GatewayContext,
-) -> std::io::Result<()> {
-    let Ok(resp) = ctx.rpc_state.terminal_directory.list_directory(false).await else {
-        return write_api_error(stream, "503 Service Unavailable", "core_unavailable", None).await;
-    };
-    let Some(payload) = directory_response_to_json(&resp) else {
-        return write_api_error(stream, "503 Service Unavailable", "core_unavailable", None).await;
-    };
-    let encoded = serde_json::to_vec(&payload).unwrap_or_default();
-    write_http_response(
-        stream,
-        "200 OK",
-        Some("application/json"),
-        API_SECURITY_HEADERS,
-        &encoded,
     )
     .await
 }
@@ -1545,7 +894,7 @@ async fn handle_local_channel_upgrade(
     mut stream: TcpStream,
     req: ParsedHttpRequest,
     ctx: Arc<GatewayContext>,
-    close_rx: &mut watch::Receiver<bool>,
+    session_token: CancellationToken,
 ) -> std::io::Result<()> {
     // 1. Validate WebSocket upgrade headers.
     if req.method != "GET" {
@@ -1621,11 +970,11 @@ async fn handle_local_channel_upgrade(
         .target
         .split_once('?')
         .is_some_and(|(_, query)| query.split('&').any(|pair| pair == "early=inbox"));
-    serve_authenticated_mux_session_with_options(
+    serve_authenticated_mux_session_with_token(
         session,
-        Arc::clone(&ctx.rpc_state),
+        Arc::clone(&ctx.router),
         peer,
-        close_rx,
+        session_token,
         early_inbox,
     )
     .await;
@@ -1787,136 +1136,10 @@ async fn write_http_response(
     Ok(())
 }
 
-fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
-    fs::create_dir_all(dir)?;
-    #[cfg(unix)]
-    fs::set_permissions(dir, fs::Permissions::from_mode(0o700))?;
-    Ok(())
-}
-
-fn write_private_atomic(target: &Path, content: &str) -> std::io::Result<()> {
-    if let Some(parent) = target.parent() {
-        ensure_private_dir(parent)?;
-    }
-    let staged = target.with_extension(format!("tmp.{}", Uuid::new_v4().simple()));
-    let mut opts = OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    opts.mode(0o600);
-
-    let res = (|| -> std::io::Result<()> {
-        let mut file = opts.open(&staged)?;
-        #[cfg(unix)]
-        file.set_permissions(fs::Permissions::from_mode(0o600))?;
-        file.write_all(content.as_bytes())?;
-        drop(file);
-        // The rename keeps readers atomic; these loopback files are republished on startup and do
-        // not need an fsync on the daemon start-to-hello path (ADR-0072).
-        fs::rename(&staged, target)?;
-        Ok(())
-    })();
-    if res.is_err() {
-        let _ = fs::remove_file(&staged);
-    }
-    res
-}
-
-fn random_bytes_16() -> [u8; 16] {
-    // Use UUID v4 (getrandom) to avoid triggering aws-lc-rs RNG seeding on startup (ADR-0072).
-    Uuid::new_v4().into_bytes()
-}
-
-fn random_secret_43() -> String {
-    let mut bytes = [0u8; 32];
-    bytes[..16].copy_from_slice(&random_bytes_16());
-    bytes[16..].copy_from_slice(&random_bytes_16());
-    BASE64_URL.encode(bytes)
-}
-
-fn is_base64url(s: &str) -> bool {
-    s.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-}
-
-fn is_valid_secret(s: &str) -> bool {
-    s.len() == 43 && is_base64url(s)
-}
-
-fn is_valid_app_version(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 80
-        && s.as_bytes()[0].is_ascii_alphanumeric()
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-'))
-}
-
-fn is_valid_feature_name(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 64
-        && s.as_bytes()[0].is_ascii_lowercase()
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
-/// Pure-Rust RFC 2104 HMAC-SHA256 using `sha2::Sha256` (zero `aws-lc-rs` on daemon startup).
-fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
-    const BLOCK_SIZE: usize = 64;
-    let mut key_block = [0u8; BLOCK_SIZE];
-    if key.len() > BLOCK_SIZE {
-        let hashed = Sha256::digest(key);
-        key_block[..32].copy_from_slice(&hashed);
-    } else {
-        key_block[..key.len()].copy_from_slice(key);
-    }
-
-    let mut ipad = [0x36u8; BLOCK_SIZE];
-    let mut opad = [0x5cu8; BLOCK_SIZE];
-    for i in 0..BLOCK_SIZE {
-        ipad[i] ^= key_block[i];
-        opad[i] ^= key_block[i];
-    }
-
-    let mut inner = Sha256::new();
-    inner.update(ipad);
-    inner.update(message);
-    let inner_hash = inner.finalize();
-
-    let mut outer = Sha256::new();
-    outer.update(opad);
-    outer.update(inner_hash);
-    outer.finalize().into()
-}
-
-fn token_mac(secret_bytes: &[u8], payload: &str) -> String {
-    let mut msg = Vec::with_capacity(23 + payload.len());
-    msg.extend_from_slice(b"sigo-local-owner-token\0");
-    msg.extend_from_slice(payload.as_bytes());
-    BASE64_URL.encode(hmac_sha256(secret_bytes, &msg))
-}
-
-fn session_mac(secret_bytes: &[u8], nonce: &str) -> String {
-    let mut msg = Vec::with_capacity(25 + nonce.len());
-    msg.extend_from_slice(b"sigo-local-owner-session\0");
-    msg.extend_from_slice(nonce.as_bytes());
-    BASE64_URL.encode(hmac_sha256(secret_bytes, &msg))
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
 fn current_uid() -> u32 {
     #[cfg(unix)]
     {
-        // SAFETY: `geteuid()` is a standard, thread-safe POSIX syscall with no preconditions.
-        unsafe { libc::geteuid() }
+        sigo_platform::host::effective_user_id()
     }
     #[cfg(not(unix))]
     {
@@ -1926,7 +1149,16 @@ fn current_uid() -> u32 {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
+
+    use uuid::Uuid;
+
     use super::*;
+    use sigo_host_core::{
+        LOCAL_OWNER_KEY_FILE, LOCAL_TOKEN_TTL_MS, read_local_owner_info,
+        resolve_runtime_store_web_assets_in,
+    };
 
     #[test]
     fn host_and_origin_validation_blocks_dns_rebinding_and_cross_site_requests() {
@@ -2076,7 +1308,7 @@ mod tests {
     fn single_use_token_redemption_and_persisted_cookie_across_restarts() {
         let dir = PathBuf::from("/tmp").join(format!("sigo-lo-auth-{}", Uuid::new_v4()));
         let secret = load_or_create_local_owner_secret(&dir).unwrap();
-        assert_eq!(secret.len(), 43);
+        assert_eq!(secret.expose_secret().len(), 43);
         #[cfg(unix)]
         {
             let mode = fs::metadata(dir.join(LOCAL_OWNER_KEY_FILE))
@@ -2092,17 +1324,22 @@ mod tests {
         let now = 1_750_000_000_000u64;
         let token = auth1.issue_token(now);
 
-        let session = auth1.redeem(&token, now + 1000).expect("first redeem");
+        let session = auth1
+            .redeem(token.expose_secret(), now + 1000)
+            .expect("first redeem");
         // Replay rejected.
-        assert!(auth1.redeem(&token, now + 1001).is_none());
+        assert!(auth1.redeem(token.expose_secret(), now + 1001).is_none());
         // Expired token rejected.
         let expired = auth1.issue_token(now - LOCAL_TOKEN_TTL_MS - 1000);
-        assert!(auth1.redeem(&expired, now).is_none());
+        assert!(auth1.redeem(expired.expose_secret(), now).is_none());
 
-        let cookie_header = format!("{}={session}", auth1.cookie_name());
+        let cookie_header = format!("{}={}", auth1.cookie_name(), session.expose_secret());
         assert_eq!(
-            auth1.verify_cookie(Some(&cookie_header)),
-            Some(session.clone())
+            auth1
+                .verify_cookie(Some(&cookie_header))
+                .unwrap()
+                .expose_secret(),
+            session.expose_secret()
         );
 
         // Close first instance: credential file removed, key file persists.
@@ -2112,14 +1349,20 @@ mod tests {
 
         // Restarted daemon loads same key -> old cookie remains valid!
         let reloaded = load_or_create_local_owner_secret(&dir).unwrap();
-        assert_eq!(reloaded, secret);
+        assert_eq!(reloaded.expose_secret(), secret.expose_secret());
         let auth2 = LocalOwnerAuth::new(dir.clone(), reloaded).unwrap();
-        assert_eq!(auth2.verify_cookie(Some(&cookie_header)), Some(session));
+        assert_eq!(
+            auth2
+                .verify_cookie(Some(&cookie_header))
+                .unwrap()
+                .expose_secret(),
+            session.expose_secret()
+        );
 
         // Rotating key invalidates old cookie.
         fs::remove_file(dir.join(LOCAL_OWNER_KEY_FILE)).unwrap();
         let rotated = load_or_create_local_owner_secret(&dir).unwrap();
-        assert_ne!(rotated, secret);
+        assert_ne!(rotated.expose_secret(), secret.expose_secret());
         let auth3 = LocalOwnerAuth::new(dir.clone(), rotated).unwrap();
         assert!(auth3.verify_cookie(Some(&cookie_header)).is_none());
 
@@ -2163,7 +1406,7 @@ mod tests {
 
         // Only legacy ~/.sigo/runtime exists: must NOT be picked up (ADR-0072 clean-slate).
         let canonical_runtime = root
-            .join(crate::paths::DEFAULT_STATE_DIR_NAME)
+            .join(sigo_host_core::DEFAULT_STATE_DIR_NAME)
             .join("runtime");
         assert_eq!(
             resolve_runtime_store_web_assets_in(&state_dir, Some(&canonical_runtime)),

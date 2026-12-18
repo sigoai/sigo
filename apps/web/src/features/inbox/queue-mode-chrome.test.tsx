@@ -5,10 +5,10 @@ import { describe, expect, it, vi } from "vitest";
 import { QueueTerminalPanel } from "./queue-mode-chrome.tsx";
 
 const AGY_PERMISSION_ENTRY: InboxEntry = {
-  reference: { environmentId: "env-1", coreId: "core-1", address: "t-agy" },
+  reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t-agy" },
   createdAt: 1000,
   group: "attention",
-  state: "blocked",
+  state: "needs_you",
   title: "Antigravity",
   agent: "antigravity",
   kind: "permission",
@@ -19,7 +19,7 @@ const AGY_PERMISSION_ENTRY: InboxEntry = {
   parent: null,
   cwd: "/work/sigo",
   request: {
-    reference: { environmentId: "env-1", coreId: "core-1", address: "t-agy" },
+    reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t-agy" },
     createdAt: 1000,
     turn: 2,
     blockedAt: 1500,

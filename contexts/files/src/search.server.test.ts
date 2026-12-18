@@ -369,7 +369,7 @@ describe("FilesPathIndex server search", () => {
         encodeFilesFrame({
           id: 1,
           op: "root.open",
-          reference: { environmentId: "env-1", coreId: "core-1", address: "term-1" },
+          reference: { environmentId: "env-1", coreId: "core-1", terminalId: "term-1" },
         }),
       );
       await vi.waitFor(
@@ -465,7 +465,7 @@ describe("FilesPathIndex server search", () => {
         encodeFilesFrame({
           id: 1,
           op: "root.open",
-          reference: { environmentId: "env-1", coreId: "core-1", address: "term-1" },
+          reference: { environmentId: "env-1", coreId: "core-1", terminalId: "term-1" },
         }),
       );
       await vi.waitFor(

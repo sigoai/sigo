@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 
 import {
-  issuedTicketSchema,
+  issuedAddDeviceCodeSchema,
   ownerDevicesSchema,
   trustedDevicesSchema,
 } from "../../../contexts/access/src/contract.ts";
@@ -102,23 +102,23 @@ export const ACCESS_CASES: readonly ContractCase[] = [
         return;
       }
       expect(issued.status).toBe(200);
-      const ticket = issuedTicketSchema.parse(issued.body);
-      expect(ticket.environmentId).toBe(env.environmentId);
-      expect(ticket.expiresAt).toBeGreaterThan(Date.now());
+      const issuedCode = issuedAddDeviceCodeSchema.parse(issued.body);
+      expect(issuedCode.environmentId).toBe(env.environmentId);
+      expect(issuedCode.expiresAt).toBeGreaterThan(Date.now());
       const waiting = await statusOf(client, "/api/access/tickets/status", {
-        ticket: ticket.ticket,
+        code: issuedCode.code,
       });
       expect(waiting).toEqual({
         status: 200,
-        body: { state: "waiting", expiresAt: ticket.expiresAt },
+        body: { state: "waiting", expiresAt: issuedCode.expiresAt },
       });
       expect(
-        await statusOf(client, "/api/access/tickets/cancel", { ticket: ticket.ticket }),
+        await statusOf(client, "/api/access/tickets/cancel", { code: issuedCode.code }),
       ).toEqual({ status: 200, body: { done: true } });
       expect(
-        await statusOf(client, "/api/access/tickets/status", { ticket: ticket.ticket }),
+        await statusOf(client, "/api/access/tickets/status", { code: issuedCode.code }),
       ).toEqual({ status: 200, body: { state: "expired" } });
-      expect(await statusOf(client, "/api/access/tickets/status", { ticket: "x" })).toEqual({
+      expect(await statusOf(client, "/api/access/tickets/status", { code: "x" })).toEqual({
         status: 400,
         body: { error: "invalid_request" },
       });

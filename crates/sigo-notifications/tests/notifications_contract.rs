@@ -1,0 +1,561 @@
+//! Black-box contract tests for the `sigo-notifications` public facade: direct Expo push,
+//! remind-later re-push, Handled-elsewhere withdrawal, Desktop handoff, Bot pushes, Service
+//! gateway sync, Live Activity reports, and DeviceRevoked registration cleanup.
+
+mod common;
+
+use std::fs;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
+use common::*;
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use sigo_notifications::{
+    BotLiveActivitySummary, BotPushAlert, BotPushCategory, BotPushOption, Config,
+    InboxEntryIdentity, InboxResolution, LiveActivityKeyInput, NotificationsManager, OpenTarget,
+    ProjectionOrigin, PushPlatform, PushRegistrationInput, PushTransportConfig,
+};
+use sigo_types::id::{CoreId, DeviceId, TerminalId};
+use sigo_types::time::{Clock, FakeClock, UnixMs};
+use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
+use url::Url;
+use uuid::Uuid;
+
+fn notifications_has_registration(state_dir: &Path, device: &DeviceId) -> bool {
+    let conn = Connection::open(state_dir.join("notifications.sqlite")).unwrap();
+    conn.busy_timeout(Duration::from_secs(5)).unwrap();
+    conn.query_row(
+        "SELECT COUNT(*) FROM registrations WHERE device = ?1",
+        [device.as_str()],
+        |row| row.get::<_, i64>(0),
+    )
+    .unwrap_or(0)
+        > 0
+}
+
+#[tokio::test]
+async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
+    let root = temp_dir("sigo-notif-e2e");
+    let state_dir = root.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let device = device_id('a');
+    let access = Arc::new(FakeAccess::new());
+    access.add_trusted(device.clone());
+
+    let t0 = now_ms();
+    let clock_impl = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
+    let clock: Arc<dyn Clock> = clock_impl.clone();
+    let tasks = TaskTracker::new();
+
+    let inbox = FakeInbox::new(&state_dir, tasks.clone(), clock.clone(), 250);
+    let terminal = Arc::new(FakeTerminal::new());
+    terminal.set_tail(vec!["screen-line: secret-diff +42".to_owned()]);
+    let link = Arc::new(FakeLink::new());
+
+    let ticket_counter = Arc::new(Mutex::new(0u64));
+    let tc = Arc::clone(&ticket_counter);
+    let http = MockHttp::start(Arc::new(move |req| {
+        if req.path.ends_with("/send") {
+            let mut n = tc.lock().unwrap();
+            *n += 1;
+            (
+                200,
+                json!({ "data": { "status": "ok", "id": format!("tkt-{}", *n) } }).to_string(),
+            )
+        } else {
+            (
+                200,
+                json!({
+                    "data": {
+                        "tkt-1": { "status": "ok" },
+                        "tkt-2": { "status": "ok" }
+                    }
+                })
+                .to_string(),
+            )
+        }
+    }))
+    .await;
+
+    let transport = PushTransportConfig {
+        expo_origin: http.origin.clone(),
+        expo_access_token: None,
+        direct_expo: true,
+    };
+    let manager = NotificationsManager::new(
+        Config::new(&state_dir, tasks.clone())
+            .with_clock(clock.clone())
+            .with_transport_config(transport),
+        Arc::new(inbox.clone()),
+        access.clone(),
+        terminal.clone(),
+        link,
+    );
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let notif_task = manager.spawn_loop(shutdown_rx);
+
+    // Lazy DB: notifications.sqlite must NOT exist before the first push registration.
+    assert!(!state_dir.join("notifications.sqlite").exists());
+
+    let key_bytes = [9u8; 32];
+    let key_b64 = STANDARD.encode(key_bytes);
+    let reg_id = Uuid::new_v4().to_string();
+    manager
+        .register_push(
+            &device,
+            &PushRegistrationInput {
+                registration: reg_id.clone(),
+                encryption_key: key_b64.clone().into(),
+                token: "ExpoPushToken[test-1]".to_owned().into(),
+                platform: PushPlatform::Ios,
+                done_only_when_away: true,
+                live_activity: None,
+                gateway_credential: None,
+            },
+        )
+        .unwrap();
+
+    let created_ms = t0.saturating_sub(60_000);
+    inbox.emit(
+        make_terminal(
+            "t1",
+            "blocked",
+            1,
+            created_ms,
+            t0,
+            Some("private-agent"),
+            Some("Force push secret-branch?"),
+        ),
+        ProjectionOrigin::Event,
+    );
+
+    wait_for(Duration::from_secs(5), || {
+        http.recorded
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.path.ends_with("/send"))
+            .count()
+            >= 1
+    })
+    .await;
+
+    let first_send = http
+        .recorded
+        .lock()
+        .unwrap()
+        .iter()
+        .find(|r| r.path.ends_with("/send"))
+        .unwrap()
+        .body
+        .clone();
+    assert!(!first_send.contains("private-agent"));
+    assert!(!first_send.contains("secret-branch"));
+    assert!(!first_send.contains("secret-diff"));
+    let first_json: Value = serde_json::from_str(&first_send).unwrap();
+    assert_eq!(first_json["title"], "Sigo");
+    assert_eq!(first_json["mutableContent"], true);
+    assert_eq!(first_json["interruptionLevel"], "time-sensitive");
+    assert_eq!(first_json["categoryId"], "sigo.request");
+    let first_collapse = first_json["collapseId"].as_str().unwrap().to_owned();
+    let decrypted = decrypt_sealed(
+        &key_bytes,
+        &reg_id,
+        first_json["data"]["sealed"].as_str().unwrap(),
+    );
+    assert_eq!(decrypted["state"], "blocked");
+    assert_eq!(decrypted["title"], "private-agent");
+    assert_eq!(decrypted["message"], "Force push secret-branch?");
+    assert_eq!(decrypted["tail"], json!(["screen-line: secret-diff +42"]));
+    let delivery_id = decrypted["deliveryId"].as_str().unwrap().to_owned();
+
+    // Receipt check drives the delivery to provider_accepted.
+    wait_for(Duration::from_secs(5), || {
+        http.recorded
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.path.ends_with("/getReceipts"))
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(150)).await;
+
+    // Snooze (Remind later) -> after the 250 ms clock advance and settle, re-push with SAME collapseId.
+    let entry = inbox.current_entries().into_iter().next().unwrap();
+    let identity = InboxEntryIdentity::from_entry(&entry);
+    inbox.mark_snooze(&identity);
+    clock_impl.set(UnixMs((t0 + 250) as i64));
+    inbox.settle();
+    wait_for(Duration::from_secs(5), || {
+        http.recorded
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.path.ends_with("/send"))
+            .count()
+            >= 2
+    })
+    .await;
+    let second_send = http
+        .recorded
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.path.ends_with("/send"))
+        .nth(1)
+        .unwrap()
+        .body
+        .clone();
+    let second_json: Value = serde_json::from_str(&second_send).unwrap();
+    assert_eq!(second_json["collapseId"], first_collapse);
+    let second_decrypted = decrypt_sealed(
+        &key_bytes,
+        &reg_id,
+        second_json["data"]["sealed"].as_str().unwrap(),
+    );
+    assert_ne!(second_decrypted["deliveryId"], delivery_id);
+
+    // OpenInboxFromPush with deliveryId (device) -> Current + provider_accepted + read_at set.
+    let opened = manager
+        .open_inbox(Some(&device), Some(&delivery_id), None)
+        .await
+        .unwrap();
+    assert!(matches!(opened.resolution, InboxResolution::Current(_)));
+    let delivery = opened.delivery.unwrap();
+    assert_eq!(
+        delivery.state,
+        sigo_notifications::DeliveryState::ProviderAccepted
+    );
+    assert_eq!(delivery.read_at, Some(UnixMs((t0 + 250) as i64)));
+    assert!(delivery.handled_at.is_none());
+
+    // Local owner OpenInboxFromPush with terminal reference works.
+    let owner_open = manager
+        .open_inbox(None, None, Some(OpenTarget::Terminal(reference("t1"))))
+        .await
+        .unwrap();
+    assert!(matches!(owner_open.resolution, InboxResolution::Current(_)));
+    assert!(owner_open.delivery.is_none());
+
+    // Desktop handoff: focus for > 30 s then away -> handoff appears.
+    let handoff_now = t0 + 250;
+    manager.report_handoff_focus(
+        Some(sigo_notifications::HandoffTarget {
+            core_id: CORE_ID.to_owned(),
+            address: "t1".to_owned(),
+        }),
+        UnixMs(handoff_now as i64 - 30_000 - 5_000),
+    );
+    manager.report_handoff_presence(true, UnixMs(handoff_now as i64));
+    wait_for(Duration::from_secs(3), || inbox.handoff_current().is_some()).await;
+    let handoff = inbox.handoff_current().unwrap();
+    assert_eq!(handoff.title, "private-agent");
+    assert_eq!(handoff.reference.address.as_str(), "t1");
+
+    // A Trusted device opening the terminal clears the handoff via the TerminalPort callback.
+    terminal.device_opened(
+        &CoreId::try_from(CORE_ID.to_owned()).unwrap(),
+        &TerminalId::try_from("t1".to_owned()).unwrap(),
+    );
+    assert!(inbox.handoff_current().is_none());
+
+    // Returning to Desktop suppresses Done push (already cleared handoff remains clear).
+    manager.report_handoff_presence(false, UnixMs(handoff_now as i64 + 1));
+    assert!(inbox.handoff_current().is_none());
+
+    let sends_before_done = http
+        .recorded
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.path.ends_with("/send"))
+        .count();
+    inbox.emit(
+        make_terminal(
+            "t1",
+            "done",
+            1,
+            created_ms,
+            handoff_now + 1,
+            Some("private-agent"),
+            None,
+        ),
+        ProjectionOrigin::Event,
+    );
+    tokio::time::sleep(Duration::from_millis(250)).await;
+    let sends_after_done: Vec<Value> = http
+        .recorded
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.path.ends_with("/send"))
+        .skip(sends_before_done)
+        .map(|r| {
+            let msg: Value = serde_json::from_str(&r.body).unwrap();
+            decrypt_sealed(&key_bytes, &reg_id, msg["data"]["sealed"].as_str().unwrap())
+        })
+        .collect();
+    assert!(
+        !sends_after_done.iter().any(|c| c["state"] == "done"),
+        "done_only_when_away must suppress Done push while user is active at Desktop: {sends_after_done:?}"
+    );
+    assert!(
+        sends_after_done.iter().any(|c| c["state"] == "handled"),
+        "transitioning out of blocked must withdraw unread reminder with state=handled"
+    );
+
+    // Bot pushes come only through the narrow BotPushSnapshotPort.
+    let sends_before_bot = http
+        .recorded
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|r| r.path.ends_with("/send"))
+        .count();
+    let stub_bots = Arc::new(StubBots {
+        alerts: Mutex::new(vec![BotPushAlert {
+            key: "bot:env:b1:c1:v1".to_owned(),
+            category: BotPushCategory::Question,
+            environment_id: ENV_ID.to_owned(),
+            bot_id: "b1".to_owned(),
+            bot_name: "Deploy Bot".to_owned(),
+            card_id: "c1".to_owned(),
+            card_version: 1,
+            task_id: None,
+            task_number: None,
+            title: "Deploy Bot".to_owned(),
+            message: "Ship to staging?".to_owned(),
+            tail: vec!["diff --stat".to_owned()],
+            options: vec![BotPushOption {
+                key: "1".to_owned(),
+                label: "Yes".to_owned(),
+            }],
+            created_at: UnixMs(handoff_now as i64),
+            resolved: false,
+        }]),
+        live_activity: Mutex::new(BotLiveActivitySummary {
+            running: 1,
+            waiting: 1,
+            front_title: Some("Deploy Bot".to_owned()),
+            front_message: Some("Approve deploy?".to_owned()),
+            front_since: Some(UnixMs(handoff_now as i64)),
+        }),
+    });
+    manager.set_bot_push_source(stub_bots);
+    manager.notify_bots_changed();
+    wait_for(Duration::from_secs(5), || {
+        http.recorded
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| r.path.ends_with("/send"))
+            .count()
+            > sends_before_bot
+    })
+    .await;
+    let bot_send = http
+        .recorded
+        .lock()
+        .unwrap()
+        .iter()
+        .rfind(|r| r.path.ends_with("/send"))
+        .unwrap()
+        .body
+        .clone();
+    let bot_json: Value = serde_json::from_str(&bot_send).unwrap();
+    assert_eq!(bot_json["categoryId"], "sigo.bot.question");
+    let bot_plain = decrypt_sealed(
+        &key_bytes,
+        &reg_id,
+        bot_json["data"]["sealed"].as_str().unwrap(),
+    );
+    assert_eq!(bot_plain["bot"]["botId"], "b1");
+    assert_eq!(bot_plain["bot"]["category"], "question");
+
+    let _ = shutdown_tx.send(true);
+    let _ = notif_task.await;
+    inbox.close();
+    http.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
+    let root = temp_dir("sigo-notif-gw");
+    let state_dir = root.join("state");
+    fs::create_dir_all(&state_dir).unwrap();
+    let env_id = "env-gw-1";
+    let device = device_id('b');
+    let access = Arc::new(FakeAccess::new());
+    access.add_trusted(device.clone());
+
+    let t0 = now_ms();
+    let clock_impl = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
+    let clock: Arc<dyn Clock> = clock_impl.clone();
+    let tasks = TaskTracker::new();
+    let inbox = FakeInbox::new(&state_dir, tasks.clone(), clock.clone(), 60_000);
+    let terminal = Arc::new(FakeTerminal::new());
+    let link = Arc::new(FakeLink::new());
+
+    let http = MockHttp::start(Arc::new(|req| {
+        if req.path.ends_with("/send") {
+            (
+                200,
+                json!({ "data": { "status": "ok", "id": "gw-tkt-1" } }).to_string(),
+            )
+        } else if req.path.ends_with("/receipts") {
+            (
+                200,
+                json!({ "data": { "gw-tkt-1": { "status": "ok" } } }).to_string(),
+            )
+        } else {
+            (200, json!({ "ok": true }).to_string())
+        }
+    }))
+    .await;
+    link.set_linked(env_id, http.origin.as_str());
+
+    let manager = NotificationsManager::new(
+        Config::new(&state_dir, tasks.clone())
+            .with_clock(clock.clone())
+            .with_transport_config(PushTransportConfig {
+                expo_origin: Url::parse("https://exp.host").unwrap(),
+                expo_access_token: None,
+                direct_expo: false,
+            }),
+        Arc::new(inbox.clone()),
+        access.clone(),
+        terminal.clone(),
+        link,
+    );
+    let (shutdown_tx, shutdown_rx) = watch::channel(false);
+    let notif_task = manager.spawn_loop(shutdown_rx);
+
+    inbox.emit(
+        make_terminal(
+            "t1",
+            "working",
+            1,
+            t0.saturating_sub(10_000),
+            t0,
+            Some("gw-agent"),
+            None,
+        ),
+        ProjectionOrigin::Snapshot,
+    );
+
+    let key_b64 = STANDARD.encode([3u8; 32]);
+    let la_key_b64 = STANDARD.encode([4u8; 32]);
+    let reg_id = Uuid::new_v4().to_string();
+    let inst_id = Uuid::new_v4().to_string();
+    manager
+        .register_push(
+            &device,
+            &PushRegistrationInput {
+                registration: reg_id,
+                encryption_key: key_b64.into(),
+                token: "ExpoPushToken[gw-token]".to_owned().into(),
+                platform: PushPlatform::Ios,
+                done_only_when_away: true,
+                live_activity: Some(LiveActivityKeyInput {
+                    installation: inst_id,
+                    display_key: la_key_b64.into(),
+                }),
+                gateway_credential: None,
+            },
+        )
+        .unwrap();
+
+    // Expect signed PUT registration & PUT live-activity to Service gateway.
+    wait_for(Duration::from_secs(5), || {
+        let g = http.recorded.lock().unwrap();
+        g.iter().any(|r| {
+            r.method == "PUT"
+                && r.path
+                    == format!(
+                        "/v1/push/environments/{env_id}/registrations/{}",
+                        device.as_str()
+                    )
+        }) && g.iter().any(|r| {
+            r.method == "PUT" && r.path == format!("/v1/push/environments/{env_id}/live-activity")
+        })
+    })
+    .await;
+    {
+        let g = http.recorded.lock().unwrap();
+        let reg_req = g
+            .iter()
+            .find(|r| r.path.contains("/registrations/"))
+            .unwrap();
+        assert!(
+            reg_req
+                .auth
+                .as_deref()
+                .is_some_and(|a| a.starts_with("Sigo-Environment "))
+        );
+        let la_req = g
+            .iter()
+            .find(|r| r.path.ends_with("/live-activity"))
+            .unwrap();
+        let body: Value = serde_json::from_str(&la_req.body).unwrap();
+        assert_eq!(body["counts"]["working"], 1);
+    }
+
+    // Trigger blocked event -> expect signed POST /send without `to` field.
+    inbox.emit(
+        make_terminal(
+            "t1",
+            "blocked",
+            1,
+            t0.saturating_sub(10_000),
+            t0,
+            Some("gw-agent"),
+            Some("Proceed?"),
+        ),
+        ProjectionOrigin::Event,
+    );
+    wait_for(Duration::from_secs(5), || {
+        http.recorded
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|r| r.method == "POST" && r.path == format!("/v1/push/environments/{env_id}/send"))
+    })
+    .await;
+    {
+        let g = http.recorded.lock().unwrap();
+        let send_req = g.iter().find(|r| r.path.ends_with("/send")).unwrap();
+        let body: Value = serde_json::from_str(&send_req.body).unwrap();
+        assert_eq!(body["device"], device.as_str());
+        assert!(body["message"].get("to").is_none());
+    }
+
+    // Revoking the device emits DeviceRevoked: delete its registration and gateway row.
+    access.revoke(&device);
+    wait_for(Duration::from_secs(5), || {
+        http.recorded.lock().unwrap().iter().any(|r| {
+            r.method == "DELETE"
+                && r.path
+                    == format!(
+                        "/v1/push/environments/{env_id}/registrations/{}",
+                        device.as_str()
+                    )
+        })
+    })
+    .await;
+    wait_for(Duration::from_secs(5), || {
+        !notifications_has_registration(&state_dir, &device)
+    })
+    .await;
+
+    let _ = shutdown_tx.send(true);
+    let _ = notif_task.await;
+    inbox.close();
+    http.stop();
+    let _ = fs::remove_dir_all(&root);
+}

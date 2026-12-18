@@ -1,10 +1,11 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { localOwnerFetch } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // SIGO-165 & SIGO-404: Environment capabilities in the local browser (ADR-0014, Decision 0080).
@@ -43,24 +44,20 @@ async function printedUrl(hostDaemon: ReturnType<typeof runHostDaemon>) {
   return url!;
 }
 
-/** Page reads the directory via same-origin `/api` as the local owner: probe name for each core (both fixture and real core name the probe Terminal t7). */
-async function probeNames(page: Page) {
-  const directory = (await page.evaluate(async () => {
-    const response = await fetch("/api/terminals", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    return response.json();
-  })) as {
+/** Node-side local owner reads the directory: probe name for each core (both fixture and real core name the probe Terminal t7). */
+async function probeNames(stateDirectory: string, origin: string) {
+  const owner = await localOwnerFetch(stateDirectory, origin);
+  const response = await owner("/api/terminals");
+  expect(response.status).toBe(200);
+  const directory = (await response.json()) as {
     environmentId: string;
-    cores: { coreId: string; terminals: { address: string; name: string }[] }[];
+    cores: { coreId: string; terminals: { terminalId: string; name: string }[] }[];
   };
   return {
     environmentId: directory.environmentId,
     cores: directory.cores.map(({ coreId, terminals }) => ({
       coreId,
-      probe: terminals.find(({ address }) => address === "t7")?.name,
+      probe: terminals.find(({ terminalId }) => terminalId === "t7")?.name,
     })),
   };
 }
@@ -110,7 +107,7 @@ test("local browser opens workbench directly, switches core in Settings, inspect
       .click();
     await expect(coreCard).toContainText("beta", { timeout: 20_000 });
     await expect(coreCard).not.toContainText("2 cores");
-    const switched = await probeNames(page);
+    const switched = await probeNames(join(root, "state"), url.origin);
     expect(switched.cores.map(({ probe }) => probe)).toEqual(["probe-beta"]);
 
     // Close Settings and reload: workbench stays open directly with no welcome page.
@@ -171,7 +168,9 @@ test("local browser opens workbench directly, switches core in Settings, inspect
       timeout: 20_000,
     });
     await expect(lost).toHaveCount(0, { timeout: 30_000 });
-    expect((await probeNames(page)).cores.map(({ probe }) => probe)).toEqual(["probe-alpha"]);
+    expect(
+      (await probeNames(join(root, "state"), url.origin)).cores.map(({ probe }) => probe),
+    ).toEqual(["probe-alpha"]);
 
     // General section: local browser sees CLI-run Host daemon and local core.
     await page.goto(new URL("/?settings=general", page.url()).href);

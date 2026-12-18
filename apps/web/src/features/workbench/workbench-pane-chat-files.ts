@@ -10,7 +10,7 @@ import type { WorkbenchStores } from "./workbench-stores.tsx";
 interface ChatFileOpenerInput {
   readonly client: Parameters<typeof createTerminalFileLinkAction>[0]["client"];
   readonly desktopBridge: Parameters<typeof createTerminalFileLinkAction>[0]["desktopBridge"];
-  readonly reference: { environmentId: string; coreId: string; address: string };
+  readonly reference: { environmentId: string; coreId: string; terminalId: string };
   readonly computerName: string | undefined;
   readonly title: () => string;
   readonly stores: WorkbenchStores;

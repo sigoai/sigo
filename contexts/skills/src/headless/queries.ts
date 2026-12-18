@@ -1,3 +1,4 @@
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { queryKeys } from "@sigo/state/react";
 import {
   skipToken,
@@ -26,7 +27,6 @@ import {
   type ImportSkillRequest,
   type PreviewRevocationRequest,
   type SaveSkillRequest,
-  type SkillApiTransport,
   type ListSkillsResponse,
   type GetSkillResponse,
   type ToggleSkillRequest,
@@ -34,13 +34,13 @@ import {
 
 export function skillsListQueryOptions(
   key: string,
-  transport: SkillApiTransport,
+  rpc: DaemonRpcClient,
   botId: string,
   enabled = true,
 ): UseQueryOptions<ListSkillsResponse> {
   return {
     queryKey: queryKeys.environment(key, "skills", "list", botId),
-    queryFn: ({ signal }) => listSkills(transport, { botId }, signal),
+    queryFn: ({ signal }) => listSkills(rpc, { botId }, signal),
     enabled,
     staleTime: 10_000,
   };
@@ -48,16 +48,14 @@ export function skillsListQueryOptions(
 
 export function skillDetailQueryOptions(
   key: string,
-  transport: SkillApiTransport,
+  rpc: DaemonRpcClient,
   botId: string,
   slugOrId: string | null,
 ): UseQueryOptions<GetSkillResponse> {
   return {
     queryKey: queryKeys.environment(key, "skills", "detail", botId, slugOrId),
     queryFn:
-      slugOrId === null
-        ? skipToken
-        : ({ signal }) => getSkill(transport, { slugOrId, botId }, signal),
+      slugOrId === null ? skipToken : ({ signal }) => getSkill(rpc, { slugOrId, botId }, signal),
   };
 }
 
@@ -86,12 +84,12 @@ export interface BotSkills {
 
 export function useBotSkills(
   key: string,
-  transport: SkillApiTransport,
+  rpc: DaemonRpcClient,
   botId: string,
   enabled = true,
 ): BotSkills {
   const queryClient = useQueryClient();
-  const options = skillsListQueryOptions(key, transport, botId, enabled);
+  const options = skillsListQueryOptions(key, rpc, botId, enabled);
   const query = useQuery(options);
   const policy = {
     mutationKey: queryKeys.environment(key, "skills"),
@@ -103,21 +101,21 @@ export function useBotSkills(
 
   const saveMutation = useMutation({
     ...policy,
-    mutationFn: (request: SaveSkillRequest) => saveSkill(transport, { ...request, botId }),
+    mutationFn: (request: SaveSkillRequest) => saveSkill(rpc, { ...request, botId }),
     onSuccess: invalidate,
   });
 
   const forkMutation = useMutation({
     ...policy,
     mutationFn: (request: Omit<ForkOfficialSkillRequest, "botId">) =>
-      forkOfficialSkill(transport, { ...request, botId }),
+      forkOfficialSkill(rpc, { ...request, botId }),
     onSuccess: invalidate,
   });
 
   const toggleMutation = useMutation({
     ...policy,
     mutationFn: (request: Omit<ToggleSkillRequest, "botId">) =>
-      toggleSkill(transport, { ...request, botId }),
+      toggleSkill(rpc, { ...request, botId }),
     async onSuccess() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: options.queryKey, exact: true }),
@@ -130,30 +128,30 @@ export function useBotSkills(
 
   const deleteMutation = useMutation({
     ...policy,
-    mutationFn: (request: DeleteSkillRequest) => deleteSkill(transport, request),
+    mutationFn: (request: DeleteSkillRequest) => deleteSkill(rpc, request),
     onSuccess: invalidate,
   });
 
   const importMutation = useMutation({
     ...policy,
     mutationFn: (request: Omit<ImportSkillRequest, "botId">) =>
-      importSkill(transport, { ...request, botId }),
+      importSkill(rpc, { ...request, botId }),
     onSuccess: invalidate,
   });
 
   const exportMutation = useMutation({
     ...policy,
-    mutationFn: (request: ExportSkillRequest) => exportSkill(transport, request),
+    mutationFn: (request: ExportSkillRequest) => exportSkill(rpc, request),
   });
 
   const previewRevocationMutation = useMutation({
     ...policy,
-    mutationFn: (request: PreviewRevocationRequest) => previewSkillRevocation(transport, request),
+    mutationFn: (request: PreviewRevocationRequest) => previewSkillRevocation(rpc, request),
   });
 
   const executeRevocationMutation = useMutation({
     ...policy,
-    mutationFn: (request: ExecuteRevocationRequest) => executeSkillRevocation(transport, request),
+    mutationFn: (request: ExecuteRevocationRequest) => executeSkillRevocation(rpc, request),
     onSuccess: invalidate,
   });
 

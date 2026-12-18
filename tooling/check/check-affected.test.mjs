@@ -775,6 +775,116 @@ test("check:affected schedules test:docs when markdown docs change", async () =>
   assert.deepEqual(docsStep.args, ["run", "--project", "tooling", "tooling/tests/docs.test.mjs"]);
 });
 
+/** Adds a Cargo workspace on main where `sigo` depends on `sigo-types`, then switches to a branch. */
+function createRustRepo() {
+  const repo = createWorkspaceRepo();
+  const crate = (name, extra = "") =>
+    `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2024"\n${extra}`;
+  writeFiles(repo, {
+    "Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n',
+    "crates/sigo-types/Cargo.toml": crate("sigo-types"),
+    "crates/sigo-types/src/lib.rs": "",
+    "crates/sigo/Cargo.toml": crate(
+      "sigo",
+      '[dependencies]\nsigo-types = { path = "../sigo-types" }\n',
+    ),
+    "crates/sigo/src/lib.rs": "",
+  });
+  git(repo, ["add", "-A"]);
+  git(repo, ["commit", "-q", "-m", "add crates"]);
+  git(repo, ["checkout", "-q", "-b", "feat/rust"]);
+  return repo;
+}
+
+/** Runs check:affected with a cargo that records its commands; only `cargo metadata` is real. */
+function runWithFakeCargo(repo, { missing = "", failing = "" } = {}) {
+  const bin = join(repo, ".scratch/bin");
+  const log = join(repo, ".scratch/cargo.log");
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(log, "");
+  writeFileSync(
+    join(bin, "cargo"),
+    `#!/bin/sh
+if [ "$1" = metadata ]; then PATH="$REAL_PATH" exec cargo "$@"; fi
+[ "$1" = "$FAKE_MISSING" ] && exit 101
+[ "$1" = --version ] || [ "$2" = --version ] && exit 0
+echo "$*" >> "$FAKE_LOG"
+[ "$1" = "$FAKE_FAILING" ] && { echo "error: $1 failed" >&2; exit 7; }
+exit 0
+`,
+    { mode: 0o755 },
+  );
+  const { CI: _ci, ...env } = process.env;
+  const result = spawnSync(process.execPath, [CHECK_AFFECTED_CLI], {
+    cwd: repo,
+    encoding: "utf8",
+    env: {
+      ...env,
+      PATH: `${bin}:${env.PATH}`,
+      REAL_PATH: env.PATH,
+      FAKE_LOG: log,
+      FAKE_MISSING: missing,
+      FAKE_FAILING: failing,
+    },
+  });
+  return { ...result, commands: nonEmptyLines(readFileSync(log, "utf8")) };
+}
+
+test("check:affected runs the Rust checks only for affected crates", () => {
+  const repo = createRustRepo();
+  writeFiles(repo, { "crates/sigo/src/lib.rs": "// changed\n" });
+  const leaf = runWithFakeCargo(repo);
+  assert.equal(leaf.status, 0, leaf.stderr);
+  assert.match(leaf.stdout, /^check:affected:\s+ok\b.*1 crate\b/);
+  assert.deepEqual(leaf.commands, [
+    "fmt -p sigo --check",
+    "clippy --locked -p sigo --lib --bins -- -D warnings",
+    "clippy --locked -p sigo --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic",
+    "nextest run --locked -p sigo --no-tests=pass",
+    "test --doc --locked -p sigo",
+  ]);
+
+  writeFiles(repo, { "crates/sigo-types/src/lib.rs": "// changed\n" });
+  const base = runWithFakeCargo(repo);
+  assert.equal(base.status, 0, base.stderr);
+  assert.ok(base.commands.includes("fmt -p sigo -p sigo-types --check"), base.commands.join("\n"));
+});
+
+test("check:affected runs the whole Rust gate for a global Rust input", () => {
+  const repo = createRustRepo();
+  writeFiles(repo, { "deny.toml": "" });
+  const { status, stdout, stderr, commands } = runWithFakeCargo(repo);
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /all crates/);
+  assert.ok(commands.includes("nextest run --locked --workspace"));
+  assert.ok(commands.includes("deny check"));
+});
+
+test("check:affected runs no Rust check without a Rust change", () => {
+  const repo = createRustRepo();
+  writeFiles(repo, { "contexts/alpha/src/index.ts": "export const alpha = 10;\n" });
+  const { status, stderr, commands } = runWithFakeCargo(repo);
+  assert.equal(status, 0, stderr);
+  assert.deepEqual(commands, []);
+});
+
+test("check:affected fails when a Rust check fails", () => {
+  const repo = createRustRepo();
+  writeFiles(repo, { "crates/sigo/src/lib.rs": "// changed\n" });
+  const { status, stderr } = runWithFakeCargo(repo, { failing: "clippy" });
+  assert.notEqual(status, 0);
+  assert.match(stderr, /clippy failed/);
+});
+
+test("check:affected still prints the notice for a degraded Rust run", () => {
+  const repo = createRustRepo();
+  writeFiles(repo, { "crates/sigo/src/lib.rs": "// changed\n" });
+  const { status, stdout, stderr, commands } = runWithFakeCargo(repo, { missing: "nextest" });
+  assert.equal(status, 0, stderr);
+  assert.ok(commands.includes("test --locked -p sigo"));
+  assert.equal(stdout.match(/\[WARNING\] cargo-nextest not found/g)?.length, 1, stdout);
+});
+
 test("check:affected schedules full rust:check for scope all and scoped cargo steps for partial scope", async () => {
   const { buildAffectedSteps } = await import("./check-affected.mjs");
   const repo = createWorkspaceRepo();

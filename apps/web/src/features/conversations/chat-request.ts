@@ -14,7 +14,7 @@ export function requestKey({ reference, createdAt, turn, blockedAt }: InboxReque
   return JSON.stringify([
     reference.environmentId,
     reference.coreId,
-    reference.address,
+    reference.terminalId,
     createdAt,
     turn,
     blockedAt,

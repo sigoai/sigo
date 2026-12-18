@@ -1,4 +1,4 @@
-import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
+import { createDaemonRpcSession } from "@sigo/daemon-protocol";
 import type { LayoutNode } from "@sigo/layout/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import type { TerminalRenderer, TerminalRendererSurface } from "@sigo/terminal-renderer/client";
@@ -10,7 +10,6 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import ky from "ky";
 import { useState } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
@@ -19,10 +18,19 @@ import {
   resetEnvironmentProjectionStores,
   useEnvironmentTopology,
 } from "../environment/environment-projection.ts";
+import { environmentFeed } from "../environment/testing/environment-feed.ts";
 import { CanvasStage } from "./canvas-stage.ts";
 import { resolveWorkbench, WorkbenchContext } from "./workbench-context.ts";
 import { createWorkbenchStores, WorkbenchStoresProvider } from "./workbench-stores.tsx";
 import { PaneActions, WorkbenchTabPanel } from "./workbench-tab-panel.tsx";
+
+/** Client for fixtures whose subject never issues a typed RPC. */
+const noRpc = createDaemonRpcSession({
+  open() {
+    throw new Error("Unexpected RPC.");
+  },
+  isGateError: () => false,
+}).rpc;
 
 function createMockRenderer(): TerminalRenderer {
   return {
@@ -60,36 +68,6 @@ function createMockStage(): CanvasStage {
   return new CanvasStage(host, surface);
 }
 
-function makeStreamResponse(
-  onStart: (push: (event: EnvironmentStreamEvent) => void, close: () => void) => void,
-) {
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      onStart(
-        (event) => controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)),
-        () => controller.close(),
-      );
-    },
-  });
-  return new Response(stream, {
-    status: 200,
-    headers: { "Content-Type": "application/x-ndjson" },
-  });
-}
-
-function stubRelativeRequest() {
-  const NodeRequest = Request;
-  vi.stubGlobal(
-    "Request",
-    class extends NodeRequest {
-      constructor(input: RequestInfo | URL, init?: RequestInit) {
-        super(typeof input === "string" ? new URL(input, window.location.href) : input, init);
-      }
-    },
-  );
-}
-
 function readPanelCommits(): Map<string, number> {
   return (Reflect.get(window, "sigoPanelCommits") as Map<string, number> | undefined) ?? new Map();
 }
@@ -97,27 +75,11 @@ function readPanelCommits(): Map<string, number> {
 describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
   afterEach(() => {
     resetEnvironmentProjectionStores();
-    vi.unstubAllGlobals();
     document.body.innerHTML = "";
   });
 
   test("skips background and sibling tab panel commits on single-terminal updates and mounts frame 0 synchronously without empty-state flash", async () => {
-    stubRelativeRequest();
-    const streams: {
-      push: (event: EnvironmentStreamEvent) => void;
-      close: () => void;
-    }[] = [];
-
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname !== ENVIRONMENT_STREAM_PATH) {
-        return new Response(JSON.stringify({ error: "unexpected" }), { status: 500 });
-      }
-      return makeStreamResponse((push, close) => {
-        streams.push({ push, close });
-      });
-    };
+    const { topic, streams } = environmentFeed();
 
     const baseWorkbench = resolveWorkbench({
       host: undefined,
@@ -129,9 +91,10 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
 
     const client: EnvironmentClient = {
       target: baseWorkbench.client.target,
+      rpc: noRpc,
       connection: baseWorkbench.client.connection,
       channel: baseWorkbench.client.channel,
-      api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
+      topic,
     };
     const workbench = { ...baseWorkbench, client };
     const stage = createMockStage();
@@ -286,18 +249,18 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
             name: "Default core",
             freshness: "fresh",
             terminals: [
-              { address: "t1", name: null, title: "shell-1", state: "live" },
+              { terminalId: "t1", name: null, title: "shell-1", state: "live" },
               {
-                address: "t2",
+                terminalId: "t2",
                 name: null,
                 title: "build-job",
                 state: "finished",
                 exitCode: 2,
                 finishedAt: Date.now() - 60_000,
               },
-              { address: "t3", name: null, title: "bg-agent", state: "live" },
+              { terminalId: "t3", name: null, title: "bg-agent", state: "live" },
               {
-                address: "t4",
+                terminalId: "t4",
                 name: null,
                 title: "done-script",
                 state: "finished",
@@ -348,7 +311,7 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
       generation: 1,
       coreId: "core-1",
       freshness: "fresh",
-      upserts: [{ address: "t1", name: null, title: "nvim-1", state: "live" }],
+      upserts: [{ terminalId: "t1", name: null, title: "nvim-1", state: "live" }],
     });
     streams[0]!.push({
       kind: "delta",
@@ -356,7 +319,7 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
       generation: 1,
       coreId: "core-1",
       freshness: "fresh",
-      upserts: [{ address: "t3", name: null, title: "bg-agent-updated", state: "live" }],
+      upserts: [{ terminalId: "t3", name: null, title: "bg-agent-updated", state: "live" }],
     });
 
     await waitFor(() => {
@@ -384,13 +347,8 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
       ms !== undefined && ms > 1_000 && (Date.now() + ms) % 60_000 === 0;
     const baseNow = 10_000_000;
     vi.setSystemTime(baseNow);
-    stubRelativeRequest();
 
-    let pushStream: ((event: EnvironmentStreamEvent) => void) | undefined;
-    const mockFetch: typeof fetch = async () =>
-      makeStreamResponse((push) => {
-        pushStream = push;
-      });
+    const { topic, streams } = environmentFeed();
 
     const baseWorkbench = resolveWorkbench({
       host: undefined,
@@ -401,9 +359,10 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
     if (!baseWorkbench) throw new Error("Expected local workbench fixture");
     const client: EnvironmentClient = {
       target: baseWorkbench.client.target,
+      rpc: noRpc,
       connection: baseWorkbench.client.connection,
       channel: baseWorkbench.client.channel,
-      api: ky.create({ retry: 0, timeout: false, fetch: mockFetch }),
+      topic,
     };
     const workbench = { ...baseWorkbench, client };
     const stage = createMockStage();
@@ -488,10 +447,10 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
     );
 
     await act(async () => {
-      await vi.waitFor(() => expect(pushStream).toBeDefined());
+      await vi.waitFor(() => expect(streams).toHaveLength(1));
     });
     await act(async () => {
-      pushStream?.({
+      streams[0]!.push({
         kind: "snapshot",
         revision: 1,
         generation: 1,
@@ -518,7 +477,7 @@ describe("WorkbenchTabPanel per-pane terminal subscription isolation", () => {
               coreId: "core-m1",
               name: "devbox",
               freshness: "fresh",
-              terminals: [{ address: "tm1", name: null, title: "remote-shell", state: "live" }],
+              terminals: [{ terminalId: "tm1", name: null, title: "remote-shell", state: "live" }],
             },
           ],
         },

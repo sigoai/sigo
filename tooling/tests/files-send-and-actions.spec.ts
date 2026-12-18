@@ -8,6 +8,7 @@ import {
   type ControlRecord,
 } from "../../contexts/terminals/src/contract.ts";
 import { captureScreen, layoutRpc, startCore } from "./core-fixture.ts";
+import { emulateDesktopSecureChannel } from "./emulated-desktop-channel.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
@@ -180,7 +181,7 @@ async function observeRelayTerminal(
   coreId: string,
   address: string,
 ) {
-  const reference = { environmentId: target.environmentId, coreId, address };
+  const reference = { environmentId: target.environmentId, coreId, terminalId: address };
   const { status, channel } = await openDeviceRecords(target, device, session);
   expect(status).toBe(200);
   const records = channel!;
@@ -399,8 +400,8 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
         expect(reply.status).toBe(200);
         const directory = terminalDirectorySchema.parse(reply.body);
         coreId =
-          directory.cores.find((c) => c.terminals.some((t) => t.address === leftAddress))?.coreId ??
-          "";
+          directory.cores.find((c) => c.terminals.some((t) => t.terminalId === leftAddress))
+            ?.coreId ?? "";
         expect(coreId).not.toBe("");
       }).toPass({ timeout: 20_000 });
 
@@ -735,6 +736,7 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
       colorScheme: "dark",
     });
     const desktopPage = await desktopContext.newPage();
+    await emulateDesktopSecureChannel(desktopPage);
     await desktopPage.addInitScript(() => {
       const opened: string[] = [];
       const revealed: string[] = [];
@@ -745,16 +747,7 @@ test.describe("Files send-to-terminal, drag-to-pane, and path actions (SIGO-431)
         deviceName: "MacBook Pro",
         titleBar: "native",
         secureChannel: {
-          connect(request: string) {
-            window.postMessage(
-              {
-                sigo: "secure-channel-link",
-                request,
-                link: { kind: "websocket", origin: location.origin },
-              },
-              location.origin,
-            );
-          },
+          connect: (request: string) => Reflect.get(window, "__sigoTestSecureChannel")(request),
         },
         shortcuts: {
           sync: async () => {},

@@ -239,7 +239,7 @@ export class ScratchTerminals {
   /** Find or create the Scratch terminal for the focused terminal's Files root. */
   async summon(reference: TerminalReference, signal: AbortSignal): Promise<ScratchSummonReceipt> {
     const core = await this.#findCore(reference, signal);
-    const cwd = await resolveTerminalCwd(core, reference.address, signal);
+    const cwd = await resolveTerminalCwd(core, reference.terminalId, signal);
     if (!cwd) throw new TerminalUnavailable();
     return this.summonForCwd(core, cwd, signal);
   }
@@ -250,9 +250,9 @@ export class ScratchTerminals {
    */
   async remove(reference: TerminalReference, signal: AbortSignal): Promise<void> {
     const core = await this.#findCore(reference, signal);
-    const labels = await readTerminalLabels(core, reference.address, signal);
+    const labels = await readTerminalLabels(core, reference.terminalId, signal);
     if (!labels?.[SCRATCH_TERMINAL_LABEL]) throw new TerminalUnavailable();
-    await core.kill(reference.address, signal);
+    await core.kill(reference.terminalId, signal);
   }
 
   /**
@@ -320,7 +320,7 @@ export class ScratchTerminals {
         reference: {
           environmentId: this.#environmentId,
           coreId: core.coreId,
-          address: live.address,
+          terminalId: live.address,
         },
         root: resolved.rootPath,
         name: resolved.name,
@@ -352,7 +352,7 @@ export class ScratchTerminals {
       reference: {
         environmentId: this.#environmentId,
         coreId: core.coreId,
-        address,
+        terminalId: address,
       },
       root: resolved.rootPath,
       name: resolved.name,

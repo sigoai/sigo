@@ -79,7 +79,7 @@ export const WorkbenchPane = memo(function WorkbenchPane({
   actions,
 }: WorkbenchPaneProps) {
   const paneId = node.id;
-  const reference = { environmentId, coreId, address };
+  const reference = { environmentId, coreId, terminalId: address };
   const pane: PanePosition = { spaceId, tabId, paneId };
   // Terminal session owned by the workbench runtime (ADR-0049): this card adopts it while its Tab is shown.
   const runtimeOwned = useRuntimeOwned();

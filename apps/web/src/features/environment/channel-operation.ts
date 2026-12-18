@@ -1,22 +1,21 @@
-import { CONVERSATIONS_CHANNEL_PATH } from "@sigo/conversations/contract";
-import { FILES_CHANNEL_PATH } from "@sigo/files/contract";
 import {
   ChannelPendingTrust,
   ChannelRevoked,
   RelayCloseError,
   type ChannelManager,
-  type ChannelRead,
 } from "@sigo/relay/channel-client";
 import { RELAY_V2_CLOSE } from "@sigo/relay/contract";
+import type { Stream } from "@sigo/secure-channel";
+import { terminalRecordsStreamOptions } from "@sigo/terminals/client";
 
 import { LocalOwnerRequired, operationInput, type ChannelPortInput } from "./channel-port.ts";
 
-type Operation = Extract<ChannelPortInput, { kind: "request" | "upgrade" }>;
-type Upgrade = Awaited<ReturnType<ChannelManager["openStream"]>>;
+type TerminalRecordsCommand = Extract<ChannelPortInput, { kind: "terminal-records" }>;
 const MAX_QUEUED_BYTES = 16 * 1024 * 1024;
 const MAX_QUEUED_MESSAGES = 128;
 
-function failureCode(error: unknown) {
+/** Stable code for a channel failure, so pages can restore the typed gate error. */
+export function failureCode(error: unknown) {
   if (error instanceof ChannelRevoked) return "revoked";
   if (error instanceof LocalOwnerRequired) return "local-owner-required";
   if (error instanceof ChannelPendingTrust) return "pending-approval";
@@ -25,17 +24,18 @@ function failureCode(error: unknown) {
   return "closed";
 }
 
-export function serveChannelOperation(
-  manager: ChannelManager,
+/** Relay a pull-controlled revision-7 terminal records stream between the channel Worker and terminal Worker. */
+export function serveTerminalRecords(
+  manager: Pick<ChannelManager, "openRawStream">,
   key: string,
-  input: Operation,
+  input: TerminalRecordsCommand,
   port: MessagePort,
   ownerSignal: AbortSignal,
 ): void {
   const lifetime = new AbortController();
   const signal = AbortSignal.any([ownerSignal, lifetime.signal]);
   let body: AsyncIterator<Uint8Array<ArrayBuffer>> | undefined;
-  let upgrade: Upgrade | undefined;
+  let stream: Stream | undefined;
   let pullWaiting = false;
   let finished = false;
   let pendingBytes = 0;
@@ -47,7 +47,7 @@ export function serveChannelOperation(
     finished = true;
     signal.removeEventListener("abort", onAbort);
     lifetime.abort();
-    upgrade?.reset();
+    stream?.reset();
     if (report)
       port.postMessage(error ? { kind: "error", error: failureCode(error) } : { kind: "end" });
     port.close();
@@ -80,7 +80,7 @@ export function serveChannelOperation(
     if (!command.success) return finish(new Error("Invalid channel operation message."));
     if (command.data.kind === "cancel") return finish(undefined, false);
     if (command.data.kind === "pull") return pull();
-    if (command.data.kind !== "send" || !upgrade || input.kind !== "upgrade") return;
+    if (command.data.kind !== "send" || !stream) return;
     const bytes = new Uint8Array(command.data.bytes);
     if (
       bytes.length > input.maxMessageBytes ||
@@ -90,11 +90,11 @@ export function serveChannelOperation(
       return finish(new Error("Channel operation send queue exceeded."));
     pendingBytes += bytes.length;
     pendingMessages++;
-    const stream = upgrade;
+    const live = stream;
     sending = sending
       .then(async () => {
         signal.throwIfAborted();
-        await stream.send(bytes);
+        await live.send(bytes);
       })
       .finally(() => {
         pendingBytes -= bytes.length;
@@ -108,32 +108,13 @@ export function serveChannelOperation(
 
   void (async () => {
     signal.throwIfAborted();
-    let opened: ChannelRead;
-    if (input.kind === "request") {
-      opened = await manager.openRequest(key, input.path, input.body, {
-        signal,
-        beforeSend() {
-          port.postMessage({ kind: "sent" });
-        },
-        priority: input.priority,
-        compressible: input.priority === "metadata",
-      });
-    } else {
-      const result = await manager.openUpgrade(
-        key,
-        input.path,
-        {
-          priority: input.priority,
-          compressible:
-            input.path === FILES_CHANNEL_PATH || input.path === CONVERSATIONS_CHANNEL_PATH,
-        },
-        signal,
-      );
-      upgrade = result.stream;
-      opened = result.opened;
-    }
+    stream = await manager.openRawStream(
+      key,
+      terminalRecordsStreamOptions({ priority: "interactive-terminal" }),
+      signal,
+    );
     signal.throwIfAborted();
-    body = opened.body[Symbol.asyncIterator]();
-    port.postMessage({ kind: "head", ...opened.head });
+    body = stream.messages[Symbol.asyncIterator]();
+    port.postMessage({ kind: "open" });
   })().catch(finish);
 }

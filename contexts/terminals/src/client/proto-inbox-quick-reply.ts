@@ -1,16 +1,15 @@
 import {
-  createDaemonRpcClient,
   InboxControlHolderKind,
   InboxQuickReplyInputKind,
   InboxRequestStatus,
   InboxService,
-  type ProtoInboxAgentSummary,
-  type ProtoInboxHandlerInfo,
-  type ProtoInboxQuickReplyInput,
-  type ProtoPreviewInboxResponse,
-  type ProtoReplyInboxResponse,
+  type DaemonRpcClient,
+  type InboxAgentSummary,
+  type InboxHandlerInfo,
+  type InboxQuickReplyInput,
+  type PreviewInboxResponse,
+  type ReplyInboxResponse,
 } from "@sigo/daemon-protocol";
-import type { Session } from "@sigo/secure-channel";
 
 import type { InboxRequest } from "../inbox.ts";
 import {
@@ -41,7 +40,7 @@ function encodeProtoAgentRequest(request: InboxRequest) {
     reference: {
       environmentId: request.reference.environmentId,
       coreId: request.reference.coreId,
-      address: request.reference.address,
+      terminalId: request.reference.terminalId,
     },
     createdAt: request.createdAt,
     turn: request.turn,
@@ -59,7 +58,7 @@ function encodeProtoQuickReplyInput(input: QuickReplySend) {
   return { kind: InboxQuickReplyInputKind.KEYS, value: "", keys: [...input.keys] };
 }
 
-function decodeProtoAgentSummary(summary: ProtoInboxAgentSummary | undefined): InboxAgent | null {
+function decodeProtoAgentSummary(summary: InboxAgentSummary | undefined): InboxAgent | null {
   if (!summary) return null;
   return {
     state: mapAgentStateFromProto(summary.state),
@@ -69,7 +68,7 @@ function decodeProtoAgentSummary(summary: ProtoInboxAgentSummary | undefined): I
 }
 
 function decodeProtoQuickReplyInput(
-  input: ProtoInboxQuickReplyInput | undefined,
+  input: InboxQuickReplyInput | undefined,
 ): QuickReplyInput | null {
   if (!input) return null;
   if (input.kind === InboxQuickReplyInputKind.KEY && isQuickReplyKey(input.value)) {
@@ -81,7 +80,7 @@ function decodeProtoQuickReplyInput(
   return null;
 }
 
-function decodeProtoHandlerInfo(info: ProtoInboxHandlerInfo | undefined): InboxHandler | null {
+function decodeProtoHandlerInfo(info: InboxHandlerInfo | undefined): InboxHandler | null {
   if (!info || !info.holder) return null;
   const holder =
     info.holder.kind === InboxControlHolderKind.DEVICE
@@ -107,7 +106,7 @@ function decodeStaleStatus(status: InboxRequestStatus): StaleRequestStatus {
   }
 }
 
-export function decodeProtoInboxPreview(response: ProtoPreviewInboxResponse): InboxPreview {
+export function decodeProtoInboxPreview(response: PreviewInboxResponse): InboxPreview {
   if (response.status === InboxRequestStatus.CURRENT) {
     const permission = mapPermissionPromptFromProto(response.permission);
     return inboxPreviewSchema.parse({
@@ -124,7 +123,7 @@ export function decodeProtoInboxPreview(response: ProtoPreviewInboxResponse): In
   });
 }
 
-export function decodeProtoInboxReplyResult(response: ProtoReplyInboxResponse): InboxReplyResult {
+export function decodeProtoInboxReplyResult(response: ReplyInboxResponse): InboxReplyResult {
   if (response.status === InboxRequestStatus.SENT) {
     return inboxReplyResultSchema.parse({
       status: "sent",
@@ -140,13 +139,12 @@ export function decodeProtoInboxReplyResult(response: ProtoReplyInboxResponse): 
 
 /** Verify a blocked Inbox request and return trailing lines via `InboxService/PreviewInbox`. */
 export async function previewProtoInbox(
-  session: Session,
+  rpc: DaemonRpcClient,
   request: InboxRequest,
   signal?: AbortSignal,
 ): Promise<InboxPreview> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    const response = await client.unary(
+    const response = await rpc.unary(
       InboxService.method.previewInbox,
       { request: encodeProtoAgentRequest(request) },
       signal ? { signal, priority: "control" } : { priority: "control" },
@@ -154,21 +152,18 @@ export async function previewProtoInbox(
     return decodeProtoInboxPreview(response);
   } catch (error) {
     mapInboxRpcError(error);
-  } finally {
-    client.dispose();
   }
 }
 
 /** Verify a blocked Inbox request and send an allowlisted Quick reply via `InboxService/ReplyInbox`. */
 export async function replyProtoInbox(
-  session: Session,
+  rpc: DaemonRpcClient,
   request: InboxRequest,
   input: QuickReplySend,
   signal?: AbortSignal,
 ): Promise<InboxReplyResult> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    const response = await client.unary(
+    const response = await rpc.unary(
       InboxService.method.replyInbox,
       {
         request: encodeProtoAgentRequest(request),
@@ -179,7 +174,5 @@ export async function replyProtoInbox(
     return decodeProtoInboxReplyResult(response);
   } catch (error) {
     mapInboxRpcError(error);
-  } finally {
-    client.dispose();
   }
 }

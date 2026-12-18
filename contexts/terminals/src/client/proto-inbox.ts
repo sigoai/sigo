@@ -1,45 +1,19 @@
-import {
-  createDaemonRpcClient,
-  InboxService,
-  type ProtoStreamInboxResponse,
-} from "@sigo/daemon-protocol";
-import { openLocalSession, type Carrier, type Session } from "@sigo/secure-channel";
+import { InboxService, type DaemonRpcClient } from "@sigo/daemon-protocol";
 
+import type { InboxEntryIdentity, TerminalInbox } from "../inbox.ts";
+import type { OperationApproval, OperationApprovalDecision } from "../operation-approval.ts";
 import {
-  applyInboxEvent,
-  extendedInboxMarkRequestSchema,
-  type InboxCursor,
-  type InboxEntryIdentity,
-  type InboxEvent,
-  type TerminalInbox,
-} from "../inbox.ts";
-import {
-  OPERATION_APPROVAL_PATH,
-  operationApprovalDecisionSchema,
-  type OperationApproval,
-  type OperationApprovalDecision,
-} from "../operation-approval.ts";
-import { inboxPreviewRequestSchema, inboxReplyRequestSchema } from "../quick-reply.ts";
-import {
-  decodeProtoInboxEvent,
   decodeProtoInboxSnapshot,
   decodeProtoOperationApproval,
   encodeProtoInboxEntryIdentity,
   encodeProtoInboxMarkAction,
   encodeProtoOperationApprovalDecision,
   mapInboxRpcError,
-  ProtoInboxControlDeniedError,
   ProtoInboxCoreUnavailableError,
-  ProtoInboxInvalidRequestError,
-  ProtoInboxOutcomeUnknownError,
   ProtoInboxRequestUnavailableError,
-  ProtoInboxSessionEndedError,
-  ProtoInboxUnauthorizedError,
   type ExtendedInboxMarkAction,
 } from "./proto-inbox-codec.ts";
-import { previewProtoInbox, replyProtoInbox } from "./proto-inbox-quick-reply.ts";
 
-export { createProtoLoopbackInboxCarrier } from "./proto-inbox-carrier.ts";
 export {
   decodeProtoInboxEntry,
   decodeProtoInboxEvent,
@@ -48,9 +22,6 @@ export {
   encodeProtoInboxEntryIdentity,
   encodeProtoInboxMarkAction,
   encodeProtoOperationApprovalDecision,
-  INBOX_CORE_UNAVAILABLE_DOMAIN_CODE,
-  INBOX_REQUEST_UNAVAILABLE_DOMAIN_CODE,
-  INBOX_SESSION_ENDED_DOMAIN_CODE,
   ProtoInboxControlDeniedError,
   ProtoInboxCoreUnavailableError,
   ProtoInboxInvalidRequestError,
@@ -67,22 +38,21 @@ export {
   replyProtoInbox,
 } from "./proto-inbox-quick-reply.ts";
 export {
-  acceptProtoEarlyInboxTopic,
   decodeProtoDisplaySnapshot,
-  openProtoInboxDisplayChannelRead,
-  streamProtoInboxDisplayEvents,
-  streamProtoInboxTopic,
+  inboxChannelTopic,
+  streamProtoInboxDisplay,
+  streamProtoInboxEvents,
   type ProtoInboxDisplayEvent,
+  type StreamProtoInboxOptions,
 } from "./proto-inbox-topics.ts";
 
 /** Fetch the current decorated Inbox snapshot via `InboxService/GetInbox`. */
 export async function getProtoInbox(
-  session: Session,
+  rpc: DaemonRpcClient,
   signal?: AbortSignal,
 ): Promise<TerminalInbox> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    const response = await client.unary(
+    const response = await rpc.unary(
       InboxService.method.getInbox,
       {},
       signal ? { signal, priority: "metadata" } : { priority: "metadata" },
@@ -91,21 +61,18 @@ export async function getProtoInbox(
     return decodeProtoInboxSnapshot(response.inbox);
   } catch (error) {
     mapInboxRpcError(error);
-  } finally {
-    client.dispose();
   }
 }
 
 /** Record an Inbox mark (read, unread, snooze, mute, unmute, pin, unpin) via `InboxService/MarkInbox`. */
 export async function markProtoInbox(
-  session: Session,
+  rpc: DaemonRpcClient,
   entry: InboxEntryIdentity,
   action: ExtendedInboxMarkAction,
   signal?: AbortSignal,
 ): Promise<{ readonly marked: true }> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    await client.unary(
+    await rpc.unary(
       InboxService.method.markInbox,
       {
         action: encodeProtoInboxMarkAction(action),
@@ -116,159 +83,18 @@ export async function markProtoInbox(
     return { marked: true };
   } catch (error) {
     mapInboxRpcError(error);
-  } finally {
-    client.dispose();
-  }
-}
-
-export interface StreamProtoInboxOptions {
-  readonly early?: boolean;
-  readonly enableResume?: boolean;
-  readonly resumeCursor?: InboxCursor;
-  readonly earlyTimeoutMs?: number;
-}
-
-/**
- * Subscribe to `InboxService/StreamInbox` events over an established mux `Session`.
- *
- * When `options.early` is true (and no `resumeCursor` is provided), listens for a server-initiated
- * early-subscribe push stream (even stream ID) and falls back cleanly to a client-initiated
- * `StreamInbox` RPC if no early push arrives within `earlyTimeoutMs`.
- */
-export async function* streamProtoInboxEvents(
-  session: Session,
-  signal: AbortSignal,
-  options: StreamProtoInboxOptions = {},
-): AsyncGenerator<InboxEvent, void, undefined> {
-  const useEarly = options.early === true && !options.resumeCursor;
-  const client = createDaemonRpcClient(session, { acceptServerStreams: useEarly });
-  try {
-    if (useEarly) {
-      let pushMessages: AsyncIterable<ProtoStreamInboxResponse> | undefined;
-      let resolvePush: ((messages: AsyncIterable<ProtoStreamInboxResponse>) => void) | undefined;
-      const pushPromise = new Promise<AsyncIterable<ProtoStreamInboxResponse>>((resolve) => {
-        resolvePush = resolve;
-      });
-      const off = client.onServerStream(InboxService.method.streamInbox, (messages) => {
-        if (!pushMessages) {
-          pushMessages = messages;
-          resolvePush?.(messages);
-        }
-      });
-      const timeoutMs = options.earlyTimeoutMs ?? 400;
-      const picked = await new Promise<
-        { kind: "push"; messages: AsyncIterable<ProtoStreamInboxResponse> } | { kind: "timeout" }
-      >((resolve, reject) => {
-        if (signal.aborted) {
-          reject(signal.reason);
-          return;
-        }
-        const onAbort = () => {
-          clearTimeout(timer);
-          reject(signal.reason);
-        };
-        const timer = setTimeout(() => {
-          signal.removeEventListener("abort", onAbort);
-          resolve({ kind: "timeout" });
-        }, timeoutMs);
-        signal.addEventListener("abort", onAbort, { once: true });
-        void pushPromise.then((messages) => {
-          clearTimeout(timer);
-          signal.removeEventListener("abort", onAbort);
-          resolve({ kind: "push", messages });
-        });
-      });
-      off();
-      if (picked.kind === "push") {
-        const iterator = picked.messages[Symbol.asyncIterator]();
-        const abortCleanup = () => {
-          void iterator.return?.();
-        };
-        signal.addEventListener("abort", abortCleanup, { once: true });
-        try {
-          while (!signal.aborted) {
-            const next = await iterator.next();
-            if (next.done) break;
-            const decoded = decodeProtoInboxEvent(next.value);
-            if (decoded) yield decoded;
-          }
-        } finally {
-          signal.removeEventListener("abort", abortCleanup);
-        }
-        return;
-      }
-    }
-
-    const request = {
-      enableResume: options.enableResume ?? Boolean(options.resumeCursor),
-      ...(options.resumeCursor && {
-        resumeCursor: {
-          id: options.resumeCursor.id,
-          seq: options.resumeCursor.seq,
-        },
-      }),
-    };
-    for await (const raw of client.serverStream(InboxService.method.streamInbox, request, {
-      signal,
-      priority: "metadata",
-    })) {
-      const decoded = decodeProtoInboxEvent(raw);
-      if (decoded) yield decoded;
-    }
-  } catch (error) {
-    if (signal.aborted) throw signal.reason;
-    mapInboxRpcError(error);
-  } finally {
-    client.dispose();
-  }
-}
-
-/** Open a local mux session on `openCarrier` and yield applied `TerminalInbox` snapshots. */
-export async function* openProtoInboxStream(
-  openCarrier: (signal: AbortSignal) => Carrier | Promise<Carrier>,
-  signal: AbortSignal,
-  options: StreamProtoInboxOptions = {},
-): AsyncGenerator<TerminalInbox, void, undefined> {
-  const carrier = await openCarrier(signal);
-  const session = await openLocalSession(carrier, "initiator");
-  let current: TerminalInbox | undefined;
-  try {
-    for await (const event of streamProtoInboxEvents(session, signal, options)) {
-      current = applyInboxEvent(current, event);
-      yield current;
-    }
-  } finally {
-    session.close();
-  }
-}
-
-/** Open a short-lived local mux session on `openCarrier` and send `InboxService/MarkInbox`. */
-export async function requestProtoInboxMark(
-  openCarrier: (signal: AbortSignal) => Carrier | Promise<Carrier>,
-  entry: InboxEntryIdentity,
-  action: ExtendedInboxMarkAction,
-  signal?: AbortSignal,
-): Promise<{ readonly marked: true }> {
-  const active = signal ?? new AbortController().signal;
-  const carrier = await openCarrier(active);
-  const session = await openLocalSession(carrier, "initiator");
-  try {
-    return await markProtoInbox(session, entry, action, signal);
-  } finally {
-    session.close();
   }
 }
 
 /** Approve or decline a pending Operation Approval Request via `InboxService/DecideOperationApproval`. */
 export async function decideProtoOperationApproval(
-  session: Session,
+  rpc: DaemonRpcClient,
   requestId: string,
   decision: OperationApprovalDecision,
   signal?: AbortSignal,
 ): Promise<OperationApproval> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
-    const response = await client.unary(
+    const response = await rpc.unary(
       InboxService.method.decideOperationApproval,
       {
         requestId,
@@ -280,105 +106,5 @@ export async function decideProtoOperationApproval(
     return decodeProtoOperationApproval(response.approval);
   } catch (error) {
     mapInboxRpcError(error);
-  } finally {
-    client.dispose();
-  }
-}
-
-export interface ProtoInboxHttpReply {
-  readonly status: number;
-  readonly body: unknown;
-}
-
-/**
- * Dispatch unary Inbox channel routes (`/api/inbox`, `/api/inbox/mark`, `/api/inbox/preview`,
- * `/api/inbox/reply`, `/api/inbox/approval`) onto `InboxService` over a live mux `Session`
- * (used by Mobile and Web `proto` builds; ADR-0007, ADR-0072).
- */
-export async function callProtoInboxChannelRoute(
-  session: Session,
-  path: string,
-  body: unknown,
-  signal?: AbortSignal,
-): Promise<ProtoInboxHttpReply | undefined> {
-  if (
-    path !== "/api/inbox" &&
-    path !== "/api/inbox/mark" &&
-    path !== "/api/inbox/preview" &&
-    path !== "/api/inbox/reply" &&
-    path !== OPERATION_APPROVAL_PATH
-  ) {
-    return undefined;
-  }
-  try {
-    if (path === "/api/inbox") {
-      return { status: 200, body: await getProtoInbox(session, signal) };
-    }
-    if (path === "/api/inbox/preview") {
-      const parsed = inboxPreviewRequestSchema.safeParse(body);
-      if (!parsed.success) {
-        return { status: 400, body: { error: "invalid_request" } };
-      }
-      return { status: 200, body: await previewProtoInbox(session, parsed.data.request, signal) };
-    }
-    if (path === "/api/inbox/reply") {
-      const parsed = inboxReplyRequestSchema.safeParse(body);
-      if (!parsed.success) {
-        return { status: 400, body: { error: "invalid_request" } };
-      }
-      return {
-        status: 200,
-        body: await replyProtoInbox(session, parsed.data.request, parsed.data.input, signal),
-      };
-    }
-    if (path === OPERATION_APPROVAL_PATH) {
-      const candidate =
-        typeof body === "object" && body !== null && "approval" in body ? body.approval : body;
-      const parsed = operationApprovalDecisionSchema.safeParse(candidate);
-      if (!parsed.success) {
-        return { status: 400, body: { error: "invalid_request" } };
-      }
-      return {
-        status: 200,
-        body: await decideProtoOperationApproval(
-          session,
-          parsed.data.requestId,
-          parsed.data.decision,
-          signal,
-        ),
-      };
-    }
-    const parsed =
-      typeof body === "object" && body !== null && "mark" in body
-        ? extendedInboxMarkRequestSchema.safeParse(body.mark)
-        : undefined;
-    if (!parsed?.success) {
-      return { status: 400, body: { error: "invalid_request" } };
-    }
-    const result = await markProtoInbox(session, parsed.data.entry, parsed.data.action, signal);
-    return { status: 200, body: result };
-  } catch (error) {
-    if (error instanceof ProtoInboxOutcomeUnknownError) {
-      return { status: 504, body: { error: "outcome_unknown", outcomeUnknown: true } };
-    }
-    if (error instanceof ProtoInboxSessionEndedError) {
-      return { status: 410, body: { error: "session_ended" } };
-    }
-    if (error instanceof ProtoInboxRequestUnavailableError) {
-      return { status: 404, body: { error: "request_unavailable" } };
-    }
-    if (error instanceof ProtoInboxCoreUnavailableError) {
-      return { status: 503, body: { error: "core_unavailable" } };
-    }
-    if (error instanceof ProtoInboxInvalidRequestError) {
-      return { status: 400, body: { error: "invalid_request" } };
-    }
-    if (error instanceof ProtoInboxControlDeniedError) {
-      return { status: 403, body: { error: "control_denied" } };
-    }
-    if (error instanceof ProtoInboxUnauthorizedError) {
-      return { status: 401, body: { error: "session_required" } };
-    }
-    throw error;
   }
 }

@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 use thiserror::Error;
 
 /// Errors surfaced by `sigo-store` operations.
@@ -53,5 +54,34 @@ impl StoreError {
                         rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase
                     )
             )
+    }
+}
+
+impl IntoDomainError for StoreError {
+    fn into_domain_error(self) -> DomainError {
+        let (kind, code) = if self.is_corrupt() {
+            (ErrorKind::Internal, codes::STORE_CORRUPT)
+        } else if self.is_sqlite_busy() {
+            (ErrorKind::Unavailable, codes::STORE_BUSY)
+        } else {
+            match &self {
+                Self::Io(_) | Self::Sqlite(_) | Self::Corrupt { .. } => {
+                    (ErrorKind::Internal, codes::INTERNAL_ERROR)
+                }
+                Self::InvalidPermissions { .. } => (
+                    ErrorKind::FailedPrecondition,
+                    codes::STORE_PERMISSIONS_INVALID,
+                ),
+                Self::MigrationRehearsalFailed { .. } => {
+                    (ErrorKind::Internal, codes::STORE_MIGRATION_FAILED)
+                }
+                Self::WriterClosed => (ErrorKind::Unavailable, codes::STORE_CLOSED),
+                Self::LockUnidentified => (
+                    ErrorKind::FailedPrecondition,
+                    codes::INSTANCE_LOCK_UNIDENTIFIED,
+                ),
+            }
+        };
+        DomainError::new(kind, code, self.to_string())
     }
 }

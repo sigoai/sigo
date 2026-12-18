@@ -266,8 +266,8 @@ export const connectRelay: ScopeConnect = (scope, read, mark, enrollment) => {
                 if (status.state === "expired") expired = true;
               },
             };
-            const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
-            return beginProtoChannelGrant(grantOptions, active);
+            const { beginGrantEnrollment } = await import("@sigo/environment/device-enrollment");
+            return beginGrantEnrollment(grantOptions, active);
           },
         }),
       });
@@ -357,15 +357,13 @@ export function localConnect(
     }
     const owner = binding.owners.values().next().value;
     if (!owner) throw new Error("Missing Local owner attachment.");
-    const { reply, port } = await requestOwner(owner, { kind: "local-carrier" }, signal);
-    if (port) return openLocalChannel(createLocalPortChannelCarrier(port, signal));
-    if (reply.kind === "local-carrier" && reply.origin)
-      return openLocalChannel(createLoopbackChannelCarrier(new URL(reply.origin), signal));
-    if (reply.kind === "local-carrier" && reply.updateRequired)
-      throw new RelayCloseError(
-        RELAY_V2_CLOSE.environment_update_required,
-        "environment_update_required",
-      );
+    const { port } = await requestOwner(owner, { kind: "local-carrier" }, signal);
+    if (port) {
+      return {
+        ...(await openLocalChannel(createLocalPortChannelCarrier(port, signal))),
+        heartbeat: false,
+      };
+    }
     throw new Error("The Local owner carrier is unavailable.");
   };
 }

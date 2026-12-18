@@ -10,10 +10,9 @@ import {
   createProto,
   DaemonDescriptorSchema,
   DaemonRpcError,
+  DOMAIN_CODES,
   EnvironmentService,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
@@ -210,15 +209,17 @@ describe("DesktopUnixDaemonConnection", () => {
     const conn = new DesktopUnixDaemonConnection({
       stateDirectory: stateDir,
       appVersion: "1.0.0",
-      silentReconnectGraceMs: 5_000,
+      graceMs: 5_000,
     });
     cleanups.push(() => conn.close());
 
     const servingChanges: boolean[] = [];
     let reconnects = 0;
-    conn.onServingChange((serving) => servingChanges.push(serving));
-    conn.onReconnect(() => {
-      reconnects += 1;
+    conn.onStateChange(() => {
+      if (servingChanges.at(-1) !== conn.serving) servingChanges.push(conn.serving);
+    });
+    conn.onStateChange(({ status }, previous) => {
+      if (status === "connected" && previous.status === "reconnecting") reconnects += 1;
     });
     conn.start();
 
@@ -247,10 +248,34 @@ describe("DesktopUnixDaemonConnection", () => {
     expect(servingChanges).toEqual([true]);
   });
 
+  it("retries a hello that exceeds its RPC deadline", async () => {
+    const stateDir = makeTempDir("sigo-deadline");
+    let hellos = 0;
+    const mock = await startMockUnixDaemon(stateDir, (rpc) => {
+      rpc.handleUnary(EnvironmentService.method.hello, () => {
+        hellos += 1;
+        if (hellos === 1) return new Promise(() => {});
+        return { protocolVersion: 1, appVersion: "1.0.0", features: [], degraded: [] };
+      });
+    });
+    cleanups.push(() => mock.stop());
+
+    const conn = new DesktopUnixDaemonConnection({
+      stateDirectory: stateDir,
+      appVersion: "1.0.0",
+      rpcDeadlineMs: 200,
+    });
+    cleanups.push(() => conn.close());
+
+    const hello = await conn.hello(AbortSignal.timeout(4_000));
+    expect(hello.raw.protocolVersion).toBe(1);
+    expect(hellos).toBeGreaterThanOrEqual(2);
+  });
+
   it("propagates update_client and update_daemon immediately without retrying", async () => {
     for (const { domainCode, expectedAction } of [
-      { domainCode: UPDATE_CLIENT_DOMAIN_CODE, expectedAction: "update_client" },
-      { domainCode: UPDATE_DAEMON_DOMAIN_CODE, expectedAction: "update_daemon" },
+      { domainCode: DOMAIN_CODES.UPDATE_CLIENT, expectedAction: "update_client" },
+      { domainCode: DOMAIN_CODES.UPDATE_DAEMON, expectedAction: "update_daemon" },
     ] as const) {
       const stateDir = makeTempDir("sigo-upd");
       const mock = await startMockUnixDaemon(stateDir, (rpc) => {
@@ -291,15 +316,17 @@ describe("DesktopUnixDaemonConnection", () => {
       const conn = new DesktopUnixDaemonConnection({
         stateDirectory: stateDir,
         appVersion: "0.1.0",
-        silentReconnectGraceMs: 10_000,
+        graceMs: 10_000,
       });
       cleanups.push(() => conn.close());
 
       const servingChanges: boolean[] = [];
       let reconnects = 0;
-      conn.onServingChange((serving) => servingChanges.push(serving));
-      conn.onReconnect(() => {
-        reconnects += 1;
+      conn.onStateChange(() => {
+        if (servingChanges.at(-1) !== conn.serving) servingChanges.push(conn.serving);
+      });
+      conn.onStateChange(({ status }, previous) => {
+        if (status === "connected" && previous.status === "reconnecting") reconnects += 1;
       });
       conn.start();
 

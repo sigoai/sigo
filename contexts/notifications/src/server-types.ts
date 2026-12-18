@@ -165,8 +165,8 @@ export const ALERT_TIERS: Record<
   done: { interruptionLevel: "passive", priority: "normal" },
 };
 
-export function referenceKey({ environmentId, coreId, address }: TerminalReference): string[] {
-  return [environmentId, coreId, address];
+export function referenceKey({ environmentId, coreId, terminalId }: TerminalReference): string[] {
+  return [environmentId, coreId, terminalId];
 }
 
 export function sameReference(a: TerminalReference, b: TerminalReference): boolean {
@@ -209,8 +209,8 @@ export interface Alert {
 }
 
 export function baseAlert(entry: InboxEntry): Alert | undefined {
-  if (entry.state === "blocked") {
-    // Blocked entries without full request identity cannot be verified; do not push.
+  if (entry.state === "needs_you") {
+    // Needs-you entries without full request identity cannot be verified; do not push.
     if (!entry.request) return;
     return { state: "blocked", key: requestKey(entry.request), target: entry.request };
   }

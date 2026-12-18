@@ -1,14 +1,14 @@
 {
-  "description": "Inbox ordering and grouping (contexts/terminals/src/inbox.ts, inbox-arrangement.ts). Entries are full InboxEntry values; outputs name entries as `coreId:address`. Ties sort by String.prototype.localeCompare (ICU root collation) of the JSON array [environmentId, coreId, address], not by code points.",
+  "description": "Inbox ordering and grouping (contexts/terminals/src/inbox.ts, inbox-arrangement.ts). Entries are full InboxEntry values; outputs name entries as `coreId:terminalId`. Ties sort by String.prototype.localeCompare (ICU root collation) of the JSON array [environmentId, coreId, terminalId], not by code points.",
   "groups": [
     {
-      "state": "idle",
+      "state": "needs_you",
       "turn": 3,
       "seen": null,
-      "group": "idle"
+      "group": "attention"
     },
     {
-      "state": "working",
+      "state": "in_progress",
       "turn": 3,
       "seen": null,
       "group": "active"
@@ -20,10 +20,10 @@
       "group": "done"
     },
     {
-      "state": "blocked",
+      "state": "idle",
       "turn": 3,
       "seen": null,
-      "group": "attention"
+      "group": "idle"
     },
     {
       "state": "error",
@@ -68,13 +68,13 @@
       "group": "idle"
     },
     {
-      "state": "blocked",
+      "state": "needs_you",
       "turn": 3,
       "seen": 3,
       "group": "attention"
     },
     {
-      "state": "working",
+      "state": "in_progress",
       "turn": 3,
       "seen": 3,
       "group": "active"
@@ -86,7 +86,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t-idle"
+          "terminalId": "t-idle"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -112,11 +112,11 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t-working-old"
+          "terminalId": "t-working-old"
         },
         "createdAt": 1000,
         "group": "active",
-        "state": "working",
+        "state": "in_progress",
         "title": "Agent t-working-old",
         "agent": "claude",
         "kind": null,
@@ -138,11 +138,11 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t-working-new"
+          "terminalId": "t-working-new"
         },
         "createdAt": 1000,
         "group": "active",
-        "state": "working",
+        "state": "in_progress",
         "title": "Agent t-working-new",
         "agent": "claude",
         "kind": null,
@@ -164,11 +164,11 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t-blocked"
+          "terminalId": "t-blocked"
         },
         "createdAt": 1000,
         "group": "attention",
-        "state": "blocked",
+        "state": "needs_you",
         "title": "Agent t-blocked",
         "agent": "claude",
         "kind": "permission",
@@ -190,7 +190,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t-error"
+          "terminalId": "t-error"
         },
         "createdAt": 1000,
         "group": "attention",
@@ -216,7 +216,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t-done"
+          "terminalId": "t-done"
         },
         "createdAt": 1000,
         "group": "done",
@@ -242,11 +242,11 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t-null-since"
+          "terminalId": "t-null-since"
         },
         "createdAt": 1000,
         "group": "active",
-        "state": "working",
+        "state": "in_progress",
         "title": "Agent t-null-since",
         "agent": "claude",
         "kind": null,
@@ -268,11 +268,11 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t-created-late"
+          "terminalId": "t-created-late"
         },
         "createdAt": 2000,
         "group": "active",
-        "state": "working",
+        "state": "in_progress",
         "title": "Agent t-created-late",
         "agent": "claude",
         "kind": null,
@@ -294,11 +294,11 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t-created-null"
+          "terminalId": "t-created-null"
         },
         "createdAt": null,
         "group": "active",
-        "state": "working",
+        "state": "in_progress",
         "title": "Agent t-created-null",
         "agent": "claude",
         "kind": null,
@@ -320,11 +320,11 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-b",
-          "address": "t-working-new"
+          "terminalId": "t-working-new"
         },
         "createdAt": 1000,
         "group": "active",
-        "state": "working",
+        "state": "in_progress",
         "title": "Agent t-working-new",
         "agent": "claude",
         "kind": null,
@@ -362,7 +362,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t10"
+          "terminalId": "t10"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -388,7 +388,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t9"
+          "terminalId": "t9"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -414,7 +414,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "T2"
+          "terminalId": "T2"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -440,7 +440,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "t1"
+          "terminalId": "t1"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -466,7 +466,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "_a"
+          "terminalId": "_a"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -492,7 +492,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "a"
+          "terminalId": "a"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -518,7 +518,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "B"
+          "terminalId": "B"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -544,7 +544,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "b-1"
+          "terminalId": "b-1"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -570,7 +570,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "b_1"
+          "terminalId": "b_1"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -596,7 +596,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "é"
+          "terminalId": "é"
         },
         "createdAt": 1000,
         "group": "idle",
@@ -641,7 +641,7 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "t1"
+            "terminalId": "t1"
           },
           "createdAt": 1000,
           "group": "idle",
@@ -667,11 +667,11 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "t2"
+            "terminalId": "t2"
           },
           "createdAt": 1000,
           "group": "active",
-          "state": "working",
+          "state": "in_progress",
           "title": "Agent t2",
           "agent": "claude",
           "kind": null,
@@ -693,7 +693,7 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "t3"
+            "terminalId": "t3"
           },
           "createdAt": 1000,
           "group": "done",
@@ -719,11 +719,11 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "t4"
+            "terminalId": "t4"
           },
           "createdAt": 1000,
           "group": "attention",
-          "state": "blocked",
+          "state": "needs_you",
           "title": "Agent t4",
           "agent": "claude",
           "kind": "permission",
@@ -789,7 +789,7 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "root-a"
+            "terminalId": "root-a"
           },
           "createdAt": 1000,
           "group": "idle",
@@ -815,11 +815,11 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "help-a1"
+            "terminalId": "help-a1"
           },
           "createdAt": 1000,
           "group": "active",
-          "state": "working",
+          "state": "in_progress",
           "title": "Agent help-a1",
           "agent": "claude",
           "kind": null,
@@ -830,7 +830,7 @@
           "parent": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "root-a"
+            "terminalId": "root-a"
           },
           "detached": true,
           "cwd": null,
@@ -846,7 +846,7 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "help-a2"
+            "terminalId": "help-a2"
           },
           "createdAt": 1000,
           "group": "done",
@@ -861,7 +861,7 @@
           "parent": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "root-a"
+            "terminalId": "root-a"
           },
           "detached": true,
           "cwd": null,
@@ -877,7 +877,7 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "root-b"
+            "terminalId": "root-b"
           },
           "createdAt": 1000,
           "group": "done",
@@ -903,11 +903,11 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "help-b1"
+            "terminalId": "help-b1"
           },
           "createdAt": 1000,
           "group": "active",
-          "state": "working",
+          "state": "in_progress",
           "title": "Agent help-b1",
           "agent": "claude",
           "kind": null,
@@ -918,7 +918,7 @@
           "parent": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "root-b"
+            "terminalId": "root-b"
           },
           "cwd": null,
           "request": null,
@@ -933,11 +933,11 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "help-b2"
+            "terminalId": "help-b2"
           },
           "createdAt": 1000,
           "group": "attention",
-          "state": "blocked",
+          "state": "needs_you",
           "title": "Agent help-b2",
           "agent": "claude",
           "kind": "permission",
@@ -948,7 +948,7 @@
           "parent": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "help-b1"
+            "terminalId": "help-b1"
           },
           "detached": true,
           "cwd": null,
@@ -964,7 +964,7 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "root-c"
+            "terminalId": "root-c"
           },
           "createdAt": 1000,
           "group": "attention",
@@ -1044,17 +1044,17 @@
     },
     {
       "name": "orphans-and-cores",
-      "description": "A helper whose parent is absent shows as a root only when it owns a Pane; parents match on the full reference, so a same address on another core is not a parent.",
+      "description": "A helper whose parent is absent shows as a root only when it owns a Pane; parents match on the full reference, so a same terminalId on another core is not a parent.",
       "entries": [
         {
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "orphan-pane"
+            "terminalId": "orphan-pane"
           },
           "createdAt": 1000,
           "group": "active",
-          "state": "working",
+          "state": "in_progress",
           "title": "Agent orphan-pane",
           "agent": "claude",
           "kind": null,
@@ -1065,7 +1065,7 @@
           "parent": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "gone"
+            "terminalId": "gone"
           },
           "cwd": null,
           "request": null,
@@ -1080,11 +1080,11 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "orphan-detached"
+            "terminalId": "orphan-detached"
           },
           "createdAt": 1000,
           "group": "attention",
-          "state": "blocked",
+          "state": "needs_you",
           "title": "Agent orphan-detached",
           "agent": "claude",
           "kind": "permission",
@@ -1095,7 +1095,7 @@
           "parent": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "gone"
+            "terminalId": "gone"
           },
           "detached": true,
           "cwd": null,
@@ -1111,7 +1111,7 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "root"
+            "terminalId": "root"
           },
           "createdAt": 1000,
           "group": "idle",
@@ -1137,11 +1137,11 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-b",
-            "address": "child"
+            "terminalId": "child"
           },
           "createdAt": 1000,
           "group": "active",
-          "state": "working",
+          "state": "in_progress",
           "title": "Agent child",
           "agent": "claude",
           "kind": null,
@@ -1152,7 +1152,7 @@
           "parent": {
             "environmentId": "env-1",
             "coreId": "core-b",
-            "address": "root"
+            "terminalId": "root"
           },
           "cwd": null,
           "request": null,
@@ -1167,7 +1167,7 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-b",
-            "address": "root"
+            "terminalId": "root"
           },
           "createdAt": 1000,
           "group": "done",
@@ -1193,11 +1193,11 @@
           "reference": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "child"
+            "terminalId": "child"
           },
           "createdAt": 1000,
           "group": "attention",
-          "state": "blocked",
+          "state": "needs_you",
           "title": "Agent child",
           "agent": "claude",
           "kind": "permission",
@@ -1208,7 +1208,7 @@
           "parent": {
             "environmentId": "env-1",
             "coreId": "core-a",
-            "address": "root"
+            "terminalId": "root"
           },
           "cwd": null,
           "request": null,
@@ -1294,11 +1294,11 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "s1"
+          "terminalId": "s1"
         },
         "createdAt": 1000,
         "group": "attention",
-        "state": "blocked",
+        "state": "needs_you",
         "title": "Agent s1",
         "agent": "claude",
         "kind": "permission",
@@ -1320,11 +1320,11 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "s2"
+          "terminalId": "s2"
         },
         "createdAt": 1000,
         "group": "active",
-        "state": "working",
+        "state": "in_progress",
         "title": "Agent s2",
         "agent": "claude",
         "kind": null,
@@ -1346,7 +1346,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-a",
-          "address": "s3"
+          "terminalId": "s3"
         },
         "createdAt": 1000,
         "group": "attention",

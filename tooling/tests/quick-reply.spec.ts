@@ -122,8 +122,8 @@ test("快速回复逐字节送达当前请求；过期请求不送达并说明�
         expect(reply.status).toBe(200);
         const entry = terminalInboxSchema
           .parse(reply.body)
-          .entries.find(({ reference }) => reference.address === address);
-        request = entry?.state === "blocked" ? entry.request : undefined;
+          .entries.find(({ reference }) => reference.terminalId === address);
+        request = entry?.state === "needs_you" ? entry.request : undefined;
         expect(request).toBeTruthy();
         // The projection may still reflect the previous blocked state: wait until the new request's identity appears.
         expect(request!.blockedAt).not.toBe(previous?.blockedAt);
@@ -146,7 +146,7 @@ test("快速回复逐字节送达当前请求；过期请求不送达并说明�
     const preview = await call(phone, phoneSession, "/api/inbox/preview", { request: first });
     expect(preview.status).toBe(200);
     const shown = inboxPreviewSchema.parse(preview.body);
-    expect(shown).toMatchObject({ status: "current", agent: { state: "blocked" } });
+    expect(shown).toMatchObject({ status: "current", agent: { state: "needs_you" } });
     expect(shown.status === "current" && shown.tail).toEqual(
       expect.arrayContaining(["? 要继续推送吗？", "  1 推送", "  2 先等等"]),
     );
@@ -186,27 +186,48 @@ test("快速回复逐字节送达当前请求；过期请求不送达并说明�
       [{ kind: "keys", keys: ["1", "tab", "enter"] }, "31090d"],
     ];
     let expected = "";
-    for (const [input, bytes] of sends) {
-      const result = await reply(first, input);
+    let latest = first;
+    for (const [index, [input, bytes]] of sends.entries()) {
+      if (index > 0) {
+        await settle("idle");
+        latest = await block(latest);
+      }
+      const result = await reply(latest, input);
       expect(result.status).toBe(200);
       expect(inboxReplyResultSchema.parse(result.body)).toEqual({
         status: "sent",
-        agent: { state: "blocked", title: "probe", since: first.blockedAt },
+        agent: { state: "needs_you", title: "probe", since: latest.blockedAt },
       });
       expected += bytes;
       await expect.poll(received).toBe(expected);
+      if (index === 0) {
+        // First answer wins: a duplicate reply to the same request returns the recorded handler and sends no bytes.
+        const duplicate = await reply(latest, { kind: "key", key: "1" });
+        expect(duplicate.status).toBe(200);
+        expect(inboxReplyResultSchema.parse(duplicate.body)).toMatchObject({
+          status: "handled",
+          handler: {
+            holder: { kind: "device", name: "Ada 的 iPhone" },
+            input: { kind: "key", key: "2" },
+          },
+        });
+        expect(received()).toBe(expected);
+      }
     }
     await settle("idle");
 
-    // New request supersedes the old one: replying to the old request returns superseded and the probe receives no bytes.
-    const second = await block(first);
-    expect(second.blockedAt).not.toBe(first.blockedAt);
-    const superseded = await reply(first, { kind: "key", key: "1" });
+    // New request supersedes an unanswered old one: replying to the old request returns superseded and the probe receives no bytes.
+    const unanswered = await block(latest);
+    await settle("idle");
+    const second = await block(unanswered);
+    expect(second.blockedAt).not.toBe(unanswered.blockedAt);
+    const superseded = await reply(unanswered, { kind: "key", key: "1" });
     expect(superseded.status).toBe(200);
     expect(inboxReplyResultSchema.parse(superseded.body)).toMatchObject({
       status: "superseded",
-      agent: { state: "blocked" },
+      agent: { state: "needs_you" },
     });
+    expect(received()).toBe(expected);
 
     // Replied outside Sigo (direct `hc keys` input): does not match any handler, so handler is null ("Handled elsewhere").
     core("keys", address, "1");

@@ -8,6 +8,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+use sigo_platform::process::{Signal, is_process_alive, signal_process};
 use uuid::Uuid;
 
 fn sigo_bin() -> &'static str {
@@ -89,18 +90,13 @@ impl Drop for HcServerGuard {
             // Wait briefly for graceful shutdown; if the isolated server still lingers, terminate it by PID.
             let deadline = Instant::now() + Duration::from_secs(2);
             while Instant::now() < deadline {
-                // SAFETY: kill(pid, 0) only probes process existence.
-                if unsafe { libc::kill(pid as libc::pid_t, 0) } != 0 {
+                if !is_process_alive(pid) {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(25));
             }
-            // SAFETY: kill(pid, 0) only probes process existence.
-            if unsafe { libc::kill(pid as libc::pid_t, 0) } == 0 {
-                // SAFETY: pid belongs strictly to this test's isolated hc server.
-                unsafe {
-                    libc::kill(pid as libc::pid_t, libc::SIGKILL);
-                }
+            if is_process_alive(pid) {
+                let _ = signal_process(pid, Signal::Kill);
             }
         }
     }
@@ -620,7 +616,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
                 "reference": {
                     "environmentId": local_row["computerId"].as_str().unwrap(),
                     "coreId": "missing-core",
-                    "address": "t1"
+                    "terminalId": "t1"
                 }
             })
             .to_string(),
@@ -640,7 +636,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
                 "reference": {
                     "environmentId": local_row["computerId"].as_str().unwrap(),
                     "coreId": local_row["targetId"].as_str().unwrap(),
-                    "address": local_row["address"].as_str().unwrap()
+                    "terminalId": local_row["address"].as_str().unwrap()
                 },
                 "timeoutMs": 1000
             })

@@ -138,7 +138,7 @@ export function useOpenWorkbenchTerminal() {
     onOpen?: () => void,
     { legacy = false, namedPane }: TerminalOpenOptions = {},
   ): Promise<boolean> => {
-    const { environmentId, coreId, address } = reference;
+    const { environmentId, coreId, terminalId: address } = reference;
     const visible = workbenchPosition(stores);
     const startAddress = router.history.location;
     const location = router.parseLocation(startAddress);
@@ -219,7 +219,7 @@ export function useOpenWorkbenchTerminal() {
           : await cache.ensureQueryData(directory);
       signal.throwIfAborted();
       const owner = targetCore(access);
-      if (!owner?.terminals.some((terminal) => terminal.address === address)) {
+      if (!owner?.terminals.some((terminal) => terminal.terminalId === address)) {
         const refreshed = await cache.fetchQuery(freshDirectory);
         signal.throwIfAborted();
         const refreshedCore = targetCore(refreshed);
@@ -227,7 +227,7 @@ export function useOpenWorkbenchTerminal() {
           throw new WindowSceneResolutionError(
             "Terminal link is no longer valid: its core is unavailable.",
           );
-        if (!refreshedCore.terminals.some((terminal) => terminal.address === address))
+        if (!refreshedCore.terminals.some((terminal) => terminal.terminalId === address))
           throw new WindowSceneResolutionError(
             "Terminal link is no longer valid: this terminal is unavailable.",
           );
@@ -245,7 +245,8 @@ export function useOpenWorkbenchTerminal() {
       access?.kind === "directory" &&
       access.directory.cores.some(
         (core) =>
-          core.coreId === coreId && core.terminals.some((terminal) => terminal.address === address),
+          core.coreId === coreId &&
+          core.terminals.some((terminal) => terminal.terminalId === address),
       );
     const target = validated && cache.getQueryData(query.queryKey) ? latestTarget() : undefined;
     if (target && !opensPeek && keepDisplayedScene(stores, scene, target)) {

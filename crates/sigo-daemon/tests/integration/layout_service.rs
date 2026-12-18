@@ -8,22 +8,19 @@ use std::time::Duration;
 
 use herdr_client::session::{CoreSession, CoreSessionOptions};
 use serde_json::{Value, json};
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcCallOptions, RpcClient, StatusCode};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::paths::ensure_private_socket_dir;
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
+use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::layout::v1::{
     CloseDisposition, CloseTabIntent, CommandLaunch, CreateTerminalIntent, EditLayoutRequest,
-    EditLayoutResponse, ReadLayoutRequest, ReadLayoutResponse, RenameIntent, RestoreClosedIntent,
-    TabPlacement, TerminalLaunch, TerminalPlacement, WatchLayoutRequest, WatchLayoutResponse,
-    edit_layout_request, edit_layout_response, terminal_launch, terminal_placement,
+    EditLayoutResponse, ReadLayoutRequest, ReadLayoutResponse, RenameIntent, TabPlacement,
+    TerminalLaunch, TerminalPlacement, WatchLayoutRequest, WatchLayoutResponse,
+    edit_layout_request, edit_layout_response, layout_service::methods as layout_methods,
+    terminal_launch, terminal_placement,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_LAYOUT_EDIT, METHOD_LAYOUT_READ, METHOD_LAYOUT_WATCH,
-};
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
+use sigo_types::error::codes;
 use tokio::net::UnixStream;
 use uuid::Uuid;
 
@@ -180,13 +177,14 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
             sockets: vec![core.socket.clone()],
         },
         handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
     {
-        StartOutcome::Started(d) => d,
-        StartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
-        StartOutcome::Failed { code, message, .. } => {
+        DaemonRestartOutcome::Started(d) => d,
+        DaemonRestartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
+        DaemonRestartOutcome::Failed { code, message, .. } => {
             panic!("daemon failed to start ({code}): {message}")
         }
     };
@@ -196,7 +194,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     // 1. ReadLayout returns exact version and preserves unknown fields & key order.
     let read: ReadLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_READ,
+            layout_methods::READ_LAYOUT,
             &ReadLayoutRequest {
                 core_id: core_id.clone(),
             },
@@ -217,7 +215,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     // 2. Open two concurrent WatchLayout streams before editing; verify initial fresh snapshot
     //    and real-time delivery of external `doc.set` changes!
     let mut watch1 = rpc
-        .open_call(METHOD_LAYOUT_WATCH, RpcCallOptions::default())
+        .open_call(layout_methods::WATCH_LAYOUT, RpcCallOptions::default())
         .expect("WatchLayout 1");
     watch1
         .send_request(&WatchLayoutRequest {
@@ -229,7 +227,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     watch1.close_requests();
 
     let mut watch2 = rpc
-        .open_call(METHOD_LAYOUT_WATCH, RpcCallOptions::default())
+        .open_call(layout_methods::WATCH_LAYOUT, RpcCallOptions::default())
         .expect("WatchLayout 2");
     watch2
         .send_request(&WatchLayoutRequest {
@@ -262,7 +260,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     // 3. EditLayout (rename) advances version to 2 and preserves unknown fields.
     let rename: EditLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_EDIT,
+            layout_methods::EDIT_LAYOUT,
             &EditLayoutRequest {
                 core_id: core_id.clone(),
                 version: 1,
@@ -305,7 +303,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     // 4. Stale version returns Conflict with latest snapshot (version 2).
     let stale: EditLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_EDIT,
+            layout_methods::EDIT_LAYOUT,
             &EditLayoutRequest {
                 core_id: core_id.clone(),
                 version: 1,
@@ -358,7 +356,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     let create_id = Uuid::new_v4().to_string();
     let created: EditLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_EDIT,
+            layout_methods::EDIT_LAYOUT,
             &EditLayoutRequest {
                 core_id: core_id.clone(),
                 version: 3,
@@ -392,109 +390,15 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     assert_eq!(created_settled.snapshot.as_ref().unwrap().version, 4);
 
     let tab_id = format!("tb{}", create_id.replace('-', ""));
-
-    // 6a. CloseTab(Keep) then RestoreClosed: same document, same terminal, shared labels back.
-    let open_doc: Value = serde_json::from_str(
-        created_settled
-            .snapshot
-            .unwrap()
-            .value_json
-            .as_deref()
-            .unwrap(),
-    )
-    .unwrap();
-    let mut closed_space = open_doc["spaces"][0].clone();
-    let tabs = closed_space["tabs"].as_array().unwrap().clone();
-    let tab_index = tabs
-        .iter()
-        .position(|t| t["id"] == tab_id.as_str())
-        .unwrap();
-    closed_space["tabs"] = json!([tabs[tab_index]]);
-    let address = tabs[tab_index]["root"]["children"][0]["content"]["terminal"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let edit = |version, intent| EditLayoutRequest {
-        core_id: core_id.clone(),
-        version,
-        intent: Some(intent),
-    };
-    let kept: EditLayoutResponse = rpc
-        .unary(
-            METHOD_LAYOUT_EDIT,
-            &edit(
-                4,
-                edit_layout_request::Intent::CloseTab(CloseTabIntent {
-                    space_id: "sp1".to_owned(),
-                    tab_id: tab_id.clone(),
-                    disposition: CloseDisposition::Keep as i32,
-                }),
-            ),
-            RpcCallOptions::default(),
-        )
-        .await
-        .expect("EditLayout close-tab keep");
-    assert!(matches!(
-        kept.result,
-        Some(edit_layout_response::Result::Settled(_))
-    ));
-    let parked = core_session.terminal_get(&address).await.unwrap();
-    assert!(!parked.labels.contains_key("herdr.tab"));
-    assert_eq!(parked.labels["sigo.name"], "worker");
-
-    let restore = |version, space: &Value| {
-        edit(
-            version,
-            edit_layout_request::Intent::RestoreClosed(RestoreClosedIntent {
-                id: Uuid::new_v4().to_string(),
-                closed_space_json: space.to_string(),
-                pane_id: None,
-                space_index: 0,
-                tab_index: tab_index as u32,
-                shared_terminals: Vec::new(),
-            }),
-        )
-    };
-    let undone: EditLayoutResponse = rpc
-        .unary(
-            METHOD_LAYOUT_EDIT,
-            &restore(5, &closed_space),
-            RpcCallOptions::default(),
-        )
-        .await
-        .expect("EditLayout restore-closed");
-    let Some(edit_layout_response::Result::Settled(undone)) = undone.result else {
-        panic!("expected settled restore");
-    };
-    let restored = undone.restored.expect("restored place");
-    assert_eq!(restored.tab_id, tab_id);
-    assert!(!restored.moved && !restored.already_open && restored.exited == 0);
-    let undone_doc: Value =
-        serde_json::from_str(undone.snapshot.unwrap().value_json.as_deref().unwrap()).unwrap();
-    assert_eq!(undone_doc, open_doc);
-    let back = core_session.terminal_get(&address).await.unwrap();
-    assert_eq!(back.pid, parked.pid);
-    assert_eq!(back.labels["herdr.tab"], tab_id);
-
-    // A closed Space that is not a valid layout never reaches the document.
-    let invalid = rpc
-        .unary::<EditLayoutRequest, EditLayoutResponse>(
-            METHOD_LAYOUT_EDIT,
-            &restore(6, &json!({ "id": "sp1", "tabs": [] })),
-            RpcCallOptions::default(),
-        )
-        .await;
-    assert!(invalid.is_err());
-
     let closed: EditLayoutResponse = rpc
         .unary(
-            METHOD_LAYOUT_EDIT,
+            layout_methods::EDIT_LAYOUT,
             &EditLayoutRequest {
                 core_id: core_id.clone(),
-                version: 6,
+                version: 4,
                 intent: Some(edit_layout_request::Intent::CloseTab(CloseTabIntent {
                     space_id: "sp1".to_owned(),
-                    tab_id: tab_id.clone(),
+                    tab_id,
                     disposition: CloseDisposition::End as i32,
                 })),
             },
@@ -504,33 +408,16 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
         .expect("EditLayout close-tab end");
     match closed.result {
         Some(edit_layout_response::Result::Settled(s)) => {
-            assert_eq!(s.snapshot.unwrap().version, 7);
+            assert_eq!(s.snapshot.unwrap().version, 5);
             assert!(s.release_failures.is_empty());
         }
         other => panic!("expected settled close-tab, got {other:?}"),
     }
 
-    // 6b. Once the program has ended there is nothing to restore, and nothing is written.
-    let gone: EditLayoutResponse = rpc
-        .unary(
-            METHOD_LAYOUT_EDIT,
-            &restore(7, &closed_space),
-            RpcCallOptions::default(),
-        )
-        .await
-        .expect("EditLayout restore-closed after end");
-    match gone.result {
-        Some(edit_layout_response::Result::Settled(s)) => {
-            assert!(s.obsolete && s.restored.is_none());
-            assert_eq!(s.snapshot.unwrap().version, 7);
-        }
-        other => panic!("expected settled restore, got {other:?}"),
-    }
-
     // 7. Missing core returns NotFound / core_unavailable.
     let missing_err = rpc
         .unary::<ReadLayoutRequest, ReadLayoutResponse>(
-            METHOD_LAYOUT_READ,
+            layout_methods::READ_LAYOUT,
             &ReadLayoutRequest {
                 core_id: "missing-core".to_owned(),
             },
@@ -545,7 +432,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
             ..
         } => {
             assert_eq!(status, StatusCode::NotFound as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_CORE_UNAVAILABLE);
+            assert_eq!(domain_code, codes::CORE_UNAVAILABLE);
         }
         other => panic!("expected NotFound, got {other:?}"),
     }

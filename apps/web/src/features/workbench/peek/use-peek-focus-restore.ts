@@ -8,13 +8,13 @@ import { useWorkbenchStores, type WorkbenchStores } from "../workbench-stores.ts
 
 type FocusTarget =
   | (TerminalReference & { paneId?: string | undefined })
-  | { paneId: string; environmentId?: undefined; coreId?: undefined; address?: undefined };
+  | { paneId: string; environmentId?: undefined; coreId?: undefined; terminalId?: undefined };
 
 function restoreTerminalFocusSync(stores: WorkbenchStores, target: FocusTarget | undefined): void {
   if (
     target &&
     !target.paneId &&
-    target.address !== undefined &&
+    target.terminalId !== undefined &&
     withPassiveFocus(() => focusTerminalPaneTarget(stores, target))
   )
     return;

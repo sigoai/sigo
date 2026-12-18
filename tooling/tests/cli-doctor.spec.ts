@@ -15,8 +15,8 @@ import {
   createDaemonRpcServer,
   DaemonRpcError,
   EnvironmentService,
+  DOMAIN_CODES,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
 } from "../../packages/daemon-protocol/src/index.ts";
 import { openLocalSession, type Carrier } from "../../packages/secure-channel/src/index.ts";
 import { MAX_SECURE_CHANNEL_FRAME } from "../../packages/secure-channel/src/limits.ts";
@@ -310,7 +310,7 @@ async function startIncompatibleProtoHelloServer(socketPath: string): Promise<()
       rpc.handleUnary(EnvironmentService.method.hello, () => {
         throw new DaemonRpcError(
           StatusCode.FAILED_PRECONDITION,
-          UPDATE_CLIENT_DOMAIN_CODE,
+          DOMAIN_CODES.UPDATE_CLIENT,
           "Update the CLI to negotiate with the Host daemon.",
           { daemon_version: "2.0.0" },
         );

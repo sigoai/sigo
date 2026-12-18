@@ -45,8 +45,8 @@ const rowSchema = z.object({
 });
 type MarkRow = z.infer<typeof rowSchema>;
 
-function terminalKey({ coreId, address }: { coreId: string; address: string }) {
-  return JSON.stringify([coreId, address]);
+function terminalKey(coreId: string, terminalId: string) {
+  return JSON.stringify([coreId, terminalId]);
 }
 
 /** Whether the mark row's recorded identity matches the entry's current identity (used for read and snooze). */
@@ -68,7 +68,7 @@ export interface InboxMarksOptions {
 }
 
 /**
- * Environment-side Inbox marks (read, snooze, mute), stored in `inbox_marks` inside `notifications.sqlite`.
+ * Environment-side Inbox marks (read, snooze, mute), stored in `inbox_marks` inside `inbox.sqlite` owned by `sigo-inbox`.
  * At most one row per (terminal, mark kind); new marks overwrite prior ones. Host daemon is the sole writer (ADR-0014),
  * so both the local workbench and trusted devices read/write through it and see the same marks; writes notify subscribers directly without external process discovery.
  */
@@ -88,7 +88,7 @@ export class InboxMarks {
     this.#snoozeMs = options.snoozeMs ?? SNOOZE_MS;
     this.#now = options.now ?? Date.now;
     this.#onError = options.onError ?? (() => undefined);
-    this.#db = new DatabaseSync(join(directory, "notifications.sqlite"));
+    this.#db = new DatabaseSync(join(directory, "inbox.sqlite"));
     this.#db.exec(`
       PRAGMA busy_timeout = 5000;
       CREATE TABLE IF NOT EXISTS inbox_marks (
@@ -103,11 +103,11 @@ export class InboxMarks {
 
   /** Record a user mark action. Read and snooze track the entry identity, while mute tracks the terminal; snooze due times are computed by the environment without trusting client clocks. */
   mark(action: InboxMarkAction, entry: InboxEntryIdentity): void {
-    const { coreId, address } = entry.reference;
+    const { coreId, terminalId } = entry.reference;
     if (action === "unmute") {
       this.#db
         .prepare("DELETE FROM inbox_marks WHERE core_id = ? AND address = ? AND kind = 'mute'")
-        .run(coreId, address);
+        .run(coreId, terminalId);
     } else {
       const now = this.#now();
       const identity = action === "mute" ? [entry.createdAt, null, null, null] : identityOf(entry);
@@ -119,7 +119,7 @@ export class InboxMarks {
         )
         .run(
           coreId,
-          address,
+          terminalId,
           action,
           ...identity,
           action === "snooze" ? now + this.#snoozeMs : null,
@@ -135,13 +135,15 @@ export class InboxMarks {
     if (!rows.length) return inbox;
     const byTerminal = new Map<string, MarkRow[]>();
     for (const row of rows) {
-      const key = terminalKey(row);
+      const key = terminalKey(row.coreId, row.address);
       byTerminal.set(key, [...(byTerminal.get(key) ?? []), row]);
     }
     return {
       ...inbox,
       entries: inbox.entries.map((entry) => {
-        const marks = byTerminal.get(terminalKey(entry.reference));
+        const marks = byTerminal.get(
+          terminalKey(entry.reference.coreId, entry.reference.terminalId),
+        );
         return marks ? { ...entry, mark: markOf(entry, marks) } : entry;
       }),
     };
@@ -197,7 +199,10 @@ export class InboxMarks {
     if (!projected) return;
     const now = this.#now();
     const entries = new Map(
-      projected.inbox.entries.map((entry) => [terminalKey(entry.reference), entry]),
+      projected.inbox.entries.map((entry) => [
+        terminalKey(entry.reference.coreId, entry.reference.terminalId),
+        entry,
+      ]),
     );
     const remove = this.#db.prepare(
       "DELETE FROM inbox_marks WHERE core_id = ? AND address = ? AND kind = ?",
@@ -207,13 +212,13 @@ export class InboxMarks {
     );
     let changed = false;
     for (const row of this.#load()) {
-      const entry = entries.get(terminalKey(row));
+      const entry = entries.get(terminalKey(row.coreId, row.address));
       const gone =
         !entry &&
         projected.resolve({
           environmentId: this.#environmentId,
           coreId: row.coreId,
-          address: row.address,
+          terminalId: row.address,
         }).status === "terminal_unavailable";
       if (gone) {
         remove.run(row.coreId, row.address, row.kind);
@@ -229,7 +234,9 @@ export class InboxMarks {
       } else if (!row.fired && row.until !== null && row.until <= now) {
         fire.run(row.coreId, row.address);
         const read = this.#load().find(
-          (other) => other.kind === "read" && terminalKey(other) === terminalKey(row),
+          (other) =>
+            other.kind === "read" &&
+            terminalKey(other.coreId, other.address) === terminalKey(row.coreId, row.address),
         );
         if (read && sameIdentity(read, entry)) remove.run(row.coreId, row.address, "read");
         changed = true;

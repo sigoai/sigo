@@ -1,4 +1,8 @@
-import { environmentKeyFingerprint, type AddDeviceCode, type ChannelTicket } from "./contract.ts";
+import {
+  environmentKeyFingerprint,
+  type AddDeviceCode,
+  type AddDeviceCodeRedemption,
+} from "./contract.ts";
 
 export {
   commitGrant,
@@ -47,11 +51,6 @@ export class AddDeviceRefused extends Error {
   }
 }
 
-export interface AddDeviceReply {
-  status: number;
-  body: unknown;
-}
-
 /** Platform capabilities: Account Service, hashing, relayed Environment requests, and this device's signing key. */
 export interface AddDevicePort {
   /** Sign into the Account with a one-time login handoff credential; returns false if rejected. */
@@ -59,13 +58,12 @@ export interface AddDevicePort {
   /** Environment public key (pin) listed by the Account Service for this Computer; returns undefined if absent from the Account. */
   environmentKey(signal: AbortSignal): Promise<string | undefined>;
   sha256(bytes: Uint8Array): Uint8Array | Promise<Uint8Array>;
-  /** Redeem on a Secure channel whose Environment identity matches the verified pin. */
-  redeem(pin: string, ticket: ChannelTicket, signal: AbortSignal): Promise<AddDeviceReply>;
-  label?: ChannelTicket["device"];
-}
-
-function errorCode(body: unknown) {
-  return typeof body === "object" && body && "error" in body ? body.error : undefined;
+  /**
+   * Redeem on a Secure channel whose Environment identity matches the verified pin; a refusal
+   * throws AddDeviceRefused.
+   */
+  redeem(pin: string, redemption: AddDeviceCodeRedemption, signal: AbortSignal): Promise<void>;
+  label?: AddDeviceCodeRedemption["device"];
 }
 
 /**
@@ -84,15 +82,6 @@ export async function addDeviceWithCode(
   if ((await environmentKeyFingerprint(pin, (bytes) => port.sha256(bytes))) !== code.fingerprint)
     throw new AddDeviceRefused("key_mismatch");
 
-  const redeemed = await port.redeem(
-    pin,
-    { ticket: code.ticket, ...(port.label && { device: port.label }) },
-    signal,
-  );
-  if (redeemed.status === 403)
-    throw new AddDeviceRefused(
-      errorCode(redeemed.body) === "device_revoked" ? "device_revoked" : "invalid_ticket",
-    );
-  if (redeemed.status !== 200) throw new Error(`Environment returned HTTP ${redeemed.status}.`);
+  await port.redeem(pin, { code: code.code, ...(port.label && { device: port.label }) }, signal);
   return { pin };
 }

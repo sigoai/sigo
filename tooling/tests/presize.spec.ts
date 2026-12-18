@@ -342,10 +342,10 @@ async function openSigo(page: Page, bench: Bench) {
 async function holdOnOtherDevice(bench: Bench): Promise<{ readonly grid: Grid; close(): void }> {
   const owner = await bench.local.owner();
   const directory = (await (await owner("/api/terminals")).json()) as {
-    cores: { coreId: string; terminals: { address: string }[] }[];
+    cores: { coreId: string; terminals: { terminalId: string }[] }[];
   };
   const core = directory.cores.find(({ terminals }) =>
-    terminals.some(({ address }) => address === bench.addresses.c),
+    terminals.some(({ terminalId }) => terminalId === bench.addresses.c),
   );
   const coreId = core?.coreId;
   if (!coreId) throw new Error("找不到本机 core");
@@ -358,7 +358,7 @@ async function holdOnOtherDevice(bench: Bench): Promise<{ readonly grid: Grid; c
       reference: {
         environmentId: bench.local.environmentId,
         coreId,
-        address: bench.addresses.c,
+        terminalId: bench.addresses.c,
       },
     });
     await channel.control(1, 0);

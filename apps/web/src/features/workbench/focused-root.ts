@@ -125,7 +125,7 @@ export type RootTargetPayload =
       readonly reference: {
         readonly environmentId: string;
         readonly coreId: string;
-        readonly address: string;
+        readonly terminalId: string;
       };
     }
   | {
@@ -149,7 +149,7 @@ export function toRootTargetPayload(root: FocusedRootTarget): RootTargetPayload 
       reference: {
         environmentId: root.environmentId,
         coreId: root.coreId,
-        address: root.address,
+        terminalId: root.address,
       },
     };
   }

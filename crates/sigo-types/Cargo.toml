@@ -1,0 +1,25 @@
+[package]
+name = "sigo-types"
+description = "Pure Layer 0a domain primitives: IDs, secrets, time, error contract, and lock extensions (ADR-0079)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+serde = ["dep:serde"]
+test-support = []
+
+[dependencies]
+serde = { workspace = true, features = ["derive"], optional = true }
+thiserror.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+# Enables the optional features for this crate's own tests only.
+sigo-types = { workspace = true, features = ["serde", "test-support"] }
+
+[lints]
+workspace = true

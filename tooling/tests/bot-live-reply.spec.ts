@@ -6,7 +6,6 @@ import { z } from "zod";
 
 import { createBotConversationStore } from "../../contexts/bots/src/client.ts";
 import {
-  BOT_API_PATHS,
   BOT_CONVERSATION_PROTOCOL_VERSION,
   botReplyText,
   botStreamEventSchema,
@@ -26,6 +25,7 @@ import {
 import { startLinkedEnvironment } from "./linked-environment.ts";
 import { localOwnerFetch, startLocalEnvironment } from "./local-environment.ts";
 import { isProtoTestBackend } from "./proto-backend/index.ts";
+import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 
 const botName = "Iris";
 const live = (page: Page) => page.locator('[data-slot="bot-streaming-reply"]');

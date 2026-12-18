@@ -1,0 +1,86 @@
+use crate::mutations::CacheInfo;
+use crate::projects::{ProjectProgress, WorkspaceProject};
+use crate::types::{
+    TaskComment, TaskProjectContext, TaskRow, TaskStatusRow, WorkspaceDocument,
+    WorkspaceDocumentListItem,
+};
+use sigo_service_client::workspaces::Workspace;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncResult {
+    Ok,
+    Unavailable,
+    Gap,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnqueueResult {
+    Ok,
+    Unavailable,
+    Guest,
+    Conflict,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogSnapshot {
+    pub workspaces: Vec<Workspace>,
+    pub default_id: Option<String>,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskListSnapshot {
+    pub workspace: Workspace,
+    pub tasks: Vec<TaskRow>,
+    pub statuses: Vec<TaskStatusRow>,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskViewSnapshot {
+    pub workspace: Workspace,
+    pub task: TaskRow,
+    pub status: Option<TaskStatusRow>,
+    pub comments: Vec<TaskComment>,
+    pub project: Option<TaskProjectContext>,
+    pub content_trust: String,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentListSnapshot {
+    pub workspace: Workspace,
+    pub documents: Vec<WorkspaceDocumentListItem>,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentViewSnapshot {
+    pub workspace: Workspace,
+    pub document: WorkspaceDocument,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectListSnapshot {
+    pub workspace: Workspace,
+    pub projects: Vec<WorkspaceProject>,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProjectViewSnapshot {
+    pub workspace: Workspace,
+    pub project: WorkspaceProject,
+    pub progress: ProjectProgress,
+    pub cache: CacheInfo,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReadContentError {
+    WorkspaceUnavailable,
+    SyncPending,
+    TaskNotFound,
+    DocumentNotFound,
+    ProjectNotFound,
+}

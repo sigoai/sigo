@@ -1,16 +1,9 @@
 //! On-demand `herdr-core` socket resolution and liveness probing (zero idle polling).
 
-use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::path::PathBuf;
 
 use serde::Serialize;
-use sigo_protocol::environment::v1::{
-    CoreDiagnostics, CoreHealthState, CoreSourceKind, DegradedCapabilityCode,
-};
-
-use crate::supervisor::SupervisionRegistry;
-
-const CORE_PROBE_TIMEOUT: Duration = Duration::from_millis(1_500);
+use sigo_protocol::environment::v1::{CoreDiagnostics, CoreHealthState, CoreSourceKind};
 
 /// Resolved `herdr-core` socket configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,60 +101,6 @@ fn discover_default_core_sockets() -> Vec<PathBuf> {
         }
     }
     candidates
-}
-
-/// Probes configured or discovered `herdr-core` sockets and updates `supervision`.
-pub async fn probe_core(config: &CoreConfig, supervision: &SupervisionRegistry) -> CoreDiagnostics {
-    let sockets = if config.source == CoreSourceKind::Scanned {
-        discover_default_core_sockets()
-    } else {
-        config.sockets.clone()
-    };
-
-    if sockets.is_empty() {
-        supervision.degrade(
-            "core",
-            DegradedCapabilityCode::CoreUnavailable,
-            "No herdr-core socket was found.",
-            "hc server start",
-        );
-        return CoreDiagnostics {
-            state: CoreHealthState::NotFound as i32,
-            source: config.source as i32,
-        };
-    }
-
-    for socket in &sockets {
-        if probe_single_socket(socket).await {
-            supervision.recover("core");
-            return CoreDiagnostics {
-                state: CoreHealthState::Reachable as i32,
-                source: config.source as i32,
-            };
-        }
-    }
-
-    let recovery = match config.source {
-        CoreSourceKind::Explicit => "sigo daemon run",
-        CoreSourceKind::Selected => "sigo open",
-        _ => "hc server start",
-    };
-    supervision.degrade(
-        "core",
-        DegradedCapabilityCode::CoreUnavailable,
-        "Could not connect to herdr-core.",
-        recovery,
-    );
-    CoreDiagnostics {
-        state: CoreHealthState::Unreachable as i32,
-        source: config.source as i32,
-    }
-}
-
-async fn probe_single_socket(path: &Path) -> bool {
-    herdr_client::session::probe_core_alive(path, None, CORE_PROBE_TIMEOUT)
-        .await
-        .is_ok()
 }
 
 pub fn format_core_report_json(config: &CoreConfig, diag: &CoreDiagnostics) -> CoreReportJson {

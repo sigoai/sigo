@@ -2,10 +2,16 @@ syntax = "proto3";
 
 package sigo.layout.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 // Shared `herdr-app` layout read, intent editing, and per-core watch service (ADR-0008, ADR-0017, ADR-0072).
 service LayoutService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc ReadLayout(ReadLayoutRequest) returns (ReadLayoutResponse);
-  rpc EditLayout(EditLayoutRequest) returns (EditLayoutResponse);
+  rpc EditLayout(EditLayoutRequest) returns (EditLayoutResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc WatchLayout(WatchLayoutRequest) returns (stream WatchLayoutResponse);
 }
 
@@ -244,7 +250,7 @@ message EditLayoutRequest {
 }
 
 message LayoutReleaseFailure {
-  string address = 1;
+  string terminal_id = 1;
   string operation = 2;
   string reason = 3;
 }

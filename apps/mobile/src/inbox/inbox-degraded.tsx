@@ -31,7 +31,7 @@ export function Degraded({
       />
       {terminals.map(({ reference, title }) => (
         <Button
-          key={reference.coreId + reference.address}
+          key={reference.coreId + reference.terminalId}
           variant="secondary"
           size="regular"
           full

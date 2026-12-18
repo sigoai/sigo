@@ -60,7 +60,7 @@ export function inboxRowSelected(
     choice.kind === "terminal" &&
     choice.reference.environmentId === reference.environmentId &&
     choice.reference.coreId === reference.coreId &&
-    choice.reference.address === reference.address
+    choice.reference.terminalId === reference.terminalId
   );
 }
 

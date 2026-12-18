@@ -1,6 +1,5 @@
 import type { BotActionTarget } from "@sigo/bots/headless";
 
-import { createMobileBotTransport } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import {
   fetchMobileDecryptedArchivePage,
@@ -11,11 +10,10 @@ import {
 
 export function mobileBotTarget(service: URL, environmentId: string): BotActionTarget {
   const connection = relayConnectionFor(service, environmentId);
-  const transport = createMobileBotTransport(connection);
   return {
     environmentKey: connection.id,
     environmentId,
-    transport,
+    rpc: connection.rpc,
     snapshots: {
       readPresence: () => fetchMobileDecryptedPresence(service, environmentId),
       readConversation: (botId) => fetchMobileDecryptedReadSnapshot(service, environmentId, botId),
@@ -23,7 +21,7 @@ export function mobileBotTarget(service: URL, environmentId: string): BotActionT
         fetchMobileDecryptedArchivePage(service, environmentId, botId, pageId),
     },
     syncSnapshotKey: async () =>
-      connection.access && syncMobileSnapshotKey(connection.access, transport),
+      connection.access && syncMobileSnapshotKey(connection.access, connection.rpc),
     mutationSignal: (timeout) => AbortSignal.timeout(timeout),
   };
 }

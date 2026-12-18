@@ -1,8 +1,7 @@
-import { openProtoConversationsTransport } from "../../../contexts/conversations/src/client/proto-conversations.ts";
-import {
-  decodeConversationsResponse,
-  type ConversationsResponse,
-} from "../../../contexts/conversations/src/contract.ts";
+import { openConversationsChannel } from "../../../contexts/conversations/src/client/conversations-channel.ts";
+import type { ConversationsChannelRequest } from "../../../contexts/conversations/src/client/conversations-client-types.ts";
+import type { ConversationsResponse } from "../../../contexts/conversations/src/contract.ts";
+import { createDaemonRpcClient } from "../../../packages/daemon-protocol/src/index.ts";
 import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import {
   createDevice,
@@ -15,11 +14,9 @@ import { connectProtoLocalDaemon } from "./local-client.ts";
 import { connectProtoLoopbackDaemon, redeemProtoLocalOwnerCookie } from "./local-owner.ts";
 import { decodeProtoOwnerCookie, type ProtoBackendRegistry } from "./registry.ts";
 
-const encoder = new TextEncoder();
-
 interface ProtoTestConversationsChannel {
   readonly frames: readonly ConversationsResponse[];
-  send(frame: unknown): void;
+  send(request: ConversationsChannelRequest): void;
   close(): void;
 }
 
@@ -43,28 +40,18 @@ function wrapSessionChannel(
   const ended = new Promise<void>((resolve) => {
     resolveEnded = resolve;
   });
-  const transport = openProtoConversationsTransport(
-    session,
-    {
-      open: () => {},
-      message: (data) => {
-        const frame = decodeConversationsResponse(data);
-        if (!frame) throw new Error("Proto Chat channel emitted an invalid frame.");
-        frames.push(frame);
-      },
-      close: () => {
-        onCleanup?.();
-        resolveEnded?.();
-      },
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  const channel = openConversationsChannel(rpc, {
+    message: (response) => {
+      frames.push(response);
     },
-    ...(onCleanup ? [{ onClose: onCleanup }] : []),
-  );
-  return {
-    frames,
-    ended,
-    send: (frame) => transport.send(encoder.encode(JSON.stringify(frame))),
-    close: () => transport.close(),
-  };
+    close: () => {
+      rpc.dispose();
+      onCleanup?.();
+      resolveEnded?.();
+    },
+  });
+  return { frames, ended, send: channel.send, close: channel.close };
 }
 
 async function openProtoLoopbackConversations(

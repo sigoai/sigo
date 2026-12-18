@@ -1,0 +1,138 @@
+approval_required / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+approval_required / terminal-send | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"The operation requires approval in Inbox.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+approval_required / terminal-exec | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"The operation requires approval in Inbox.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+approval_required / agent-reply | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"The operation requires approval in Inbox.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+approval_required / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+approval_required / device-revoke | 6 | {"schemaVersion":1,"type":"error","error":{"code":"approval_required","message":"The operation requires approval in Inbox.","next":"Open Inbox to review the Request.","requestId":"req-1"}} | 
+caller_identity_unavailable / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+caller_identity_unavailable / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not verify the calling process.","next":"Check the local core and try again from an ordinary shell."}} | 
+caller_identity_unavailable / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not verify the calling process.","next":"Check the local core and try again from an ordinary shell."}} | 
+caller_identity_unavailable / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not verify the calling process.","next":"Check the local core and try again from an ordinary shell."}} | 
+caller_identity_unavailable / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+caller_identity_unavailable / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not verify the calling process.","next":"Check the local core and try again from an ordinary shell."}} | 
+approval_unavailable / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+approval_unavailable / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not create an approval Request.","next":"Resolve pending Requests in Inbox and try again."}} | 
+approval_unavailable / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not create an approval Request.","next":"Resolve pending Requests in Inbox and try again."}} | 
+approval_unavailable / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not create an approval Request.","next":"Resolve pending Requests in Inbox and try again."}} | 
+approval_unavailable / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+approval_unavailable / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer service could not create an approval Request.","next":"Resolve pending Requests in Inbox and try again."}} | 
+remote_write_disabled / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+remote_write_disabled / terminal-send | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Cross-Computer writes are disabled by a Computer service.","next":"Run sigo update on the selected Computer."}} | 
+remote_write_disabled / terminal-exec | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Cross-Computer writes are disabled by a Computer service.","next":"Run sigo update on the selected Computer."}} | 
+remote_write_disabled / agent-reply | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Cross-Computer writes are disabled by a Computer service.","next":"Run sigo update on the selected Computer."}} | 
+remote_write_disabled / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+remote_write_disabled / device-revoke | 7 | {"schemaVersion":1,"type":"error","error":{"code":"remote_write_disabled","message":"Cross-Computer writes are disabled by a Computer service.","next":"Run sigo update on the selected Computer."}} | 
+update_client / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+update_client / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service requires a newer Sigo CLI.","next":"sigo update"}} | 
+update_client / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service requires a newer Sigo CLI.","next":"sigo update"}} | 
+update_client / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+update_client / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+update_client / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"daemon requires client update (daemon version: None)","next":"sigo device list"}} | 
+update_daemon / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+update_daemon / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+update_daemon / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+update_daemon / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+update_daemon / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+update_daemon / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"client requires daemon update (daemon version: None)","next":"sigo device list"}} | 
+unimplemented / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+unimplemented / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+unimplemented / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The local Computer service and this Sigo CLI could not negotiate Terminal access.","next":"Update Sigo and restart the local Computer service."}} | 
+unimplemented / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+unimplemented / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+unimplemented / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"client requires daemon update (daemon version: None)","next":"sigo device list"}} | 
+permission_denied / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+permission_denied / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+permission_denied / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+permission_denied / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+permission_denied / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+permission_denied / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by local Computer service.","next":"sigo status"}} | 
+unauthenticated / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+unauthenticated / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+unauthenticated / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by the local Computer service.","next":"sigo doctor"}} | 
+unauthenticated / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+unauthenticated / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+unauthenticated / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Permission denied by local Computer service.","next":"sigo status"}} | 
+session_required / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+session_required / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+session_required / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+session_required / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+session_required / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+session_required / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+sign_in_required / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+sign_in_required / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+sign_in_required / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+sign_in_required / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+sign_in_required / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+sign_in_required / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+account_mismatch / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+account_mismatch / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+account_mismatch / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+account_mismatch / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+account_mismatch / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+account_mismatch / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+usage / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+usage / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+usage / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+usage / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+usage / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+usage / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+core_unavailable / terminal-view | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The selected core is unavailable.","next":"sigo status"}} | 
+core_unavailable / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+core_unavailable / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+core_unavailable / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+core_unavailable / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+core_unavailable / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+terminal_unavailable / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected Terminal is unavailable.","next":"sigo terminal list"}} | 
+terminal_unavailable / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+terminal_unavailable / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+terminal_unavailable / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+terminal_unavailable / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+terminal_unavailable / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+other_code / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+other_code / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+other_code / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo status"}} | 
+other_code / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+other_code / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+other_code / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Daemon detail.","next":"sigo device list"}} | 
+no_code / terminal-view | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the selected Terminal screen.","next":"sigo terminal list"}} | 
+no_code / terminal-send | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
+no_code / terminal-exec | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
+no_code / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+no_code / agent-wait | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Agent stream ended before the result arrived.","next":"sigo status"}} | 
+no_code / device-revoke | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"RPC call failed: Daemon detail.","next":"sigo device list"}} | 
+reply core_unavailable / terminal-send | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The selected core is unavailable.","next":"sigo status"}} | 
+reply core_unavailable / terminal-exec | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The selected core is unavailable.","next":"sigo status"}} | 
+reply core_unavailable / agent-reply | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The agent's core is unavailable.","next":"sigo status"}} | 
+reply terminal_unavailable / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected Terminal is unavailable.","next":"sigo terminal list"}} | 
+reply terminal_unavailable / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected Terminal is unavailable.","next":"sigo terminal list"}} | 
+reply terminal_unavailable / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the agent operation.","next":"sigo status"}} | 
+reply unsupported / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected Terminal does not support this operation.","next":"sigo terminal list"}} | 
+reply unsupported / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected Terminal does not support this operation.","next":"sigo terminal list"}} | 
+reply unsupported / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the agent operation.","next":"sigo status"}} | 
+reply control_conflict / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected Terminal's input control changed.","next":"Inspect the selected Terminal before sending input."}} | 
+reply control_conflict / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected Terminal's input control changed.","next":"Inspect the selected Terminal before sending input."}} | 
+reply control_conflict / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the agent operation.","next":"sigo status"}} | 
+reply outcome_unknown / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Terminal write could not be confirmed.","next":"Inspect the selected Terminal before issuing another write."}} | 
+reply outcome_unknown / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Terminal write could not be confirmed.","next":"Inspect the selected Terminal before issuing another write."}} | 
+reply outcome_unknown / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The Computer could not confirm the outcome.","next":"Check the agent before attempting another reply or stop."}} | 
+reply exec_failed / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected Computer could not start the program.","next":"Check the executable and the Terminal's working directory."}} | 
+reply exec_failed / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected Computer could not start the program.","next":"Check the executable and the Terminal's working directory."}} | 
+reply exec_failed / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the agent operation.","next":"sigo status"}} | 
+reply other_code / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply other_code / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply other_code / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the agent operation.","next":"sigo status"}} | 
+reply agent_gone / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply agent_gone / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply agent_gone / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected agent is no longer available.","next":"sigo agent list"}} | 
+reply agent_changed / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply agent_changed / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply agent_changed / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The selected agent changed before it could be stopped.","next":"sigo agent list"}} | 
+reply not_stopped / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply not_stopped / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply not_stopped / agent-reply | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The agent did not confirm that its turn stopped.","next":"sigo agent view"}} | 
+reply wait_timeout / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply wait_timeout / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply wait_timeout / agent-reply | 9 | {"schemaVersion":1,"type":"error","error":{"code":"wait_timeout","message":"Timed out waiting for the agent to finish.","next":"sigo agent view"}} | 
+reply invalid_input / terminal-send | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply invalid_input / terminal-exec | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not complete the Terminal write.","next":"sigo terminal list"}} | 
+reply invalid_input / agent-reply | 2 | {"schemaVersion":1,"type":"error","error":{"code":"usage","message":"Provide one line of reply text or one supported key.","next":"sigo agent reply --help"}} | 

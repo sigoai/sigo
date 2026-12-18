@@ -1,0 +1,220 @@
+use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use sigo_host_core::{
+    ENVIRONMENT_DB_FILE, ENVIRONMENT_SCHEMA_PLAN, EnvironmentStore, EnvironmentStoreError,
+};
+use sigo_service_client::signing::EnvironmentSigner;
+use sigo_store::{SqliteStore, StoreConfig, ensure_private_dir};
+use uuid::Uuid;
+
+fn temp_state_dir(prefix: &str) -> PathBuf {
+    let dir = PathBuf::from("/tmp").join(format!(
+        "{prefix}-{}-{}",
+        std::process::id(),
+        Uuid::new_v4()
+    ));
+    ensure_private_dir(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn read_operations_on_fresh_state_dir_never_create_database() {
+    let dir = temp_state_dir("sigo-hc-env-fresh");
+    let store = EnvironmentStore::new(&dir);
+
+    assert!(!store.db_path().exists());
+    assert_eq!(store.read_environment_id().unwrap(), None);
+    assert_eq!(store.read_relay_identity().unwrap(), None);
+    assert_eq!(store.read_environment_public_key_b64u().unwrap(), None);
+    assert_eq!(store.read_account_link().unwrap(), None);
+    assert_eq!(store.read_active_account_link().unwrap(), None);
+    assert_eq!(store.read_account_link_snapshot_fast(), Some(None));
+    assert!(store.read_link_snapshot().unwrap().is_none());
+    assert!(store.read_linked_signer().unwrap().is_none());
+    assert_eq!(store.read_core_selection().unwrap(), None);
+    assert!(!store.db_path().exists());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn environment_id_adopts_local_environment_id_file_and_stays_stable() {
+    let dir = temp_state_dir("sigo-hc-env-adopt");
+    let seeded = Uuid::new_v4().to_string();
+    fs::write(dir.join("local-environment-id"), format!("  {seeded}\n")).unwrap();
+
+    let store = EnvironmentStore::new(&dir);
+    let created = store.load_or_create_environment_id().unwrap();
+    assert_eq!(created, seeded);
+    assert_eq!(
+        store.read_environment_id().unwrap().as_deref(),
+        Some(seeded.as_str())
+    );
+
+    // Subsequent calls return the persisted ID rather than generating a new one.
+    assert_eq!(store.load_or_create_environment_id().unwrap(), seeded);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn relay_identity_and_channel_keys_persist_and_rotate() {
+    let dir = temp_state_dir("sigo-hc-env-keys");
+    let store = EnvironmentStore::new(&dir);
+    let env_id = store.load_or_create_environment_id().unwrap();
+
+    let identity = store.load_or_create_relay_identity().unwrap();
+    let again = store.load_or_create_relay_identity().unwrap();
+    assert_eq!(identity.public_key_b64u(), again.public_key_b64u());
+    assert_eq!(
+        store.read_environment_public_key_b64u().unwrap().as_deref(),
+        Some(identity.public_key_b64u())
+    );
+
+    let cert1 = store
+        .load_or_create_channel_key_certificate(&env_id, &identity)
+        .unwrap();
+    let cert2 = store
+        .load_or_create_channel_key_certificate(&env_id, &identity)
+        .unwrap();
+    assert_eq!(cert1.public_key, cert2.public_key);
+    assert_eq!(cert1.not_after, cert2.not_after);
+
+    let pair = store
+        .load_or_rotate_channel_keys(&env_id, &identity)
+        .unwrap();
+    assert_eq!(pair.current.certificate.public_key, cert1.public_key);
+    assert!(pair.previous.is_none());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn account_link_save_cas_unlink_snapshot_and_fast_read_round_trip() {
+    let dir = temp_state_dir("sigo-hc-env-link");
+    let store = EnvironmentStore::new(&dir);
+    let env_id = store.load_or_create_environment_id().unwrap();
+    let signer = EnvironmentSigner::generate().unwrap();
+    store.save_relay_identity(&signer).unwrap();
+
+    store
+        .save_account_link("https://api.sigo.test", "acct-1", Some("  Ada Lovelace "))
+        .unwrap();
+
+    let link = store.read_active_account_link().unwrap().unwrap();
+    assert_eq!(link.service, "https://api.sigo.test");
+    assert_eq!(link.account_id, "acct-1");
+    assert_eq!(link.account_name.as_deref(), Some("Ada Lovelace"));
+    assert!(link.unlinked_at.is_none());
+
+    let fast = store.read_account_link_snapshot_fast().unwrap().unwrap();
+    assert_eq!(fast.service, link.service);
+    assert_eq!(fast.account_id, link.account_id);
+    assert_eq!(fast.linked_at, link.linked_at);
+
+    let snap = store.read_link_snapshot().unwrap().unwrap();
+    assert_eq!(snap.environment_id, env_id);
+    assert_eq!(snap.service_origin, "https://api.sigo.test");
+    assert!(snap.identity_pkcs8.is_some());
+
+    let linked_signer = store.read_linked_signer().unwrap().unwrap();
+    assert_eq!(linked_signer.environment_id, env_id);
+    assert_eq!(
+        linked_signer.signer.public_key_b64u(),
+        signer.public_key_b64u()
+    );
+
+    // CAS unlink rejects stale linked_at and succeeds with matching linked_at.
+    assert!(
+        !store
+            .mark_account_link_unlinked_cas(
+                "https://api.sigo.test",
+                "acct-1",
+                link.linked_at - 1,
+                link.linked_at + 100,
+            )
+            .unwrap()
+    );
+    assert!(
+        store
+            .mark_account_link_unlinked_cas(
+                "https://api.sigo.test",
+                "acct-1",
+                link.linked_at,
+                link.linked_at + 100,
+            )
+            .unwrap()
+    );
+    assert!(store.read_active_account_link().unwrap().is_none());
+    assert!(store.read_linked_signer().unwrap().is_none());
+    assert!(
+        store
+            .read_account_link()
+            .unwrap()
+            .unwrap()
+            .unlinked_at
+            .is_some()
+    );
+
+    // Re-linking advances linked_at monotonically and clears unlinked_at.
+    store
+        .save_account_link("https://api.sigo.test", "acct-2", None)
+        .unwrap();
+    let relinked = store.read_active_account_link().unwrap().unwrap();
+    assert_eq!(relinked.account_id, "acct-2");
+    assert!(relinked.linked_at > link.linked_at);
+    assert!(relinked.unlinked_at.is_none());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn core_selection_and_account_link_lock_and_schema_plan_work() {
+    let dir = temp_state_dir("sigo-hc-env-core");
+    let store = EnvironmentStore::new(&dir);
+
+    store.save_core_selection("/tmp/herdr-test.sock").unwrap();
+    assert_eq!(
+        store.read_core_selection().unwrap().as_deref(),
+        Some("/tmp/herdr-test.sock")
+    );
+
+    // Account link lock is mutually exclusive across handles.
+    let lock = store
+        .acquire_account_link_lock(Duration::from_secs(1))
+        .unwrap();
+    let contended = store.acquire_account_link_lock(Duration::from_millis(60));
+    assert!(matches!(
+        contended,
+        Err(EnvironmentStoreError::AcquireLock(_))
+    ));
+    drop(lock);
+    let _reacquired = store
+        .acquire_account_link_lock(Duration::from_secs(1))
+        .unwrap();
+
+    // Schema plan can also be opened and rehearsed cleanly via SqliteStore.
+    let db_path = dir.join(ENVIRONMENT_DB_FILE);
+    let sqlite = SqliteStore::open(
+        &db_path,
+        Some(&ENVIRONMENT_SCHEMA_PLAN),
+        StoreConfig::default(),
+    )
+    .unwrap();
+    sqlite.close();
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn corrupt_environment_database_reports_error_on_read() {
+    let dir = temp_state_dir("sigo-hc-env-corrupt");
+    fs::write(dir.join(ENVIRONMENT_DB_FILE), b"not-a-sqlite-database").unwrap();
+
+    let store = EnvironmentStore::new(&dir);
+    assert!(store.read_link_snapshot().is_err());
+
+    let _ = fs::remove_dir_all(&dir);
+}

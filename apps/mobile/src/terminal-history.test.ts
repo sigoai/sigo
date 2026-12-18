@@ -26,7 +26,7 @@ function target(environmentId: string, address = "t1"): TerminalDraftTarget {
   return {
     serviceOrigin: "https://a.test",
     environmentId,
-    reference: { environmentId, coreId: "core-1", address },
+    reference: { environmentId, coreId: "core-1", terminalId: address },
   };
 }
 

@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 import { BrowserWindow, screen, shell } from "electron";
@@ -6,12 +5,13 @@ import { BrowserWindow, screen, shell } from "electron";
 import { createTerminalClipboard } from "./clipboard-files.ts";
 import { externalLinkTarget } from "./external-links.ts";
 import { deviceName, isWorkbench } from "./main-agent.ts";
-import { managedStartupGraceMs, workbenchUrl } from "./main-constants.ts";
+import { workbenchUrl } from "./main-constants.ts";
 import type { DesktopServices, DesktopWindow } from "./main-services.ts";
 import type { UpdateUiState } from "./main-types.ts";
 import { createDesktopShortcutMenu } from "./shortcuts.ts";
 import type { DesktopUpdateHandoff } from "./update-handoff.ts";
 import { fitRestoredWindow } from "./update-window.ts";
+import { loadWorkbench } from "./workbench-startup.ts";
 
 export interface DesktopWindowDeps {
   services: DesktopServices;
@@ -80,11 +80,10 @@ export function createDesktopWindowController(deps: DesktopWindowDeps): DesktopW
       view.on("leave-full-screen", () => view.webContents.send("window-full-screen", false));
     }
     const lifetime = new AbortController();
-    // One Local owner session per window: independent takeover scope; its observation streams close with `lifetime` on window close.
+    // The window's Secure channel port and its streams close with `lifetime` on window close.
     window = {
       view,
       lifetime,
-      hostDaemon: services.hostDaemonClient.session(),
       terminalClipboard: createTerminalClipboard(),
       screenshotRequests: new Map(),
     };
@@ -134,38 +133,22 @@ export function createDesktopWindowController(deps: DesktopWindowDeps): DesktopW
       updateUi.resumeFrame = undefined;
       updateUi.resumeTab = undefined;
       // No focused Terminal once the window is closed.
-      services
-        .hostRequest("/api/handoff/focus", { terminal: null, since: Date.now() })
+      services.environment
+        .reportFocus({ terminal: null, since: Date.now() })
         .catch((error: unknown) => console.error(error));
     });
-    void loadWorkbench(view, lifetime.signal, restored?.url ?? initialUrl).catch(
-      (error: unknown) => {
-        if (!lifetime.signal.aborted) console.error(error);
+    void loadWorkbench({
+      view: {
+        loadURL: (url) => view.loadURL(url),
+        reload: () => view.webContents.reload(),
       },
-    );
-  }
-
-  /**
-   * Never leave the window blank. A first managed start may briefly wait for an old Desktop or
-   * signature checks, so allow a short grace period before showing This computer Settings, which
-   * explains the service state and offers recovery. The workbench loads once the service serves.
-   */
-  async function loadWorkbench(view: BrowserWindow, signal: AbortSignal, targetUrl: string) {
-    if (services.managedHost && !services.managedHost.serving) {
-      if (!services.managedHost.intentionallyOffline)
-        await Promise.race([
-          services.managedHost.whenServing(signal),
-          delay(managedStartupGraceMs, undefined, { signal }),
-        ]);
-      if (!services.managedHost.serving) {
-        await view.loadURL(new URL("/?settings=general", workbenchUrl).href);
-        await services.managedHost.whenServing(signal);
-        // Reloading keeps This computer Settings open on top of the now available workbench.
-        if (!signal.aborted) view.webContents.reload();
-        return;
-      }
-    }
-    await view.loadURL(targetUrl);
+      daemon: services.startupDaemon,
+      targetUrl: restored?.url ?? initialUrl,
+      immediate: services.isDev,
+      signal: lifetime.signal,
+    }).catch((error: unknown) => {
+      if (!lifetime.signal.aborted) console.error(error);
+    });
   }
 
   function showWindow() {

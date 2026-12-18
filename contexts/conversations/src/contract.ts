@@ -25,9 +25,6 @@ export {
   type ConversationUnavailableReason,
 } from "./contract/availability.ts";
 export {
-  CONVERSATIONS_CHANNEL_CONTENT_TYPE,
-  CONVERSATIONS_CHANNEL_PATH,
-  CONVERSATIONS_CHANNEL_PROTOCOL,
   CONVERSATIONS_MAX_COMMANDS,
   CONVERSATIONS_MAX_SUGGESTION_CHARS,
   CONVERSATIONS_MAX_CONFIG_CHOICES,
@@ -53,7 +50,6 @@ export {
   decodeConversationsRequest,
   decodeConversationsResponse,
   decodeUnknownConversationsRequest,
-  isUnknownConversationsResponse,
   MAX_CONVERSATION_MESSAGE_CHARS,
   MAX_CONVERSATIONS_MESSAGE_BYTES,
   type AnswerKey,

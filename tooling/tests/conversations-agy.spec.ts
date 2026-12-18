@@ -16,7 +16,7 @@ import { startLocalEnvironment, type LocalEnvironment } from "./local-environmen
 
 const AGY_FIXTURE = join(
   process.cwd(),
-  "crates/sigo-daemon/tests/fixtures/conversations/agy/1.5.32/transcript_full.jsonl",
+  "crates/sigo-conversations/tests/fixtures/conversations/agy/1.5.32/transcript_full.jsonl",
 );
 const AGY_CONVERSATION_ID = "11112222-3333-4444-8555-666677778888";
 const hc = process.env.SIGO_TEST_HC;

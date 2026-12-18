@@ -1,5 +1,4 @@
 import { operationOutput } from "./channel-port.ts";
-import type { EnvironmentClient } from "./environment-api.ts";
 
 export interface StreamTransportEvents {
   open(): void;
@@ -31,7 +30,7 @@ export function openChannelPortTransport(
     const parsed = operationOutput.safeParse(data);
     if (!parsed.success) return finish();
     const response = parsed.data;
-    if (response.kind === "head" && response.status === 200 && !open) {
+    if (response.kind === "open" && !open) {
       open = true;
       events.open();
     } else if (response.kind === "data" && open) {
@@ -49,15 +48,4 @@ export function openChannelPortTransport(
     },
     close: finish,
   };
-}
-
-export async function openEnvironmentStreamTransport(
-  client: EnvironmentClient,
-  path: string,
-  maxMessageBytes: number,
-  priority: "bulk" | "metadata",
-  events: StreamTransportEvents,
-): Promise<StreamTransport> {
-  const channel = await client.channel();
-  return openChannelPortTransport(channel.open(path, priority, maxMessageBytes), events);
 }

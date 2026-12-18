@@ -124,6 +124,7 @@ export const GALLERY_ENTRIES = [
   { id: "bot-materials", title: "Bot home Materials" },
   { id: "bot-model-settings", title: "Bot model settings" },
   { id: "model-needed-card", title: "ModelNeededCard" },
+  { id: "computer-service", title: "Settings · This computer" },
   { id: "models-page", title: "Settings · Models" },
   { id: "workspace-share", title: "WorkspaceSharePopover" },
 ] as const satisfies readonly GalleryEntryMeta[];

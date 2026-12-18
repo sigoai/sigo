@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:60697163ce59fe1b`
+- Source hash: `sha256:4f9417728d5934a1`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -43,6 +43,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `explainerEntry` | data | — | — |
 | `paneProps` | data | — | — |
 | `toast` | data | — | — |
+| `computerNotice` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -311,6 +312,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - a aria-label=“Settings” → DeskDevices
         - svg
+        - if `{{computerNotice}}`
+          - span role=“img” aria-label=“This computer needs attention”
     - if `{{noAccount}}`
       - a → DeskDevices
         - svg
@@ -319,6 +322,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - button aria-label=“Settings” type=“button”
         - svg
+        - if `{{computerNotice}}`
+          - span role=“img” aria-label=“This computer needs attention”
 - main
   - header
     - if `{{sidebarCollapsed}}`
@@ -441,6 +446,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Workspaces”
 - “Add phone”
 - “Settings”
+- “This computer needs attention”
 - “Account and devices”
 - “H”
 - “sigo”

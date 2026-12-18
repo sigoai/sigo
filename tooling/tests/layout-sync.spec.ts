@@ -11,6 +11,8 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
+import { installApiProbe } from "./api-probe.ts";
 import { cleanUp, layoutRpc, SHOWN, startCore } from "./core-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
@@ -65,17 +67,13 @@ function renameSpace(value: Loose, spaceId: string, name: string) {
   return next;
 }
 
-/** Read local core IDs from the directory using the page's local-owner session. */
-async function coreIds(page: Page) {
-  return page.evaluate(async () => {
-    const response = await fetch("/api/terminals", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    const directory = (await response.json()) as { cores: { coreId: string }[] };
-    return directory.cores.map(({ coreId }) => coreId);
-  });
+/** Read local core IDs from the directory through the node-side local-owner client. */
+async function coreIds(env: LocalEnvironment) {
+  const owner = await env.owner();
+  const response = await owner("/api/terminals");
+  expect(response.status).toBe(200);
+  const directory = (await response.json()) as { cores: { coreId: string }[] };
+  return directory.cores.map(({ coreId }) => coreId);
 }
 
 const spaceRows = (page: Page) =>
@@ -93,9 +91,18 @@ async function waitLive(page: Page, coreId: string) {
   );
 }
 
-/** Abort polling once initial read and push stream are ready so updates can only come from push (preventing 5s polling false greens). */
+/** Refuse layout reads once the push stream is ready, so updates can only come from push. */
 async function onlyPush(page: Page) {
-  await page.route(/\/api\/layout$/, (route) => route.abort());
+  await installApiProbe(page, {
+    rejectResponses: [
+      {
+        path: LayoutService.method.readLayout.path,
+        status: 503,
+        value: { error: "layout_unavailable" },
+        repeat: true,
+      },
+    ],
+  });
 }
 
 /** Layout for a single Space with test-specified Terminal and Tab name. */
@@ -160,7 +167,7 @@ test("外部改名、标签和分屏即时出现在工作台；Sigo 编辑保留
   await page.goto(local.href);
   await expect(rowNamed(page, "sigo")).toBeVisible();
   await expect(rowNamed(page, "上游内容")).toBeVisible();
-  const [firstCore] = await coreIds(page);
+  const [firstCore] = await coreIds(local);
   if (!firstCore) throw new Error("没有读到 core。");
   await waitLive(page, firstCore);
   await onlyPush(page);
@@ -271,7 +278,7 @@ test("两个页面各自停在不同的 Space；过期写入不覆盖较新文�
     await pageB.goto(local.href);
     await expect(rowNamed(pageA, "甲")).toBeVisible();
     await expect(rowNamed(pageB, "乙")).toBeVisible();
-    const [coreIdA] = await coreIds(pageA);
+    const [coreIdA] = await coreIds(local);
     if (!coreIdA) throw new Error("没有读到 core。");
     await waitLive(pageA, coreIdA);
     await waitLive(pageB, coreIdA);
@@ -310,7 +317,7 @@ test("两个页面各自停在不同的 Space；过期写入不覆盖较新文�
     const owner = await local.owner();
     const staleRes = await owner("/api/layout/edit", {
       version: before.version,
-      coreId: (await coreIds(pageA))[0],
+      coreId: (await coreIds(local))[0],
       intent: { kind: "rename", spaceId: "sp-b", name: "过期写入" },
     });
     const stale = { status: staleRes.status, body: await staleRes.json() };
@@ -368,7 +375,7 @@ test("同机两个 core 里的同名 Space 各自打开自己的布局，一端�
   });
   await local.signIn(page);
   await page.goto(local.href);
-  const ids = await coreIds(page);
+  const ids = await coreIds(local);
   expect(ids).toHaveLength(2);
   for (const id of ids) await waitLive(page, id);
   await onlyPush(page);

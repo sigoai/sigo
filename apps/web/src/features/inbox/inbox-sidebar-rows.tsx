@@ -108,7 +108,7 @@ interface RowProps {
 
 function EntryRow({ entry, current, now, onMark, onOpen, spaceNames }: RowProps) {
   const spaceName = spaceNames.get(
-    terminalSpaceKey(entry.reference.coreId, entry.reference.address),
+    terminalSpaceKey(entry.reference.coreId, entry.reference.terminalId),
   );
   const permissionSummary = entry.permission
     ? entry.permission.command

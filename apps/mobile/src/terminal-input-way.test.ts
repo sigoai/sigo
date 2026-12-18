@@ -10,7 +10,7 @@ function target(address: string, environmentId = scope.environmentId): TerminalD
   return {
     serviceOrigin: scope.origin,
     environmentId,
-    reference: { environmentId, coreId: "core-1", address },
+    reference: { environmentId, coreId: "core-1", terminalId: address },
   };
 }
 

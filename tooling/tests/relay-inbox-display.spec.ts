@@ -6,11 +6,12 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import type { TopicCursor } from "../../contexts/relay/src/contract.ts";
-import { followOfflineInbox } from "../../contexts/terminals/src/client.ts";
 import {
-  INBOX_DISPLAY_SUBSCRIPTION_PATH,
-  type OfflineInboxSnapshot,
-} from "../../contexts/terminals/src/contract.ts";
+  followOfflineInbox,
+  streamProtoInboxDisplay,
+} from "../../contexts/terminals/src/client.ts";
+import type { OfflineInboxSnapshot } from "../../contexts/terminals/src/contract.ts";
+import { createDaemonRpcSession } from "../../packages/daemon-protocol/src/index.ts";
 import { createDevice } from "./environment-client.ts";
 import { fixtureSecureChannel, withComputers } from "./remote-computer-fixture.ts";
 
@@ -133,22 +134,14 @@ test("Relay Inbox display topic stays ordered and consistent with sigo inbox acr
 
       const startDisplaySubscription = () => {
         const controller = new AbortController();
+        const display = createDaemonRpcSession({
+          open: (options, signal) => manager.openRawStream(id, options, signal),
+          isGateError: () => false,
+          signal: controller.signal,
+        });
         const task = followOfflineInbox(
           cache,
-          async function* (request) {
-            const response = await manager.openRequest(
-              id,
-              INBOX_DISPLAY_SUBSCRIPTION_PATH,
-              request,
-              {
-                signal: controller.signal,
-              },
-            );
-            if (response.head.status !== 200) {
-              throw new Error(`Unexpected display topic status: ${response.head.status}`);
-            }
-            yield* response.body;
-          },
+          (resumeCursor) => streamProtoInboxDisplay(display.rpc, resumeCursor, controller.signal),
           controller.signal,
         ).catch(() => undefined);
         return {
@@ -167,12 +160,12 @@ test("Relay Inbox display topic stays ordered and consistent with sigo inbox acr
             () =>
               cached?.value.entries
                 .filter((e) => e.group === "attention")
-                .map((e) => e.reference.address) ?? [],
+                .map((e) => e.reference.terminalId) ?? [],
             { timeout: 15_000 },
           )
           .toEqual(initialCliRows.map((a) => a.address));
 
-        expect(cached?.value.entries.map((e) => [e.group, e.reference.address])).toEqual(
+        expect(cached?.value.entries.map((e) => [e.group, e.reference.terminalId])).toEqual(
           expect.arrayContaining([
             ["attention", secondBlocked.address],
             ["attention", firstBlocked.address],
@@ -192,7 +185,7 @@ test("Relay Inbox display topic stays ordered and consistent with sigo inbox acr
         expect(
           cached?.value.entries
             .filter((e) => e.group === "attention")
-            .map((e) => e.reference.address),
+            .map((e) => e.reference.terminalId),
         ).toEqual(initialCliRows.map((a) => a.address));
 
         // Mutate agent state while Computer is offline: the working agent becomes the newest Needs-you row.
@@ -229,7 +222,7 @@ test("Relay Inbox display topic stays ordered and consistent with sigo inbox acr
             () =>
               cached?.value.entries
                 .filter((e) => e.group === "attention")
-                .map((e) => e.reference.address) ?? [],
+                .map((e) => e.reference.terminalId) ?? [],
             { timeout: 20_000 },
           )
           .toEqual(recoveredCliRows.map((a) => a.address));

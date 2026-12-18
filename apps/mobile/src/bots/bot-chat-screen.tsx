@@ -2,8 +2,8 @@
 // Features live streaming, collapsed activity expansion with "Correct" on DelegatedAnswers,
 // top Bot name capsule opening the two-detent BotHomeSheet (phone) or collapsible right column (iPad),
 // "Open terminal" handoff, in-app authenticated Live Preview WebView, and hold-to-dictate voice input (draft only).
+import { isModelNotReady } from "@sigo/bots/client";
 import {
-  BOT_MODEL_NOT_READY_STATUS,
   botReplyText,
   isBotFirstMessageState,
   type BotDecisionCardView,
@@ -14,7 +14,6 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useRef, useState } from "react";
 import { AccessibilityInfo, Text, View, type GestureResponderEvent } from "react-native";
 
-import { EnvironmentError } from "../environment-api.ts";
 import { usePageHeader } from "../page-header/page-header-slot.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { useBotDraft } from "../terminal-drafts.ts";
@@ -163,7 +162,7 @@ export function BotChatScreen({
     } catch (error: unknown) {
       setDraft(trimmed);
       // A send refused for a Bot model that is not Ready adds nothing; the fix card shows instead.
-      if (error instanceof EnvironmentError && error.status === BOT_MODEL_NOT_READY_STATUS) return;
+      if (isModelNotReady(error)) return;
       setNotice("Could not send message. Please check your connection and try again.");
     }
   }
@@ -316,7 +315,7 @@ export function BotChatScreen({
     try {
       await conv.sendMessage(starter);
     } catch (error: unknown) {
-      if (error instanceof EnvironmentError && error.status === BOT_MODEL_NOT_READY_STATUS) {
+      if (isModelNotReady(error)) {
         setDraft(starter);
         return;
       }

@@ -1,8 +1,12 @@
-import { trustedDevicesSchema } from "@sigo/access/contract";
 import { accessQueryKey, trustedAccessQueryOptions } from "@sigo/access/headless";
+import { isDaemonRpcError, StatusCode } from "@sigo/daemon-protocol";
+import {
+  listTrustedDevices,
+  logOutDevice,
+  readEnvironmentDirectory,
+} from "@sigo/environment/client";
 import type { ClientTransportScope } from "@sigo/environment/contract";
 import { queryKeys } from "@sigo/state/react";
-import { terminalDirectorySchema } from "@sigo/terminals/contract";
 import {
   queryOptions,
   skipToken,
@@ -12,7 +16,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
-import { HTTPError } from "ky";
 
 import { disposeFilesChannelClient } from "../files/files-channel-registry.ts";
 import { clearEnvironmentFilesSnapshots } from "../files/files-snapshot-idb.ts";
@@ -47,12 +50,10 @@ export async function readRemoteEnvironment(
   signal: AbortSignal,
 ) {
   try {
-    if (view === "devices") {
-      const reply = await client.api.post("/api/devices", { json: {}, signal }).json();
-      return { kind: "devices", devices: trustedDevicesSchema.parse(reply) } as const;
-    }
-    const reply = await client.api.post("/api/terminals", { json: {}, signal }).json();
-    return { kind: "directory", directory: terminalDirectorySchema.parse(reply) } as const;
+    if (view === "devices")
+      return { kind: "devices", devices: await listTrustedDevices(client.rpc, signal) } as const;
+    const directory = await readEnvironmentDirectory(client.rpc, {}, signal);
+    return { kind: "directory", directory } as const;
   } catch (error) {
     const reason = remoteRefusal(error);
     if (reason) return { kind: "refused", reason } as const;
@@ -81,12 +82,12 @@ export function useEnvironmentRenewing(): boolean {
 
 async function readLocalEnvironment(client: EnvironmentClient, signal: AbortSignal) {
   try {
-    const reply = await client.api.post("/api/terminals", { json: {}, signal }).json();
-    return { kind: "directory", directory: terminalDirectorySchema.parse(reply) } as const;
+    const directory = await readEnvironmentDirectory(client.rpc, {}, signal);
+    return { kind: "directory", directory } as const;
   } catch (error) {
     if (
       error instanceof LocalOwnerRequired ||
-      (error instanceof HTTPError && error.response.status === 403)
+      (isDaemonRpcError(error) && error.status === StatusCode.PERMISSION_DENIED)
     )
       return { kind: "local_unauthorized" } as const;
     throw error;
@@ -107,8 +108,8 @@ function environmentViewKey(key: string, view: "terminals" | "devices") {
 
 /**
  * Reads this computer's Environment state (directory, waiting approval, refused, or disconnected).
- * The terminal directory view (desktop, local browser, and Relay Web) subscribes to Host daemon's `/api/environment/stream`,
- * replacing periodic `/api/terminals` polling while exposing transport scope and backoff progress.
+ * The terminal directory view (desktop, local browser, and Relay Web) subscribes to Host daemon's `StreamEnvironment` RPC,
+ * replacing periodic directory polling while exposing transport scope and backoff progress.
  */
 export function useEnvironmentQuery(view: "terminals" | "devices", enabled = true) {
   const queryClient = useQueryClient();
@@ -259,7 +260,7 @@ export function useEnvironmentActions(view: "terminals" | "devices") {
       try {
         if (computer.target.via === "relay")
           await (await computer.channel()).cancelApproval(AbortSignal.timeout(5_000));
-        else await computer.api.post("/api/logout");
+        else await logOutDevice(computer.rpc);
       } finally {
         markEnvironmentSignedOut(computer);
         forgetClosedOn(computer.target.environmentId);

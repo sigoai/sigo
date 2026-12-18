@@ -433,7 +433,7 @@ describe("FilesChangesTracker demand-driven sharing, throttling, and timeout fal
         encodeFilesFrame({
           id: 1,
           op: "root.open",
-          reference: { environmentId: "env1", coreId: "core1", address: "t1" },
+          reference: { environmentId: "env1", coreId: "core1", terminalId: "t1" },
         }),
       );
       await expect.poll(() => sent.some((m) => m.op === "root.open.ok")).toBe(true);

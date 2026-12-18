@@ -51,18 +51,18 @@ describe("LocalWorktreeSource and FilesReader", () => {
     const reader = createFilesReader({
       source,
       resolveTerminal: async (ref) => {
-        if (ref.address === "t1") return { cwd: nested, isRemoteMachine: false };
-        if (ref.address === "t2") return { cwd: repo, isRemoteMachine: false };
+        if (ref.terminalId === "t1") return { cwd: nested, isRemoteMachine: false };
+        if (ref.terminalId === "t2") return { cwd: repo, isRemoteMachine: false };
         return undefined;
       },
     });
 
     const root1 = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
     const root2 = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t2" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t2" },
       new AbortController().signal,
     );
 
@@ -85,7 +85,7 @@ describe("LocalWorktreeSource and FilesReader", () => {
     });
 
     const root = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
     expect(root.kind).toBe("directory");
@@ -127,7 +127,7 @@ describe("LocalWorktreeSource and FilesReader", () => {
       resolveTerminal: async () => ({ cwd: repo, isRemoteMachine: false }),
     });
     const root = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
 
@@ -195,7 +195,7 @@ describe("LocalWorktreeSource and FilesReader", () => {
       maxDirEntries: 5,
     });
     const root = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
 
@@ -240,7 +240,7 @@ describe("LocalWorktreeSource and FilesReader", () => {
     });
 
     const root = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
 
@@ -290,7 +290,7 @@ describe("FilesChannelSession", () => {
       encodeFilesFrame({
         id: 1,
         op: "root.open",
-        reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       }),
     );
 

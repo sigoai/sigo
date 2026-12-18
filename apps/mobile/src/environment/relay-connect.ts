@@ -10,7 +10,6 @@ import {
   type ChannelManagerOptions,
 } from "@sigo/relay/channel-client";
 import type { ChannelManager } from "@sigo/relay/channel-client";
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
 
 import { accountApi, AccountSessionExpired, GrantRefused } from "../account/account-api.ts";
 import { readBearer } from "../account/account-client.ts";
@@ -106,7 +105,7 @@ export function createMobileConnector(
       }
     }
 
-    const ticket = target.ticket;
+    const addDeviceCode = target.addDeviceCode;
     let attemptApproval: PendingApproval | undefined;
     const connector = createCertifiedChannelConnector({
       environmentId,
@@ -114,15 +113,15 @@ export function createMobileConnector(
       certificate,
       device,
       carrier: (attemptSignal) => carrier(attemptSignal).carrier,
-      ...(ticket && {
-        async redeemTicket(transport, attemptSignal) {
-          const { redeemProtoChannelTicket } = await import("@sigo/environment/proto-relay");
-          await redeemProtoChannelTicket(transport, ticket, attemptSignal);
+      ...(addDeviceCode && {
+        async redeemAddDeviceCode(transport, attemptSignal) {
+          const { redeemAddDeviceCode } = await import("@sigo/environment/device-enrollment");
+          await redeemAddDeviceCode(transport, addDeviceCode, attemptSignal);
         },
       }),
       ...(target.enroll &&
         !warmOnly() &&
-        !ticket && {
+        !addDeviceCode && {
           enrollment: async (attemptSignal) => {
             const grantOptions = {
               key: device.key,
@@ -153,8 +152,8 @@ export function createMobileConnector(
                 if (attemptApproval) attemptApproval.status = status;
               },
             };
-            const { beginProtoChannelGrant } = await import("@sigo/environment/proto-relay");
-            return beginProtoChannelGrant(grantOptions, attemptSignal);
+            const { beginGrantEnrollment } = await import("@sigo/environment/device-enrollment");
+            return beginGrantEnrollment(grantOptions, attemptSignal);
           },
         }),
     });
@@ -174,7 +173,7 @@ export function createMobileConnector(
       if (error instanceof ChannelPendingTrust) target.trusted = false;
       throw error;
     }
-    if (ticket) delete target.ticket;
+    if (addDeviceCode) delete target.addDeviceCode;
     if (!connected.approval) {
       target.trusted = true;
       target.enroll = false;
@@ -194,7 +193,7 @@ export function createMobileConnector(
     );
     // A waiting screen can release its subscription without retiring the channel that owns its code.
     void readManager()
-      .request(key, CHANNEL_PING_PATH, {}, { signal: active })
+      .ping(key, active)
       .catch(() => undefined);
     return { ...connected, earlyAccepted: false, approval };
   };

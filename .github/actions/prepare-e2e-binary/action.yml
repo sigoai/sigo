@@ -118,16 +118,18 @@ runs:
         set -euo pipefail
         cargo build --release --locked -p sigo
         chmod +x target/release/sigo
-    - name: Enforce <= 16 MiB executable size budget (Linux)
+    - name: Guard release binary linkage and size (Linux)
       if: runner.os == 'Linux' && inputs.check-size-budget == 'true'
       shell: bash
       env:
-        REQUIRE_BLOAT: ${{ inputs.require-bloat == 'true' && '--require-bloat' || '' }}
-      run: node tooling/check/rust-size-budget.mjs --target x86_64-unknown-linux-musl ${REQUIRE_BLOAT:+"$REQUIRE_BLOAT"}
-    - name: Enforce <= 16 MiB executable size budget (macOS)
+        REQUIRE_BLOAT: ${{ inputs.require-bloat == 'true' && '--bloat' || '' }}
+      run: node tooling/check/rust-binary-guard.mjs --target x86_64-unknown-linux-musl ${REQUIRE_BLOAT:+"$REQUIRE_BLOAT"}
+    - name: Guard release binary linkage and size (macOS)
       if: runner.os == 'macOS' && inputs.check-size-budget == 'true'
       shell: bash
-      run: node tooling/check/rust-size-budget.mjs
+      env:
+        REQUIRE_BLOAT: ${{ inputs.require-bloat == 'true' && '--bloat' || '' }}
+      run: node tooling/check/rust-binary-guard.mjs ${REQUIRE_BLOAT:+"$REQUIRE_BLOAT"}
     - name: Save Rust release binary to L3 cache
       if: steps.restore.outputs.hit != 'true' && inputs.save-cache == 'true'
       shell: bash

@@ -1,9 +1,28 @@
 // @vitest-environment node
-import { CHANNEL_PING_PATH } from "@sigo/relay/contract";
+import {
+  createDaemonRpcServer,
+  createProto,
+  EnvironmentService,
+  EnvironmentStreamService,
+  InboxService,
+  LayoutService,
+  ReadTerminalPreviewsResponseSchema,
+  TerminalDirectoryService,
+  TerminalPreviewCaughtUpSchema,
+  type MessageInit,
+  type ProtoMessage,
+  type ProtoMethodSpec,
+} from "@sigo/daemon-protocol";
 import { createMemoryCarrierPair, openLocalSession, type Session } from "@sigo/secure-channel";
 import { expect, test, vi } from "vitest";
 
-import { channelPortOutputSchema, type ChannelScope } from "./channel-port.ts";
+import {
+  channelPortOutputSchema,
+  ENVIRONMENT_TOPIC,
+  LAYOUTS_TOPIC,
+  TERMINAL_PREVIEWS_TOPIC,
+  type ChannelScope,
+} from "./channel-port.ts";
 import { createChannelWorkerHost } from "./channel-worker-host.ts";
 
 const scope: ChannelScope = {
@@ -25,17 +44,18 @@ test("each tab releases its hidden lease after five minutes and another tab can 
     ]);
     sessions.push(server);
     void server.closed.then(() => closed.push(server));
-    server.onStream((stream) => {
-      void (async () => {
-        const meta = new TextDecoder().decode(stream.options.metadata);
-        const ping = meta.includes(CHANNEL_PING_PATH);
-        const head = new TextEncoder().encode(
-          JSON.stringify({ status: ping ? 204 : 200, headers: {} }),
-        );
-        await stream.send(head);
-        if (ping) stream.close();
-      })().catch(() => stream.reset());
-    });
+    const daemon = createDaemonRpcServer(server);
+    daemon.handleUnary(EnvironmentService.method.ping, () => ({}));
+    daemon.handleServerStream(InboxService.method.streamInbox, (_input, { signal }) => ({
+      [Symbol.asyncIterator]: () => ({
+        next: () =>
+          new Promise<IteratorResult<never>>((resolve) =>
+            signal.addEventListener("abort", () => resolve({ value: undefined, done: true }), {
+              once: true,
+            }),
+          ),
+      }),
+    }));
     return { session, earlyAccepted: false };
   });
   function tab() {
@@ -97,5 +117,129 @@ test("each tab releases its hidden lease after five minutes and another tab can 
     second.close();
     for (const session of sessions) session.close();
     vi.useRealTimers();
+  }
+});
+
+test("the shared subscriptions are named by the descriptors of their Protobuf methods", () => {
+  expect(ENVIRONMENT_TOPIC).toBe(EnvironmentStreamService.method.streamEnvironment.path);
+  expect(LAYOUTS_TOPIC).toBe(LayoutService.method.watchLayout.path);
+  expect(TERMINAL_PREVIEWS_TOPIC).toBe(TerminalDirectoryService.method.streamTerminalPreviews.path);
+});
+
+test("tabs of one Computer share one mux stream for each of the four subscriptions", async () => {
+  const opened: string[] = [];
+  const ended: string[] = [];
+  const sessions: Session[] = [];
+  const cursor = { generation: "0ac42c3c-6eb3-4346-98e4-31a73b3d5b55", seq: 1 };
+  const attach = createChannelWorkerHost(() => async () => {
+    const [client, host] = createMemoryCarrierPair();
+    const [session, server] = await Promise.all([
+      openLocalSession(client, "initiator"),
+      openLocalSession(host, "responder"),
+    ]);
+    sessions.push(server);
+    const daemon = createDaemonRpcServer(server);
+    function serve<I extends ProtoMessage, O extends ProtoMessage>(
+      method: ProtoMethodSpec<I, O, "server_streaming">,
+      frames: readonly MessageInit<O>[],
+    ) {
+      daemon.handleServerStream(method, async function* (_input, { signal }) {
+        opened.push(method.path);
+        yield* frames;
+        await new Promise<void>((resolve) =>
+          signal.addEventListener("abort", () => resolve(), { once: true }),
+        );
+        ended.push(method.path);
+      });
+    }
+    daemon.handleUnary(EnvironmentService.method.ping, () => ({}));
+    serve(EnvironmentStreamService.method.streamEnvironment, []);
+    serve(InboxService.method.streamInbox, []);
+    serve(LayoutService.method.watchLayout, [
+      { coreId: "core-1", snapshot: { version: 3 }, cursor },
+      { caughtUp: { cursor }, cursor },
+    ]);
+    serve(TerminalDirectoryService.method.streamTerminalPreviews, [
+      {
+        event: {
+          case: "snapshot",
+          value: createProto(ReadTerminalPreviewsResponseSchema, {
+            previews: { "core-1:t1": "$ ls" },
+          }),
+        },
+        cursor,
+      },
+      {
+        event: { case: "caughtUp", value: createProto(TerminalPreviewCaughtUpSchema, { cursor }) },
+        cursor,
+      },
+    ]);
+    return { session, earlyAccepted: false };
+  });
+
+  const reference = { environmentId: scope.environmentId, coreId: "core-1", terminalId: "t1" };
+  const targets = [
+    { method: ENVIRONMENT_TOPIC },
+    { method: LAYOUTS_TOPIC, params: { coreIds: ["core-1"] } },
+    { method: TERMINAL_PREVIEWS_TOPIC, params: { references: [reference], lines: 4 } },
+  ];
+  const tabs = Array.from({ length: 3 }, () => {
+    const { port1: client, port2: worker } = new MessageChannel();
+    attach(worker);
+    const id = crypto.randomUUID();
+    const values = new Map<string, unknown>();
+    client.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+      const message = channelPortOutputSchema.safeParse(data);
+      if (message.success && message.data.kind === "topic-state" && message.data.state.live)
+        values.set(message.data.request, message.data.state.value);
+    });
+    client.start();
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- MessagePort.postMessage takes no targetOrigin argument.
+    client.postMessage({ kind: "attach", id, scope });
+    const requests = targets.map((target) => {
+      const request = crypto.randomUUID();
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- MessagePort.postMessage takes no targetOrigin argument.
+      client.postMessage({ kind: "topic-open", id, request, target });
+      return request;
+    });
+    return {
+      value: (index: number) => values.get(requests[index]!),
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- MessagePort.postMessage takes no targetOrigin argument.
+      detach: () => client.postMessage({ kind: "detach", id }),
+      close() {
+        client.close();
+        worker.close();
+      },
+    };
+  });
+
+  try {
+    await vi.waitFor(() => {
+      for (const tab of tabs) {
+        expect(tab.value(1)).toEqual({ "core-1": { version: 3, value: null } });
+        expect(tab.value(2)).toEqual({ "core-1:t1": "$ ls" });
+      }
+      expect(opened.toSorted()).toEqual(
+        [
+          EnvironmentStreamService.method.streamEnvironment.path,
+          InboxService.method.streamInbox.path,
+          LayoutService.method.watchLayout.path,
+          TerminalDirectoryService.method.streamTerminalPreviews.path,
+        ].toSorted(),
+      );
+    });
+    expect(sessions).toHaveLength(1);
+
+    // The streams stay open until the last tab leaves.
+    tabs[0]!.detach();
+    tabs[1]!.detach();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(ended).toEqual([]);
+    expect(opened).toHaveLength(4);
+    tabs[2]!.detach();
+    await vi.waitFor(() => expect(ended).toHaveLength(4));
+  } finally {
+    for (const tab of tabs) tab.close();
+    for (const session of sessions) session.close();
   }
 });

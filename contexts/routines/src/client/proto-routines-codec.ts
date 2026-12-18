@@ -5,12 +5,12 @@ import {
   ScheduleTriggerSchema,
   WebhookTriggerInputSchema,
   type MessageInit,
-  type ProtoConditionStateSnapshot,
-  type ProtoRoutineOutputRecord,
-  type ProtoRoutineSummary,
-  type ProtoRoutineTrigger,
-  type ProtoRoutineTriggerInput,
-  type ProtoSealedWebhookDelivery,
+  type ConditionStateSnapshot as ProtoConditionStateSnapshot,
+  type RoutineOutputRecord as ProtoRoutineOutputRecord,
+  type RoutineSummary as ProtoRoutineSummary,
+  type RoutineTrigger as ProtoRoutineTrigger,
+  type RoutineTriggerInput as ProtoRoutineTriggerInput,
+  type SealedWebhookDelivery,
 } from "@sigo/daemon-protocol";
 import { z } from "zod";
 
@@ -51,8 +51,8 @@ export function encodeProtoTriggerInput(
           scheduleKind: input.scheduleKind,
           hasIntervalMs: input.intervalMs !== undefined,
           intervalMs: input.intervalMs ?? 0,
-          cron: input.cron ?? "",
-          timezone: input.timezone ?? "",
+          cron: input.cron?.trim() ?? "",
+          timezone: input.timezone?.trim() ?? "",
         }),
       },
     };
@@ -67,7 +67,7 @@ export function encodeProtoTriggerInput(
             input.source.sourceKind === "repository"
               ? {
                   sourceKind: "repository",
-                  repoPath: input.source.repoPath,
+                  repoPath: input.source.repoPath.trim(),
                   metric: input.source.metric,
                   connectionId: "",
                   toolName: "",
@@ -76,9 +76,9 @@ export function encodeProtoTriggerInput(
               : {
                   sourceKind: "connector",
                   repoPath: "",
-                  metric: input.source.metric,
-                  connectionId: input.source.connectionId,
-                  toolName: input.source.toolName,
+                  metric: input.source.metric.trim(),
+                  connectionId: input.source.connectionId.trim(),
+                  toolName: input.source.toolName.trim(),
                   argsJson: JSON.stringify(input.source.args),
                 },
           ),
@@ -96,7 +96,7 @@ export function encodeProtoTriggerInput(
     trigger: {
       case: "webhook",
       value: createProto(WebhookTriggerInputSchema, {
-        hmacHeader: input.hmacHeader ?? "",
+        hmacHeader: input.hmacHeader?.trim() ?? "",
         hmacSecret: input.hmacSecret ?? "",
         hmacAlgorithm: input.hmacAlgorithm ?? "sha256",
         urlOrigin: input.urlOrigin ?? "",
@@ -107,7 +107,7 @@ export function encodeProtoTriggerInput(
 
 export function encodeProtoSealedDelivery(
   delivery: IngestSealedWebhookRequest["delivery"],
-): MessageInit<ProtoSealedWebhookDelivery> {
+): MessageInit<SealedWebhookDelivery> {
   return {
     deliveryId: delivery.deliveryId,
     routeId: delivery.routeId,

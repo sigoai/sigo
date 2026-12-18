@@ -12,10 +12,11 @@ use std::time::{Duration, Instant};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use rusqlite::Connection;
-use sigo_daemon::client::LocalDaemonClient;
-use sigo_daemon::health::{STARTUP_HEALTH_FILE, StartupHealth, read_startup_health};
-use sigo_daemon::paths::runtime_store_dir;
-use sigo_daemon::updater::INTERNAL_MIGRATE_ARGUMENT;
+use sigo_host_core::{
+    EnvironmentStore, INTERNAL_MIGRATE_ARGUMENT, LocalDaemonClient, STARTUP_HEALTH_FILE,
+    StartupHealth, read_startup_health, runtime_store_dir,
+};
+use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder,
     TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
@@ -275,7 +276,7 @@ impl IsolatedHc {
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         while !socket_path.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::yield_now();
         }
         socket_path.exists().then_some(Self {
             hc_bin,
@@ -322,10 +323,7 @@ impl Drop for IsolatedHc {
 
 fn stop_daemon_in_state_dir(state_dir: &Path) {
     if let Ok(Some(holder)) = read_instance_holder(state_dir, false) {
-        // SAFETY: terminating our own isolated test daemon PID.
-        unsafe {
-            libc::kill(holder.pid as libc::pid_t, libc::SIGTERM);
-        }
+        let _ = signal_process(holder.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(3);
         while Instant::now() < deadline {
             if read_instance_holder(state_dir, false)
@@ -335,7 +333,7 @@ fn stop_daemon_in_state_dir(state_dir: &Path) {
             {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(25));
+            std::thread::yield_now();
         }
     }
 }
@@ -387,7 +385,7 @@ async fn wait_daemon_ready(state_dir: &Path, timeout: Duration) -> (u32, String)
                 return (pid, ver);
             }
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        tokio::task::yield_now().await;
     }
     panic!("daemon did not become ready at {}", state_dir.display());
 }
@@ -921,13 +919,18 @@ while True:
         .expect("connect to v1.0.0 daemon");
     let mut target_ref = None;
     for _ in 0..40 {
-        let catalog = client.list_catalog(Duration::from_secs(2)).await.unwrap();
+        let catalog = client
+            .get_workbench_catalog(Duration::from_secs(2))
+            .await
+            .unwrap()
+            .catalog
+            .unwrap();
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == "upgrade-stream") {
                 target_ref = Some(TerminalReference {
                     environment_id: catalog.environment_id.clone(),
                     core_id: target.id.clone(),
-                    address: t.address.clone(),
+                    address: t.terminal_id.clone(),
                 });
                 break;
             }
@@ -935,7 +938,7 @@ while True:
         if target_ref.is_some() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::task::yield_now().await;
     }
     let reference = target_ref.expect("upgrade-stream terminal found");
 
@@ -1057,7 +1060,7 @@ while True:
             resumed_client = Some(c);
             break;
         }
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        tokio::task::yield_now().await;
     }
     let client2 = resumed_client.expect("reconnect after seamless upgrade handoff");
     let stream2 = client2.open_terminal_records_stream().unwrap();
@@ -1254,15 +1257,9 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     create_private_dir(&state_dir);
 
     // Seed environment.sqlite to confirm rollback preserves live state.
-    {
-        let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-        conn.execute_batch(
-            "PRAGMA journal_mode = WAL;
-             CREATE TABLE marker (k TEXT PRIMARY KEY);
-             INSERT INTO marker VALUES ('preserve-me');",
-        )
+    EnvironmentStore::new(&state_dir)
+        .set_environment_id("preserve-me")
         .unwrap();
-    }
 
     // Stage healthy v1.0.0 in runtime store and start live v1.0.0 daemon.
     let v100_wrapper = root.path().join("v100.sh");
@@ -1422,7 +1419,7 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     write_executable_script(&cutover_broken_dir.join("sigo"), "#!/bin/sh\nexit 23\n");
     let cutover_out = Command::new(sigo_exe())
         .args([
-            sigo_daemon::updater::INTERNAL_CUTOVER_ARGUMENT,
+            sigo_host_core::INTERNAL_CUTOVER_ARGUMENT,
             "1.3.0",
             "versions/1.2.0",
         ])
@@ -1441,9 +1438,9 @@ async fn unhealthy_candidate_crash_and_timeout_automatically_roll_back_and_statu
     assert_eq!(after_cutover_ver, "1.2.0");
 
     // Confirm original environment.sqlite row survived all crash/hang rollbacks and final upgrade!
-    let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-    let val: String = conn
-        .query_row("SELECT k FROM marker", [], |r| r.get(0))
+    let val = EnvironmentStore::new(&state_dir)
+        .read_environment_id()
+        .unwrap()
         .unwrap();
     assert_eq!(val, "preserve-me");
 

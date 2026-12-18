@@ -77,7 +77,7 @@ async function findTerminalReference(
       return {
         environmentId: directory.environmentId,
         coreId: core.coreId,
-        address: terminal.address,
+        terminalId: terminal.terminalId,
       };
     }
   }
@@ -362,7 +362,7 @@ test.describe("Files rail live refresh E2E", () => {
                       root: {
                         type: "block",
                         id: "pane-repo",
-                        content: { terminal: repoRef.address },
+                        content: { terminal: repoRef.terminalId },
                       },
                     },
                   ],

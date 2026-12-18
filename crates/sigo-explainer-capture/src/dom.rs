@@ -66,15 +66,15 @@ impl Document {
         parse_document(DomSink::new(), options).one(html)
     }
 
-    pub(crate) fn to_html(&self) -> String {
+    pub(crate) fn to_html(&self) -> io::Result<String> {
         let opts = SerializeOpts {
             scripting_enabled: false,
             traversal_scope: TraversalScope::IncludeNode,
             create_missing_parent: false,
         };
         let mut buf = Vec::new();
-        serialize(&mut buf, self, opts).expect("in-memory HTML serialization cannot fail");
-        String::from_utf8(buf).expect("html5ever serializes valid UTF-8")
+        serialize(&mut buf, self, opts)?;
+        String::from_utf8(buf).map_err(io::Error::other)
     }
 }
 
@@ -138,14 +138,19 @@ impl Serialize for Document {
     }
 }
 
+/// html5ever only passes back handles that this sink created, for nodes of the kind it asks about.
+/// Every method still treats any other handle as a no-op, so a parser bug cannot abort the process.
 struct DomSink {
     tree: RefCell<Tree<Node>>,
+    /// Name reported for a handle that is not an element.
+    unnamed: RefCell<QualName>,
 }
 
 impl DomSink {
     fn new() -> Self {
         Self {
             tree: RefCell::new(Tree::new(Node::Document)),
+            unnamed: RefCell::new(QualName::new(None, "".into(), "".into())),
         }
     }
 }
@@ -168,15 +173,10 @@ impl TreeSink for DomSink {
     }
 
     fn elem_name<'a>(&'a self, target: &'a Self::Handle) -> Self::ElemName<'a> {
-        Ref::map(self.tree.borrow(), |tree| {
-            &tree
-                .get(*target)
-                .expect("valid element handle")
-                .value()
-                .as_element()
-                .expect("target node must be an element")
-                .name
+        Ref::filter_map(self.tree.borrow(), |tree| {
+            Some(&tree.get(*target)?.value().as_element()?.name)
         })
+        .unwrap_or_else(|_| self.unnamed.borrow())
     }
 
     fn create_element(
@@ -223,13 +223,18 @@ impl TreeSink for DomSink {
         let mut tree = self.tree.borrow_mut();
         match child {
             NodeOrText::AppendNode(id) => {
-                tree.get_mut(id).expect("valid child handle").detach();
-                tree.get_mut(*parent)
-                    .expect("valid parent handle")
-                    .append_id(id);
+                let Some(mut child) = tree.get_mut(id) else {
+                    return;
+                };
+                child.detach();
+                if let Some(mut parent) = tree.get_mut(*parent) {
+                    parent.append_id(id);
+                }
             }
             NodeOrText::AppendText(text) => {
-                let mut parent = tree.get_mut(*parent).expect("valid parent handle");
+                let Some(mut parent) = tree.get_mut(*parent) else {
+                    return;
+                };
                 let merged = parent
                     .last_child()
                     .is_some_and(|mut last| match last.value() {
@@ -256,9 +261,7 @@ impl TreeSink for DomSink {
             .tree
             .borrow()
             .get(*element)
-            .expect("valid element handle")
-            .parent()
-            .is_some();
+            .is_some_and(|node| node.parent().is_some());
         if has_parent {
             self.append_before_sibling(element, child);
         } else {
@@ -282,10 +285,8 @@ impl TreeSink for DomSink {
         self.tree
             .borrow()
             .get(*target)
-            .expect("valid template handle")
-            .first_child()
-            .expect("template element must have a fragment child")
-            .id()
+            .and_then(|template| template.first_child())
+            .map_or(*target, |fragment| fragment.id())
     }
 
     fn same_node(&self, x: &Self::Handle, y: &Self::Handle) -> bool {
@@ -297,9 +298,14 @@ impl TreeSink for DomSink {
     fn append_before_sibling(&self, sibling: &Self::Handle, new_node: NodeOrText<Self::Handle>) {
         let mut tree = self.tree.borrow_mut();
         if let NodeOrText::AppendNode(id) = new_node {
-            tree.get_mut(id).expect("valid node handle").detach();
+            let Some(mut node) = tree.get_mut(id) else {
+                return;
+            };
+            node.detach();
         }
-        let mut sibling = tree.get_mut(*sibling).expect("valid sibling handle");
+        let Some(mut sibling) = tree.get_mut(*sibling) else {
+            return;
+        };
         if sibling.parent().is_some() {
             match new_node {
                 NodeOrText::AppendNode(id) => {
@@ -326,9 +332,11 @@ impl TreeSink for DomSink {
 
     fn add_attrs_if_missing(&self, target: &Self::Handle, attrs: Vec<Attribute>) {
         let mut tree = self.tree.borrow_mut();
-        let mut node = tree.get_mut(*target).expect("valid element handle");
+        let Some(mut node) = tree.get_mut(*target) else {
+            return;
+        };
         let Node::Element(element) = node.value() else {
-            unreachable!("add_attrs_if_missing called on non-element node");
+            return;
         };
         for attr in attrs {
             if !element.attrs.iter().any(|(name, _)| *name == attr.name) {
@@ -338,22 +346,18 @@ impl TreeSink for DomSink {
     }
 
     fn remove_from_parent(&self, target: &Self::Handle) {
-        self.tree
-            .borrow_mut()
-            .get_mut(*target)
-            .expect("valid node handle")
-            .detach();
+        if let Some(mut node) = self.tree.borrow_mut().get_mut(*target) {
+            node.detach();
+        }
     }
 
     fn reparent_children(&self, node: &Self::Handle, new_parent: &Self::Handle) {
         if node == new_parent {
             return;
         }
-        self.tree
-            .borrow_mut()
-            .get_mut(*new_parent)
-            .expect("valid new_parent handle")
-            .reparent_from_id_append(*node);
+        if let Some(mut new_parent) = self.tree.borrow_mut().get_mut(*new_parent) {
+            new_parent.reparent_from_id_append(*node);
+        }
     }
 
     fn is_mathml_annotation_xml_integration_point(&self, handle: &Self::Handle) -> bool {

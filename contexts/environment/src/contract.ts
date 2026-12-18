@@ -1,6 +1,7 @@
 export * from "./contract/account-link.ts";
 export * from "./contract/core-runtime.ts";
 export * from "./contract/core.ts";
+export * from "./contract/daemon-connection.ts";
 export * from "./contract/host-daemon.ts";
 export * from "./contract/repository.ts";
 

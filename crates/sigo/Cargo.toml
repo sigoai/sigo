@@ -1,6 +1,6 @@
 [package]
 name = "sigo"
-description = "Sigo CLI and Host daemon executable (ADR-0072)."
+description = "Multi-personality Sigo executable entrypoint (ADR-0072, ADR-0082)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,33 +11,27 @@ name = "sigo"
 path = "src/main.rs"
 
 [dependencies]
-aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys"] }
-base64 = "0.22"
-clap = { version = "4", features = ["derive", "suggestions"] }
-reqwest = { version = "0.12", default-features = false, features = [
-  "http2",
-  "json",
-  "rustls-tls-webpki-roots-no-provider",
-] }
-rusqlite = { version = "0.44", features = ["bundled"] }
-rustls = { version = "0.23", default-features = false, features = [
-  "aws_lc_rs",
-  "logging",
-  "std",
-  "tls12",
-] }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-sha2 = "0.10"
-sigo-channel = { version = "0.1.0", path = "../sigo-channel" }
-sigo-daemon = { version = "0.1.0", path = "../sigo-daemon" }
-sigo-protocol = { version = "0.1.0", path = "../sigo-protocol" }
-sigo-records = { version = "0.1.0", path = "../sigo-records" }
-sigo-release = { version = "0.1.0", path = "../sigo-release" }
-sigo-runtime = { version = "0.1.0", path = "../sigo-runtime" }
-sigo-service-client = { version = "0.1.0", path = "../sigo-service-client" }
-sigo-store = { version = "0.1.0", path = "../sigo-store" }
-tokio = { version = "1", features = [
+rusqlite.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sigo-access.workspace = true
+sigo-channel.workspace = true
+sigo-cli.workspace = true
+sigo-daemon.workspace = true
+sigo-host-core.workspace = true
+sigo-inbox.workspace = true
+sigo-platform = { workspace = true, features = ["host", "keychain", "tty"] }
+sigo-protocol.workspace = true
+sigo-records.workspace = true
+sigo-release.workspace = true
+sigo-rpc.workspace = true
+sigo-runtime.workspace = true
+sigo-service-client.workspace = true
+sigo-store.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
+sigo-workspace-replica.workspace = true
+tokio = { workspace = true, features = [
   "io-util",
   "net",
   "process",
@@ -47,24 +41,18 @@ tokio = { version = "1", features = [
   "sync",
   "time",
 ] }
-unicode-width = "0.2"
-url = "2"
-uuid = { version = "1", features = ["v4"] }
-webpki-roots = "1"
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-[target.'cfg(target_os = "linux")'.dependencies]
-secret-service = { version = "6", default-features = false, features = ["rt-tokio", "crypto-rust"] }
+url.workspace = true
+uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(all(target_os = "linux", target_env = "musl"))'.dependencies]
-libmimalloc-sys = { version = "0.1", default-features = false, features = ["extended"] }
-mimalloc = { version = "0.1", default-features = false }
+libmimalloc-sys = { workspace = true, features = ["extended"] }
+mimalloc.workspace = true
 
 [dev-dependencies]
-flate2 = "1"
-tar = { version = "0.4", default-features = false }
+flate2.workspace = true
+prost.workspace = true
+sigo-platform = { workspace = true, features = ["process", "test-support"] }
+tar.workspace = true
 
 [lints]
 workspace = true

@@ -1,0 +1,204 @@
+//! Parse-once identifier newtypes.
+//!
+//! Values are validated when constructed and never trimmed or normalized. Identifiers used by a
+//! single crate stay in that crate.
+
+use std::borrow::Borrow;
+use std::fmt;
+use std::str::FromStr;
+
+use crate::error::{DomainError, ErrorKind, IntoDomainError, codes};
+
+/// Why a string is not a valid identifier. Never contains the rejected value.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum IdError {
+    #[error("{id_type} must not be empty.")]
+    Empty { id_type: &'static str },
+    #[error("{id_type} must be at most {max_bytes} bytes.")]
+    TooLong {
+        id_type: &'static str,
+        max_bytes: usize,
+    },
+    #[error("{id_type} has an invalid format.")]
+    InvalidFormat { id_type: &'static str },
+}
+
+impl IntoDomainError for IdError {
+    fn into_domain_error(self) -> DomainError {
+        DomainError::new(
+            ErrorKind::InvalidArgument,
+            codes::INVALID_REQUEST,
+            self.to_string(),
+        )
+    }
+}
+
+fn validate(
+    id_type: &'static str,
+    value: &str,
+    max_bytes: usize,
+    has_valid_format: fn(&str) -> bool,
+) -> Result<(), IdError> {
+    if value.is_empty() {
+        return Err(IdError::Empty { id_type });
+    }
+    if value.len() > max_bytes {
+        return Err(IdError::TooLong { id_type, max_bytes });
+    }
+    if !has_valid_format(value) {
+        return Err(IdError::InvalidFormat { id_type });
+    }
+    Ok(())
+}
+
+/// Any text without control characters, for IDs whose shape another system owns.
+fn is_opaque(value: &str) -> bool {
+    !value.chars().any(char::is_control)
+}
+
+/// Visible ASCII, as required by the Noise handshake identifier encoding.
+fn is_visible_ascii(value: &str) -> bool {
+    value.bytes().all(|b| b.is_ascii_graphic())
+}
+
+/// A SHA-256 digest as 64 lowercase hex digits.
+fn is_lower_hex_digest(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// `^[a-zA-Z0-9][a-zA-Z0-9_-]+$`
+fn is_slug(value: &str) -> bool {
+    value.len() >= 2
+        && value.starts_with(|c: char| c.is_ascii_alphanumeric())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
+/// `^[a-zA-Z0-9._-]+$`
+fn is_dotted_token(value: &str) -> bool {
+    value
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+macro_rules! define_ids {
+    ($($(#[$doc:meta])* $name:ident: $max_bytes:literal, $format:ident;)+) => {$(
+        $(#[$doc])*
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+
+            pub fn into_inner(self) -> String {
+                self.0
+            }
+        }
+
+        impl TryFrom<String> for $name {
+            type Error = IdError;
+
+            fn try_from(value: String) -> Result<Self, Self::Error> {
+                validate(stringify!($name), &value, $max_bytes, $format)?;
+                Ok(Self(value))
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = IdError;
+
+            fn from_str(value: &str) -> Result<Self, Self::Err> {
+                validate(stringify!($name), value, $max_bytes, $format)?;
+                Ok(Self(value.to_owned()))
+            }
+        }
+
+        impl Borrow<str> for $name {
+            fn borrow(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl AsRef<str> for $name {
+            fn as_ref(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl serde::Serialize for $name {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.serialize_str(&self.0)
+            }
+        }
+
+        #[cfg(feature = "serde")]
+        impl<'de> serde::Deserialize<'de> for $name {
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                let value = <String as serde::Deserialize>::deserialize(deserializer)?;
+                Self::try_from(value).map_err(serde::de::Error::custom)
+            }
+        }
+    )+};
+}
+
+define_ids! {
+    /// An **Environment**, shown as a computer in the UI.
+    EnvironmentId: 255, is_visible_ascii;
+    /// A trusted device: the SHA-256 digest of its public key.
+    DeviceId: 64, is_lower_hex_digest;
+    /// A Sigo **Account**.
+    AccountId: 256, is_opaque;
+    /// A `herdr-core` instance on an Environment.
+    CoreId: 256, is_opaque;
+    /// A shared **Workspace** that holds Tasks and Documents.
+    WorkspaceId: 256, is_opaque;
+    /// A **Space** in a core.
+    SpaceId: 256, is_opaque;
+    /// A **Tab** in a Space.
+    TabId: 256, is_opaque;
+    /// A **Pane** in a Tab.
+    PaneId: 256, is_opaque;
+    /// A **Terminal**, unique only within its core; see [`TerminalRef`].
+    TerminalId: 256, is_opaque;
+    /// A **Bot**.
+    BotId: 64, is_slug;
+    /// A **Task**.
+    TaskId: 128, is_opaque;
+    /// A **Project**.
+    ProjectId: 128, is_opaque;
+    /// A **Routine**.
+    RoutineId: 64, is_slug;
+    /// A connector **Connection**.
+    ConnectionId: 128, is_dotted_token;
+    /// A **Skill**.
+    SkillId: 128, is_opaque;
+    /// A **Bot turn**.
+    TurnId: 128, is_opaque;
+    /// A **Document**.
+    DocumentId: 128, is_opaque;
+}
+
+/// A Terminal qualified by the core that owns it.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "camelCase")
+)]
+pub struct TerminalRef {
+    pub core_id: CoreId,
+    pub terminal_id: TerminalId,
+}

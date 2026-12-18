@@ -4,6 +4,7 @@
 import type { Browser } from "@playwright/test";
 
 import type { ControlHolder } from "../../../contexts/terminals/src/contract.ts";
+import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import type { startCore } from "../core-fixture.ts";
 
 export type ContractCore = Awaited<ReturnType<typeof startCore>>;
@@ -15,7 +16,7 @@ export interface WireReply {
 
 /**
  * Delivers a workbench request to the Environment on the authenticated transport.
- * Desktop protocol is in-process `Request -> Response`, loopback is local HTTP (session in Cookie), and Relay uses the Secure channel.
+ * Desktop uses typed RPCs over the Unix socket, loopback adds local HTTP (session in Cookie), and Relay uses the Secure channel.
  */
 export interface WorkbenchWire {
   post(path: string, body: string, signal: AbortSignal): Promise<WireReply>;
@@ -50,6 +51,15 @@ export interface WorkbenchClient {
   requestText(path: string, text: string): Promise<ContractReply>;
 }
 
+/** A caller kind of the declarative auth policies (ADR-0081 section 4). */
+export type RpcCallerKind = "local-owner" | "trusted-device" | "untrusted-device";
+
+/** An open RPC session, for cases about the daemon RPC wire itself. */
+export interface RpcCaller {
+  kind: RpcCallerKind;
+  session: Session;
+}
+
 /** Environment for a single run: spawns independent clients on demand against the same core. */
 export interface ContractEnvironment {
   environmentId: string;
@@ -58,6 +68,8 @@ export interface ContractEnvironment {
    */
   client(label: string): Promise<WorkbenchClient>;
   untrustedRequest?(path: string, body?: object): Promise<number>;
+  /** Open one new session for each caller kind that this transport can carry. */
+  rpcCallers(): Promise<readonly RpcCaller[]>;
   stop(): Promise<void>;
 }
 
@@ -85,7 +97,8 @@ export type ContractCaseId =
   | "host-daemon-status"
   | "owner-devices"
   | "owner-tickets"
-  | "device-policy";
+  | "device-policy"
+  | "rpc-authorization";
 
 export interface WorkbenchTransport {
   /** Transport name, e.g., desktop protocol, loopback, Relay. */
@@ -103,6 +116,8 @@ export interface WorkbenchTransport {
    * they pass while still divergent and report an unexpected pass once fixed as a reminder to remove the annotation.
    */
   deviations: Partial<Record<ContractCaseId, string>>;
+  /** Cases that test something this transport does not have: case id -> reason. They are skipped with it. */
+  notApplicable?: Partial<Record<ContractCaseId, string>>;
   start(context: TransportContext): Promise<ContractEnvironment>;
 }
 

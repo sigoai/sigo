@@ -139,7 +139,7 @@ export function botActions(
   botId: string,
   conversation?: BotConversationStore,
 ): BotActions {
-  const { transport, environmentKey, mutationSignal } = target;
+  const { rpc, environmentKey, mutationSignal } = target;
   const current = botMutationScope(client, environmentKey);
   const write = (
     patch: (view: BotConversationViewState) => BotConversationViewState,
@@ -153,7 +153,7 @@ export function botActions(
     async answer(request) {
       requireLiveBot(target, conversation);
       const response = await answerDecisionCard(
-        transport,
+        rpc,
         { ...request, botId },
         mutationSignal?.(25_000),
       );
@@ -164,7 +164,7 @@ export function botActions(
     async reply(request) {
       requireLiveBot(target, conversation);
       const response = await replyDecisionCard(
-        transport,
+        rpc,
         { ...request, botId },
         mutationSignal?.(25_000),
       );
@@ -173,11 +173,7 @@ export function botActions(
     },
     async updateTask(request) {
       requireLiveBot(target, conversation);
-      const response = await updateBotTask(
-        transport,
-        { ...request, botId },
-        mutationSignal?.(25_000),
-      );
+      const response = await updateBotTask(rpc, { ...request, botId }, mutationSignal?.(25_000));
       write(
         (view) => ({
           ...view,
@@ -192,8 +188,8 @@ export function botActions(
     async preview({ proofId, wake }) {
       if (!wake) requireLiveBot(target, conversation);
       const response = await (wake
-        ? wakeLivePreview(transport, botId, proofId, mutationSignal?.(30_000))
-        : openLivePreview(transport, { botId, proofId }, mutationSignal?.(25_000)));
+        ? wakeLivePreview(rpc, botId, proofId, mutationSignal?.(30_000))
+        : openLivePreview(rpc, { botId, proofId }, mutationSignal?.(25_000)));
       if (wake && !target.avoidWake && conversation?.getState().read?.source !== "snapshot") {
         if (current()) invalidateInbox(client, environmentKey);
       }
@@ -201,7 +197,7 @@ export function botActions(
     },
     async diff(request) {
       requireLiveBot(target, conversation);
-      return getProofDiff(transport, { ...request, botId }, mutationSignal?.(25_000));
+      return getProofDiff(rpc, { ...request, botId }, mutationSignal?.(25_000));
     },
   };
 }
@@ -223,7 +219,7 @@ export async function createBotOnEnvironment(
 ): ReturnType<typeof createBot> {
   requireLiveBot(target);
   const current = botMutationScope(client, target.environmentKey);
-  const created = await createBot(target.transport, request, target.mutationSignal?.(25_000));
+  const created = await createBot(target.rpc, request, target.mutationSignal?.(25_000));
   if (!current()) return created;
   client.setQueryData<BotConversationRead>(
     [...botQueryKeys.detail(target.environmentKey, created.bot.id), "live"],

@@ -112,7 +112,7 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
           origin: "MacBook Pro",
           target: "Build Server",
           action: "Restart Computer service",
-          terminal: { address: "t7", coreId: "core", environmentId: "origin" },
+          terminal: { terminalId: "t7", coreId: "core", environmentId: "origin" },
           createdAt: FIXED_NOW,
           expiresAt: FIXED_NOW + 120_000,
           state: state satisfies OperationApprovalState,

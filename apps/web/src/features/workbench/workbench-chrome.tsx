@@ -6,9 +6,11 @@ import { Layers, PanelLeft, Plus, Search, Settings } from "lucide-react";
 import { cn } from "../../ui/index.ts";
 import { AccountIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
+import { useDegradedModules } from "../desktop/daemon-state.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { AddPhoneFooterButton } from "../devices/desktop-add-phone.tsx";
 import { formatPendingDeviceNotices } from "../devices/desktop-devices.tsx";
+import { COMPUTER_NOTICE } from "../settings/settings-links.ts";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
 import { workspacesLink } from "../workspaces/workspaces-links.ts";
 import { rememberSidebarCollapsed } from "./chrome-preferences.ts";
@@ -241,7 +243,9 @@ export function WorkbenchFooter({
   const settingsHint = useShortcutHint("settings");
   const settingsTitle = settingsHint ? `Settings ${settingsHint}` : "Settings";
   const pendingSuffix = noticeCount ? `, ${formatPendingDeviceNotices(noticeCount)}` : "";
-  const settingsLabel = signedIn ? `Settings${pendingSuffix}` : "Settings";
+  // Degraded modules never interrupt work: a dot on Settings leads to This computer, which explains them (decision 0152).
+  const computerNotice = useDegradedModules().length > 0;
+  const settingsLabel = `Settings${signedIn ? pendingSuffix : ""}${computerNotice ? `, ${COMPUTER_NOTICE}` : ""}`;
   const accountLabel = `Account and devices${pendingSuffix}`;
   return (
     <div
@@ -315,7 +319,7 @@ export function WorkbenchFooter({
         className={cn(HEADER_ICON_BUTTON, "relative text-fg-muted! no-underline")}
       >
         <Settings width={17} height={17} aria-hidden="true" />
-        {signedIn && noticeCount > 0 && (
+        {((signedIn && noticeCount > 0) || computerNotice) && (
           <span
             aria-hidden="true"
             data-slot="notice-dot"

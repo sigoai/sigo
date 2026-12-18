@@ -1,0 +1,191 @@
+use super::*;
+use crate::store::{BotStore, InsertBotRecord};
+use crate::turns::provider::BrainMessage;
+use sigo_store::ensure_private_dir;
+use uuid::Uuid;
+
+fn test_msg(role: &str, text: &str) -> BrainMessage {
+    BrainMessage {
+        role: role.to_owned(),
+        text: text.to_owned(),
+        tool_name: None,
+        tool_call_id: None,
+    }
+}
+
+fn seed_test_bot(store: &BotStore, bot_id: &str) {
+    let _ = store
+        .insert_bot_with_opening(InsertBotRecord {
+            id: bot_id.to_owned(),
+            environment_id: "env_test".to_owned(),
+            name: "CursorBot".to_owned(),
+            preset: "blank".to_owned(),
+            avatar_seed: 1,
+            avatar_tone: 1,
+            responsibility: "Testing durable CLI cursors".to_owned(),
+            runtime: "local".to_owned(),
+            agent_driver: "claude-code".to_owned(),
+            now_ms: 1_000,
+            memory_note_count: 0,
+            notice_item_id: format!("item_n_{bot_id}"),
+            created_notice_text: "Created".to_owned(),
+            greeting_item_id: format!("item_g_{bot_id}"),
+            opening_turn_id: format!("turn_g_{bot_id}"),
+            opening_text: "Hello!".to_owned(),
+            opening_preview: "Hello!".to_owned(),
+        })
+        .unwrap();
+}
+
+#[test]
+fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
+    let dir = std::env::temp_dir().join(format!("sigo-cursor-test-{}", Uuid::new_v4()));
+    ensure_private_dir(&dir).unwrap();
+
+    let messages_turn1 = vec![
+        test_msg("assistant", "Hello!"),
+        test_msg("user", "Turn 1"),
+        test_msg("assistant", "Reply 1"),
+    ];
+    let sys_v1 = "<soul>\nBe concise.\n</soul>";
+
+    {
+        let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+        seed_test_bot(&bot_store, "bot_1");
+        let turn_store = TurnStore::new(bot_store.sqlite().clone());
+
+        let prefix_hash = compute_cli_cursor_prefix_hash(
+            "claude-agent-sdk",
+            "claude-sonnet-4-5",
+            sys_v1,
+            &messages_turn1,
+        );
+        turn_store
+            .upsert_cli_cursor(CliCursorRecord {
+                bot_id: "bot_1".to_owned(),
+                adapter: "claude-agent-sdk".to_owned(),
+                compaction_epoch: 0,
+                cli_session_id: "sess_alpha".to_owned(),
+                synced_message_count: messages_turn1.len() as u32,
+                prefix_hash,
+                updated_at: 2_000,
+            })
+            .unwrap();
+        bot_store.close();
+    }
+
+    // Reopen SQLite store to simulate Runtime process restart.
+    let bot_store = BotStore::open_in_state_dir(&dir).unwrap();
+    let turn_store = TurnStore::new(bot_store.sqlite().clone());
+
+    let mut messages_turn2 = messages_turn1.clone();
+    messages_turn2.push(test_msg("user", "Turn 2"));
+
+    // 1. Exact 4-tuple match -> Resume at delta_start_index = 3.
+    let res = turn_store
+        .resolve_cli_cursor(
+            "bot_1",
+            "claude-agent-sdk",
+            "claude-sonnet-4-5",
+            0,
+            sys_v1,
+            &messages_turn2,
+        )
+        .unwrap();
+    assert_eq!(
+        res,
+        CliCursorResolution::Resume {
+            cli_session_id: "sess_alpha".to_owned(),
+            delta_start_index: 3,
+        }
+    );
+
+    // 2. Switching model_id invalidates & deletes cursor -> Seed.
+    let model_changed = turn_store
+        .resolve_cli_cursor(
+            "bot_1",
+            "claude-agent-sdk",
+            "claude-opus-4-5",
+            0,
+            sys_v1,
+            &messages_turn2,
+        )
+        .unwrap();
+    assert_eq!(model_changed, CliCursorResolution::Seed);
+    assert!(
+        turn_store
+            .get_cli_cursor("bot_1", "claude-agent-sdk", 0)
+            .unwrap()
+            .is_none()
+    );
+
+    // Re-save cursor to test prompt-change invalidation.
+    let prefix_hash = compute_cli_cursor_prefix_hash(
+        "claude-agent-sdk",
+        "claude-sonnet-4-5",
+        sys_v1,
+        &messages_turn1,
+    );
+    turn_store
+        .upsert_cli_cursor(CliCursorRecord {
+            bot_id: "bot_1".to_owned(),
+            adapter: "claude-agent-sdk".to_owned(),
+            compaction_epoch: 0,
+            cli_session_id: "sess_beta".to_owned(),
+            synced_message_count: messages_turn1.len() as u32,
+            prefix_hash,
+            updated_at: 3_000,
+        })
+        .unwrap();
+
+    // 3. System prompt changed -> Seed & deleted.
+    let prompt_changed = turn_store
+        .resolve_cli_cursor(
+            "bot_1",
+            "claude-agent-sdk",
+            "claude-sonnet-4-5",
+            0,
+            "<soul>\nUpdated soul.\n</soul>",
+            &messages_turn2,
+        )
+        .unwrap();
+    assert_eq!(prompt_changed, CliCursorResolution::Seed);
+
+    // 4. Compaction epoch bump deletes prior epoch cursors atomically.
+    let prefix_hash =
+        compute_cli_cursor_prefix_hash("codex-app-server", "gpt-5-codex", sys_v1, &messages_turn1);
+    turn_store
+        .upsert_cli_cursor(CliCursorRecord {
+            bot_id: "bot_1".to_owned(),
+            adapter: "codex-app-server".to_owned(),
+            compaction_epoch: 0,
+            cli_session_id: "thread_1".to_owned(),
+            synced_message_count: messages_turn1.len() as u32,
+            prefix_hash,
+            updated_at: 4_000,
+        })
+        .unwrap();
+    turn_store
+        .commit_compaction_checkpoint(
+            CompactionMirrorRecord {
+                bot_id: "bot_1".to_owned(),
+                compaction_epoch: 1,
+                summary: "Compacted".to_owned(),
+                constraints: Vec::new(),
+                compacted_through_seq: 2,
+                tainted: false,
+                updated_at: 5_000,
+            },
+            None,
+        )
+        .unwrap();
+    assert!(
+        turn_store
+            .get_cli_cursor("bot_1", "codex-app-server", 0)
+            .unwrap()
+            .is_none()
+    );
+
+    bot_store.close();
+    let _ = std::fs::remove_dir_all(&dir);
+}

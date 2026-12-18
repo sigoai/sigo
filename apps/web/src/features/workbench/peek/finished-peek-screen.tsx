@@ -12,7 +12,7 @@ export function FinishedPeekScreen({ reference }: { reference: TerminalReference
       environmentKey(client.target),
       "finished-terminal-screen",
       reference.coreId,
-      reference.address,
+      reference.terminalId,
     ),
     queryFn: ({ signal }) => finishedTerminalScreen(client, reference, signal),
     retry: false,

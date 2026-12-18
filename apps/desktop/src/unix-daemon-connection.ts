@@ -1,5 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
-
 import {
   createDaemonRpcClient,
   EnvironmentService,
@@ -9,15 +7,8 @@ import {
   type ProtoMessage,
   type ProtoMethodSpec,
 } from "@sigo/daemon-protocol";
-import {
-  environmentHello,
-  hostDaemonStatusSchema,
-  type HostDaemonHolder,
-} from "@sigo/environment/contract";
-import {
-  EnvironmentHelloRefused,
-  EnvironmentUpdateRequired,
-} from "@sigo/environment/protocol-session";
+import { environmentHello, type DaemonUnavailableReason } from "@sigo/environment/contract";
+import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import {
   openLocalSession,
   type Carrier,
@@ -27,10 +18,13 @@ import {
 } from "@sigo/secure-channel";
 
 import {
-  InvalidProtoHelloError,
-  negotiateUnixProtoHello,
-  type DesktopProtoHelloResult,
-} from "./daemon-protocol.ts";
+  reconnectDelay,
+  servingHello,
+  unavailableReason,
+  type DaemonConnectionState,
+} from "./daemon-connection-state.ts";
+import { readDaemonStartupFailure } from "./daemon-health.ts";
+import { negotiateUnixProtoHello, type DesktopProtoHelloResult } from "./daemon-protocol.ts";
 import { createDesktopUnixSocketCarrier } from "./unix-socket-carrier.ts";
 
 type ProtoOutput<M> = M extends ProtoMethodSpec<infer _I, infer O> ? O : never;
@@ -49,79 +43,76 @@ export interface DesktopUnixDaemonConnectionOptions {
   /** Optional carrier factory override (defaults to verified Unix domain socket carrier). */
   readonly openCarrier?: DesktopUnixCarrierFactory;
   /**
-   * Grace window (ms) during which a dropped daemon socket reconnects silently without flipping
-   * `serving` to `false` or alerting the renderer (AC4). Defaults to 10_000 ms.
+   * How long (ms) a lost Host daemon still counts as in service, and how long a first connection may take,
+   * before the state becomes `unavailable`. Defaults to 10_000 ms.
    */
-  readonly silentReconnectGraceMs?: number;
+  readonly graceMs?: number;
   /** Default RPC deadline in ms (defaults to 10_000 ms). */
   readonly rpcDeadlineMs?: number;
 }
 
-interface ActiveSession {
+interface OpenSession {
   readonly session: Session;
   readonly rpc: DaemonRpcClient;
+  close(): void;
+}
+
+interface ActiveSession extends OpenSession {
   readonly hello: DesktopProtoHelloResult;
-  readonly carrierAbort: AbortController;
 }
 
-const RECONNECT_DELAYS_MS = [25, 50, 100, 200, 400, 800, 1_000] as const;
-const DEFAULT_SILENT_RECONNECT_GRACE_MS = 10_000;
+const DEFAULT_GRACE_MS = 10_000;
 const DEFAULT_RPC_DEADLINE_MS = 10_000;
+/** A connection that ends sooner than this does not reset the reconnect backoff. */
+const STABLE_CONNECTION_MS = 1_000;
 
-function isTerminalProtocolError(error: unknown): boolean {
-  return (
-    error instanceof EnvironmentUpdateRequired ||
-    error instanceof EnvironmentHelloRefused ||
-    error instanceof InvalidProtoHelloError ||
-    isDaemonRpcError(error)
-  );
-}
-
-function holderFromDescriptor(
-  descriptor: DaemonStatusResponse["daemon"],
-): HostDaemonHolder | undefined {
-  if (!descriptor) return undefined;
-  const parsed = hostDaemonStatusSchema.safeParse({
-    host: descriptor.host,
-    pid: descriptor.pid,
-    startedAt: descriptor.startedAtMs,
+/** Wait for `ms`, or less when `signal` aborts. */
+function pauseFor(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish, { once: true });
+    if (signal.aborted) finish();
   });
-  return parsed.success ? parsed.data : undefined;
 }
 
 /**
- * Persistent main-process connection to the Rust Host daemon over its local Unix domain socket
- * (plaintext mux, peer credentials + process start time, no Noise).
+ * Desktop's only connection to the Rust Host daemon: one persistent Unix domain socket mux (plaintext, peer
+ * credentials + process start time, no Noise) shared by every main-process RPC and renderer-bridged stream.
  *
- * All main-process RPCs and renderer-bridged streams multiplex onto this single shared `Session`.
- * On daemon restart, reconnects automatically with fast backoff and suppresses disconnect notices
- * during the silent reconnect grace window.
+ * Nothing runs while it is connected: the end of the socket starts the reconnect loop, so a planned restart is
+ * followed within milliseconds. Only `pause` (an explicit offline or removed intent) stops reconnecting.
  */
 export class DesktopUnixDaemonConnection {
   readonly #stateDirectory: string;
   readonly #appVersion: string;
   readonly #openCarrier: DesktopUnixCarrierFactory;
-  readonly #silentReconnectGraceMs: number;
+  readonly #graceMs: number;
   readonly #rpcDeadlineMs: number;
   readonly #lifetime = new AbortController();
-  readonly #servingListeners = new Set<(serving: boolean) => void>();
-  readonly #reconnectListeners = new Set<() => void>();
-  readonly #servingWaiters = new Set<() => void>();
+  readonly #stateListeners = new Set<
+    (state: DaemonConnectionState, previous: DaemonConnectionState) => void
+  >();
+  readonly #unreachableListeners = new Set<(reason: DaemonUnavailableReason) => void>();
 
+  #state: DaemonConnectionState = { status: "connecting" };
   #active: ActiveSession | undefined;
-  #connecting: Promise<ActiveSession> | undefined;
-  #serving = false;
-  #hadConnection = false;
-  #monitoring = false;
-  #reconnecting = false;
+  #run: AbortController | undefined;
+  #update: EnvironmentUpdateRequired | undefined;
+  #generation = 0;
+  #attempt = 0;
+  #lastFailure: DaemonUnavailableReason = "not_running";
   #graceTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: DesktopUnixDaemonConnectionOptions) {
     this.#stateDirectory = options.stateDirectory;
     this.#appVersion = options.appVersion ?? "0.0.0";
     this.#openCarrier = options.openCarrier ?? createDesktopUnixSocketCarrier;
-    this.#silentReconnectGraceMs =
-      options.silentReconnectGraceMs ?? DEFAULT_SILENT_RECONNECT_GRACE_MS;
+    this.#graceMs = options.graceMs ?? DEFAULT_GRACE_MS;
     this.#rpcDeadlineMs = options.rpcDeadlineMs ?? DEFAULT_RPC_DEADLINE_MS;
   }
 
@@ -129,302 +120,320 @@ export class DesktopUnixDaemonConnection {
     return this.#stateDirectory;
   }
 
+  get state(): DaemonConnectionState {
+    return this.#state;
+  }
+
+  /** Whether the Host daemon counts as in service; stays true while a planned restart reconnects. */
   get serving(): boolean {
-    return this.#serving;
+    return servingHello(this.#state) !== undefined;
   }
 
-  /** Subscribe to serving-state transitions (stays `true` across fast silent daemon restarts). */
-  onServingChange(listener: (serving: boolean) => void): () => void {
-    this.#servingListeners.add(listener);
-    return () => this.#servingListeners.delete(listener);
+  onStateChange(
+    listener: (state: DaemonConnectionState, previous: DaemonConnectionState) => void,
+  ): () => void {
+    this.#stateListeners.add(listener);
+    return () => this.#stateListeners.delete(listener);
   }
 
-  /** Subscribe to successful reconnect completions after a previous Unix socket closed. */
-  onReconnect(listener: () => void): () => void {
-    this.#reconnectListeners.add(listener);
-    return () => this.#reconnectListeners.delete(listener);
+  /** Subscribe to failed attempts, so a controller can install or spawn a Host daemon in response. */
+  onUnreachable(listener: (reason: DaemonUnavailableReason) => void): () => void {
+    this.#unreachableListeners.add(listener);
+    return () => this.#unreachableListeners.delete(listener);
   }
 
-  /** Wait until connected and serving, or reject if `signal` (or connection lifetime) aborts. */
-  whenServing(signal: AbortSignal): Promise<void> {
-    if (this.#serving) return Promise.resolve();
-    const active = AbortSignal.any([signal, this.#lifetime.signal]);
-    if (active.aborted) return Promise.reject(active.reason);
-    return new Promise<void>((resolve, reject) => {
-      const release = () => {
-        this.#servingWaiters.delete(release);
-        active.removeEventListener("abort", abort);
-        resolve();
-      };
-      const abort = () => {
-        this.#servingWaiters.delete(release);
-        reject(active.reason);
-      };
-      this.#servingWaiters.add(release);
-      active.addEventListener("abort", abort, { once: true });
-    });
+  /** Wait until the Host daemon is in service, or reject when `signal` (or the connection lifetime) aborts. */
+  async whenServing(signal: AbortSignal): Promise<void> {
+    await this.#waitFor(() => this.serving || undefined, signal);
   }
 
-  /** Begin background connection and automatic silent reconnect monitoring. */
+  /** Connect and keep reconnecting. Resumes a paused connection; otherwise does nothing when already running. */
   start(): void {
-    if (this.#monitoring || this.#lifetime.signal.aborted) return;
-    this.#monitoring = true;
-    void this.#connectLoop();
+    if (this.#run || this.#lifetime.signal.aborted) return;
+    const run = new AbortController();
+    this.#run = run;
+    this.#attempt = 0;
+    this.#startGrace();
+    this.#setState({ status: "connecting" });
+    void this.#connectLoop(run.signal);
   }
 
-  /** Permanently close the Unix socket session and stop reconnecting. */
+  /** Close the socket and stop reconnecting until `start` is called again. */
+  pause(): void {
+    if (this.#state.status === "paused") return;
+    this.#halt(new Error("The Host daemon connection is paused."));
+    const startupHealth = readDaemonStartupFailure(this.#stateDirectory);
+    this.#setState({ status: "paused", ...(startupHealth && { startupHealth }) });
+  }
+
+  /**
+   * Begin a new startup period without a connection: fast attempts again, and time to answer before
+   * `unavailable`. Called once a Host daemon has been installed.
+   */
+  restart(): void {
+    if (this.#active || this.#lifetime.signal.aborted) return;
+    this.#halt(new Error("The Host daemon connection is starting again."));
+    this.start();
+  }
+
+  /** Permanently close the connection. */
   close(): void {
     if (this.#lifetime.signal.aborted) return;
-    this.#clearGraceTimer();
-    this.#lifetime.abort(new Error("Desktop Unix daemon connection closed."));
-    const current = this.#active;
-    this.#active = undefined;
-    if (current) {
-      current.rpc.dispose();
-      current.session.close(new Error("Desktop closing."));
-      current.carrierAbort.abort();
-    }
-    this.#setServing(false);
+    const reason = new Error("Desktop Unix daemon connection closed.");
+    this.#lifetime.abort(reason);
+    this.#halt(reason);
+    this.#setState({ status: "paused" });
   }
 
   /** Ensure a negotiated Unix mux session is open and return its `Hello` result. */
   async hello(signal: AbortSignal): Promise<DesktopProtoHelloResult> {
-    const active = await this.#ensureSession(signal);
-    return active.hello;
+    return (await this.#ensureSession(signal)).hello;
   }
 
   /** Call `EnvironmentService/Status` over the shared Unix socket mux (retrying across restart). */
-  async status(signal: AbortSignal): Promise<DaemonStatusResponse> {
-    return this.#callWithRetry(
-      (rpc, callSignal) =>
-        rpc.unary(
-          EnvironmentService.method.status,
-          {},
-          { signal: callSignal, deadlineMs: this.#rpcDeadlineMs },
-        ),
-      signal,
-    );
+  status(signal: AbortSignal): Promise<DaemonStatusResponse> {
+    return this.unary(EnvironmentService.method.status, {}, signal);
   }
 
-  /** Call any unary Protobuf RPC over the shared Unix socket mux (retrying across restart). */
-  unary<I extends ProtoMessage, O extends ProtoMessage>(
+  /** Call `EnvironmentService/Diagnostics` over the shared Unix socket mux (retrying across restart). */
+  diagnostics(signal: AbortSignal): Promise<DaemonDiagnosticsResponse> {
+    return this.unary(EnvironmentService.method.diagnostics, {}, signal);
+  }
+
+  /**
+   * Call any unary Protobuf RPC over the shared Unix socket mux. A lost connection retries the call once the
+   * Host daemon is back; an RPC error, including a missed deadline, belongs to this call only.
+   */
+  async unary<I extends ProtoMessage, O extends ProtoMessage>(
     method: ProtoMethodSpec<I, O, "unary">,
     input: MessageInit<I> | I,
     signal: AbortSignal,
   ): Promise<O> {
-    return this.#callWithRetry(
-      (rpc, callSignal) =>
-        rpc.unary(method, input, { signal: callSignal, deadlineMs: this.#rpcDeadlineMs }),
-      signal,
-    );
-  }
-
-  /** Call `EnvironmentService/Diagnostics` over the shared Unix socket mux (retrying across restart). */
-  async diagnostics(signal: AbortSignal): Promise<DaemonDiagnosticsResponse> {
-    return this.#callWithRetry(
-      (rpc, callSignal) =>
-        rpc.unary(
-          EnvironmentService.method.diagnostics,
-          {},
-          { signal: callSignal, deadlineMs: this.#rpcDeadlineMs },
-        ),
-      signal,
-    );
-  }
-
-  /** Read the serving daemon's `HostDaemonHolder` over the Unix socket without loopback HTTP. */
-  async holder(signal: AbortSignal): Promise<HostDaemonHolder | undefined> {
-    const reply = await this.status(signal);
-    return holderFromDescriptor(reply.daemon);
+    for (let attempt = 0; ; attempt += 1) {
+      const active = await this.#ensureSession(signal);
+      try {
+        return await active.rpc.unary(method, input, {
+          signal,
+          deadlineMs: this.#rpcDeadlineMs,
+        });
+      } catch (error: unknown) {
+        if (signal.aborted || isDaemonRpcError(error)) throw error;
+        // The socket usually ended too. Otherwise only this stream was reset: try again on the same connection.
+        const waiting = new AbortController();
+        await Promise.race([
+          active.session.closed,
+          pauseFor(reconnectDelay(attempt), AbortSignal.any([signal, waiting.signal])),
+        ]).finally(() => waiting.abort());
+      }
+    }
   }
 
   /** Open a new mux stream on the single shared Unix socket session (for bridged renderer traffic). */
   async openStream(options: StreamOptions, signal: AbortSignal): Promise<Stream> {
-    const active = await this.#ensureSession(signal);
-    return active.session.openStream(options);
+    return (await this.session(signal)).openStream(options);
   }
 
   /** Return the active shared Unix mux `Session` (establishing or reconnecting if needed). */
   async session(signal: AbortSignal): Promise<Session> {
-    const active = await this.#ensureSession(signal);
-    return active.session;
+    return (await this.#ensureSession(signal)).session;
   }
 
-  async #callWithRetry<T>(
-    operation: (rpc: DaemonRpcClient, signal: AbortSignal) => Promise<T>,
-    signal: AbortSignal,
-  ): Promise<T> {
-    const combined = AbortSignal.any([signal, this.#lifetime.signal]);
-    let attempt = 0;
-    while (true) {
-      combined.throwIfAborted();
-      const active = await this.#ensureSession(combined);
+  /**
+   * Whether a Host daemon still answers: a call on the open connection, or else the outcome of the next attempt.
+   * Used after stopping the managed service, when another Host daemon may hold the state directory.
+   */
+  async answers(signal: AbortSignal): Promise<boolean> {
+    signal.throwIfAborted();
+    // A refused daemon has no session to call, so ask again on a new socket.
+    if (this.#state.status === "incompatible") this.restart();
+    this.start();
+    const active = this.#active;
+    if (active) {
       try {
-        return await operation(active.rpc, combined);
+        await active.rpc.unary(
+          EnvironmentService.method.status,
+          {},
+          { signal, deadlineMs: this.#rpcDeadlineMs },
+        );
+        return true;
       } catch (error: unknown) {
-        if (combined.aborted || isTerminalProtocolError(error)) throw error;
-        if (this.#active === active) {
-          this.#handleSessionClosed(active);
-        }
-        const waitMs = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
-        attempt += 1;
-        await delay(waitMs, undefined, { signal: combined });
+        signal.throwIfAborted();
+        if (isDaemonRpcError(error)) return true;
+        active.close();
+        await this.#waitFor(() => this.#active !== active || undefined, signal);
       }
+    }
+    let unreachable = false;
+    const stopListening = this.onUnreachable(() => {
+      unreachable = true;
+    });
+    try {
+      return await this.#waitFor(() => {
+        if (unreachable) return false;
+        return this.#active || this.#state.status === "incompatible" ? true : undefined;
+      }, signal);
+    } finally {
+      stopListening();
     }
   }
 
   async #ensureSession(signal: AbortSignal): Promise<ActiveSession> {
-    const combined = AbortSignal.any([signal, this.#lifetime.signal]);
-    combined.throwIfAborted();
-    if (this.#active) return this.#active;
-
-    let attempt = 0;
-    while (true) {
-      combined.throwIfAborted();
-      try {
-        return await this.#connectOnce(combined);
-      } catch (error: unknown) {
-        if (combined.aborted || isTerminalProtocolError(error)) throw error;
-        const waitMs = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
-        attempt += 1;
-        await delay(waitMs, undefined, { signal: combined });
-      }
-    }
+    signal.throwIfAborted();
+    if (this.#state.status !== "paused") this.start();
+    return this.#waitFor(() => {
+      if (this.#active) return this.#active;
+      if (this.#state.status === "paused") throw new Error("The Host daemon connection is paused.");
+      if (this.#state.status === "incompatible" && this.#update) throw this.#update;
+      return undefined;
+    }, signal);
   }
 
-  #connectOnce(signal: AbortSignal): Promise<ActiveSession> {
-    if (this.#active) return Promise.resolve(this.#active);
-    if (!this.#connecting) {
-      const pending = this.#establish().finally(() => {
-        if (this.#connecting === pending) this.#connecting = undefined;
-      });
-      this.#connecting = pending;
-    }
-    return this.#raceAbort(this.#connecting, signal);
-  }
-
-  async #raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-    if (signal.aborted) throw signal.reason;
-    return new Promise<T>((resolve, reject) => {
-      const onAbort = () => reject(signal.reason);
-      signal.addEventListener("abort", onAbort, { once: true });
-      promise.then(
-        (value) => {
-          signal.removeEventListener("abort", onAbort);
-          resolve(value);
-        },
-        (error: unknown) => {
-          signal.removeEventListener("abort", onAbort);
-          reject(error);
-        },
-      );
+  /** Resolve with the first defined value of `read`, evaluated now and after every state change or failed attempt. */
+  #waitFor<Value>(read: () => Value | undefined, signal: AbortSignal): Promise<Value> {
+    const active = AbortSignal.any([signal, this.#lifetime.signal]);
+    return new Promise<Value>((resolve, reject) => {
+      const settle = (finish: () => void) => {
+        for (const stop of stopListening) stop();
+        active.removeEventListener("abort", onAbort);
+        finish();
+      };
+      const onAbort = () => settle(() => reject(active.reason));
+      const check = () => {
+        if (active.aborted) return onAbort();
+        try {
+          const value = read();
+          if (value !== undefined) settle(() => resolve(value));
+        } catch (error: unknown) {
+          settle(() => reject(error));
+        }
+      };
+      const stopListening = [this.onStateChange(check), this.onUnreachable(check)];
+      active.addEventListener("abort", onAbort, { once: true });
+      check();
     });
   }
 
-  async #establish(): Promise<ActiveSession> {
-    this.#lifetime.signal.throwIfAborted();
-    const carrierAbort = new AbortController();
-    const connectSignal = AbortSignal.any([this.#lifetime.signal, carrierAbort.signal]);
-    let session: Session | undefined;
-    let rpc: DaemonRpcClient | undefined;
-    try {
-      const carrier = await this.#openCarrier(this.#stateDirectory, connectSignal);
-      session = await openLocalSession(carrier, "initiator");
-      rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
-      const hello = await negotiateUnixProtoHello(
-        rpc,
-        environmentHello(this.#appVersion),
-        connectSignal,
-        this.#rpcDeadlineMs,
-      );
-      if (this.#lifetime.signal.aborted) {
-        rpc.dispose();
-        session.close();
-        throw this.#lifetime.signal.reason;
+  async #connectLoop(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      const openedAt = Date.now();
+      try {
+        const opened = await this.#open(signal);
+        try {
+          await this.#serve(opened, signal);
+        } finally {
+          opened.close();
+        }
+        if (Date.now() - openedAt >= STABLE_CONNECTION_MS) this.#attempt = 0;
+      } catch (error: unknown) {
+        if (signal.aborted) return;
+        this.#lastFailure = unavailableReason(error);
+        for (const listener of this.#unreachableListeners) listener(this.#lastFailure);
       }
-      const active: ActiveSession = { session, rpc, hello, carrierAbort };
-      this.#active = active;
-      this.#clearGraceTimer();
-      const wasReconnect = this.#hadConnection;
-      this.#hadConnection = true;
-      this.#setServing(true);
+      const wait = reconnectDelay(this.#attempt);
+      this.#attempt += 1;
+      await pauseFor(wait, signal);
+    }
+  }
 
-      void session.closed.then(() => this.#handleSessionClosed(active));
-      if (wasReconnect) {
-        for (const listener of this.#reconnectListeners) listener();
-      }
-      return active;
+  async #open(signal: AbortSignal): Promise<OpenSession> {
+    const carrierAbort = new AbortController();
+    try {
+      const carrier = await this.#openCarrier(
+        this.#stateDirectory,
+        AbortSignal.any([signal, carrierAbort.signal]),
+      );
+      const session = await openLocalSession(carrier, "initiator");
+      const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+      return {
+        session,
+        rpc,
+        close() {
+          rpc.dispose();
+          session.close();
+          carrierAbort.abort();
+        },
+      };
     } catch (error: unknown) {
-      rpc?.dispose();
-      session?.close();
       carrierAbort.abort();
       throw error;
     }
   }
 
-  #handleSessionClosed(closed: ActiveSession): void {
-    if (this.#active !== closed) return;
-    this.#active = undefined;
-    closed.rpc.dispose();
-    closed.carrierAbort.abort();
-    if (this.#lifetime.signal.aborted) return;
-
-    // Keep `serving` true during the silent reconnect grace window so daemon restarts do not flash
-    // disconnect notices in the renderer.
-    if (this.#serving && !this.#graceTimer) {
-      this.#graceTimer = setTimeout(() => {
-        this.#graceTimer = undefined;
-        if (!this.#active && !this.#lifetime.signal.aborted) {
-          this.#setServing(false);
-        }
-      }, this.#silentReconnectGraceMs);
-    }
-
-    if (this.#monitoring) {
-      void this.#connectLoop();
-    }
-  }
-
-  async #connectLoop(): Promise<void> {
-    if (this.#reconnecting || this.#lifetime.signal.aborted) return;
-    this.#reconnecting = true;
+  /** Negotiate on a new socket, then hold it until it ends. */
+  async #serve(opened: OpenSession, signal: AbortSignal): Promise<void> {
+    let hello: DesktopProtoHelloResult;
     try {
-      let attempt = 0;
-      while (!this.#active && !this.#lifetime.signal.aborted) {
-        try {
-          await this.#connectOnce(this.#lifetime.signal);
-          return;
-        } catch (error: unknown) {
-          if (this.#lifetime.signal.aborted) return;
-          if (isTerminalProtocolError(error)) {
-            this.#clearGraceTimer();
-            this.#setServing(false);
-            return;
-          }
-          const waitMs = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
-          attempt += 1;
-          await delay(waitMs, undefined, { signal: this.#lifetime.signal }).catch(() => undefined);
-        }
-      }
-    } finally {
-      this.#reconnecting = false;
+      hello = await negotiateUnixProtoHello(
+        opened.rpc,
+        environmentHello(this.#appVersion),
+        signal,
+        this.#rpcDeadlineMs,
+      );
+    } catch (error: unknown) {
+      if (!(error instanceof EnvironmentUpdateRequired) || signal.aborted) throw error;
+      this.#clearGrace();
+      this.#update = error;
+      this.#setState({
+        status: "incompatible",
+        updateTarget: error.action === "update_client" ? "client" : "daemon",
+        ...(error.daemonVersion !== undefined && { daemonVersion: error.daemonVersion }),
+      });
+      // The refused socket ends when that Host daemon is replaced, which is when to negotiate again.
+      await opened.session.closed;
+      if (!signal.aborted) this.#startGrace();
+      return;
     }
+    signal.throwIfAborted();
+    const active: ActiveSession = { ...opened, hello };
+    this.#active = active;
+    this.#update = undefined;
+    this.#clearGrace();
+    this.#generation += 1;
+    this.#setState({ status: "connected", hello, generation: this.#generation });
+    await opened.session.closed;
+    if (this.#active !== active) return;
+    this.#active = undefined;
+    const graceDeadline = this.#startGrace();
+    this.#setState({ status: "reconnecting", graceDeadline, lastHello: hello });
   }
 
-  #clearGraceTimer(): void {
-    if (this.#graceTimer) {
-      clearTimeout(this.#graceTimer);
+  #halt(reason: Error): void {
+    const run = this.#run;
+    const active = this.#active;
+    this.#run = undefined;
+    this.#active = undefined;
+    this.#clearGrace();
+    run?.abort(reason);
+    active?.close();
+  }
+
+  #startGrace(): number {
+    this.#clearGrace();
+    this.#graceTimer = setTimeout(() => {
       this.#graceTimer = undefined;
-    }
+      const startupHealth = readDaemonStartupFailure(this.#stateDirectory);
+      this.#setState({
+        status: "unavailable",
+        reason: this.#lastFailure,
+        ...(startupHealth && { startupHealth }),
+      });
+    }, this.#graceMs);
+    return Date.now() + this.#graceMs;
   }
 
-  #setServing(next: boolean): void {
-    if (this.#serving === next) return;
-    this.#serving = next;
-    if (next) {
-      for (const release of this.#servingWaiters) release();
-      this.#servingWaiters.clear();
-    }
-    for (const listener of this.#servingListeners) listener(next);
+  #clearGrace(): void {
+    clearTimeout(this.#graceTimer);
+    this.#graceTimer = undefined;
+  }
+
+  #setState(next: DaemonConnectionState): void {
+    const previous = this.#state;
+    if (
+      previous.status === next.status &&
+      (next.status === "paused" || next.status === "connecting")
+    )
+      return;
+    this.#state = next;
+    for (const listener of this.#stateListeners) listener(next, previous);
   }
 }

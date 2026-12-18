@@ -34,10 +34,8 @@ export * from "./inbox-arrangement.ts";
 export * from "./records/format.ts";
 export * from "./records/reader.ts";
 export * from "./records/writer.ts";
-export * from "./record-port.ts";
 
 /** Local-owner staging for a native Desktop screenshot. The path only ever goes to the pending terminal action. */
-export const TERMINAL_SCREENSHOT_STAGE_PATH = "/api/terminal/stage-screenshot";
 const MAX_SCREENSHOT_BASE64_BYTES = 4 * Math.ceil(MAX_TERMINAL_IMAGE_BYTES / 3);
 export const MAX_SCREENSHOT_STAGE_BODY_BYTES: number = MAX_SCREENSHOT_BASE64_BYTES + 4096;
 export const terminalScreenshotStageSchema: z.ZodObject<{
@@ -45,7 +43,7 @@ export const terminalScreenshotStageSchema: z.ZodObject<{
   name: z.ZodString;
   base64: z.ZodBase64;
 }> = z.object({
-  target: terminalReferenceSchema.refine(({ address }) => !address.includes("/")),
+  target: terminalReferenceSchema.refine(({ terminalId }) => !terminalId.includes("/")),
   name: terminalUploadNameSchema,
   base64: z.base64().max(MAX_SCREENSHOT_BASE64_BYTES),
 });
@@ -55,7 +53,6 @@ export const terminalScreenshotStageReplySchema: z.ZodObject<{ path: z.ZodString
 
 export const MAX_TERMINAL_INPUT_BYTES = 2304;
 
-export const FINISHED_TERMINAL_SCREEN_PATH = "/api/terminal/snapshot";
 export const finishedTerminalScreenSchema: z.ZodObject<{ text: z.ZodString }> = z.object({
   text: z.string(),
 });
@@ -83,9 +80,6 @@ export type TerminalPreviewsResponse = z.infer<typeof terminalPreviewsResponseSc
 export function terminalPreviewKey(coreId: string, address: string): string {
   return `${coreId}:${address}`;
 }
-
-export const SCRATCH_SUMMON_PATH = "/api/scratch/summon";
-export const SCRATCH_REMOVE_PATH = "/api/scratch/remove";
 
 export const scratchReferenceRequestSchema: z.ZodObject<{
   reference: typeof terminalReferenceSchema;
@@ -168,7 +162,7 @@ export const scratchSummonReceiptSchema: z.ZodObject<{
 export type ScratchSummonReceipt = z.infer<typeof scratchSummonReceiptSchema>;
 
 export const terminalSchema: z.ZodObject<{
-  address: z.ZodString;
+  terminalId: z.ZodString;
   name: z.ZodDefault<z.ZodNullable<z.ZodString>>;
   title: z.ZodDefault<z.ZodString>;
   state: z.ZodEnum<{
@@ -182,7 +176,7 @@ export const terminalSchema: z.ZodObject<{
   chatHook: z.ZodOptional<z.ZodLiteral<true>>;
   scratch: z.ZodOptional<typeof projectedTerminalScratchSchema>;
 }> = z.object({
-  address: referencePart,
+  terminalId: referencePart,
   name: z.string().nullable().default(null),
   title: z.string().default(""),
   state: z.enum(["live", "finished"]),
@@ -276,9 +270,9 @@ export const terminalDirectorySchema: z.ZodObject<{
 
 export type TerminalDirectory = z.infer<typeof terminalDirectorySchema>;
 
-/** Response from `/api/terminal/rerun`: address of the newly started terminal (same core); the pane in the layout already points to it. */
-export const terminalRerunReceiptSchema: z.ZodObject<{ address: z.ZodString }> = z.object({
-  address: referencePart,
+/** Response from `TerminalDirectoryService/RerunTerminal`: ID of the newly started terminal (same core); the pane in the layout already points to it. */
+export const terminalRerunReceiptSchema: z.ZodObject<{ terminalId: z.ZodString }> = z.object({
+  terminalId: referencePart,
 });
 export type TerminalRerunReceipt = z.infer<typeof terminalRerunReceiptSchema>;
 
@@ -344,7 +338,7 @@ export function terminalHref(reference: TerminalReference): string {
   const query = new URLSearchParams({
     environment: reference.environmentId,
     core: reference.coreId,
-    terminal: reference.address,
+    terminal: reference.terminalId,
   });
   return `/?${query.toString()}`;
 }
@@ -359,7 +353,7 @@ export function readTerminalLink(search: string):
       readonly reference: {
         environmentId: string;
         coreId: string;
-        address: string;
+        terminalId: string;
       };
     }
   | {
@@ -376,7 +370,7 @@ export function readTerminalLink(search: string):
   const parsed = terminalReferenceSchema.safeParse({
     environmentId: environment.length === 1 ? environment[0] : undefined,
     coreId: core.length === 1 ? core[0] : undefined,
-    address: terminal.length === 1 ? terminal[0] : undefined,
+    terminalId: terminal.length === 1 ? terminal[0] : undefined,
   });
   return parsed.success
     ? ({ kind: "terminal", reference: parsed.data } as const)
@@ -394,7 +388,7 @@ export {
 } from "./palette-items.ts";
 
 export {
-  INBOX_DISPLAY_SUBSCRIPTION_PATH,
+  OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
   cachedInboxSnapshotSchema,
   offlineInboxValue,
   type OfflineInboxSnapshot,

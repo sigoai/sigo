@@ -13,7 +13,7 @@ import { useOwnerDeviceAction, useOwnerDevices } from "./owner-devices.ts";
 import { RevokedDevices } from "./revoked-devices.tsx";
 
 // Local owner's "Devices that can access this computer": devices section from DeskDevices, shared between
-// Desktop and local browser. Data and actions write locally to the environment via Host daemon `/api/access/*`;
+// Desktop and local browser. Data and actions write locally to the environment through `OwnerAccessService`;
 // banners, device rows and revoked devices share one group; "New-device approval" is a setting, so it gets its own
 // group under the list and does not read as one more device (decision 0143).
 

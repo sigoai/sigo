@@ -17,6 +17,8 @@ const deterministicErrors = new Set([
   "access_denied",
   "grant_rejected",
 ]);
+/** `sigo.rpc.v1.StatusCode.DEADLINE_EXCEEDED`; RPC statuses share no range with HTTP statuses. */
+const RPC_DEADLINE_EXCEEDED = 4;
 const networkErrors = new Set([
   "NetworkError",
   "TimeoutError",
@@ -45,6 +47,7 @@ function transientReadFailure(failureCount: number, error: unknown): boolean {
   const code = "code" in error && typeof error.code === "string" ? error.code : "";
   if (deterministicErrors.has(name) || deterministicErrors.has(code)) return false;
   if ("status" in error && typeof error.status === "number") {
+    if (name === "DaemonRpcError") return error.status === RPC_DEADLINE_EXCEEDED;
     return transientStatuses.has(error.status);
   }
   if (

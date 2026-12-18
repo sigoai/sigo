@@ -1,31 +1,47 @@
 import {
-  AUTH_FAILED_DOMAIN_CODE,
   ConnectorsService,
-  createDaemonRpcClient,
   createDaemonRpcServer,
+  createDaemonRpcSession,
   DaemonRpcError,
+  DOMAIN_CODES,
   StatusCode,
+  type DaemonRpcClient,
+  type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { describe, expect, it } from "vitest";
 
-import { CONNECTOR_API_PATHS } from "../contract.ts";
-import {
-  callProtoConnectorRoute,
-  createProtoConnectorTransport,
-  ProtoConnectorRpcError,
-} from "./proto-connectors.ts";
+import { connectConnectorToken, executeConnectorTool, listConnectors } from "./proto-connectors.ts";
+
+async function connectRpc(): Promise<{
+  readonly rpc: DaemonRpcClient;
+  readonly server: DaemonRpcServer;
+  close(): void;
+}> {
+  const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
+  const [clientSession, serverSession] = await Promise.all([
+    openLocalSession(clientCarrier, "initiator"),
+    openLocalSession(serverCarrier, "responder"),
+  ]);
+  const server = createDaemonRpcServer(serverSession);
+  const session = createDaemonRpcSession({
+    open: (options) => clientSession.openStream(options),
+    isGateError: () => false,
+  });
+  return {
+    rpc: session.rpc,
+    server,
+    close() {
+      server.dispose();
+      clientSession.close();
+      serverSession.close();
+    },
+  };
+}
 
 describe("proto-connectors client", () => {
   it("roundtrips ConnectorsService RPCs and decodes MCP manifests, drift, and tool execution", async () => {
-    const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
-    const [clientSession, serverSession] = await Promise.all([
-      openLocalSession(clientCarrier, "initiator"),
-      openLocalSession(serverCarrier, "responder"),
-    ]);
-    const server = createDaemonRpcServer(serverSession);
-    const rpc = createDaemonRpcClient(clientSession, { acceptServerStreams: false });
-
+    const { rpc, server, close } = await connectRpc();
     const manifestHash = "a".repeat(64);
     const schemaHash = "b".repeat(64);
 
@@ -138,14 +154,14 @@ describe("proto-connectors client", () => {
     });
 
     try {
-      const listed = await callProtoConnectorRoute(rpc, CONNECTOR_API_PATHS.list, {});
+      const listed = await listConnectors(rpc);
       expect(listed).toMatchObject({
         environmentId: "env-proto-1",
         connections: [{ id: "conn_mcp_1", mcpManifest: { manifestHash, hasDrift: false } }],
         grants: [{ botId: "bot_1", connectionId: "conn_mcp_1", level: "read" }],
       });
 
-      const execOk = await callProtoConnectorRoute(rpc, CONNECTOR_API_PATHS.execute, {
+      const execOk = await executeConnectorTool(rpc, {
         botId: "bot_1",
         connectionId: "conn_mcp_1",
         toolName: "search_docs",
@@ -159,7 +175,7 @@ describe("proto-connectors client", () => {
         data: [{ number: 42 }],
       });
 
-      const execDrift = await callProtoConnectorRoute(rpc, CONNECTOR_API_PATHS.execute, {
+      const execDrift = await executeConnectorTool(rpc, {
         botId: "bot_1",
         connectionId: "conn_mcp_1",
         toolName: "drifted_tool",
@@ -172,41 +188,24 @@ describe("proto-connectors client", () => {
         diff: { hasDrift: true },
       });
     } finally {
-      rpc.dispose();
-      server.dispose();
-      clientSession.close();
-      serverSession.close();
+      close();
     }
   });
 
-  it("maps non-OK RPC trailers into ProtoConnectorRpcError and preserves domain codes", async () => {
-    const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
-    const serverReady = openLocalSession(serverCarrier, "responder").then((serverSession) => {
-      const server = createDaemonRpcServer(serverSession);
-      server.handleUnary(ConnectorsService.method.connectConnectorToken, () => {
-        throw new DaemonRpcError(StatusCode.UNAUTHENTICATED, AUTH_FAILED_DOMAIN_CODE, "bad token");
-      });
-      return { server, serverSession };
+  it("trims the pasted token and preserves RPC domain errors", async () => {
+    const { rpc, server, close } = await connectRpc();
+    const tokens: string[] = [];
+    server.handleUnary(ConnectorsService.method.connectConnectorToken, (req) => {
+      tokens.push(req.token);
+      throw new DaemonRpcError(StatusCode.UNAUTHENTICATED, DOMAIN_CODES.AUTH_FAILED, "bad token");
     });
-
-    const fallback = {
-      postJson: () => Promise.resolve({ fallback: true }),
-    };
-    const transport = createProtoConnectorTransport(() => clientCarrier, fallback);
-
     try {
-      const err = await transport
-        .postJson(CONNECTOR_API_PATHS.tokenConnect, {
-          connectorId: "github",
-          token: "gho_invalid",
-        })
-        .catch((caught: unknown) => caught);
-      expect(err).toBeInstanceOf(ProtoConnectorRpcError);
-      expect(err).toMatchObject({ domainCode: AUTH_FAILED_DOMAIN_CODE });
+      await expect(
+        connectConnectorToken(rpc, { connectorId: "github", token: " gho_invalid\n" }),
+      ).rejects.toMatchObject({ name: "DaemonRpcError", domainCode: DOMAIN_CODES.AUTH_FAILED });
+      expect(tokens).toEqual(["gho_invalid"]);
     } finally {
-      const { server, serverSession } = await serverReady;
-      server.dispose();
-      serverSession.close();
+      close();
     }
   });
 });

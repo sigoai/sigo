@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  createConversationsClient,
-  type ConversationSendOutcome,
-  type ConversationState,
-  type ConversationsTransportEvents,
-} from "./client.ts";
+import type { ConversationSendOutcome, ConversationState } from "./client.ts";
 import {
   decodeConversationsRequest,
   type ConversationCommand,
@@ -15,9 +10,13 @@ import {
   type ConversationsRequest,
   type ConversationsResponse,
 } from "./contract.ts";
+import {
+  createJsonConversationsClient as createConversationsClient,
+  type JsonChannelEvents as ConversationsTransportEvents,
+} from "./conversations-json-client.ts";
 
 const SESSION = "11111111-2222-3333-4444-555555555555";
-const REF = { environmentId: "env", coreId: "core", address: "t1" };
+const REF = { environmentId: "env", coreId: "core", terminalId: "t1" };
 const userEntry = (id: string, text: string): ConversationEntry => ({ id, kind: "user", text });
 
 interface MockPeerOptions {

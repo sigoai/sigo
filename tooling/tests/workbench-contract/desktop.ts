@@ -1,27 +1,21 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { HostDaemonClient } from "../../../apps/desktop/src/host-daemon-client.ts";
-import {
-  serveWorkbenchApi,
-  type WorkbenchWindow,
-} from "../../../apps/desktop/src/workbench-protocol.ts";
 import { compiledSigo, runHostDaemon } from "../host-daemon-fixture.ts";
-import {
-  callProtoLayoutHttpRoute,
-  connectProtoLocalDaemon,
-  streamProtoLayoutWatchAsNdjsonResponse,
-} from "../proto-backend/index.ts";
+import { CORE_OWNER_ROUTES } from "../proto-backend/core-owner.ts";
+import { connectProtoLocalDaemon } from "../proto-backend/index.ts";
+import { rpcErrorResponse } from "../proto-backend/rpc-http-reply.ts";
 import {
   workbenchClient,
   type ContractCore,
   type ContractEnvironment,
   type WorkbenchTransport,
 } from "./harness.ts";
+import { protoOwnerWire } from "./owner-wire.ts";
 
-// Desktop protocol (`sigo-local://workbench/api/...`, ADR-0011, ADR-0014, ADR-0072):
-// starts the compiled Rust `sigo` binary (`sigo daemon run`) and connects `HostDaemonClient`
-// directly over its local Unix domain socket (peer credentials + process start time, no Noise).
+// Desktop transport (ADR-0011, ADR-0014, ADR-0072, ADR-0083): starts the compiled Rust `sigo`
+// binary (`sigo daemon run`) and calls it with typed Protobuf RPCs over its local Unix domain
+// socket (peer credentials + process start time, no Noise).
 
 /**
  * Starts the Desktop workbench-contract environment backed by the compiled Rust `sigo` binary and
@@ -56,85 +50,46 @@ export async function startRustDesktopContract({
     false,
     executable,
   );
-  const hostDaemonClient = new HostDaemonClient({
-    stateDirectory,
-    appVersion: "0.1.0",
-  });
-  const windows: WorkbenchWindow[] = [];
   try {
     await daemon.origin;
-    const status = await hostDaemonClient.protoStatus(AbortSignal.timeout(10_000));
-    const environmentId = status.daemon?.environmentId;
+    const client = await connectProtoLocalDaemon(stateDirectory);
+    let environmentId: string | undefined;
+    try {
+      environmentId = (await client.status({ deadlineMs: 10_000 })).daemon?.environmentId;
+    } finally {
+      client.close();
+    }
     if (!environmentId) {
       throw new Error("Rust Host daemon status did not report an environmentId.");
     }
     return {
       environmentId,
+      async rpcCallers() {
+        const { session } = await connectProtoLocalDaemon(stateDirectory);
+        return [{ kind: "local-owner", session }];
+      },
       async client() {
-        const window: WorkbenchWindow = {
-          lifetime: new AbortController(),
-          hostDaemon: hostDaemonClient.session(),
-        };
-        windows.push(window);
         return workbenchClient(
-          {
-            async post(path, body, signal) {
-              if (
-                (path === "/api/layout" ||
-                  path === "/api/layout/edit" ||
-                  path === "/api/layout/watch") &&
-                Buffer.byteLength(body, "utf8") <= 4096
-              ) {
-                let parsed: unknown = {};
-                if (body.length > 0) {
-                  try {
-                    parsed = JSON.parse(body);
-                  } catch {
-                    return {
-                      response: Response.json({ error: "invalid_request" }, { status: 400 }),
-                    };
-                  }
-                }
-                const client = await connectProtoLocalDaemon(stateDirectory);
-                if (path === "/api/layout/watch") {
-                  const response = await streamProtoLayoutWatchAsNdjsonResponse(
-                    client.session,
-                    parsed,
-                    () => client.close(),
-                    signal,
-                  );
-                  return { response };
-                }
-                try {
-                  return {
-                    response: await callProtoLayoutHttpRoute(client.rpc, path, parsed, signal),
-                  };
-                } finally {
-                  client.close();
-                }
+          protoOwnerWire(
+            () => connectProtoLocalDaemon(stateDirectory),
+            async (path, body, signal, { rpc }) => {
+              const route = CORE_OWNER_ROUTES[path];
+              if (!route) return Response.json({ error: "not_found" }, { status: 404 });
+              const call = route(body ? JSON.parse(body) : {});
+              if (!call) return Response.json({ error: "invalid_request" }, { status: 400 });
+              try {
+                return Response.json(await call(rpc, signal));
+              } catch (error) {
+                return rpcErrorResponse(error);
               }
-              const request = new Request(`sigo-local://workbench${path}`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body,
-                signal,
-              });
-              return {
-                response: await serveWorkbenchApi(request, window),
-              };
             },
-          },
+          ),
           { kind: "computer" },
         );
       },
-      async stop() {
-        for (const window of windows) window.lifetime.abort();
-        hostDaemonClient.close();
-        await daemon.stop();
-      },
+      stop: () => daemon.stop(),
     };
   } catch (error: unknown) {
-    hostDaemonClient.close();
     await daemon.stop();
     throw error;
   }
@@ -146,6 +101,10 @@ export const desktopProtocol: WorkbenchTransport = {
   coreEventSessions: 1,
   multiClient: true,
   deviations: {},
+  notApplicable: {
+    "unknown-endpoint": "Typed RPCs have no unknown paths; desktop-hosting.spec.ts covers /api/*.",
+    "oversized-body": "Typed RPCs over the Unix socket have no HTTP body limit (ADR-0083).",
+  },
   async start({ root, core }) {
     return startRustDesktopContract({ root, core });
   },

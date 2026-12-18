@@ -43,6 +43,11 @@ function makeProbes(overrides = {}) {
       detail: "Chromium and 16 bundled font file(s) ready",
       remedy: null,
     }),
+    rust: () => ({
+      available: true,
+      detail: "rustc 1.99.1",
+      remedy: null,
+    }),
     remoteCache: () => ({
       available: true,
       detail: "Turbo: enabled; sccache: enabled (READ_ONLY)",
@@ -78,6 +83,7 @@ test("status --json prints structured capability report and always exits 0", asy
     "playwright",
     "canvasSync",
     "designRender",
+    "rust",
     "remoteCache",
     "agentDevice",
   ]);
@@ -693,6 +699,87 @@ test("canvasSync and designRender share one design CLI call", async () => {
     }),
   });
   assert.equal(calls, 1);
+});
+
+const SYSROOT = "/rust/1.99.1";
+
+/** A complete Rust toolchain, minus the `cargo` subcommands in `missing`. */
+function rustSystem({ missing = [], rustc = "rustc 1.99.1 (abc 2026-11-01)", wasm = true } = {}) {
+  return makeSystem({
+    run: async (command, args, options) => {
+      if (command === "rustc") {
+        if (rustc === null) throw new Error("spawn rustc ENOENT");
+        return { stdout: `${args[0] === "--version" ? rustc : SYSROOT}\n`, stderr: "" };
+      }
+      if (command === "cargo") {
+        if (missing.includes(args[0])) throw new Error(`no such command: ${args[0]}`);
+        return { stdout: "1.0.0\n", stderr: "" };
+      }
+      return defaultRun(command, args, options);
+    },
+    fileExists: (target) =>
+      target === `${SYSROOT}/lib/rustlib/wasm32-unknown-unknown` ? wasm : true,
+  });
+}
+
+test("rust probe reports every tool when the toolchain is complete", async () => {
+  const { rust } = await runStatusJson({ system: rustSystem() });
+  assert.equal(rust.available, true, rust.detail);
+  assert.equal(rust.remedy, null);
+  for (const name of [
+    "rustc 1.99.1",
+    "rustfmt",
+    "clippy",
+    "wasm32-unknown-unknown",
+    "cargo-nextest",
+    "cargo-deny",
+    "cargo-machete",
+    "cargo-bloat",
+  ]) {
+    assert.ok(rust.detail.includes(name), `${name} in ${rust.detail}`);
+  }
+});
+
+test("rust probe names each missing tool with its own remedy", async () => {
+  const { rust } = await runStatusJson({
+    system: rustSystem({
+      missing: ["fmt", "clippy", "nextest", "deny", "machete", "bloat"],
+      wasm: false,
+    }),
+  });
+  assert.equal(rust.available, false);
+  assert.match(rust.detail, /missing rustfmt, clippy, wasm32-unknown-unknown, cargo-nextest/);
+  assert.equal(
+    rust.remedy,
+    [
+      "rustup component add rustfmt --toolchain 1.99.1",
+      "rustup component add clippy --toolchain 1.99.1",
+      "rustup target add wasm32-unknown-unknown --toolchain 1.99.1",
+      "cargo binstall cargo-nextest",
+      "cargo binstall cargo-deny",
+      "cargo binstall cargo-machete",
+      "cargo binstall cargo-bloat",
+    ].join(" && "),
+  );
+});
+
+test("rust probe rejects a rustc that differs from rust-toolchain.toml", async () => {
+  const other = await runStatusJson({ system: rustSystem({ rustc: "rustc 1.99.10 (abc)" }) });
+  assert.equal(other.rust.available, false);
+  assert.match(other.rust.detail, /rustc 1\.99\.10.*rust-toolchain\.toml requires 1\.99\.1/);
+  assert.equal(other.rust.remedy, "rustup toolchain install 1.99.1");
+
+  const absent = await runStatusJson({
+    system: rustSystem({ rustc: null, missing: ["--version"] }),
+  });
+  assert.equal(absent.rust.available, false);
+  assert.match(absent.rust.detail, /rustc not available/);
+  assert.equal(
+    absent.rust.remedy
+      .split(" && ")
+      .filter((remedy) => remedy === "rustup toolchain install 1.99.1").length,
+    1,
+  );
 });
 
 test("agentDevice probe checks the repo-local pinned version and device status only", async () => {

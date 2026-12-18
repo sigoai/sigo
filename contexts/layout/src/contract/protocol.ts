@@ -10,7 +10,6 @@ import { id, version } from "./shared.ts";
 export const layoutTargetSchema: z.ZodObject<{
   coreId: z.ZodString;
 }> = z.object({ coreId: id });
-export const AGENT_AVAILABILITY_PATH = "/api/layout/agent-availability";
 /** Agents found on the computer or remote machine running `coreId`, by host runtime discovery (ADR-0057). */
 export const agentAvailabilityTargetSchema: z.ZodObject<{
   coreId: z.ZodString;
@@ -25,7 +24,7 @@ export const agentAvailabilitySchema: z.ZodRecord<
 > = z.record(agentPresetSchema, presetAvailabilitySchema);
 export type AgentAvailability = z.infer<typeof agentAvailabilitySchema>;
 
-/** `/api/layout/watch` subscription target: supports a single core (`coreId`) or multiplexing multiple cores (`coreIds`). */
+/** Layout subscription target: supports a single core (`coreId`) or multiplexing multiple cores (`coreIds`). */
 export const layoutWatchTargetSchema: z.ZodUnion<
   readonly [z.ZodObject<{ coreId: z.ZodString }>, z.ZodObject<{ coreIds: z.ZodArray<z.ZodString> }>]
 > = z.union([layoutTargetSchema, z.object({ coreIds: z.array(id).min(1).max(64) })]);
@@ -39,19 +38,12 @@ export const layoutEditSchema: z.ZodObject<{
 });
 export type LayoutEdit = z.infer<typeof layoutEditSchema>;
 
-/** An older Host daemon does not recognize the requested layout intent. */
-export const unsupportedLayoutIntentErrorSchema: z.ZodObject<{
-  error: z.ZodLiteral<"unsupported_intent">;
-}> = z.object({
-  error: z.literal("unsupported_intent"),
-});
-
 const layoutReleaseFailureSchema: z.ZodObject<{
-  address: z.ZodString;
+  terminalId: z.ZodString;
   operation: z.ZodEnum<{ label: "label"; end: "end" }>;
   reason: z.ZodEnum<{ unconfirmed: "unconfirmed"; still_in_layout: "still_in_layout" }>;
 }> = z.object({
-  address: z.string(),
+  terminalId: z.string(),
   operation: z.enum(["label", "end"]),
   reason: z.enum(["unconfirmed", "still_in_layout"]),
 });
@@ -134,7 +126,7 @@ export const layoutReceiptSchema: z.ZodObject<{
 });
 
 /**
- * One event on the layout watch stream (`/api/layout/watch`, NDJSON): sends the current snapshot on subscribe and reconnect,
+ * One layout event: sends the current snapshot on subscribe and reconnect,
  * then emits on each document version change. Includes only lightweight non-git info alongside the layout (first Terminal
  * places and user home dir) for consistent naming; repository projections refresh on the next full read (ADR-0017).
  */

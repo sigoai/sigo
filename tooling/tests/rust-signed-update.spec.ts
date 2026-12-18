@@ -400,7 +400,7 @@ test("Rust live signed upgrade resumes terminal with zero gaps and rolls back br
     const reference = {
       environmentId: directory.environmentId,
       coreId: coreId!,
-      address: "t7",
+      terminalId: "t7",
     };
 
     const beforeProbe = await core.probe();

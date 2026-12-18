@@ -37,7 +37,11 @@ export function useTabChosen(
 
 /** Whether this terminal is highlighted in Inbox: uses the store right after in-place selection, then follows the caller's fallback once the workbench settles focus. */
 export function useTerminalChosen(
-  terminal: { readonly environmentId: string; readonly coreId: string; readonly address: string },
+  terminal: {
+    readonly environmentId: string;
+    readonly coreId: string;
+    readonly terminalId: string;
+  },
   fallback: boolean,
 ): boolean {
   const { selection } = useWindowScene();

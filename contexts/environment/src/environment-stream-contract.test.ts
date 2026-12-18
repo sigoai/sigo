@@ -13,7 +13,7 @@ function makeSnapshot(
   revision: number,
   generation: number,
   terminals: {
-    address: string;
+    terminalId: string;
     name?: string | null;
     title?: string;
     state: "live" | "finished";
@@ -50,7 +50,7 @@ function makeSnapshot(
           name: "默认 core",
           freshness,
           terminals: terminals.map((t) => ({
-            address: t.address,
+            terminalId: t.terminalId,
             name: t.name ?? null,
             title: t.title ?? "",
             state: t.state,
@@ -72,7 +72,7 @@ describe("统一环境投影流契约", () => {
   test("按顺序消费 snapshot、delta、status、heartbeat，并拒绝旧代次与跳号增量", () => {
     let current: EnvironmentProjectionState | undefined;
 
-    const snap1 = makeSnapshot(1, 1, [{ address: "t1", name: "shell", state: "live" }]);
+    const snap1 = makeSnapshot(1, 1, [{ terminalId: "t1", name: "shell", state: "live" }]);
     const r1 = applyEnvironmentStreamEvent(current, snap1);
     expect(r1.resyncRequired).toBe(false);
     current = r1.state;
@@ -87,7 +87,7 @@ describe("统一环境投影流契约", () => {
       coreId: "core-1",
       upserts: [
         {
-          address: "t2",
+          terminalId: "t2",
           name: "build",
           title: "done",
           state: "finished",
@@ -102,7 +102,7 @@ describe("统一环境投影流契约", () => {
     expect(current?.revision).toBe(2);
     expect(current?.directory.cores[0]?.terminals).toContainEqual(
       expect.objectContaining({
-        address: "t2",
+        terminalId: "t2",
         state: "finished",
         exitCode: 42,
         finishedAt: 2_000,
@@ -120,7 +120,7 @@ describe("统一环境投影流契约", () => {
     const r3 = applyEnvironmentStreamEvent(current, delta3);
     expect(r3.resyncRequired).toBe(false);
     current = r3.state;
-    expect(current?.directory.cores[0]?.terminals.map((t) => t.address)).toEqual(["t2"]);
+    expect(current?.directory.cores[0]?.terminals.map((t) => t.terminalId)).toEqual(["t2"]);
 
     // Status freshness update to syncing preserves existing terminal directory.
     const status4 = environmentStreamEventSchema.parse({
@@ -154,22 +154,22 @@ describe("统一环境投影流契约", () => {
     expect(rGap.state).toBe(current);
 
     // Newer generation snapshot replaces state and resets revision.
-    const snapGen2 = makeSnapshot(10, 2, [{ address: "t9", name: "fresh", state: "live" }]);
+    const snapGen2 = makeSnapshot(10, 2, [{ terminalId: "t9", name: "fresh", state: "live" }]);
     const rGen2 = applyEnvironmentStreamEvent(current, snapGen2);
     expect(rGen2.resyncRequired).toBe(false);
     current = rGen2.state;
     expect(current?.generation).toBe(2);
-    expect(current?.directory.cores[0]?.terminals.map((t) => t.address)).toEqual(["t9"]);
+    expect(current?.directory.cores[0]?.terminals.map((t) => t.terminalId)).toEqual(["t9"]);
 
     // Stale generation snapshot is safely discarded.
-    const staleSnap = makeSnapshot(99, 1, [{ address: "old", state: "live" }]);
+    const staleSnap = makeSnapshot(99, 1, [{ terminalId: "old", state: "live" }]);
     const rStale = applyEnvironmentStreamEvent(current, staleSnap);
     expect(rStale.resyncRequired).toBe(false);
     expect(rStale.state).toBe(current);
   });
 
   test("readEnvironmentStreamEvents 逐行解析 NDJSON 并在截断时抛错", async () => {
-    const snap = makeSnapshot(1, 1, [{ address: "t1", state: "live" }]);
+    const snap = makeSnapshot(1, 1, [{ terminalId: "t1", state: "live" }]);
     const hb = environmentStreamEventSchema.parse({
       kind: "heartbeat",
       revision: 1,
@@ -249,7 +249,7 @@ describe("统一环境投影流契约", () => {
               version: "0.1.22",
               generation: 1,
             },
-            terminals: [{ address: "t1", name: "alpha-shell", state: "live" }],
+            terminals: [{ terminalId: "t1", name: "alpha-shell", state: "live" }],
           },
           {
             coreId: "machine-b",
@@ -265,7 +265,7 @@ describe("统一环境投影流契约", () => {
               version: "0.1.22",
               generation: 1,
             },
-            terminals: [{ address: "t1", name: "beta-shell", state: "live" }],
+            terminals: [{ terminalId: "t1", name: "beta-shell", state: "live" }],
           },
         ],
       },

@@ -8,8 +8,8 @@ import { FAKE_CLAUDE, FAKE_CLAUDE_SESSION_ID } from "./conversations-channel.ts"
 import { layoutRpc } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
-// Chat view in Desktop (SIGO-490): the Chat channel reaches the managed Host daemon through the hosted MessagePort,
-// like the Files channel, and reopens the conversation by itself after Host daemon restarts. The composer's image
+// Chat view in Desktop (SIGO-490): the Chat channel reaches Host daemon over the Secure channel port,
+// like every other stream, and reopens the conversation by itself after Host daemon restarts. The composer's image
 // previews load under the workbench's content policy.
 
 const PNG = Buffer.from(
@@ -102,7 +102,10 @@ test("Desktop Chat reads a Claude transcript over the hosted channel and survive
       },
     });
 
-    app = await launchDesktop(root, undefined, { env: { HC_SOCKET: environment.HC_SOCKET } });
+    app = await launchDesktop(root, undefined, {
+      env: { HC_SOCKET: environment.HC_SOCKET },
+      launchTimeoutMs: 30_000,
+    });
     const window = await app.firstWindow();
     const pane = window.locator('[data-layout-pane="pane-claude"]');
     await expect(pane).toBeVisible({ timeout: 30_000 });

@@ -1,4 +1,5 @@
 #![cfg(unix)]
+use sigo_types::time::Clock;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,22 +11,21 @@ use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
 };
 use sigo_channel::error::MuxError;
-use sigo_channel::rpc::{OpenHeader, encode_open_header};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_channel::{StreamOptions, StreamPriority};
-use sigo_daemon::client::LocalDaemonClient;
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::loopback::{
-    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, issue_local_owner_token,
-    now_unix_ms, read_local_owner_info,
-};
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
+use sigo_host_core::{issue_local_owner_token, read_local_owner_info};
+const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
+const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
+const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
+use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_records::records::{
     ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, InputReceiptResult,
     InputRejection, MountMode, PasteResult, RecordDecoder, TakeResult, TerminalImageType,
     TerminalReference, UpstreamRecord, encode_upstream,
 };
+use sigo_rpc::{OpenHeader, encode_open_header};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
@@ -173,9 +173,12 @@ fn contains_marker(bytes: &[u8], marker: &[u8]) -> bool {
 
 async fn redeem_loopback_cookie(state_dir: &Path, origin: &str) -> String {
     let info = read_local_owner_info(state_dir).expect("local credential published");
-    let token = issue_local_owner_token(&info.secret, now_unix_ms());
+    let token = issue_local_owner_token(
+        info.secret.expose_secret(),
+        sigo_types::time::SystemClock.now().0 as u64,
+    );
     let addr = origin.strip_prefix("http://").expect("http origin");
-    let body = serde_json::json!({ "token": token }).to_string();
+    let body = serde_json::json!({ "token": token.expose_secret() }).to_string();
     let req = format!(
         "POST /api/local/session HTTP/1.1\r\nHost: {addr}\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
@@ -305,15 +308,17 @@ fn open_records_on_mux(session: &MuxSession) -> MuxStream {
 async fn find_terminal_ref(client: &LocalDaemonClient, name: &str) -> TerminalReference {
     for _ in 0..40 {
         let catalog = client
-            .list_catalog(Duration::from_secs(2))
+            .get_workbench_catalog(Duration::from_secs(2))
             .await
-            .expect("list catalog");
+            .expect("get workbench catalog")
+            .catalog
+            .expect("catalog payload");
         for target in &catalog.targets {
             if let Some(t) = target.terminals.iter().find(|t| t.name == name) {
                 return TerminalReference {
                     environment_id: catalog.environment_id.clone(),
                     core_id: target.id.clone(),
-                    address: t.address.clone(),
+                    address: t.terminal_id.clone(),
                 };
             }
         }
@@ -388,14 +393,15 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
     {
-        StartOutcome::Started(d) => d,
+        DaemonRestartOutcome::Started(d) => d,
         other => panic!(
             "unexpected start outcome: {}",
-            matches!(other, StartOutcome::Started(_))
+            matches!(other, DaemonRestartOutcome::Started(_))
         ),
     };
     daemon.streams.tracer().set_enabled(true);
@@ -577,11 +583,12 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![hc.socket_path.clone()])),
         handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
     {
-        StartOutcome::Started(d) => d,
+        DaemonRestartOutcome::Started(d) => d,
         _ => panic!("daemon failed to start"),
     };
 

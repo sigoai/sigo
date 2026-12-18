@@ -1,26 +1,20 @@
 import type {
+  AddDeviceCodeStatus,
   ApprovalStatus,
   PendingApproval,
-  TicketStatus,
   TrustedDevice,
 } from "@sigo/access/contract";
 import {
+  AddDeviceCodeState,
   ApprovalState,
-  isDaemonRpcError,
-  StatusCode,
-  TicketState,
-  type ProtoAccountLinkLogin,
-  type ProtoLinkedAccountInfo,
-  type ProtoPendingApproval,
-  type ProtoTrustedDevice,
+  type AccountLinkLogin,
+  type GetAddDeviceCodeStatusResponse,
+  type LinkedAccountInfo,
+  type PendingApproval as ProtoPendingApproval,
+  type TrustedDevice as ProtoTrustedDevice,
 } from "@sigo/daemon-protocol";
 
 import { accountLinkStatusSchema, type AccountLinkStatus } from "../contract.ts";
-
-export interface ProtoHttpReply {
-  readonly status: number;
-  readonly body: unknown;
-}
 
 const VALID_DEVICE_KINDS = new Set<string>(["phone", "tablet", "computer", "browser"]);
 
@@ -68,18 +62,12 @@ export function mapApprovalState(state: ApprovalState, expiresAtMs: number): App
   }
 }
 
-export function mapTicketState(
-  state: TicketState,
-  expiresAtMs: number,
-  deviceName: string,
-  hasDeviceName: boolean,
-  deviceKind: string,
-  hasDeviceKind: boolean,
-): TicketStatus {
+export function mapAddDeviceCodeState(status: GetAddDeviceCodeStatusResponse): AddDeviceCodeStatus {
+  const { state, expiresAtMs, deviceName, hasDeviceName, deviceKind, hasDeviceKind } = status;
   switch (state) {
-    case TicketState.WAITING:
+    case AddDeviceCodeState.WAITING:
       return { state: "waiting", expiresAt: expiresAtMs };
-    case TicketState.REDEEMED:
+    case AddDeviceCodeState.REDEEMED:
       return {
         state: "redeemed",
         device: {
@@ -93,8 +81,8 @@ export function mapTicketState(
 }
 
 export function decodeProtoAccountLinkStatus(
-  linked: ProtoLinkedAccountInfo | undefined,
-  login: ProtoAccountLinkLogin | undefined,
+  linked: LinkedAccountInfo | undefined,
+  login: AccountLinkLogin | undefined,
 ): AccountLinkStatus {
   return accountLinkStatusSchema.parse({
     linked: linked
@@ -116,28 +104,4 @@ export function decodeProtoAccountLinkStatus(
         }
       : null,
   });
-}
-
-/** Map a Protobuf `DaemonRpcError` from Access/Workbench RPCs to its HTTP status and error body. */
-export function mapProtoAccessError(error: unknown): ProtoHttpReply {
-  if (!isDaemonRpcError(error)) {
-    throw error;
-  }
-  const code = error.domainCode;
-  switch (error.status) {
-    case StatusCode.INVALID_ARGUMENT:
-      return { status: 400, body: { error: code || "invalid_request" } };
-    case StatusCode.UNAUTHENTICATED:
-      return { status: 401, body: { error: code || "session_required" } };
-    case StatusCode.PERMISSION_DENIED:
-      return { status: 403, body: { error: code || "permission_denied" } };
-    case StatusCode.NOT_FOUND:
-      return { status: 404, body: { error: code || "not_found" } };
-    case StatusCode.FAILED_PRECONDITION:
-      return { status: 409, body: { error: code || "conflict" } };
-    case StatusCode.UNAVAILABLE:
-      return { status: 503, body: { error: code || "service_unavailable" } };
-    default:
-      return { status: 500, body: { error: code || "rpc_error" } };
-  }
 }

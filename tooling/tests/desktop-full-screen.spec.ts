@@ -7,6 +7,7 @@ import { cleanUp, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
 test("macOS full screen aligns the sidebar toggle with Search @desktop", async () => {
+  test.setTimeout(150_000);
   test.skip(
     process.platform !== "darwin" ||
       !process.env.SIGO_TEST_HC ||

@@ -306,8 +306,8 @@ export async function runRustDaemonMemoryBenchmark(options) {
       const hello = await probeClient.hello();
       environmentId = hello.daemon?.environmentId;
       if (core) {
-        const catalog = await probeClient.listCatalog();
-        coreId = catalog.targets[0]?.id;
+        const { catalog } = await probeClient.listCatalog();
+        coreId = catalog?.targets[0]?.id;
       }
     } finally {
       probeClient.close();
@@ -338,7 +338,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
               kind: "mount",
               mountId,
               visible: true,
-              reference: { environmentId, coreId, address },
+              reference: { environmentId, coreId, terminalId: address },
               resume: {},
             });
           }
@@ -382,7 +382,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
             kind: "mount",
             mountId: 1,
             visible: true,
-            reference: { environmentId, coreId, address: firstFlood },
+            reference: { environmentId, coreId, terminalId: firstFlood },
             resume: {},
           });
           await waitForMounted(channel, [1]);
@@ -398,7 +398,7 @@ export async function runRustDaemonMemoryBenchmark(options) {
               kind: "mount",
               mountId,
               visible: true,
-              reference: { environmentId, coreId, address },
+              reference: { environmentId, coreId, terminalId: address },
               resume: {},
             });
           }

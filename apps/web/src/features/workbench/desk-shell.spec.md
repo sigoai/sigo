@@ -76,6 +76,7 @@ Full-window shell for the Desktop / Web workbench: sidebar (Inbox / Spaces), tab
 | `workspacesActive` | —                                    | Highlights the footer Workspaces entry; not yet implemented (decision 0069)                                               |
 | `botSelected`      | —                                    | Highlighting active bot conversation in sidebar is not yet implemented (SIGO-309)                                         |
 | `botAdd`           | —                                    | Board-only helper to prepend a newly created bot                                                                          |
+| `computerNotice`   | `useDegradedModules`                 | Attention dot on the footer Settings button while a module of this computer is degraded (decision 0152)                   |
 
 ## Tokens
 

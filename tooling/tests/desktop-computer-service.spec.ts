@@ -14,10 +14,10 @@ import { expect, test, type ElectronApplication } from "@playwright/test";
 import { z } from "zod";
 
 import { computerServicePreferences } from "../../apps/desktop/src/computer-service.ts";
-import { findServingHostDaemon } from "../../apps/desktop/src/host-daemon-client.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { startCore, waitForProcessesExit } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
+import { requestWorkbenchApi, readServingHolder } from "./desktop-daemon-client.ts";
 import { clickTray, launchDesktop, trayLabels } from "./desktop-fixture.ts";
 import { compiledSigo, runSigoCapture } from "./host-daemon-fixture.ts";
 
@@ -174,15 +174,7 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
     const firstPid = status().pid;
     if (!firstPid) throw new Error("The fixture service did not report a PID.");
     await expect
-      .poll(
-        async () =>
-          (
-            await findServingHostDaemon(stateDirectory, AbortSignal.timeout(1_500)).catch(
-              () => undefined,
-            )
-          )?.pid,
-        { timeout: 30_000 },
-      )
+      .poll(async () => (await readServingHolder(stateDirectory))?.pid, { timeout: 30_000 })
       .toBe(firstPid);
 
     app = await launch();
@@ -220,7 +212,7 @@ test("managed Desktop quit, Go offline, and Remove Sigo have separate service ef
     await offlinePage.goto("sigo-local://workbench/?settings=general");
     const offlineSettings = offlinePage.getByRole("region", { name: "This computer" });
     await expect(offlineSettings).toContainText("Computer offline");
-    expect(await offlinePage.evaluate(async () => (await fetch("/api/layout")).status)).toBe(503);
+    expect((await requestWorkbenchApi(offlinePage, "/api/layout")).status).toBe(404);
     await offlinePage.getByRole("button", { name: "Remove Sigo..." }).click();
     const offlineDialog = offlinePage.getByRole("alertdialog", {
       name: "Remove Sigo from this computer?",
@@ -324,7 +316,7 @@ test("a Desktop whose computer service never starts shows This computer instead 
     const settings = page.getByRole("region", { name: "This computer" });
     await expect(settings).toContainText("Computer service needs attention", { timeout: 30_000 });
     await expect(settings.getByRole("button", { name: "Go online" })).toBeEnabled();
-    expect(await page.evaluate(async () => (await fetch("/api/layout")).status)).toBe(503);
+    expect((await requestWorkbenchApi(page, "/api/layout")).status).toBe(404);
   } finally {
     await app?.close();
     rmSync(root, { force: true, recursive: true });
@@ -349,7 +341,7 @@ test("an offline Desktop can reopen This computer without Local or Account servi
     await expect(page).toHaveURL("sigo-local://workbench/?settings=general");
     const settings = page.getByRole("region", { name: "This computer" });
     await expect(settings).toContainText("Computer offline");
-    expect(await page.evaluate(async () => (await fetch("/api/layout")).status)).toBe(503);
+    expect((await requestWorkbenchApi(page, "/api/layout")).status).toBe(404);
     const remove = page.getByRole("button", { name: "Remove Sigo..." });
     await expect(remove).toBeVisible();
     await expect(remove).toBeEnabled();

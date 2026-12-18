@@ -2,7 +2,7 @@
 //! machine (ADR-0072, SIGO-864, `docs/bot-durable-turn-state-machine.md`).
 //!
 //! Spawns the real compiled `sigo` executable (`sigo daemon run` + on-demand `sigo --internal-runtime`),
-//! injects real `libc::SIGKILL` (`kill -9`) into the `sigo --internal-runtime` child PID at all 4
+//! injects real `SIGKILL` (`kill -9`) into the `sigo --internal-runtime` child PID at all 4
 //! critical boundaries:
 //! 1. Right BEFORE executing a side-effecting tool call (after write-ahead `in_flight` WAL commit)
 //! 2. Right AFTER executing a side-effecting tool call, BEFORE durable result commit
@@ -22,22 +22,18 @@ use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
 use serde_json::Value;
-use sigo_channel::rpc::RpcCallOptions;
-use sigo_daemon::client::LocalDaemonClient;
+use sigo_host_core::LocalDaemonClient;
+use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CompactBotContextRequest,
     CompactBotContextResponse, CreateBotRequest, CreateBotResponse, GetBotRequest, GetBotResponse,
-    SendBotMessageRequest, SendBotMessageResponse,
+    SendBotMessageRequest, SendBotMessageResponse, bots_service,
 };
 use sigo_protocol::model_access::v1::{
     DetectCliAgentsRequest, DetectCliAgentsResponse, ModelSlotTarget, UpdateSlotsRequest,
-    UpdateSlotsResponse,
+    UpdateSlotsResponse, model_access_service,
 };
-use sigo_protocol::{
-    METHOD_BOTS_ANSWER_DECISION, METHOD_BOTS_COMPACT, METHOD_BOTS_CREATE, METHOD_BOTS_GET,
-    METHOD_BOTS_SEND_MESSAGE, METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS,
-    METHOD_MODEL_ACCESS_UPDATE_SLOTS,
-};
+use sigo_rpc::RpcCallOptions;
 use sigo_store::ensure_private_dir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
@@ -81,10 +77,7 @@ fn runtime_child_pids(parent_pid: u32) -> Vec<u32> {
 }
 
 fn sigkill_pid(pid: u32) {
-    // SAFETY: `pid` is a child Runtime process spawned by this test's daemon.
-    unsafe {
-        libc::kill(pid as libc::pid_t, libc::SIGKILL);
-    }
+    let _ = signal_process(pid, Signal::Kill);
 }
 
 async fn wait_for_runtime_exit(parent_pid: u32, dead_pid: u32) {
@@ -173,10 +166,7 @@ impl SpawnedDaemon {
     }
 
     fn stop(mut self) {
-        // SAFETY: `self.pid` is owned by this test.
-        unsafe {
-            libc::kill(self.pid as libc::pid_t, libc::SIGTERM);
-        }
+        let _ = signal_process(self.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             if let Ok(Some(_)) = self.child.try_wait() {
@@ -236,7 +226,7 @@ async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
     let _: DetectCliAgentsResponse = client
         .rpc()
         .unary(
-            METHOD_MODEL_ACCESS_DETECT_CLI_AGENTS,
+            model_access_service::methods::DETECT_CLI_AGENTS,
             &DetectCliAgentsRequest {},
             RpcCallOptions::default(),
         )
@@ -246,7 +236,7 @@ async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
     let created: CreateBotResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_CREATE,
+            bots_service::methods::CREATE_BOT,
             &CreateBotRequest {
                 name: "CrashGuard".to_owned(),
                 preset: "blank".to_owned(),
@@ -265,7 +255,7 @@ async fn setup_bot_with_codex(client: &LocalDaemonClient) -> String {
     let _: UpdateSlotsResponse = client
         .rpc()
         .unary(
-            METHOD_MODEL_ACCESS_UPDATE_SLOTS,
+            model_access_service::methods::UPDATE_SLOTS,
             &UpdateSlotsRequest {
                 bot_id: bot_id.clone(),
                 brain: Some(ModelSlotTarget {
@@ -296,7 +286,7 @@ async fn poll_bot(
             let res: Result<GetBotResponse, _> = client
                 .rpc()
                 .unary(
-                    METHOD_BOTS_GET,
+                    bots_service::methods::GET_BOT,
                     &GetBotRequest {
                         bot_id: bot_id.to_owned(),
                         protocol_version: 2,
@@ -370,7 +360,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         let sent: SendBotMessageResponse = client
             .rpc()
             .unary(
-                METHOD_BOTS_SEND_MESSAGE,
+                bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
                     bot_id: bot_id.clone(),
                     text: "Trigger external deploy".to_owned(),
@@ -401,7 +391,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         let ans: AnswerDecisionCardResponse = client
             .rpc()
             .unary(
-                METHOD_BOTS_ANSWER_DECISION,
+                bots_service::methods::ANSWER_DECISION_CARD,
                 &AnswerDecisionCardRequest {
                     bot_id: bot_id.clone(),
                     card_id,
@@ -509,7 +499,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         let _: SendBotMessageResponse = client
             .rpc()
             .unary(
-                METHOD_BOTS_SEND_MESSAGE,
+                bots_service::methods::SEND_BOT_MESSAGE,
                 &SendBotMessageRequest {
                     bot_id: bot_id.clone(),
                     text: "Charge invoice".to_owned(),
@@ -538,7 +528,7 @@ echo '{{"type":"turn.completed","usage":{{"input_tokens":1,"output_tokens":1}}}}
         let ans: AnswerDecisionCardResponse = client
             .rpc()
             .unary(
-                METHOD_BOTS_ANSWER_DECISION,
+                bots_service::methods::ANSWER_DECISION_CARD,
                 &AnswerDecisionCardRequest {
                     bot_id: bot_id.clone(),
                     card_id,
@@ -642,7 +632,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let sent: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 text: "Remember: First tainted note".to_owned(),
@@ -724,7 +714,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let approved: AnswerDecisionCardResponse = client2
         .rpc()
         .unary(
-            METHOD_BOTS_ANSWER_DECISION,
+            bots_service::methods::ANSWER_DECISION_CARD,
             &AnswerDecisionCardRequest {
                 bot_id: bot_id.clone(),
                 card_id: first_card_id.clone(),
@@ -762,7 +752,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let rejected: AnswerDecisionCardResponse = client2
         .rpc()
         .unary(
-            METHOD_BOTS_ANSWER_DECISION,
+            bots_service::methods::ANSWER_DECISION_CARD,
             &AnswerDecisionCardRequest {
                 bot_id: bot_id.clone(),
                 card_id: second_card_id,
@@ -849,7 +839,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let _: SendBotMessageResponse = client
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 text: "MUST: Never deploy without running integration tests".to_owned(),
@@ -884,7 +874,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         let res = c
             .rpc()
             .unary::<CompactBotContextRequest, CompactBotContextResponse>(
-                METHOD_BOTS_COMPACT,
+                bots_service::methods::COMPACT_BOT_CONTEXT,
                 &CompactBotContextRequest {
                     bot_id: bid_compact,
                     instructions: "Preserve all constraints".to_owned(),
@@ -920,7 +910,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let compacted: CompactBotContextResponse = client2
         .rpc()
         .unary(
-            METHOD_BOTS_COMPACT,
+            bots_service::methods::COMPACT_BOT_CONTEXT,
             &CompactBotContextRequest {
                 bot_id: bot_id.clone(),
                 instructions: "Preserve all constraints".to_owned(),
@@ -953,7 +943,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
     let _: SendBotMessageResponse = client3
         .rpc()
         .unary(
-            METHOD_BOTS_SEND_MESSAGE,
+            bots_service::methods::SEND_BOT_MESSAGE,
             &SendBotMessageRequest {
                 bot_id: bot_id.clone(),
                 text: "Post-compaction write".to_owned(),

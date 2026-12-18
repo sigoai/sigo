@@ -4,12 +4,12 @@ import { join } from "node:path";
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
 import { evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
+import { readServingHolder } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
 
-// SIGO-289 (ADR-0028): Desktop workbench uses the new local VT path. Window is cross-origin isolated; the terminal data channel is held directly by the page's worker:
-// when desktop hosts Host daemon, a MessagePort handed off via the main process connects straight to managed Host daemon; when CLI runs Host daemon first, the worker connects directly to its loopback
-// WebSocket (handshake cookie supplied by the main process). The main process never forwards terminal bytes, and there is no Terminal Host process (removed in SIGO-295).
+// SIGO-289 (ADR-0028, ADR-0083): the Desktop workbench window is cross-origin isolated and its terminals travel over the renderer's MessagePort,
+// which the main process bridges onto its Unix socket connection, whether Desktop or the CLI started Host daemon. No Electron utility process hosts it.
 // Real isolated core: bytes and PTY dimensions trust only the probe; screen content is verified via renderer screenText.
 
 const hc = process.env.SIGO_TEST_HC;
@@ -30,7 +30,7 @@ test.afterEach(async () => {
   root = undefined;
 });
 
-/** Utility process names started by the main process (managed Host daemon, Terminal Host). */
+/** Utility process names started by the main process. */
 function utilities(electron: ElectronApplication) {
   return electron.evaluate(({ app: electronApp }) =>
     electronApp
@@ -79,26 +79,14 @@ async function prepareCore() {
   return root;
 }
 
-/** Launch desktop and record which data-channel link kind the main process returns to the page (port or loopback URL). */
 async function launchWorkbench(directory: string) {
   app = await launchDesktop(directory);
-  const window = await app.firstWindow({ timeout: 10_000 });
-  await window.evaluate(() => {
-    const links: string[] = [];
-    Reflect.set(globalThis, "__recordLinks", links);
-    globalThis.addEventListener("message", (event: MessageEvent) => {
-      const data: unknown = event.data;
-      if (
-        typeof data === "object" &&
-        data !== null &&
-        "sigo" in data &&
-        data.sigo === "terminal-records-link" &&
-        "link" in data
-      )
-        links.push(`${(data.link as { kind: string }).kind}:${event.ports.length}`);
-    });
-  });
-  return { electron: app, window };
+  return { electron: app, window: await app.firstWindow({ timeout: 10_000 }) };
+}
+
+/** Who runs the Host daemon that serves this state directory. */
+async function servingHost(directory: string) {
+  return (await readServingHolder(join(directory, "state")))?.host;
 }
 
 /** Open the split-pane tab (sidebar Space -> tab). */
@@ -169,9 +157,9 @@ function percentile(values: readonly number[], p: number) {
 async function verifyWorkbench(electron: ElectronApplication, window: Page) {
   const hostRequests: string[] = [];
   window.on("request", (request) => {
-    const path = URL.parse(request.url())?.pathname ?? "";
-    if (/^\/api\/(terminal\/(screen|events|input|control)|observe)/.test(path))
-      hostRequests.push(path);
+    const url = URL.parse(request.url());
+    if (url?.protocol === "sigo-local:" && /^\/api(\/|$)/.test(url.pathname))
+      hostRequests.push(url.pathname);
   });
   expect(await window.evaluate(() => crossOriginIsolated)).toBe(true);
   await openSplit(window);
@@ -209,8 +197,10 @@ async function verifyWorkbench(electron: ElectronApplication, window: Page) {
   }
   await expect.poll(async () => (await core!.probe()).keys).toBe(keys);
 
-  // Main process spawns no Terminal Host, and page hits no Host screen/observe/input endpoints: terminal bytes flow only on the data channel.
-  expect(await utilities(electron)).not.toContain("Sigo Terminal Host");
+  // Main process hosts no daemon or Terminal Host in a utility process, and the page sends no `/api/*` request to the workbench protocol: terminal bytes flow only on the data channel.
+  const names = await utilities(electron);
+  expect(names).not.toContain("Sigo Terminal Host");
+  expect(names).not.toContain("Sigo Host daemon");
   expect(hostRequests).toEqual([]);
   return {
     p50: percentile(samples, 0.5),
@@ -220,7 +210,7 @@ async function verifyWorkbench(electron: ElectronApplication, window: Page) {
   };
 }
 
-test("desktop managed Host daemon: window is cross-origin isolated, data channel reaches Host daemon over MessagePort, and split panes render and type accurately @desktop", async () => {
+test("desktop managed Host daemon: window is cross-origin isolated, terminals reach Host daemon over the bridged MessagePort, and split panes render and type accurately @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires a graphical session able to run Electron.",
@@ -229,10 +219,8 @@ test("desktop managed Host daemon: window is cross-origin isolated, data channel
   test.setTimeout(120_000);
   const directory = await prepareCore();
   const { electron, window } = await launchWorkbench(directory);
-  await expect.poll(() => utilities(electron), { timeout: 15_000 }).toContain("Sigo Host daemon");
   const reading = await verifyWorkbench(electron, window);
-  // Main process returns a port (managed), not a loopback URL.
-  expect(await window.evaluate(() => Reflect.get(window, "__recordLinks"))).toEqual(["port:1"]);
+  expect(await servingHost(directory)).toBe("desktop");
   await window.screenshot({ path: join(evidenceDir("SIGO-289"), "hosted-split.png") });
   writeFileSync(
     join(evidenceDir("SIGO-289"), "hosted-latency.json"),
@@ -241,7 +229,7 @@ test("desktop managed Host daemon: window is cross-origin isolated, data channel
   console.log("SIGO-289 托管（MessagePort）按键到回显", JSON.stringify(reading));
 });
 
-test("CLI Host daemon running first: desktop skips hosting, data channel worker connects over loopback WebSocket, and split panes render and type accurately @desktop", async () => {
+test("CLI Host daemon running first: desktop skips hosting, terminals reach it over the bridged MessagePort, and split panes render and type accurately @desktop", async () => {
   test.skip(
     process.env.SIGO_TEST_DESKTOP !== "1",
     "Requires a graphical session able to run Electron.",
@@ -263,17 +251,11 @@ test("CLI Host daemon running first: desktop skips hosting, data channel worker 
   await cli.origin;
   const { electron, window } = await launchWorkbench(directory);
   const reading = await verifyWorkbench(electron, window);
-  expect(await utilities(electron)).not.toContain("Sigo Host daemon");
-  expect(await window.evaluate(() => Reflect.get(window, "__recordLinks"))).toEqual([
-    "websocket:0",
-  ]);
-  await window.screenshot({ path: join(evidenceDir("SIGO-289"), "loopback-split.png") });
+  expect(await servingHost(directory)).toBe("cli");
+  await window.screenshot({ path: join(evidenceDir("SIGO-289"), "cli-split.png") });
   writeFileSync(
-    join(evidenceDir("SIGO-289"), "loopback-latency.json"),
+    join(evidenceDir("SIGO-289"), "cli-latency.json"),
     JSON.stringify(reading, null, 2),
   );
-  console.log(
-    "SIGO-289 CLI Host daemon input-to-echo over loopback WebSocket",
-    JSON.stringify(reading),
-  );
+  console.log("SIGO-289 CLI Host daemon input-to-echo", JSON.stringify(reading));
 });

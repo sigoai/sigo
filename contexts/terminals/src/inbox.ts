@@ -1,13 +1,12 @@
 import { SCRATCH_TERMINAL_LABEL } from "@sigo/environment/contract";
-import { topicCursorSchema, type TopicCursor } from "@sigo/relay/contract";
 import { z } from "zod";
 
 import { handoffSchema, type Handoff } from "./handoff.ts";
 import { operationApprovalSchema, type OperationApproval } from "./operation-approval.ts";
 import { terminalReferenceSchema, type TerminalReference } from "./reference.ts";
 
-/** Five values of core `status.state` (OSC 7501). */
-export const AGENT_STATES = ["idle", "working", "done", "blocked", "error"] as const;
+/** Five canonical Sigo Agent states (GLOSSARY.md, ADR-0084). */
+export const AGENT_STATES = ["needs_you", "in_progress", "done", "idle", "error"] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
 
 export const HERDR_PINNED_LABEL = "herdr.pinned";
@@ -23,7 +22,7 @@ export const INBOX_GROUPS = ["attention", "done", "active", "idle"] as const;
 export type InboxGroup = (typeof INBOX_GROUPS)[number];
 
 /**
- * Canonical mapping from state to group (domain model section 0): blocked and error map to Needs you, working maps to In progress,
+ * Canonical mapping from state to group (domain model section 0): needs_you and error map to Needs you, in_progress maps to In progress,
  * and idle/done agents are split between Done and Idle by whether the current turn has been seen. Falls back to this turn's reported state when no shared mark exists.
  */
 export function inboxGroupOf(
@@ -32,10 +31,10 @@ export function inboxGroupOf(
   seen: number | null = null,
 ): InboxGroup {
   switch (state) {
-    case "blocked":
+    case "needs_you":
     case "error":
       return "attention";
-    case "working":
+    case "in_progress":
       return "active";
     case null:
       return "idle";
@@ -52,7 +51,7 @@ export const inboxRequestSchema: z.ZodObject<{
   reference: z.ZodObject<{
     environmentId: z.ZodString;
     coreId: z.ZodString;
-    address: z.ZodString;
+    terminalId: z.ZodString;
   }>;
   createdAt: z.ZodNumber;
   turn: z.ZodNumber;
@@ -238,7 +237,7 @@ export function requestIdentity(request: InboxRequest): InboxEntryIdentity {
     reference: request.reference,
     createdAt: request.createdAt,
     turn: request.turn,
-    state: "blocked",
+    state: "needs_you",
     since: request.blockedAt,
   };
 }
@@ -248,7 +247,7 @@ export function sameInboxRequest(a: InboxRequest, b: InboxRequest): boolean {
   return (
     a.reference.environmentId === b.reference.environmentId &&
     a.reference.coreId === b.reference.coreId &&
-    a.reference.address === b.reference.address &&
+    a.reference.terminalId === b.reference.terminalId &&
     a.createdAt === b.createdAt &&
     a.turn === b.turn &&
     a.blockedAt === b.blockedAt
@@ -348,47 +347,8 @@ export const inboxEventSchema: z.ZodType<InboxEvent> = z.discriminatedUnion("kin
   z.object({ kind: z.literal("resumed"), cursor: inboxCursorSchema }),
 ]);
 
-export const INBOX_SUBSCRIPTION_PATH = "/api/channel/topics/inbox";
-
-export const inboxSubscriptionRequestSchema: z.ZodObject<{
-  cursor: z.ZodOptional<typeof topicCursorSchema>;
-}> = z.object({ cursor: topicCursorSchema.optional() });
-
-type InboxPatch = Exclude<InboxChange, { kind: "snapshot" }>;
-
-export type InboxSubscriptionFrame =
-  | { kind: "snapshot"; cursor: TopicCursor; inbox: TerminalInbox }
-  | { kind: "changes"; from: TopicCursor; cursor: TopicCursor; changes: InboxPatch[] }
-  | { kind: "caught-up"; cursor: TopicCursor };
-
-/** Changes atomically advance from one cursor through a possibly coalesced publication. */
-export const inboxSubscriptionFrameSchema: z.ZodType<InboxSubscriptionFrame> = z.discriminatedUnion(
-  "kind",
-  [
-    z.object({
-      kind: z.literal("snapshot"),
-      cursor: topicCursorSchema,
-      inbox: terminalInboxSchema,
-    }),
-    z.object({
-      kind: z.literal("changes"),
-      from: topicCursorSchema,
-      cursor: topicCursorSchema,
-      changes: z
-        .array(
-          z.discriminatedUnion("kind", [
-            z.object({ kind: z.literal("entry"), entry: inboxEntrySchema }),
-            z.object({ kind: z.literal("removed"), reference: terminalReferenceSchema }),
-          ]),
-        )
-        .min(1),
-    }),
-    z.object({ kind: z.literal("caught-up"), cursor: topicCursorSchema }),
-  ],
-);
-
-function referenceKey({ environmentId, coreId, address }: TerminalReference): string {
-  return JSON.stringify([environmentId, coreId, address]);
+function referenceKey({ environmentId, coreId, terminalId }: TerminalReference): string {
+  return JSON.stringify([environmentId, coreId, terminalId]);
 }
 
 /** Sort by group order first, then newest state-entry timestamp within a group, then address. */
@@ -448,27 +408,6 @@ export function applyInboxEvent(
   };
 }
 
-const MAX_INBOX_EVENT_LENGTH = 4 * 1024 * 1024;
-
-/** Parse the Inbox stream line-by-line; fails without skipping on oversized lines or trailing incomplete lines. */
-export async function* readInboxEvents(
-  chunks: AsyncIterable<string>,
-): AsyncGenerator<InboxEvent, void, unknown> {
-  let pending = "";
-  for await (const chunk of chunks) {
-    pending += chunk;
-    let start = 0;
-    for (let end = pending.indexOf("\n"); end !== -1; end = pending.indexOf("\n", start)) {
-      if (end - start > MAX_INBOX_EVENT_LENGTH) throw new Error("Inbox event exceeds limit.");
-      yield inboxEventSchema.parse(JSON.parse(pending.slice(start, end)));
-      start = end + 1;
-    }
-    pending = pending.slice(start);
-    if (pending.length > MAX_INBOX_EVENT_LENGTH) throw new Error("Inbox event exceeds limit.");
-  }
-  if (pending) throw new Error("Incomplete inbox event.");
-}
-
 export const inboxResolutionSchema: z.ZodDiscriminatedUnion<
   [
     z.ZodObject<{
@@ -476,7 +415,7 @@ export const inboxResolutionSchema: z.ZodDiscriminatedUnion<
       reference: z.ZodObject<{
         environmentId: z.ZodString;
         coreId: z.ZodString;
-        address: z.ZodString;
+        terminalId: z.ZodString;
       }>;
     }>,
     z.ZodObject<{

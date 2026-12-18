@@ -38,7 +38,7 @@ async function findTerminalReference(
       return {
         environmentId: directory.environmentId,
         coreId: core.coreId,
-        address: terminal.address,
+        terminalId: terminal.terminalId,
       };
     }
   }
@@ -436,8 +436,8 @@ test.describe("Files rail browser E2E", () => {
                   type: "row",
                   id: "tab-files",
                   children: [
-                    { id: "pane-left", type: "block", content: { terminal: refA.address } },
-                    { id: "pane-right", type: "block", content: { terminal: refB.address } },
+                    { id: "pane-left", type: "block", content: { terminal: refA.terminalId } },
+                    { id: "pane-right", type: "block", content: { terminal: refB.terminalId } },
                   ],
                 },
               },

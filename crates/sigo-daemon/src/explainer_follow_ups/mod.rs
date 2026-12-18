@@ -11,7 +11,7 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use herdr_client::session::CoreSession;
 use herdr_client::types::{AgentStatusState, TerminalListParams, TerminalRunParams, TerminalState};
@@ -22,28 +22,70 @@ use sigo_service_client::explainer_delivery::{
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
-use crate::files::remote_machine::build_hardened_readonly_git_args;
+use crate::clock::now_ms_u64;
+use crate::conversations_port::ConversationsDeps;
+use crate::explainer_outbox::ExplainerOutbox;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
-use crate::rpc_server::DaemonRpcState;
+use crate::streams::TerminalStreamManager;
 use ledger::{Attempt, Phase, Provenance};
 use original::{
     LiveOriginalLookup, OriginalDeliveryState, SendOriginalOutcome, inspect_original_delivery,
     send_to_original_terminal, verify_live_original_conversation,
 };
+use sigo_access::AccessManager;
+use sigo_files::FilesManager;
+use sigo_host_core::git_support::build_hardened_readonly_git_args;
+use sigo_inbox::InboxService;
+use std::sync::OnceLock;
 
 pub use ledger::record_publication;
-pub(crate) use rpc::assignment_for_caller;
-pub(crate) use rpc::register;
-pub use rpc::{ANSWER_METHOD, AnswerRequest, AnswerResponse};
+pub(crate) use rpc::{ExplainerFollowUps, assignment_for_caller};
+
+/// Constructor-injected host dependencies shared by the Explainer and Source Comparison
+/// service implementations.
+#[derive(Clone)]
+pub(crate) struct ExplainerDeps {
+    pub state_dir: PathBuf,
+    pub access: AccessManager,
+    pub streams: TerminalStreamManager,
+    pub inbox: InboxService,
+    pub operation_approvals: sigo_inbox::OperationApprovals,
+    pub files: FilesManager,
+    pub claude_home: PathBuf,
+    pub allow_remote_writes: bool,
+    pub explainer_outbox: Arc<OnceLock<ExplainerOutbox>>,
+}
+
+impl ExplainerDeps {
+    pub(crate) fn explainer_outbox(&self) -> Option<ExplainerOutbox> {
+        self.explainer_outbox.get().cloned()
+    }
+
+    pub(crate) fn conversations(&self) -> ConversationsDeps {
+        ConversationsDeps {
+            state_dir: self.state_dir.clone(),
+            claude_home: self.claude_home.clone(),
+            streams: self.streams.clone(),
+            inbox: self.inbox.clone(),
+            access: self.access.clone(),
+            allow_remote_writes: self.allow_remote_writes,
+        }
+    }
+}
 
 const LABEL: &str = "sigo.explainer.follow-up";
 const CORE_TIMEOUT: Duration = Duration::from_secs(4);
 const ORIGINAL_WAIT_TIMEOUT_MS: u64 = 45_000;
 
-pub(crate) fn spawn(state: Arc<DaemonRpcState>, mut shutdown: watch::Receiver<bool>) {
-    tokio::spawn(async move {
+pub(crate) fn spawn(
+    tasks: &TaskTracker,
+    state: Arc<ExplainerDeps>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    tasks.spawn(async move {
         let mut delay = Duration::from_secs(1);
         loop {
             tokio::select! {
@@ -64,12 +106,6 @@ pub(crate) fn spawn(state: Arc<DaemonRpcState>, mut shutdown: watch::Receiver<bo
     });
 }
 
-fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_millis() as u64)
-}
-
 fn current_link(state_dir: &Path) -> Option<LinkedEnvironmentSnapshot> {
     read_environment_snapshot(state_dir)
         .ok()?
@@ -77,7 +113,7 @@ fn current_link(state_dir: &Path) -> Option<LinkedEnvironmentSnapshot> {
 }
 
 pub(crate) async fn probe_responder(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     core_id: &str,
     address: &str,
     agent: &str,
@@ -157,7 +193,7 @@ pub(crate) fn save_authorization(
     Ok(Some(capability))
 }
 
-async fn tick(state: &DaemonRpcState) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+async fn tick(state: &ExplainerDeps) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     let Some(link) = current_link(&state.state_dir) else {
         return Ok(false);
     };
@@ -183,7 +219,7 @@ async fn tick(state: &DaemonRpcState) -> Result<bool, Box<dyn std::error::Error 
     let Some(pkcs8) = &link.identity_pkcs8 else {
         return Ok(false);
     };
-    let signer = EnvironmentSigner::from_pkcs8(pkcs8)?;
+    let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret())?;
     let client = ServiceClient::with_timeout(
         ServiceOrigin::parse(&link.service_origin)?,
         Duration::from_secs(12),
@@ -216,7 +252,7 @@ async fn tick(state: &DaemonRpcState) -> Result<bool, Box<dyn std::error::Error 
             .pull_explainer_follow_up(&link.environment_id, &signer)
             .await?
     {
-        deliver(state, &client, &signer, &link, &scope, job).await?;
+        Box::pin(deliver(state, &client, &signer, &link, &scope, job)).await?;
     }
     let remaining = ledger::outstanding(&ledger::open(&state.state_dir)?, &scope)?;
     Ok(should_fast_poll(&remaining, state.allow_remote_writes))
@@ -267,7 +303,7 @@ fn follow_up_prompt(bundle: &Path, is_code_check: bool, has_comment_quotes: bool
 }
 
 async fn deliver(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     client: &ServiceClient,
     signer: &EnvironmentSigner,
     link: &LinkedEnvironmentSnapshot,
@@ -325,7 +361,16 @@ async fn deliver(
         )
         .map_err(Into::into);
     };
-    if !state.access.store().is_trusted(&device) {
+    let Ok(device_id) = sigo_types::id::DeviceId::try_from(device.clone()) else {
+        return fail(
+            &state.state_dir,
+            scope,
+            &attempt,
+            FollowUpFailure::UntrustedDevice,
+        )
+        .map_err(Into::into);
+    };
+    if !state.access.is_trusted(&device_id) {
         return fail(
             &state.state_dir,
             scope,
@@ -357,7 +402,7 @@ async fn deliver(
             .map_err(Into::into);
         };
         let (_cancel, mut receiver) = watch::channel(false);
-        if crate::explainer_sources::verify_repository_checkout(
+        if sigo_host_core::explainer_sources::verify_repository_checkout(
             &source.repo,
             &launch.repository_identity,
             &launch.commit,
@@ -450,7 +495,7 @@ async fn deliver(
                 waiting.responder = None;
                 waiting.original_conversation_id = Some(conversation_id.clone());
                 waiting.original_agent = Some(source.agent.clone());
-                waiting.wait_started_ms = Some(now_ms());
+                waiting.wait_started_ms = Some(now_ms_u64());
                 waiting.device_id = Some(device);
                 waiting.source = Some(source);
                 ledger::save(&ledger::open(&state.state_dir)?, scope, &attempt, &waiting)?;
@@ -464,7 +509,7 @@ async fn deliver(
 }
 
 async fn advance_waiting_original(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     scope: &str,
     attempt: &Attempt,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -482,7 +527,16 @@ async fn advance_waiting_original(
         )
         .map_err(Into::into);
     };
-    if !state.access.store().is_trusted(device) {
+    let Ok(device_id) = sigo_types::id::DeviceId::try_from(device.to_owned()) else {
+        return fail(
+            &state.state_dir,
+            scope,
+            attempt,
+            FollowUpFailure::UntrustedDevice,
+        )
+        .map_err(Into::into);
+    };
+    if !state.access.is_trusted(&device_id) {
         return fail(
             &state.state_dir,
             scope,
@@ -549,8 +603,8 @@ async fn advance_waiting_original(
             .await?;
         }
         OriginalDeliveryState::Busy | OriginalDeliveryState::TransientError => {
-            let started = attempt.wait_started_ms.unwrap_or_else(now_ms);
-            if now_ms().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
+            let started = attempt.wait_started_ms.unwrap_or_else(now_ms_u64);
+            if now_ms_u64().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
                 launch_new_agent(state, scope, attempt, source, device, &bundle).await?;
             }
         }
@@ -563,7 +617,7 @@ async fn advance_waiting_original(
 
 #[allow(clippy::too_many_arguments)]
 async fn deliver_to_original_terminal(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     scope: &str,
     prior: &Attempt,
     source: &Provenance,
@@ -573,8 +627,11 @@ async fn deliver_to_original_terminal(
     status_state: AgentStatusState,
     bundle: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let device_id = sigo_types::id::DeviceId::try_from(device.to_owned()).ok();
     if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope)
-        || !state.access.store().is_trusted(device)
+        || !device_id
+            .as_ref()
+            .is_some_and(|id| state.access.is_trusted(id))
     {
         return fail(
             &state.state_dir,
@@ -591,7 +648,7 @@ async fn deliver_to_original_terminal(
         core_id: source.core.clone(),
         address: address.clone(),
     };
-    let wait_started_ms = prior.wait_started_ms.or_else(|| Some(now_ms()));
+    let wait_started_ms = prior.wait_started_ms.or_else(|| Some(now_ms_u64()));
     let mut sending = prior.clone();
     sending.phase = Phase::SendingToOriginal;
     sending.core_id = Some(source.core.clone());
@@ -623,8 +680,8 @@ async fn deliver_to_original_terminal(
             Ok(())
         }
         SendOriginalOutcome::RetryBusy => {
-            let started = wait_started_ms.unwrap_or_else(now_ms);
-            if now_ms().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
+            let started = wait_started_ms.unwrap_or_else(now_ms_u64);
+            if now_ms_u64().saturating_sub(started) >= ORIGINAL_WAIT_TIMEOUT_MS {
                 return launch_new_agent(state, scope, &sending, source, device, bundle).await;
             }
             let mut waiting = sending.clone();
@@ -644,7 +701,7 @@ async fn deliver_to_original_terminal(
 }
 
 async fn launch_new_agent(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     scope: &str,
     prior: &Attempt,
     source: &Provenance,
@@ -688,8 +745,17 @@ async fn launch_new_agent(
     if !ledger::save(&ledger::open(&state.state_dir)?, scope, prior, &launching)? {
         return Ok(());
     }
+    let Ok(device_id) = sigo_types::id::DeviceId::try_from(device.to_owned()) else {
+        return fail(
+            &state.state_dir,
+            scope,
+            &launching,
+            FollowUpFailure::UntrustedDevice,
+        )
+        .map_err(Into::into);
+    };
     if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope)
-        || !state.access.store().is_trusted(device)
+        || !state.access.is_trusted(&device_id)
     {
         return fail(
             &state.state_dir,
@@ -699,7 +765,7 @@ async fn launch_new_agent(
         )
         .map_err(Into::into);
     }
-    let mut watcher = state.access.watch_device(device);
+    let mut watcher = state.access.watch_device(&device_id);
     let prompt = follow_up_prompt(bundle, prior.is_code_check, prior.has_comment_quotes);
     let cwd = source
         .repo
@@ -726,7 +792,7 @@ async fn launch_new_agent(
 }
 
 async fn reconcile(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     client: &ServiceClient,
     signer: &EnvironmentSigner,
     link: &LinkedEnvironmentSnapshot,
@@ -781,11 +847,7 @@ async fn claim(
     }
 }
 
-async fn observe_terminal(
-    state: &DaemonRpcState,
-    scope: &str,
-    attempt: &Attempt,
-) -> io::Result<()> {
+async fn observe_terminal(state: &ExplainerDeps, scope: &str, attempt: &Attempt) -> io::Result<()> {
     if attempt.responder == Some(FollowUpResponder::OriginalConversation)
         && attempt.phase == Phase::Active
     {
@@ -1080,8 +1142,9 @@ mod tests {
             std::env::temp_dir().join(format!("sigo-followup-rw-disabled-{}", Uuid::new_v4()));
         let state_dir = base.join("state");
         fs::create_dir_all(&state_dir).unwrap();
-        let state = crate::files::rpc::tests::make_test_rpc_state(&state_dir);
-        assert!(!state.allow_remote_writes);
+        let wiring = crate::test_support::make_test_wiring(&state_dir);
+        assert!(!wiring.allow_remote_writes);
+        let state = wiring.explainer_deps();
 
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
@@ -1137,7 +1200,7 @@ mod tests {
             .unwrap();
         }
 
-        deliver(&state, &client, &signer, &link, &scope, job)
+        Box::pin(deliver(&state, &client, &signer, &link, &scope, job))
             .await
             .unwrap();
 
@@ -1167,15 +1230,17 @@ mod tests {
             std::env::temp_dir().join(format!("sigo-followup-transient-core-{}", Uuid::new_v4()));
         let state_dir = base.join("state");
         fs::create_dir_all(&state_dir).unwrap();
-        let mut state = crate::files::rpc::tests::make_test_rpc_state(&state_dir);
-        Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
-        let device_id = "trusted-device-1";
-        let (ticket, _exp) = state.access.store().issue_ticket().unwrap();
+        let mut wiring = crate::test_support::make_test_wiring(&state_dir);
+        Arc::get_mut(&mut wiring).unwrap().allow_remote_writes = true;
+        let state = wiring.explainer_deps();
+        let device_id: sigo_types::id::DeviceId =
+            "3333333333333333333333333333333333333333333333333333333333333333"
+                .parse()
+                .unwrap();
+        let ticket = state.access.issue_add_device_code().unwrap().code;
         state
             .access
-            .store()
-            .redeem_ticket(&ticket, device_id, None)
-            .unwrap();
+            .redeem_channel_ticket(&device_id, &ticket, None);
         let link = LinkedEnvironmentSnapshot {
             environment_id: "test-env".into(),
             account_id: "test-account".into(),
@@ -1186,14 +1251,10 @@ mod tests {
             trusted_devices: 1,
         };
         {
-            let env_db = rusqlite::Connection::open(state_dir.join("environment.sqlite")).unwrap();
-            env_db
-                .execute_batch(
-                    "CREATE TABLE environment (singleton INTEGER PRIMARY KEY, id TEXT NOT NULL);
-                     CREATE TABLE account_link (singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL, linked_at INTEGER NOT NULL, unlinked_at INTEGER);
-                     INSERT INTO environment (singleton, id) VALUES (1, 'test-env');
-                     INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at) VALUES (1, 'http://127.0.0.1:1', 'test-account', 1000, NULL);",
-                )
+            let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+            env_store.set_environment_id("test-env").unwrap();
+            env_store
+                .save_account_link_at("http://127.0.0.1:1", "test-account", 1000, None, None)
                 .unwrap();
         }
         let scope = ledger::scope(&link);
@@ -1225,8 +1286,8 @@ mod tests {
             responder: Some(FollowUpResponder::OriginalConversation),
             original_conversation_id: Some("conv-1".into()),
             original_agent: Some("claude-code".into()),
-            wait_started_ms: Some(now_ms()),
-            device_id: Some(device_id.into()),
+            wait_started_ms: Some(now_ms_u64()),
+            device_id: Some(device_id.to_string()),
             source: None,
             is_code_check: false,
             has_comment_quotes: false,
@@ -1268,8 +1329,8 @@ mod tests {
             responder: None,
             original_conversation_id: Some("conv-1".into()),
             original_agent: Some("claude-code".into()),
-            wait_started_ms: Some(now_ms()),
-            device_id: Some(device_id.into()),
+            wait_started_ms: Some(now_ms_u64()),
+            device_id: Some(device_id.to_string()),
             source: Some(Provenance {
                 repo: base.clone(),
                 commit: "b".repeat(40),

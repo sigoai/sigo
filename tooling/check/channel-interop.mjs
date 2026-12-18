@@ -1,5 +1,6 @@
-// Bidirectional Rust (sigo-channel / aws-lc-rs) <-> TypeScript (@sigo/secure-channel)
-// interoperability tests and seeded differential fuzzing harness (SIGO-824).
+// Bidirectional Rust (sigo-channel and sigo-rpc / aws-lc-rs) <-> TypeScript (@sigo/secure-channel and
+// @sigo/daemon-protocol) interoperability tests and seeded differential fuzzing harness (SIGO-824).
+import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import {
   createECDH,
@@ -14,6 +15,19 @@ import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
+import {
+  createDaemonRpcClient,
+  createDaemonRpcServer,
+  createProto,
+  DaemonRpcError,
+  decodeResponseFrame,
+  encodeOpenHeader,
+  encodeProto,
+  HelloRequestSchema,
+  HelloResponseSchema,
+  isDaemonRpcError,
+  StatusCode,
+} from "../../packages/daemon-protocol/src/index.ts";
 import {
   ChannelKeyRefresh,
   acceptResponder,
@@ -183,9 +197,7 @@ function buildRustInteropPeer({ peerBin, cargoPackages } = {}) {
       "interop_peer",
     ];
   } else {
-    // Unify features across the workspace (especially aws-lc-rs/prebuilt-nasm) so standalone runs
-    // do not recompile aws-lc-sys separately from workspace builds.
-    cargoArgs = ["build", "--locked", "--workspace", "--example", "interop_peer"];
+    cargoArgs = ["build", "--locked", "--example", "interop_peer", "-p", "sigo-rpc"];
   }
 
   console.error(`$ cargo ${cargoArgs.join(" ")}`);
@@ -851,143 +863,42 @@ async function runAdversarialMalformedFuzzing(binPath, rng) {
   }
 }
 
-// Minimal exact proto3 wire codec for sigo.rpc.v1.{OpenHeader, Trailer} to cross-verify Rust prost.
-function encodeVarint(value) {
-  let v = BigInt(value);
-  const out = [];
-  do {
-    let byte = Number(v & 0x7fn);
-    v >>= 7n;
-    if (v > 0n) byte |= 0x80;
-    out.push(byte);
-  } while (v > 0n);
-  return Uint8Array.from(out);
+// The payloads reuse EnvironmentService messages, which interop_peer.rs mirrors with prost.
+const rpcMethod = (name, methodKind) => ({
+  methodKind,
+  path: `/sigo.interop.v1.Test/${name}`,
+  input: HelloRequestSchema,
+  output: HelloResponseSchema,
+});
+const RPC_ECHO = rpcMethod("Echo", "unary");
+const RPC_FAIL = rpcMethod("Fail", "unary");
+const RPC_HANG = rpcMethod("Hang", "unary");
+const RPC_STREAM = rpcMethod("Stream", "server_streaming");
+const RPC_PUSH = rpcMethod("Push", "server_streaming");
+
+async function rejection(promise) {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("Expected the RPC call to fail.");
 }
 
-function decodeVarint(buf, offset) {
-  let result = 0n;
-  let shift = 0n;
-  let pos = offset;
-  while (pos < buf.length) {
-    const byte = buf[pos++];
-    result |= BigInt(byte & 0x7f) << shift;
-    if ((byte & 0x80) === 0) return [Number(result), pos];
-    shift += 7n;
-  }
-  throw new Error("Truncated varint");
-}
-
-function encodeLenDelim(fieldNum, bytes) {
-  const tag = encodeVarint((fieldNum << 3) | 2);
-  const len = encodeVarint(bytes.length);
-  const out = new Uint8Array(tag.length + len.length + bytes.length);
-  out.set(tag, 0);
-  out.set(len, tag.length);
-  out.set(bytes, tag.length + len.length);
-  return out;
-}
-
-function encodeOpenHeaderProto(method, deadlineMs = 0, traceId = "") {
-  const parts = [];
-  if (method) parts.push(encodeLenDelim(1, new TextEncoder().encode(method)));
-  if (deadlineMs > 0) {
-    const tag = encodeVarint((2 << 3) | 0);
-    const val = encodeVarint(deadlineMs);
-    const pair = new Uint8Array(tag.length + val.length);
-    pair.set(tag, 0);
-    pair.set(val, tag.length);
-    parts.push(pair);
-  }
-  if (traceId) parts.push(encodeLenDelim(3, new TextEncoder().encode(traceId)));
-  return Buffer.concat(parts.map((p) => Buffer.from(p)));
-}
-
-function decodeOpenHeaderProto(bytes) {
-  let method = "";
-  let deadlineMs = 0;
-  let traceId = "";
-  let pos = 0;
-  while (pos < bytes.length) {
-    const [tag, next] = decodeVarint(bytes, pos);
-    pos = next;
-    const field = tag >>> 3;
-    const wire = tag & 7;
-    if (wire === 2) {
-      const [len, start] = decodeVarint(bytes, pos);
-      const slice = bytes.subarray(start, start + len);
-      pos = start + len;
-      if (field === 1) method = new TextDecoder().decode(slice);
-      else if (field === 3) traceId = new TextDecoder().decode(slice);
-    } else if (wire === 0) {
-      const [val, after] = decodeVarint(bytes, pos);
-      pos = after;
-      if (field === 2) deadlineMs = val;
-    } else {
-      throw new Error(`Unexpected wire type ${wire}`);
-    }
-  }
-  return { method, deadlineMs, traceId };
-}
-
-function encodeTrailerProto(status, domainCode = "", message = "", details = {}) {
-  const parts = [];
-  if (status !== 0) {
-    parts.push(Buffer.from(encodeVarint((1 << 3) | 0)));
-    parts.push(Buffer.from(encodeVarint(status)));
-  }
-  if (domainCode) parts.push(Buffer.from(encodeLenDelim(2, new TextEncoder().encode(domainCode))));
-  if (message) parts.push(Buffer.from(encodeLenDelim(3, new TextEncoder().encode(message))));
-  for (const [k, v] of Object.entries(details)) {
-    const entry = Buffer.concat([
-      Buffer.from(encodeLenDelim(1, new TextEncoder().encode(k))),
-      Buffer.from(encodeLenDelim(2, new TextEncoder().encode(v))),
-    ]);
-    parts.push(Buffer.from(encodeLenDelim(4, entry)));
-  }
-  return new Uint8Array(Buffer.concat(parts));
-}
-
-function decodeTrailerProto(bytes) {
-  let status = 0;
-  let domainCode = "";
-  let message = "";
-  const details = {};
-  let pos = 0;
-  while (pos < bytes.length) {
-    const [tag, next] = decodeVarint(bytes, pos);
-    pos = next;
-    const field = tag >>> 3;
-    const wire = tag & 7;
-    if (wire === 0 && field === 1) {
-      const [val, after] = decodeVarint(bytes, pos);
-      status = val;
-      pos = after;
-    } else if (wire === 2) {
-      const [len, start] = decodeVarint(bytes, pos);
-      const slice = bytes.subarray(start, start + len);
-      pos = start + len;
-      if (field === 2) domainCode = new TextDecoder().decode(slice);
-      else if (field === 3) message = new TextDecoder().decode(slice);
-      else if (field === 4) {
-        let ep = 0;
-        let k = "";
-        let v = "";
-        while (ep < slice.length) {
-          const [et, en] = decodeVarint(slice, ep);
-          ep = en;
-          const [el, es] = decodeVarint(slice, ep);
-          const eslice = slice.subarray(es, es + el);
-          ep = es + el;
-          if (et >>> 3 === 1) k = new TextDecoder().decode(eslice);
-          else if (et >>> 3 === 2) v = new TextDecoder().decode(eslice);
-        }
-        details[k] = v;
-      }
-    } else {
-      throw new Error(`Unexpected trailer wire type ${wire}`);
-    }
-  }
-  return { status, domainCode, message, details };
+/**
+ * Sends one request on a raw stream and returns every response frame. The TypeScript client fills in
+ * the trace ID and enforces the deadline locally, so it cannot show what the Rust server does.
+ */
+async function rawUnaryFrames(session, method, header) {
+  const stream = session.openStream({
+    priority: "control",
+    metadata: encodeOpenHeader({ method: method.path, deadlineMs: 0, traceId: "", ...header }),
+  });
+  await stream.send(encodeProto(method.input, createProto(method.input, {})));
+  stream.close();
+  const frames = [];
+  for await (const raw of stream.messages) frames.push(decodeResponseFrame(method.output, raw));
+  return frames;
 }
 
 async function runRpcInteropBothDirections(binPath, rng) {
@@ -1009,75 +920,65 @@ async function runRpcInteropBothDirections(binPath, rng) {
       environmentKey: { environmentId: "rpc-interop", publicKey: ecdh.publicKey },
       device: signer,
     });
-
-    let pushStream;
-    let pushReadyResolve;
-    const pushReady = new Promise((r) => {
-      pushReadyResolve = r;
+    const client = createDaemonRpcClient(session);
+    const pushed = new Promise((resolve, reject) => {
+      client.onServerStream(RPC_PUSH, async (messages, { streamId, header }) => {
+        try {
+          const replies = [];
+          for await (const message of messages) replies.push(message.appVersion);
+          resolve({ streamId, traceId: header.traceId, replies });
+        } catch (error) {
+          reject(error);
+        }
+      });
     });
-    session.onStream((s) => {
-      pushStream = s;
-      pushReadyResolve();
+
+    // Rust replies with the OpenHeader.trace_id it received.
+    const echo = await client.unary(
+      RPC_ECHO,
+      { appVersion: "hello-rust" },
+      { deadlineMs: 5000, traceId: "ts-trace" },
+    );
+    assert.equal(echo.appVersion, "hello-rust");
+    assert.deepEqual(echo.features, ["ts-trace"]);
+    const generated = await client.unary(RPC_ECHO, { appVersion: "default-trace" });
+    assert.match(generated.features[0] ?? "", /^[0-9a-f]{16}$/u);
+
+    // Without a trace ID on the wire, the Rust router generates one in the same format.
+    const [untraced] = await rawUnaryFrames(session, RPC_ECHO, {});
+    assert.equal(untraced.kind, "message");
+    assert.match(untraced.value.features[0] ?? "", /^[0-9a-f]{16}$/u);
+
+    // Hard deadline enforced by the Rust server: one trailer and no response message.
+    const expired = await rawUnaryFrames(session, RPC_HANG, { deadlineMs: 100 });
+    assert.equal(expired.length, 1);
+    assert.equal(expired[0].kind, "trailer");
+    assert.equal(expired[0].trailer.status, StatusCode.DEADLINE_EXCEEDED);
+
+    const failure = await rejection(client.unary(RPC_FAIL, {}));
+    assert.ok(isDaemonRpcError(failure), String(failure));
+    assert.equal(failure.status, StatusCode.PERMISSION_DENIED);
+    assert.equal(failure.domainCode, "approval_required");
+    assert.equal(failure.rpcMessage, "Approval needed.");
+    assert.deepEqual(failure.details, { reason: "policy" });
+
+    const chunks = [];
+    for await (const reply of client.serverStream(RPC_STREAM, { appVersion: "ok" })) {
+      chunks.push([reply.protocolVersion, reply.appVersion]);
+    }
+    assert.deepEqual(chunks, [
+      [0, "ok"],
+      [1, "ok"],
+      [2, "ok"],
+    ]);
+
+    assert.deepEqual(await pushed, {
+      streamId: 2,
+      traceId: "push-trace",
+      replies: ["early-push-payload"],
     });
 
-    // Unary Echo.
-    const echoStream = session.openStream({
-      priority: "control",
-      metadata: new Uint8Array(
-        encodeOpenHeaderProto("/sigo.interop.v1.Test/Echo", 5000, "ts-trace"),
-      ),
-    });
-    await echoStream.send(new TextEncoder().encode("hello-rust"));
-    echoStream.close();
-    const echoFrames = [];
-    for await (const f of echoStream.messages) echoFrames.push(f);
-    if (echoFrames.length !== 2 || echoFrames[0][0] !== 0x00 || echoFrames[1][0] !== 0x01) {
-      throw new Error("RPC Echo frame layout mismatch from Rust RpcServer");
-    }
-    const echoText = new TextDecoder().decode(echoFrames[0].subarray(1));
-    const echoTrailer = decodeTrailerProto(echoFrames[1].subarray(1));
-    if (echoText !== "trace=ts-trace:hello-rust" || echoTrailer.status !== 1) {
-      throw new Error(`RPC Echo mismatch: ${echoText} / status=${echoTrailer.status}`);
-    }
-
-    // Structured error Trailer.
-    const failStream = session.openStream({
-      priority: "control",
-      metadata: new Uint8Array(encodeOpenHeaderProto("/sigo.interop.v1.Test/Fail")),
-    });
-    await failStream.send(new Uint8Array(0));
-    failStream.close();
-    const failFrames = [];
-    for await (const f of failStream.messages) failFrames.push(f);
-    if (failFrames.length !== 1 || failFrames[0][0] !== 0x01) {
-      throw new Error("RPC Fail expected single trailer frame");
-    }
-    const failTrailer = decodeTrailerProto(failFrames[0].subarray(1));
-    if (
-      failTrailer.status !== 7 ||
-      failTrailer.domainCode !== "approval_required" ||
-      failTrailer.details.reason !== "policy"
-    ) {
-      throw new Error(`RPC Fail trailer mismatch: ${JSON.stringify(failTrailer)}`);
-    }
-
-    // Server push stream (even ID = 2).
-    await pushReady;
-    if (pushStream.id !== 2) throw new Error(`Expected push stream 2, got ${pushStream.id}`);
-    const pushHdr = decodeOpenHeaderProto(pushStream.options.metadata);
-    if (pushHdr.method !== "/sigo.interop.v1.Test/Push" || pushHdr.traceId !== "push-trace") {
-      throw new Error(`Push OpenHeader mismatch: ${JSON.stringify(pushHdr)}`);
-    }
-    const pushFrames = [];
-    for await (const f of pushStream.messages) pushFrames.push(f);
-    if (
-      pushFrames.length !== 2 ||
-      new TextDecoder().decode(pushFrames[0].subarray(1)) !== "early-push-payload" ||
-      decodeTrailerProto(pushFrames[1].subarray(1)).status !== 1
-    ) {
-      throw new Error("Push stream payload/trailer mismatch from Rust RpcServer");
-    }
-
+    client.dispose();
     session.close();
     const exit = await exitPromise;
     if (exit.code !== 0) throw new Error(`TS client <-> Rust RpcServer failed: ${exit.stderr}`);
@@ -1103,63 +1004,41 @@ async function runRpcInteropBothDirections(binPath, rng) {
     });
 
     await session.authenticated;
-
-    session.onStream((stream) => {
-      void (async () => {
-        const hdr = decodeOpenHeaderProto(stream.options.metadata ?? new Uint8Array());
-        const reqs = [];
-        for await (const m of stream.messages) reqs.push(m);
-        if (hdr.method === "/sigo.interop.v1.Test/Echo") {
-          const payload = Buffer.concat([
-            Buffer.from([0x00]),
-            Buffer.from(`trace=${hdr.traceId}:`),
-            Buffer.from(reqs[0]),
-          ]);
-          await stream.send(new Uint8Array(payload));
-          const trailer = encodeTrailerProto(1);
-          await stream.send(
-            new Uint8Array(Buffer.concat([Buffer.from([0x01]), Buffer.from(trailer)])),
-          );
-          stream.close();
-        } else if (hdr.method === "/sigo.interop.v1.Test/Fail") {
-          const trailer = encodeTrailerProto(7, "approval_required", "Approval needed.", {
-            reason: "policy",
-          });
-          await stream.send(
-            new Uint8Array(Buffer.concat([Buffer.from([0x01]), Buffer.from(trailer)])),
-          );
-          stream.close();
-        } else if (hdr.method === "/sigo.interop.v1.Test/Stream") {
-          for (let i = 0; i < 3; i++) {
-            await stream.send(
-              new Uint8Array(Buffer.concat([Buffer.from([0x00, i]), Buffer.from(reqs[0])])),
-            );
-          }
-          const trailer = encodeTrailerProto(1);
-          await stream.send(
-            new Uint8Array(Buffer.concat([Buffer.from([0x01]), Buffer.from(trailer)])),
-          );
-          stream.close();
-        }
-      })();
+    const server = createDaemonRpcServer(session);
+    const echoTraces = [];
+    let hangSignal;
+    server.handleUnary(RPC_ECHO, (request, { traceId }) => {
+      echoTraces.push(traceId);
+      return { appVersion: request.appVersion, features: [traceId] };
+    });
+    server.handleUnary(RPC_FAIL, () => {
+      throw new DaemonRpcError(
+        StatusCode.PERMISSION_DENIED,
+        "approval_required",
+        "Approval needed.",
+        { reason: "policy" },
+      );
+    });
+    server.handleUnary(RPC_HANG, (_request, { signal }) => {
+      hangSignal = signal;
+      return new Promise(() => {});
+    });
+    server.handleServerStream(RPC_STREAM, function* (request) {
+      for (let i = 0; i < 3; i++) yield { protocolVersion: i, appVersion: request.appVersion };
     });
 
-    // Server-initiated push stream (even ID = 2).
-    const push = session.openStream({
-      priority: "metadata",
-      metadata: new Uint8Array(
-        encodeOpenHeaderProto("/sigo.interop.v1.Test/Push", 0, "push-trace"),
-      ),
-    });
-    await push.send(
-      new Uint8Array(Buffer.concat([Buffer.from([0x00]), Buffer.from("early-push-payload")])),
-    );
-    const okTrailer = encodeTrailerProto(1);
-    await push.send(new Uint8Array(Buffer.concat([Buffer.from([0x01]), Buffer.from(okTrailer)])));
-    push.close();
+    const push = server.openServerStream(RPC_PUSH, { traceId: "push-trace" });
+    assert.equal(push.streamId, 2);
+    await push.send({ appVersion: "early-push-payload" });
+    await push.close();
 
     const exit = await exitPromise;
     if (exit.code !== 0) throw new Error(`Rust RpcClient <-> TS RPC server failed: ${exit.stderr}`);
+    assert.equal(echoTraces.length, 2);
+    assert.equal(echoTraces[0], "rust-trace");
+    assert.match(echoTraces[1], /^[0-9a-f]{16}$/u);
+    assert.ok(hangSignal?.aborted, "The TS server did not abort the expired handler.");
+    assert.equal(hangSignal.reason.status, StatusCode.DEADLINE_EXCEEDED);
   }
 }
 

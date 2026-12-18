@@ -49,10 +49,10 @@ export function detailPageHeader(entry: MobileDetailEntry): PageHeader {
     return spaceDetailPageHeader({ title: entry.target.spaceName, subtitle });
   }
   return terminalPageHeader({
-    title: entry.title ?? entry.link.reference.address,
+    title: entry.title ?? entry.link.reference.terminalId,
     subtitle: terminalPlaceSubtitle(
       entry.place,
-      entry.link.reference.address,
+      entry.link.reference.terminalId,
       entry.link.reference.coreId,
     ),
   });

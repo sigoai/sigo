@@ -28,7 +28,7 @@ export function buildWebQueueItems(
       .filter((entry) => entry.group === "attention" && !entry.mark.muted)
       .map((entry) => ({
         kind: "terminal" as const,
-        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.address}`,
+        id: `term:${entry.reference.environmentId}:${entry.reference.coreId}:${entry.reference.terminalId}`,
         entry,
       })),
   ];
@@ -168,7 +168,7 @@ export function QueueTerminalPanel({
 }) {
   const permissionCard = entry.permission
     ? permissionPromptCard(
-        `queue:${entry.reference.coreId}:${entry.reference.address}:${entry.turn}`,
+        `queue:${entry.reference.coreId}:${entry.reference.terminalId}:${entry.turn}`,
         entry.permission,
       )
     : undefined;

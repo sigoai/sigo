@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { cleanUp, evidenceDir, startCore } from "./core-fixture.ts";
+import { cleanUp, evidenceDir, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
@@ -161,6 +161,7 @@ test("macOS Electron 主进程注入的 Option 编辑键到达真实 PTY @deskto
   try {
     const name = "option-desktop-probe";
     core = await startCore(join(root, "core"), name);
+    await seedSinglePaneSpace(core.socketPath);
     const probe = core.probe;
     app = await launchDesktop(root, undefined, { env: { HC_SOCKET: core.socketPath } });
     const page = await app.firstWindow({ timeout: 10_000 });

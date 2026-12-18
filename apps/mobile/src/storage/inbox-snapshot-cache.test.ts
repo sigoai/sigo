@@ -50,10 +50,10 @@ function createMemoryStorage(): {
 
 function makeEntry(address: string, over: Partial<InboxEntry> = {}): InboxEntry {
   return {
-    reference: { environmentId: "vps-tokyo", coreId: "core-1", address },
+    reference: { environmentId: "vps-tokyo", coreId: "core-1", terminalId: address },
     createdAt: NOW - 10_000,
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title: `Agent ${address}`,
     agent: "claude",
     kind: "permission",
@@ -61,10 +61,10 @@ function makeEntry(address: string, over: Partial<InboxEntry> = {}): InboxEntry 
     progress: 42,
     since: NOW - 5_000,
     turn: 3,
-    parent: { environmentId: "vps-tokyo", coreId: "core-1", address: "parent-0" },
+    parent: { environmentId: "vps-tokyo", coreId: "core-1", terminalId: "parent-0" },
     cwd: "/Users/alice/private/repos/service-api",
     request: {
-      reference: { environmentId: "vps-tokyo", coreId: "core-1", address },
+      reference: { environmentId: "vps-tokyo", coreId: "core-1", terminalId: address },
       createdAt: NOW - 10_000,
       turn: 3,
       blockedAt: NOW - 5_000,
@@ -88,12 +88,12 @@ describe("mobile offline Inbox metadata snapshot cache", () => {
       ],
       fallback: [
         {
-          reference: { environmentId: "vps-tokyo", coreId: "core-1", address: "shell-1" },
+          reference: { environmentId: "vps-tokyo", coreId: "core-1", terminalId: "shell-1" },
           title: "SECRET_FALLBACK_TERMINAL",
         },
       ],
       handoff: {
-        reference: { environmentId: "vps-tokyo", coreId: "core-1", address: "t1" },
+        reference: { environmentId: "vps-tokyo", coreId: "core-1", terminalId: "t1" },
         title: "SECRET_HANDOFF",
         leftAt: NOW - 1_000,
         expiresAt: NOW + 60_000,
@@ -119,10 +119,10 @@ describe("mobile offline Inbox metadata snapshot cache", () => {
     expect(hydrated).toEqual({
       entries: [
         {
-          reference: { environmentId: "vps-tokyo", coreId: "core-1", address: "t1" },
+          reference: { environmentId: "vps-tokyo", coreId: "core-1", terminalId: "t1" },
           createdAt: NOW - 10_000,
           group: "attention",
-          state: "blocked",
+          state: "needs_you",
           title: "A".repeat(MAX_INBOX_SNAPSHOT_TITLE_LENGTH),
           agent: "claude",
           kind: "permission",
@@ -130,7 +130,7 @@ describe("mobile offline Inbox metadata snapshot cache", () => {
           progress: 42,
           since: NOW - 5_000,
           turn: 3,
-          parent: { environmentId: "vps-tokyo", coreId: "core-1", address: "parent-0" },
+          parent: { environmentId: "vps-tokyo", coreId: "core-1", terminalId: "parent-0" },
           detached: true,
           cwd: "metrics-api",
           request: null,
@@ -155,13 +155,13 @@ describe("mobile offline Inbox metadata snapshot cache", () => {
     });
     const activeOld = makeEntry("active-old", {
       group: "active",
-      state: "working",
+      state: "in_progress",
       since: NOW - 200_000,
     });
     const others = Array.from({ length: 50 }, (_, index) =>
       makeEntry(`active-${index}`, {
         group: "active",
-        state: "working",
+        state: "in_progress",
         since: NOW - 50_000 + index * 100,
       }),
     );
@@ -174,7 +174,7 @@ describe("mobile offline Inbox metadata snapshot cache", () => {
 
     const hydrated = loadInboxSnapshot(SCOPE, { storage, now: () => NOW });
     expect(hydrated?.entries).toHaveLength(MAX_INBOX_SNAPSHOT_ENTRIES);
-    const addresses = new Set(hydrated?.entries.map((item) => item.reference.address));
+    const addresses = new Set(hydrated?.entries.map((item) => item.reference.terminalId));
     expect(addresses.has("idle-oldest")).toBe(false);
     expect(addresses.has("idle-newer")).toBe(false);
     expect(addresses.has("active-old")).toBe(false);
@@ -198,19 +198,19 @@ describe("mobile offline Inbox metadata snapshot cache", () => {
           reference: {
             environmentId: "vps-tokyo",
             coreId: "c".repeat(64),
-            address: `idle-${index}-${"x".repeat(40)}`,
+            terminalId: `idle-${index}-${"x".repeat(40)}`,
           },
           parent: {
             environmentId: "vps-tokyo",
             coreId: "c".repeat(64),
-            address: `parent-${index}-${"y".repeat(40)}`,
+            terminalId: `parent-${index}-${"y".repeat(40)}`,
           },
         }),
       ),
       ...Array.from({ length: 30 }, (_, index) =>
         makeEntry(`attention-${index}`, {
           group: "attention",
-          state: "blocked",
+          state: "needs_you",
           title: wideTitle,
           agent: "codex",
           kind: "question",
@@ -219,12 +219,12 @@ describe("mobile offline Inbox metadata snapshot cache", () => {
           reference: {
             environmentId: "vps-tokyo",
             coreId: "c".repeat(64),
-            address: `attention-${index}-${"z".repeat(40)}`,
+            terminalId: `attention-${index}-${"z".repeat(40)}`,
           },
           parent: {
             environmentId: "vps-tokyo",
             coreId: "c".repeat(64),
-            address: `parent-a-${index}-${"w".repeat(40)}`,
+            terminalId: `parent-a-${index}-${"w".repeat(40)}`,
           },
         }),
       ),
@@ -239,7 +239,7 @@ describe("mobile offline Inbox metadata snapshot cache", () => {
     const hydrated = loadInboxSnapshot(SCOPE, { storage, now: () => NOW });
     expect(hydrated?.entries.length).toBeGreaterThan(0);
     expect(hydrated?.entries.length).toBeLessThan(entries.length);
-    const addresses = new Set(hydrated?.entries.map((item) => item.reference.address));
+    const addresses = new Set(hydrated?.entries.map((item) => item.reference.terminalId));
     expect(addresses.has(`idle-0-${"x".repeat(40)}`)).toBe(false);
     expect(addresses.has(`attention-29-${"z".repeat(40)}`)).toBe(true);
   });

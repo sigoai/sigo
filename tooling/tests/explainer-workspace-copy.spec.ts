@@ -164,7 +164,10 @@ test("opens the retained Workspace Explainer through the Desktop proxy @desktop"
     const window = await app.firstWindow({ timeout: 20_000 });
     await window.goto(new URL("/?settings=account", window.url()).href);
     await signInDesktop(app, window, service, github, "keyboard");
-    await window.goto(shared.link(new URL("/", window.url()).href));
+    // Desktop keeps Workspace views on the Computer workbench route instead of the hosted Web root.
+    const base = new URL(window.url());
+    base.search = "";
+    await window.goto(shared.link(base.href));
     await assertRetainedReader(window);
     await assertCopyMenu(window);
   } finally {

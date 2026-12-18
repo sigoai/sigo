@@ -5,8 +5,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { expect } from "@playwright/test";
-
-import { terminalRerunReceiptSchema } from "#test-fixtures/terminals-contract";
+import { z } from "zod";
 
 import { readProbe, stopCoreAndWait } from "./helpers.ts";
 import type { ProbeReading, StartCoreOptions } from "./types.ts";
@@ -17,8 +16,11 @@ const probe = fileURLToPath(
 const flood = fileURLToPath(new URL("../flood.py", import.meta.url));
 const directViewer = fileURLToPath(new URL("../direct-viewer.py", import.meta.url));
 
+/** `hc run --bg` CLI JSON boundary: herdr-core outputs `{ address }`. */
+export const hcRunReceiptSchema = z.object({ address: z.string().min(1) });
+
 function parseLaunchedTerminal(json: string) {
-  return terminalRerunReceiptSchema.parse(JSON.parse(json));
+  return hcRunReceiptSchema.parse(JSON.parse(json));
 }
 
 export async function startRealCore(

@@ -1,3 +1,4 @@
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { ModelAccessRequestError } from "@sigo/model-access/client";
 import type {
   CredentialBalanceResult,
@@ -13,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Computer } from "../account/use-computers.ts";
 
 const openUrl = vi.fn<(url: string) => Promise<void>>();
-const postRequests: Array<{ envId: string; path: string; body: Record<string, unknown> }> = [];
+const postRequests: Array<{ envId: string; method: string; body: Record<string, unknown> }> = [];
 const overviewsByEnv = new Map<string, ModelAccessOverviewResponse>();
 const balancesByCredId = new Map<string, CredentialBalanceResult>();
 const sheetPresent = vi.fn();
@@ -130,17 +131,14 @@ vi.mock("../bots/use-account-bots.ts", () => ({
 }));
 
 vi.mock("../environment/relay.ts", () => ({
-  relayConnectionFor: (_service: URL, envId: string) => ({ id: envId }),
-}));
-
-vi.mock("../environment-api.ts", () => ({
-  createMobileBotTransport: (connection: { id: string }) => ({
-    async postJson(path: string, body: Record<string, unknown>) {
-      postRequests.push({ envId: connection.id, path, body });
-      if (path === "/api/models/overview") {
+  relayConnectionFor: (_service: URL, envId: string) => ({
+    id: envId,
+    rpc: createFakeRpcClient(({ method, input: body }) => {
+      postRequests.push({ envId, method, body });
+      if (method === "GetOverview") {
         return (
-          overviewsByEnv.get(connection.id) ?? {
-            environmentId: connection.id,
+          overviewsByEnv.get(envId) ?? {
+            environmentId: envId,
             credentials: [],
             detectedClis: [],
             codingPlans: [],
@@ -150,7 +148,7 @@ vi.mock("../environment-api.ts", () => ({
           }
         );
       }
-      if (path === "/api/models/credentials/balance") {
+      if (method === "GetCredentialBalance") {
         const credId = String(body["credentialId"] ?? "");
         return (
           balancesByCredId.get(credId) ?? {
@@ -160,14 +158,14 @@ vi.mock("../environment-api.ts", () => ({
           }
         );
       }
-      if (path === "/api/models/credentials/replace") {
+      if (method === "ReplaceCredential") {
         if (nextReplaceFail) {
           throw new ModelAccessRequestError("invalid_key", "Rejected", 422);
         }
         return {
           credential: {
             id: String(body["credentialId"]),
-            environmentId: connection.id,
+            environmentId: envId,
             provider: "anthropic",
             mode: "byok_api",
             keyLast4: "88bb",
@@ -178,21 +176,21 @@ vi.mock("../environment-api.ts", () => ({
           },
         };
       }
-      if (path === "/api/models/credentials/disconnect") {
+      if (method === "DisconnectCredential") {
         return {
           deleted: true,
           credentialId: String(body["credentialId"]),
           updatedBotIds: ["bot_iris", "bot_atlas"],
         };
       }
-      if (path === "/api/models/sign-in") {
+      if (method === "StartCodingPlanSignIn") {
         return {
-          terminal: { coreId: "core_1", address: "t-sign-in" },
+          terminal: { coreId: "core_1", terminalId: "t-sign-in" },
           command: "claude auth login",
         };
       }
       return {};
-    },
+    }),
   }),
 }));
 
@@ -655,7 +653,7 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
     });
     await flush();
     expect(onOpenTerminal).toHaveBeenCalledWith(
-      { environmentId: "env_local", coreId: "core_1", address: "t-sign-in" },
+      { environmentId: "env_local", coreId: "core_1", terminalId: "t-sign-in" },
       "Sign in to Claude Code",
     );
 
@@ -675,9 +673,7 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
     });
     await flush();
 
-    expect(
-      postRequests.find((r) => r.path === "/api/models/credentials/replace")?.body,
-    ).toMatchObject({
+    expect(postRequests.find((r) => r.method === "ReplaceCredential")?.body).toMatchObject({
       credentialId: "cred_anth",
       apiKey: "sk-ant-api03-new-88bb",
     });
@@ -695,16 +691,14 @@ describe("ModelsScreen (IOSModels, SIGO-809)", () => {
     });
     await flush();
 
-    expect(postRequests.find((r) => r.path === "/api/models/credentials/disconnect")?.body).toEqual(
-      {
-        credentialId: "cred_anth",
-        replacement: {
-          mode: "subscription_cli",
-          provider: "codex-app-server",
-          modelId: "default",
-          cliKind: "codex",
-        },
+    expect(postRequests.find((r) => r.method === "DisconnectCredential")?.body).toEqual({
+      credentialId: "cred_anth",
+      replacement: {
+        mode: "subscription_cli",
+        provider: "codex-app-server",
+        modelId: "default",
+        cliKind: "codex",
       },
-    );
+    });
   });
 });

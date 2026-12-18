@@ -231,7 +231,7 @@ vi.mock("./workspaces/workspace-join-sheet.tsx", () => ({
 }));
 
 vi.mock("./environment/relay.ts", () => {
-  const connection = { post: vi.fn(), stream: vi.fn(), access: undefined };
+  const connection = { stream: vi.fn(), access: undefined };
   return { relayConnectionFor: () => connection, reconnectMobileEnvironment: vi.fn() };
 });
 
@@ -266,8 +266,8 @@ vi.mock("./environment/environment-projection.ts", () => ({
                 {
                   coreId: "core-1",
                   name: "",
-                  terminals: mocks.projectionAddresses.map((address) => ({
-                    address,
+                  terminals: mocks.projectionAddresses.map((terminalId) => ({
+                    terminalId,
                     name: null,
                     title: "",
                     state: "live",
@@ -372,16 +372,16 @@ afterEach(() => {
 });
 
 describe("Terminal native pinned bar (SIGO-661)", () => {
-  function openFromInbox(renderer: ReturnType<typeof createRoot>, address: string) {
+  function openFromInbox(renderer: ReturnType<typeof createRoot>, terminalId: string) {
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
-        { environmentId: "env-1", coreId: "core-1", address },
+        { environmentId: "env-1", coreId: "core-1", terminalId },
         true,
         "claude",
         { folder: "sigo", computer: "MacBook" },
       ),
     );
-    return `terminal:${address}`;
+    return `terminal:${terminalId}`;
   }
 
   function terminalItemHeader(renderer: ReturnType<typeof createRoot>) {
@@ -554,10 +554,10 @@ describe("iPad split native pinned bars (SIGO-663)", () => {
     return renderShell();
   }
 
-  function openTerminal(renderer: ReturnType<typeof createRoot>, address: string) {
+  function openTerminal(renderer: ReturnType<typeof createRoot>, terminalId: string) {
     act(() =>
       (accountHome(renderer).props.onOpenTerminal as (...args: unknown[]) => void)(
-        { environmentId: "env-1", coreId: "core-1", address },
+        { environmentId: "env-1", coreId: "core-1", terminalId },
         true,
         "claude",
         { folder: "sigo", computer: "MacBook" },

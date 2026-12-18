@@ -6,11 +6,10 @@ import {
   compareInboxEntries,
   HERDR_SEEN_LABEL,
   inboxGroupOf,
-  isAgentState,
   NO_INBOX_MARK,
   SCRATCH_TERMINAL_LABEL,
   shownTitle,
-  terminalSchema,
+  type AgentState,
   type InboxEntry,
   type InboxEntryIdentity,
   type InboxRequest,
@@ -19,9 +18,36 @@ import {
   type TerminalInbox,
   type TerminalReference,
 } from "../contract.ts";
+import { referencePart } from "../reference.ts";
 
-/** Terminal facts on the core wire protocol (shared shape across `terminal.list`, `terminal.get`, and event snapshots). */
-export const coreTerminalSchema: z.ZodType<CoreTerminal> = terminalSchema.extend({
+/**
+ * Single serialization boundary mapping `herdr-core` OSC 7501 `status.state` wire words
+ * (`working`, `blocked`, `done`, `idle`, `error`) to canonical Sigo `AgentState` values (ADR-0084).
+ */
+export function parseCoreAgentState(state: string): AgentState | null {
+  switch (state) {
+    case "blocked":
+      return "needs_you";
+    case "working":
+      return "in_progress";
+    case "done":
+      return "done";
+    case "idle":
+      return "idle";
+    case "error":
+      return "error";
+    default:
+      return null;
+  }
+}
+
+/** Terminal facts on the `herdr-core` wire protocol (shared shape across `terminal.list`, `terminal.get`, and event snapshots). */
+export const coreTerminalSchema: z.ZodType<CoreTerminal> = z.object({
+  address: referencePart,
+  name: z.string().nullable().default(null),
+  title: z.string().default(""),
+  state: z.enum(["live", "finished"]),
+  cwd: z.string().max(4096).optional(),
   reported: z.boolean().default(false),
   labels: z.record(z.string(), z.string()).optional(),
   status: z
@@ -127,7 +153,7 @@ export async function markAgentSeen(
     writes = new Map();
     seenWrites.set(sessions, writes);
   }
-  const key = JSON.stringify([entry.reference.coreId, entry.reference.address]);
+  const key = JSON.stringify([entry.reference.coreId, entry.reference.terminalId]);
   function mark() {
     signal.throwIfAborted();
     return writeSeen(sessions, environmentId, entry, active, signal);
@@ -152,7 +178,7 @@ async function writeSeen(
   const { reference, createdAt, turn } = entry;
   if (reference.environmentId !== environmentId) return;
   const core = await sessions.find(reference.coreId, signal);
-  const raw = await core?.terminal(reference.address, signal);
+  const raw = await core?.terminal(reference.terminalId, signal);
   if (!core || raw === undefined || !active()) return;
   const terminal = coreTerminalSchema.parse(raw);
   if (
@@ -160,14 +186,10 @@ async function writeSeen(
     (terminal.created_ms ?? null) !== createdAt ||
     terminal.turn !== turn ||
     !terminal.status ||
-    inboxGroupOf(
-      isAgentState(terminal.status.state) ? terminal.status.state : null,
-      turn,
-      seenTurnOf(terminal),
-    ) !== "done"
+    inboxGroupOf(parseCoreAgentState(terminal.status.state), turn, seenTurnOf(terminal)) !== "done"
   )
     return;
-  await core.label(reference.address, { [HERDR_SEEN_LABEL]: String(turn) }, signal);
+  await core.label(reference.terminalId, { [HERDR_SEEN_LABEL]: String(turn) }, signal);
 }
 
 export function inboxEntryTitle(
@@ -189,12 +211,12 @@ function entryOf(
   detached: boolean,
 ): InboxEntry {
   const { status } = terminal;
-  const state = status && isAgentState(status.state) ? status.state : null;
+  const state = status ? parseCoreAgentState(status.state) : null;
   const { created_ms: createdAt, status_ms: since, turn } = terminal;
   const seen = seenTurnOf(terminal);
   const group = inboxGroupOf(state, turn, seen);
   const request =
-    state === "blocked" && createdAt !== undefined && since !== null
+    state === "needs_you" && createdAt !== undefined && since !== null
       ? { reference, createdAt, turn, blockedAt: since }
       : null;
   return {
@@ -247,14 +269,16 @@ export function projectInbox(
         });
         continue;
       }
-      const reference = { environmentId, coreId, address: terminal.address };
+      const reference = { environmentId, coreId, terminalId: terminal.address };
       // Bot-managed coding Runs (Decision 0049) and Scratch terminals (Decision 0113) never appear as Inbox rows or live fallback entries.
       if (
         terminal.labels?.[BOT_OWNED_TERMINAL_LABEL] ||
         terminal.labels?.[SCRATCH_TERMINAL_LABEL]
       ) {
         byAddress.set(terminal.address, {
-          blocked: terminal.status?.state === "blocked",
+          blocked: terminal.status
+            ? parseCoreAgentState(terminal.status.state) === "needs_you"
+            : false,
           createdAt: terminal.created_ms,
           current: null,
           waiting: false,
@@ -274,7 +298,7 @@ export function projectInbox(
           ? entryOf(reference, terminal, parent, detached || !terminal.status)
           : undefined;
       byAddress.set(terminal.address, {
-        blocked: entry?.state === "blocked",
+        blocked: entry?.state === "needs_you",
         createdAt: terminal.created_ms,
         current: entry?.request ?? null,
         waiting: false,
@@ -292,7 +316,7 @@ export function projectInbox(
       if (reference.environmentId !== environmentId) return { status: "terminal_unavailable" };
       const terminals = answerable.get(reference.coreId);
       if (!terminals) return { status: "core_unavailable" };
-      const terminal = terminals.get(reference.address);
+      const terminal = terminals.get(reference.terminalId);
       if (
         !terminal ||
         (request &&
@@ -319,7 +343,7 @@ function parentReference(
 ): TerminalReference | null {
   if (!parent) return null;
   const slash = parent.indexOf("/");
-  if (slash < 0) return { ...reference, address: parent };
+  if (slash < 0) return { ...reference, terminalId: parent };
   const prefix = parent.slice(0, slash);
   const local = targets.find(({ coreId }) => coreId === sourceCoreId);
   const direct =
@@ -336,7 +360,7 @@ function parentReference(
         (target) => target.machine?.sourceCoreId === sourceCoreId && target.machine.host === prefix,
       );
   const coreId = direct?.coreId ?? (byHost.length === 1 ? byHost[0]?.coreId : undefined);
-  return coreId ? { ...reference, coreId, address: parent.slice(slash + 1) } : null;
+  return coreId ? { ...reference, coreId, terminalId: parent.slice(slash + 1) } : null;
 }
 
 const coreListSchema = z.object({ terminals: z.array(coreTerminalSchema) });

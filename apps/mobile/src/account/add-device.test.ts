@@ -11,7 +11,7 @@ const fixture = vi.hoisted(() => ({
   signIn: vi.fn(),
 }));
 
-vi.mock("../environment/relay.ts", () => ({ redeemMobileTicket: fixture.redeem }));
+vi.mock("../environment/relay.ts", () => ({ redeemAddDeviceCode: fixture.redeem }));
 vi.mock("../environment/device-label.ts", () => ({
   mobileDeviceLabel: () => ({ name: "Phone", kind: "phone" }),
 }));
@@ -33,7 +33,7 @@ const code: AddDeviceCode = {
   service: "https://api.example.test",
   environmentId: "env-1",
   fingerprint: await environmentKeyFingerprint(pin, sha256),
-  ticket: "fixture-ticket",
+  code: "fixture-code",
   login: "fixture-login",
   account: "Account",
   computer: "Computer",
@@ -56,7 +56,7 @@ test("redeems the ticket using only the signed-in Computer whose pin matches the
     new URL(code.service),
     code.environmentId,
     pin,
-    { ticket: code.ticket, device: { name: "Phone", kind: "phone" } },
+    { code: code.code, device: { name: "Phone", kind: "phone" } },
     signal,
   );
 });

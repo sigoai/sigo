@@ -4,9 +4,8 @@ import { createStore, type ManagedStore } from "@sigo/state";
 import {
   addDeviceCodeSchema,
   addDeviceLink,
-  issuedTicketSchema,
-  ticketStatusSchema,
-  type TicketStatus,
+  type AddDeviceCodeStatus,
+  type IssuedAddDeviceCode,
 } from "../contract.ts";
 
 export interface AddPhoneLogin {
@@ -18,9 +17,9 @@ export interface AddPhoneLogin {
 }
 
 export interface AddPhonePort {
-  issueTicket(): Promise<unknown>;
-  cancelTicket(ticket: string): Promise<unknown>;
-  ticketStatus(ticket: string): Promise<unknown>;
+  issueCode(): Promise<IssuedAddDeviceCode>;
+  cancelCode(code: string): Promise<void>;
+  codeStatus(code: string): Promise<AddDeviceCodeStatus>;
   issueLogin(): Promise<AddPhoneLogin | undefined>;
   cancelLogin(token: string): Promise<void>;
   computers(): Promise<readonly { readonly id: string; readonly name: string }[] | undefined>;
@@ -33,25 +32,25 @@ type Attempt =
       readonly kind: "active";
       readonly link: string;
       readonly expiresAt: number;
-      readonly status: TicketStatus | undefined;
+      readonly status: AddDeviceCodeStatus | undefined;
     };
 
 export interface AddPhoneAttemptState {
   readonly attempt: Attempt;
   start(this: void, port: AddPhonePort): Promise<void>;
   stop(this: void): Promise<void>;
-  check(this: void): Promise<TicketStatus | undefined>;
+  check(this: void): Promise<AddDeviceCodeStatus | undefined>;
 }
 
 interface IssuedCredentials {
   readonly port: AddPhonePort;
-  readonly ticket: string;
+  readonly code: string;
   readonly login: string;
 }
 
-async function cancel(port: AddPhonePort, ticket?: string, login?: string): Promise<void> {
+async function cancel(port: AddPhonePort, code?: string, login?: string): Promise<void> {
   await Promise.allSettled([
-    ticket && Promise.resolve().then(() => port.cancelTicket(ticket)),
+    code && Promise.resolve().then(() => port.cancelCode(code)),
     login && Promise.resolve().then(() => port.cancelLogin(login)),
   ]);
 }
@@ -69,50 +68,50 @@ export function createAddPhoneAttemptStore(): ManagedStore<AddPhoneAttemptState>
       queue = queue.then(async () => {
         const previous = current;
         current = undefined;
-        if (previous) await cancel(previous.port, previous.ticket, previous.login);
+        if (previous) await cancel(previous.port, previous.code, previous.login);
         if (request !== generation) return;
         const [issued, login, computers] = await Promise.allSettled([
-          Promise.resolve().then(async () => issuedTicketSchema.parse(await port.issueTicket())),
+          Promise.resolve().then(() => port.issueCode()),
           Promise.resolve().then(() => port.issueLogin()),
           Promise.resolve().then(() => port.computers()),
         ]);
-        const ticket = issued.status === "fulfilled" ? issued.value : undefined;
+        const addDevice = issued.status === "fulfilled" ? issued.value : undefined;
         const handoff = login.status === "fulfilled" ? login.value : undefined;
         try {
           if (request !== generation) return;
           if (issued.status === "rejected") throw issued.reason;
           if (login.status === "rejected") throw login.reason;
-          if (!ticket || !handoff) {
+          if (!addDevice || !handoff) {
             set({ attempt: { kind: "signed_out" } });
             return;
           }
           const listed = computers.status === "fulfilled" ? computers.value : undefined;
-          const self = listed?.find(({ id }) => id === ticket.environmentId);
+          const self = listed?.find(({ id }) => id === addDevice.environmentId);
           const code = addDeviceCodeSchema.parse({
             service: handoff.service,
-            environmentId: ticket.environmentId,
-            fingerprint: ticket.fingerprint,
-            ticket: ticket.ticket,
+            environmentId: addDevice.environmentId,
+            fingerprint: addDevice.fingerprint,
+            code: addDevice.code,
             login: handoff.token,
             account: handoff.account.slice(0, 64),
             ...(handoff.provider && { provider: handoff.provider }),
-            computer: (self?.name || ticket.computer).slice(0, 64) || "Sigo",
+            computer: (self?.name || addDevice.environmentName).slice(0, 64) || "Sigo",
             ...(listed && listed.length > 0 && { computers: listed.length }),
           });
           const link = addDeviceLink(code);
-          current = { port, ticket: ticket.ticket, login: handoff.token };
+          current = { port, code: addDevice.code, login: handoff.token };
           set({
             attempt: {
               kind: "active",
               link,
-              expiresAt: Math.min(ticket.expiresAt, handoff.expiresAt),
+              expiresAt: Math.min(addDevice.expiresAt, handoff.expiresAt),
               status: undefined,
             },
           });
         } catch (error) {
           set({ attempt: { kind: "failed", error } });
         } finally {
-          if (!current) await cancel(port, ticket?.ticket, handoff?.token);
+          if (!current) await cancel(port, addDevice?.code, handoff?.token);
         }
       });
       return queue;
@@ -123,14 +122,14 @@ export function createAddPhoneAttemptStore(): ManagedStore<AddPhoneAttemptState>
       current = undefined;
       set({ attempt: { kind: "idle" } });
       queue = queue.then(async () => {
-        if (previous) await cancel(previous.port, previous.ticket, previous.login);
+        if (previous) await cancel(previous.port, previous.code, previous.login);
       });
       return queue;
     },
     async check() {
       const issued = current;
       if (!issued) return undefined;
-      const status = ticketStatusSchema.parse(await issued.port.ticketStatus(issued.ticket));
+      const status = await issued.port.codeStatus(issued.code);
       const { attempt } = get();
       if (current !== issued || attempt.kind !== "active") return undefined;
       set({ attempt: { ...attempt, status } });

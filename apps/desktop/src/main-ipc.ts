@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import { readLocalCredential } from "@sigo/access/server";
 import { terminalReferenceSchema } from "@sigo/terminals/contract";
 import { BrowserWindow, clipboard, ipcMain, session, shell } from "electron";
 import { z } from "zod";
@@ -9,6 +8,7 @@ import { clipboardFileId, terminalClipboardMode } from "./clipboard-files.ts";
 import { computerServiceActionSchema } from "./computer-service.ts";
 import { registerDaemonProtoIpc } from "./daemon-ipc.ts";
 import { externalLinkTarget } from "./external-links.ts";
+import { livePreviewTarget } from "./live-preview.ts";
 import {
   openLocalFileInEditor,
   openLocalFolder,
@@ -19,12 +19,7 @@ import type { WorkbenchIpcGuard } from "./main-ipc-guard.ts";
 import type { DesktopServices, DesktopWindow } from "./main-services.ts";
 import { issueRelayGrant, readRelayCredential } from "./relay-account.ts";
 import { stageScreenshotDrop } from "./screenshot-drop.ts";
-import {
-  conversationsChannels,
-  filesChannels,
-  secureChannels,
-  terminalRecordsChannels,
-} from "./terminal-records.ts";
+import { secureChannels } from "./secure-channel-bridge.ts";
 
 export interface DesktopIpcDeps {
   services: DesktopServices;
@@ -34,7 +29,7 @@ export interface DesktopIpcDeps {
 
 export function registerDesktopIpc(deps: DesktopIpcDeps): void {
   const { services, guard } = deps;
-  const { environment, records } = services;
+  const { environment, secureChannel } = services;
 
   ipcMain.handle("workbench-clipboard-read", (event, mode: unknown) =>
     guard.focusedWorkbench(event).terminalClipboard.read(terminalClipboardMode.parse(mode)),
@@ -120,36 +115,11 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
     const current = deps.getWindow();
     const request = z.guid().safeParse(raw);
     if (!current || !request.success) return;
-    void records.connectSecureChannel(
-      {
-        contents: current.view.webContents,
-        owner: current.hostDaemon,
-        lifetime: current.lifetime.signal,
-      },
+    void secureChannel.connect(
+      { contents: current.view.webContents, lifetime: current.lifetime.signal },
       request.data,
     );
   });
-  for (const [channel, method] of [
-    [terminalRecordsChannels.connect, "connect"],
-    [filesChannels.connect, "connectFiles"],
-    [conversationsChannels.connect, "connectConversations"],
-  ] as const) {
-    ipcMain.on(channel, (event) => {
-      try {
-        guard.assertWorkbench(event);
-      } catch (error: unknown) {
-        console.error(error);
-        return;
-      }
-      const current = deps.getWindow();
-      if (!current) return;
-      void records[method]({
-        contents: current.view.webContents,
-        owner: current.hostDaemon,
-        lifetime: current.lifetime.signal,
-      });
-    });
-  }
   ipcMain.handle("desktop-file-open", (event, rawPath: unknown) => {
     guard.assertWorkbench(event);
     return openLocalFileInEditor(rawPath, shell);
@@ -275,44 +245,12 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
     return services.account.cancelAddDeviceLogin(token);
   });
 
-  const livePreviewRequestSchema = z.object({
-    title: z.string().trim().min(1).max(200),
-    grantToken: z.string().min(16).max(512),
-    redeemUrl: z.string().url().max(2048).optional(),
-  });
   ipcMain.handle("desktop-open-live-preview", async (event, raw: unknown) => {
     guard.assertWorkbench(event);
-    const parsed = livePreviewRequestSchema.parse(raw);
-    let redeemUrl: string;
-    let allowedOrigin: string;
-    let allowedPrefix: string;
-    if (parsed.redeemUrl) {
-      const target = new URL(parsed.redeemUrl);
-      const isLoopback =
-        target.protocol === "http:" &&
-        (target.hostname === "127.0.0.1" || target.hostname === "localhost") &&
-        target.pathname === "/preview/redeem";
-      // Proxied previews are only redeemed on the Relay origin from Service discovery (ADR-0040), never another host.
-      const isRelayPreview =
-        !isLoopback &&
-        target.origin === (await services.discoveredRelay())?.origin &&
-        /^\/v1\/environments\/[^/]+\/preview\/redeem$/.test(target.pathname);
-      if (!isLoopback && !isRelayPreview) {
-        throw new Error("Invalid Live Preview redeem URL.");
-      }
-      redeemUrl = target.href;
-      allowedOrigin = target.origin;
-      allowedPrefix = isLoopback ? "/preview/" : target.pathname.replace(/\/redeem$/, "/");
-    } else {
-      const credential = readLocalCredential(services.stateDirectory);
-      if (!credential) throw new Error("This computer is unavailable for Live Preview.");
-      allowedOrigin = credential.origin.origin;
-      allowedPrefix = "/preview/";
-      redeemUrl = `${allowedOrigin}/preview/redeem?grant=${encodeURIComponent(parsed.grantToken)}`;
-    }
+    const preview = await livePreviewTarget(raw, () => services.discoveredRelay());
     const previewSession = session.fromPartition(`live-preview-${randomUUID()}`, { cache: false });
     const previewWindow = new BrowserWindow({
-      title: parsed.title,
+      title: preview.title,
       width: 1120,
       height: 760,
       webPreferences: {
@@ -328,32 +266,13 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
       return { action: "deny" };
     });
     previewWindow.webContents.on("will-navigate", (navEvent, url) => {
-      const parsedNav = URL.parse(url);
-      if (!parsedNav) {
-        navEvent.preventDefault();
-        return;
-      }
-      const matchesAllowed =
-        parsedNav.origin === allowedOrigin && parsedNav.pathname.startsWith(allowedPrefix);
-      // Host daemon's main loopback origin redirects `/preview/redeem` to its dedicated isolated loopback preview origin.
-      const matchesIsolatedLoopback =
-        allowedPrefix === "/preview/" &&
-        parsedNav.protocol === "http:" &&
-        parsedNav.hostname === "127.0.0.1" &&
-        parsedNav.pathname.startsWith("/preview/");
-      if (!matchesAllowed && !matchesIsolatedLoopback) {
-        navEvent.preventDefault();
-      }
+      if (!preview.allows(url)) navEvent.preventDefault();
     });
-    void previewWindow.loadURL(redeemUrl).catch((error: unknown) => {
+    void previewWindow.loadURL(preview.redeemUrl).catch((error: unknown) => {
       console.error(error);
     });
   });
 
-  ipcMain.handle("desktop-process-log", (event) => {
-    guard.assertWorkbench(event);
-    return services.processLog.entries();
-  });
   registerDaemonProtoIpc(deps);
   ipcMain.handle("computer-service-state", (event) => {
     guard.assertWorkbench(event);
@@ -362,7 +281,12 @@ export function registerDesktopIpc(deps: DesktopIpcDeps): void {
   ipcMain.handle("computer-service-action", (event, raw: unknown) => {
     guard.assertWorkbench(event);
     const action = computerServiceActionSchema.safeParse(raw);
-    return action.success ? (services.managedHost?.change(action.data) ?? false) : false;
+    if (!action.success) return false;
+    if (services.managedHost) return services.managedHost.change(action.data);
+    // Without a managed service there is nothing to stop or remove, but going online can be tried again.
+    if (action.data !== "start") return false;
+    services.unixHost?.retry();
+    return true;
   });
   ipcMain.handle(loginItemChannels.state, (event) => {
     guard.assertWorkbench(event);

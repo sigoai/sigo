@@ -166,21 +166,21 @@ function applyCoreDelta(
   if (event.removes?.length || event.upserts?.length) {
     const removeSet = new Set(event.removes ?? []);
     const upsertMap = new Map(
-      (event.upserts ?? []).map((terminal) => [terminal.address, terminal]),
+      (event.upserts ?? []).map((terminal) => [terminal.terminalId, terminal]),
     );
     const updated: ProjectedTerminal[] = [];
     for (const terminal of existing.terminals) {
-      if (removeSet.has(terminal.address)) continue;
-      const replacement = upsertMap.get(terminal.address);
+      if (removeSet.has(terminal.terminalId)) continue;
+      const replacement = upsertMap.get(terminal.terminalId);
       if (replacement) {
         updated.push(replacement);
-        upsertMap.delete(terminal.address);
+        upsertMap.delete(terminal.terminalId);
       } else {
         updated.push(terminal);
       }
     }
     for (const added of upsertMap.values()) {
-      if (!removeSet.has(added.address)) updated.push(added);
+      if (!removeSet.has(added.terminalId)) updated.push(added);
     }
     terminals = updated;
   }

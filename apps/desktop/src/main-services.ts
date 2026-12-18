@@ -1,20 +1,22 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { CORE_POWER_PATH, type CorePowerEventKind } from "@sigo/environment/contract";
+import type { CorePowerEventKind } from "@sigo/environment/contract";
 import type { HandoffPresence } from "@sigo/terminals/contract";
 import { app, session, type BrowserWindow, type Session } from "electron";
 
 import { DesktopAccount } from "./account.ts";
 import { createTerminalClipboard } from "./clipboard-files.ts";
+import { serializeDaemonState } from "./daemon-connection-state.ts";
 import { readDevWorkbench, serveDevPage } from "./dev-workbench.ts";
-import { HostDaemonClient, type OwnerSession } from "./host-daemon-client.ts";
 import { HostDaemonEnvironment } from "./host-daemon-environment.ts";
 import { LoginItem } from "./login-item.ts";
+import { LoopbackSocketGuard } from "./loopback-socket-guard.ts";
 import { deviceName, testRestartDelay, type AgentRuntime } from "./main-agent.ts";
 import { isWorkbench } from "./main-agent.ts";
 import {
   accountChannels,
+  daemonStateChannels,
   hostDaemonChangedChannel,
   loginItemChannels,
   scheme,
@@ -22,24 +24,23 @@ import {
 import { createDesktopHostDaemon } from "./main-host-daemon.ts";
 import type { ManagedHostDaemon } from "./managed-host-daemon.ts";
 import { officialService } from "./official-service.ts";
-import { DesktopProcessLog } from "./process-log.ts";
 import { QuitGuard } from "./quit-guard.ts";
 import { forgetLegacyDeviceKeys } from "./relay-account.ts";
-import { TerminalRecords } from "./terminal-records.ts";
+import { SecureChannelBridge } from "./secure-channel-bridge.ts";
 import type { SigoTray } from "./tray.ts";
+import type { DesktopUnixDaemonConnection } from "./unix-daemon-connection.ts";
 import type { UnixHostDaemon } from "./unix-host-daemon.ts";
-import { bridgeRendererMuxPort, bridgeRendererRecordsPort } from "./unix-mux-bridge.ts";
+import { bridgeRendererMuxPort } from "./unix-mux-bridge.ts";
 import { defaultProtoStateDirectory } from "./unix-socket-path.ts";
 import type { DesktopUpdates } from "./updates.ts";
 import { WorkbenchAssets } from "./workbench-assets.ts";
-import { isApiPath } from "./workbench-paths.ts";
 import { grantsWorkbenchPermission } from "./workbench-permissions.ts";
-import { refuse, serveWorkbenchApi } from "./workbench-protocol.ts";
+import { serveWorkbench } from "./workbench-protocol.ts";
+import type { StartupDaemon } from "./workbench-startup.ts";
 
 export interface DesktopWindow {
   view: BrowserWindow;
   lifetime: AbortController;
-  hostDaemon: OwnerSession;
   terminalClipboard: ReturnType<typeof createTerminalClipboard>;
   screenshotRequests: Map<string, AbortController>;
 }
@@ -59,19 +60,19 @@ export interface DesktopServices {
   readonly hostDaemon: ManagedHostDaemon | UnixHostDaemon;
   readonly managedHost: ManagedHostDaemon | undefined;
   readonly unixHost: UnixHostDaemon | undefined;
-  readonly hostDaemonClient: HostDaemonClient;
-  readonly hostSession: OwnerSession;
+  /** The shared Unix socket connection to Host daemon. */
+  readonly unixConnection: DesktopUnixDaemonConnection;
+  /** What a new window needs to know about Host daemon before it can open the workbench. */
+  readonly startupDaemon: StartupDaemon;
   readonly environment: HostDaemonEnvironment;
   readonly account: DesktopAccount;
   readonly loginItem: LoginItem;
-  readonly processLog: DesktopProcessLog;
   readonly desktopSession: Session;
-  readonly records: TerminalRecords;
+  readonly secureChannel: SecureChannelBridge;
   readonly quitGuard: QuitGuard;
   readonly bundledRuntime: string;
   readonly hasBundledRuntime: boolean;
   readonly isDev: boolean;
-  hostRequest(path: string, json: unknown, signal?: AbortSignal): Promise<unknown>;
   reportPresence(report: HandoffPresence): void;
   reportCorePower(event: CorePowerEventKind, at: number): void;
   workbenchAssets(): Promise<WorkbenchAssets>;
@@ -87,7 +88,6 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   let offlineAssets = false;
   // Cached per active Account Service so CSP matches its discovered Relay origin.
   let assets: Promise<WorkbenchAssets> | undefined;
-  const processLog = new DesktopProcessLog();
 
   const loginItem = new LoginItem({
     onChange: () => deps.getWindow()?.view.webContents.send(loginItemChannels.changed),
@@ -110,45 +110,25 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
       offlineAssets = false;
       assets = undefined;
     }
-    if (hostDaemon.serving && presence) reportPresence(presence);
   }
-  // One Environment service per computer (ADR-0014): the workbench window and main process are both Local owner clients of Host daemon, and the main process holds no Environment state.
-  // When a CLI Host daemon is already serving the same state directory, Desktop still connects to it via local credentials (external).
-  const hostDaemonClient = new HostDaemonClient({
-    stateDirectory,
-    appVersion: app.getVersion(),
-    unixConnection,
-    // In dev mode, `pnpm dev` runs Host daemon on this state directory: connect directly without waiting for host state.
-    whenServing: (signal) => (dev ? Promise.resolve() : hostDaemon.whenServing(signal)),
+  unixConnection.onStateChange((state) => {
+    deps
+      .getWindow()
+      ?.view.webContents.send(daemonStateChannels.changed, serializeDaemonState(state));
+    // Host daemon does not persist presence, so every new connection reports it again, even after a silent restart.
+    if (state.status === "connected" && presence) reportPresence(presence);
   });
-  /** Session for the main process's own requests (computer away state, clearing focus on window close, Environment id, Account linking). */
-  const hostSession = hostDaemonClient.session();
-  // Query Host daemon for Environment id and Account linking: the main process never reads or writes the Environment state directory directly (ADR-0014).
-  const environment = new HostDaemonEnvironment(hostSession);
-  async function hostRequest(path: string, json: unknown, signal = AbortSignal.timeout(20_000)) {
-    const response = await hostSession.fetch({
-      method: "POST",
-      path,
-      contentType: "application/json",
-      body: new TextEncoder().encode(JSON.stringify(json)),
-      signal,
-    });
-    if (!response.ok) {
-      await response.body?.cancel();
-      throw new Error(`Host daemon ${path} ${response.status}`);
-    }
-    const body: unknown = await response.json();
-    return body;
-  }
+  // Every main-process call to Host daemon: the main process never reads or writes the Environment state directory directly (ADR-0014).
+  const environment = new HostDaemonEnvironment(unixConnection);
   /** Latest computer away state (from powerMonitor); re-reported after Host daemon restarts. */
   let presence: HandoffPresence | undefined;
   function reportPresence(report: HandoffPresence) {
     presence = report;
-    hostRequest("/api/handoff/presence", report).catch((error: unknown) => console.error(error));
+    environment.reportPresence(report).catch((error: unknown) => console.error(error));
   }
   /** Notify Host daemon of system suspend/resume so it pauses heartbeats and re-verifies the local core session immediately on wake (SIGO-257). */
   function reportCorePower(event: CorePowerEventKind, at: number) {
-    hostRequest(CORE_POWER_PATH, { event, at }).catch((error: unknown) => console.error(error));
+    environment.reportCorePower(event, at).catch((error: unknown) => console.error(error));
   }
   // Do not host a second Host daemon in dev mode: it would race for the state directory with the dev runner's Host daemon (e.g. during dev Host daemon restarts).
   if (!dev || unixHost) hostDaemon.launch();
@@ -159,13 +139,15 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     beforeExit: async () => {
       if (unixHost?.ownsChild) await unixHost.stop();
       else if (managedHost?.serving)
-        await hostRequest(
-          "/api/handoff/presence",
-          { away: true, at: Date.now() },
-          AbortSignal.timeout(750),
-        ).catch(() => undefined);
+        await environment
+          .reportPresence({ away: true, at: Date.now() }, AbortSignal.timeout(750))
+          .catch(() => undefined);
     },
     beforeNormalQuit: () => deps.getUpdates()?.applyDownloadedUpdateOnQuit() ?? false,
+    onUpdateFailed: () => {
+      hostDaemon.launch();
+      if (presence && hostDaemon.serving) reportPresence(presence);
+    },
   });
 
   const account = new DesktopAccount({
@@ -199,8 +181,23 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   if (!agentRuntime) loginItem.followAccount(account.signedIn);
 
   function localUnavailable() {
-    return managedHost !== undefined && !managedHost.serving;
+    return !hostDaemon.serving;
   }
+  const startupDaemon: StartupDaemon = {
+    get serving() {
+      return hostDaemon.serving;
+    },
+    get intentionallyOffline() {
+      return managedHost?.intentionallyOffline ?? false;
+    },
+    get needsUpdate() {
+      const { state } = unixConnection;
+      // The managed service updates itself first (ADR-0068); every other mismatch waits for the person.
+      return state.status === "incompatible" && (state.updateTarget === "client" || !managedHost);
+    },
+    whenServing: (signal) => hostDaemon.whenServing(signal),
+    onChange: (listener) => unixConnection.onStateChange(listener),
+  };
   // The SPA shell includes the local environment marker (same format as Host daemon's hosted local page): the local Environment id is provided via the page, not a Host API.
   // The id is fetched from Host daemon when first serving a page (waiting until Host daemon is serving), then remains constant.
   function workbenchAssets() {
@@ -248,51 +245,28 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
   desktopSession.setPermissionCheckHandler((_contents, permission, origin) =>
     grantsWorkbenchPermission(permission, origin, isWorkbench),
   );
-  // Terminal data channel (ADR-0028, SIGO-289): directly to Host daemon via MessagePort when managed, or directly from the worker over loopback WebSocket when unmanaged;
-  // the main process only hands off the port or injects the handshake cookie and never touches terminal bytes.
-  const records = new TerminalRecords({
-    openUnixMux: async (port, lifetime) => {
-      await bridgeRendererMuxPort(port, unixConnection, lifetime);
-      return true;
-    },
-    openUnixRecords: (port, lifetime) => bridgeRendererRecordsPort(port, unixConnection, lifetime),
-    window: () => {
+  const secureChannel = new SecureChannelBridge((port, lifetime) =>
+    bridgeRendererMuxPort(port, unixConnection, lifetime),
+  );
+  new LoopbackSocketGuard({
+    contentsId: () => {
       const current = deps.getWindow();
-      return (
-        current && {
-          contents: current.view.webContents,
-          owner: current.hostDaemon,
-          lifetime: current.lifetime.signal,
-        }
-      );
+      return current && !current.lifetime.signal.aborted ? current.view.webContents.id : undefined;
     },
     relay: discoveredRelay,
     service: () => account.service,
-  });
-  records.install(desktopSession);
-  desktopSession.protocol.handle(scheme, async (request) => {
+  }).install(desktopSession);
+  desktopSession.protocol.handle(scheme, (request) => {
     const current = deps.getWindow();
-    const url = new URL(request.url);
-    // Window identity: this protocol only serves the currently open workbench window (sole user of this session partition); reject once closed.
-    if (!current || current.lifetime.signal.aborted || !isWorkbench(request.url))
-      return refuse(403);
-    // `/api/` is the sole non-page prefix in this protocol: all other GETs are pages or static files, falling back to the SPA shell when missing.
-    if (!isApiPath(url.pathname)) {
-      if (request.method !== "GET") return refuse(405);
+    return serveWorkbench(request, {
+      // Window identity: this protocol only serves the currently open workbench window (sole user of this session partition); reject once closed.
+      authorized: Boolean(current && !current.lifetime.signal.aborted && isWorkbench(request.url)),
       // Dev mode: forward pages and static files to Vite (HMR); packaged builds never enter here.
-      if (dev)
-        return serveDevPage(request, dev.webOrigin, await discoveredRelay(), account.service);
-      try {
-        return await (await workbenchAssets()).serve(url.pathname);
-      } catch (error: unknown) {
-        // Host daemon stayed unavailable: local Environment cannot be identified, so let the page reload and retry later.
-        console.error(error);
-        return refuse(503);
-      }
-    }
-    // Local APIs are forwarded to Host daemon (ADR-0011, ADR-0014); other Environments are opened by the renderer via Relay.
-    if (localUnavailable()) return refuse(503);
-    return serveWorkbenchApi(request, current);
+      servePage: async (page, pathname) =>
+        dev
+          ? serveDevPage(page, dev.webOrigin, await discoveredRelay(), account.service)
+          : (await workbenchAssets()).serve(pathname),
+    });
   });
 
   return {
@@ -300,19 +274,17 @@ export async function createDesktopServices(deps: DesktopServicesDeps): Promise<
     hostDaemon,
     managedHost,
     unixHost,
-    hostDaemonClient,
-    hostSession,
+    unixConnection,
+    startupDaemon,
     environment,
     account,
     loginItem,
-    processLog,
     desktopSession,
-    records,
+    secureChannel,
     quitGuard,
     bundledRuntime,
     hasBundledRuntime,
     isDev: dev !== undefined,
-    hostRequest,
     reportPresence,
     reportCorePower,
     workbenchAssets,

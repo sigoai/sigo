@@ -19,7 +19,7 @@ export interface PaneInboxState {
 
 const NONE: PaneInboxState = { entry: undefined, attention: undefined };
 
-function referenceKey({ environmentId, coreId, address }: TerminalReference) {
+function referenceKey({ environmentId, coreId, terminalId: address }: TerminalReference) {
   return JSON.stringify([environmentId, coreId, address]);
 }
 
@@ -64,7 +64,7 @@ export class PaneInbox {
   }
 
   read(reference: TerminalReference): PaneInboxState {
-    if (!reference.address) return NONE;
+    if (!reference.terminalId) return NONE;
     return this.store.get(referenceKey(reference)) ?? NONE;
   }
 }
@@ -79,7 +79,7 @@ export function usePaneInbox(reference: TerminalReference): PaneInboxState {
   return (
     useKeyedStore(
       inbox?.store ?? emptyInbox,
-      reference.address ? referenceKey(reference) : undefined,
+      reference.terminalId ? referenceKey(reference) : undefined,
       (entry) => entry,
     ) ?? NONE
   );

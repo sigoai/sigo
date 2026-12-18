@@ -19,17 +19,17 @@ export function useNeedsTerminalDetour(
   readonly clear: () => void;
 } {
   const [active, setActive] = useState(false);
-  const { environmentId, coreId, address } = reference;
+  const { environmentId, coreId, terminalId } = reference;
 
   useEffect(() => {
     if (!active || !enabled || !client) return;
-    return client.watch({ environmentId, coreId, address }, (next) => {
+    return client.watch({ environmentId, coreId, terminalId }, (next) => {
       const stillNeeds =
         (next.status === "open" || next.status === "notStarted") &&
         next.needsTerminal !== undefined;
       if (!stillNeeds) setActive(false);
     });
-  }, [active, address, client, coreId, enabled, environmentId]);
+  }, [active, client, coreId, enabled, environmentId, terminalId]);
 
   return {
     active: active && enabled,

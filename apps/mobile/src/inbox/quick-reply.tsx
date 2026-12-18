@@ -125,7 +125,7 @@ export function QuickReply({
     online && view.kind === "current" ? (view.permission ?? entry.permission) : undefined;
   const permissionCard = permission
     ? permissionPromptCard(
-        `quick-reply:${entry.reference.coreId}:${entry.reference.address}:${request.blockedAt}`,
+        `quick-reply:${entry.reference.coreId}:${entry.reference.terminalId}:${request.blockedAt}`,
         permission,
       )
     : undefined;

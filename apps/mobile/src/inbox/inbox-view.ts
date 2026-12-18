@@ -193,7 +193,7 @@ const KINDS: Record<string, string> = {
 /** Tag for Needs you entries: maps known blocked kinds, keeps unknown kinds verbatim, labels error as Error. */
 export function kindLabel(entry: InboxEntry): string | undefined {
   if (entry.state === "error") return "Error";
-  if (entry.state !== "blocked") return undefined;
+  if (entry.state !== "needs_you") return undefined;
   return entry.kind ? (KINDS[entry.kind] ?? entry.kind) : "Waiting for reply";
 }
 

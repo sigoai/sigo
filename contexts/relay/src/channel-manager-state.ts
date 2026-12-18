@@ -1,9 +1,9 @@
 import type { EarlyIntent, Session, Stream, StreamOptions } from "@sigo/secure-channel";
 
-import { type ChannelRead, type ChannelResponseHead } from "./channel-stream.ts";
+import type { ChannelTopic } from "./channel-topic.ts";
 import { type TopicCursor } from "./contract.ts";
 import type { RelayPhase } from "./timing.ts";
-import type { ChannelTopic, TopicPublication, TopicState } from "./topic.ts";
+import type { TopicPublication, TopicState } from "./topic.ts";
 
 export const CHANNEL_RETRY_MIN_MS = 150;
 
@@ -57,11 +57,8 @@ export interface ConnectedChannel {
   readonly approval?: Promise<void>;
   /** False if the connector could not present the early subscription. */
   readonly earlyAccepted?: false;
-}
-
-export interface ProtoStreamOpen {
-  readonly stream: Stream;
-  readonly opened: ChannelRead;
+  /** False when the carrier detects disconnects synchronously (e.g. Desktop local Unix socket). */
+  readonly heartbeat?: false;
 }
 
 export interface ChannelManagerOptions {
@@ -73,45 +70,11 @@ export interface ChannelManagerOptions {
     signal: AbortSignal,
   ): Promise<ConnectedChannel>;
   mark?(environmentId: string, phase: RelayPhase): void;
-  /** Optional Protobuf RPC request handler running on the active mux `Session`. */
-  openProtoRequest?(
-    session: Session,
-    path: string,
-    body: unknown,
-    options: ChannelRequestOptions,
-  ): Promise<ChannelRead> | undefined;
-  /** Optional Protobuf topic stream handler running on the active mux `Session`. */
-  openProtoTopic?(
-    session: Session,
-    topic: ChannelTopic<unknown>,
-    cursor: TopicCursor | undefined,
-    signal: AbortSignal,
-  ): AsyncIterable<TopicPublication<unknown>> | undefined;
-  /** Optional Protobuf handler for server-initiated early topic streams (even stream ID, ADR-0066). */
-  acceptProtoEarlyTopic?(
-    stream: Stream,
-    topic: ChannelTopic<unknown>,
-    cursor: TopicCursor | undefined,
-    signal: AbortSignal,
-  ): AsyncIterable<TopicPublication<unknown>> | undefined;
-  /** Optional Protobuf/raw mux stream opener running on the active mux `Session` (e.g. rev-7 terminal records). */
-  openProtoStream?(
-    session: Session,
-    path: string,
-    options: Omit<StreamOptions, "metadata">,
-    signal?: AbortSignal,
-  ): Promise<ProtoStreamOpen> | undefined;
-}
-
-export interface ChannelRequestOptions {
-  readonly signal?: AbortSignal;
-  /** Recheck feature ownership immediately before sending. Throw to cancel dispatch. */
-  beforeSend?(): void;
-  readonly priority?: StreamOptions["priority"];
-  readonly compressible?: boolean;
 }
 
 export interface ChannelManager {
+  /** Current state without observing the channel or opening it. */
+  state(environmentId: string): ChannelState;
   observe(environmentId: string, listener: (state: ChannelState) => void): () => void;
   subscribe<Value>(
     environmentId: string,
@@ -119,38 +82,15 @@ export interface ChannelManager {
     listener: (state: TopicState<Value>) => void,
     seed?: Readonly<{ cursor: TopicCursor; value: Value }>,
   ): () => void;
-  request(
-    environmentId: string,
-    path: string,
-    body: unknown,
-    options?: ChannelRequestOptions,
-  ): Promise<ChannelResponseHead & { body: unknown }>;
-  /** Open a streaming POST. Consume its body or abort with the supplied signal to release it. */
-  openRequest(
-    environmentId: string,
-    path: string,
-    body: unknown,
-    options?: ChannelRequestOptions,
-  ): Promise<ChannelRead>;
-  openStream(
-    environmentId: string,
-    path: string,
-    options: Omit<StreamOptions, "metadata">,
-    signal?: AbortSignal,
-  ): Promise<Stream>;
-  /** Open a bidirectional upgrade stream and return both the writable `Stream` and readable `ChannelRead`. */
-  openUpgrade(
-    environmentId: string,
-    path: string,
-    options: Omit<StreamOptions, "metadata">,
-    signal?: AbortSignal,
-  ): Promise<ProtoStreamOpen>;
-  /** Open a raw mux stream with caller-supplied metadata (Protobuf RPC clients). */
+  /** Verify the channel is authenticated and responsive. */
+  ping(environmentId: string, signal?: AbortSignal): Promise<void>;
+  /** Open a raw mux stream with caller-supplied metadata (Protobuf RPC clients and binary streams). */
   openRawStream(
     environmentId: string,
     options: StreamOptions,
     signal?: AbortSignal,
   ): Promise<Stream>;
+  /** Check that the channel is alive, and retry its waiting topics now instead of after their backoff. */
   probe(environmentId: string): void;
   setForeground(active: boolean): void;
   pause(environmentId: string): void;
@@ -167,7 +107,8 @@ export class TopicBinding<Value> {
   readonly definition: ChannelTopic<Value>;
   state: TopicState<Value>;
   staged: TopicState<Value> | undefined;
-  stream?: Stream | undefined;
+  /** Aborted to end the stream being read. */
+  reading?: AbortController | undefined;
   retry?: ReturnType<typeof setTimeout> | undefined;
   delay: number = CHANNEL_RETRY_MIN_MS;
 

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use sigo_daemon::agents::inbox::{
+use sigo_inbox::{
     AgentState, InboxEntry, InboxGroup, TerminalReference, arrange_inbox, compare_inbox_entries,
     inbox_group_of, next_attention, partition_snoozed,
 };
@@ -84,12 +84,41 @@ fn entry_id(reference: &TerminalReference) -> String {
     format!("{}:{}", reference.core_id, reference.address)
 }
 
+fn normalize_legacy_json(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(terminal_id) = map.remove("terminalId") {
+                map.insert("address".to_owned(), terminal_id);
+            }
+            if let Some(serde_json::Value::String(state)) = map.get_mut("state") {
+                if state == "needs_you" {
+                    *state = "blocked".to_owned();
+                } else if state == "in_progress" {
+                    *state = "working".to_owned();
+                }
+            }
+            for child in map.values_mut() {
+                normalize_legacy_json(child);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                normalize_legacy_json(item);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn load_vectors() -> InboxVectors {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../packages/golden-vectors/vectors/inbox/inbox.json");
     let raw = std::fs::read_to_string(&path)
         .unwrap_or_else(|err| panic!("failed to read {}: {err}", path.display()));
-    serde_json::from_str(&raw).expect("parse inbox golden vectors")
+    let mut json: serde_json::Value =
+        serde_json::from_str(&raw).expect("parse inbox golden vectors json");
+    normalize_legacy_json(&mut json);
+    serde_json::from_value(json).expect("parse inbox golden vectors")
 }
 
 #[test]
@@ -178,11 +207,8 @@ fn replays_all_inbox_golden_vectors() {
     for step in &vectors.next_attention.steps {
         let current = step.current.as_deref().map(|id| {
             let (core_id, address) = id.split_once(':').unwrap();
-            TerminalReference {
-                environment_id: "env-1".to_owned(),
-                core_id: core_id.to_owned(),
-                address: address.to_owned(),
-            }
+            TerminalReference::try_new("env-1".to_owned(), core_id.to_owned(), address.to_owned())
+                .unwrap()
         });
         let actual = next_attention(&arranged, current.as_ref()).map(|e| entry_id(&e.reference));
         assert_eq!(

@@ -15,7 +15,7 @@ export async function stageScreenshotDrop(
   path: string,
   signal: AbortSignal,
 ): Promise<string> {
-  if (process.platform !== "darwin" || target.address.includes("/") || !isAbsolute(path))
+  if (process.platform !== "darwin" || target.terminalId.includes("/") || !isAbsolute(path))
     throw new Error("Invalid screenshot drop.");
   const temp = await realpath(tmpdir());
   const temporaryItems = join(temp, "TemporaryItems");

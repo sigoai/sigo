@@ -1,0 +1,40 @@
+//! Peer Environment domain crate (ADR-0082 Layer 3, ADR-0081).
+//!
+//! Owns the daemon-owned `PeerEnvironmentPool` actor, outbound Relay v2 + Noise NK connections,
+//! enrollment, cross-Environment RPC forwarding, and the remote attach records tunnel. The public
+//! facade exposes only service handles/constructors, [`Config`], narrow Port traits, public DTOs and
+//! errors, [`schema_plan()`], and the generated service trait implementations.
+
+#![forbid(unsafe_code)]
+
+mod actor;
+mod attach;
+mod carrier;
+mod config;
+mod error;
+mod initiator;
+mod noise;
+mod operations;
+mod peer;
+mod pool;
+mod ports;
+mod prepare;
+mod target;
+mod writes;
+
+pub use config::Config;
+pub use error::PeerEnvironmentError;
+pub use initiator::PeerEnvironmentRpc;
+pub use pool::PeerEnvironmentPool;
+pub use ports::{
+    ApprovalAdmissionError, ApprovalExecutionOutcome, ApprovalFacts, ApprovalFuture,
+    ApprovalGatePort, ApprovalResponse, LinkedEnvironment, LocalStreamBridgePort, PeerIdentityPort,
+    PortFuture,
+};
+pub use sigo_host_core::ATTACH_NOTICE_SENTINEL;
+pub use target::PeerEnvironmentTargetRpc;
+
+/// The crate owns no SQLite database; its empty plan keeps schema-plan aggregation uniform.
+pub const fn schema_plan() -> Option<&'static sigo_store::SchemaPlan> {
+    None
+}

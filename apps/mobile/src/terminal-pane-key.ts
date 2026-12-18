@@ -46,7 +46,7 @@ export function terminalInputPane(target: TerminalDraftTarget): TerminalInputPan
       environmentId: target.environmentId,
     },
     coreId: target.reference.coreId,
-    address: target.reference.address,
+    address: target.reference.terminalId,
   };
 }
 
@@ -56,6 +56,6 @@ export function terminalInputTarget(pane: TerminalInputPane): TerminalDraftTarge
   return {
     serviceOrigin: origin,
     environmentId,
-    reference: { environmentId, coreId: pane.coreId, address: pane.address },
+    reference: { environmentId, coreId: pane.coreId, terminalId: pane.address },
   };
 }

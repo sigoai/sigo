@@ -124,17 +124,12 @@ jobs:
           if [[ "$SIGN" == "true" ]]; then test -n "$SIGO_RUNTIME_PUBLIC_KEY"; fi
           cargo build --release --locked --target "$TARGET" -p sigo
           cargo build --release --locked -p sigo-release
-      - name: Enforce <= 16 MiB executable size budget with cargo-bloat
-        run: node tooling/check/rust-size-budget.mjs --target "$TARGET" --require-bloat
-      - name: Verify macOS linkage, LaunchAgent Desktop attribution, and cold-start budgets
+      - name: Guard release binary linkage and size
+        run: node tooling/check/rust-binary-guard.mjs --target "$TARGET"
+      - name: Verify LaunchAgent Desktop attribution and cold-start budgets
         run: |
           set -euo pipefail
           bin="target/$TARGET/release/sigo"
-          if otool -L "$bin" | grep -qE 'Security\.framework|CoreFoundation\.framework'; then
-            echo "::error::macOS binary must not link Security.framework or CoreFoundation.framework"
-            otool -L "$bin"
-            exit 1
-          fi
           cargo test --locked -p sigo-daemon service::tests::plist_and_systemd_unit_preserve_adr_0062_and_0068_contracts
           node tooling/check/measure-cli-startup.mjs \
             --warmup 1 --budget-p50 5 --budget-p99 15 --baseline auto "$bin"
@@ -224,8 +219,8 @@ jobs:
           if [[ "$SIGN" == "true" ]]; then test -n "$SIGO_RUNTIME_PUBLIC_KEY"; fi
           cargo build --release --locked --target "$TARGET" -p sigo
           cargo build --release --locked -p sigo-release
-      - name: Enforce <= 16 MiB executable size budget with cargo-bloat
-        run: node tooling/check/rust-size-budget.mjs --target "$TARGET" --require-bloat
+      - name: Guard release binary linkage and size
+        run: node tooling/check/rust-binary-guard.mjs --target "$TARGET"
       - name: Enforce cold-start budgets on static Linux musl binary
         run: |
           node tooling/check/measure-cli-startup.mjs \

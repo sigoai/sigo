@@ -21,12 +21,7 @@ import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import type { EnvironmentClient } from "../environment/environment-api.ts";
 import { canUseWebLease, loadSnapshotKey, saveSnapshotKey } from "../security/access-scopes.ts";
 import type { Workbench } from "../workbench/workbench-context.ts";
-import {
-  createBotTransport,
-  leaseLive,
-  resolveCloudClientOptions,
-  snapshotLease,
-} from "./cloud-client.ts";
+import { leaseLive, resolveCloudClientOptions, snapshotLease } from "./cloud-client.ts";
 
 /** Sync the environment's E2E snapshot key from an online Host daemon into local device storage. */
 export async function syncEnvironmentSnapshotKey(
@@ -38,7 +33,7 @@ export async function syncEnvironmentSnapshotKey(
   if (!lease || !canUseWebLease(lease)) return undefined;
   const active = signal ? AbortSignal.any([lease.signal, signal]) : lease.signal;
   try {
-    const res = await getBotSnapshotKey(createBotTransport(client), active);
+    const res = await getBotSnapshotKey(client.rpc, active);
     if (active.aborted) return undefined;
     return await saveSnapshotKey(lease, res.keyBase64Url);
   } catch {

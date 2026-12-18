@@ -195,6 +195,7 @@ export function KeyboardImportDialog({
         </Button>
       </DialogTrigger>
       <DialogContent
+        data-workbench-settings=""
         ref={dialogRoot}
         size="lg"
         anchor="top"

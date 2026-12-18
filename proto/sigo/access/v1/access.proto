@@ -2,34 +2,61 @@ syntax = "proto3";
 
 package sigo.access.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 // Trusted-device and Relay-channel Access RPCs.
 // Local owner calls are always rejected with PERMISSION_DENIED (`device_only`).
 service DeviceAccessService {
-  rpc RedeemGrant(RedeemGrantRequest) returns (RedeemGrantResponse);
-  rpc RedeemTicket(RedeemTicketRequest) returns (RedeemTicketResponse);
-  rpc GetApprovalStatus(GetApprovalStatusRequest) returns (GetApprovalStatusResponse);
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_TRUSTED_RELAY_DEVICE;
+
+  rpc RedeemGrant(RedeemGrantRequest) returns (RedeemGrantResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_RELAY_DEVICE;
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc RedeemAddDeviceCode(RedeemAddDeviceCodeRequest) returns (RedeemAddDeviceCodeResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_RELAY_DEVICE;
+  }
+  rpc GetApprovalStatus(GetApprovalStatusRequest) returns (GetApprovalStatusResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_RELAY_DEVICE;
+  }
   rpc ListDevices(ListDevicesRequest) returns (ListDevicesResponse);
   rpc SetPolicy(SetPolicyRequest) returns (SetPolicyResponse);
   rpc ApproveDevice(ApproveDeviceRequest) returns (ApproveDeviceResponse);
   rpc DenyDevice(DenyDeviceRequest) returns (DenyDeviceResponse);
   rpc ConfirmDevice(ConfirmDeviceRequest) returns (ConfirmDeviceResponse);
   rpc RevokeDevice(RevokeDeviceRequest) returns (RevokeDeviceResponse);
-  rpc Logout(LogoutRequest) returns (LogoutResponse);
+  rpc Logout(LogoutRequest) returns (LogoutResponse) {
+    option (sigo.rpc.v1.auth) = AUTH_POLICY_RELAY_DEVICE;
+  }
 }
 
 // Local-owner Access management RPCs (CLI, Local workbench, Desktop).
 // Remote Trusted device calls are always rejected with PERMISSION_DENIED (`owner_only`).
 service OwnerAccessService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
   rpc ListOwnerDevices(ListOwnerDevicesRequest) returns (ListOwnerDevicesResponse);
-  rpc SetOwnerPolicy(SetOwnerPolicyRequest) returns (SetOwnerPolicyResponse);
-  rpc ApproveOwnerDevice(ApproveOwnerDeviceRequest) returns (ApproveOwnerDeviceResponse);
-  rpc DenyOwnerDevice(DenyOwnerDeviceRequest) returns (DenyOwnerDeviceResponse);
-  rpc ConfirmOwnerDevice(ConfirmOwnerDeviceRequest) returns (ConfirmOwnerDeviceResponse);
-  rpc RevokeOwnerDevice(RevokeOwnerDeviceRequest) returns (RevokeOwnerDeviceResponse);
-  rpc RestoreOwnerDevice(RestoreOwnerDeviceRequest) returns (RestoreOwnerDeviceResponse);
-  rpc IssueTicket(IssueTicketRequest) returns (IssueTicketResponse);
-  rpc GetTicketStatus(GetTicketStatusRequest) returns (GetTicketStatusResponse);
-  rpc CancelTicket(CancelTicketRequest) returns (CancelTicketResponse);
+  rpc SetOwnerPolicy(SetOwnerPolicyRequest) returns (SetOwnerPolicyResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc ApproveOwnerDevice(ApproveOwnerDeviceRequest) returns (ApproveOwnerDeviceResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc DenyOwnerDevice(DenyOwnerDeviceRequest) returns (DenyOwnerDeviceResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc ConfirmOwnerDevice(ConfirmOwnerDeviceRequest) returns (ConfirmOwnerDeviceResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc RevokeOwnerDevice(RevokeOwnerDeviceRequest) returns (RevokeOwnerDeviceResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc RestoreOwnerDevice(RestoreOwnerDeviceRequest) returns (RestoreOwnerDeviceResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc IssueAddDeviceCode(IssueAddDeviceCodeRequest) returns (IssueAddDeviceCodeResponse);
+  rpc GetAddDeviceCodeStatus(GetAddDeviceCodeStatusRequest) returns (GetAddDeviceCodeStatusResponse);
+  rpc CancelAddDeviceCode(CancelAddDeviceCodeRequest) returns (CancelAddDeviceCodeResponse);
 }
 
 message DeviceLabel {
@@ -84,12 +111,12 @@ message RedeemGrantResponse {
   int64 pending_expires_at_ms = 2 [jstype = JS_NUMBER];
 }
 
-message RedeemTicketRequest {
-  string ticket = 1;
+message RedeemAddDeviceCodeRequest {
+  string code = 1;
   DeviceLabel device = 2;
 }
 
-message RedeemTicketResponse {
+message RedeemAddDeviceCodeResponse {
   bool trusted = 1;
 }
 
@@ -228,29 +255,29 @@ message RestoreOwnerDeviceResponse {
   string policy = 2;
 }
 
-message IssueTicketRequest {}
+message IssueAddDeviceCodeRequest {}
 
-message IssueTicketResponse {
-  string ticket = 1;
+message IssueAddDeviceCodeResponse {
+  string code = 1;
   int64 expires_at_ms = 2 [jstype = JS_NUMBER];
   string environment_id = 3;
   string fingerprint = 4;
-  string computer = 5;
+  string environment_name = 5;
 }
 
-message GetTicketStatusRequest {
-  string ticket = 1;
+message GetAddDeviceCodeStatusRequest {
+  string code = 1;
 }
 
-enum TicketState {
-  TICKET_STATE_UNSPECIFIED = 0;
-  TICKET_STATE_WAITING = 1;
-  TICKET_STATE_REDEEMED = 2;
-  TICKET_STATE_EXPIRED = 3;
+enum AddDeviceCodeState {
+  ADD_DEVICE_CODE_STATE_UNSPECIFIED = 0;
+  ADD_DEVICE_CODE_STATE_WAITING = 1;
+  ADD_DEVICE_CODE_STATE_REDEEMED = 2;
+  ADD_DEVICE_CODE_STATE_EXPIRED = 3;
 }
 
-message GetTicketStatusResponse {
-  TicketState state = 1;
+message GetAddDeviceCodeStatusResponse {
+  AddDeviceCodeState state = 1;
   int64 expires_at_ms = 2 [jstype = JS_NUMBER];
   string device_name = 3;
   bool has_device_name = 4;
@@ -258,10 +285,10 @@ message GetTicketStatusResponse {
   bool has_device_kind = 6;
 }
 
-message CancelTicketRequest {
-  string ticket = 1;
+message CancelAddDeviceCodeRequest {
+  string code = 1;
 }
 
-message CancelTicketResponse {
+message CancelAddDeviceCodeResponse {
   bool done = 1;
 }

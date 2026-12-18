@@ -3,14 +3,17 @@ import {
   DaemonRpcError,
   decodeOpenHeader,
   decodeResponseFrame,
+  encodeProto,
   InboxService,
   StatusCode,
-  type ProtoInboxDisplayEntry,
-  type ProtoInboxDisplaySnapshot,
+  type DaemonRpcClient,
+  type InboxDisplayEntry,
+  type InboxDisplaySnapshot,
 } from "@sigo/daemon-protocol";
 import {
+  topicKey,
   TopicUnavailable,
-  type ChannelRead,
+  type ChannelTopic,
   type TopicPublication,
 } from "@sigo/relay/channel-client";
 import type { TopicCursor } from "@sigo/relay/contract";
@@ -18,11 +21,15 @@ import type { Session, Stream } from "@sigo/secure-channel";
 
 import {
   applyInboxEvent,
-  inboxSubscriptionRequestSchema,
+  type InboxCursor,
   type InboxEvent,
   type TerminalInbox,
 } from "../inbox.ts";
-import { cachedInboxSnapshotSchema, type OfflineInboxSnapshot } from "../offline-inbox.ts";
+import {
+  cachedInboxSnapshotSchema,
+  OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
+  type OfflineInboxSnapshot,
+} from "../offline-inbox.ts";
 import {
   decodeProtoInboxEvent,
   mapAgentStateFromProto,
@@ -30,13 +37,9 @@ import {
   mapInboxRpcError,
   mapRefFromProto,
   ProtoInboxCoreUnavailableError,
-  ProtoInboxInvalidRequestError,
-  ProtoInboxUnauthorizedError,
 } from "./proto-inbox-codec.ts";
 
-const encoder = new TextEncoder();
-
-function decodeProtoDisplayEntry(entry: ProtoInboxDisplayEntry) {
+function decodeProtoDisplayEntry(entry: InboxDisplayEntry) {
   const mark = entry.mark;
   return {
     reference: mapRefFromProto(entry.reference),
@@ -61,10 +64,9 @@ function decodeProtoDisplayEntry(entry: ProtoInboxDisplayEntry) {
   };
 }
 
-export function decodeProtoDisplaySnapshot(
-  snapshot: ProtoInboxDisplaySnapshot,
-): OfflineInboxSnapshot {
+export function decodeProtoDisplaySnapshot(snapshot: InboxDisplaySnapshot): OfflineInboxSnapshot {
   return cachedInboxSnapshotSchema.parse({
+    schemaVersion: OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
     savedAt: snapshot.savedAt,
     entries: snapshot.entries.map(decodeProtoDisplayEntry),
   });
@@ -78,20 +80,20 @@ export type ProtoInboxDisplayEvent =
     }
   | { readonly kind: "resumed"; readonly cursor: TopicCursor };
 
-/** Subscribe to `InboxService/StreamInboxDisplay` events over an established mux `Session`. */
-export async function* streamProtoInboxDisplayEvents(
-  session: Session,
+/** Subscribe to `InboxService/StreamInboxDisplay`, the bounded Inbox kept for offline display. */
+export async function* streamProtoInboxDisplay(
+  rpc: DaemonRpcClient,
+  resumeCursor: TopicCursor | undefined,
   signal: AbortSignal,
-  resumeCursor?: TopicCursor,
 ): AsyncGenerator<ProtoInboxDisplayEvent, void, undefined> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
   try {
     const request = resumeCursor
       ? { resumeCursor: { id: resumeCursor.generation, seq: resumeCursor.seq } }
       : {};
-    for await (const raw of client.serverStream(InboxService.method.streamInboxDisplay, request, {
+    for await (const raw of rpc.serverStream(InboxService.method.streamInboxDisplay, request, {
       signal,
       priority: "metadata",
+      compressible: true,
     })) {
       const cursor =
         raw.cursor && raw.cursor.id && raw.cursor.seq > 0
@@ -111,97 +113,50 @@ export async function* streamProtoInboxDisplayEvents(
   } catch (error) {
     if (signal.aborted) throw signal.reason;
     mapInboxRpcError(error);
-  } finally {
-    client.dispose();
   }
 }
 
-function jsonErrorRead(status: number, error: string): ChannelRead {
-  const bytes = encoder.encode(JSON.stringify({ error }));
-  return {
-    head: { status, headers: { "content-type": "application/json" } },
-    body: {
-      async *[Symbol.asyncIterator]() {
-        yield bytes;
-      },
-    },
-  };
+export interface StreamProtoInboxOptions {
+  readonly enableResume?: boolean;
+  readonly resumeCursor?: InboxCursor;
 }
 
-/**
- * Open a `ChannelRead` streaming NDJSON topic frames (`snapshot` / `caught-up`) for
- * `/api/channel/topics/inbox-display` backed by `InboxService/StreamInboxDisplay`.
- */
-export async function openProtoInboxDisplayChannelRead(
-  session: Session,
-  body: unknown,
-  signal?: AbortSignal,
-): Promise<ChannelRead> {
-  const parsed = inboxSubscriptionRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    return jsonErrorRead(400, "invalid_request");
-  }
-  const controller = new AbortController();
-  const active = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
-  const iterator = streamProtoInboxDisplayEvents(session, active, parsed.data.cursor)[
-    Symbol.asyncIterator
-  ]();
-
-  let firstEvent: ProtoInboxDisplayEvent;
+/** Subscribe to `InboxService/StreamInbox` events. */
+export async function* streamProtoInboxEvents(
+  rpc: DaemonRpcClient,
+  signal: AbortSignal,
+  options: StreamProtoInboxOptions = {},
+): AsyncGenerator<InboxEvent, void, undefined> {
+  const { resumeCursor, enableResume = resumeCursor !== undefined } = options;
   try {
-    const first = await iterator.next();
-    if (first.done) return jsonErrorRead(503, "core_unavailable");
-    firstEvent = first.value;
+    for await (const raw of rpc.serverStream(
+      InboxService.method.streamInbox,
+      { enableResume, ...(resumeCursor && { resumeCursor }) },
+      { signal, priority: "metadata", compressible: true },
+    )) {
+      const decoded = decodeProtoInboxEvent(raw);
+      if (decoded) yield decoded;
+    }
   } catch (error) {
-    if (error instanceof ProtoInboxCoreUnavailableError) {
-      return jsonErrorRead(503, "core_unavailable");
-    }
-    if (error instanceof ProtoInboxUnauthorizedError) {
-      return jsonErrorRead(401, "session_required");
-    }
-    if (error instanceof ProtoInboxInvalidRequestError) {
-      return jsonErrorRead(400, "invalid_request");
-    }
-    throw error;
+    if (signal.aborted) throw signal.reason;
+    mapInboxRpcError(error);
   }
+}
 
-  return {
-    head: { status: 200, headers: { "content-type": "application/x-ndjson" } },
-    body: {
-      async *[Symbol.asyncIterator]() {
-        try {
-          if (firstEvent.kind === "snapshot") {
-            yield encoder.encode(
-              JSON.stringify({
-                kind: "snapshot",
-                cursor: firstEvent.cursor,
-                value: firstEvent.value,
-              }) + "\n",
-            );
-          }
-          yield encoder.encode(
-            JSON.stringify({ kind: "caught-up", cursor: firstEvent.cursor }) + "\n",
-          );
-          while (!active.aborted) {
-            const next = await iterator.next();
-            if (next.done) break;
-            if (next.value.kind === "snapshot") {
-              yield encoder.encode(
-                JSON.stringify({
-                  kind: "snapshot",
-                  cursor: next.value.cursor,
-                  value: next.value.value,
-                }) + "\n",
-              );
-            }
-          }
-        } finally {
-          controller.abort();
-          await iterator.return?.().catch(() => undefined);
-        }
-      },
-    },
-  };
+async function* openInboxEvents(
+  session: Session,
+  cursor: TopicCursor | undefined,
+  signal: AbortSignal,
+): AsyncGenerator<InboxEvent, void, undefined> {
+  const rpc = createDaemonRpcClient(session, { acceptServerStreams: false });
+  try {
+    yield* streamProtoInboxEvents(rpc, signal, {
+      enableResume: true,
+      ...(cursor && { resumeCursor: { id: cursor.generation, seq: cursor.seq } }),
+    });
+  } finally {
+    rpc.dispose();
+  }
 }
 
 async function* adaptInboxEventsToTopic(
@@ -261,46 +216,14 @@ async function* adaptInboxEventsToTopic(
   }
 }
 
-/**
- * Subscribe to `InboxService/StreamInbox` as a `ChannelManager` `TopicPublication<TerminalInbox>`
- * stream (client-initiated fallback and reconnect path).
- */
-export async function* streamProtoInboxTopic(
-  session: Session,
+async function* publishInboxEvents(
+  events: AsyncIterable<InboxEvent>,
   resumeCursor: TopicCursor | undefined,
-  signal: AbortSignal,
 ): AsyncGenerator<TopicPublication<TerminalInbox>, void, undefined> {
-  const client = createDaemonRpcClient(session, { acceptServerStreams: false });
-  async function* decodedEvents(): AsyncGenerator<InboxEvent, void, undefined> {
-    try {
-      const request = {
-        enableResume: true,
-        ...(resumeCursor && {
-          resumeCursor: { id: resumeCursor.generation, seq: resumeCursor.seq },
-        }),
-      };
-      for await (const raw of client.serverStream(InboxService.method.streamInbox, request, {
-        signal,
-        priority: "metadata",
-        compressible: true,
-      })) {
-        const decoded = decodeProtoInboxEvent(raw);
-        if (decoded) yield decoded;
-      }
-    } catch (error) {
-      if (signal.aborted) throw signal.reason;
-      mapInboxRpcError(error);
-    } finally {
-      client.dispose();
-    }
-  }
-
   try {
-    yield* adaptInboxEventsToTopic(decodedEvents(), resumeCursor);
+    yield* adaptInboxEventsToTopic(events, resumeCursor);
   } catch (error) {
-    if (error instanceof ProtoInboxCoreUnavailableError) {
-      throw new TopicUnavailable();
-    }
+    if (error instanceof ProtoInboxCoreUnavailableError) throw new TopicUnavailable();
     throw error;
   }
 }
@@ -346,10 +269,9 @@ async function* readEarlyInboxEvents(
 
 /**
  * Accept a server-initiated early-subscribe Protobuf stream (even stream ID, ADR-0066) whose
- * `OpenHeader.method` is `/sigo.terminals.v1.InboxService/StreamInbox`, returning an
- * `AsyncIterable<TopicPublication<TerminalInbox>>` for `ChannelManager`.
+ * `OpenHeader.method` is `/sigo.terminals.v1.InboxService/StreamInbox`.
  */
-export function acceptProtoEarlyInboxTopic(
+function acceptEarlyInbox(
   stream: Stream,
   resumeCursor: TopicCursor | undefined,
   signal: AbortSignal,
@@ -359,20 +281,27 @@ export function acceptProtoEarlyInboxTopic(
   try {
     method = decodeOpenHeader(stream.options.metadata).method;
   } catch {
+    // Not a Protobuf stream, so it cannot be the early Inbox.
     return undefined;
   }
   if (method !== InboxService.method.streamInbox.path) return undefined;
-
-  return {
-    async *[Symbol.asyncIterator]() {
-      try {
-        yield* adaptInboxEventsToTopic(readEarlyInboxEvents(stream, signal), resumeCursor);
-      } catch (error) {
-        if (error instanceof ProtoInboxCoreUnavailableError) {
-          throw new TopicUnavailable();
-        }
-        throw error;
-      }
-    },
-  };
+  return publishInboxEvents(readEarlyInboxEvents(stream, signal), resumeCursor);
 }
+
+/** The interactive Inbox, requested in the handshake so it arrives with the first server frames. */
+export const inboxChannelTopic: ChannelTopic<TerminalInbox> = {
+  key: topicKey(InboxService.method.streamInbox),
+  name: "inbox",
+  early: {
+    intent: (cursor) => ({
+      operation: InboxService.method.streamInbox.path,
+      payload: encodeProto(InboxService.method.streamInbox.input, {
+        enableResume: true,
+        ...(cursor && { resumeCursor: { id: cursor.generation, seq: cursor.seq } }),
+      }),
+    }),
+    accept: acceptEarlyInbox,
+  },
+  open: (session, cursor, signal) =>
+    publishInboxEvents(openInboxEvents(session, cursor, signal), cursor),
+};

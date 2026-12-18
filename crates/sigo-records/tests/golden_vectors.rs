@@ -84,7 +84,7 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
                 reference: TerminalReference {
                     environment_id: v["reference"]["environmentId"].as_str()?.to_owned(),
                     core_id: v["reference"]["coreId"].as_str()?.to_owned(),
-                    address: v["reference"]["address"].as_str()?.to_owned(),
+                    address: v["reference"]["terminalId"].as_str()?.to_owned(),
                 },
                 mode,
             }

@@ -9,8 +9,8 @@ import { createRoot } from "test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { replyInboxRequest } from "../environment-api.ts";
-import type { EnvironmentConnection } from "../environment/connection.ts";
 import { AccessRefused } from "../environment/join.ts";
+import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
 import { useCardReply, type CardReply, type CardReplyOptions } from "./use-card-reply.ts";
 
 vi.mock("../environment-api.ts", () => ({
@@ -21,7 +21,7 @@ vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: vi.fn() }));
 
 const SERVICE = new URL("http://127.0.0.1:8791");
 const REQUEST: InboxRequest = {
-  reference: { environmentId: "env", coreId: "core", address: "t1" },
+  reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
   createdAt: 1,
   turn: 1,
   blockedAt: 2,
@@ -30,7 +30,7 @@ const ENTRY: InboxEntry = {
   reference: REQUEST.reference,
   createdAt: 1,
   group: "attention",
-  state: "blocked",
+  state: "needs_you",
   title: "SIGO-204 收尾",
   agent: "claude",
   kind: "question",
@@ -43,11 +43,7 @@ const ENTRY: InboxEntry = {
   request: REQUEST,
   mark: { read: false, snoozedUntil: null, remindedAt: null, muted: false },
 };
-const ENVIRONMENT: EnvironmentConnection = {
-  id: "env",
-  post: () => Promise.reject(new Error("卡内回复测试不直接发请求")),
-  join: async () => {},
-};
+const ENVIRONMENT = fakeEnvironmentConnection();
 const CURRENT: InboxPreview = { status: "current", tail: ["要继续吗？"], agent: null };
 const SENT: InboxReplyResult = { status: "sent", agent: null };
 

@@ -53,7 +53,10 @@ const INBOXES: ComputerInbox[] = [
     inbox: {
       entries: [],
       fallback: [
-        { reference: { environmentId: "mac", coreId: "core-1", address: "%1" }, title: "claude" },
+        {
+          reference: { environmentId: "mac", coreId: "core-1", terminalId: "%1" },
+          title: "claude",
+        },
       ],
     },
   },

@@ -5,22 +5,17 @@ import { join } from "node:path";
 import {
   createDaemonRpcServer,
   DaemonRpcError,
+  DOMAIN_CODES,
   EnvironmentService,
   StatusCode,
   TerminalDirectoryService,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
-import {
-  assertEnvironmentCurrent,
-  EnvironmentUpdateRequired,
-} from "@sigo/environment/protocol-session";
+import { EnvironmentUpdateRequired } from "@sigo/environment/protocol-session";
 import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/secure-channel";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { HostDaemonClient } from "../src/host-daemon-client.ts";
-import { serveWorkbenchApi } from "../src/workbench-protocol.ts";
+import { DesktopUnixDaemonConnection } from "../src/unix-daemon-connection.ts";
 
 function startLocalMuxProtoServer(setup: (server: DaemonRpcServer) => void): {
   carrier: Carrier;
@@ -90,34 +85,31 @@ describe("desktop Unix socket proto daemon protocol", () => {
     });
     cleanups.push(() => proto.close());
 
-    const client = new HostDaemonClient({
+    const connection = new DesktopUnixDaemonConnection({
       stateDirectory: temp.stateDirectory,
       appVersion: "1.5.0",
-      openProtoCarrier: () => proto.carrier,
+      openCarrier: () => proto.carrier,
     });
-    cleanups.push(() => client.close());
-    const session = client.session();
+    cleanups.push(() => connection.close());
+    const list = () =>
+      connection.unary(
+        TerminalDirectoryService.method.listDirectory,
+        {},
+        AbortSignal.timeout(4_000),
+      );
 
-    const first = await serveWorkbenchApi(
-      new Request("app://sigo/api/terminals", { method: "POST", body: "{}" }),
-      { lifetime: new AbortController(), hostDaemon: session },
-    );
-    expect(first.status).toBe(200);
+    expect((await list()).directory?.environmentId).toBe("env-desktop");
     expect(helloCalls).toBe(1);
 
-    // Second request reuses cached proto hello for the active Unix mux session.
-    const second = await serveWorkbenchApi(
-      new Request("app://sigo/api/terminals", { method: "POST", body: "{}" }),
-      { lifetime: new AbortController(), hostDaemon: session },
-    );
-    expect(second.status).toBe(200);
+    // The second call reuses the negotiated hello of the active Unix mux session.
+    expect((await list()).directory?.environmentId).toBe("env-desktop");
     expect(helloCalls).toBe(1);
   });
 
-  it("translates proto hello update_client and update_daemon trailers to HTTP 426 for the Desktop renderer", async () => {
+  it("rejects typed calls with the update action when hello reports an incompatible client or daemon", async () => {
     for (const { domainCode, action, daemonVersion } of [
-      { domainCode: UPDATE_CLIENT_DOMAIN_CODE, action: "update_client", daemonVersion: "3.0.0" },
-      { domainCode: UPDATE_DAEMON_DOMAIN_CODE, action: "update_daemon", daemonVersion: "0.7.0" },
+      { domainCode: DOMAIN_CODES.UPDATE_CLIENT, action: "update_client", daemonVersion: "3.0.0" },
+      { domainCode: DOMAIN_CODES.UPDATE_DAEMON, action: "update_daemon", daemonVersion: "0.7.0" },
     ] as const) {
       const temp = makeTempStateDirectory();
       cleanups.push(() => temp.close());
@@ -134,20 +126,20 @@ describe("desktop Unix socket proto daemon protocol", () => {
       });
       cleanups.push(() => proto.close());
 
-      const client = new HostDaemonClient({
+      const connection = new DesktopUnixDaemonConnection({
         stateDirectory: temp.stateDirectory,
         appVersion: "1.0.0",
-        openProtoCarrier: () => proto.carrier,
+        openCarrier: () => proto.carrier,
       });
-      cleanups.push(() => client.close());
+      cleanups.push(() => connection.close());
 
-      const response = await serveWorkbenchApi(
-        new Request("app://sigo/api/terminals", { method: "POST", body: "{}" }),
-        { lifetime: new AbortController(), hostDaemon: client.session() },
-      );
-
-      expect(response.status).toBe(426);
-      await expect(assertEnvironmentCurrent(response)).rejects.toSatisfy((error: unknown) => {
+      await expect(
+        connection.unary(
+          TerminalDirectoryService.method.listDirectory,
+          {},
+          AbortSignal.timeout(4_000),
+        ),
+      ).rejects.toSatisfy((error: unknown) => {
         expect(error).toBeInstanceOf(EnvironmentUpdateRequired);
         const update = error as EnvironmentUpdateRequired;
         expect(update.action).toBe(action);

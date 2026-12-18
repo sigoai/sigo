@@ -10,6 +10,7 @@ import { promisify } from "node:util";
 
 import { z } from "zod";
 
+import { inspectRustTools, RUST_VERSION, WASM_TARGET } from "../check/rust-toolchain.mjs";
 import { designStatusSchema } from "../design/src/status.ts";
 
 const execFileAsync = promisify(execFile);
@@ -22,6 +23,7 @@ export const CAPABILITY_NAMES = [
   "playwright",
   "canvasSync",
   "designRender",
+  "rust",
   "remoteCache",
   "agentDevice",
 ];
@@ -36,6 +38,18 @@ const AGENT_DEVICE_STATE_REMEDY =
   "Confirm a private shared AGENT_DEVICE_STATE_DIR that you own or fix the state-directory parent permissions (do not change permissions from a verification run)";
 /** The shared `design status` run has its own deadline, so one probe's abort cannot cancel it for the other. */
 const DESIGN_STATUS_TIMEOUT_MS = 3000;
+
+const RUST_TOOLCHAIN_REMEDY = `rustup toolchain install ${RUST_VERSION}`;
+const RUST_TOOLS = [
+  "cargo",
+  "rustfmt",
+  "clippy",
+  WASM_TARGET,
+  "cargo-nextest",
+  "cargo-deny",
+  "cargo-machete",
+  "cargo-bloat",
+];
 
 const DEV_CORE_SESSION = "sigo-dev";
 const MULTICA_WORKSPACE_SLUG = "sigo";
@@ -59,6 +73,7 @@ export const FALLBACK_REMEDIES = {
   playwright: BROWSER_REMEDY,
   canvasSync: "pnpm design:sync",
   designRender: `${BROWSER_REMEDY} && ${FONTS_REMEDY}`,
+  rust: RUST_TOOLCHAIN_REMEDY,
   remoteCache:
     "Configure read-only Turbo and sccache R2 cache env vars (see docs/agents/remote-cache.md)",
   agentDevice: AGENT_DEVICE_STATE_REMEDY,
@@ -443,6 +458,38 @@ async function probeDesignRender(designStatus) {
   };
 }
 
+async function probeRust(system, signal) {
+  // Keep rustup from downloading a missing toolchain during a status query.
+  const env = { ...system.env, RUSTUP_AUTO_INSTALL: "0" };
+  const run = (command, args) => system.run(command, args, { env, signal });
+  const [rustc, tools] = await Promise.all([
+    run("rustc", ["--version"]).then(
+      ({ stdout }) => stdout.trim(),
+      () => null,
+    ),
+    inspectRustTools(RUST_TOOLS, { run, fileExists: system.fileExists }),
+  ]);
+  const versionMatches = rustc?.split(" ")[1] === RUST_VERSION;
+  const missing = tools.filter((tool) => !tool.available);
+  if (versionMatches && missing.length === 0) {
+    return { available: true, detail: `${rustc}; ${RUST_TOOLS.join(", ")}`, remedy: null };
+  }
+
+  const details = [
+    rustc === null
+      ? "rustc not available"
+      : versionMatches
+        ? rustc
+        : `${rustc}, but rust-toolchain.toml requires ${RUST_VERSION}`,
+  ];
+  if (missing.length > 0) details.push(`missing ${missing.map(({ name }) => name).join(", ")}`);
+  const remedies = new Set([
+    ...(versionMatches ? [] : [RUST_TOOLCHAIN_REMEDY]),
+    ...missing.map(({ remedy }) => remedy),
+  ]);
+  return { available: false, detail: details.join("; "), remedy: [...remedies].join(" && ") };
+}
+
 function hasEnvValue(env, key) {
   return Boolean(env[key]?.trim());
 }
@@ -599,6 +646,7 @@ export function createBuiltInProbes(system) {
     devCore: (signal) => probeDevCore(system, signal),
     multica: (signal) => probeMultica(system, signal),
     playwright: (signal) => probePlaywright(system, signal),
+    rust: (signal) => probeRust(system, signal),
     remoteCache: () => probeRemoteCache(system),
     agentDevice: (signal) => probeAgentDevice(system, signal),
   };

@@ -1,10 +1,8 @@
-import type { BotApiTransport } from "@sigo/bots/client";
 import type { CloudClientOptions } from "@sigo/cloud-environments/client";
 import { z } from "zod";
 
 import { readAccountBearerToken } from "../account/account-api.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { type EnvironmentClient } from "../environment/environment-api.ts";
 import {
   canUseWebLease,
   getWebAccessLease,
@@ -67,25 +65,5 @@ export function resolveCloudClientOptions(
   return {
     serviceOrigin: service.origin,
     bearerToken,
-  };
-}
-
-export function createBotTransport(client: EnvironmentClient): BotApiTransport {
-  return {
-    async postJson(path, body, signal) {
-      return client.api
-        .post(path, {
-          json: body,
-          ...(signal && { signal }),
-        })
-        .json();
-    },
-    async openStream(path, body, signal) {
-      return client.api.post(path, {
-        json: body,
-        ...(signal && { signal }),
-        timeout: false,
-      });
-    },
   };
 }

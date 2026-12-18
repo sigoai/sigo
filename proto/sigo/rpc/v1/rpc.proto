@@ -2,6 +2,8 @@ syntax = "proto3";
 
 package sigo.rpc.v1;
 
+import "google/protobuf/descriptor.proto";
+
 // Encoded in the mux OPEN frame metadata for each daemon RPC stream (ADR-0072).
 // Request messages are sent on the stream as raw protobuf payloads followed by mux CLOSE.
 // Response frames on the stream are prefixed with a 1-byte tag:
@@ -40,4 +42,43 @@ message Trailer {
   string domain_code = 2;
   string message = 3;
   map<string, string> details = 4;
+}
+
+// Who may call an RPC (ADR-0081 section 4). The generated dispatcher checks the policy before it
+// reads the request. A build fails when a method has no policy, or only AUTH_POLICY_UNSPECIFIED.
+enum AuthPolicy {
+  AUTH_POLICY_UNSPECIFIED = 0;
+  // Anyone who reached the Host daemon, before trust is established.
+  AUTH_POLICY_PUBLIC_NEGOTIATION = 1;
+  // The local owner of this Environment. Rejects others with "owner_only".
+  AUTH_POLICY_LOCAL_OWNER = 2;
+  // Any device on a Relay channel, also one that is not trusted yet. Rejects local callers with
+  // "device_only".
+  AUTH_POLICY_RELAY_DEVICE = 3;
+  // A trusted device on a Relay channel. Rejects local callers with "device_only" and untrusted or
+  // revoked devices with "session_required".
+  AUTH_POLICY_TRUSTED_RELAY_DEVICE = 4;
+  // The local owner or a trusted device on a Relay channel.
+  AUTH_POLICY_WORKBENCH = 5;
+  // Only the Host daemon itself, over its private connection to the runtime process. The Host
+  // daemon rejects every external caller.
+  AUTH_POLICY_INTERNAL_RUNTIME = 6;
+}
+
+extend google.protobuf.ServiceOptions {
+  // Policy of each method in the service that does not set `auth`.
+  AuthPolicy default_auth = 50001;
+}
+
+extend google.protobuf.MethodOptions {
+  // Replaces the `default_auth` of the service.
+  AuthPolicy auth = 50001;
+  // Rejects a Relay caller with "remote_write_disabled" while remote writes are off. A write that
+  // depends on the request payload is checked by the handler instead.
+  bool requires_remote_write = 50002;
+  // Documents that the handler asks for an Operation approval. It enforces nothing.
+  bool approval_guarded = 50003;
+  // The handler changes several things in turn and must not stop halfway: it finishes even after the
+  // deadline has ended the call. Unary methods only.
+  bool runs_to_completion = 50004;
 }

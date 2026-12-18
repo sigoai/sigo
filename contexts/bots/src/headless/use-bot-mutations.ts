@@ -74,7 +74,7 @@ export function useBotMutations(
   operationId: () => string,
 ): BotMutations {
   const client = useQueryClient();
-  const { transport, environmentKey, mutationSignal } = target;
+  const { rpc, environmentKey, mutationSignal } = target;
   const actions = botActions(client, target, botId, conversation);
   const current = botMutationScope(client, environmentKey);
   const policy = { ...botMutationPolicy, mutationKey: botQueryKeys.detail(environmentKey, botId) };
@@ -103,7 +103,7 @@ export function useBotMutations(
       mutationFn(text: string) {
         requireLive();
         return sendBotMessage(
-          transport,
+          rpc,
           { botId, text, operationId: operationId() },
           mutationSignal?.(25_000),
         );
@@ -116,7 +116,7 @@ export function useBotMutations(
         let result: Awaited<ReturnType<typeof stopBotTurn>>;
         try {
           requireLive();
-          result = await stopBotTurn(transport, { botId, turnId }, mutationSignal?.(25_000));
+          result = await stopBotTurn(rpc, { botId, turnId }, mutationSignal?.(25_000));
         } catch {
           throw new Error("Stop didn't take effect: could not reach the Bot.");
         }
@@ -136,7 +136,7 @@ export function useBotMutations(
       ...policy,
       mutationFn(readSeq: number) {
         requireLive();
-        return markBotRead(transport, botId, readSeq, mutationSignal?.(10_000));
+        return markBotRead(rpc, botId, readSeq, mutationSignal?.(10_000));
       },
       onSuccess: (response) => write(response.bot),
     }),
@@ -144,7 +144,7 @@ export function useBotMutations(
       ...policy,
       mutationFn(request: Omit<UpdateBotRequest, "botId">) {
         requireLive();
-        return updateBot(transport, { botId, ...request }, mutationSignal?.(20_000));
+        return updateBot(rpc, { botId, ...request }, mutationSignal?.(20_000));
       },
       onSuccess: (response) => write(response.bot),
     }),
@@ -152,7 +152,7 @@ export function useBotMutations(
       ...policy,
       mutationFn({ kind, content }: SaveDocumentInput) {
         requireLive();
-        return saveBotDocument(transport, botId, kind, content, mutationSignal?.(20_000));
+        return saveBotDocument(rpc, botId, kind, content, mutationSignal?.(20_000));
       },
       onSuccess: (response) =>
         write(response.bot, (view) => ({
@@ -167,7 +167,7 @@ export function useBotMutations(
       ...policy,
       mutationFn() {
         requireLive();
-        return deleteBot(transport, botId, mutationSignal?.(20_000));
+        return deleteBot(rpc, botId, mutationSignal?.(20_000));
       },
       onSuccess() {
         if (!current()) return;
@@ -193,7 +193,7 @@ export function useBotMutations(
       ...policy,
       mutationFn(input: CorrectionInput) {
         requireLive();
-        return correctDelegatedAnswer(transport, { botId, ...input }, mutationSignal?.(25_000));
+        return correctDelegatedAnswer(rpc, { botId, ...input }, mutationSignal?.(25_000));
       },
       onSuccess: (response) =>
         write(response.bot, (view) => ({
@@ -209,7 +209,7 @@ export function useBotMutations(
       ...policy,
       mutationFn(input: Omit<UpdateBotPolicyRequest, "botId">) {
         requireLive();
-        return updateBotPolicy(transport, { botId, ...input }, mutationSignal?.(20_000));
+        return updateBotPolicy(rpc, { botId, ...input }, mutationSignal?.(20_000));
       },
       onSuccess: (response) => write(response.bot),
     }),

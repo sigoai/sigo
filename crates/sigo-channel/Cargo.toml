@@ -1,24 +1,27 @@
 [package]
 name = "sigo-channel"
-description = "Sigo Secure channel (Noise NK P-256, mux, and ADR-0072 RPC framing)."
+description = "Sigo Secure channel (Noise NK P-256 handshake and mux transport)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
 [dependencies]
-aws-lc-rs = "1"
-bytes = "1"
-flate2 = "1"
-prost = "0.14"
-thiserror = "2"
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+aws-lc-rs.workspace = true
+flate2.workspace = true
+sigo-types.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+zeroize.workspace = true
+tokio-util.workspace = true
 
 [dev-dependencies]
-hex = "0.4"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["full", "test-util"] }
+hex.workspace = true
+proptest.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["full", "test-util"] }
 
 [lints]
 workspace = true

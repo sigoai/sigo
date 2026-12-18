@@ -81,7 +81,7 @@ describe("file.read classification, limits, and safety", () => {
       resolveTerminal: async () => ({ cwd: dir, isRemoteMachine: false }),
     });
     const root = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
 
@@ -148,7 +148,7 @@ describe("file.read classification, limits, and safety", () => {
       resolveTerminal: async () => ({ cwd: dir, isRemoteMachine: false }),
     });
     const root = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
 
@@ -178,7 +178,7 @@ describe("file.read classification, limits, and safety", () => {
       resolveTerminal: async () => ({ cwd: dir, isRemoteMachine: false }),
     });
     const root = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
 
@@ -204,7 +204,7 @@ describe("file.read classification, limits, and safety", () => {
       resolveTerminal: async () => ({ cwd: dir, isRemoteMachine: false }),
     });
     const root = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
 
@@ -281,7 +281,7 @@ describe("FilesChannelSession file.read streaming", () => {
       encodeFilesFrame({
         id: 1,
         op: "root.open",
-        reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       }),
     );
     await expect
@@ -352,7 +352,7 @@ describe("FilesChannelSession file.read streaming", () => {
       fileReadDeadlineMs: 40,
     });
     const root = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
 

@@ -5,11 +5,11 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use sigo_daemon::workspace_replica::projects::{
+use sigo_service_client::pat::generate_personal_access_token;
+use sigo_workspace_replica::{
     ProjectOverlay, WorkspaceProject, apply_project_overlay, create_workspace_project_from_payload,
     deleted_project_message, update_fields_from_payload,
 };
-use sigo_service_client::pat::generate_personal_access_token;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -425,7 +425,10 @@ fn run_sigo(
 
 #[test]
 fn project_cli_crud_delete_restore_errors_and_web_links() {
-    let pat = generate_personal_access_token();
+    let pat = generate_personal_access_token()
+        .unwrap()
+        .expose_secret()
+        .to_owned();
     let state = Arc::new(Mutex::new(MockServiceState {
         expected_pat: pat.clone(),
         account_id: "acct_owner".to_owned(),

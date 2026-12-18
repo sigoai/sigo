@@ -32,7 +32,7 @@ SIGO-195 requires clicking `+` once to land directly in a new Space with a runni
 ## Addendum 2026-12-17: undo for a close
 
 - `restore-closed` puts a closed pane or tab back. The client sends the Space as it was before the close, holding only the affected tab. The Host daemon asks core which terminals are still live, then writes the layout once with the usual version check. It keeps original IDs, weights, and unknown fields, and never shows a terminal twice. Replaying the same intent writes nothing.
-- The history belongs to the window that closed, not to the shared layout, so clients never undo each other's closes ([Design Decision 0152](../design/decisions/0152-close-keys-and-repeatable-undo.md)).
+- The history belongs to the window that closed, not to the shared layout, so clients never undo each other's closes ([Design Decision 0153](../design/decisions/0153-close-keys-and-repeatable-undo.md)).
 - Closing keeps the `sigo.name` label, so a terminal outside the layout keeps its name.
 - `close-pane` accepts the disposition `end-if-idle`. The Host daemon ends the terminal only when its own shell is at the prompt with no child process. A shell that looks busy is checked again for about a second, because one that just started still runs its startup commands. Otherwise it changes nothing and replies `needs_confirmation`. Core does not announce foreground changes, so this is checked on request instead of projected.
 - A Host daemon without these features rejects the request and changes nothing. The client then asks the user to update Sigo, or to confirm ending the terminal.

@@ -234,7 +234,7 @@ export function FilesRail({
     ? {
         environmentId: focusedTerminal.environmentId,
         coreId: focusedTerminal.coreId,
-        address: focusedTerminal.address,
+        terminalId: focusedTerminal.address,
       }
     : undefined;
   function openContextMenu(request: FilesTreeContextMenuRequest): void {

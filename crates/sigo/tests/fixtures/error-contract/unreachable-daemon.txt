@@ -1,0 +1,36 @@
+missing / status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"The running Computer service does not support this Sigo CLI. Update the Computer service.","next":"Update Sigo on this computer and restart the Computer service."}} | 
+missing / terminal-list | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
+missing / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+missing / workspace-use | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The Workspace replica is unavailable. Wait for the Computer service and retry.","next":"sigo daemon status"}} | 
+missing / open | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Computer service is not running.","next":"sigo daemon run"}} | 
+missing / api-status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The Computer service is not running.","next":"sigo daemon run"}} | 
+missing / computer-connect | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
+missing / computer-rename | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
+missing / terminal-list-human | 5 |  | Could not reach the Computer service.\nNext: sigo daemon run
+refused / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+refused / terminal-list | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
+refused / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+refused / workspace-use | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The Workspace replica is unavailable. Wait for the Computer service and retry.","next":"sigo daemon status"}} | 
+refused / open | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Computer service is not running.","next":"sigo daemon run"}} | 
+refused / api-status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"The Computer service is not running.","next":"sigo daemon run"}} | 
+refused / computer-connect | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
+refused / computer-rename | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
+refused / terminal-list-human | 5 |  | Could not reach the Computer service.\nNext: sigo daemon run
+insecure / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+insecure / terminal-list | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
+insecure / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+insecure / workspace-use | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
+insecure / open | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Computer service is not running.","next":"sigo daemon run"}} | 
+insecure / api-status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
+insecure / computer-connect | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
+insecure / computer-rename | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
+insecure / terminal-list-human | 5 |  | Could not reach the Computer service.\nNext: sigo daemon run
+not_a_daemon / status | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"Check the Computer service and retry sigo status."}} | 
+not_a_daemon / terminal-list | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not reach the Computer service.","next":"sigo daemon run"}} | 
+not_a_daemon / explainer-list | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not reach the Computer service.","next":"sigo status"}} | 
+not_a_daemon / workspace-use | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not read the local Workspace replica.","next":"sigo status"}} | 
+not_a_daemon / open | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Computer service is not running.","next":"sigo daemon run"}} | 
+not_a_daemon / api-status | 1 | {"schemaVersion":1,"type":"error","error":{"code":"failed","message":"Could not confirm a valid procedure reply.","next":"Check the Computer service with sigo status."}} | 
+not_a_daemon / computer-connect | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
+not_a_daemon / computer-rename | 5 | {"schemaVersion":1,"type":"error","error":{"code":"computer_offline","message":"Could not confirm the request with the local Computer service.","next":"sigo status"}} | 
+not_a_daemon / terminal-list-human | 5 |  | Could not reach the Computer service.\nNext: sigo daemon run

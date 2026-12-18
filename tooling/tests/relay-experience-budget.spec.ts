@@ -6,21 +6,14 @@ import { arch, cpus, platform, release } from "node:os";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import {
-  ENVIRONMENT_STREAM_PATH,
-  environmentStreamEventSchema,
-} from "../../contexts/environment/src/contract.ts";
-import { parseLayoutViews } from "../../contexts/layout/src/client.ts";
-import {
-  readTopicFrames,
-  valueTopic,
-  type TopicState,
-} from "../../contexts/relay/src/channel-client.ts";
+import { environmentTopic } from "../../contexts/environment/src/client.ts";
+import { environmentStreamEventSchema } from "../../contexts/environment/src/contract.ts";
+import { layoutsTopic, parseLayoutViews } from "../../contexts/layout/src/client.ts";
+import { type TopicState } from "../../contexts/relay/src/channel-client.ts";
 import { bootstrapGrantPath } from "../../contexts/relay/src/contract.ts";
-import {
-  TERMINAL_PREVIEWS_PATH,
-  terminalPreviewKey,
-} from "../../contexts/terminals/src/contract.ts";
+import { terminalPreviewsTopic } from "../../contexts/terminals/src/client.ts";
+import { terminalPreviewKey } from "../../contexts/terminals/src/contract.ts";
+import { TerminalDirectoryService } from "../../packages/daemon-protocol/src/index.ts";
 import { signInAs, startAccountWebHost } from "./account-fixture.ts";
 import { captureScreen, coreRpc, layoutRpc, seedSinglePaneSpace } from "./core-fixture.ts";
 import { createDevice } from "./environment-client.ts";
@@ -456,7 +449,7 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
       try {
         let projection: TopicState<unknown> | undefined;
         off.push(
-          client.subscribe(id, valueTopic(ENVIRONMENT_STREAM_PATH), (state) => {
+          client.subscribe(id, environmentTopic, (state) => {
             projection = state;
           }),
         );
@@ -464,18 +457,21 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
         const event = environmentStreamEventSchema.parse(projection?.value);
         if (event.kind !== "snapshot") throw new Error("Expected Environment snapshot.");
         const core = event.directory.cores[0]?.coreId;
-        if (!core || !event.directory.cores[0]?.terminals.some(({ address }) => address === "t7"))
+        if (
+          !core ||
+          !event.directory.cores[0]?.terminals.some(({ terminalId: address }) => address === "t7")
+        )
           throw new Error("Isolated core or terminal catalog unavailable.");
         const previewKey = terminalPreviewKey(core, "t7");
         const previewText = () =>
           z.record(z.string(), z.string()).parse(previews?.value)[previewKey];
         let previews: TopicState<unknown> | undefined;
         const previewParameters = {
-          references: [{ environmentId: id, coreId: core, address: "t7" }],
+          references: [{ environmentId: id, coreId: core, terminalId: "t7" }],
           lines: 40,
         };
         off.push(
-          client.subscribe(id, valueTopic(TERMINAL_PREVIEWS_PATH, previewParameters), (state) => {
+          client.subscribe(id, terminalPreviewsTopic(previewParameters), (state) => {
             previews = state;
           }),
         );
@@ -483,7 +479,7 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
         await expect.poll(previewText).toContain("KEYS[");
         let layout: TopicState<unknown> | undefined;
         off.push(
-          client.subscribe(id, valueTopic("/api/layout/watch", { coreIds: [core] }), (state) => {
+          client.subscribe(id, layoutsTopic([core]), (state) => {
             layout = state;
           }),
         );
@@ -576,7 +572,7 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
             return (
               current.kind === "snapshot" &&
               current.directory.cores.some(({ terminals }) =>
-                terminals.some((terminal) => terminal.address === address),
+                terminals.some((terminal) => terminal.terminalId === address),
               )
             );
           })
@@ -590,25 +586,32 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
         const changedBytes = changedFlight.toBrowser;
         expect(changedBytes).toBeLessThan(initialBytes / 2);
 
-        const read = await client.openRequest(id, TERMINAL_PREVIEWS_PATH, {
-          ...previewParameters,
-          subscription: true,
-          cursor: before.previews,
-        });
-        const previewFrames = readTopicFrames(read.body);
+        const previewStream = client.rpc.serverStream(
+          TerminalDirectoryService.method.streamTerminalPreviews,
+          {
+            references: previewParameters.references,
+            lines: previewParameters.lines,
+            resumeCursor: before.previews,
+          },
+        );
+        const previewFrames = previewStream[Symbol.asyncIterator]();
         try {
-          expect(read.head.status).toBe(200);
-          expect((await previewFrames.next()).value).toMatchObject({
-            kind: "changes",
-            from: before.previews,
-            cursor: previews?.cursor,
+          const first = await previewFrames.next();
+          expect(first.done).toBe(false);
+          expect(first.value?.event.case).toBe("delta");
+          expect(first.value?.cursor).toMatchObject({
+            generation: previews?.cursor?.generation,
+            seq: previews?.cursor?.seq,
           });
-          expect((await previewFrames.next()).value).toEqual({
-            kind: "caught-up",
-            cursor: previews?.cursor,
+          const second = await previewFrames.next();
+          expect(second.done).toBe(false);
+          expect(second.value?.event.case).toBe("caughtUp");
+          expect(second.value?.cursor).toMatchObject({
+            generation: previews?.cursor?.generation,
+            seq: previews?.cursor?.seq,
           });
         } finally {
-          await previewFrames.return(undefined);
+          await previewFrames.return?.(undefined);
         }
 
         await restartDestination(to);

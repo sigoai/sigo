@@ -11,10 +11,9 @@ use herdr_client::types::{
 };
 
 use super::CORE_TIMEOUT;
-use crate::agent_context::is_bot_owned_terminal;
-use crate::conversations::adapter::{AdapterPaths, ResolvedConversation, TerminalFacts};
-use crate::conversations::{CLAUDE_CODE_APP, CODEX_APP};
-use crate::rpc_server::DaemonRpcState;
+use crate::explainer_follow_ups::ExplainerDeps;
+use sigo_conversations::{CLAUDE_CODE_APP, CODEX_APP, ResolvedConversation, TerminalFacts};
+use sigo_inbox::is_bot_owned_terminal;
 
 const SEND_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -62,7 +61,7 @@ pub(super) fn is_bot_lineage(address: &str, terminals: &[Terminal]) -> bool {
 }
 
 pub(super) async fn verify_live_original_conversation(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     core_id: &str,
     address: &str,
     expected_created_at: Option<u64>,
@@ -116,9 +115,8 @@ pub(super) async fn verify_live_original_conversation(
         return LiveOriginalLookup::Unavailable;
     }
     let facts = TerminalFacts::from_local_terminal(term, true);
-    let paths = AdapterPaths::for_state_dir(&state.state_dir);
-    let ResolvedConversation::Open(resolved) = state.chat_adapters.resolve(&facts, &paths).await
-    else {
+    let catalog = crate::conversations_port::catalog(&state.conversations());
+    let ResolvedConversation::Open(resolved) = catalog.resolve_chat(&facts).await else {
         return LiveOriginalLookup::Unavailable;
     };
     if resolved.conversation_id != expected_conversation_id {
@@ -132,7 +130,7 @@ pub(super) async fn verify_live_original_conversation(
 }
 
 pub(super) async fn inspect_original_delivery(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     core_id: &str,
     address: &str,
     expected_created_at: Option<u64>,
@@ -282,7 +280,7 @@ fn is_known_placeholder(agent: &str, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agents::inbox::BOT_OWNED_TERMINAL_LABEL;
+    use sigo_inbox::BOT_OWNED_TERMINAL_LABEL;
 
     fn sample_terminal(
         address: &str,

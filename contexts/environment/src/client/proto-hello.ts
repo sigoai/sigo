@@ -1,10 +1,9 @@
 import {
   createDaemonRpcClient,
+  DOMAIN_CODES,
   EnvironmentService,
   isDaemonRpcError,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcClient,
   type HelloResponse,
 } from "@sigo/daemon-protocol";
@@ -33,10 +32,10 @@ export class InvalidProtoHelloError extends Error {
 export function mapHelloRpcError(error: unknown): never {
   if (isDaemonRpcError(error)) {
     const daemonVersion = error.details["daemon_version"] || undefined;
-    if (error.domainCode === UPDATE_CLIENT_DOMAIN_CODE) {
+    if (error.domainCode === DOMAIN_CODES.UPDATE_CLIENT) {
       throw new EnvironmentUpdateRequired("update_client", daemonVersion);
     }
-    if (error.domainCode === UPDATE_DAEMON_DOMAIN_CODE) {
+    if (error.domainCode === DOMAIN_CODES.UPDATE_DAEMON) {
       throw new EnvironmentUpdateRequired("update_daemon", daemonVersion);
     }
     if (error.status === StatusCode.UNIMPLEMENTED) {
@@ -133,8 +132,8 @@ export async function requestProtoEnvironmentHello(
   }
 }
 
+export { decodeProtoAccountLinkStatus } from "./proto-access-mappers.ts";
 export {
-  CORE_UNAVAILABLE_DOMAIN_CODE,
   decodeProtoEnvironmentDirectory,
   decodeProtoEnvironmentStreamEvent,
   openProtoEnvironmentStream,

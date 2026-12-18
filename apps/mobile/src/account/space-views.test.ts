@@ -20,8 +20,8 @@ const directory: TerminalDirectory = {
       coreId: "core-a",
       name: "default",
       terminals: [
-        { address: "t1", name: "编辑器", title: "", state: "live", cwd: "/Users/z/repos/sigo" },
-        { address: "t2", name: null, title: "日志", state: "finished" },
+        { terminalId: "t1", name: "编辑器", title: "", state: "live", cwd: "/Users/z/repos/sigo" },
+        { terminalId: "t2", name: null, title: "日志", state: "finished" },
       ],
     },
   ],
@@ -132,7 +132,7 @@ describe("spaceTabs", () => {
             host: null,
             version: "0.1.16",
           },
-          terminals: [{ address: "t1", name: "远端 shell", title: "", state: "live" }],
+          terminals: [{ terminalId: "t1", name: "远端 shell", title: "", state: "live" }],
         },
       ],
     };
@@ -329,9 +329,9 @@ describe("unplacedTerminals", () => {
           coreId: "core-a",
           name: "default",
           terminals: [
-            { address: "t1", name: "已放入 Space", title: "", state: "live" },
-            { address: "t2", name: "临时", title: "", state: "live" },
-            { address: "t3", name: "已结束", title: "", state: "finished" },
+            { terminalId: "t1", name: "已放入 Space", title: "", state: "live" },
+            { terminalId: "t2", name: "临时", title: "", state: "live" },
+            { terminalId: "t3", name: "已结束", title: "", state: "finished" },
           ],
         },
       ],
@@ -356,7 +356,7 @@ describe("unplacedTerminals", () => {
       },
     };
     expect(
-      unplacedTerminals(directory, [onePaneLayout]).map(({ terminal }) => terminal.address),
+      unplacedTerminals(directory, [onePaneLayout]).map(({ terminal }) => terminal.terminalId),
     ).toEqual(["t2"]);
     expect(unplacedTerminals(directory, [undefined])).toEqual([]);
   });

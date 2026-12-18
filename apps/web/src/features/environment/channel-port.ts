@@ -5,7 +5,7 @@ import {
   isAccountToken,
   topicCursorSchema,
 } from "@sigo/relay/contract";
-import { terminalInboxSchema } from "@sigo/terminals/contract";
+import { terminalInboxSchema, terminalPreviewsRequestSchema } from "@sigo/terminals/contract";
 import { z } from "zod";
 
 export const channelScopeSchema = z.object({
@@ -36,10 +36,6 @@ export const prioritySchema = z.enum([
   "background-terminal",
   "bulk",
 ]);
-const route = z
-  .string()
-  .max(512)
-  .regex(/^\/api\/[a-z0-9/_-]+$/);
 export const reviewSchema = z.object({
   code: z.string(),
   expiresAt: z.number().int(),
@@ -60,13 +56,9 @@ export const operationInput = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("send"), bytes: transferredBytes }),
 ]);
 export const operationOutput = z.discriminatedUnion("kind", [
-  z.object({
-    kind: z.literal("head"),
-    status: z.number().int().min(200).max(599),
-    headers: z.record(z.string(), z.string()),
-  }),
+  z.object({ kind: z.literal("open") }),
   z.object({ kind: z.literal("data"), bytes: transferredBytes }),
-  z.object({ kind: z.enum(["end", "sent"]) }),
+  z.object({ kind: z.literal("end") }),
   z.object({
     kind: z.literal("error"),
     error: z.enum([
@@ -111,11 +103,24 @@ const credentialSchema = z.object({
 });
 export type CarrierCredential = z.infer<typeof credentialSchema>;
 
-const valueTopicTarget = z.discriminatedUnion("path", [
-  z.object({ path: z.literal("/api/environment/stream") }),
+/**
+ * Protobuf method of each subscription that tabs share, besides the Inbox that every tab follows.
+ * Literals, so a target's method selects the type of its parameters; a test compares them to the descriptors.
+ */
+export const ENVIRONMENT_TOPIC = "/sigo.environment.v1.EnvironmentStreamService/StreamEnvironment";
+export const LAYOUTS_TOPIC = "/sigo.layout.v1.LayoutService/WatchLayout";
+export const TERMINAL_PREVIEWS_TOPIC =
+  "/sigo.terminals.v1.TerminalDirectoryService/StreamTerminalPreviews";
+
+const valueTopicTarget = z.discriminatedUnion("method", [
+  z.object({ method: z.literal(ENVIRONMENT_TOPIC) }),
   z.object({
-    path: z.literal("/api/layout/watch"),
-    coreIds: z.array(z.string().min(1).max(256)).min(1).max(64),
+    method: z.literal(LAYOUTS_TOPIC),
+    params: z.object({ coreIds: z.array(z.string().min(1).max(256)).min(1).max(64) }),
+  }),
+  z.object({
+    method: z.literal(TERMINAL_PREVIEWS_TOPIC),
+    params: terminalPreviewsRequestSchema,
   }),
 ]);
 export type ValueTopicTarget = z.infer<typeof valueTopicTarget>;
@@ -145,17 +150,8 @@ export const channelPortInputSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.enum(["detach", "probe", "retire"]), id }),
   z.object({ kind: z.literal("cancel-approval"), id, request: id }),
   z.object({
-    kind: z.literal("request"),
+    kind: z.literal("terminal-records"),
     id,
-    path: route,
-    body: z.unknown(),
-    priority: prioritySchema,
-  }),
-  z.object({
-    kind: z.literal("upgrade"),
-    id,
-    path: route,
-    priority: prioritySchema,
     maxMessageBytes: z
       .number()
       .int()
@@ -169,13 +165,7 @@ export const channelPortInputSchema = z.discriminatedUnion("kind", [
     compressible: z.boolean().optional(),
     metadata: z.array(z.number().int().min(0).max(255)).max(4096).optional(),
   }),
-  z.object({
-    kind: z.literal("local-carrier"),
-    id,
-    request: id,
-    origin: z.url().optional(),
-    updateRequired: z.boolean().optional(),
-  }),
+  z.object({ kind: z.literal("local-carrier"), id, request: id }),
   z.object({ kind: z.literal("grant"), id, request: id, grant: z.string().optional() }),
   z.object({
     kind: z.literal("credentials"),

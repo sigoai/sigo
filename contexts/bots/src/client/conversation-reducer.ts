@@ -12,7 +12,7 @@ import type {
   GetBotResponse,
 } from "../contract.ts";
 
-/** Pure reducer state for a Bot conversation subscribed to `/api/bots/stream`. */
+/** Pure reducer state for a Bot conversation subscribed to `BotsService/StreamBots`. */
 export interface BotConversationViewState {
   readonly bot: BotSummary | undefined;
   readonly items: readonly BotConversationItem[];

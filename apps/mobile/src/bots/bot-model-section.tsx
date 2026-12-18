@@ -16,7 +16,6 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Alert, Text, View } from "react-native";
 
-import { createMobileBotTransport } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import { Button, useSheet } from "../ui/index.ts";
 import { AddProviderSheet } from "./add-provider/index.ts";
@@ -52,9 +51,10 @@ export function BotModelSection({
   readonly onOpenTerminal: (reference: TerminalReference, title?: string) => void;
 }) {
   const connection = relayConnectionFor(service, environmentId);
-  const transport = createMobileBotTransport(connection);
-  const overviewQuery = useQuery(modelAccessOverviewQueryOptions(connection.id, transport, botId));
-  const { updateSlots } = useModelAccessMutations(connection.id, transport);
+  const overviewQuery = useQuery(
+    modelAccessOverviewQueryOptions(connection.id, connection.rpc, botId),
+  );
+  const { updateSlots } = useModelAccessMutations(connection.id, connection.rpc);
   const signIn = useCodingPlanSignIn(service, environmentId, computerLabel, onOpenTerminal);
   const addProviderSheet = useSheet();
   const [addProviderTarget, setAddProviderTarget] = useState<{
@@ -186,7 +186,7 @@ export function useCodingPlanSignIn(
   onOpenTerminal: (reference: TerminalReference, title?: string) => void,
 ) {
   const connection = relayConnectionFor(service, environmentId);
-  const { signIn } = useModelAccessMutations(connection.id, createMobileBotTransport(connection));
+  const { signIn } = useModelAccessMutations(connection.id, connection.rpc);
   return {
     pending: signIn.isPending,
     start(codingPlan: CliSubscriptionKind) {

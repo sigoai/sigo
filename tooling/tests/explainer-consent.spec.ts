@@ -35,7 +35,7 @@ test("asks before the first Explainer without disturbing terminal input", async 
     const state = join(root, "state");
     // A linked Account is sufficient for a local approval; no Service credential is needed to decline.
     {
-      using db = new DatabaseSync(join(state, "environment.sqlite"));
+      using db = new DatabaseSync(join(state, "environment.sqlite"), { timeout: 5000 });
       db.exec(`
         CREATE TABLE IF NOT EXISTS environment (
           singleton INTEGER PRIMARY KEY, id TEXT NOT NULL

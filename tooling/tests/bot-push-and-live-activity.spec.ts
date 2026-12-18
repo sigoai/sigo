@@ -221,7 +221,7 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       }
 
       // 1. Create Bot and trigger a real DecisionCard (Error card via failing coding plan).
-      const created = await createBot(comp.botTransport, {
+      const created = await createBot(comp.rpc, {
         name: "AlertSentinel",
         preset: "blank",
         runtime: "local",
@@ -229,43 +229,43 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       });
       const botId = created.bot.id;
 
-      await sendBotMessage(comp.botTransport, {
+      await sendBotMessage(comp.rpc, {
         botId,
         text: "SECRET_PROMPT_CHECK_BILLING",
         operationId: "op-fail-card-1",
       });
-      await waitForBotIdle(comp.botTransport, botId);
+      await waitForBotIdle(comp.rpc, botId);
 
-      const detailAfterFail = await getBot(comp.botTransport, botId);
+      const detailAfterFail = await getBot(comp.rpc, botId);
       const pendingCard = detailAfterFail.decisionCards.find((c) => c.status === "pending");
       expect(pendingCard).toBeTruthy();
 
       // 2. Create a Routine and fire it twice (first pushes, second suppressed by cooldown).
-      const routine = await createRoutine(comp.routineTransport, {
+      const routine = await createRoutine(comp.rpc, {
         botId,
         name: "Nightly Billing Audit",
         trigger: { kind: "schedule", scheduleKind: "interval", intervalMs: 3_600_000 },
         instructions: "Check billing anomalies.",
         cooldownMs: 300_000,
       });
-      const runFirst = await runRoutineNow(comp.routineTransport, {
+      const runFirst = await runRoutineNow(comp.rpc, {
         routineId: routine.routine.id,
         triggerSummary: "Scheduled check",
       });
       expect(runFirst.executed).toBe(true);
-      const runSecond = await runRoutineNow(comp.routineTransport, {
+      const runSecond = await runRoutineNow(comp.rpc, {
         routineId: routine.routine.id,
         triggerSummary: "Cooldown check",
       });
       expect(runSecond.executed).toBe(true);
 
       // 3. Mark a BotTask `needs_you` so Live Activity reflects waiting Bot work.
-      const task = await createBotTask(comp.botTransport, {
+      const task = await createBotTask(comp.rpc, {
         botId,
         title: "Review billing patch",
         startSession: false,
       });
-      await updateBotTask(comp.botTransport, {
+      await updateBotTask(comp.rpc, {
         botId,
         taskId: task.task.id,
         action: "set_status",
@@ -316,7 +316,7 @@ test.describe("Bot DecisionCard and Routine hit push alerts + iOS Live Activity 
       }
 
       // Muting the Bot withdraws previously delivered active alerts ("handled").
-      await setBotRoutineMute(comp.routineTransport, { botId, muted: true });
+      await setBotRoutineMute(comp.rpc, { botId, muted: true });
       await expect
         .poll(() => pushedAlerts.map(decryptPush).some((d) => d.state === "handled"), {
           timeout: 15_000,

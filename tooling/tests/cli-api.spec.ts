@@ -168,18 +168,22 @@ test("compiled API uses the authenticated native daemon and streams validated re
       schemaVersion: 1,
       type: "api_result",
       procedure: "/sigo.terminals.v1.WorkbenchService/GetCatalog",
-      result: { targets: [expect.anything()] },
+      result: { catalog: { targets: [expect.anything()] } },
     });
-    const { result: catalog } = z
+    const {
+      result: { catalog },
+    } = z
       .object({
         result: z.object({
-          environmentId: z.string(),
-          targets: z.array(
-            z.object({
-              id: z.string(),
-              terminals: z.array(z.object({ name: z.string(), address: z.string() })),
-            }),
-          ),
+          catalog: z.object({
+            environmentId: z.string(),
+            targets: z.array(
+              z.object({
+                id: z.string(),
+                terminals: z.array(z.object({ name: z.string(), terminalId: z.string() })),
+              }),
+            ),
+          }),
         }),
       })
       .parse(JSON.parse(workbench.stdout));
@@ -193,7 +197,7 @@ test("compiled API uses the authenticated native daemon and streams validated re
         reference: {
           environmentId: catalog.environmentId,
           coreId: target.id,
-          address: terminal.address,
+          terminalId: terminal.terminalId,
         },
         lines: 0,
       }),
@@ -210,12 +214,12 @@ test("compiled API uses the authenticated native daemon and streams validated re
       reference: {
         environmentId: catalog.environmentId,
         coreId: target.id,
-        address: terminal.address,
+        terminalId: terminal.terminalId,
       },
       argv: ["/bin/sh", "-c", "printf '%s' compiled-api-output; exit 12"],
       timeoutSeconds: 10,
     });
-    const unconfirmedExec = request("/sigo.terminal.v1.TerminalService/ExecProgram", execBody);
+    const unconfirmedExec = request("/sigo.terminals.v1.TerminalService/ExecProgram", execBody);
     expect(unconfirmedExec.code, unconfirmedExec.output).toBe(2);
     expect(JSON.parse(unconfirmedExec.stdout)).toMatchObject({
       schemaVersion: 1,
@@ -223,12 +227,12 @@ test("compiled API uses the authenticated native daemon and streams validated re
       error: { code: "usage" },
     });
 
-    const executed = request("/sigo.terminal.v1.TerminalService/ExecProgram", execBody, ["--yes"]);
+    const executed = request("/sigo.terminals.v1.TerminalService/ExecProgram", execBody, ["--yes"]);
     expect(executed.code, executed.output).toBe(0);
     expect(JSON.parse(executed.stdout)).toMatchObject({
       schemaVersion: 1,
       type: "api_result",
-      procedure: "/sigo.terminal.v1.TerminalService/ExecProgram",
+      procedure: "/sigo.terminals.v1.TerminalService/ExecProgram",
       result: {
         stdout: "Y29tcGlsZWQtYXBpLW91dHB1dA==",
         hasExitCode: true,
@@ -245,18 +249,18 @@ test("compiled API uses the authenticated native daemon and streams validated re
       result: { core: { state: "CORE_HEALTH_STATE_REACHABLE" } },
     });
 
-    const devices = request("/sigo.environment.v1.ComputerService/ListLocalDevices");
+    const devices = request("/sigo.access.v1.OwnerAccessService/ListOwnerDevices");
     expect(devices.code, devices.output).toBe(0);
     expect(JSON.parse(devices.stdout)).toMatchObject({
       schemaVersion: 1,
       type: "api_result",
-      procedure: "/sigo.environment.v1.ComputerService/ListLocalDevices",
+      procedure: "/sigo.access.v1.OwnerAccessService/ListOwnerDevices",
       result: { devices: [] },
     });
 
     const unconfirmedMutate = request(
-      "/sigo.environment.v1.ComputerService/MutateComputer",
-      '{"action":"rename","name":"renamed"}',
+      "/sigo.environment.v1.EnvironmentService/MutateEnvironment",
+      '{"action":"ENVIRONMENT_MUTATION_ACTION_RENAME","name":"renamed"}',
     );
     expect(unconfirmedMutate.code, unconfirmedMutate.output).toBe(2);
 

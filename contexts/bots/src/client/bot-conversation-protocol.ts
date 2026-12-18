@@ -1,7 +1,5 @@
 import {
-  BOT_API_PATHS,
   BOT_CONVERSATION_PROTOCOL_VERSION,
-  BOT_CONVERSATION_VERSION_MISMATCH,
   botReadArchivePagePlaintextSchema,
   botReadSnapshotPlaintextSchema,
   type BotReadArchivePagePlaintext,
@@ -29,20 +27,6 @@ export class BotConversationError extends Error {
     super(messages[kind], { cause });
     this.kind = kind;
   }
-}
-
-/** Only a stable rejection from a conversation endpoint can establish that a Bot is missing. */
-export function botConversationRejection(
-  path: string,
-  status: number,
-  code: unknown,
-): BotConversationError | undefined {
-  if (path !== BOT_API_PATHS.get && path !== BOT_API_PATHS.stream) return undefined;
-  if (status === 409 && code === BOT_CONVERSATION_VERSION_MISMATCH) {
-    return new BotConversationError("unsupported_version");
-  }
-  if (status === 404 && code === "bot_not_found") return new BotConversationError("not_found");
-  return undefined;
 }
 
 export function requireBotConversationVersion(

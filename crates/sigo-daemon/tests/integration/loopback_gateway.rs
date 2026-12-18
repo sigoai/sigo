@@ -8,25 +8,25 @@ use futures_util::{SinkExt, StreamExt};
 use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
 };
-use sigo_channel::error::{MuxError, RpcError};
-use sigo_channel::rpc::{RpcCallOptions, RpcClient, StatusCode};
+use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::client::LocalDaemonClient;
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::loopback::{
-    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, LOCAL_CREDENTIAL_FILE,
-    LOCAL_OWNER_KEY_FILE, issue_local_owner_token, now_unix_ms, read_local_owner_info,
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
+use sigo_host_core::{
+    LOCAL_CREDENTIAL_FILE, LOCAL_OWNER_KEY_FILE, issue_local_owner_token, read_local_owner_info,
 };
-use sigo_protocol::conversations::v1::{GetCallerContextRequest, GetCallerContextResponse};
+const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
+const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
+const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
+use sigo_host_core::{EnvironmentStore, LocalDaemonClient, ensure_private_socket_dir};
+use sigo_protocol::conversations::v1::{ConversationsServiceClient, GetCallerContextRequest};
+use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, StreamEnvironmentRequest,
-    StreamEnvironmentResponse,
+    StreamEnvironmentResponse, environment_stream_service::methods as env_stream_methods,
 };
-use sigo_protocol::{
-    DOMAIN_CODE_CORE_UNAVAILABLE, METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-    METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STREAM,
-};
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
+use sigo_types::error::codes;
+use sigo_types::time::Clock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -158,13 +158,14 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
             sockets: vec![root.join("missing-core.sock")],
         },
         handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     };
 
     let daemon1 = match start_daemon(start_opts(state.clone())).await {
-        StartOutcome::Started(d) => d,
-        StartOutcome::AlreadyRunning(h) => panic!("daemon1 already running: {h:?}"),
-        StartOutcome::Failed { code, message, .. } => {
+        DaemonRestartOutcome::Started(d) => d,
+        DaemonRestartOutcome::AlreadyRunning(h) => panic!("daemon1 already running: {h:?}"),
+        DaemonRestartOutcome::Failed { code, message, .. } => {
             panic!("daemon1 failed ({code}): {message}")
         }
     };
@@ -227,16 +228,45 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     // 5. Single-use token redemption succeeds once, fails on replay.
     let cred = read_local_owner_info(&state).expect("local-credential.json must exist");
     assert_eq!(cred.origin, daemon1.origin);
-    let token = issue_local_owner_token(&cred.secret, now_unix_ms());
-    let (status, headers, body) = redeem_token_http(port1, &daemon1.origin, &token).await;
+    let token = issue_local_owner_token(
+        cred.secret.expose_secret(),
+        sigo_types::time::SystemClock.now().0 as u64,
+    );
+    let (status, headers, body) =
+        redeem_token_http(port1, &daemon1.origin, token.expose_secret()).await;
     assert_eq!(status, 200, "body={body}");
     assert!(headers.contains("HttpOnly"));
     assert!(headers.contains("SameSite=Strict"));
     let cookie = extract_cookie_pair(&headers).expect("Set-Cookie missing");
     assert!(cookie.starts_with("sigo_local_"));
 
-    let (replay_status, _, _) = redeem_token_http(port1, &daemon1.origin, &token).await;
+    let (replay_status, _, _) =
+        redeem_token_http(port1, &daemon1.origin, token.expose_secret()).await;
     assert_eq!(replay_status, 403);
+
+    // 5b. Retired loopback JSON `POST /api/*` routes return 404 even with a valid owner cookie.
+    for retired in [
+        "/api/environment",
+        "/api/local/environment",
+        "/api/local/link-status",
+        "/api/local/link",
+        "/api/local/core/status",
+        "/api/local/core/select",
+        "/api/local/core/log",
+        "/api/local/core/power",
+        "/api/local/daemon/status",
+        "/api/local/directory",
+    ] {
+        let (status, _, _) = raw_http(
+            port1,
+            &format!(
+                "POST {retired} HTTP/1.1\r\nHost: 127.0.0.1:{port1}\r\nOrigin: {}\r\nCookie: {cookie}\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}",
+                daemon1.origin
+            ),
+        )
+        .await;
+        assert_eq!(status, 404, "retired route {retired} must return 404");
+    }
 
     // 6. Authenticated WebSocket mux on `/api/channel/local` negotiates `Hello` and streams
     //    `StreamEnvironment` (`core_unavailable` when HC_SOCKET is missing).
@@ -269,7 +299,7 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     let client = RpcClient::new(session.clone());
     let hello: HelloResponse = client
         .unary(
-            METHOD_ENVIRONMENT_HELLO,
+            environment_service::methods::HELLO,
             &HelloRequest {
                 protocol_versions: vec![1],
                 app_version: "0.1.0".to_owned(),
@@ -292,12 +322,8 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
         "feature names must use hyphens to match environmentHelloSchema"
     );
 
-    let browser_context = client
-        .unary::<_, GetCallerContextResponse>(
-            METHOD_CONVERSATIONS_GET_CALLER_CONTEXT,
-            &GetCallerContextRequest {},
-            RpcCallOptions::default(),
-        )
+    let browser_context = ConversationsServiceClient::new(client.clone())
+        .get_caller_context(&GetCallerContextRequest {}, RpcCallOptions::default())
         .await
         .unwrap_err();
     assert!(matches!(
@@ -320,7 +346,10 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
 
     // StreamEnvironment returns Unavailable + core_unavailable when no core is reachable.
     let mut call = client
-        .open_call(METHOD_ENVIRONMENT_STREAM, RpcCallOptions::default())
+        .open_call(
+            env_stream_methods::STREAM_ENVIRONMENT,
+            RpcCallOptions::default(),
+        )
         .unwrap();
     call.send_request(&StreamEnvironmentRequest {
         resume_cursor: None,
@@ -339,7 +368,7 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
             ..
         } => {
             assert_eq!(status, StatusCode::Unavailable as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_CORE_UNAVAILABLE);
+            assert_eq!(domain_code, codes::CORE_UNAVAILABLE);
         }
         other => panic!("expected Unavailable/core_unavailable, got {other:?}"),
     }
@@ -351,7 +380,8 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     assert!(state.join(LOCAL_OWNER_KEY_FILE).is_file());
 
     // 8. Restart daemon2 on same state dir: old cookie remains valid (no sign-out!).
-    let StartOutcome::Started(daemon2) = start_daemon(start_opts(state.clone())).await else {
+    let DaemonRestartOutcome::Started(daemon2) = start_daemon(start_opts(state.clone())).await
+    else {
         panic!("expected daemon2 to start");
     };
     let port2: u16 = daemon2.origin.rsplit(':').next().unwrap().parse().unwrap();
@@ -371,7 +401,8 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
 
     // 9. Deleting local-owner.key rotates secret and invalidates old cookie on next start.
     fs::remove_file(state.join(LOCAL_OWNER_KEY_FILE)).unwrap();
-    let StartOutcome::Started(daemon3) = start_daemon(start_opts(state.clone())).await else {
+    let DaemonRestartOutcome::Started(daemon3) = start_daemon(start_opts(state.clone())).await
+    else {
         panic!("expected daemon3 to start");
     };
     let port3: u16 = daemon3.origin.rsplit(':').next().unwrap().parse().unwrap();
@@ -394,43 +425,30 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
 
 #[tokio::test]
 async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication() {
-    use sigo_daemon::daemon::ReplicaCredentialProvider;
-    use sigo_daemon::explainer_outbox::METHOD_SUBMIT_EXPLAINER_PUBLICATION;
-    use sigo_daemon::workspace_replica::StoredReplicaCredential;
+    use sigo_daemon::ReplicaCredentialProvider;
     use sigo_protocol::explainers::v1::{
         DecidePublicationConsentRequest, DecidePublicationConsentResponse,
         GetPublicationConsentRequest, GetPublicationConsentResponse, SubmitPublicationRequest,
         SubmitPublicationResponse, decide_publication_consent_request::Choice,
-        submit_publication_response::Outcome,
+        explainer_publication_service, submit_publication_response::Outcome,
     };
+    use sigo_workspace_replica::StoredReplicaCredential;
     use std::sync::Arc;
 
-    const CONSENT_PATH: &str =
-        "/sigo.explainers.v1.ExplainerPublicationService/GetPublicationConsent";
-    const DECIDE_PATH: &str =
-        "/sigo.explainers.v1.ExplainerPublicationService/DecidePublicationConsent";
+    const CONSENT_PATH: &str = explainer_publication_service::methods::GET_PUBLICATION_CONSENT;
+    const DECIDE_PATH: &str = explainer_publication_service::methods::DECIDE_PUBLICATION_CONSENT;
     let root = temp_dir("sigo-explainer-consent");
     let state = root.join("state");
-    sigo_daemon::paths::ensure_private_socket_dir(&state).unwrap();
+    ensure_private_socket_dir(&state).unwrap();
     let service_listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
         .await
         .unwrap();
     let service = format!("http://{}", service_listener.local_addr().unwrap());
-    sigo_daemon::account_link::load_or_create_environment_id(&state).unwrap();
-    let db = rusqlite::Connection::open(state.join("environment.sqlite")).unwrap();
-    db.execute_batch(
-        "CREATE TABLE account_link (
-             singleton INTEGER PRIMARY KEY, service TEXT NOT NULL, account_id TEXT NOT NULL,
-             linked_at INTEGER NOT NULL, unlinked_at INTEGER
-         );",
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO account_link VALUES (1, ?1, 'fixture-account', 1, NULL)",
-        [&service],
-    )
-    .unwrap();
-    drop(db);
+    let env_store = EnvironmentStore::new(&state);
+    env_store.load_or_create_environment_id().unwrap();
+    env_store
+        .save_account_link_at(&service, "fixture-account", 1, None, None)
+        .unwrap();
     let opts = DaemonOptions {
         state_dir: state.clone(),
         app_version: "0.1.0".to_owned(),
@@ -442,20 +460,21 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
             sockets: vec![state.join("missing-core.sock")],
         },
         handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: Some(ReplicaCredentialProvider(Arc::new(|_| {
             Some(StoredReplicaCredential {
                 account_id: "fixture-account".into(),
                 receipt_id: "fixture-receipt".into(),
-                bearer: "fixture-credential".into(),
+                bearer: "fixture-credential".to_owned().into(),
             })
         }))),
     };
     let daemon = match start_daemon(opts.clone()).await {
-        StartOutcome::Started(daemon) => daemon,
-        StartOutcome::Failed { code, .. } => {
+        DaemonRestartOutcome::Started(daemon) => daemon,
+        DaemonRestartOutcome::Failed { code, .. } => {
             panic!("Could not start isolated daemon fixture: {code}")
         }
-        StartOutcome::AlreadyRunning(_) => panic!("Isolated daemon was already running"),
+        DaemonRestartOutcome::AlreadyRunning(_) => panic!("Isolated daemon was already running"),
     };
     let native = LocalDaemonClient::connect(&state, Duration::from_secs(2))
         .await
@@ -472,7 +491,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
     let first: SubmitPublicationResponse = native
         .rpc()
         .unary(
-            METHOD_SUBMIT_EXPLAINER_PUBLICATION,
+            explainer_publication_service::methods::SUBMIT_PUBLICATION,
             &request,
             RpcCallOptions::default(),
         )
@@ -494,7 +513,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
 
     native.close();
     daemon.stop().await;
-    let StartOutcome::Started(restarted) = start_daemon(opts).await else {
+    let DaemonRestartOutcome::Started(restarted) = start_daemon(opts).await else {
         panic!("Could not restart isolated daemon fixture")
     };
     let port: u16 = restarted
@@ -505,8 +524,12 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
         .parse()
         .unwrap();
     let secret = read_local_owner_info(&state).unwrap();
-    let token = issue_local_owner_token(&secret.secret, now_unix_ms());
-    let (status, headers, _) = redeem_token_http(port, &restarted.origin, &token).await;
+    let token = issue_local_owner_token(
+        secret.secret.expose_secret(),
+        sigo_types::time::SystemClock.now().0 as u64,
+    );
+    let (status, headers, _) =
+        redeem_token_http(port, &restarted.origin, token.expose_secret()).await;
     assert_eq!(status, 200);
     let cookie = extract_cookie_pair(&headers).unwrap();
     let mut ws_req = format!("ws://127.0.0.1:{port}{LOCAL_CHANNEL_PATH}")
@@ -539,7 +562,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
         .unwrap();
     let pending = pending.pending.unwrap();
     assert_eq!(pending.title, "Private draft");
-    assert!(pending.terminal_address.is_none());
+    assert!(pending.terminal_id.is_none());
 
     let native = LocalDaemonClient::connect(&state, Duration::from_secs(2))
         .await
@@ -569,7 +592,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
     let second: SubmitPublicationResponse = native
         .rpc()
         .unary(
-            METHOD_SUBMIT_EXPLAINER_PUBLICATION,
+            explainer_publication_service::methods::SUBMIT_PUBLICATION,
             &request,
             RpcCallOptions::default(),
         )

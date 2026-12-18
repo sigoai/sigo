@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { expect, test as base, type Locator } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
@@ -100,8 +101,8 @@ for (const first of ["initial read", "topic publication"] as const) {
   }) => {
     const { entry, href } = inbox;
     const probe = await installApiProbe(page, {
-      initialHold: { path: "/api/layout" },
-      initialTopicHold: "/api/layout/watch",
+      initialHold: { path: LayoutService.method.readLayout.path },
+      initialTopicHold: LayoutService.method.watchLayout.path,
     });
     try {
       await page.goto(href);
@@ -165,7 +166,7 @@ test.describe("External layout changes after opening an Inbox entry", () => {
       await expect(
         page.getByRole("region", { name: "route-ask terminal" }).locator("textarea"),
       ).toBeFocused();
-      await probe.holdTopicState("/api/layout/watch");
+      await probe.holdTopicState(LayoutService.method.watchLayout.path);
       try {
         // Deliver a newer publication after holding a layout that still includes the target.
         const source = space("source", "Source", shell);

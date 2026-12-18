@@ -2,12 +2,17 @@ syntax = "proto3";
 
 package sigo.files.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/terminal.proto";
+
 // Files channel RPC service (ADR-0038, ADR-0039, ADR-0072, SIGO-844, SIGO-858, SIGO-859):
 // root resolution, terminal path resolution, directory listing, chunked streaming file reads,
 // live filesystem watch + agent write attribution, working-tree Git changes, structured unified diffs,
 // path-indexed streaming search, remote hc machine browsing + visibility-gated polling,
 // explicit cancellation, and immediate revocation teardown.
 service FilesService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc FilesHello(FilesHelloRequest) returns (FilesHelloResponse);
   rpc OpenRoot(OpenRootRequest) returns (OpenRootResponse);
   rpc OpenRootForFile(OpenRootForFileRequest) returns (OpenRootForFileResponse);
@@ -63,19 +68,13 @@ enum FilesTerminalResolveMode {
   FILES_TERMINAL_RESOLVE_MODE_OPEN = 2;
 }
 
-message FilesTerminalRef {
-  string environment_id = 1;
-  string core_id = 2;
-  string address = 3;
-}
-
 message FilesRootInfo {
   string handle = 1;
   string name = 2;
   FilesRootKind kind = 3;
   string branch = 4;
   bool has_branch = 5;
-  bool is_remote_machine = 6;
+  bool is_machine_target = 6;
   uint64 revision = 7 [jstype = JS_NUMBER];
   string root_path = 8;
   bool has_root_path = 9;
@@ -125,7 +124,7 @@ message FilesHelloResponse {
 }
 
 message OpenRootRequest {
-  FilesTerminalRef reference = 1;
+  sigo.terminals.v1.TerminalRef reference = 1;
   string operation_id = 2;
 }
 
@@ -157,7 +156,7 @@ message OpenRootForSpaceResponse {
 }
 
 message ResolveTerminalPathRequest {
-  FilesTerminalRef reference = 1;
+  sigo.terminals.v1.TerminalRef reference = 1;
   FilesTerminalPathTarget target = 2;
   FilesTerminalResolveMode mode = 3;
   string operation_id = 4;

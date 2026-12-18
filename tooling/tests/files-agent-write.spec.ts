@@ -142,7 +142,7 @@ async function findTerminalReference(
       return {
         environmentId: directory.environmentId,
         coreId: core.coreId,
-        address: terminal.address,
+        terminalId: terminal.terminalId,
       };
     }
   }

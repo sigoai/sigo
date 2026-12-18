@@ -1,7 +1,6 @@
 import { queryKeys } from "@sigo/state/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import type { z } from "zod";
 
 import { Button } from "../../ui/button.tsx";
 import { cn } from "../../ui/lib/utils.ts";
@@ -9,20 +8,20 @@ import { environmentKey, type EnvironmentClient } from "../environment/environme
 import { TERMINAL_TYPED } from "../workbench/terminal-typed.ts";
 import { ExplainerPublicationConsentCard } from "./explainer-publication-consent-card.tsx";
 import {
-  PUBLICATION_CONSENT_DECISION_PATH,
-  PUBLICATION_CONSENT_PATH,
-  publicationConsentSchema,
+  decidePublicationConsent,
+  readPublicationConsent,
   type ConsentChoice,
-} from "./explainer-publication-consent-proto.ts";
+  type PublicationConsent,
+} from "./explainer-publication-consent-rpc.ts";
 import { useExplainerCornerPlacement } from "./use-explainer-corner-placement.ts";
 
-type Pending = NonNullable<z.infer<typeof publicationConsentSchema>["pending"]>;
+type Pending = NonNullable<PublicationConsent["pending"]>;
 
 function queryKey(client: EnvironmentClient) {
   return queryKeys.environment(environmentKey(client.target), "publication-consent");
 }
 
-const noConsent: z.infer<typeof publicationConsentSchema> = {};
+const noConsent: PublicationConsent = {};
 
 export function useExplainerPublicationConsent(
   client: EnvironmentClient,
@@ -31,15 +30,7 @@ export function useExplainerPublicationConsent(
   const canRead = enabled && !client.access?.signal.aborted;
   const query = useQuery({
     queryKey: queryKey(client),
-    async queryFn({ signal }) {
-      const response = await client.api.post(PUBLICATION_CONSENT_PATH, {
-        signal,
-        retry: 0,
-        throwHttpErrors: (status) => status !== 404 && status !== 403,
-      });
-      if (response.status === 404 || response.status === 403) return noConsent;
-      return publicationConsentSchema.parse(await response.json());
-    },
+    queryFn: ({ signal }) => readPublicationConsent(client.rpc, signal),
     enabled: canRead,
     retry: false,
     refetchInterval: 2_500,
@@ -59,12 +50,7 @@ function ConfirmCard({
   const cache = useQueryClient();
   const decision = useMutation({
     mutationKey: queryKey(client),
-    mutationFn: async (choice: ConsentChoice) => {
-      await client.api.post(PUBLICATION_CONSENT_DECISION_PATH, {
-        json: { id: pending.id, choice },
-        retry: 0,
-      });
-    },
+    mutationFn: (choice: ConsentChoice) => decidePublicationConsent(client.rpc, pending.id, choice),
     onSuccess: () => {
       if (client.access?.signal.aborted) return;
       cache.setQueryData(queryKey(client), noConsent);
@@ -99,7 +85,7 @@ export function ExplainerPublicationConsentCorner({
   const pending = useExplainerPublicationConsent(client);
   const [dismissed, setDismissed] = useState<string>();
   const id = pending?.id;
-  const current = pending?.terminalCoreId === coreId && pending.terminalAddress === address;
+  const current = pending?.terminalCoreId === coreId && pending.terminalId === address;
   useLayoutEffect(() => {
     const element = viewport.current;
     if (!element || !id || !current) return;

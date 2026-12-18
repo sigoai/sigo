@@ -1,10 +1,10 @@
-import { ENVIRONMENT_STREAM_PATH, type EnvironmentStreamEvent } from "@sigo/environment/contract";
+import { createDaemonRpcSession } from "@sigo/daemon-protocol";
+import type { EnvironmentStreamEvent } from "@sigo/environment/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import ky from "ky";
 import { Profiler } from "react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 
 import { type WebChannelAttachment } from "./channel-worker-bridge.ts";
 import type { EnvironmentClient } from "./environment-api.ts";
@@ -20,6 +20,15 @@ import {
   useEnvironmentTabLabels,
   useEnvironmentTerminal,
 } from "./environment-terminal-store.ts";
+import { environmentFeed } from "./testing/environment-feed.ts";
+
+/** Client for fixtures whose subject never issues a typed RPC. */
+const noRpc = createDaemonRpcSession({
+  open() {
+    throw new Error("Unexpected RPC.");
+  },
+  isGateError: () => false,
+}).rpc;
 
 function makeSnapshotEvent(
   revision: number,
@@ -59,7 +68,7 @@ function makeSnapshotEvent(
           name: "默认 core",
           freshness: "fresh",
           terminals: terminals.map((t) => ({
-            address: t.address,
+            terminalId: t.address,
             name: t.name ?? null,
             title: t.title ?? "",
             state: t.state,
@@ -68,25 +77,6 @@ function makeSnapshotEvent(
       ],
     },
   };
-}
-function makeStreamResponse(
-  onStart: (push: (event: EnvironmentStreamEvent) => void, close: () => void) => void,
-) {
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream<Uint8Array>({
-    start(controller) {
-      onStart(
-        (event) => controller.enqueue(encoder.encode(JSON.stringify(event) + "\n")),
-        () => controller.close(),
-      );
-    },
-  });
-  return new Response(stream, {
-    status: 200,
-    headers: {
-      "Content-Type": "application/x-ndjson",
-    },
-  });
 }
 function Probe({ client, host = true }: { client: EnvironmentClient; host?: boolean }) {
   const state = useEnvironmentProjection(client, host, true);
@@ -100,20 +90,9 @@ function Probe({ client, host = true }: { client: EnvironmentClient; host?: bool
       <span data-testid="freshness">{state.projection?.localCore.freshness ?? "none"}</span>
       <span data-testid="recoveries">{state.recoveries}</span>
       <span data-testid="terminals">
-        {terminals.map((t) => `${t.address}:${t.title}`).join(",")}
+        {terminals.map((t) => `${t.terminalId}:${t.title}`).join(",")}
       </span>
     </div>
-  );
-}
-function stubRelativeRequest() {
-  const NodeRequest = Request;
-  vi.stubGlobal(
-    "Request",
-    class extends NodeRequest {
-      constructor(input: RequestInfo | URL, init?: RequestInit) {
-        super(typeof input === "string" ? new URL(input, window.location.href) : input, init);
-      }
-    },
   );
 }
 async function noChannel(): Promise<WebChannelAttachment> {
@@ -127,66 +106,32 @@ async function idle(ms: number) {
 }
 afterEach(() => {
   resetEnvironmentProjectionStores();
-  vi.unstubAllGlobals();
 });
 describe("Web/Desktop EnvironmentProjectionStore", () => {
   test("断联后建连进行中时，probeEnvironmentProjection 不打断在途建连请求", async () => {
-    stubRelativeRequest();
-    let streamCalls = 0;
     let secondDialAborted = false;
     let resolveSecondDial: (() => void) | undefined;
-    const mockFetch: typeof fetch = async (input, init) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname === ENVIRONMENT_STREAM_PATH) {
-        streamCalls += 1;
-        if (streamCalls === 1) {
-          throw new TypeError("Failed to fetch");
-        }
-        const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
-        await new Promise<void>((resolve, reject) => {
-          resolveSecondDial = resolve;
-          signal?.addEventListener(
-            "abort",
-            () => {
-              secondDialAborted = true;
-              reject(signal.reason ?? new Error("aborted"));
-            },
-            {
-              once: true,
-            },
-          );
-        });
-        return makeStreamResponse((push) => {
-          push(
-            makeSnapshotEvent(1, 1, [
-              {
-                address: "t1",
-                title: "ok",
-                state: "live",
-              },
-            ]),
-          );
-        });
-      }
-      return new Response(
-        JSON.stringify({
-          error: "unexpected",
-        }),
-        {
-          status: 500,
-        },
-      );
-    };
+    const { topic, streams, targets } = environmentFeed(async (signal) => {
+      if (targets.length === 1) throw new Error("The Environment channel closed.");
+      await new Promise<void>((resolve, reject) => {
+        resolveSecondDial = resolve;
+        signal.addEventListener(
+          "abort",
+          () => {
+            secondDialAborted = true;
+            reject(signal.reason);
+          },
+          { once: true },
+        );
+      });
+    });
     const client: EnvironmentClient = {
       target: {
         via: "local",
         environmentId: "env-probe-inflight",
       },
-      api: ky.create({
-        retry: 0,
-        fetch: mockFetch,
-      }),
+      topic,
+      rpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };
@@ -200,56 +145,31 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     await waitFor(() =>
       expect(screen.getByTestId("transport")).toHaveTextContent("host_daemon_unavailable"),
     );
-    expect(streamCalls).toBe(1);
+    expect(targets).toHaveLength(1);
     act(() => probeEnvironmentProjection(client));
     await waitFor(() => expect(resolveSecondDial).toBeDefined());
-    expect(streamCalls).toBe(2);
+    expect(targets).toHaveLength(2);
 
     // Probe again while the 2nd dial is in-flight: must not abort this dial.
     act(() => probeEnvironmentProjection(client));
     await idle(30);
     expect(secondDialAborted).toBe(false);
-    expect(streamCalls).toBe(2);
+    expect(targets).toHaveLength(2);
     act(() => resolveSecondDial?.());
+    await waitFor(() => expect(streams).toHaveLength(1));
+    streams[0]!.push(makeSnapshotEvent(1, 1, [{ address: "t1", title: "ok", state: "live" }]));
     await waitFor(() => expect(screen.getByTestId("status")).toHaveTextContent("ready"));
     expect(screen.getByTestId("transport")).toHaveTextContent("connected");
   });
   test("isolates single-terminal updates from topology and sibling terminal subscribers while reading initial state synchronously on frame 0", async () => {
-    stubRelativeRequest();
-    const streams: {
-      push: (event: EnvironmentStreamEvent) => void;
-      close: () => void;
-    }[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname !== ENVIRONMENT_STREAM_PATH) {
-        return new Response(
-          JSON.stringify({
-            error: "unexpected",
-          }),
-          {
-            status: 500,
-          },
-        );
-      }
-      return makeStreamResponse((push, close) => {
-        streams.push({
-          push,
-          close,
-        });
-      });
-    };
+    const { topic, streams } = environmentFeed();
     const client: EnvironmentClient = {
       target: {
         via: "local",
         environmentId: "env-fine-grained",
       },
-      api: ky.create({
-        retry: 0,
-        timeout: false,
-        fetch: mockFetch,
-      }),
+      topic,
+      rpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };
@@ -263,7 +183,8 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     function TopologyProbe() {
       const state = useEnvironmentTopology(client, true, true);
       const addresses =
-        state.projection?.directory.cores[0]?.terminals.map((item) => item.address).join(",") ?? "";
+        state.projection?.directory.cores[0]?.terminals.map((item) => item.terminalId).join(",") ??
+        "";
       return (
         <span data-testid="topology">
           {state.status}:{state.projection?.localCore.freshness ?? "none"}:{addresses}
@@ -375,14 +296,14 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
             freshness: "fresh",
             terminals: [
               {
-                address: "t1",
+                terminalId: "t1",
                 name: null,
                 title: "zsh",
                 state: "live",
                 cwd: "/repo/a",
               },
               {
-                address: "t2",
+                terminalId: "t2",
                 name: null,
                 title: "Initial task",
                 state: "finished",
@@ -428,7 +349,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
         undefined,
         [
           {
-            address: "cold-1",
+            terminalId: "cold-1",
             name: null,
             title: "fallback",
             state: "live",
@@ -450,7 +371,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "zsh",
           state: "live",
@@ -470,7 +391,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "vim",
           state: "live",
@@ -498,7 +419,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t2",
+          terminalId: "t2",
           name: null,
           title: "Updated agent task",
           state: "finished",
@@ -531,7 +452,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t3",
+          terminalId: "t3",
           name: null,
           title: "bash",
           state: "live",
@@ -545,41 +466,14 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
     expect(commits.t2).toBe(afterT2.t2);
   });
   test("propagates scratch metadata transitions through structural sharing when sigo.scratch is added or cleared", async () => {
-    stubRelativeRequest();
-    const streams: {
-      push: (event: EnvironmentStreamEvent) => void;
-      close: () => void;
-    }[] = [];
-    const mockFetch: typeof fetch = async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      const pathname = new URL(url, "http://localhost").pathname;
-      if (pathname !== ENVIRONMENT_STREAM_PATH) {
-        return new Response(
-          JSON.stringify({
-            error: "unexpected",
-          }),
-          {
-            status: 500,
-          },
-        );
-      }
-      return makeStreamResponse((push, close) => {
-        streams.push({
-          push,
-          close,
-        });
-      });
-    };
+    const { topic, streams } = environmentFeed();
     const client: EnvironmentClient = {
       target: {
         via: "local",
         environmentId: "env-scratch-share",
       },
-      api: ky.create({
-        retry: 0,
-        timeout: false,
-        fetch: mockFetch,
-      }),
+      topic,
+      rpc: noRpc,
       connection: undefined,
       channel: noChannel,
     };
@@ -619,7 +513,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "zsh",
           state: "live",
@@ -640,7 +534,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "zsh",
           state: "live",
@@ -662,7 +556,7 @@ describe("Web/Desktop EnvironmentProjectionStore", () => {
       freshness: "fresh",
       upserts: [
         {
-          address: "t1",
+          terminalId: "t1",
           name: null,
           title: "zsh",
           state: "live",

@@ -19,12 +19,7 @@ import {
   resolveToolBin,
 } from "./diagnostic-runner.mjs";
 import { git } from "./git.mjs";
-import {
-  computeAffectedRustCrates,
-  isRustInput,
-  loadRustWorkspaceMetadata,
-  WASM_RENDERER_CRATE,
-} from "./rust-affected.mjs";
+import { rustAffected, WASM_RENDERER_CRATE } from "./rust-affected.mjs";
 import {
   loadWorkspaceGraph,
   ownerPackageForFile,
@@ -33,6 +28,7 @@ import {
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SIGO_DESIGN_CLI = join(REPO_ROOT, "tooling/design/src/cli.ts");
+const RUST_CHECK = fileURLToPath(new URL("rust-check.mjs", import.meta.url));
 const LINTABLE_FILE = /\.[cm]?[jt]sx?$/;
 
 const SHARED_CONFIG_INPUT =
@@ -155,28 +151,12 @@ export function detectDesignImpact(cwd, files) {
   return { mode: "boards", boards: expandImportingBoards(cwd, boards) };
 }
 
-const EMPTY_RUST_PLAN = Object.freeze({
-  scope: "none",
-  crates: [],
-  includesWasmRenderer: false,
-  reasons: [],
-});
-
-export function detectRustImpact(cwd, files) {
-  if (!existsSync(join(cwd, "Cargo.toml")) || !files.some((file) => isRustInput(file))) {
-    return { ...EMPTY_RUST_PLAN, crates: [], reasons: [] };
-  }
+function detectRustImpact(cwd, files) {
   try {
-    const metadata = loadRustWorkspaceMetadata(cwd);
-    return computeAffectedRustCrates({ changedFiles: files, metadata, workspaceRoot: cwd });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return {
-      scope: "all",
-      crates: [],
-      includesWasmRenderer: true,
-      reasons: [`Rust metadata unavailable: ${message}`],
-    };
+    return rustAffected({ cwd, files });
+  } catch {
+    // The full Rust gate reports the missing cargo or broken manifest with its remedy.
+    return { all: true, crates: [], reasons: {} };
   }
 }
 
@@ -193,6 +173,7 @@ function probeCargoNextest(cwd) {
   }
 }
 
+// Plans produced by CI (`scope` shape) schedule cargo steps directly.
 function buildRustSteps(cwd, rust, { hasNextest } = {}) {
   if (!rust || rust.scope === "none") return [];
   if (rust.scope === "all") {
@@ -431,7 +412,19 @@ export function buildAffectedSteps(cwd, plan, { hasNextest } = {}) {
   if (designStep) steps.push(designStep);
 
   // 6. Rust checks
-  steps.push(...buildRustSteps(cwd, plan.rust, { hasNextest }));
+  if (plan.rust?.scope !== undefined) {
+    steps.push(...buildRustSteps(cwd, plan.rust, { hasNextest }));
+  } else if (plan.rust?.all || plan.rust?.crates.length > 0) {
+    steps.push({
+      name: "rust:check",
+      command: process.execPath,
+      args: [
+        RUST_CHECK,
+        ...(plan.rust.all ? [] : plan.rust.crates.flatMap((name) => ["-p", name])),
+      ],
+      notices: /^(?:\[(?:WARNING|SKIP)\]| {2}Install:) /,
+    });
+  }
 
   return steps;
 }
@@ -478,9 +471,9 @@ function summarizeScope(plan) {
       `${plan.design.boards.length} design board${plan.design.boards.length === 1 ? "" : "s"}`,
     );
   }
-  if (plan.rust?.scope === "all") parts.push("rust:all");
-  else if (plan.rust?.scope === "partial") {
-    parts.push(`${plan.rust.crates.length} rust crate${plan.rust.crates.length === 1 ? "" : "s"}`);
+  if (plan.rust?.scope === "all" || plan.rust?.all) parts.push("all crates");
+  else if (plan.rust?.crates.length > 0 && plan.rust?.scope !== "none") {
+    parts.push(`${plan.rust.crates.length} crate${plan.rust.crates.length === 1 ? "" : "s"}`);
   }
   return parts.length > 0 ? parts.join(", ") : `${plan.changedFiles.length} changed file(s)`;
 }
@@ -549,6 +542,7 @@ export async function runCheckAffected(argv = [], { cwd = process.cwd(), out, er
     rootScripts: plan.graph.rootScripts,
     gatesPassed: result.ok,
   });
+  for (const notice of result.notices) writeOut(`${notice}\n`);
   if (report) (result.ok ? writeOut : writeErr)(report);
   return emitDiagnosticResult(result, {
     name: "check:affected",

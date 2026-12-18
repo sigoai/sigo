@@ -1,3 +1,4 @@
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
@@ -16,17 +17,14 @@ vi.mock("react-native", () => ({
   },
 }));
 vi.mock("../environment/relay.ts", () => ({
-  relayConnectionFor: (_service: URL, environmentId: string) => ({ id: environmentId }),
-}));
-vi.mock("../environment-api.ts", () => ({
-  createMobileBotTransport: (connection: { id: string }) => ({
-    async postJson(path: string) {
-      if (path === "/api/models/cli/detect") detects.push(connection.id);
+  relayConnectionFor: (_service: URL, environmentId: string) => ({
+    id: environmentId,
+    rpc: createFakeRpcClient(({ method }) => {
+      if (method === "DetectCliAgents") detects.push(environmentId);
       return { detectedClis: [], recommendedCodingCli: "claude-code" };
-    },
+    }),
   }),
 }));
-
 const { useDiscoveryRefreshOnForeground, useDiscoveryRefreshOnMount } =
   await import("./use-discovery-refresh.ts");
 

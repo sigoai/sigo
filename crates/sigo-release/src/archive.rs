@@ -489,11 +489,14 @@ fn validate_archive_entry_path(
         )));
     }
 
-    // Strict content allowlist: only `sigo` (regular file) or `web` / `web/...`.
+    // Strict content allowlist: only `sigo` (regular file), `web` (directory), or `web/...`.
     match (segments[0], segments.len(), entry_type) {
         ("sigo", 1, EntryType::Regular) => Ok(normalized),
         ("sigo", _, _) => Err(ReleaseError::UnsafeArchiveEntry(format!(
             "invalid entry at sigo path: {raw}"
+        ))),
+        ("web", 1, EntryType::Regular) => Err(ReleaseError::UnsafeArchiveEntry(format!(
+            "web must be a directory: {raw}"
         ))),
         ("web", _, _) => Ok(normalized),
         _ => Err(ReleaseError::UnsafeArchiveEntry(format!(
@@ -870,5 +873,96 @@ mod tests {
         }
         gz.write_all(&[0u8; 1024]).unwrap();
         gz.finish().unwrap();
+    }
+}
+
+/// Path-validation properties (ADR-0085 section 2, P1 item 7). They live here because the validator
+/// is private.
+#[cfg(test)]
+mod prop_tests {
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+    use proptest::sample::select;
+    use sigo_types::test_support::PropTier;
+
+    use super::*;
+
+    fn entry_type() -> impl Strategy<Value = EntryType> {
+        select(vec![EntryType::Regular, EntryType::Directory])
+    }
+
+    /// A path segment the validator must accept anywhere below `web/`.
+    fn safe_segment() -> impl Strategy<Value = String> {
+        let ch = prop_oneof![
+            4 => proptest::char::range('a', 'z'),
+            2 => select(vec!['.', '-', '_', ' ', ':', '~', '%']),
+            2 => proptest::char::range('\u{4e00}', '\u{9fff}'),
+        ];
+        vec(ch, 1..8)
+            .prop_map(String::from_iter)
+            .prop_filter("dot segment", |segment| segment != "." && segment != "..")
+    }
+
+    /// Arbitrary bytes, arbitrary text, and near-valid paths with hostile segments.
+    fn raw_path() -> impl Strategy<Value = Vec<u8>> {
+        let hostile = select(vec![
+            "", ".", "..", "/", "\\", "..\\", "\0", "\n", "\u{7f}", "\u{85}", "C:", "sigo", "web",
+        ])
+        .prop_map(str::to_owned);
+        let segments = vec(prop_oneof![2 => hostile, 3 => safe_segment()], 0..4);
+        let near_valid = (select(vec!["sigo", "web", "web/", "/web", ""]), segments).prop_map(
+            |(root, segments)| {
+                let mut parts = vec![root.to_owned()];
+                parts.extend(segments);
+                parts.join("/").into_bytes()
+            },
+        );
+        prop_oneof![
+            1 => vec(any::<u8>(), 0..64),
+            1 => any::<String>().prop_map(String::into_bytes),
+            6 => near_valid,
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(sigo_types::proptest_config!(PropTier::Unit))]
+
+        #[test]
+        fn prop_accepted_archive_paths_stay_inside_the_release_layout(
+            raw in raw_path(),
+            entry_type in entry_type(),
+        ) {
+            if let Ok(rel) = validate_archive_entry_path(&raw, entry_type) {
+                match rel.as_str() {
+                    "sigo" => prop_assert_eq!(entry_type, EntryType::Regular),
+                    "web" => prop_assert_eq!(entry_type, EntryType::Directory),
+                    _ => prop_assert!(rel.starts_with("web/"), "outside the layout: {:?}", rel),
+                }
+                prop_assert!(!rel.contains('\\') && !rel.contains(char::is_control));
+                prop_assert!(rel.split('/').all(|segment| !matches!(segment, "" | "." | "..")));
+
+                let dest = Path::new("/release");
+                let target = dest.join(&rel);
+                let inside = target.strip_prefix(dest).unwrap();
+                prop_assert!(inside.components().all(|c| matches!(c, Component::Normal(_))));
+                prop_assert_eq!(inside, Path::new(&rel));
+            }
+        }
+
+        #[test]
+        fn prop_safe_web_paths_are_accepted_unchanged(
+            segments in vec(safe_segment(), 1..5),
+            entry_type in entry_type(),
+        ) {
+            let path = format!("web/{}", segments.join("/"));
+            let raw = match entry_type {
+                EntryType::Directory => format!("{path}/"),
+                _ => path.clone(),
+            };
+            prop_assert_eq!(
+                validate_archive_entry_path(raw.as_bytes(), entry_type).unwrap(),
+                path
+            );
+        }
     }
 }

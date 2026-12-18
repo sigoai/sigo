@@ -2,176 +2,165 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use prost::Message as _;
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_explainer_capture::MAX_HTML_BYTES;
 use sigo_protocol::explainers::v1::{
-    DecidePublicationConsentRequest, DecidePublicationConsentResponse,
+    DecidePublicationConsentRequest, DecidePublicationConsentResponse, ExplainerPublicationService,
     GetPublicationConsentRequest, GetPublicationConsentResponse, PublicationConsent,
     SubmitPublicationRequest, SubmitPublicationResponse,
     decide_publication_consent_request::Choice, submit_publication_response::Outcome,
 };
-use sigo_protocol::{DOMAIN_CODE_INVALID_REQUEST, DOMAIN_CODE_PERMISSION_DENIED};
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::explainers::{
     ExplainerConversation, ExplainerOrigin, ExplainerRepository, ExplainerTerminal,
 };
+use sigo_types::error::codes;
 use uuid::Uuid;
 
-use crate::access::SessionCaller;
-use crate::conversations::rpc::resolve_caller_context_with_pane_created;
-use crate::explainer_sources::{read_repository_origin, read_source_origin, register_checkout};
+use crate::conversations_port::resolve_caller_context_with_pane_created;
+use crate::explainer_follow_ups::ExplainerDeps;
 use crate::peer::PeerOrigin;
-use crate::rpc_server::DaemonRpcState;
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
+use sigo_access::SessionCaller;
+use sigo_host_core::explainer_sources::{
+    read_repository_origin, read_source_origin, register_checkout,
+};
 
 use super::store::{Publication, Scope};
 use super::{ExplainerOutbox, PublicationStatus};
 
-pub const SUBMIT: &str = "/sigo.explainers.v1.ExplainerPublicationService/SubmitPublication";
-const GET: &str = "/sigo.explainers.v1.ExplainerPublicationService/GetPublicationConsent";
-const DECIDE: &str = "/sigo.explainers.v1.ExplainerPublicationService/DecidePublicationConsent";
+/// Generated `sigo.explainers.v1.ExplainerPublicationService` implementation mounted on
+/// `DaemonRouter` (ADR-0081).
+pub struct ExplainerPublicationRpc {
+    state: Arc<ExplainerDeps>,
+}
 
-pub fn register_explainer_outbox_handlers(
-    server: &RpcServer,
-    state: Arc<DaemonRpcState>,
-    caller: SessionCaller,
-) {
-    let relay_scope = caller
-        .relay_context()
-        .and_then(|_| state.inbox.explainer_outbox()?.scope());
-    let get_relay_scope = relay_scope.clone();
-    let submit_state = Arc::clone(&state);
-    let submit_caller = caller.clone();
-    server.handle_unary_bytes(SUBMIT, move |body, _| {
-        let state = Arc::clone(&submit_state);
-        let caller = submit_caller.clone();
-        async move {
-            let peer = caller.require_owner_peer()?;
-            if peer.origin != PeerOrigin::UnixSocket {
-                return Err(denied());
-            }
-            let outbox = outbox(&state)?;
-            let request =
-                SubmitPublicationRequest::decode(body.as_slice()).map_err(|_| invalid())?;
-            validate(&request)?;
-            let scope = outbox
-                .scope()
-                .filter(|scope| {
-                    request.service_origin.is_empty() || scope.service == request.service_origin
-                })
-                .ok_or_else(link_required)?;
-            let assignment =
-                crate::explainer_follow_ups::assignment_for_caller(&state, peer).await?;
-            let mut input = publication(&state, peer, &scope, request).await?;
-            let bound_publish_id = if let Some(assignment) = assignment {
-                if input
-                    .explainer_id
-                    .as_ref()
-                    .is_some_and(|id| id != &assignment.explainer_id)
-                {
-                    return Err(Trailer::error(
-                        StatusCode::PermissionDenied,
-                        DOMAIN_CODE_PERMISSION_DENIED,
-                        "Publish a follow-up revision to its assigned Explainer.",
-                    ));
-                }
-                input.explainer_id = Some(assignment.explainer_id);
-                input.file_key = None;
-                Some(assignment.publish_id)
-            } else {
-                None
-            };
-            if outbox.scope().as_ref() != Some(&scope) {
-                return Err(link_required());
-            }
-            let (publish_id, result) = outbox
-                .submit(&scope, input, bound_publish_id)
-                .await
-                .map_err(|error| {
-                    Trailer::error(
-                        StatusCode::FailedPrecondition,
-                        "explainer_publication_failed",
-                        error.to_string(),
-                    )
-                })?;
-            let (outcome, explainer_id, version, phone_overflow) = match result {
-                PublicationStatus::WaitingForOwner => (Outcome::WaitingForOwner, None, 0, false),
-                PublicationStatus::Queued => (Outcome::Queued, None, 0, false),
-                PublicationStatus::Published(receipt) => (
-                    Outcome::Published,
-                    Some(receipt.id),
-                    receipt.version,
-                    receipt.warning.is_some(),
-                ),
-            };
-            Ok(SubmitPublicationResponse {
-                outcome: outcome.into(),
-                publish_id,
-                explainer_id,
-                version,
-                phone_overflow,
-                service_origin: scope.service,
-            }
-            .encode_to_vec())
+impl ExplainerPublicationRpc {
+    pub fn new(state: Arc<ExplainerDeps>) -> Self {
+        Self { state }
+    }
+}
+
+impl ExplainerPublicationService<DaemonAuthorizer> for ExplainerPublicationRpc {
+    async fn submit_publication(
+        &self,
+        caller: LocalOwnerCtx,
+        request: SubmitPublicationRequest,
+    ) -> Result<SubmitPublicationResponse, Trailer> {
+        let peer = caller.peer();
+        if peer.origin != PeerOrigin::UnixSocket {
+            return Err(denied());
         }
-    });
-
-    let get_state = Arc::clone(&state);
-    let get_caller = caller.clone();
-    server.handle_unary_bytes(GET, move |body, _| {
-        let state = Arc::clone(&get_state);
-        let caller = get_caller.clone();
-        let relay_scope = get_relay_scope.clone();
-        async move {
-            require_human(&state, &caller)?;
-            GetPublicationConsentRequest::decode(body.as_slice()).map_err(|_| invalid())?;
-            let outbox = outbox(&state)?;
-            let pending = match human_scope(&outbox, &caller, relay_scope.as_ref())? {
-                Some(scope) => outbox.pending(&scope).map_err(|_| unavailable())?,
-                None => None,
-            }
-            .map(|entry| PublicationConsent {
-                id: entry.id,
-                title: entry.title,
-                terminal_core_id: entry.terminal_core_id,
-                terminal_address: entry.terminal_address,
-                mac: cfg!(target_os = "macos"),
-            });
-            Ok(GetPublicationConsentResponse { pending }.encode_to_vec())
-        }
-    });
-
-    server.handle_unary_bytes(DECIDE, move |body, _| {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        let relay_scope = relay_scope.clone();
-        async move {
-            require_human(&state, &caller)?;
-            let request =
-                DecidePublicationConsentRequest::decode(body.as_slice()).map_err(|_| invalid())?;
-            let approve = match Choice::try_from(request.choice) {
-                Ok(Choice::KeepOnSigo) => true,
-                Ok(Choice::KeepOnComputer) => false,
-                _ => return Err(invalid()),
-            };
-            if Uuid::parse_str(&request.id).is_err() {
-                return Err(invalid());
-            }
-            let outbox = outbox(&state)?;
-            let scope =
-                human_scope(&outbox, &caller, relay_scope.as_ref())?.ok_or_else(link_required)?;
-            if !outbox
-                .decide(&scope, &request.id, approve)
-                .map_err(|_| unavailable())?
+        let outbox = outbox(&self.state)?;
+        validate(&request)?;
+        let scope = outbox
+            .scope()
+            .filter(|scope| {
+                request.service_origin.is_empty() || scope.service == request.service_origin
+            })
+            .ok_or_else(link_required)?;
+        let assignment =
+            crate::explainer_follow_ups::assignment_for_caller(&self.state, peer).await?;
+        let mut input = publication(&self.state, peer, &scope, request).await?;
+        let bound_publish_id = if let Some(assignment) = assignment {
+            if input
+                .explainer_id
+                .as_ref()
+                .is_some_and(|id| id != &assignment.explainer_id)
             {
                 return Err(Trailer::error(
-                    StatusCode::NotFound,
-                    "request_unavailable",
-                    "This consent request is no longer pending.",
+                    StatusCode::PermissionDenied,
+                    codes::PERMISSION_DENIED,
+                    "Publish a follow-up revision to its assigned Explainer.",
                 ));
             }
-            Ok(DecidePublicationConsentResponse {}.encode_to_vec())
+            input.explainer_id = Some(assignment.explainer_id);
+            input.file_key = None;
+            Some(assignment.publish_id)
+        } else {
+            None
+        };
+        if outbox.scope().as_ref() != Some(&scope) {
+            return Err(link_required());
         }
-    });
+        let (publish_id, result) = outbox
+            .submit(&scope, input, bound_publish_id)
+            .await
+            .map_err(|error| {
+                Trailer::error(
+                    StatusCode::FailedPrecondition,
+                    codes::EXPLAINER_PUBLICATION_FAILED,
+                    error.to_string(),
+                )
+            })?;
+        let (outcome, explainer_id, version, phone_overflow) = match result {
+            PublicationStatus::WaitingForOwner => (Outcome::WaitingForOwner, None, 0, false),
+            PublicationStatus::Queued => (Outcome::Queued, None, 0, false),
+            PublicationStatus::Published(receipt) => (
+                Outcome::Published,
+                Some(receipt.id),
+                receipt.version,
+                receipt.warning.is_some(),
+            ),
+        };
+        Ok(SubmitPublicationResponse {
+            outcome: outcome.into(),
+            publish_id,
+            explainer_id,
+            version,
+            phone_overflow,
+            service_origin: scope.service,
+        })
+    }
+
+    async fn get_publication_consent(
+        &self,
+        caller: WorkbenchCtx,
+        _request: GetPublicationConsentRequest,
+    ) -> Result<GetPublicationConsentResponse, Trailer> {
+        require_human_origin(caller.caller())?;
+        let outbox = outbox(&self.state)?;
+        let pending = match human_scope(&outbox, caller.caller())? {
+            Some(scope) => outbox.pending(&scope).map_err(|_| unavailable())?,
+            None => None,
+        }
+        .map(|entry| PublicationConsent {
+            id: entry.id,
+            title: entry.title,
+            terminal_core_id: entry.terminal_core_id,
+            terminal_id: entry.terminal_address,
+            mac: cfg!(target_os = "macos"),
+        });
+        Ok(GetPublicationConsentResponse { pending })
+    }
+
+    async fn decide_publication_consent(
+        &self,
+        caller: WorkbenchCtx,
+        request: DecidePublicationConsentRequest,
+    ) -> Result<DecidePublicationConsentResponse, Trailer> {
+        require_human_origin(caller.caller())?;
+        let approve = match Choice::try_from(request.choice) {
+            Ok(Choice::KeepOnSigo) => true,
+            Ok(Choice::KeepOnComputer) => false,
+            _ => return Err(invalid()),
+        };
+        if Uuid::parse_str(&request.id).is_err() {
+            return Err(invalid());
+        }
+        let outbox = outbox(&self.state)?;
+        let scope = human_scope(&outbox, caller.caller())?.ok_or_else(link_required)?;
+        if !outbox
+            .decide(&scope, &request.id, approve)
+            .map_err(|_| unavailable())?
+        {
+            return Err(Trailer::error(
+                StatusCode::NotFound,
+                codes::REQUEST_UNAVAILABLE,
+                "This consent request is no longer pending.",
+            ));
+        }
+        Ok(DecidePublicationConsentResponse {})
+    }
 }
 
 fn validate(request: &SubmitPublicationRequest) -> Result<(), Trailer> {
@@ -203,7 +192,7 @@ fn validate(request: &SubmitPublicationRequest) -> Result<(), Trailer> {
 }
 
 async fn publication(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     peer: &crate::peer::PeerCredentials,
     scope: &Scope,
     request: SubmitPublicationRequest,
@@ -211,7 +200,7 @@ async fn publication(
     let repository = source_repository(state, &request).await?;
     let (context, pane_created_at) = tokio::time::timeout(
         Duration::from_secs(3),
-        resolve_caller_context_with_pane_created(state, peer),
+        resolve_caller_context_with_pane_created(&state.conversations(), peer),
     )
     .await
     .ok()
@@ -226,7 +215,7 @@ async fn publication(
         .and_then(|context| context.terminal.as_ref())
         .map(|terminal| ExplainerTerminal {
             core_id: terminal.core_id.clone(),
-            address: terminal.address.clone(),
+            address: terminal.terminal_id.clone(),
         });
     let conversation = context
         .and_then(|context| context.conversation)
@@ -252,7 +241,7 @@ async fn publication(
 }
 
 async fn source_repository(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     request: &SubmitPublicationRequest,
 ) -> Result<Option<ExplainerRepository>, Trailer> {
     let Some((root, commit)) = request
@@ -288,10 +277,10 @@ async fn source_repository(
         }));
     }
     let (_cancel, mut receiver) = tokio::sync::watch::channel(false);
-    let mapped = |error: crate::explainer_sources::SourceError| {
+    let mapped = |error: sigo_host_core::explainer_sources::SourceError| {
         Trailer::error(
             StatusCode::InvalidArgument,
-            "source_manifest_invalid",
+            codes::SOURCE_MANIFEST_INVALID,
             error.to_string(),
         )
     };
@@ -314,37 +303,32 @@ async fn source_repository(
     }))
 }
 
-fn human_scope(
-    outbox: &ExplainerOutbox,
-    caller: &SessionCaller,
-    relay_scope: Option<&Scope>,
-) -> Result<Option<Scope>, Trailer> {
+fn human_scope(outbox: &ExplainerOutbox, caller: &SessionCaller) -> Result<Option<Scope>, Trailer> {
     let current = outbox.scope();
-    if caller.relay_context().is_some()
-        && (relay_scope.is_none() || current.as_ref() != relay_scope)
-    {
-        return Err(denied());
+    if let Some(relay) = caller.relay_context() {
+        let relay_scope = relay.session_attachment::<Scope>();
+        if relay_scope.is_none() || current != relay_scope {
+            return Err(denied());
+        }
     }
     Ok(current)
 }
 
-fn require_human(state: &DaemonRpcState, caller: &SessionCaller) -> Result<(), Trailer> {
-    caller.require_workbench_access(&state.access)?;
+fn require_human_origin(caller: &SessionCaller) -> Result<(), Trailer> {
     match caller {
         SessionCaller::Local(peer) if !peer.is_loopback_workbench() => Err(denied()),
-        SessionCaller::Relay(_) if !state.allow_remote_writes => Err(denied()),
         _ => Ok(()),
     }
 }
 
-fn outbox(state: &DaemonRpcState) -> Result<ExplainerOutbox, Trailer> {
-    state.inbox.explainer_outbox().ok_or_else(unavailable)
+fn outbox(state: &ExplainerDeps) -> Result<ExplainerOutbox, Trailer> {
+    state.explainer_outbox().ok_or_else(unavailable)
 }
 
 fn invalid() -> Trailer {
     Trailer::error(
         StatusCode::InvalidArgument,
-        DOMAIN_CODE_INVALID_REQUEST,
+        codes::INVALID_REQUEST,
         "Invalid Explainer publication request.",
     )
 }
@@ -352,7 +336,7 @@ fn invalid() -> Trailer {
 fn denied() -> Trailer {
     Trailer::error(
         StatusCode::PermissionDenied,
-        DOMAIN_CODE_PERMISSION_DENIED,
+        codes::PERMISSION_DENIED,
         "This operation requires an authorized Workbench.",
     )
 }
@@ -360,7 +344,7 @@ fn denied() -> Trailer {
 fn link_required() -> Trailer {
     Trailer::error(
         StatusCode::FailedPrecondition,
-        "computer_link_required",
+        codes::COMPUTER_LINK_REQUIRED,
         "Link this Computer before publishing Explainers.",
     )
 }

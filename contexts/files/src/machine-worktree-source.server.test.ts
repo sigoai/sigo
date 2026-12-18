@@ -422,15 +422,15 @@ describe("MachineWorktreeSource", () => {
 
     const signal = new AbortController().signal;
     const localRoot = await reader.openRoot(
-      { environmentId: "env1", coreId: "local", address: "t1" },
+      { environmentId: "env1", coreId: "local", terminalId: "t1" },
       signal,
     );
     const rootA = await reader.openRoot(
-      { environmentId: "env1", coreId: "m-a", address: "t1" },
+      { environmentId: "env1", coreId: "m-a", terminalId: "t1" },
       signal,
     );
     const rootB = await reader.openRoot(
-      { environmentId: "env1", coreId: "m-b", address: "t1" },
+      { environmentId: "env1", coreId: "m-b", terminalId: "t1" },
       signal,
     );
 

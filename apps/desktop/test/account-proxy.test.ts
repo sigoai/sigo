@@ -90,3 +90,14 @@ test("allows owner comparison writes and selected Workspace version count reads"
   expect(isExplainerProxyPath(shared, "PUT")).toBe(false);
   expect(isExplainerProxyPath(shared.replace("version=2&", ""), "GET")).toBe(false);
 });
+
+test("allows retained Workspace copy reads with known, copy, and project query", () => {
+  const workspace = "01941234-5678-7abc-8def-0123456789ab";
+  const entry = "01941234-5678-7abc-8def-0123456789ac";
+  const project = "01941234-5678-7abc-8def-0123456789ad";
+  const base = `/v1/explainers/shared/${workspace}/${entry}`;
+  expect(isExplainerProxyPath(`${base}?known=2&copy=1&project=${project}`, "GET")).toBe(true);
+  expect(isExplainerProxyPath(`${base}?known=2&copy=1&project=`, "GET")).toBe(true);
+  expect(isExplainerProxyPath(`${base}?known=2&copy=1`, "GET")).toBe(false);
+  expect(isExplainerProxyPath(`${base}?known=0&copy=1&project=`, "GET")).toBe(false);
+});

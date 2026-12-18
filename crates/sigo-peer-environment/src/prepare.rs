@@ -1,0 +1,473 @@
+//! Prepare state machine, link revalidation, and peer error classification.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use sigo_channel::limits::POINT_SIZE;
+use sigo_protocol::access::v1::{
+    ApprovalState, GetApprovalStatusRequest, GetApprovalStatusResponse, device_access_service,
+};
+use sigo_protocol::environment::v1::{
+    GetRemoteStatusRequest, PeerEnvironmentTarget, PeerEnvironmentTargetServiceClient,
+};
+use sigo_rpc::{RpcCallOptions, RpcError, StatusCode, Trailer};
+use sigo_service_client::environments::EnvironmentLinkStatusRequest;
+use sigo_service_client::signing::EnvironmentSigner;
+use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::error::codes;
+use tokio::sync::{mpsc, oneshot};
+
+use crate::actor::PoolCommand;
+use crate::config::Config;
+use crate::noise::{connect_new_peer, sanitize_computer_label};
+use crate::peer::{CachedRemotePeer, PeerLockKey, PeerScopeKey, PrepareOutcome, ReadyRemotePeer};
+use crate::ports::{LinkedEnvironment, PeerIdentityPort};
+
+pub(crate) fn is_valid_target(target: &PeerEnvironmentTarget) -> bool {
+    !target.service_origin.is_empty()
+        && target.service_origin.len() <= 512
+        && !target.environment_id.is_empty()
+        && !target.generation.is_empty()
+        && !target.bearer.is_empty()
+        && target.bearer.len() <= 2048
+        && target.bearer.bytes().all(|b| (0x21..=0x7e).contains(&b))
+}
+
+pub(crate) fn link_still_current(
+    identity: &dyn PeerIdentityPort,
+    expected: &LinkedEnvironment,
+) -> bool {
+    let Some(current) = identity.linked_environment() else {
+        return false;
+    };
+    current.unlinked_at.is_none()
+        && current.service_origin == expected.service_origin
+        && current.account_id == expected.account_id
+        && current.linked_at == expected.linked_at
+}
+
+pub(crate) fn map_remote_call_rpc_error(err: &RpcError) -> &'static str {
+    match err {
+        RpcError::Status { domain_code, .. } if domain_code == codes::REMOTE_WRITE_DISABLED => {
+            "remote_write_disabled"
+        }
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } if *status == StatusCode::Unauthenticated as i32
+            || *status == StatusCode::PermissionDenied as i32
+            || domain_code == codes::SESSION_REQUIRED
+            || domain_code == codes::DEVICE_REVOKED =>
+        {
+            "device_revoked"
+        }
+        RpcError::Status { status, .. } if *status == StatusCode::Unimplemented as i32 => {
+            "update_daemon"
+        }
+        _ => "failed",
+    }
+}
+
+/// Returns a structured peer error code for an in-flight write RPC failure if the target explicitly
+/// refused before executing (`remote_write_disabled`, `device_revoked`, `update_daemon`), or `None`
+/// when the transport dropped/timed out and the write outcome is unknown.
+pub(crate) fn classify_inflight_write_error(err: &RpcError) -> Option<&'static str> {
+    match map_remote_call_rpc_error(err) {
+        "failed" => None,
+        specific => Some(specific),
+    }
+}
+
+pub(crate) fn classify_remote_update_rpc_error(err: &RpcError) -> (&'static str, bool) {
+    match err {
+        RpcError::Status { domain_code, .. } if domain_code == codes::REMOTE_WRITE_DISABLED => {
+            ("remote_write_disabled", false)
+        }
+        RpcError::Status { domain_code, .. } if domain_code == codes::LINK_CHANGED => {
+            ("link_changed", true)
+        }
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } if domain_code == codes::UPDATE_UNAVAILABLE
+            || *status == StatusCode::Unimplemented as i32
+            || *status == StatusCode::NotFound as i32 =>
+        {
+            ("update_unavailable", false)
+        }
+        RpcError::Status {
+            status,
+            domain_code,
+            ..
+        } if *status == StatusCode::Unauthenticated as i32
+            || *status == StatusCode::PermissionDenied as i32
+            || domain_code == codes::SESSION_REQUIRED
+            || domain_code == codes::DEVICE_REVOKED =>
+        {
+            ("device_revoked", true)
+        }
+        _ => ("unconfirmed", true),
+    }
+}
+
+async fn cache_get(
+    tx: &mpsc::Sender<PoolCommand>,
+    scope: &PeerScopeKey,
+) -> Option<Arc<CachedRemotePeer>> {
+    let (reply_tx, reply_rx) = oneshot::channel();
+    tx.send(PoolCommand::CacheGet {
+        scope: scope.clone(),
+        reply: reply_tx,
+    })
+    .await
+    .ok()?;
+    reply_rx.await.ok().flatten()
+}
+
+async fn cache_insert(
+    tx: &mpsc::Sender<PoolCommand>,
+    scope: PeerScopeKey,
+    peer: Arc<CachedRemotePeer>,
+) -> bool {
+    let (reply_tx, reply_rx) = oneshot::channel();
+    if tx
+        .send(PoolCommand::CacheInsert {
+            scope,
+            peer,
+            reply: reply_tx,
+        })
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    reply_rx.await.unwrap_or(false)
+}
+
+async fn cache_evict(
+    tx: &mpsc::Sender<PoolCommand>,
+    scope: &PeerScopeKey,
+    peer: &Arc<CachedRemotePeer>,
+) {
+    let _ = tx
+        .send(PoolCommand::CacheEvict {
+            scope: scope.clone(),
+            peer: Arc::clone(peer),
+        })
+        .await;
+}
+
+pub(crate) async fn prepare_peer(
+    config: &Config,
+    identity: &dyn PeerIdentityPort,
+    tx: &mpsc::Sender<PoolCommand>,
+    target: &PeerEnvironmentTarget,
+    timeout: Duration,
+) -> PrepareOutcome {
+    if !is_valid_target(target) {
+        return PrepareOutcome::Error("failed");
+    }
+    let Some(link) = identity.linked_environment() else {
+        return PrepareOutcome::Error("account_mismatch");
+    };
+    if link.unlinked_at.is_some()
+        || link.service_origin != target.service_origin
+        || link.environment_id.as_str() == target.environment_id
+    {
+        return PrepareOutcome::Error("account_mismatch");
+    }
+    let Some(ref pkcs8) = link.identity_pkcs8 else {
+        return PrepareOutcome::Error("failed");
+    };
+    let Ok(identity_signer) = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).map(Arc::new)
+    else {
+        return PrepareOutcome::Error("failed");
+    };
+
+    let Ok(service_origin) = ServiceOrigin::parse(&link.service_origin) else {
+        return PrepareOutcome::Error("failed");
+    };
+    let Ok(client) = ServiceClient::with_timeout(service_origin, timeout) else {
+        return PrepareOutcome::Error("failed");
+    };
+
+    match client.get_session(&target.bearer).await {
+        Ok(Some(session)) => {
+            if session.user.id != link.account_id.as_str() {
+                return PrepareOutcome::Error("account_mismatch");
+            }
+        }
+        Ok(None) | Err(ServiceError::Unauthorized) => {
+            return PrepareOutcome::Error("sign_in_required");
+        }
+        Err(_) => return PrepareOutcome::Error("failed"),
+    }
+
+    let envs = match client.list_environments(&target.bearer).await {
+        Ok(envs) => envs,
+        Err(ServiceError::Unauthorized) => return PrepareOutcome::Error("sign_in_required"),
+        Err(_) => return PrepareOutcome::Error("failed"),
+    };
+    let meta = match client.discover().await {
+        Ok(meta) => meta,
+        Err(_) => return PrepareOutcome::Error("failed"),
+    };
+    let Ok(relay_origin) = meta.relay_origin() else {
+        return PrepareOutcome::Error("failed");
+    };
+    let account_jwt = match client.mint_account_token(&target.bearer).await {
+        Ok(tok) => tok,
+        Err(ServiceError::Unauthorized) => return PrepareOutcome::Error("sign_in_required"),
+        Err(_) => return PrepareOutcome::Error("failed"),
+    };
+
+    let Some(source_env) = envs
+        .environments
+        .iter()
+        .find(|e| e.id == link.environment_id.as_str())
+    else {
+        return PrepareOutcome::Error("link_changed");
+    };
+    let Some(ref source_gen) = source_env.generation else {
+        return PrepareOutcome::Error("link_changed");
+    };
+    if source_env.public_key != identity_signer.public_key_b64u() {
+        return PrepareOutcome::Error("link_changed");
+    }
+    let Some(target_env) = envs
+        .environments
+        .iter()
+        .find(|e| e.id == target.environment_id)
+    else {
+        return PrepareOutcome::Error("link_changed");
+    };
+    if target_env.generation.as_deref() != Some(target.generation.as_str()) {
+        return PrepareOutcome::Error("link_changed");
+    }
+    if !link_still_current(identity, &link) {
+        return PrepareOutcome::Error("link_changed");
+    }
+
+    let scope: PeerScopeKey = (
+        link.service_origin.clone(),
+        link.account_id.as_str().to_owned(),
+        link.linked_at.0,
+        source_gen.clone(),
+        target_env.id.clone(),
+        target.generation.clone(),
+        target_env.public_key.clone(),
+    );
+    let source_name = sanitize_computer_label(&source_env.name);
+
+    for attempt in 0..2 {
+        let (peer, was_cached) = match cache_get(tx, &scope).await {
+            Some(existing) => (existing, true),
+            None => {
+                let connected = match connect_new_peer(
+                    &client,
+                    &target.bearer,
+                    &relay_origin,
+                    target_env,
+                    account_jwt.expose_secret(),
+                    Arc::clone(&identity_signer),
+                    &source_name,
+                    timeout,
+                    config.clock.as_ref(),
+                )
+                .await
+                {
+                    Ok(p) => p,
+                    Err(code) => return PrepareOutcome::Error(code),
+                };
+                if !cache_insert(tx, scope.clone(), Arc::clone(&connected)).await {
+                    connected.close("pool full");
+                    return PrepareOutcome::Error("failed");
+                }
+                (connected, false)
+            }
+        };
+
+        if let Some((code, _expires)) = peer.pending_snapshot() {
+            let opts = RpcCallOptions {
+                deadline_ms: timeout.as_millis() as u64,
+                ..Default::default()
+            };
+            match peer
+                .rpc
+                .unary::<GetApprovalStatusRequest, GetApprovalStatusResponse>(
+                    device_access_service::methods::GET_APPROVAL_STATUS,
+                    &GetApprovalStatusRequest {},
+                    opts,
+                )
+                .await
+            {
+                Ok(resp) => match ApprovalState::try_from(resp.state) {
+                    Ok(ApprovalState::Pending) => {
+                        peer.set_pending(Some((code.clone(), resp.expires_at_ms)));
+                        return PrepareOutcome::Pending {
+                            code,
+                            expires_at_ms: resp.expires_at_ms,
+                        };
+                    }
+                    Ok(ApprovalState::Approved) => {
+                        peer.set_pending(None);
+                    }
+                    Ok(ApprovalState::Denied) => {
+                        cache_evict(tx, &scope, &peer).await;
+                        return PrepareOutcome::Error("device_revoked");
+                    }
+                    _ => {
+                        cache_evict(tx, &scope, &peer).await;
+                        return PrepareOutcome::Error("failed");
+                    }
+                },
+                Err(_) => {
+                    cache_evict(tx, &scope, &peer).await;
+                    if was_cached && attempt == 0 {
+                        continue;
+                    }
+                    return PrepareOutcome::Error("failed");
+                }
+            }
+        }
+
+        if !link_still_current(identity, &link) {
+            cache_evict(tx, &scope, &peer).await;
+            return PrepareOutcome::Error("link_changed");
+        }
+
+        let opts = RpcCallOptions {
+            deadline_ms: timeout.as_millis() as u64,
+            ..Default::default()
+        };
+        match PeerEnvironmentTargetServiceClient::new(peer.rpc.clone())
+            .get_remote_status(&GetRemoteStatusRequest {}, opts)
+            .await
+        {
+            Ok(status) => {
+                return PrepareOutcome::Ready(Box::new(ReadyRemotePeer {
+                    scope,
+                    peer,
+                    status,
+                    source_id: source_env.id.clone(),
+                    source_generation: source_gen.clone(),
+                    target_generation: target.generation.clone(),
+                }));
+            }
+            Err(RpcError::Status { status, .. }) if status == StatusCode::Unimplemented as i32 => {
+                cache_evict(tx, &scope, &peer).await;
+                return PrepareOutcome::Error("update_daemon");
+            }
+            Err(RpcError::Status {
+                status,
+                domain_code,
+                ..
+            }) if status == StatusCode::Unauthenticated as i32
+                || status == StatusCode::PermissionDenied as i32
+                || domain_code == codes::SESSION_REQUIRED
+                || domain_code == codes::DEVICE_REVOKED =>
+            {
+                cache_evict(tx, &scope, &peer).await;
+                return PrepareOutcome::Error("device_revoked");
+            }
+            Err(_) => {
+                cache_evict(tx, &scope, &peer).await;
+                if was_cached && attempt == 0 {
+                    continue;
+                }
+                return PrepareOutcome::Error("computer_offline");
+            }
+        }
+    }
+
+    PrepareOutcome::Error("failed")
+}
+
+pub(crate) async fn run_prepare(
+    config: Config,
+    identity: Arc<dyn PeerIdentityPort>,
+    tx: mpsc::Sender<PoolCommand>,
+    _key: PeerLockKey,
+    target: PeerEnvironmentTarget,
+    timeout: Duration,
+) -> PrepareOutcome {
+    prepare_peer(&config, identity.as_ref(), &tx, &target, timeout).await
+}
+
+/// Revalidates both enrolled Environment identities against the Account link on Service.
+pub(crate) async fn check_remote_computer_link(
+    identity: &dyn PeerIdentityPort,
+    target_generation: &str,
+    source_environment_id: &str,
+    source_generation: &str,
+    source_public_key: &[u8; POINT_SIZE],
+) -> Result<LinkedEnvironment, Trailer> {
+    let link_changed_err = || {
+        Trailer::error(
+            StatusCode::FailedPrecondition,
+            codes::LINK_CHANGED,
+            "The Computer's account link changed.",
+        )
+    };
+
+    let Some(link) = identity
+        .linked_environment()
+        .filter(|s| s.unlinked_at.is_none())
+    else {
+        return Err(link_changed_err());
+    };
+    if source_environment_id == link.environment_id.as_str() {
+        return Err(link_changed_err());
+    }
+    let Some(local_public_key) = identity.environment_public_key_b64u() else {
+        return Err(link_changed_err());
+    };
+    let source_public_key_b64u = URL_SAFE_NO_PAD.encode(source_public_key);
+
+    let Ok(service_origin) = ServiceOrigin::parse(&link.service_origin) else {
+        return Err(link_changed_err());
+    };
+    let Ok(client) = ServiceClient::with_timeout(service_origin, Duration::from_secs(4)) else {
+        return Err(link_changed_err());
+    };
+
+    let dest_req = EnvironmentLinkStatusRequest {
+        environment_id: link.environment_id.as_str().to_owned(),
+        account_id: link.account_id.as_str().to_owned(),
+        include_active: Some(true),
+        public_key: Some(local_public_key),
+    };
+    let src_req = EnvironmentLinkStatusRequest {
+        environment_id: source_environment_id.to_owned(),
+        account_id: link.account_id.as_str().to_owned(),
+        include_active: Some(true),
+        public_key: Some(source_public_key_b64u),
+    };
+
+    let (dest_res, src_res) = tokio::join!(
+        client.environment_link_status(&dest_req),
+        client.environment_link_status(&src_req),
+    );
+    let (Ok(dest), Ok(src)) = (dest_res, src_res) else {
+        return Err(link_changed_err());
+    };
+
+    let dest_ok = dest.linked
+        && dest.active == Some(true)
+        && dest.key_matches == Some(true)
+        && dest.generation.as_deref() == Some(target_generation);
+    let src_ok = src.linked
+        && src.active == Some(true)
+        && src.key_matches == Some(true)
+        && src.generation.as_deref() == Some(source_generation);
+
+    if dest_ok && src_ok && link_still_current(identity, &link) {
+        Ok(link)
+    } else {
+        Err(link_changed_err())
+    }
+}

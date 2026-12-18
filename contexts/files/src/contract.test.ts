@@ -3,7 +3,6 @@ import { describe, expect, test } from "vitest";
 import {
   decodeFilesFrame,
   encodeFilesFrame,
-  FILES_CHANNEL_PATH,
   FILES_CHANNEL_PROTOCOL,
   FILES_CHANNEL_VERSION,
   FilesFrameError,
@@ -92,7 +91,6 @@ describe("isSensitiveFilePath", () => {
 
 describe("Files channel binary frame codec", () => {
   test("exposes canonical path, protocol, and version constants", () => {
-    expect(FILES_CHANNEL_PATH).toBe("/api/files/channel");
     expect(FILES_CHANNEL_PROTOCOL).toBe("sigo.files.v1");
     expect(FILES_CHANNEL_VERSION).toBe(1);
   });
@@ -102,7 +100,7 @@ describe("Files channel binary frame codec", () => {
       {
         id: 1,
         op: "root.open",
-        reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       },
       { id: 2, op: "dir.list", root: "root-abc", path: "apps/web" },
       { id: 3, op: "dir.list", root: "root-abc", path: "" },

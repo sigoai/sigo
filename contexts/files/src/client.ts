@@ -23,16 +23,12 @@ export {
   type FormattedFilesChangesSummary,
 } from "./client/files-changes-projection.ts";
 export {
-  createFilesChannelClient,
   FilesClientError,
   type FilesChannelClient,
-  type FilesChannelClientOptions,
   type FilesChannelState,
   type FilesChannelStoreState,
   type FilesChannelStatus,
   type FilesClientErrorCode,
-  type FilesClientTransport,
-  type FilesClientTransportEvents,
   type FilesDirListReply,
   type FilesFileDiffOptions,
   type FilesFileDiffReply,
@@ -47,9 +43,10 @@ export {
   type FilesSearchReply,
   type FilesTerminalResolveOptions,
   type FilesTerminalResolveReply,
-  type FilesTransportFactory,
   type FilesWatchOptions,
-} from "./client/files-channel-client.ts";
+} from "./client/files-client-types.ts";
+export { mapProtoDiffHunk, mapProtoFileDiffMeta } from "./client/files-codec.ts";
+export { createFilesClient, type FilesClientOptions } from "./client/files-rpc.ts";
 export {
   buildFilteredTree,
   formatFilesFilterCount,

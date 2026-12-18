@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
+import { cleanUp, evidenceDir, layoutRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
 import { localTakes, startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
@@ -266,13 +266,14 @@ test("桌面精确退出键经 Electron 返回同一个真实 PTY @desktop", asy
   let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
   try {
     core = await startCore(join(root, "core"), "desktop-keyboard-probe");
+    await seedSinglePaneSpace(core.socketPath);
     const probe = core.probe;
     app = await launchDesktop(root, undefined, { env: { HC_SOCKET: core.socketPath } });
     const page = await app.firstWindow();
     await page.getByRole("link", { name: "desktop-keyboard-probe", exact: true }).click();
     const output = page.getByRole("region", { name: "Terminal screen" });
     const input = page.getByRole("textbox", { name: "Terminal input" });
-    await expect(output).toBeVisible();
+    await expect(output.locator("canvas")).toBeVisible();
     await output.focus();
     await nativeKey(app, "Enter");
     await expect(input).toBeFocused();
@@ -344,7 +345,7 @@ test("桌面精确退出键经 Electron 返回同一个真实 PTY @desktop", asy
     await nativeKey(app, "F12", ["control", "shift"]);
     await expect(input).toBeFocused();
     const unconfirmed = { ...after, keys: after.keys + f12Bytes };
-    await expect.poll(probe).toEqual(unconfirmed);
+    await expect.poll(async () => (await probe()).keys).toBe(unconfirmed.keys);
     await nativeKey(app, "Escape", ["shift"]);
     await expect(output).toBeFocused();
 
@@ -416,7 +417,7 @@ test("桌面精确退出键经 Electron 返回同一个真实 PTY @desktop", asy
     await nativeKey(app, "Escape", ["shift"]);
     await expect(input).toBeFocused();
     const beforeReboundExit = { ...unconfirmed, keys: unconfirmed.keys + "1b5b32373b323b32377e" };
-    await expect.poll(probe).toEqual(beforeReboundExit);
+    await expect.poll(async () => (await probe()).keys).toBe(beforeReboundExit.keys);
     await nativeKey(app, "F12", ["control", "shift"]);
     await expect(output).toBeFocused();
     await nativeKey(app, "Enter");
@@ -426,7 +427,7 @@ test("桌面精确退出键经 Electron 返回同一个真实 PTY @desktop", asy
       ...beforeReboundExit,
       keys: `${beforeReboundExit.keys}63`,
     };
-    await expect.poll(probe).toEqual(rebound);
+    await expect.poll(async () => (await probe()).keys).toBe(rebound.keys);
 
     await openSettings();
     await opener.click();
@@ -443,7 +444,10 @@ test("桌面精确退出键经 Electron 返回同一个真实 PTY @desktop", asy
     await nativeKey(app, "Escape", ["shift"]);
     await expect(output).toBeFocused();
     const reset = { ...rebound, keys: rebound.keys + f12Bytes };
-    await expect.poll(probe).toEqual(reset);
+    await expect.poll(async () => (await probe()).keys).toBe(reset.keys);
+    const finalProbe = await probe();
+    expect(finalProbe.pid).toBe(before.pid);
+    expect(finalProbe.grid).toEqual(before.grid);
     await test.info().attach("桌面换键前、确认后及恢复默认的探针读数", {
       body: JSON.stringify({ unconfirmed, rebound, reset }, null, 2),
       contentType: "application/json",

@@ -1,0 +1,637 @@
+//! `TerminalStreams` service handle: lifecycle, core routing, stream opening, and ptracking.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::{Duration, Instant};
+
+use herdr_client::session::{AttachFrame, CoreSession, CoreTerminalChannel};
+use herdr_client::types::{MachineState, TerminalAttachParams};
+use sigo_records::records::{TerminalGrid, TerminalReference, TerminalResumeCursor, UnmountReason};
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
+use tokio::sync::{Mutex, Notify, broadcast, oneshot};
+use tokio_util::task::TaskTracker;
+
+use crate::config::{Config, CoreHostPort, resolve_local_environment_id};
+use crate::connection_pool::CoreConnectionPool;
+use crate::control::TerminalControlGroup;
+use crate::cursor::decode_cursor_id;
+use crate::events::CoreStreamEvent;
+use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing};
+use crate::stream::{SharedTerminalStream, StreamInnerState};
+use crate::terminal_images::MachineLandingTarget;
+use crate::tracer::LatencyTracer;
+use crate::util::is_not_found_or_finished;
+
+/// Detached streams keep draining and retaining their 256 KiB resume ring for 30 seconds.
+const DETACH_GRACE: Duration = Duration::from_secs(30);
+
+/// Maximum concurrent retained resumable streams per daemon (matches TS `terminal-replay.ts`).
+const MAX_STREAMS: usize = 128;
+
+/// Handles `herdr-core` sessions, shared resumable terminal streams, control leases, and handoff.
+#[derive(Clone)]
+pub struct TerminalStreams {
+    pub(crate) inner: Arc<TerminalStreamsInner>,
+}
+
+pub(crate) struct TerminalStreamsInner {
+    pub(crate) state_dir: PathBuf,
+    host: Arc<dyn CoreHostPort>,
+    pub(crate) blocked_machines: StdMutex<HashMap<String, HashSet<String>>>,
+    pub(crate) daemon_id: StdMutex<String>,
+    pub(crate) generation: AtomicU64,
+    pub(crate) next_viewer_id: AtomicU64,
+    pub(crate) next_channel_session_id: AtomicU64,
+    pub(crate) cores: CoreConnectionPool,
+    pub(crate) streams: Mutex<HashMap<String, Arc<SharedTerminalStream>>>,
+    pub(crate) controls: Mutex<HashMap<TerminalReference, Arc<TerminalControlGroup>>>,
+    pub(crate) on_device_observe: StdMutex<Option<DeviceObserveCallback>>,
+    pub(crate) tracer: Arc<LatencyTracer>,
+    pub(crate) events: broadcast::Sender<CoreStreamEvent>,
+    pub(crate) tasks: TaskTracker,
+}
+
+/// Callback invoked whenever a Trusted device mounts/observes a `(core_id, address)` terminal.
+pub type DeviceObserveCallback = Arc<dyn Fn(&str, &str) + Send + Sync>;
+
+impl TerminalStreams {
+    pub fn new(config: Config, host: Arc<dyn CoreHostPort>) -> Self {
+        let daemon_id = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
+        let (events, _) = broadcast::channel(128);
+        let tasks = TaskTracker::new();
+        let cores = CoreConnectionPool::spawn(Arc::clone(&host), tasks.clone(), events.clone());
+        Self {
+            inner: Arc::new(TerminalStreamsInner {
+                state_dir: config.state_dir,
+                host,
+                blocked_machines: StdMutex::new(HashMap::new()),
+                daemon_id: StdMutex::new(daemon_id),
+                generation: AtomicU64::new(1),
+                next_viewer_id: AtomicU64::new(1),
+                next_channel_session_id: AtomicU64::new(1),
+                cores,
+                streams: Mutex::new(HashMap::new()),
+                controls: Mutex::new(HashMap::new()),
+                on_device_observe: StdMutex::new(None),
+                tracer: Arc::new(LatencyTracer::from_env()),
+                events,
+                tasks,
+            }),
+        }
+    }
+
+    pub fn with_tracer(self, tracer: Arc<LatencyTracer>) -> Self {
+        let (events, _) = broadcast::channel(128);
+        let tasks = TaskTracker::new();
+        let cores =
+            CoreConnectionPool::spawn(Arc::clone(&self.inner.host), tasks.clone(), events.clone());
+        Self {
+            inner: Arc::new(TerminalStreamsInner {
+                state_dir: self.inner.state_dir.clone(),
+                host: Arc::clone(&self.inner.host),
+                blocked_machines: StdMutex::new(HashMap::new()),
+                daemon_id: StdMutex::new(self.daemon_id()),
+                generation: AtomicU64::new(self.generation()),
+                next_viewer_id: AtomicU64::new(1),
+                next_channel_session_id: AtomicU64::new(1),
+                cores,
+                streams: Mutex::new(HashMap::new()),
+                controls: Mutex::new(HashMap::new()),
+                on_device_observe: StdMutex::new(None),
+                tracer,
+                events,
+                tasks,
+            }),
+        }
+    }
+
+    pub fn subscribe_events(&self) -> broadcast::Receiver<CoreStreamEvent> {
+        self.inner.events.subscribe()
+    }
+
+    pub(crate) fn emit_stream_closed(&self, stream_id: &str) {
+        let _ = self.inner.events.send(CoreStreamEvent::StreamClosed {
+            stream_id: stream_id.to_owned(),
+            at: SystemClock.now(),
+        });
+    }
+
+    pub fn set_blocked_machines(&self, host_core_id: &str, names: HashSet<String>) {
+        let mut guard = self.inner.blocked_machines.lock_unpoisoned();
+        if names.is_empty() {
+            guard.remove(host_core_id);
+        } else {
+            guard.insert(host_core_id.to_owned(), names);
+        }
+    }
+
+    pub fn is_machine_blocked(&self, host_core_id: &str, machine_name: &str) -> bool {
+        self.inner
+            .blocked_machines
+            .lock_unpoisoned()
+            .get(host_core_id)
+            .is_some_and(|set| set.contains(machine_name))
+    }
+
+    pub(crate) async fn control_group_for(
+        &self,
+        reference: &TerminalReference,
+    ) -> Arc<TerminalControlGroup> {
+        let mut map = self.inner.controls.lock().await;
+        Arc::clone(map.entry(reference.clone()).or_insert_with(|| {
+            Arc::new(TerminalControlGroup::spawn(self.inner.tasks.clone(), false))
+        }))
+    }
+
+    pub fn tracer(&self) -> &Arc<LatencyTracer> {
+        &self.inner.tracer
+    }
+
+    /// Registers a hook called whenever a Trusted device mounts/observes a terminal (used by
+    /// Desktop handoff to clear a handoff card once opened on another device).
+    pub fn set_on_device_observe(&self, callback: DeviceObserveCallback) {
+        *self.inner.on_device_observe.lock_unpoisoned() = Some(callback);
+    }
+
+    /// Returns `true` while any Trusted device has a visible mount observing `(core_id, address)`
+    /// (suppresses push notifications for actively viewed terminals).
+    pub async fn is_observed_by_device(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        address: &str,
+    ) -> bool {
+        let key = TerminalReference {
+            environment_id: environment_id.to_owned(),
+            core_id: core_id.to_owned(),
+            address: address.to_owned(),
+        };
+        let group = {
+            let map = self.inner.controls.lock().await;
+            map.get(&key).cloned()
+        };
+        let Some(group) = group else {
+            return false;
+        };
+        group.is_observed_by_device().await
+    }
+
+    pub fn daemon_id(&self) -> String {
+        self.inner.daemon_id.lock_unpoisoned().clone()
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.inner.generation.load(Ordering::Acquire)
+    }
+
+    pub fn local_environment_id(&self) -> String {
+        resolve_local_environment_id(&self.inner.state_dir)
+    }
+
+    pub async fn live_core_sessions(&self) -> Vec<(String, PathBuf, CoreSession)> {
+        self.refresh_cores().await
+    }
+
+    /// Ensures live `CoreSession` connections for configured, selected, or discovered `herdr-core` sockets.
+    async fn refresh_cores(&self) -> Vec<(String, PathBuf, CoreSession)> {
+        self.inner.cores.live_control().await
+    }
+
+    pub async fn find_core_session(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
+        self.find_core(core_id).await
+    }
+
+    pub(crate) async fn find_core(&self, core_id: &str) -> Option<(PathBuf, CoreSession)> {
+        self.inner.cores.find_control(core_id).await
+    }
+
+    pub(crate) async fn terminal_session_for(
+        &self,
+        core_id: &str,
+        socket_path: &Path,
+    ) -> Option<CoreSession> {
+        self.inner
+            .cores
+            .terminal_session(core_id, socket_path)
+            .await
+    }
+
+    pub(crate) async fn resolve_terminal_target(
+        &self,
+        reference: &TerminalReference,
+    ) -> Option<(PathBuf, CoreSession, String, Option<MachineLandingTarget>)> {
+        if let Some((path, _control)) = self.find_core(&reference.core_id).await {
+            let session = self.terminal_session_for(&reference.core_id, &path).await?;
+            return Some((path, session, reference.address.clone(), None));
+        }
+        let cores = self.refresh_cores().await;
+        for (host_core_id, socket_path, control_session) in cores {
+            let Ok(machines) = control_session.machine_list().await else {
+                continue;
+            };
+            for machine in machines.machines {
+                if machine.id == reference.core_id
+                    && machine.state == MachineState::Connected
+                    && !machine.name.is_empty()
+                    && !self.is_machine_blocked(&host_core_id, &machine.name)
+                {
+                    let session = self
+                        .terminal_session_for(&host_core_id, &socket_path)
+                        .await?;
+                    let routed = format!("{}/{}", machine.name, reference.address);
+                    return Some((
+                        socket_path,
+                        session,
+                        routed,
+                        Some(MachineLandingTarget {
+                            host_core_id,
+                            machine_name: machine.name,
+                        }),
+                    ));
+                }
+            }
+        }
+        None
+    }
+
+    /// Returns true when `(core_id, address)` addresses an `hc machine` target rather than a local
+    /// `herdr-core` terminal.
+    pub async fn is_machine_target(&self, core_id: &str, address: &str) -> bool {
+        if address.contains('/') {
+            return true;
+        }
+        let cores = self.refresh_cores().await;
+        if cores.iter().any(|(id, _, _)| id == core_id) {
+            return false;
+        }
+        for (_, _, control_session) in cores {
+            let Ok(machines) = control_session.machine_list().await else {
+                continue;
+            };
+            if machines.machines.iter().any(|m| m.id == core_id) {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(crate) async fn open_or_resume_stream(
+        &self,
+        reference: &TerminalReference,
+        resume_scope: &str,
+        cursor: Option<&TerminalResumeCursor>,
+        screen_only: bool,
+        initial_grid: Option<TerminalGrid>,
+    ) -> Result<(Arc<SharedTerminalStream>, u64, bool, Option<(u32, u64)>), UnmountReason> {
+        if reference.environment_id != self.local_environment_id() {
+            return Err(UnmountReason::TerminalUnavailable);
+        }
+
+        let current_daemon_id = self.daemon_id();
+        let decoded = cursor.and_then(|c| decode_cursor_id(&c.id));
+        let same_daemon = decoded
+            .as_ref()
+            .is_some_and(|d| d.daemon_id == current_daemon_id);
+
+        // 1. Check if we can seamlessly resume an existing (or adopted!) stream without snapshot.
+        if let Some(cur) = cursor {
+            let lookup_id = decoded
+                .as_ref()
+                .filter(|_| same_daemon)
+                .map(|d| d.stream_id.as_str())
+                .unwrap_or(cur.id.as_str());
+            let existing = self.inner.streams.lock().await.get(lookup_id).cloned();
+            if let Some(stream) = existing {
+                let can_resume = {
+                    let g = stream.state.lock_unpoisoned();
+                    !g.closed
+                        && stream.resume_scope == resume_scope
+                        && stream.reference == *reference
+                        && g.ring.can_resume(cur.offset)
+                        && decoded
+                            .as_ref()
+                            .and_then(|d| d.pty)
+                            .is_none_or(|(p, c)| g.pty_pid == Some(p) && g.pty_created_ms == c)
+                };
+                if can_resume {
+                    return Ok((stream, cur.offset, false, None));
+                }
+                // Evict stale detached stream for the same terminal and scope when cursor fell out of ring.
+                if stream.is_detached()
+                    && stream.resume_scope == resume_scope
+                    && stream.reference == *reference
+                {
+                    self.inner.streams.lock().await.remove(&stream.stream_id);
+                    self.emit_stream_closed(&stream.stream_id);
+                    stream.close_and_drop_reader().await;
+                }
+            }
+        }
+
+        // 2. Open a fresh observing channel from `herdr-core` (local core or `hc machine` target).
+        let (socket_path, session, routed_address, machine) = self
+            .resolve_terminal_target(reference)
+            .await
+            .ok_or(UnmountReason::CoreUnavailable)?;
+
+        let attach_grid = initial_grid.unwrap_or(TerminalGrid { cols: 80, rows: 24 });
+        let params = TerminalAttachParams {
+            caller: None,
+            cols: attach_grid.cols,
+            display: None,
+            history: Some(if screen_only { 0 } else { 2000 }),
+            observe: Some(true),
+            resize_notifications: Some(true),
+            resumed: if session.supports_size_control() {
+                Some(true)
+            } else {
+                None
+            },
+            rows: attach_grid.rows,
+            terminal: routed_address.clone(),
+            size_control: if session.supports_size_control() {
+                Some(true)
+            } else {
+                None
+            },
+        };
+
+        let channel = session
+            .attach_terminal(params, Some(Duration::from_secs(5)))
+            .await
+            .map_err(|err| {
+                if is_not_found_or_finished(&err) {
+                    UnmountReason::TerminalUnavailable
+                } else {
+                    UnmountReason::CoreUnavailable
+                }
+            })?;
+
+        let term_pid = channel.terminal().pid;
+        let term_created = channel.terminal().created_ms;
+        let term_cols = channel.terminal().cols;
+        let term_rows = channel.terminal().rows;
+        let mut ring = ResumeRing::new(RESUME_RING_CAPACITY);
+        if term_cols > 0 && term_rows > 0 {
+            ring.record_size(TerminalGrid {
+                cols: term_cols,
+                rows: term_rows,
+            });
+        }
+
+        let stream_id = uuid::Uuid::new_v4().simple().to_string()[..16].to_owned();
+        let shared = self.spawn_shared_stream(
+            stream_id.clone(),
+            resume_scope.to_owned(),
+            reference.clone(),
+            socket_path,
+            session,
+            routed_address,
+            machine,
+            channel,
+            ring,
+            term_pid,
+            term_created,
+            term_cols,
+            term_rows,
+        );
+
+        // Enforce `MAX_STREAMS` cap by evicting a detached stream if needed.
+        {
+            let mut map = self.inner.streams.lock().await;
+            if map.len() >= MAX_STREAMS {
+                let victim = map
+                    .iter()
+                    .find(|(_, s)| s.is_detached())
+                    .map(|(k, v)| (k.clone(), Arc::clone(v)));
+                if let Some((key, old)) = victim {
+                    map.remove(&key);
+                    drop(map);
+                    self.emit_stream_closed(&key);
+                    self.inner.tasks.spawn(async move {
+                        old.close_and_drop_reader().await;
+                    });
+                    map = self.inner.streams.lock().await;
+                }
+            }
+            if map.len() < MAX_STREAMS {
+                map.insert(stream_id, Arc::clone(&shared));
+            }
+        }
+
+        let expected_restart_pty = decoded.and_then(|d| (!same_daemon).then_some(d.pty).flatten());
+        Ok((shared, 0, true, expected_restart_pty))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn spawn_shared_stream(
+        &self,
+        stream_id: String,
+        resume_scope: String,
+        reference: TerminalReference,
+        socket_path: PathBuf,
+        session: CoreSession,
+        routed_address: String,
+        machine: Option<MachineLandingTarget>,
+        mut channel: CoreTerminalChannel,
+        ring: ResumeRing,
+        pty_pid: Option<u32>,
+        pty_created_ms: u64,
+        cols: u16,
+        rows: u16,
+    ) -> Arc<SharedTerminalStream> {
+        let observe_channel_id = channel.channel();
+        let resize_notifications = channel.resize_notifications();
+        let size_control = channel.size_control();
+        let automatic_input = channel.automatic_input();
+        let data_notify = Arc::new(Notify::new());
+        let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
+
+        let shared = Arc::new(SharedTerminalStream {
+            stream_id,
+            resume_scope,
+            reference,
+            socket_path,
+            machine,
+            state: StdMutex::new(StreamInnerState {
+                ring,
+                closed: false,
+                end_reason: None,
+                pty_pid,
+                pty_created_ms,
+                cols,
+                rows,
+                observe_channel_id,
+                resize_notifications,
+                size_control,
+                automatic_input,
+                active_viewers: 0,
+                last_core_rx_at: None,
+            }),
+            data_notify: Arc::clone(&data_notify),
+            reader_stop_tx: Mutex::new(Some(stop_tx)),
+            reader_handle: Mutex::new(None),
+            detach_timer: StdMutex::new(None),
+        });
+
+        let pump_stream = Arc::clone(&shared);
+        let tracks_grid = !resize_notifications && !size_control;
+        let tasks = self.inner.tasks.clone();
+        let handle = tasks.spawn(async move {
+            let mut grid_poll = tokio::time::interval(Duration::from_millis(500));
+            grid_poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            grid_poll.tick().await;
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = &mut stop_rx => {
+                        return channel;
+                    }
+                    _ = grid_poll.tick(), if tracks_grid => {
+                        if let Ok(term) = session.terminal_get(&routed_address).await
+                            && term.cols > 0
+                            && term.rows > 0
+                        {
+                            let changed = {
+                                let mut g = pump_stream.state.lock_unpoisoned();
+                                if g.cols != term.cols || g.rows != term.rows {
+                                    g.cols = term.cols;
+                                    g.rows = term.rows;
+                                    g.ring.record_size(TerminalGrid {
+                                        cols: term.cols,
+                                        rows: term.rows,
+                                    });
+                                    true
+                                } else {
+                                    false
+                                }
+                            };
+                            if changed {
+                                pump_stream.data_notify.notify_waiters();
+                            }
+                        }
+                    }
+                    frame = channel.next_frame() => {
+                        match frame {
+                            Some(Ok(AttachFrame::Data(data))) => {
+                                let len = u32::try_from(data.len()).unwrap_or(u32::MAX);
+                                {
+                                    let mut g = pump_stream.state.lock_unpoisoned();
+                                    g.last_core_rx_at = Some(Instant::now());
+                                    g.ring.append_data(&data);
+                                }
+                                if len > 0 {
+                                    let _ = channel.return_credit(len);
+                                }
+                                pump_stream.data_notify.notify_waiters();
+                            }
+                            Some(Ok(AttachFrame::Resize(grid)))
+                            | Some(Ok(AttachFrame::SizeControl { grid, .. })) => {
+                                {
+                                    let mut g = pump_stream.state.lock_unpoisoned();
+                                    g.cols = grid.cols;
+                                    g.rows = grid.rows;
+                                    g.ring.record_size(TerminalGrid {
+                                        cols: grid.cols,
+                                        rows: grid.rows,
+                                    });
+                                }
+                                pump_stream.data_notify.notify_waiters();
+                            }
+                            Some(Err(_)) | None => {
+                                let core_unavailable = if session.is_open() {
+                                    match tokio::time::timeout(
+                                        Duration::from_secs(1),
+                                        session.terminal_get(&routed_address),
+                                    )
+                                    .await
+                                    {
+                                        Ok(Ok(term)) => {
+                                            term.state == herdr_client::types::TerminalState::Live
+                                        }
+                                        Ok(Err(ref err)) => !is_not_found_or_finished(err),
+                                        Err(_) => true,
+                                    }
+                                } else {
+                                    true
+                                };
+                                {
+                                    let mut g = pump_stream.state.lock_unpoisoned();
+                                    g.closed = true;
+                                    if g.end_reason.is_none() {
+                                        g.end_reason = Some(if core_unavailable {
+                                            UnmountReason::CoreUnavailable
+                                        } else {
+                                            UnmountReason::TerminalEnded
+                                        });
+                                    }
+                                }
+                                pump_stream.data_notify.notify_waiters();
+                                return channel;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+
+        // Store join handle immediately.
+        if let Ok(mut guard) = shared.reader_handle.try_lock() {
+            *guard = Some(handle);
+        }
+        shared
+    }
+
+    pub(crate) async fn detach_viewer(
+        &self,
+        stream: &Arc<SharedTerminalStream>,
+        control: &Arc<TerminalControlGroup>,
+        viewer_id: u64,
+    ) {
+        let now_empty = {
+            let mut sg = stream.state.lock_unpoisoned();
+            sg.active_viewers = sg.active_viewers.saturating_sub(1);
+            sg.active_viewers == 0
+        };
+        let outcome = control.disconnect(viewer_id).await;
+        if outcome.viewers_empty && control.is_empty().await {
+            let mut controls = self.inner.controls.lock().await;
+            if controls
+                .get(&stream.reference)
+                .is_some_and(|existing| Arc::ptr_eq(existing, control))
+            {
+                controls.remove(&stream.reference);
+            }
+        }
+        if now_empty {
+            self.schedule_detach_grace(Arc::clone(stream));
+        }
+    }
+
+    pub(crate) fn schedule_detach_grace(&self, stream: Arc<SharedTerminalStream>) {
+        stream.cancel_detach_timer();
+        let mgr = self.clone();
+        let stream_for_timer = Arc::clone(&stream);
+        let tasks = self.inner.tasks.clone();
+        let handle = tasks.spawn(async move {
+            tokio::time::sleep(DETACH_GRACE).await;
+            if stream_for_timer.is_detached() {
+                let removed = mgr
+                    .inner
+                    .streams
+                    .lock()
+                    .await
+                    .remove(&stream_for_timer.stream_id)
+                    .is_some();
+                if removed {
+                    mgr.emit_stream_closed(&stream_for_timer.stream_id);
+                }
+                stream_for_timer.close_and_drop_reader().await;
+            }
+        });
+        *stream.detach_timer.lock_unpoisoned() = Some(handle);
+    }
+}

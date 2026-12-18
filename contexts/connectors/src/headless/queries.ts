@@ -1,3 +1,4 @@
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { queryKeys } from "@sigo/state/react";
 import {
   useMutation,
@@ -22,7 +23,6 @@ import {
   type ApproveMcpDriftRequest,
   type CompleteConnectorOAuthRequest,
   type ConnectConnectorTokenRequest,
-  type ConnectorApiTransport,
   type ListConnectorsResponse,
   type InspectMcpServerRequest,
   type SaveMcpServerRequest,
@@ -36,14 +36,14 @@ function connectorsListKey(key: string, botId?: string) {
 
 export function connectorsQueryOptions(
   key: string,
-  transport: ConnectorApiTransport,
+  rpc: DaemonRpcClient,
   botId: string | undefined,
   enabled = true,
 ): UseQueryOptions<ListConnectorsResponse> {
   return {
     queryKey: connectorsListKey(key, botId),
     enabled,
-    queryFn: ({ signal }) => listConnectors(transport, { botId }, signal),
+    queryFn: ({ signal }) => listConnectors(rpc, { botId }, signal),
   };
 }
 
@@ -71,12 +71,12 @@ export interface BotConnectors {
 
 export function useBotConnectors(
   key: string,
-  transport: ConnectorApiTransport,
+  rpc: DaemonRpcClient,
   botId: string,
   enabled = true,
 ): BotConnectors {
   const queryClient = useQueryClient();
-  const options = connectorsQueryOptions(key, transport, botId, enabled);
+  const options = connectorsQueryOptions(key, rpc, botId, enabled);
   const query = useQuery(options);
   const policy = {
     mutationKey: queryKeys.environment(key, "connectors"),
@@ -88,31 +88,31 @@ export function useBotConnectors(
 
   const startOAuth = useMutation({
     ...policy,
-    mutationFn: (input: StartConnectorOAuthRequest) => startConnectorOAuth(transport, input),
+    mutationFn: (input: StartConnectorOAuthRequest) => startConnectorOAuth(rpc, input),
   });
 
   const completeOAuth = useMutation({
     ...policy,
-    mutationFn: (input: CompleteConnectorOAuthRequest) => completeConnectorOAuth(transport, input),
+    mutationFn: (input: CompleteConnectorOAuthRequest) => completeConnectorOAuth(rpc, input),
     onSuccess: invalidate,
   });
 
   const connectToken = useMutation({
     ...policy,
-    mutationFn: (input: ConnectConnectorTokenRequest) => connectConnectorToken(transport, input),
+    mutationFn: (input: ConnectConnectorTokenRequest) => connectConnectorToken(rpc, input),
     onSuccess: invalidate,
   });
 
   const disconnect = useMutation({
     ...policy,
-    mutationFn: (connectionId: string) => disconnectConnector(transport, { connectionId }),
+    mutationFn: (connectionId: string) => disconnectConnector(rpc, { connectionId }),
     onSuccess: invalidate,
   });
 
   const setGrant = useMutation({
     ...policy,
     mutationFn: (input: Omit<SetConnectionGrantRequest, "botId">) =>
-      setConnectionGrant(transport, { ...input, botId }),
+      setConnectionGrant(rpc, { ...input, botId }),
     async onSuccess() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: connectorsListKey(key, botId), exact: true }),
@@ -123,30 +123,30 @@ export function useBotConnectors(
 
   const inspectMcp = useMutation({
     ...policy,
-    mutationFn: (input: InspectMcpServerRequest) => inspectMcpServer(transport, input),
+    mutationFn: (input: InspectMcpServerRequest) => inspectMcpServer(rpc, input),
   });
 
   const saveMcp = useMutation({
     ...policy,
-    mutationFn: (input: SaveMcpServerRequest) => saveMcpServer(transport, input),
+    mutationFn: (input: SaveMcpServerRequest) => saveMcpServer(rpc, input),
     onSuccess: invalidate,
   });
 
   const refreshMcp = useMutation({
     ...policy,
-    mutationFn: (connectionId: string) => refreshMcpServer(transport, { connectionId }),
+    mutationFn: (connectionId: string) => refreshMcpServer(rpc, { connectionId }),
     onSuccess: invalidate,
   });
 
   const approveDrift = useMutation({
     ...policy,
-    mutationFn: (input: ApproveMcpDriftRequest) => approveMcpDrift(transport, input),
+    mutationFn: (input: ApproveMcpDriftRequest) => approveMcpDrift(rpc, input),
     onSuccess: invalidate,
   });
 
   const removeMcp = useMutation({
     ...policy,
-    mutationFn: (connectionId: string) => removeMcpServer(transport, { connectionId }),
+    mutationFn: (connectionId: string) => removeMcpServer(rpc, { connectionId }),
     onSuccess: invalidate,
   });
 

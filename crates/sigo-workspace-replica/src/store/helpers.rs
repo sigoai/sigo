@@ -1,0 +1,235 @@
+use crate::mutations::{ReplicaChange, WorkspaceSyncMetadata};
+use crate::store::invalid_data;
+use crate::types::{
+    TASK_COMMENTS_COLLECTION, TASK_STATUSES_COLLECTION, TASKS_COLLECTION, TaskComment, TaskRow,
+    TaskStatusRow, format_task_identifier,
+};
+use rusqlite::{Connection, OptionalExtension, params};
+use sigo_service_client::workspaces::{Workspace, WorkspaceRole};
+use sigo_store::StoreError;
+use std::collections::HashMap;
+
+pub(super) fn read_workspace_tx(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+) -> Result<Option<Workspace>, StoreError> {
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT data FROM replica_workspaces WHERE scope_id = ?1 AND id = ?2",
+            params![scope_id, workspace_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match raw {
+        Some(text) => {
+            let ws: Workspace = serde_json::from_str(&text)
+                .map_err(|err| invalid_data(format!("invalid workspace row: {err}")))?;
+            Ok(Some(ws))
+        }
+        None => Ok(None),
+    }
+}
+
+pub(super) fn remove_workspace_tx(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+) -> Result<bool, StoreError> {
+    let removed = conn.execute(
+        "DELETE FROM replica_workspaces WHERE scope_id = ?1 AND id = ?2",
+        params![scope_id, workspace_id],
+    )?;
+    conn.execute(
+        "UPDATE replica_scopes SET default_id = NULL WHERE id = ?1 AND default_id = ?2",
+        params![scope_id, workspace_id],
+    )?;
+    Ok(removed > 0)
+}
+
+pub(super) fn update_workspace_metadata(
+    conn: &Connection,
+    scope_id: &str,
+    workspace: &Workspace,
+    metadata: &WorkspaceSyncMetadata,
+) -> Result<(), StoreError> {
+    let mut updated = workspace.clone();
+    updated.key = metadata.key.clone();
+    updated.role = metadata.role;
+    updated.can_invite = metadata.role == WorkspaceRole::Owner
+        || (metadata.role == WorkspaceRole::Member && updated.members_can_invite);
+    let data = serde_json::to_string(&updated)
+        .map_err(|err| invalid_data(format!("serialize workspace: {err}")))?;
+    conn.execute(
+        "UPDATE replica_workspaces SET data = ?1 WHERE scope_id = ?2 AND id = ?3",
+        params![data, scope_id, workspace.id],
+    )?;
+    Ok(())
+}
+
+pub(super) fn read_task_checkpoint(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+) -> Result<Option<(i64, i64)>, StoreError> {
+    conn.query_row(
+        "SELECT seq, synced_at FROM replica_sync WHERE scope_id = ?1 AND workspace_id = ?2",
+        params![scope_id, workspace_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+    .map_err(StoreError::from)
+}
+
+pub(super) fn write_task_checkpoint(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+    seq: i64,
+    now_ms: i64,
+) -> Result<(), StoreError> {
+    conn.execute(
+        "INSERT INTO replica_sync (scope_id, workspace_id, seq, synced_at) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (scope_id, workspace_id) DO UPDATE
+           SET seq = excluded.seq, synced_at = excluded.synced_at",
+        params![scope_id, workspace_id, seq, now_ms],
+    )?;
+    Ok(())
+}
+
+pub(super) fn apply_replica_change_tx(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+    change: &ReplicaChange,
+) -> Result<(), StoreError> {
+    match change {
+        ReplicaChange::Upsert(entity) => {
+            conn.execute(
+                "INSERT INTO replica_entities (scope_id, workspace_id, collection, id, number, data)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT (scope_id, workspace_id, collection, id) DO UPDATE
+                   SET number = excluded.number, data = excluded.data",
+                params![
+                    scope_id,
+                    workspace_id,
+                    entity.collection,
+                    entity.id,
+                    entity.number,
+                    entity.data_json,
+                ],
+            )?;
+        }
+        ReplicaChange::Delete { collection, id } => {
+            conn.execute(
+                "DELETE FROM replica_entities
+                 WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
+                params![scope_id, workspace_id, collection, id],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn parse_replica_task(workspace: &Workspace, raw: &str) -> Result<TaskRow, StoreError> {
+    let mut task: TaskRow = serde_json::from_str(raw)
+        .map_err(|err| invalid_data(format!("invalid task row: {err}")))?;
+    task.identifier = task
+        .number
+        .map(|num| format_task_identifier(&workspace.key, num));
+    Ok(task)
+}
+
+pub(super) fn read_task_statuses(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+) -> Result<Vec<TaskStatusRow>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
+    )?;
+    let rows = stmt.query_map(
+        params![scope_id, workspace_id, TASK_STATUSES_COLLECTION],
+        |r| r.get::<_, String>(0),
+    )?;
+    let mut statuses = Vec::new();
+    for raw in rows {
+        let text = raw?;
+        let status: TaskStatusRow = serde_json::from_str(&text)
+            .map_err(|err| invalid_data(format!("invalid status row: {err}")))?;
+        statuses.push(status);
+    }
+    Ok(statuses)
+}
+
+pub(super) fn read_all_tasks(
+    conn: &Connection,
+    scope_id: &str,
+    workspace: &Workspace,
+) -> Result<Vec<TaskRow>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3",
+    )?;
+    let rows = stmt.query_map(params![scope_id, workspace.id, TASKS_COLLECTION], |r| {
+        r.get::<_, String>(0)
+    })?;
+    let mut tasks = Vec::new();
+    for raw in rows {
+        let text = raw?;
+        tasks.push(parse_replica_task(workspace, &text)?);
+    }
+    Ok(tasks)
+}
+
+pub(super) fn read_task_comments(
+    conn: &Connection,
+    scope_id: &str,
+    workspace_id: &str,
+    task_id: &str,
+) -> Result<Vec<TaskComment>, StoreError> {
+    let mut stmt = conn.prepare(
+        "SELECT data FROM replica_entities
+         WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3
+           AND json_extract(data, '$.taskId') = ?4
+         ORDER BY json_extract(data, '$.createdAt'), id",
+    )?;
+    let rows = stmt.query_map(
+        params![scope_id, workspace_id, TASK_COMMENTS_COLLECTION, task_id],
+        |r| r.get::<_, String>(0),
+    )?;
+    let mut comments = Vec::new();
+    for raw in rows {
+        let text = raw?;
+        let comment: TaskComment = serde_json::from_str(&text)
+            .map_err(|err| invalid_data(format!("invalid comment row: {err}")))?;
+        comments.push(comment);
+    }
+    Ok(comments)
+}
+
+pub(super) fn load_cached_task(
+    conn: &Connection,
+    scope_id: &str,
+    workspace: &Workspace,
+    cache: &mut HashMap<String, Option<TaskRow>>,
+    task_id: &str,
+) -> Option<TaskRow> {
+    if let Some(cached) = cache.get(task_id) {
+        return cached.clone();
+    }
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT data FROM replica_entities
+             WHERE scope_id = ?1 AND workspace_id = ?2 AND collection = ?3 AND id = ?4",
+            params![scope_id, workspace.id, TASKS_COLLECTION, task_id],
+            |r| r.get(0),
+        )
+        .optional()
+        .ok()
+        .flatten();
+    let parsed = raw.and_then(|text| parse_replica_task(workspace, &text).ok());
+    cache.insert(task_id.to_owned(), parsed.clone());
+    parsed
+}

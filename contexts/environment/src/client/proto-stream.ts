@@ -1,6 +1,7 @@
 import {
   createDaemonRpcClient,
   DirectoryFreshness,
+  DOMAIN_CODES,
   EnvironmentSnapshotReason,
   EnvironmentStreamService,
   isDaemonRpcError,
@@ -11,7 +12,7 @@ import {
   type LocalCoreStatus as ProtoLocalCoreStatus,
   type MachineTargetStatus as ProtoMachineTargetStatus,
   type ProjectedCoreDirectory as ProtoProjectedCoreDirectory,
-  type ProjectedMachine as ProtoProjectedMachine,
+  type ProjectedMachineTarget as ProtoProjectedMachineTarget,
   type ProjectedTerminal as ProtoProjectedTerminal,
   type StreamEnvironmentResponse,
 } from "@sigo/daemon-protocol";
@@ -32,8 +33,6 @@ import {
   type ProjectedTerminal,
 } from "../environment-stream-contract.ts";
 import { EnvironmentHelloRefused } from "./protocol-session.ts";
-
-export const CORE_UNAVAILABLE_DOMAIN_CODE = "core_unavailable";
 
 export class ProtoCoreUnavailableError extends Error {
   constructor(message = "Local core is unavailable.") {
@@ -119,7 +118,7 @@ function mapLocalCoreStatus(status: ProtoLocalCoreStatus): LocalCoreStatus {
   };
 }
 
-function mapProjectedMachine(machine: ProtoProjectedMachine): ProjectedMachine {
+function mapProjectedMachine(machine: ProtoProjectedMachineTarget): ProjectedMachine {
   return {
     id: machine.id,
     name: machine.name,
@@ -158,7 +157,7 @@ function mapMachineStatus(machine: ProtoMachineTargetStatus): MachineTargetStatu
 function mapProjectedTerminal(terminal: ProtoProjectedTerminal): ProjectedTerminal {
   const isFinished = terminal.state === "finished" || terminal.state === "exited";
   return {
-    address: terminal.address,
+    terminalId: terminal.terminalId,
     name: terminal.name ?? null,
     title: terminal.title,
     state: isFinished ? "finished" : "live",
@@ -286,7 +285,7 @@ export function decodeProtoEnvironmentStreamEvent(
 function mapStreamRpcError(error: unknown): never {
   if (isDaemonRpcError(error)) {
     if (
-      error.domainCode === CORE_UNAVAILABLE_DOMAIN_CODE ||
+      error.domainCode === DOMAIN_CODES.CORE_UNAVAILABLE ||
       (error.status === StatusCode.UNAVAILABLE && error.domainCode === "")
     ) {
       throw new ProtoCoreUnavailableError(error.message || "Local core is unavailable.");

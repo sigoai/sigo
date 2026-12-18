@@ -46,7 +46,12 @@ export function TerminalExplainerRequests({
       </CornerRequest>
     );
   const newest = owner?.replica?.publicRequests
-    .filter(({ actor }) => sameTerminalReference(actor, reference))
+    .filter(({ actor }) =>
+      sameTerminalReference(
+        { environmentId: actor.environmentId, coreId: actor.coreId, terminalId: actor.address },
+        reference,
+      ),
+    )
     .reduce<ExplainerPublicRequest | undefined>(
       (latest, request) => (!latest || latest.createdAt < request.createdAt ? request : latest),
       undefined,

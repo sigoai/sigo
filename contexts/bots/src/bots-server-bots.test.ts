@@ -2,11 +2,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { blockTaintedWritesRule, createCapabilityGate } from "@sigo/bot-tooling";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { openNodeSqliteStore, runNamespaceMigrations } from "@sigo/sqlite-store";
 import { describe, expect, test } from "vitest";
 
 import { createStubBrainEngine, createTempDir } from "./bots-test-helpers.ts";
-import { streamBots, type BotApiTransport } from "./client.ts";
+import { streamBots } from "./client.ts";
 import {
   BOT_CONVERSATION_PROTOCOL_VERSION,
   MAX_BOT_DOCUMENT_CHARS,
@@ -302,31 +303,21 @@ describe("@sigo/bots server Bot operations", () => {
     expect(step2.kind).toBe("text");
   });
 
-  test("streamBots parses NDJSON events and fails closed on truncated frames", async () => {
+  test("streamBots delivers typed events and fails closed on an unreadable one", async () => {
     const received: BotStreamEvent[] = [];
-    const encoder = new TextEncoder();
-    const transport: BotApiTransport = {
-      async postJson() {
-        return {};
-      },
-      async openStream() {
-        return new Response(
-          new ReadableStream({
-            start(controller) {
-              controller.enqueue(
-                encoder.encode(
-                  `${JSON.stringify({ kind: "snapshot", protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION, revision: 0, environmentId: "env", bots: [] })}\n` +
-                    `${JSON.stringify({ kind: "heartbeat", revision: 1, at: 1234 })}\n`,
-                ),
-              );
-              controller.close();
-            },
-          }),
-          { status: 200 },
-        );
-      },
+    const snapshot = {
+      kind: "snapshot",
+      protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+      revision: 0,
+      environmentId: "env",
+      bots: [],
     };
-    await streamBots(transport, {
+    const stream = (...events: unknown[]) =>
+      createFakeRpcClient(
+        () => ({}),
+        () => events.map((event) => ({ eventJson: JSON.stringify(event) })),
+      );
+    await streamBots(stream(snapshot, { kind: "heartbeat", revision: 1, at: 1234 }), {
       onEvent: (event) => received.push(event),
     });
     expect(received).toEqual([
@@ -334,25 +325,13 @@ describe("@sigo/bots server Bot operations", () => {
       { kind: "heartbeat", revision: 1, at: 1234 },
     ]);
 
-    const brokenTransport: BotApiTransport = {
-      async postJson() {
-        return {};
-      },
-      async openStream() {
-        return new Response(
-          new ReadableStream({
-            start(controller) {
-              controller.enqueue(encoder.encode('{"kind":"heartbeat"'));
-              controller.close();
-            },
-          }),
-          { status: 200 },
-        );
-      },
-    };
-    await expect(streamBots(brokenTransport, { onEvent: () => undefined })).rejects.toThrow(
-      /incomplete NDJSON/,
-    );
+    const onEvent = () => undefined;
+    await expect(
+      streamBots(stream({ kind: "heartbeat", revision: 1, at: 1234 }), { onEvent }),
+    ).rejects.toMatchObject({ kind: "invalid_response" });
+    await expect(
+      streamBots(stream(snapshot, { kind: "heartbeat" }), { onEvent }),
+    ).rejects.toMatchObject({ kind: "invalid_response" });
   });
 
   test("ends a failed brain turn with an Error card instead of an assistant message", async () => {

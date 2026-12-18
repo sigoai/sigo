@@ -2,10 +2,9 @@ import {
   createDaemonRpcServer,
   DaemonRpcError,
   DegradedCapabilityCode,
+  DOMAIN_CODES,
   EnvironmentService,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
   type DaemonRpcServer,
 } from "@sigo/daemon-protocol";
 import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/secure-channel";
@@ -77,8 +76,8 @@ describe("proto-hello adapter", () => {
 
   it("maps update_client and update_daemon trailers to EnvironmentUpdateRequired", async () => {
     for (const { domainCode, action, daemonVersion } of [
-      { domainCode: UPDATE_CLIENT_DOMAIN_CODE, action: "update_client", daemonVersion: "3.1.0" },
-      { domainCode: UPDATE_DAEMON_DOMAIN_CODE, action: "update_daemon", daemonVersion: "0.8.0" },
+      { domainCode: DOMAIN_CODES.UPDATE_CLIENT, action: "update_client", daemonVersion: "3.1.0" },
+      { domainCode: DOMAIN_CODES.UPDATE_DAEMON, action: "update_daemon", daemonVersion: "0.8.0" },
     ] as const) {
       const endpoint = createTestProtoEndpoint((server) => {
         server.handleUnary(EnvironmentService.method.hello, () => {

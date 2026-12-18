@@ -52,7 +52,11 @@ export function usePaletteItemHandlers({
     },
     openTerminal: (ref, namedPane) => {
       closeForNavigation();
-      void openTerminal(ref, undefined, { namedPane });
+      void openTerminal(
+        { environmentId: ref.environmentId, coreId: ref.coreId, terminalId: ref.address },
+        undefined,
+        { namedPane },
+      );
     },
     openBot: (ref) => {
       closeForNavigation();

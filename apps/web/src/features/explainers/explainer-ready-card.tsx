@@ -26,7 +26,15 @@ export function TerminalExplainerReady({
   const item = owner?.ready
     .filter(
       ({ publicationTerminal }) =>
-        publicationTerminal && sameTerminalReference(publicationTerminal, reference),
+        publicationTerminal &&
+        sameTerminalReference(
+          {
+            environmentId: publicationTerminal.environmentId,
+            coreId: publicationTerminal.coreId,
+            terminalId: publicationTerminal.address,
+          },
+          reference,
+        ),
     )
     .reduce<ExplainerSummary | undefined>(
       (newest, candidate) =>

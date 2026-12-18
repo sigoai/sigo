@@ -125,7 +125,7 @@ function writeFields(writer: Writer, record: TerminalRecord) {
       writer.u8((record.visible ? 1 : 0) | (record.screenOnly ? 2 : 0));
       writer.str(reference.data.environmentId);
       writer.str(reference.data.coreId);
-      writer.str(reference.data.address);
+      writer.str(reference.data.terminalId);
       if (record.initialGrid && record.resume) outOfRange("mount mode");
       if (record.initialGrid) {
         const { cols, rows } = record.initialGrid;

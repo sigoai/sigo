@@ -65,7 +65,7 @@ export function useWorkbenchPanes(scene: WorkbenchScene, editing: LayoutEditing)
 
   // When layout references a terminal not yet in the directory (just created by another device), re-fetch the directory so the Pane can connect to it.
   const unknownTerminals = (tab ? paneTerminals(tab.root) : [])
-    .filter((address) => !core.terminals.some((terminal) => terminal.address === address))
+    .filter((address) => !core.terminals.some((terminal) => terminal.terminalId === address))
     .join(" ");
   const refreshDirectory = useEffectEvent(refreshTerminals);
   useEffect(() => {
@@ -268,7 +268,7 @@ export function useWorkbenchPanes(scene: WorkbenchScene, editing: LayoutEditing)
   function close(paneId: string) {
     const node = tab && findPane(tab.root, paneId);
     if (!space || !tab || node?.type !== "block") return false;
-    const terminal = core.terminals.find(({ address }) => address === node.content?.terminal);
+    const terminal = core.terminals.find(({ terminalId }) => terminalId === node.content?.terminal);
     const name =
       paneName(node) ||
       node.content?.file?.path.split(/[/\\]/).at(-1) ||

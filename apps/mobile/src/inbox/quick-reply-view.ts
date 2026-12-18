@@ -76,9 +76,9 @@ export function describeInput(input: QuickReplyInput | null): string {
 
 const STATE_TEXT: Record<NonNullable<InboxAgent["state"]>, string> = {
   idle: "idle",
-  working: "in progress",
+  in_progress: "in progress",
   done: "done",
-  blocked: "needs you",
+  needs_you: "needs you",
   error: "in error",
 };
 
@@ -88,7 +88,9 @@ export function agentNow(agent: InboxAgent | null): { text: string; group: Inbox
   if (!agent.state) return { text: "Agent has not reported a state", group: "idle" };
   return {
     text:
-      agent.state === "blocked" ? "Agent needs you now" : `Agent is ${STATE_TEXT[agent.state]} now`,
+      agent.state === "needs_you"
+        ? "Agent needs you now"
+        : `Agent is ${STATE_TEXT[agent.state]} now`,
     group: inboxGroupOf(agent.state),
   };
 }

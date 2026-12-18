@@ -28,7 +28,6 @@ vi.mock("@sigo/bots/client", () => ({
   answerDecisionCard: vi.fn(),
 }));
 vi.mock("./environment-api.ts", () => ({
-  createMobileBotTransport: vi.fn(() => ({})),
   markInboxEntry: vi.fn(),
   replyInboxRequest: vi.fn(),
 }));

@@ -317,7 +317,7 @@ test("loopback gateway enforces Host, Origin, pageOrigins, COOP/COEP, single-use
       const coreId = state?.directory.cores[0]?.coreId;
       expect(coreId).toBeTruthy();
       expect(state?.directory.cores[0]?.terminals).toContainEqual(
-        expect.objectContaining({ address: "t7", state: "live" }),
+        expect.objectContaining({ terminalId: "t7", state: "live" }),
       );
 
       // Kill a dynamically spawned terminal on real core or fixture and verify StreamEnvironment delta.
@@ -333,14 +333,14 @@ test("loopback gateway enforces Host, Origin, pageOrigins, COOP/COEP, single-use
             Date.now() < deadline &&
             !state?.directory.cores
               .find((c) => c.coreId === coreId)
-              ?.terminals.some((t) => t.address === created && t.state === "live")
+              ?.terminals.some((t) => t.terminalId === created && t.state === "live")
           ) {
             const next = await iterator.next();
             if (next.done) break;
             state = applyEnvironmentStreamEvent(state, next.value).state;
           }
           expect(state?.directory.cores.find((c) => c.coreId === coreId)?.terminals).toContainEqual(
-            expect.objectContaining({ address: created, state: "live" }),
+            expect.objectContaining({ terminalId: created, state: "live" }),
           );
           await coreRpc(core.socketPath, "terminal.kill", { terminal: created });
         }

@@ -356,7 +356,7 @@ export function reconcileTerminalCreation(
 
   const known = new Set(pending.knownAddresses);
   const added = (input.directoryCore?.terminals ?? []).filter(
-    (terminal) => !known.has(terminal.address),
+    (terminal) => !known.has(terminal.terminalId),
   );
   if (added.length > 0) {
     const matched =
@@ -370,8 +370,8 @@ export function reconcileTerminalCreation(
     if (matched) {
       return {
         status: "found_in_directory",
-        address: matched.address,
-        title: matched.title || matched.name || matched.address,
+        address: matched.terminalId,
+        title: matched.title || matched.name || matched.terminalId,
       };
     }
   }

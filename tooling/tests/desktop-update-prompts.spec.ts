@@ -4,8 +4,9 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
-import { z } from "zod";
 
+import { createBot } from "../../contexts/bots/src/client.ts";
+import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { clickTray, launchDesktop, trayLabels } from "./desktop-fixture.ts";
 
 // Desktop non-intrusive update prompts (SIGO-546, ADR-0051): verifies one-time Sonner toast
@@ -210,24 +211,13 @@ test("minimumVersion renders a non-dismissible top banner across Computer and Bo
     ]);
 
   // Create a Bot and switch into its Bot view: banner stays persistently visible without overlapping the Bot header.
-  const createdBot: unknown = await window.evaluate(async () => {
-    const response = await fetch("/api/bots/create", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "UpdateCheckBot",
-        preset: "blank",
-        avatar: { seed: 2, tone: 1 },
-      }),
-    });
-    if (!response.ok) throw new Error(`Failed to create bot: ${response.status}`);
-    return response.json();
-  });
-  const botId = z.object({ bot: z.object({ id: z.string() }) }).parse(createdBot).bot.id;
+  const { bot } = await withLocalDaemon(join(root, "state"), ({ rpc }) =>
+    createBot(rpc, { name: "UpdateCheckBot", preset: "blank", avatar: { seed: 2, tone: 1 } }),
+  );
 
   const envMatch = /\/computers\/([^/?#]+)/.exec(computerUrl);
   expect(envMatch?.[1]).toBeTruthy();
-  await window.goto(`sigo-local://workbench/computers/${envMatch![1]}/bots/${botId}`);
+  await window.goto(`sigo-local://workbench/computers/${envMatch![1]}/bots/${bot.id}`);
 
   const botShell = window.locator('[data-slot="bot-chat-shell"]');
   await expect(botShell).toBeVisible({ timeout: 15_000 });

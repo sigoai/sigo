@@ -1,4 +1,5 @@
-import { OWNER_ACCESS_PATHS } from "@sigo/access/contract";
+import { AddDeviceCodeState } from "@sigo/daemon-protocol";
+import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -60,31 +61,31 @@ function renderAddPhone({
 
   const client = {
     target: { via: "local", environmentId },
-    api: {
-      post: (path: string, request: unknown) => {
-        if (path === OWNER_ACCESS_PATHS.cancelTicket) cancelTicket(request);
-        if (path === OWNER_ACCESS_PATHS.issueTicket) {
+    rpc: createFakeRpcClient(({ method, input }) => {
+      switch (method) {
+        case "IssueAddDeviceCode":
           return {
-            json: async () => ({
-              ticket: "a".repeat(43),
-              environmentId,
-              fingerprint: "b".repeat(43),
-              computer: "MacBook Pro",
-              expiresAt,
-            }),
+            code: "a".repeat(43),
+            environmentId,
+            fingerprint: "b".repeat(43),
+            environmentName: "MacBook Pro",
+            expiresAtMs: expiresAt,
           };
-        }
-        if (path === OWNER_ACCESS_PATHS.ticketStatus) {
-          return {
-            json: async () =>
-              status === "connected"
-                ? { state: "redeemed", device: { name: "iPhone 17 Pro", kind: "phone" } }
-                : { state: "waiting", expiresAt },
-          };
-        }
-        return { json: async () => ({}) };
-      },
-    },
+        case "GetAddDeviceCodeStatus":
+          return status === "connected"
+            ? {
+                state: AddDeviceCodeState.REDEEMED,
+                deviceName: "iPhone 17 Pro",
+                deviceKind: "phone",
+              }
+            : { state: AddDeviceCodeState.WAITING, expiresAtMs: expiresAt };
+        case "CancelAddDeviceCode":
+          cancelTicket(input);
+          return {};
+        default:
+          throw new Error(`Unexpected RPC ${method}`);
+      }
+    }),
     connection: undefined,
     keyScope: "local",
   } as unknown as EnvironmentClient;
@@ -170,8 +171,6 @@ test("closing during issuance cancels both late one-use credentials", async () =
   releaseLogin();
   await waitFor(() => {
     expect(view.cancelLogin).toHaveBeenCalledExactlyOnceWith("c".repeat(43));
-    expect(view.cancelTicket).toHaveBeenCalledExactlyOnceWith({
-      json: { ticket: "a".repeat(43) },
-    });
+    expect(view.cancelTicket).toHaveBeenCalledExactlyOnceWith({ code: "a".repeat(43) });
   });
 });

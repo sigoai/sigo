@@ -3,12 +3,21 @@ syntax = "proto3";
 package sigo.bots.v1;
 
 import "sigo/bots/v1/bots.proto";
+import "sigo/rpc/v1/rpc.proto";
 
 service BotSnapshotsService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc GetSnapshotKey(GetSnapshotKeyRequest) returns (GetSnapshotKeyResponse);
-  rpc PublishSnapshots(PublishSnapshotsRequest) returns (PublishSnapshotsResponse);
-  rpc ExportMigration(ExportMigrationRequest) returns (ExportMigrationResponse);
-  rpc ImportMigration(ImportMigrationRequest) returns (ImportMigrationResponse);
+  rpc PublishSnapshots(PublishSnapshotsRequest) returns (PublishSnapshotsResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ExportMigration(ExportMigrationRequest) returns (ExportMigrationResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ImportMigration(ImportMigrationRequest) returns (ImportMigrationResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
 }
 
 message GetSnapshotKeyRequest {}

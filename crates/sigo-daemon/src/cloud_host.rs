@@ -4,7 +4,7 @@
 //! - Completely dormant (zero tasks, zero timers, zero wakeups, zero `aws-lc-rs` / TLS init)
 //!   unless `SIGO_CLOUD_ENVIRONMENT=1` (or explicitly enabled in `CloudHostConfig`).
 //! - Computes `nextScheduledWakeAt` strictly via [`RuntimeSupervisor::next_wake_at()`]
-//!   (cached / `query_only` `bots.sqlite` read) and NEVER spawns `sigo-runtime`.
+//!   (cached `runtime-state.pb` snapshot demand) and NEVER spawns `sigo-runtime`.
 //! - Periodically sends `Sigo-Environment`-signed `/v1/cloud/environments/:id/heartbeat` with
 //!   elapsed runtime seconds, idempotent `settlementId`, and `nextWakeAt`.
 //! - On `quotaExhausted: true`: flushes active Runtime state (without waking a dormant Runtime),
@@ -22,10 +22,12 @@ use std::time::Duration;
 use sigo_service_client::cloud::{CloudHeartbeatRequest, CloudHibernateRequest};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
-use crate::health::now_unix_ms;
 use crate::relay_link::read_environment_snapshot;
 use crate::runtime_supervisor::RuntimeSupervisor;
 
@@ -47,9 +49,6 @@ const CLOUD_HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 /// Optional async callback invoked before hibernation when daily Cloud quota hits 100%.
 pub type QuotaFlushHook = Arc<dyn Fn() -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
-/// Optional clock function for deterministic unit tests.
-pub type ClockFn = Arc<dyn Fn() -> i64 + Send + Sync>;
-
 /// Configuration for [`CloudHostReporter`].
 #[derive(Clone)]
 pub struct CloudHostConfig {
@@ -60,8 +59,7 @@ pub struct CloudHostConfig {
     pub service_origin_override: Option<String>,
     /// Optional hook run during quota exhaustion flush BEFORE `/hibernate` is posted.
     pub on_quota_exhausted: Option<QuotaFlushHook>,
-    /// Optional custom clock (defaults to wall-clock `now_unix_ms`).
-    pub clock: Option<ClockFn>,
+    pub clock: Arc<dyn Clock>,
 }
 
 impl std::fmt::Debug for CloudHostConfig {
@@ -98,7 +96,7 @@ impl CloudHostConfig {
             idle_hibernate_after,
             service_origin_override: None,
             on_quota_exhausted: None,
-            clock: None,
+            clock: Arc::new(SystemClock),
         }
     }
 }
@@ -121,6 +119,7 @@ struct CloudHostInner {
     in_flight_tick: AtomicBool,
     stop_tx: watch::Sender<bool>,
     cached_client: Mutex<Option<(String, ServiceClient)>>,
+    tasks: TaskTracker,
 }
 
 /// Resident Cloud environment lifecycle reporter owned by the Host daemon.
@@ -131,7 +130,7 @@ pub struct CloudHostReporter {
 
 impl CloudHostReporter {
     pub fn new(state_dir: PathBuf, runtime: RuntimeSupervisor, config: CloudHostConfig) -> Self {
-        let now = config.clock.as_ref().map_or_else(now_unix_ms, |c| c());
+        let now = config.clock.now().0;
         let (stop_tx, _) = watch::channel(false);
         Self {
             inner: Arc::new(CloudHostInner {
@@ -144,6 +143,7 @@ impl CloudHostReporter {
                 in_flight_tick: AtomicBool::new(false),
                 stop_tx,
                 cached_client: Mutex::new(None),
+                tasks: TaskTracker::new(),
             }),
         }
     }
@@ -199,7 +199,7 @@ impl CloudHostReporter {
             return;
         }
         let reporter = self.clone();
-        tokio::spawn(async move {
+        self.inner.tasks.spawn(async move {
             let interval_dur = reporter.inner.config.heartbeat_interval;
             let mut interval = tokio::time::interval(interval_dur);
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -348,7 +348,7 @@ impl CloudHostReporter {
             self.inner.runtime.shutdown().await;
         }
         let _ = self.report_hibernate_now().await;
-        let _ = self.inner.stop_tx.send(true);
+        self.inner.stop_tx.send_replace(true);
     }
 
     fn should_idle_hibernate(&self) -> bool {
@@ -368,11 +368,7 @@ impl CloudHostReporter {
     }
 
     fn now_ms(&self) -> i64 {
-        self.inner
-            .config
-            .clock
-            .as_ref()
-            .map_or_else(now_unix_ms, |c| c())
+        self.inner.config.clock.now().0
     }
 
     fn load_signed_client(&self) -> Option<(ServiceClient, String, EnvironmentSigner)> {
@@ -381,7 +377,7 @@ impl CloudHostReporter {
             .flatten()
             .filter(|s| s.unlinked_at.is_none())?;
         let pkcs8 = snapshot.identity_pkcs8?;
-        let signer = EnvironmentSigner::from_pkcs8(&pkcs8).ok()?;
+        let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()).ok()?;
         let origin_str = self
             .inner
             .config
@@ -394,11 +390,7 @@ impl CloudHostReporter {
 
     fn get_or_build_client(&self, origin_str: &str) -> Option<ServiceClient> {
         {
-            let guard = self
-                .inner
-                .cached_client
-                .lock()
-                .expect("cloud client lock poisoned");
+            let guard = self.inner.cached_client.lock_unpoisoned();
             if let Some((ref cached_origin, ref client)) = *guard
                 && cached_origin == origin_str
             {
@@ -407,11 +399,7 @@ impl CloudHostReporter {
         }
         let origin = ServiceOrigin::parse(origin_str).ok()?;
         let client = ServiceClient::with_timeout(origin, CLOUD_HTTP_TIMEOUT).ok()?;
-        let mut guard = self
-            .inner
-            .cached_client
-            .lock()
-            .expect("cloud client lock poisoned");
+        let mut guard = self.inner.cached_client.lock_unpoisoned();
         *guard = Some((origin_str.to_owned(), client.clone()));
         Some(client)
     }
@@ -428,14 +416,18 @@ mod tests {
     use std::path::Path;
     use std::sync::atomic::AtomicUsize;
 
-    use rusqlite::{Connection, params};
+    use sigo_protocol::runtime::v1::{
+        RuntimeBot, RuntimeDemand, RuntimeRoutine, RuntimeStateSnapshot,
+    };
+    use sigo_protocol::runtime_state::write_runtime_state;
+    use sigo_types::time::{FakeClock, UnixMs};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
 
     use super::*;
-    use crate::paths::ensure_private_socket_dir;
     use crate::runtime_supervisor::RuntimeSupervisorConfig;
-    use crate::supervisor::SupervisionRegistry;
+    use sigo_host_core::SupervisionRegistry;
+    use sigo_host_core::ensure_private_socket_dir;
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -450,55 +442,41 @@ mod tests {
     fn seed_linked_environment(state_dir: &Path, service_origin: &str) -> String {
         let env_id = Uuid::new_v4().to_string();
         let signer = EnvironmentSigner::generate().unwrap();
-        let conn = Connection::open(state_dir.join("environment.sqlite")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE environment (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), id TEXT NOT NULL);
-             CREATE TABLE account_link (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), service TEXT NOT NULL, account_id TEXT NOT NULL, linked_at INTEGER NOT NULL, unlinked_at INTEGER);
-             CREATE TABLE relay_identity (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), secret BLOB NOT NULL, public TEXT NOT NULL);",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO environment (singleton, id) VALUES (1, ?1)",
-            params![env_id],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at) VALUES (1, ?1, 'acc-1', 1700000000000, NULL)",
-            params![service_origin],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO relay_identity (singleton, secret, public) VALUES (1, ?1, ?2)",
-            params![signer.pkcs8_der(), signer.public_key_b64u()],
-        )
-        .unwrap();
+        let env_store = sigo_host_core::EnvironmentStore::new(state_dir);
+        env_store.set_environment_id(&env_id).unwrap();
+        env_store
+            .save_account_link_at(service_origin, "acc-1", 1_700_000_000_000, None, None)
+            .unwrap();
+        env_store.save_relay_identity(&signer).unwrap();
         env_id
     }
 
     fn seed_future_routine(state_dir: &Path, next_run_at_ms: i64) {
-        let conn = Connection::open(state_dir.join("bots.sqlite")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE bot_bots (id TEXT PRIMARY KEY, status TEXT NOT NULL);
-             CREATE TABLE routine_routines (
-                 id TEXT PRIMARY KEY,
-                 bot_id TEXT NOT NULL,
-                 enabled INTEGER NOT NULL,
-                 trigger_kind TEXT NOT NULL,
-                 next_run_at INTEGER
-             );",
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO bot_bots (id, status) VALUES ('bot-1', 'active')",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO routine_routines (id, bot_id, enabled, trigger_kind, next_run_at)
-             VALUES ('rt-1', 'bot-1', 1, 'schedule', ?1)",
-            params![next_run_at_ms],
-        )
-        .unwrap();
+        let snapshot = RuntimeStateSnapshot {
+            revision: 1,
+            has_configured_work: true,
+            has_webhook_endpoints: false,
+            demand: Some(RuntimeDemand {
+                wake_now: false,
+                next_wake_at_ms: Some(next_run_at_ms),
+            }),
+            bots: vec![RuntimeBot {
+                id: "bot-1".to_owned(),
+                name: "Bot".to_owned(),
+                status: "active".to_owned(),
+                notifications_muted: false,
+            }],
+            routines: vec![RuntimeRoutine {
+                id: "rt-1".to_owned(),
+                bot_id: "bot-1".to_owned(),
+                name: "Routine".to_owned(),
+                enabled: true,
+                trigger_kind: "schedule".to_owned(),
+                next_run_at_ms: Some(next_run_at_ms),
+            }],
+            ..Default::default()
+        };
+        write_runtime_state(state_dir, &snapshot).unwrap();
     }
 
     #[derive(Debug, Clone)]
@@ -631,7 +609,7 @@ mod tests {
                 idle_hibernate_after: None,
                 service_origin_override: None,
                 on_quota_exhausted: None,
-                clock: None,
+                clock: Arc::new(SystemClock),
             },
         );
         let (_tx, rx) = watch::channel(false);
@@ -661,7 +639,7 @@ mod tests {
         )
         .await;
         let env_id = seed_linked_environment(&state, &origin);
-        let future_wake = now_unix_ms() + 3_600_000;
+        let future_wake = SystemClock.now().0 + 3_600_000;
         seed_future_routine(&state, future_wake);
 
         // Point runtime executable at a missing path so ANY accidental spawn fails/degrades loudly!
@@ -699,18 +677,18 @@ mod tests {
                 idle_hibernate_after: None,
                 service_origin_override: None,
                 on_quota_exhausted: Some(hook),
-                clock: None,
+                clock: Arc::new(SystemClock),
             },
         );
 
-        let mut stop_rx = reporter.subscribe_stop();
         let report = reporter.report_heartbeat_now(Some(45)).await;
         assert!(report.sent);
         assert!(report.warning80);
         assert!(report.quota_exhausted);
         assert!(reporter.is_hibernated());
         assert_eq!(hook_count.load(Ordering::SeqCst), 1);
-        assert!(*stop_rx.borrow_and_update());
+        // The stop request must reach a subscriber that arrives after it.
+        assert!(*reporter.subscribe_stop().borrow());
 
         // Strict ordering proof: heartbeat -> flush -> hibernate!
         assert_eq!(
@@ -767,8 +745,7 @@ mod tests {
         .await;
         let _env_id = seed_linked_environment(&state, &origin);
 
-        let clock_ms = Arc::new(AtomicI64::new(1_700_000_000_000));
-        let clock_ref = Arc::clone(&clock_ms);
+        let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let runtime = RuntimeSupervisor::new(
             RuntimeSupervisorConfig {
                 state_dir: state.clone(),
@@ -789,7 +766,7 @@ mod tests {
                 idle_hibernate_after: Some(Duration::from_secs(30)),
                 service_origin_override: None,
                 on_quota_exhausted: None,
-                clock: Some(Arc::new(move || clock_ref.load(Ordering::Acquire))),
+                clock: Arc::clone(&clock) as Arc<dyn Clock>,
             },
         );
 
@@ -797,7 +774,7 @@ mod tests {
         reporter.spawn(shutdown_rx);
 
         // Advance virtual clock beyond the 30s idle window so the next tick triggers hibernation.
-        clock_ms.fetch_add(35_000, Ordering::AcqRel);
+        clock.advance(Duration::from_secs(35));
         tokio::time::timeout(Duration::from_secs(2), reporter.wait_stop())
             .await
             .expect("idle hibernation should trigger clean stop");

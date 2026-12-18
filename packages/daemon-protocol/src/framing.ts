@@ -15,7 +15,7 @@ export const FRAME_MESSAGE = 0x00;
 export const FRAME_TRAILER = 0x01;
 
 /** Raw binary revision-7 terminal records method name matching `crates/sigo-protocol/src/lib.rs`. */
-export const METHOD_TERMINAL_RECORDS = "/sigo.terminal.v1.TerminalService/Records";
+export const METHOD_TERMINAL_RECORDS = "/sigo.terminals.v1.TerminalService/Records";
 
 export function encodeOpenHeader(init: MessageInit<OpenHeader>): Uint8Array<ArrayBuffer> {
   return encodeProto(OpenHeaderSchema, init);

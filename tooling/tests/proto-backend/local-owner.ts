@@ -11,12 +11,10 @@ import {
 } from "../../../contexts/relay/src/contract.ts";
 import {
   EnvironmentStreamService,
-  TerminalService,
+  WorkbenchService,
   type DiagnosticsResponse,
-  type ListCatalogResponse,
+  type GetCatalogResponse,
   type StatusResponse,
-} from "../../../packages/daemon-protocol/src/gen/index.ts";
-import {
   createDaemonRpcClient,
   EnvironmentService,
   isDaemonRpcError,
@@ -184,7 +182,7 @@ export interface ProtoLoopbackDaemonClient {
   hello(options?: ProtoHelloOptions): Promise<HelloResponse>;
   status(options?: RpcCallOptions): Promise<StatusResponse>;
   diagnostics(options?: RpcCallOptions): Promise<DiagnosticsResponse>;
-  listCatalog(options?: RpcCallOptions): Promise<ListCatalogResponse>;
+  listCatalog(options?: RpcCallOptions): Promise<GetCatalogResponse>;
   streamEnvironment(signal: AbortSignal): ReturnType<typeof streamProtoEnvironment>;
   close(): void;
 }
@@ -222,7 +220,7 @@ export async function connectProtoLoopbackDaemon(
       return rpc.unary(EnvironmentService.method.diagnostics, {}, options);
     },
     listCatalog(options) {
-      return rpc.unary(TerminalService.method.listCatalog, {}, options);
+      return rpc.unary(WorkbenchService.method.getCatalog, {}, options);
     },
     streamEnvironment(streamSignal) {
       return streamProtoEnvironment(session, streamSignal);

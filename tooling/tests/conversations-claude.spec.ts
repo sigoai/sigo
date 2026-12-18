@@ -97,14 +97,16 @@ test("Chat for a Claude terminal shows the latest entries, streams appends, and 
     const owner = await local.owner();
     await expect.poll(() => get(claude).foreground?.pid, { timeout: 15_000 }).toBeGreaterThan(0);
     const inbox = (await (await owner("/api/inbox")).json()) as {
-      entries: { reference: { environmentId: string; coreId: string; address: string } }[];
-      fallback: { reference: { environmentId: string; coreId: string; address: string } }[] | null;
+      entries: { reference: { environmentId: string; coreId: string; terminalId: string } }[];
+      fallback:
+        | { reference: { environmentId: string; coreId: string; terminalId: string } }[]
+        | null;
     };
     await expect
       .poll(
         async () => {
           const body = (await (await owner("/api/inbox")).json()) as typeof inbox;
-          return body.entries.some(({ reference }) => reference.address === claude);
+          return body.entries.some(({ reference }) => reference.terminalId === claude);
         },
         { timeout: 15_000 },
       )
@@ -112,7 +114,7 @@ test("Chat for a Claude terminal shows the latest entries, streams appends, and 
     const refOf = async (address: string) => {
       const body = (await (await owner("/api/inbox")).json()) as typeof inbox;
       const found = [...body.entries, ...(body.fallback ?? [])].find(
-        ({ reference }) => reference.address === address,
+        ({ reference }) => reference.terminalId === address,
       );
       return found!.reference;
     };
@@ -146,14 +148,14 @@ test("Chat for a Claude terminal shows the latest entries, streams appends, and 
     });
 
     // A terminal with no agent status never gets guessed a conversation.
-    channel.send({ id: 2, op: "open", reference: { ...(await refOf(claude)), address: plain } });
+    channel.send({ id: 2, op: "open", reference: { ...(await refOf(claude)), terminalId: plain } });
     await expect.poll(() => channel.frames.length, { timeout: 10_000 }).toBe(3);
     expect(channel.frames[2]).toEqual({ id: 2, op: "unavailable", reason: "not_agent_terminal" });
 
     for (const address of [codex, unstarted]) {
       await expect.poll(() => get(address).status?.app, { timeout: 15_000 }).toBeTruthy();
     }
-    channel.send({ id: 3, op: "open", reference: { ...(await refOf(claude)), address: codex } });
+    channel.send({ id: 3, op: "open", reference: { ...(await refOf(claude)), terminalId: codex } });
     await expect.poll(() => channel.frames.length, { timeout: 10_000 }).toBe(4);
     // A Codex started in default daemon mode holds no open rollout file, so Chat reports codex_daemon_mode.
     expect(channel.frames[3]).toEqual({ id: 3, op: "unavailable", reason: "codex_daemon_mode" });
@@ -161,7 +163,7 @@ test("Chat for a Claude terminal shows the latest entries, streams appends, and 
     channel.send({
       id: 4,
       op: "open",
-      reference: { ...(await refOf(claude)), address: unstarted },
+      reference: { ...(await refOf(claude)), terminalId: unstarted },
     });
     await expect.poll(() => channel.frames.length, { timeout: 10_000 }).toBe(5);
     // No session yet means no conversation yet: the subscription waits instead of opening a guess.
@@ -235,17 +237,19 @@ test("Cancelling an in-flight image upload via image_cancel leaves no image and 
       .poll(
         async () => {
           const body = (await (await owner("/api/inbox")).json()) as {
-            entries: { reference: { environmentId: string; coreId: string; address: string } }[];
+            entries: { reference: { environmentId: string; coreId: string; terminalId: string } }[];
           };
-          return body.entries.some(({ reference }) => reference.address === claude);
+          return body.entries.some(({ reference }) => reference.terminalId === claude);
         },
         { timeout: 15_000 },
       )
       .toBe(true);
     const inbox = (await (await owner("/api/inbox")).json()) as {
-      entries: { reference: { environmentId: string; coreId: string; address: string } }[];
+      entries: { reference: { environmentId: string; coreId: string; terminalId: string } }[];
     };
-    const reference = inbox.entries.find((entry) => entry.reference.address === claude)!.reference;
+    const reference = inbox.entries.find(
+      (entry) => entry.reference.terminalId === claude,
+    )!.reference;
 
     const opened = await openLoopbackConversationsChannel(local.origin, owner.cookie);
     expect(opened.status).toBe(200);
@@ -267,7 +271,7 @@ test("Cancelling an in-flight image upload via image_cancel leaves no image and 
       type: "image/png",
       total: png.byteLength,
       offset: 0,
-      data: png.subarray(0, split).toString("base64"),
+      data: new Uint8Array(png.subarray(0, split)),
     });
     channel.send({ id: 1, op: "image_cancel", seq: 1 });
     // Trailing slice after cancellation is ignored silently without closing or erroring the channel.
@@ -278,7 +282,7 @@ test("Cancelling an in-flight image upload via image_cancel leaves no image and 
       type: "image/png",
       total: png.byteLength,
       offset: split,
-      data: png.subarray(split).toString("base64"),
+      data: new Uint8Array(png.subarray(split)),
       last: true,
     });
     await new Promise((resolve) => setTimeout(resolve, 600));

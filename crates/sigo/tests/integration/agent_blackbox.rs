@@ -11,7 +11,7 @@ use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use sigo::table::display_width;
+use sigo_cli::table::display_width;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::broadcast;
@@ -1324,7 +1324,7 @@ fn herdr_pinned_and_seen_labels_reflect_in_agent_list_and_inbox_bidirectionally_
         .as_array()
         .unwrap()
         .iter()
-        .find(|e| e["reference"]["address"] == alpha)
+        .find(|e| e["reference"]["terminalId"] == alpha)
         .expect("alpha entry in GetInbox")
         .clone();
 

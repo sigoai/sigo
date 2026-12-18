@@ -18,7 +18,7 @@ export function terminalSpaceKey(coreId: string, address: string) {
   return `${coreId}\u0000${address}`;
 }
 
-type CoreTerminals = { coreId: string; terminals: readonly { address: string }[] };
+type CoreTerminals = { coreId: string; terminals: readonly { terminalId: string }[] };
 
 /** Project each core's layout into "terminal -> Space display name"; terminals not in any Pane are omitted. */
 export function terminalSpaceNames(
@@ -30,11 +30,11 @@ export function terminalSpaceNames(
     const view = layouts[index];
     if (!view?.value) return;
     const document = view.value;
-    for (const { address } of terminals) {
-      const space = spaceOfTerminal(document, address, (item, itemIndex) =>
+    for (const { terminalId } of terminals) {
+      const space = spaceOfTerminal(document, terminalId, (item, itemIndex) =>
         spaceName(item, itemIndex, view),
       );
-      if (space) names.set(terminalSpaceKey(coreId, address), space.name);
+      if (space) names.set(terminalSpaceKey(coreId, terminalId), space.name);
     }
   });
   return names;

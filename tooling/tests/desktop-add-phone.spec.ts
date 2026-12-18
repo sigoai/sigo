@@ -100,7 +100,7 @@ test("desktop Add phone: scanning QR signs in and trusts in one step (bypassing 
     await scan(dialog.getByRole("img", { name: "QR code for adding a phone" })),
   );
   if (!fresh) throw new Error("Missing fresh code.");
-  expect(fresh.ticket).not.toBe(code.ticket);
+  expect(fresh.code).not.toBe(code.code);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
   const late = nodePhone({

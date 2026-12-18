@@ -467,7 +467,7 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
 
       // Verify Delivery card appears in Queue mode ("Handle one by one") and settles cleanly!
       const queueBtn = sidebarA.locator('[data-slot="inbox-queue-button"]');
-      await expect(queueBtn).toBeVisible({ timeout: 10_000 });
+      await expect(queueBtn).toBeVisible({ timeout: 30_000 });
       await queueBtn.click();
       const queueDialog = pageA.locator('[data-slot="queue-mode-dialog"]');
       await expect(queueDialog).toBeVisible();

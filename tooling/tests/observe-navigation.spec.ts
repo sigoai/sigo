@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
 
+import { LayoutService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
 import {
   captureScreen,
@@ -366,7 +367,7 @@ test("布局冲突重放有效修改，手机经窗格菜单独立展开并记�
 
   // Pin the submission order of two devices on the same version rather than relying on overlapping requests: hold phone's edit on the page first.
   // Both sides split the focused pane (the first pane p-first when none has been clicked).
-  const editPath = "/api/layout/edit";
+  const editPath = LayoutService.method.editLayout.path;
   const lastEdit = async () =>
     (await phoneProbe.requests(editPath)).at(-1)?.body as { version: number } | undefined;
   await phoneProbe.hold(editPath);

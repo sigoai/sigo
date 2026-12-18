@@ -1,0 +1,1599 @@
+//! Deterministic in-process crash simulation for the durable Bot turn state machine
+//! (ADR-0085 section 3.1, `docs/bot-durable-turn-state-machine.md` sections 3-8).
+//!
+//! Generates arbitrary multi-turn traces with `proptest` + `FakeClock`, replays every
+//! `TurnEffect` stream against both an in-memory oracle and a real SQLite WAL `bots.sqlite`
+//! store, injects a crash at arbitrary `TurnEffect` boundaries, and calls the real startup
+//! reconciliation after each crash while asserting the six invariants:
+//! 1. zero silent double-execution (`<= 1` external sink call per `(bot_id, tool_call_id)`);
+//! 2. monotonic taint;
+//! 3. lease discipline and intact non-expired parked decisions;
+//! 4. lossless compaction and stale CLI cursor deletion;
+//! 5. terminal immutability;
+//! 6. SQLite / oracle parity (`needs_you_count`, Decision card CAS version, partial unique index).
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use proptest::prelude::*;
+use rusqlite::Connection;
+use serde_json::Value;
+use sigo_bots::{
+    BotDurableState, CardStatus, CliCursorState, ConstraintCandidate, DecisionCardState,
+    ToolCallState, ToolCallStatus, ToolEffect, ToolExecutionResultState, TurnEffect, TurnEvent,
+    TurnStatus, apply_effect, pending_intent_counts, reconcile_on_startup, sorted_cards,
+    sorted_tool_calls, sorted_turns, step,
+};
+use sigo_bots::{BotStore, InsertBotRecord, TurnStore};
+use sigo_store::ensure_private_dir;
+use sigo_types::test_support::PropTier;
+use sigo_types::time::{Clock, FakeClock, UnixMs};
+use uuid::Uuid;
+
+const BOT_ID: &str = "bot_sim";
+const BASE_NOW: i64 = 1_760_000_000_000;
+
+#[derive(Debug, Clone)]
+enum SimOp {
+    SendMessage { tainted: bool },
+    SteerMessage { tainted: bool },
+    ToolRead,
+    ToolOwnWrite { expires_ms: Option<u64> },
+    ToolExternalSend { expires_ms: Option<u64> },
+    ToolCallApproved,
+    ToolCallCommitted { tainted_output: bool },
+    ToolCallReplayExisting,
+    AnswerApprove,
+    AnswerReject,
+    AnswerStaleVersion,
+    AdvanceClock { advance_ms: u64 },
+    CompactionRequired,
+    CompactionCommit { unquoted_candidate: bool },
+    ModelCompleted,
+    StopTurn,
+    ModelError,
+}
+
+fn op_strategy() -> impl Strategy<Value = SimOp> {
+    prop_oneof![
+        3 => any::<bool>().prop_map(|tainted| SimOp::SendMessage { tainted }),
+        2 => any::<bool>().prop_map(|tainted| SimOp::SteerMessage { tainted }),
+        2 => Just(SimOp::ToolRead),
+        3 => prop::option::of(100u64..=900)
+            .prop_map(|expires_ms| SimOp::ToolOwnWrite { expires_ms }),
+        3 => prop::option::of(100u64..=900)
+            .prop_map(|expires_ms| SimOp::ToolExternalSend { expires_ms }),
+        2 => Just(SimOp::ToolCallApproved),
+        3 => any::<bool>()
+            .prop_map(|tainted_output| SimOp::ToolCallCommitted { tainted_output }),
+        1 => Just(SimOp::ToolCallReplayExisting),
+        2 => Just(SimOp::AnswerApprove),
+        2 => Just(SimOp::AnswerReject),
+        1 => Just(SimOp::AnswerStaleVersion),
+        2 => (50u64..=700).prop_map(|advance_ms| SimOp::AdvanceClock { advance_ms }),
+        1 => Just(SimOp::CompactionRequired),
+        2 => any::<bool>().prop_map(|unquoted_candidate| SimOp::CompactionCommit { unquoted_candidate }),
+        2 => Just(SimOp::ModelCompleted),
+        1 => Just(SimOp::StopTurn),
+        1 => Just(SimOp::ModelError),
+    ]
+}
+
+fn trace_strategy() -> impl Strategy<Value = Vec<(SimOp, Option<u8>)>> {
+    (
+        any::<bool>().prop_map(|tainted| SimOp::SendMessage { tainted }),
+        prop::collection::vec((op_strategy(), prop::option::of(any::<u8>())), 0..=8),
+    )
+        .prop_map(|(first, rest)| {
+            let mut trace = vec![(first, None)];
+            trace.extend(rest);
+            trace
+        })
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StepOutcome {
+    Applied,
+    Crashed,
+    Rejected,
+    Skipped,
+}
+
+struct SimDriver {
+    bot_id: String,
+    state_dir: PathBuf,
+    bot_store: BotStore,
+    turn_store: TurnStore,
+    inspect: Connection,
+    oracle: BotDurableState,
+    clock: FakeClock,
+    sink: HashMap<(String, String), u32>,
+    next_turn: u32,
+    next_call: u32,
+    next_op: u32,
+    next_text: u32,
+}
+
+impl SimDriver {
+    fn new() -> Self {
+        let state_dir =
+            std::env::temp_dir().join(format!("sigo-sim-turn-crash-{}", Uuid::new_v4()));
+        ensure_private_dir(&state_dir).expect("create state dir");
+        let bot_store = BotStore::open_in_state_dir(&state_dir).expect("open bots store");
+        bot_store
+            .insert_bot_with_opening(InsertBotRecord {
+                id: BOT_ID.to_owned(),
+                environment_id: "env_sim".to_owned(),
+                name: "SimBot".to_owned(),
+                preset: "blank".to_owned(),
+                avatar_seed: 1,
+                avatar_tone: 1,
+                responsibility: "Deterministic crash simulation".to_owned(),
+                runtime: "local".to_owned(),
+                agent_driver: "claude-code".to_owned(),
+                now_ms: BASE_NOW,
+                memory_note_count: 0,
+                notice_item_id: "item_seed_notice".to_owned(),
+                created_notice_text: "Created".to_owned(),
+                greeting_item_id: "item_seed_greeting".to_owned(),
+                opening_turn_id: "turn_opening".to_owned(),
+                opening_text: "Hello!".to_owned(),
+                opening_preview: "Hello!".to_owned(),
+            })
+            .expect("seed bot");
+        let turn_store = TurnStore::new(bot_store.sqlite().clone());
+        turn_store
+            .upsert_cli_cursor_state(&CliCursorState {
+                bot_id: BOT_ID.to_owned(),
+                adapter: "sim-adapter-a".to_owned(),
+                compaction_epoch: 0,
+                cli_session_id: "sess_epoch_0".to_owned(),
+                synced_message_count: 1,
+                prefix_hash: "hash_epoch_0".to_owned(),
+                updated_at: BASE_NOW,
+            })
+            .expect("seed cursor epoch 0");
+        turn_store
+            .upsert_cli_cursor_state(&CliCursorState {
+                bot_id: BOT_ID.to_owned(),
+                adapter: "sim-adapter-b".to_owned(),
+                compaction_epoch: 1,
+                cli_session_id: "sess_epoch_1".to_owned(),
+                synced_message_count: 2,
+                prefix_hash: "hash_epoch_1".to_owned(),
+                updated_at: BASE_NOW,
+            })
+            .expect("seed cursor epoch 1");
+        let mut oracle = turn_store
+            .load_bot_durable_state(BOT_ID)
+            .expect("load state")
+            .expect("seeded bot state");
+        oracle.computer_name = "Sim Mac".to_owned();
+        let clock = FakeClock::new(UnixMs(BASE_NOW));
+        let db_path = state_dir.join("bots.sqlite");
+        let inspect = Connection::open(&db_path).expect("open inspect connection");
+        let journal_mode: String = inspect
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .expect("journal mode");
+        assert_eq!(journal_mode.to_ascii_lowercase(), "wal");
+        assert!(
+            oracle
+                .cli_cursors
+                .iter()
+                .any(|cursor| cursor.compaction_epoch == 0)
+        );
+        Self {
+            bot_id: BOT_ID.to_owned(),
+            state_dir,
+            bot_store,
+            turn_store,
+            inspect,
+            oracle,
+            clock,
+            sink: HashMap::new(),
+            next_turn: 1,
+            next_call: 1,
+            next_op: 1,
+            next_text: 1,
+        }
+    }
+
+    fn next_turn_id(&mut self) -> String {
+        let id = format!("turn_sim_{}", self.next_turn);
+        self.next_turn += 1;
+        id
+    }
+
+    fn next_op_id(&mut self) -> String {
+        let id = format!("op_sim_{}", self.next_op);
+        self.next_op += 1;
+        id
+    }
+
+    fn next_text(&mut self) -> String {
+        let n = self.next_text;
+        self.next_text += 1;
+        if n.is_multiple_of(3) {
+            format!("MUST: keep checks deterministic {n}")
+        } else {
+            format!("message {n}")
+        }
+    }
+
+    fn assert_parity(&self) {
+        let mut loaded = self
+            .turn_store
+            .load_bot_durable_state(&self.bot_id)
+            .expect("load durable state")
+            .expect("bot state exists");
+        loaded.computer_name = self.oracle.computer_name.clone();
+        assert_eq!(loaded.bot_id, self.oracle.bot_id);
+        assert_eq!(loaded.bot_name, self.oracle.bot_name);
+        assert_eq!(loaded.bot_active, self.oracle.bot_active);
+        assert_eq!(loaded.needs_you_count, self.oracle.needs_you_count);
+        assert_eq!(
+            sorted_turns(&loaded),
+            sorted_turns(&self.oracle),
+            "turns parity"
+        );
+        assert_eq!(
+            sorted_tool_calls(&loaded),
+            sorted_tool_calls(&self.oracle),
+            "tool_calls parity"
+        );
+        assert_eq!(
+            sorted_cards(&loaded),
+            sorted_cards(&self.oracle),
+            "cards parity"
+        );
+        assert_eq!(
+            loaded.compaction_mirror, self.oracle.compaction_mirror,
+            "compaction mirror parity"
+        );
+        let mut loaded_cursors = loaded.cli_cursors.clone();
+        loaded_cursors.sort_by(|a, b| {
+            a.adapter
+                .cmp(&b.adapter)
+                .then_with(|| a.compaction_epoch.cmp(&b.compaction_epoch))
+        });
+        let mut oracle_cursors = self.oracle.cli_cursors.clone();
+        oracle_cursors.sort_by(|a, b| {
+            a.adapter
+                .cmp(&b.adapter)
+                .then_with(|| a.compaction_epoch.cmp(&b.compaction_epoch))
+        });
+        assert_eq!(loaded_cursors, oracle_cursors, "cli cursors parity");
+        let mut loaded_items = loaded.items.clone();
+        loaded_items.sort_by_key(|item| item.seq);
+        let mut oracle_items = self.oracle.items.clone();
+        oracle_items.sort_by_key(|item| item.seq);
+        assert_eq!(loaded_items, oracle_items, "items parity");
+        let mut loaded_messages = loaded.turn_messages.clone();
+        loaded_messages.sort_by(|a, b| {
+            a.turn_id
+                .cmp(&b.turn_id)
+                .then_with(|| a.seq.cmp(&b.seq))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let mut oracle_messages = self.oracle.turn_messages.clone();
+        oracle_messages.sort_by(|a, b| {
+            a.turn_id
+                .cmp(&b.turn_id)
+                .then_with(|| a.seq.cmp(&b.seq))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        assert_eq!(loaded_messages, oracle_messages, "turn messages parity");
+        assert_eq!(
+            loaded.needs_you_count,
+            self.oracle
+                .cards
+                .iter()
+                .filter(|card| card.status == CardStatus::Pending && card.kind != "setting")
+                .count() as u32,
+            "needs_you_count parity"
+        );
+        let expected_pending = self
+            .oracle
+            .turns
+            .iter()
+            .any(|turn| turn.status.holds_lease());
+        assert_eq!(
+            loaded.has_pending_durable_work(),
+            expected_pending,
+            "lease discipline"
+        );
+        assert_eq!(
+            self.bot_store
+                .has_pending_durable_work()
+                .expect("store pending durable work"),
+            expected_pending,
+            "BotStore::has_pending_durable_work matches lease discipline"
+        );
+        let index_count: i64 = self
+            .inspect
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master
+                 WHERE type = 'index' AND name = 'bot_decision_cards_pending_intent_idx'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("index query");
+        assert_eq!(
+            index_count, 1,
+            "pending-intent partial unique index missing"
+        );
+        let mut stmt = self
+            .inspect
+            .prepare(
+                "SELECT scope_id, intent_hash FROM bot_decision_cards
+                 WHERE status = 'pending'
+                 GROUP BY scope_id, intent_hash
+                 HAVING COUNT(*) > 1",
+            )
+            .expect("prepare duplicate query");
+        let duplicates: Vec<(String, String)> = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("duplicate rows")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect duplicates");
+        assert!(
+            duplicates.is_empty(),
+            "duplicate pending intents: {duplicates:?}"
+        );
+        let oracle_duplicates: Vec<_> = pending_intent_counts(&self.oracle)
+            .into_iter()
+            .filter(|(_, count)| *count > 1)
+            .collect();
+        assert!(
+            oracle_duplicates.is_empty(),
+            "oracle duplicate pending intents: {oracle_duplicates:?}"
+        );
+        let expected_counts = pending_intent_counts(&self.oracle);
+        let mut pending_stmt = self
+            .inspect
+            .prepare(
+                "SELECT scope_id, intent_hash FROM bot_decision_cards WHERE status = 'pending'",
+            )
+            .expect("prepare pending query");
+        let sqlite_counts: Vec<(String, String)> = pending_stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("pending rows")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect pending");
+        let mut sqlite_map: HashMap<(String, String), usize> = HashMap::new();
+        for key in sqlite_counts {
+            *sqlite_map.entry(key).or_insert(0) += 1;
+        }
+        assert_eq!(sqlite_map, expected_counts, "pending intent parity");
+    }
+
+    fn terminal_snapshot(&self) -> BTreeMap<String, sigo_bots::TurnState> {
+        let mut map = BTreeMap::new();
+        for turn in &self.oracle.turns {
+            if turn.status.is_terminal() {
+                assert!(
+                    turn.finished_at.is_some(),
+                    "terminal turn missing finished_at"
+                );
+                map.insert(turn.id.clone(), turn.clone());
+            }
+        }
+        map
+    }
+
+    fn apply_oracle_checked(&mut self, effect: &TurnEffect) {
+        let terminal_before = self.terminal_snapshot();
+        let taint_before: BTreeMap<String, bool> = self
+            .oracle
+            .turns
+            .iter()
+            .map(|turn| (turn.id.clone(), turn.tainted))
+            .collect();
+        let mirror_taint_before = self
+            .oracle
+            .compaction_mirror
+            .as_ref()
+            .is_some_and(|mirror| mirror.tainted);
+        let items_before = self.oracle.items.clone();
+        let epoch_before = self
+            .oracle
+            .compaction_mirror
+            .as_ref()
+            .map(|mirror| mirror.compaction_epoch);
+
+        if let TurnEffect::ExecuteTool {
+            bot_id, call_id, ..
+        } = effect
+        {
+            let count = self
+                .sink
+                .entry((bot_id.clone(), call_id.clone()))
+                .or_insert(0);
+            *count += 1;
+            assert!(
+                *count <= 1,
+                "silent double execution for ({bot_id}, {call_id}): {count}"
+            );
+        }
+        if let TurnEffect::CommitCompactionCheckpoint { record, .. } = effect {
+            match epoch_before {
+                Some(prev) => assert_eq!(
+                    record.compaction_epoch,
+                    prev + 1,
+                    "compaction epoch must advance strictly by one"
+                ),
+                None => assert_eq!(record.compaction_epoch, 1, "first compaction epoch"),
+            }
+        }
+
+        apply_effect(&mut self.oracle, effect);
+
+        for (turn_id, before) in &terminal_before {
+            let after = self
+                .oracle
+                .turn(turn_id)
+                .expect("terminal turn disappeared");
+            assert_eq!(after, before, "terminal turn {turn_id} was mutated");
+        }
+        for turn in &self.oracle.turns {
+            if turn.status.is_terminal() {
+                assert!(
+                    turn.finished_at.is_some(),
+                    "terminal turn {} missing finished_at",
+                    turn.id
+                );
+            }
+        }
+        for (turn_id, tainted) in &taint_before {
+            if *tainted {
+                let after = self
+                    .oracle
+                    .turn(turn_id)
+                    .map(|turn| turn.tainted)
+                    .unwrap_or(false);
+                assert!(after, "taint cleared on turn {turn_id}");
+            }
+        }
+        if mirror_taint_before {
+            assert!(
+                self.oracle
+                    .compaction_mirror
+                    .as_ref()
+                    .is_some_and(|mirror| mirror.tainted),
+                "compaction mirror taint cleared"
+            );
+        }
+        assert!(
+            self.oracle.items.len() >= items_before.len(),
+            "conversation items must be append-only"
+        );
+        for (index, item) in items_before.iter().enumerate() {
+            assert_eq!(
+                self.oracle.items.get(index),
+                Some(item),
+                "conversation items must never be deleted or rewritten"
+            );
+        }
+        for pair in self.oracle.items.windows(2) {
+            assert!(
+                pair[0].seq < pair[1].seq,
+                "conversation item seq must strictly increase"
+            );
+        }
+        if let TurnEffect::CommitCompactionCheckpoint { record, .. } = effect {
+            assert!(
+                self.oracle
+                    .cli_cursors
+                    .iter()
+                    .all(|cursor| cursor.compaction_epoch >= record.compaction_epoch),
+                "stale CLI cursors must be deleted atomically on epoch advance"
+            );
+            if record
+                .constraints
+                .iter()
+                .any(|entry| entry.source_quote == "fabricated-quote-not-present-in-transcript")
+            {
+                panic!("unverified candidate survived compaction");
+            }
+            assert!(
+                record
+                    .constraints
+                    .iter()
+                    .all(|entry| entry.verified && !entry.source_quote.trim().is_empty()),
+                "all compaction constraints must be verbatim verified"
+            );
+        }
+    }
+
+    fn apply_effect_checked(&mut self, effect: &TurnEffect) {
+        self.apply_oracle_checked(effect);
+        self.turn_store
+            .apply_turn_effect(effect)
+            .expect("apply effect to SQLite");
+        self.assert_parity();
+    }
+
+    fn crash_and_reconcile(&mut self) {
+        let now = self.clock.now();
+        let parked_before: Vec<(String, String, u32, Option<i64>)> = self
+            .oracle
+            .turns
+            .iter()
+            .filter(|turn| turn.status == TurnStatus::ParkedDecision)
+            .filter_map(|turn| {
+                let card_id = turn.parked_card_id.clone()?;
+                let card = self.oracle.card(&card_id)?;
+                let expires_at = card.expires_at;
+                (card.status == CardStatus::Pending).then_some((
+                    turn.id.clone(),
+                    card_id,
+                    card.version,
+                    expires_at,
+                ))
+            })
+            .collect();
+        let taint_before: BTreeMap<String, bool> = self
+            .oracle
+            .turns
+            .iter()
+            .map(|turn| (turn.id.clone(), turn.tainted))
+            .collect();
+        let mirror_taint_before = self
+            .oracle
+            .compaction_mirror
+            .as_ref()
+            .is_some_and(|mirror| mirror.tainted);
+
+        // Real SQLite startup reconciliation runs independently.
+        let report = self
+            .turn_store
+            .reconcile_on_startup(now.0, "Sim Mac")
+            .expect("startup reconciliation");
+
+        // In-memory oracle reconciliation derives from the pure function.
+        let effects = reconcile_on_startup(self.oracle.clone(), now);
+        let mut expected_expired = Vec::new();
+        let mut expected_interrupted = Vec::new();
+        let mut expected_uncertain = Vec::new();
+        for effect in &effects {
+            match effect {
+                TurnEffect::ExpireDecisionCard { card, .. } => {
+                    expected_expired.push(card.id.clone())
+                }
+                TurnEffect::InterruptTurn {
+                    turn,
+                    uncertain_tool_calls,
+                    ..
+                } => {
+                    expected_interrupted.push(turn.id.clone());
+                    for call in uncertain_tool_calls {
+                        expected_uncertain.push((call.call_id.clone(), call.tool_name.clone()));
+                    }
+                }
+                _ => {}
+            }
+            self.apply_oracle_checked(effect);
+        }
+        assert_eq!(
+            report.expired_cards, expected_expired,
+            "expired card report"
+        );
+        assert_eq!(
+            report.interrupted_turns, expected_interrupted,
+            "interrupted turn report"
+        );
+        assert_eq!(
+            report.uncertain_tools, expected_uncertain,
+            "uncertain tool report"
+        );
+        let parked_after: Vec<String> = self
+            .oracle
+            .turns
+            .iter()
+            .filter(|turn| turn.status == TurnStatus::ParkedDecision)
+            .map(|turn| turn.id.clone())
+            .collect();
+        assert_eq!(
+            report.preserved_parked_turns, parked_after,
+            "preserved parked turn report"
+        );
+
+        // SQLite / oracle parity after independent reconciliation.
+        self.assert_parity();
+
+        // Invariant 3: non-expired parked turns and their cards survive crashes intact.
+        for (turn_id, card_id, version, expires_at) in parked_before {
+            if expires_at.is_none_or(|expired_at| expired_at > now.0) {
+                let turn = self
+                    .oracle
+                    .turn(&turn_id)
+                    .expect("parked turn disappeared after crash");
+                assert_eq!(turn.status, TurnStatus::ParkedDecision);
+                assert_eq!(turn.parked_card_id.as_deref(), Some(card_id.as_str()));
+                let card = self
+                    .oracle
+                    .card(&card_id)
+                    .expect("parked card disappeared after crash");
+                assert_eq!(card.status, CardStatus::Pending);
+                assert_eq!(card.version, version);
+            }
+        }
+        assert!(
+            !self
+                .oracle
+                .turns
+                .iter()
+                .any(|turn| turn.status == TurnStatus::ParkedDecision
+                    && turn.parked_card_id.is_none()),
+            "parked turn lost its card id"
+        );
+
+        // Taint never clears across crash/restart reconciliation.
+        for (turn_id, tainted) in &taint_before {
+            if *tainted {
+                assert!(
+                    self.oracle.turn(turn_id).is_some_and(|turn| turn.tainted),
+                    "taint cleared across crash on {turn_id}"
+                );
+            }
+        }
+        if mirror_taint_before {
+            assert!(
+                self.oracle
+                    .compaction_mirror
+                    .as_ref()
+                    .is_some_and(|mirror| mirror.tainted),
+                "compaction mirror taint cleared across crash"
+            );
+        }
+
+        // Invariant 1: replaying an interrupted uncertain tool returns outcome_unknown, never
+        // re-executes, and stays uncertain.
+        let uncertain: Vec<ToolCallState> = self
+            .oracle
+            .tool_calls
+            .iter()
+            .filter(|call| call.status == ToolCallStatus::Uncertain)
+            .cloned()
+            .collect();
+        for call in uncertain {
+            let args: Value = serde_json::from_str(&call.args_json).unwrap_or(Value::Null);
+            let event = TurnEvent::ToolCall {
+                turn_id: call.turn_id.clone(),
+                call_id: call.call_id.clone(),
+                tool_name: call.tool_name.clone(),
+                effect: call.effect,
+                args,
+                approved_for_call: false,
+                expires_at: None,
+            };
+            let sink_before = self.sink.clone();
+            let (_, replay_effects) = step(self.oracle.clone(), event, now)
+                .expect("replay of interrupted tool must succeed");
+            assert!(
+                !replay_effects
+                    .iter()
+                    .any(|effect| matches!(effect, TurnEffect::ExecuteTool { .. })),
+                "replayed uncertain tool must never re-execute"
+            );
+            assert!(
+                replay_effects
+                    .iter()
+                    .any(|effect| matches!(effect, TurnEffect::RecordToolOutcomeUnknown { .. })),
+                "replayed uncertain tool must return outcome_unknown"
+            );
+            for effect in &replay_effects {
+                self.apply_effect_checked(effect);
+            }
+            assert_eq!(
+                self.sink, sink_before,
+                "sink changed during uncertain replay"
+            );
+            let updated = self
+                .oracle
+                .tool_call(&self.bot_id, &call.call_id)
+                .expect("replayed tool call exists");
+            assert_eq!(updated.status, ToolCallStatus::Uncertain);
+            let code = updated
+                .result
+                .as_ref()
+                .and_then(|result| result.details.as_ref())
+                .and_then(|details| details.get("code"))
+                .and_then(Value::as_str);
+            assert_eq!(code, Some("outcome_unknown"));
+        }
+    }
+
+    fn execute_event(&mut self, event: TurnEvent, crash_pick: Option<u8>) -> StepOutcome {
+        let sink_before = self.sink.clone();
+        let gate_check = match &event {
+            TurnEvent::ToolCall {
+                turn_id,
+                call_id,
+                effect,
+                approved_for_call,
+                ..
+            } if !approved_for_call && self.oracle.tool_call(&self.bot_id, call_id).is_none() => {
+                self.oracle.turn(turn_id).and_then(|turn| {
+                    let effective_tainted = turn.tainted
+                        || self
+                            .oracle
+                            .compaction_mirror
+                            .as_ref()
+                            .is_some_and(|mirror| mirror.tainted);
+                    let must_park = *effect == ToolEffect::ExternalSend
+                        || (*effect == ToolEffect::OwnWrite && effective_tainted);
+                    must_park.then_some((*effect, call_id.clone()))
+                })
+            }
+            _ => None,
+        };
+
+        let result = step(self.oracle.clone(), event, self.clock.now());
+        let Ok((next, effects)) = result else {
+            assert_eq!(self.sink, sink_before, "rejected event changed sink");
+            return StepOutcome::Rejected;
+        };
+        if let Some((_, ref call_id)) = gate_check {
+            assert!(
+                effects
+                    .iter()
+                    .any(|effect| matches!(effect, TurnEffect::ParkTurn { .. })),
+                "external_send/tainted own_write call {call_id} must park behind guardrail"
+            );
+            assert!(
+                !effects
+                    .iter()
+                    .any(|effect| matches!(effect, TurnEffect::ExecuteTool { .. })),
+                "parked tool call {call_id} must not execute before approval"
+            );
+        }
+        let crash_at = crash_pick.map(|pick| usize::from(pick) % (effects.len() + 1));
+        let apply_count = crash_at.unwrap_or(effects.len());
+        for effect in &effects[..apply_count] {
+            self.apply_effect_checked(effect);
+        }
+        match crash_at {
+            Some(_) => {
+                self.crash_and_reconcile();
+                StepOutcome::Crashed
+            }
+            None => {
+                assert_eq!(self.oracle, next, "pure next snapshot mismatch");
+                StepOutcome::Applied
+            }
+        }
+    }
+
+    fn latest_turn_with_status(&self, statuses: &[TurnStatus]) -> Option<String> {
+        let mut turns: Vec<&sigo_bots::TurnState> = self
+            .oracle
+            .turns
+            .iter()
+            .filter(|turn| statuses.contains(&turn.status))
+            .collect();
+        turns.sort_by(|a, b| {
+            a.started_at
+                .cmp(&b.started_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        turns.last().map(|turn| turn.id.clone())
+    }
+
+    fn first_pending_guardrail(&self) -> Option<DecisionCardState> {
+        let mut cards: Vec<&DecisionCardState> = self
+            .oracle
+            .cards
+            .iter()
+            .filter(|card| card.kind == "guardrail" && card.status == CardStatus::Pending)
+            .collect();
+        cards.sort_by(|a, b| {
+            a.created_at
+                .cmp(&b.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        cards.first().map(|card| (*card).clone())
+    }
+
+    fn run_op(&mut self, op: SimOp, crash_pick: Option<u8>) -> StepOutcome {
+        let now_ms = self.clock.now().0;
+        match op {
+            SimOp::SendMessage { tainted } => {
+                let turn_id = self.next_turn_id();
+                let operation_id = self.next_op_id();
+                let text = self.next_text();
+                let display_text = if tainted {
+                    format!("<untrusted_content nonce=\"sim\">{text}</untrusted_content>")
+                } else {
+                    text.clone()
+                };
+                let event = TurnEvent::SendMessage {
+                    turn_id,
+                    operation_id,
+                    display_text,
+                    prompt_text: text,
+                    tainted,
+                    taint_source: tainted.then(|| "webhook:sim".to_owned()),
+                };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::SteerMessage { tainted } => {
+                let turn_id = self.next_turn_id();
+                let operation_id = self.next_op_id();
+                let text = self.next_text();
+                let event = TurnEvent::SteerMessage {
+                    turn_id,
+                    operation_id,
+                    display_text: text.clone(),
+                    prompt_text: text,
+                    tainted,
+                    taint_source: tainted.then(|| "webhook:steer".to_owned()),
+                };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::ToolRead => {
+                self.run_new_tool_call("read_file", ToolEffect::Read, None, crash_pick)
+            }
+            SimOp::ToolOwnWrite { expires_ms } => self.run_new_tool_call(
+                "bot_update_memory",
+                ToolEffect::OwnWrite,
+                expires_ms,
+                crash_pick,
+            ),
+            SimOp::ToolExternalSend { expires_ms } => self.run_new_tool_call(
+                "sim_external_send",
+                ToolEffect::ExternalSend,
+                expires_ms,
+                crash_pick,
+            ),
+            SimOp::ToolCallApproved => {
+                let mut calls: Vec<ToolCallState> = self
+                    .oracle
+                    .tool_calls
+                    .iter()
+                    .filter(|call| {
+                        call.status == ToolCallStatus::Parked
+                            && self
+                                .oracle
+                                .turn(&call.turn_id)
+                                .is_some_and(|turn| turn.status == TurnStatus::Running)
+                            && call.card_id.as_deref().is_some_and(|card_id| {
+                                self.oracle.card(card_id).is_some_and(|card| {
+                                    card.status == CardStatus::Answered
+                                        && card
+                                            .answer
+                                            .as_ref()
+                                            .and_then(|answer| answer.get("decision"))
+                                            .and_then(Value::as_str)
+                                            == Some("approve")
+                                })
+                            })
+                    })
+                    .cloned()
+                    .collect();
+                calls.sort_by(|a, b| {
+                    a.updated_at
+                        .cmp(&b.updated_at)
+                        .then_with(|| a.call_id.cmp(&b.call_id))
+                });
+                let Some(call) = calls.last().cloned() else {
+                    return StepOutcome::Skipped;
+                };
+                if let Some(crash_at) = crash_pick {
+                    // Inject a crash before processing the approval execution when requested.
+                    if crash_at == 255 {
+                        self.crash_and_reconcile();
+                        return StepOutcome::Crashed;
+                    }
+                }
+                let args: Value = serde_json::from_str(&call.args_json).unwrap_or(Value::Null);
+                let event = TurnEvent::ToolCall {
+                    turn_id: call.turn_id,
+                    call_id: call.call_id,
+                    tool_name: call.tool_name,
+                    effect: call.effect,
+                    args,
+                    approved_for_call: true,
+                    expires_at: None,
+                };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::ToolCallCommitted { tainted_output } => {
+                let mut calls: Vec<ToolCallState> = self
+                    .oracle
+                    .tool_calls
+                    .iter()
+                    .filter(|call| call.status == ToolCallStatus::InFlight)
+                    .cloned()
+                    .collect();
+                calls.sort_by(|a, b| {
+                    a.updated_at
+                        .cmp(&b.updated_at)
+                        .then_with(|| a.call_id.cmp(&b.call_id))
+                });
+                let Some(call) = calls.last().cloned() else {
+                    return StepOutcome::Skipped;
+                };
+                let event = TurnEvent::ToolCallCommitted {
+                    turn_id: call.turn_id,
+                    call_id: call.call_id.clone(),
+                    tool_name: call.tool_name,
+                    result: ToolExecutionResultState {
+                        text: format!("result for {}", call.call_id),
+                        is_error: false,
+                        details: Some(serde_json::json!({ "tainted": tainted_output })),
+                    },
+                    tainted_output,
+                };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::ToolCallReplayExisting => {
+                let mut calls: Vec<ToolCallState> = self.oracle.tool_calls.clone();
+                calls.sort_by(|a, b| a.call_id.cmp(&b.call_id));
+                let Some(call) = calls.last().cloned() else {
+                    return StepOutcome::Skipped;
+                };
+                let args: Value = serde_json::from_str(&call.args_json).unwrap_or(Value::Null);
+                let event = TurnEvent::ToolCall {
+                    turn_id: call.turn_id,
+                    call_id: call.call_id,
+                    tool_name: call.tool_name,
+                    effect: call.effect,
+                    args,
+                    approved_for_call: false,
+                    expires_at: None,
+                };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::AnswerApprove | SimOp::AnswerReject => {
+                let Some(card) = self.first_pending_guardrail() else {
+                    return StepOutcome::Skipped;
+                };
+                let decision = if matches!(op, SimOp::AnswerApprove) {
+                    "approve"
+                } else {
+                    "reject"
+                };
+                let answer = if decision == "approve" {
+                    serde_json::json!({ "decision": "approve" })
+                } else {
+                    serde_json::json!({ "decision": "reject", "note": "sim decline" })
+                };
+                let event = TurnEvent::AnswerDecision {
+                    card_id: card.id,
+                    expected_version: card.version,
+                    answer,
+                    answered_by: "sim-device".to_owned(),
+                };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::AnswerStaleVersion => {
+                let Some(card) = self.first_pending_guardrail() else {
+                    return StepOutcome::Skipped;
+                };
+                let event = TurnEvent::AnswerDecision {
+                    card_id: card.id.clone(),
+                    expected_version: card.version.saturating_add(1),
+                    answer: serde_json::json!({ "decision": "approve" }),
+                    answered_by: "sim-device".to_owned(),
+                };
+                let err = step(self.oracle.clone(), event, self.clock.now())
+                    .expect_err("stale Decision card version must be rejected");
+                assert!(matches!(
+                    err,
+                    sigo_bots::TurnError::StaleDecisionVersion { .. }
+                ));
+                StepOutcome::Rejected
+            }
+            SimOp::AdvanceClock { advance_ms } => {
+                self.clock.advance(Duration::from_millis(advance_ms));
+                let event = TurnEvent::AdvanceClock;
+                let before_epoch = self.oracle.cards.len();
+                let outcome = self.execute_event(event, crash_pick);
+                assert!(self.oracle.cards.len() >= before_epoch);
+                outcome
+            }
+            SimOp::CompactionRequired => {
+                let Some(turn_id) = self.latest_turn_with_status(&[TurnStatus::Running]) else {
+                    return StepOutcome::Skipped;
+                };
+                let event = TurnEvent::CompactionRequired { turn_id };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::CompactionCommit { unquoted_candidate } => {
+                let turn_id = self.latest_turn_with_status(&[TurnStatus::Compacting]);
+                let candidates = if unquoted_candidate {
+                    vec![ConstraintCandidate {
+                        id: None,
+                        text: "Fabricated rule".to_owned(),
+                        source_quote: "fabricated-quote-not-present-in-transcript".to_owned(),
+                    }]
+                } else {
+                    Vec::new()
+                };
+                let event = TurnEvent::CompactionCommit {
+                    turn_id,
+                    instructions: Some("sim compaction".to_owned()),
+                    candidates,
+                };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::ModelCompleted => {
+                let Some(turn_id) = self.latest_turn_with_status(&[TurnStatus::Running]) else {
+                    return StepOutcome::Skipped;
+                };
+                let reply_text = format!("Reply {}", self.next_text());
+                let event = TurnEvent::ModelCompleted {
+                    turn_id,
+                    reply_text,
+                };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::StopTurn => {
+                let Some(turn_id) = self
+                    .latest_turn_with_status(&[TurnStatus::Running, TurnStatus::ParkedDecision])
+                else {
+                    return StepOutcome::Skipped;
+                };
+                let event = TurnEvent::StopTurn {
+                    turn_id,
+                    partial_text: if now_ms % 2 == 0 {
+                        String::new()
+                    } else {
+                        "partial reply".to_owned()
+                    },
+                };
+                self.execute_event(event, crash_pick)
+            }
+            SimOp::ModelError => {
+                let Some(turn_id) =
+                    self.latest_turn_with_status(&[TurnStatus::Running, TurnStatus::Compacting])
+                else {
+                    return StepOutcome::Skipped;
+                };
+                let _ = now_ms;
+                let event = TurnEvent::ModelError {
+                    turn_id,
+                    failure_code: "model_error".to_owned(),
+                    summary: "simulated model failure".to_owned(),
+                    retry_item_id: None,
+                };
+                self.execute_event(event, crash_pick)
+            }
+        }
+    }
+
+    fn run_new_tool_call(
+        &mut self,
+        tool_name: &str,
+        effect: ToolEffect,
+        expires_ms: Option<u64>,
+        crash_pick: Option<u8>,
+    ) -> StepOutcome {
+        let Some(turn_id) = self.latest_turn_with_status(&[TurnStatus::Running]) else {
+            return StepOutcome::Skipped;
+        };
+        let call_id = format!("call_sim_{}", self.next_call);
+        self.next_call += 1;
+        let args = match effect {
+            ToolEffect::Read => serde_json::json!({ "path": "src/lib.rs", "n": self.next_call }),
+            ToolEffect::OwnWrite => {
+                serde_json::json!({ "entry": format!("note {}", self.next_call) })
+            }
+            ToolEffect::ExternalSend => {
+                serde_json::json!({ "target": "#sim", "body": format!("body {}", self.next_call) })
+            }
+        };
+        let expires_at = expires_ms.map(|ms| self.clock.now().0 + ms as i64);
+        let event = TurnEvent::ToolCall {
+            turn_id,
+            call_id,
+            tool_name: tool_name.to_owned(),
+            effect,
+            args,
+            approved_for_call: false,
+            expires_at,
+        };
+        self.execute_event(event, crash_pick)
+    }
+
+    fn assert_terminal_rejects_transitions(&mut self) {
+        let now = self.clock.now();
+        let terminals: Vec<String> = self
+            .oracle
+            .turns
+            .iter()
+            .filter(|turn| turn.status.is_terminal())
+            .map(|turn| turn.id.clone())
+            .collect();
+        for turn_id in terminals {
+            let events = vec![
+                TurnEvent::ToolCall {
+                    turn_id: turn_id.clone(),
+                    call_id: "call_terminal_probe".to_owned(),
+                    tool_name: "read_file".to_owned(),
+                    effect: ToolEffect::Read,
+                    args: serde_json::json!({ "path": "late" }),
+                    approved_for_call: false,
+                    expires_at: None,
+                },
+                TurnEvent::CompactionRequired {
+                    turn_id: turn_id.clone(),
+                },
+                TurnEvent::CompactionCommit {
+                    turn_id: Some(turn_id.clone()),
+                    instructions: None,
+                    candidates: Vec::new(),
+                },
+                TurnEvent::ModelCompleted {
+                    turn_id: turn_id.clone(),
+                    reply_text: "late".to_owned(),
+                },
+                TurnEvent::StopTurn {
+                    turn_id: turn_id.clone(),
+                    partial_text: "late".to_owned(),
+                },
+                TurnEvent::ModelError {
+                    turn_id: turn_id.clone(),
+                    failure_code: "model_error".to_owned(),
+                    summary: "late".to_owned(),
+                    retry_item_id: None,
+                },
+            ];
+            for event in events {
+                let err = step(self.oracle.clone(), event, now)
+                    .expect_err("terminal turn must reject transitions");
+                assert!(
+                    matches!(err, sigo_bots::TurnError::TerminalTurn { .. }),
+                    "unexpected terminal error: {err:?}"
+                );
+            }
+            let loaded = self
+                .turn_store
+                .load_bot_durable_state(&self.bot_id)
+                .expect("load")
+                .expect("state");
+            let turn = loaded
+                .turn(&turn_id)
+                .expect("terminal turn exists in SQLite");
+            assert_eq!(turn.status, self.oracle.turn(&turn_id).unwrap().status);
+        }
+    }
+}
+
+impl Drop for SimDriver {
+    fn drop(&mut self) {
+        self.bot_store.close();
+        let _ = std::fs::remove_dir_all(&self.state_dir);
+    }
+}
+
+#[test]
+fn sim_turn_crash_deterministic_boundaries_and_guardrails() {
+    let mut driver = SimDriver::new();
+
+    // Send a tainted message; the turn starts tainted and holds the active lease.
+    assert_eq!(
+        driver.run_op(SimOp::SendMessage { tainted: true }, None),
+        StepOutcome::Applied
+    );
+    let turn_id = driver
+        .latest_turn_with_status(&[TurnStatus::Running])
+        .expect("running turn");
+    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+    assert!(driver.oracle.has_pending_durable_work());
+
+    // Tainted own_write parks behind a single-use guardrail card.
+    let call_1 = driver.run_new_tool_call("bot_update_memory", ToolEffect::OwnWrite, None, None);
+    assert_eq!(call_1, StepOutcome::Applied);
+    let parked_card = driver.first_pending_guardrail().expect("guardrail card");
+    assert_eq!(parked_card.version, 1);
+    assert_eq!(
+        driver.oracle.turn(&turn_id).unwrap().status,
+        TurnStatus::ParkedDecision
+    );
+    assert!(!driver.oracle.has_pending_durable_work());
+    assert!(driver.sink.is_empty());
+
+    // Crash while parked: the non-expired parked decision and card survive intact.
+    driver.crash_and_reconcile();
+    let card_after_crash = driver.oracle.card(&parked_card.id).expect("card survived");
+    assert_eq!(card_after_crash.status, CardStatus::Pending);
+    assert_eq!(card_after_crash.version, 1);
+    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+    assert!(!driver.oracle.has_pending_durable_work());
+
+    // Stale version is rejected; approval unlocks exactly one execution of this call.
+    assert_eq!(
+        driver.run_op(SimOp::AnswerStaleVersion, None),
+        StepOutcome::Rejected
+    );
+    assert_eq!(
+        driver.run_op(SimOp::AnswerApprove, None),
+        StepOutcome::Applied
+    );
+    let parked_call = driver.oracle.tool_calls[0].clone();
+    assert_eq!(parked_call.status, ToolCallStatus::Parked);
+    // Approval is bound to the exact (bot_id, tool_call_id, args_hash): changed arguments fail.
+    let mismatched_args_event = TurnEvent::ToolCall {
+        turn_id: turn_id.clone(),
+        call_id: parked_call.call_id.clone(),
+        tool_name: parked_call.tool_name.clone(),
+        effect: parked_call.effect,
+        args: serde_json::json!({ "entry": "different untrusted note" }),
+        approved_for_call: true,
+        expires_at: None,
+    };
+    let mismatch_err = step(
+        driver.oracle.clone(),
+        mismatched_args_event,
+        driver.clock.now(),
+    )
+    .expect_err("approval with changed arguments must fail closed");
+    assert!(matches!(
+        mismatch_err,
+        sigo_bots::TurnError::ApprovalMismatch { .. }
+    ));
+    assert!(driver.sink.is_empty());
+    assert_eq!(
+        driver.run_op(SimOp::ToolCallApproved, None),
+        StepOutcome::Applied
+    );
+    // Replaying the same tool call again never executes the side effect a second time.
+    let replay_after_commit = TurnEvent::ToolCall {
+        turn_id: turn_id.clone(),
+        call_id: parked_call.call_id.clone(),
+        tool_name: parked_call.tool_name.clone(),
+        effect: parked_call.effect,
+        args: serde_json::from_str(&parked_call.args_json).expect("args json"),
+        approved_for_call: false,
+        expires_at: None,
+    };
+    let (_, replay_effects) = step(
+        driver.oracle.clone(),
+        replay_after_commit,
+        driver.clock.now(),
+    )
+    .expect("committed replay");
+    assert!(
+        !replay_effects
+            .iter()
+            .any(|effect| matches!(effect, TurnEffect::ExecuteTool { .. }))
+    );
+    let executed_once = driver
+        .sink
+        .get(&(BOT_ID.to_owned(), parked_call.call_id.clone()))
+        .copied()
+        .unwrap_or(0);
+    assert_eq!(executed_once, 1);
+    assert_eq!(
+        driver.run_op(
+            SimOp::ToolCallCommitted {
+                tainted_output: false
+            },
+            None
+        ),
+        StepOutcome::Applied
+    );
+    assert_eq!(
+        driver
+            .oracle
+            .tool_call(BOT_ID, &parked_call.call_id)
+            .map(|call| call.status),
+        Some(ToolCallStatus::Committed)
+    );
+    // Crash after execution before commit: in_flight becomes uncertain, no re-execution.
+    let call_2 = "call_sim_boundary_after_exec".to_owned();
+    let tool_event = TurnEvent::ToolCall {
+        turn_id: turn_id.clone(),
+        call_id: call_2.clone(),
+        tool_name: "sim_external_send".to_owned(),
+        effect: ToolEffect::ExternalSend,
+        args: serde_json::json!({ "target": "#sim", "body": "boundary" }),
+        approved_for_call: false,
+        expires_at: None,
+    };
+    assert_eq!(driver.execute_event(tool_event, None), StepOutcome::Applied);
+    let card_2 = driver
+        .first_pending_guardrail()
+        .expect("new guardrail card");
+    assert_ne!(
+        card_2.id, parked_card.id,
+        "taint did not escape to a reused card"
+    );
+    assert_eq!(
+        driver.run_op(SimOp::AnswerApprove, None),
+        StepOutcome::Applied
+    );
+    let approved_event = TurnEvent::ToolCall {
+        turn_id: turn_id.clone(),
+        call_id: call_2.clone(),
+        tool_name: "sim_external_send".to_owned(),
+        effect: ToolEffect::ExternalSend,
+        args: serde_json::json!({ "target": "#sim", "body": "boundary" }),
+        approved_for_call: true,
+        expires_at: None,
+    };
+    // Crash after ExecuteTool (effects: RecordToolInFlight + ExecuteTool, boundary 2).
+    assert_eq!(
+        driver.execute_event(approved_event, Some(2)),
+        StepOutcome::Crashed
+    );
+    assert_eq!(
+        driver
+            .sink
+            .get(&(BOT_ID.to_owned(), call_2.clone()))
+            .copied(),
+        Some(1),
+        "external sink executed exactly once before crash"
+    );
+    let uncertain_call = driver
+        .oracle
+        .tool_call(BOT_ID, &call_2)
+        .expect("uncertain call exists");
+    assert_eq!(uncertain_call.status, ToolCallStatus::Uncertain);
+    assert_eq!(
+        driver.oracle.turn(&turn_id).unwrap().status,
+        TurnStatus::Interrupted
+    );
+    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+
+    // Crash during a fresh turn new external call BEFORE ExecuteTool: zero sink calls.
+    assert_eq!(
+        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        StepOutcome::Applied
+    );
+    let untainted_turn = driver
+        .latest_turn_with_status(&[TurnStatus::Running])
+        .expect("running turn");
+    let before_exec_call = "call_sim_boundary_before_exec".to_owned();
+    let before_event = TurnEvent::ToolCall {
+        turn_id: untainted_turn.clone(),
+        call_id: before_exec_call.clone(),
+        tool_name: "sim_external_send".to_owned(),
+        effect: ToolEffect::ExternalSend,
+        args: serde_json::json!({ "target": "#sim", "body": "before" }),
+        approved_for_call: false,
+        expires_at: None,
+    };
+    assert_eq!(
+        driver.execute_event(before_event, None),
+        StepOutcome::Applied
+    );
+    let card_3 = driver.first_pending_guardrail().expect("guardrail card");
+    assert_eq!(
+        driver.run_op(SimOp::AnswerApprove, None),
+        StepOutcome::Applied
+    );
+    let before_approved = TurnEvent::ToolCall {
+        turn_id: untainted_turn,
+        call_id: before_exec_call.clone(),
+        tool_name: "sim_external_send".to_owned(),
+        effect: ToolEffect::ExternalSend,
+        args: serde_json::json!({ "target": "#sim", "body": "before" }),
+        approved_for_call: true,
+        expires_at: None,
+    };
+    // Boundary 1: RecordToolInFlight applied, crash before ExecuteTool.
+    assert_eq!(
+        driver.execute_event(before_approved, Some(1)),
+        StepOutcome::Crashed
+    );
+    assert!(
+        !driver
+            .sink
+            .contains_key(&(BOT_ID.to_owned(), before_exec_call.clone())),
+        "boundary #1 crash must execute zero external calls"
+    );
+    assert_eq!(
+        driver
+            .oracle
+            .tool_call(BOT_ID, &before_exec_call)
+            .map(|call| call.status),
+        Some(ToolCallStatus::Uncertain)
+    );
+    let _ = card_3;
+
+    // Compaction crash boundaries before/after atomic commit, with stale cursors and
+    // fabricated constraint candidates dropped.
+    assert_eq!(
+        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        StepOutcome::Applied
+    );
+    assert_eq!(
+        driver.run_op(SimOp::CompactionRequired, None),
+        StepOutcome::Applied
+    );
+    // Crash before commit (boundary 0): turn remains compacting and reconciles interrupted;
+    // mirror/items stay untouched.
+    assert_eq!(
+        driver.run_op(
+            SimOp::CompactionCommit {
+                unquoted_candidate: true
+            },
+            Some(0)
+        ),
+        StepOutcome::Crashed
+    );
+    assert!(driver.oracle.compaction_mirror.is_none());
+    assert!(
+        driver
+            .oracle
+            .cli_cursors
+            .iter()
+            .any(|cursor| cursor.compaction_epoch == 0)
+    );
+
+    // Fresh turn compaction commit after barrier succeeds with epoch 1 and deletes epoch 0 cursor.
+    assert_eq!(
+        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        StepOutcome::Applied
+    );
+    assert_eq!(
+        driver.run_op(SimOp::CompactionRequired, None),
+        StepOutcome::Applied
+    );
+    assert_eq!(
+        driver.run_op(
+            SimOp::CompactionCommit {
+                unquoted_candidate: true
+            },
+            None
+        ),
+        StepOutcome::Applied
+    );
+    let mirror = driver
+        .oracle
+        .compaction_mirror
+        .as_ref()
+        .expect("compaction mirror");
+    assert_eq!(mirror.compaction_epoch, 1);
+    assert!(mirror.constraints.iter().all(|entry| entry.verified));
+    assert!(
+        driver
+            .oracle
+            .cli_cursors
+            .iter()
+            .all(|cursor| cursor.compaction_epoch >= 1),
+        "epoch 0 cursor deleted atomically"
+    );
+    // Crash immediately after commit leaves new checkpoint visible.
+    driver.crash_and_reconcile();
+    assert_eq!(
+        driver
+            .oracle
+            .compaction_mirror
+            .as_ref()
+            .map(|mirror| mirror.compaction_epoch),
+        Some(1)
+    );
+
+    // Decision expiry via clock advance.
+    assert_eq!(
+        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        StepOutcome::Applied
+    );
+    assert_eq!(
+        driver.run_op(
+            SimOp::ToolExternalSend {
+                expires_ms: Some(100)
+            },
+            None
+        ),
+        StepOutcome::Applied
+    );
+    let expiring = driver.first_pending_guardrail().expect("expiring card");
+    assert_eq!(
+        driver.run_op(SimOp::AdvanceClock { advance_ms: 200 }, None),
+        StepOutcome::Applied
+    );
+    let expired = driver.oracle.card(&expiring.id).expect("expired card");
+    assert_eq!(expired.status, CardStatus::Expired);
+    assert_eq!(expired.version, expiring.version + 1);
+
+    // Stop advances to terminal aborted; terminal turns reject all later transitions.
+    assert_eq!(
+        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        StepOutcome::Applied
+    );
+    assert_eq!(driver.run_op(SimOp::StopTurn, None), StepOutcome::Applied);
+    driver.assert_terminal_rejects_transitions();
+}
+
+#[test]
+fn sim_turn_crash_model_error_and_reject_do_not_execute() {
+    let mut driver = SimDriver::new();
+    assert_eq!(
+        driver.run_op(SimOp::SendMessage { tainted: false }, None),
+        StepOutcome::Applied
+    );
+    let turn_id = driver
+        .latest_turn_with_status(&[TurnStatus::Running])
+        .expect("running turn");
+    assert!(!driver.oracle.turn(&turn_id).unwrap().tainted);
+
+    // An untrusted tool output latches taint monotonically on the turn.
+    assert_eq!(driver.run_op(SimOp::ToolRead, None), StepOutcome::Applied);
+    assert_eq!(
+        driver.run_op(
+            SimOp::ToolCallCommitted {
+                tainted_output: true
+            },
+            None
+        ),
+        StepOutcome::Applied
+    );
+    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+
+    // Park and reject: side effect executes zero times.
+    assert_eq!(
+        driver.run_op(SimOp::ToolExternalSend { expires_ms: None }, None),
+        StepOutcome::Applied
+    );
+    let call = driver
+        .oracle
+        .tool_calls
+        .iter()
+        .find(|call| call.effect == ToolEffect::ExternalSend)
+        .cloned()
+        .expect("external tool call");
+    assert_eq!(
+        driver.run_op(SimOp::AnswerReject, None),
+        StepOutcome::Applied
+    );
+    assert!(
+        !driver
+            .sink
+            .contains_key(&(BOT_ID.to_owned(), call.call_id.clone())),
+        "rejected tool must not execute"
+    );
+    assert_eq!(
+        driver
+            .oracle
+            .tool_call(BOT_ID, &call.call_id)
+            .map(|c| c.status),
+        Some(ToolCallStatus::Committed)
+    );
+    assert_eq!(
+        driver.oracle.turn(&turn_id).unwrap().status,
+        TurnStatus::Running
+    );
+    // Taint stays latched after rejection.
+    assert!(driver.oracle.turn(&turn_id).unwrap().tainted);
+
+    // Model error settles failed with an Error Decision card and finished_at.
+    assert_eq!(driver.run_op(SimOp::ModelError, None), StepOutcome::Applied);
+    let failed = driver.oracle.turn(&turn_id).unwrap();
+    assert_eq!(failed.status, TurnStatus::Failed);
+    assert!(failed.finished_at.is_some());
+    assert!(
+        driver
+            .oracle
+            .cards
+            .iter()
+            .any(|card| card.kind == "error" && card.status == CardStatus::Pending),
+        "model error opens Error Decision card"
+    );
+    assert!(!driver.oracle.has_pending_durable_work());
+    driver.assert_terminal_rejects_transitions();
+    let _ = sorted_turns(&driver.oracle);
+    let _ = sorted_cards(&driver.oracle);
+    let _ = sorted_tool_calls(&driver.oracle);
+}
+
+proptest! {
+    #![proptest_config(sigo_types::proptest_config!(PropTier::Sim))]
+    #[test]
+    fn sim_turn_crash_random_traces_preserve_invariants(trace in trace_strategy()) {
+        let mut driver = SimDriver::new();
+        for (op, crash_pick) in trace {
+            let _ = driver.run_op(op, crash_pick);
+        }
+        driver.assert_terminal_rejects_transitions();
+        driver.assert_parity();
+        for count in driver.sink.values() {
+            prop_assert!(*count <= 1, "silent double execution count {}", count);
+        }
+    }
+}

@@ -1,0 +1,229 @@
+//! Durable SQLite WAL state-machine store for Bot turns, write-ahead tool idempotency,
+//! CAS-versioned Decision cards, compaction checkpoints, CLI session cursors, and startup
+//! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use sigo_protocol::bots::v1::{BotConversationItem, BotSummary};
+
+use crate::tasks::store::BotTask;
+use crate::turns::taint::ToolEffect;
+
+/// Durable row in `bot_turns`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnRecord {
+    pub id: String,
+    pub bot_id: String,
+    pub operation_id: String,
+    pub kind: String,
+    pub status: String,
+    pub tainted: bool,
+    pub taint_source: Option<String>,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
+    pub steering_count: u32,
+    pub parked_card_id: Option<String>,
+    pub parked_call_id: Option<String>,
+    pub prompt_text: Option<String>,
+    pub updated_at: i64,
+}
+
+/// Serialized tool execution outcome persisted in `bot_tool_idempotency.result_json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolExecutionResult {
+    pub text: String,
+    #[serde(default)]
+    pub is_error: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<Value>,
+}
+
+/// Durable row in `bot_tool_idempotency`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ToolIdempotencyRecord {
+    pub bot_id: String,
+    pub pi_tool_call_id: String,
+    pub turn_id: String,
+    pub tool_name: String,
+    pub effect_class: ToolEffect,
+    pub args_json: String,
+    pub args_hash: String,
+    pub status: String,
+    pub result: Option<ToolExecutionResult>,
+    pub task_id: Option<String>,
+    pub signal_key: Option<String>,
+    pub card_id: Option<String>,
+    pub tainted_at_call: bool,
+    pub updated_at: i64,
+}
+
+/// Durable row in `bot_decision_cards` serialized directly to the contract `BotDecisionCardView`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DecisionCardView {
+    pub id: String,
+    pub bot_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub task_number: Option<u32>,
+    pub kind: String,
+    pub status: String,
+    pub version: u32,
+    pub payload: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stale_reason: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settled_at: Option<i64>,
+}
+
+/// Durable message row in `bot_turn_messages`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnMessageRecord {
+    pub id: String,
+    pub bot_id: String,
+    pub turn_id: String,
+    pub seq: u32,
+    pub role: String,
+    pub tool_name: Option<String>,
+    pub tool_call_id: Option<String>,
+    pub content: String,
+    pub tainted: bool,
+    pub created_at: i64,
+}
+
+/// Persistent Coding plan session cursor in `bot_cli_cursors`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliCursorRecord {
+    pub bot_id: String,
+    pub adapter: String,
+    pub compaction_epoch: u32,
+    pub cli_session_id: String,
+    pub synced_message_count: u32,
+    pub prefix_hash: String,
+    pub updated_at: i64,
+}
+
+/// Resolution returned when checking whether a persisted Coding plan session cursor can resume.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CliCursorResolution {
+    /// Start a fresh Coding plan session sending `<system>` and the full epoch history.
+    Seed,
+    /// Resume an existing provider session sending only messages starting at `delta_start_index`.
+    Resume {
+        cli_session_id: String,
+        delta_start_index: usize,
+    },
+}
+
+/// Outcome of inserting a user turn with `operation_id` idempotency.
+#[derive(Debug, Clone)]
+pub struct InsertUserTurnOutcome {
+    pub replayed: bool,
+    pub turn: TurnRecord,
+    pub user_item: BotConversationItem,
+    pub bot: BotSummary,
+    pub steered: bool,
+}
+
+/// Parameters for creating a user turn and appending its `user_message` atomically.
+#[derive(Debug, Clone)]
+pub struct InsertUserTurnInput {
+    pub bot_id: String,
+    pub turn_id: String,
+    pub operation_id: String,
+    pub display_text: String,
+    pub prompt_text: String,
+    pub steered_turn_id: Option<String>,
+    pub tainted: bool,
+    pub taint_source: Option<String>,
+    pub reply_to_card_id: Option<String>,
+    pub reply_to_title: Option<String>,
+    pub now_ms: i64,
+}
+
+/// Parameters for atomically parking a turn behind a guardrail DecisionCard.
+#[derive(Debug, Clone)]
+pub struct ParkTurnDecisionInput {
+    pub bot_id: String,
+    pub turn_id: String,
+    pub call_id: String,
+    pub tool_name: String,
+    pub effect: ToolEffect,
+    pub args_json: String,
+    pub args_hash: String,
+    pub tainted_at_call: bool,
+    pub signal_key: String,
+    pub intent_hash: String,
+    pub card_payload: Value,
+    pub expires_at: Option<i64>,
+    pub now_ms: i64,
+}
+
+/// Outcome of parking a turn behind a DecisionCard.
+#[derive(Debug, Clone)]
+pub struct ParkTurnDecisionOutcome {
+    pub card: DecisionCardView,
+    pub card_item: Option<BotConversationItem>,
+    pub bot: BotSummary,
+    pub created_card: bool,
+}
+
+pub type SettledTurnTuple = (Vec<BotConversationItem>, Vec<DecisionCardView>, BotSummary);
+pub type FailedTurnTuple = (
+    Vec<BotConversationItem>,
+    Option<DecisionCardView>,
+    BotSummary,
+);
+
+/// Discriminated outcome of a CAS `answer_decision_card` call.
+#[derive(Debug, Clone)]
+pub enum AnswerCardOutcome {
+    Answered {
+        card: DecisionCardView,
+        bot: BotSummary,
+        resumed_turn: Option<Box<ResumedParkedTurn>>,
+        updated_task: Option<Box<BotTask>>,
+        change_feedback_item: Option<Box<BotConversationItem>>,
+    },
+    Rejected {
+        reason: &'static str,
+        detail: Option<String>,
+        card: Option<DecisionCardView>,
+        bot: Option<BotSummary>,
+    },
+}
+
+/// Information about a parked turn unlocked by settling its DecisionCard.
+#[derive(Debug, Clone)]
+pub struct ResumedParkedTurn {
+    pub turn: TurnRecord,
+    pub tool_call: ToolIdempotencyRecord,
+    pub approved: bool,
+    pub rejection_note: Option<String>,
+}
+
+/// Summary of startup crash recovery actions performed before accepting RPC traffic.
+#[derive(Debug, Clone, Default)]
+pub struct StartupRecoveryReport {
+    pub interrupted_turns: Vec<String>,
+    pub uncertain_tools: Vec<(String, String)>,
+    pub preserved_parked_turns: Vec<String>,
+    pub expired_cards: Vec<String>,
+}
+
+pub struct OpenDecisionCardOutcome {
+    pub created: bool,
+    pub card: DecisionCardView,
+    pub card_item: Option<BotConversationItem>,
+    pub bot: BotSummary,
+}

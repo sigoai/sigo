@@ -38,6 +38,7 @@ import { useShortcut } from "../workbench/shortcuts.ts";
 import { useNow } from "../workbench/use-now.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 import { decideOperationApproval, type InboxState } from "./inbox-api.ts";
+import { InboxConnection } from "./inbox-connection.tsx";
 import { applyMark } from "./inbox-entry-menu.tsx";
 import {
   currentMarker,
@@ -73,7 +74,12 @@ function useNextAttention(
   const peek = useTerminalPeek();
   const readOnOpen = useReadOnOpen();
   const focused = useFocusedTerminal();
-  const next = nextAttention(sections, peek?.active ?? focused);
+  const focusedRef = focused && {
+    environmentId: focused.environmentId,
+    coreId: focused.coreId,
+    terminalId: focused.address,
+  };
+  const next = nextAttention(sections, peek?.active ?? focusedRef);
   // Consume the keystroke only when a next entry is found.
   useShortcut(
     "next-attention",
@@ -166,7 +172,13 @@ export function InboxPanel({
   const peeked = useTerminalPeek()?.active;
   const selected: CurrentInboxItem | undefined = peeked
     ? { reference: peeked, peek: true }
-    : focused && { reference: focused };
+    : focused && {
+        reference: {
+          environmentId: focused.environmentId,
+          coreId: focused.coreId,
+          terminalId: focused.address,
+        },
+      };
   const { inbox, connection, disconnected } = state;
   const approvals = inbox?.approvals ?? [];
   const publishConsent = useExplainerPublicationConsent(client.client);
@@ -243,15 +255,7 @@ export function InboxPanel({
           Could not save mark. Please try again.
         </p>
       )}
-      {connection && (
-        <p
-          role="status"
-          data-slot="inbox-connection"
-          className="m-0 px-2 text-body-sm text-fg-subtle"
-        >
-          {connection === "update-required" ? "Update this computer" : "Reconnecting..."}
-        </p>
-      )}
+      <InboxConnection {...(connection && { connection })} />
       {!inbox &&
         !disconnected &&
         botTasks.length === 0 &&

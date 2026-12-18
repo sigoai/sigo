@@ -1,25 +1,17 @@
 import { decodeProtoEnvironmentDirectory } from "../../../contexts/environment/src/client/proto-stream.ts";
 import { diffTopicValue, topicRequestSchema } from "../../../contexts/relay/src/contract.ts";
 import {
-  FINISHED_TERMINAL_SCREEN_PATH,
   TERMINAL_PREVIEWS_PATH,
-  TERMINAL_SCREENSHOT_STAGE_PATH,
   terminalDirectorySchema,
   terminalPreviewsRequestSchema,
   terminalReferenceSchema,
   terminalScreenshotStageSchema,
 } from "../../../contexts/terminals/src/contract.ts";
 import {
-  CONTROL_DENIED_DOMAIN_CODE,
-  CORE_UNAVAILABLE_DOMAIN_CODE,
   createDaemonRpcClient,
-  INVALID_REQUEST_DOMAIN_CODE,
+  DOMAIN_CODES,
   isDaemonRpcError,
-  OUTCOME_UNKNOWN_DOMAIN_CODE,
-  OWNER_ONLY_DOMAIN_CODE,
-  PREVIEW_UNAVAILABLE_DOMAIN_CODE,
   StatusCode,
-  TERMINAL_UNAVAILABLE_DOMAIN_CODE,
   TerminalDirectoryService,
   type DaemonRpcClient,
 } from "../../../packages/daemon-protocol/src/index.ts";
@@ -27,6 +19,7 @@ import type { Session } from "../../../packages/secure-channel/src/index.ts";
 import { createDevice, openTestChannel, type EnvironmentTarget } from "../environment-client.ts";
 import { connectProtoLocalDaemon } from "./local-client.ts";
 import type { ProtoBackendRegistry, ProtoLocalOwnerContext } from "./registry.ts";
+import { FINISHED_TERMINAL_SCREEN_PATH, TERMINAL_SCREENSHOT_STAGE_PATH } from "./test-paths.ts";
 
 export const TERMINAL_DIRECTORY_PATH = "/api/terminals";
 export const TERMINAL_RERUN_PATH = "/api/terminal/rerun";
@@ -67,33 +60,33 @@ function mapTerminalDirectoryRpcError(error: unknown): Response {
     if (error.status === StatusCode.UNAUTHENTICATED || code === "session_required") {
       return Response.json({ error: code || "session_required" }, { status: 401 });
     }
-    if (code === OWNER_ONLY_DOMAIN_CODE) {
-      return Response.json({ error: OWNER_ONLY_DOMAIN_CODE }, { status: 403 });
+    if (code === DOMAIN_CODES.OWNER_ONLY) {
+      return Response.json({ error: DOMAIN_CODES.OWNER_ONLY }, { status: 403 });
     }
-    if (code === CONTROL_DENIED_DOMAIN_CODE || error.status === StatusCode.PERMISSION_DENIED) {
-      return Response.json({ error: code || CONTROL_DENIED_DOMAIN_CODE }, { status: 403 });
+    if (code === DOMAIN_CODES.CONTROL_DENIED || error.status === StatusCode.PERMISSION_DENIED) {
+      return Response.json({ error: code || DOMAIN_CODES.CONTROL_DENIED }, { status: 403 });
     }
-    if (code === INVALID_REQUEST_DOMAIN_CODE || error.status === StatusCode.INVALID_ARGUMENT) {
-      return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+    if (code === DOMAIN_CODES.INVALID_REQUEST || error.status === StatusCode.INVALID_ARGUMENT) {
+      return Response.json({ error: DOMAIN_CODES.INVALID_REQUEST }, { status: 400 });
     }
-    if (code === TERMINAL_UNAVAILABLE_DOMAIN_CODE || error.status === StatusCode.NOT_FOUND) {
-      return Response.json({ error: TERMINAL_UNAVAILABLE_DOMAIN_CODE }, { status: 404 });
+    if (code === DOMAIN_CODES.TERMINAL_UNAVAILABLE || error.status === StatusCode.NOT_FOUND) {
+      return Response.json({ error: DOMAIN_CODES.TERMINAL_UNAVAILABLE }, { status: 404 });
     }
-    if (code === OUTCOME_UNKNOWN_DOMAIN_CODE || error.status === StatusCode.DEADLINE_EXCEEDED) {
+    if (code === DOMAIN_CODES.OUTCOME_UNKNOWN || error.status === StatusCode.DEADLINE_EXCEEDED) {
       return Response.json(
-        { error: OUTCOME_UNKNOWN_DOMAIN_CODE, outcomeUnknown: true },
+        { error: DOMAIN_CODES.OUTCOME_UNKNOWN, outcomeUnknown: true },
         { status: 504 },
       );
     }
-    if (code === PREVIEW_UNAVAILABLE_DOMAIN_CODE) {
-      return Response.json({ error: PREVIEW_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+    if (code === DOMAIN_CODES.PREVIEW_UNAVAILABLE) {
+      return Response.json({ error: DOMAIN_CODES.PREVIEW_UNAVAILABLE }, { status: 503 });
     }
-    if (code === CORE_UNAVAILABLE_DOMAIN_CODE || error.status === StatusCode.UNAVAILABLE) {
-      return Response.json({ error: CORE_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+    if (code === DOMAIN_CODES.CORE_UNAVAILABLE || error.status === StatusCode.UNAVAILABLE) {
+      return Response.json({ error: DOMAIN_CODES.CORE_UNAVAILABLE }, { status: 503 });
     }
-    return Response.json({ error: code || CORE_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+    return Response.json({ error: code || DOMAIN_CODES.CORE_UNAVAILABLE }, { status: 503 });
   }
-  return Response.json({ error: CORE_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+  return Response.json({ error: DOMAIN_CODES.CORE_UNAVAILABLE }, { status: 503 });
 }
 
 function isSubscriptionRequest(body: unknown): boolean {
@@ -122,7 +115,7 @@ export async function callProtoTerminalDirectoryHttpRoute(
         opts,
       );
       if (!resp.directory) {
-        return Response.json({ error: CORE_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+        return Response.json({ error: DOMAIN_CODES.CORE_UNAVAILABLE }, { status: 503 });
       }
       const directory = terminalDirectorySchema.parse(
         decodeProtoEnvironmentDirectory(resp.directory),
@@ -137,14 +130,14 @@ export async function callProtoTerminalDirectoryHttpRoute(
           : undefined,
       );
       if (!parsed.success) {
-        return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+        return Response.json({ error: DOMAIN_CODES.INVALID_REQUEST }, { status: 400 });
       }
       const resp = await rpc.unary(
         TerminalDirectoryService.method.rerunTerminal,
         { reference: parsed.data },
         opts,
       );
-      return Response.json({ address: resp.address }, { status: 200 });
+      return Response.json({ terminalId: resp.terminalId }, { status: 200 });
     }
 
     if (path === FINISHED_TERMINAL_SCREEN_PATH) {
@@ -154,7 +147,7 @@ export async function callProtoTerminalDirectoryHttpRoute(
           : undefined,
       );
       if (!parsed.success) {
-        return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+        return Response.json({ error: DOMAIN_CODES.INVALID_REQUEST }, { status: 400 });
       }
       const resp = await rpc.unary(
         TerminalDirectoryService.method.readFinishedScreen,
@@ -167,7 +160,7 @@ export async function callProtoTerminalDirectoryHttpRoute(
     if (path === TERMINAL_PREVIEWS_PATH) {
       const parsed = terminalPreviewsRequestSchema.safeParse(body);
       if (!parsed.success) {
-        return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+        return Response.json({ error: DOMAIN_CODES.INVALID_REQUEST }, { status: 400 });
       }
       const resp = await rpc.unary(
         TerminalDirectoryService.method.readTerminalPreviews,
@@ -183,7 +176,7 @@ export async function callProtoTerminalDirectoryHttpRoute(
     if (path === TERMINAL_SCREENSHOT_STAGE_PATH) {
       const parsed = terminalScreenshotStageSchema.safeParse(body);
       if (!parsed.success) {
-        return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+        return Response.json({ error: DOMAIN_CODES.INVALID_REQUEST }, { status: 400 });
       }
       const bytes = Uint8Array.from(Buffer.from(parsed.data.base64, "base64"));
       const resp = await rpc.unary(
@@ -218,7 +211,7 @@ export async function streamProtoTerminalPreviewsAsNdjsonResponse(
   const topic = topicRequestSchema.safeParse(body);
   if (!parsed.success || !topic.success) {
     onClose();
-    return Response.json({ error: INVALID_REQUEST_DOMAIN_CODE }, { status: 400 });
+    return Response.json({ error: DOMAIN_CODES.INVALID_REQUEST }, { status: 400 });
   }
 
   const resumeCursor = topic.data.cursor;
@@ -270,7 +263,7 @@ export async function streamProtoTerminalPreviewsAsNdjsonResponse(
     if (firstFrame.done) {
       rpc.dispose();
       onClose();
-      return Response.json({ error: PREVIEW_UNAVAILABLE_DOMAIN_CODE }, { status: 503 });
+      return Response.json({ error: DOMAIN_CODES.PREVIEW_UNAVAILABLE }, { status: 503 });
     }
   } catch (error) {
     rpc.dispose();

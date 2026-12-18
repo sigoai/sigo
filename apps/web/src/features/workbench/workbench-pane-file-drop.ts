@@ -29,7 +29,7 @@ type FileDropKind = "rail" | "local" | "upload" | "observing";
 interface PaneFileDropOptions {
   readonly live: boolean;
   readonly stores: WorkbenchStores;
-  readonly reference: { environmentId: string; coreId: string; address: string };
+  readonly reference: { environmentId: string; coreId: string; terminalId: string };
   readonly terminalView: "terminal" | "chat";
   readonly activeFilesDrag: {
     readonly relativePath: string;

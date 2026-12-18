@@ -28,7 +28,6 @@ export function useTerminalKeyboardAccess(
   viewport: RefObject<HTMLDivElement | null>,
   visible: boolean,
   viewing: boolean,
-  inputOnly = false,
 ) {
   const desktop = !!useDesktopBridge();
   const calibration = useTerminalKeyboardCalibration(desktop ? "desktop" : "web");
@@ -97,8 +96,7 @@ export function useTerminalKeyboardAccess(
     const terminal = connection.current?.terminal;
     if (!terminal || !enabled || !viewing) return;
     const enterInput = event.target === event.currentTarget && matchesTerminalEntry(event);
-    const exitInput =
-      !inputOnly && !!exit && terminal.hasFocus() && matchesTerminalExit(event, exit);
+    const exitInput = !!exit && terminal.hasFocus() && matchesTerminalExit(event, exit);
     if (
       terminal.hasFocus() &&
       canRunShortcut(event.nativeEvent) &&

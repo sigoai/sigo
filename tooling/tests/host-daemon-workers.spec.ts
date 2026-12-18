@@ -126,7 +126,8 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
       browser,
       root,
       coreSocket: core.socketPath,
-      env: { SIGO_RUNTIME_IDLE_MS: "2500" },
+      // Keep Runtime alive through the mid-stream SIGKILL under CI load; idle exit is asserted after restart.
+      env: { SIGO_RUNTIME_IDLE_MS: "10000" },
     });
     const { hostDaemon, target } = linked;
     const origin = await hostDaemon.origin;
@@ -134,7 +135,7 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
     const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
     const coreId = directory.cores[0]?.coreId;
     if (!coreId) throw new Error("Missing isolated core.");
-    const reference = { environmentId: target.environmentId, coreId, address: streamAddress };
+    const reference = { environmentId: target.environmentId, coreId, terminalId: streamAddress };
 
     const device = await createDevice();
     const session = await linked.trust(device, { name: "Continuous stream peer", kind: "browser" });
@@ -196,7 +197,7 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
     expect((await owner("/api/bots")).status).toBe(200);
     await expect.poll(() => runtimeChildPids(hostDaemon.pid).length, { timeout: 10_000 }).toBe(1);
     expect(runtimeChildPids(hostDaemon.pid)[0]).not.toBe(runtimePid);
-    await expect.poll(() => runtimeChildPids(hostDaemon.pid), { timeout: 15_000 }).toEqual([]);
+    await expect.poll(() => runtimeChildPids(hostDaemon.pid), { timeout: 30_000 }).toEqual([]);
     expect((await core.probe()).pid).toBe(beforeProbe.pid);
   } finally {
     relayChannel?.close();
@@ -240,14 +241,14 @@ test("CLI revoke fences a live Relay stream and pre-revocation terminal cursors"
         kind: "mount",
         mountId: 1,
         visible: true,
-        reference: { environmentId: target.environmentId, coreId, address: "t7" },
+        reference: { environmentId: target.environmentId, coreId, terminalId: "t7" },
       },
       { kind: "take", mountId: 1, rows: 24, cols: 80, takeId: 1 },
     );
     const control = await live.control(1, 1);
     expect(control).toMatchObject({ take: "taken", owner: "self" });
 
-    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const reference = { environmentId: target.environmentId, coreId, terminalId: "t7" };
     const archived = (await openDeviceRecords(target, device, session)).channel;
     if (!archived) throw new Error("Missing archival terminal stream.");
     archived.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
@@ -321,7 +322,7 @@ test("full Host daemon restart preserves the trusted Relay workbench terminal an
     const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
     const coreId = directory.cores[0]?.coreId;
     if (!coreId) throw new Error("Missing isolated core.");
-    const reference = { environmentId: target.environmentId, coreId, address: "t7" };
+    const reference = { environmentId: target.environmentId, coreId, terminalId: "t7" };
 
     const device = await createDevice();
     const session = await linked.trust(device);

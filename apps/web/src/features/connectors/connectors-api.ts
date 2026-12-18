@@ -1,15 +1,8 @@
-import type { ConnectorApiTransport } from "@sigo/connectors/client";
 import { useBotConnectors as useSharedConnectors } from "@sigo/connectors/headless";
-import { createLoopbackChannelCarrier } from "@sigo/relay/channel-client";
 import { useEffect } from "react";
 import { z } from "zod";
 
-import { pageOrigin } from "../account/page-location.ts";
-import {
-  computerClient,
-  environmentKey,
-  type EnvironmentClient,
-} from "../environment/environment-api.ts";
+import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useWorkbench } from "../workbench/workbench-context.ts";
 
 const PENDING_OAUTH_STORAGE_KEY = "sigo:connector-oauth-pending";
@@ -74,51 +67,10 @@ export function takePendingConnectorOAuthResult(
   }
 }
 
-/** Build a `ConnectorApiTransport` over an `EnvironmentClient` (proof-free for local owner, `bots` proof via Relay). */
-export function createWebConnectorTransport(client: EnvironmentClient): ConnectorApiTransport {
-  const orpcTransport: ConnectorApiTransport = {
-    async postJson(path, body, signal) {
-      return client.api
-        .post(path, {
-          json: { ...body },
-          ...(signal && { signal }),
-        })
-        .json();
-    },
-  };
-
-  if (client.target.via !== "local") {
-    return orpcTransport;
-  }
-
-  return {
-    async postJson(path, body, signal) {
-      const { createProtoConnectorTransport, PROTO_CONNECTOR_PATHS } =
-        await import("@sigo/connectors/proto");
-      if (!PROTO_CONNECTOR_PATHS.has(path)) {
-        return orpcTransport.postJson(path, body, signal);
-      }
-      const transport = createProtoConnectorTransport(
-        (active) =>
-          createLoopbackChannelCarrier(
-            new URL(pageOrigin()),
-            active ?? new AbortController().signal,
-          ),
-        orpcTransport,
-      );
-      return transport.postJson(path, body, signal);
-    },
-  };
-}
-
 /** Query and mutations for environment Connections, per-Bot grants, and owner-added remote MCP servers. */
 export function useBotConnectors(environmentId: string, botId: string) {
   const client = computerClient(useWorkbench(), environmentId);
-  const result = useSharedConnectors(
-    environmentKey(client.target),
-    createWebConnectorTransport(client),
-    botId,
-  );
+  const result = useSharedConnectors(environmentKey(client.target), client.rpc, botId);
   const { mutate } = result.completeOAuth;
   useEffect(() => {
     const handoff = takePendingConnectorOAuthResult(environmentId);

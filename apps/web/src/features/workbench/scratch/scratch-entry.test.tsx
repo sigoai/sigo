@@ -89,7 +89,7 @@ describe("Scratch running-dot derivation", () => {
   test("picks deepest matching live Scratch root and detects non-shell foreground programs", () => {
     const directory = makeDirectory([
       {
-        address: "t1",
+        terminalId: "t1",
         name: "main",
         title: "main",
         state: "live",
@@ -97,7 +97,7 @@ describe("Scratch running-dot derivation", () => {
         program: { key: "shell", name: "zsh", agent: false },
       },
       {
-        address: "t2",
+        terminalId: "t2",
         name: null,
         title: "",
         state: "live",
@@ -106,7 +106,7 @@ describe("Scratch running-dot derivation", () => {
         scratch: { root: "/repo/outer" },
       },
       {
-        address: "t3",
+        terminalId: "t3",
         name: null,
         title: "",
         state: "live",
@@ -126,7 +126,7 @@ describe("Scratch running-dot derivation", () => {
         cwd: "/repo/outer/inner/src",
       },
     });
-    expect(innerMatch?.address).toBe("t3");
+    expect(innerMatch?.terminalId).toBe("t3");
     expect(isScratchForegroundRunning(innerMatch)).toBe(false);
 
     const outerMatch = findCurrentScratchTerminal({
@@ -139,14 +139,14 @@ describe("Scratch running-dot derivation", () => {
         cwd: "/repo/outer/packages",
       },
     });
-    expect(outerMatch?.address).toBe("t2");
+    expect(outerMatch?.terminalId).toBe("t2");
     expect(isScratchForegroundRunning(outerMatch)).toBe(true);
   });
 
   test("detects child shells and shell scripts via server-derived scratch.foregroundBusy even when program.key is shell", () => {
     expect(
       isScratchForegroundRunning({
-        address: "s1",
+        terminalId: "s1",
         name: null,
         title: "sh",
         state: "live",
@@ -157,7 +157,7 @@ describe("Scratch running-dot derivation", () => {
 
     expect(
       isScratchForegroundRunning({
-        address: "s1",
+        terminalId: "s1",
         name: null,
         title: "zsh",
         state: "live",
@@ -170,7 +170,7 @@ describe("Scratch running-dot derivation", () => {
   test("matches File pane and empty-tab Space targets without a focused terminal", () => {
     const directory = makeDirectory([
       {
-        address: "t-scratch",
+        terminalId: "t-scratch",
         name: null,
         title: "",
         state: "live",
@@ -188,7 +188,7 @@ describe("Scratch running-dot derivation", () => {
         path: "/repo/sigo/apps/web/src/main.tsx",
       },
     });
-    expect(fileMatch?.address).toBe("t-scratch");
+    expect(fileMatch?.terminalId).toBe("t-scratch");
 
     const spaceMatch = findCurrentScratchTerminal({
       directory,
@@ -200,7 +200,7 @@ describe("Scratch running-dot derivation", () => {
         folder: "/repo/sigo/packages",
       },
     });
-    expect(spaceMatch?.address).toBe("t-scratch");
+    expect(spaceMatch?.terminalId).toBe("t-scratch");
 
     const spaceViaKnownRoot = findCurrentScratchTerminal({
       directory,
@@ -213,13 +213,13 @@ describe("Scratch running-dot derivation", () => {
       },
       knownRoot: { coreId: "core-1", root: "/repo/sigo" },
     });
-    expect(spaceViaKnownRoot?.address).toBe("t-scratch");
+    expect(spaceViaKnownRoot?.terminalId).toBe("t-scratch");
   });
 
   test("prefers known canonical root and ignores finished Scratch terminals", () => {
     const directory = makeDirectory([
       {
-        address: "t-finished",
+        terminalId: "t-finished",
         name: null,
         title: "",
         state: "finished",
@@ -227,7 +227,7 @@ describe("Scratch running-dot derivation", () => {
         scratch: { root: "/real/repo", foregroundBusy: true },
       },
       {
-        address: "t-live",
+        terminalId: "t-live",
         name: null,
         title: "",
         state: "live",
@@ -247,11 +247,11 @@ describe("Scratch running-dot derivation", () => {
       },
       knownRoot: { coreId: "core-1", root: "/real/repo" },
     });
-    expect(match?.address).toBe("t-live");
+    expect(match?.terminalId).toBe("t-live");
     expect(isScratchForegroundRunning(match)).toBe(true);
     expect(
       isScratchForegroundRunning({
-        address: "t-finished",
+        terminalId: "t-finished",
         name: null,
         title: "",
         state: "finished",
@@ -273,7 +273,7 @@ describe("ScratchEntry", () => {
     });
     const directory = makeDirectory([
       {
-        address: "t2",
+        terminalId: "t2",
         name: null,
         title: "",
         state: "live",
@@ -303,7 +303,7 @@ describe("ScratchEntry", () => {
   test("shows running dot on File panes, empty tabs, and child shells while hidden", () => {
     const childShellRunningDir = makeDirectory([
       {
-        address: "t2",
+        terminalId: "t2",
         name: null,
         title: "sh",
         state: "live",
@@ -313,7 +313,7 @@ describe("ScratchEntry", () => {
     ]);
     const idleDir = makeDirectory([
       {
-        address: "t2",
+        terminalId: "t2",
         name: null,
         title: "zsh",
         state: "live",
@@ -358,7 +358,7 @@ describe("ScratchEntry", () => {
         availability={{ open: true, canSummon: true, offline: false, coreLost: false }}
         directory={childShellRunningDir}
         session={{
-          reference: { environmentId: "env-1", coreId: "core-1", address: "t2" },
+          reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t2" },
           root: "/repo/sigo",
           name: "sigo",
         }}
@@ -400,7 +400,7 @@ describe("ScratchEntry", () => {
     });
     const runningDir = makeDirectory([
       {
-        address: "t2",
+        terminalId: "t2",
         name: null,
         title: "",
         state: "live",

@@ -45,7 +45,8 @@ test("macOS Command+V pastes once into Scratch while the layout pane stays selec
     const main = page.getByRole("region", { name: "Terminal screen" });
     await main.click();
     const before = await core.probe();
-    await page.getByRole("button", { name: "Scratch", exact: true }).click();
+    await page.locator(".workbench-tabs").getByRole("button", { name: "Create" }).click();
+    await page.getByRole("menuitem", { name: "New Scratch Terminal" }).click();
     const sheet = page.locator("[data-scratch-sheet]");
     const input = sheet.getByRole("textbox", { name: "Terminal input" });
     await expect(input).toBeFocused();

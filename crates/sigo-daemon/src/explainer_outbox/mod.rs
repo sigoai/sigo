@@ -5,22 +5,22 @@ pub mod store;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use sigo_explainer_capture::{CaptureError, capture_public};
 use sigo_service_client::explainers::ExplainerPublication;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::StoreError;
+use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, watch};
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use self::store::{Entry, Outbox, Pending, Publication, Scope, Stage, SubmitOutcome};
+use crate::daemon::ReplicaCredentialReader;
 use crate::relay_link::read_environment_snapshot;
-use crate::workspace_replica::ReplicaCredentialReader;
 
-pub use self::rpc::{
-    SUBMIT as METHOD_SUBMIT_EXPLAINER_PUBLICATION, register_explainer_outbox_handlers,
-};
+pub use self::rpc::ExplainerPublicationRpc;
 
 const RETRY_MS: i64 = 30_000;
 const DRAIN_INTERVAL: Duration = Duration::from_secs(5);
@@ -52,6 +52,7 @@ struct Inner {
     credential: Option<ReplicaCredentialReader>,
     wake: Notify,
     sending: Mutex<()>,
+    tasks: TaskTracker,
 }
 
 impl ExplainerOutbox {
@@ -66,12 +67,20 @@ impl ExplainerOutbox {
             credential,
             wake: Notify::new(),
             sending: Mutex::new(()),
+            tasks: TaskTracker::new(),
         }));
-        tokio::spawn(outbox.clone().run(shutdown));
+        outbox.0.tasks.spawn(outbox.clone().run(shutdown));
         Ok(outbox)
     }
 
-    fn scope(&self) -> Option<Scope> {
+    /// Stops the outbox loop and explicitly closes its SQLite writer thread.
+    pub async fn shutdown(&self) {
+        self.0.tasks.close();
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.0.tasks.wait()).await;
+        self.0.store.close();
+    }
+
+    pub(crate) fn scope(&self) -> Option<Scope> {
         read_environment_snapshot(&self.0.state_dir)
             .ok()
             .flatten()
@@ -150,7 +159,7 @@ impl ExplainerOutbox {
         if self
             .0
             .store
-            .next(scope, now_ms())?
+            .next(scope, SystemClock.now().0)?
             .is_some_and(|head| head.id == id)
         {
             return self.deliver(scope, entry).await;
@@ -181,7 +190,7 @@ impl ExplainerOutbox {
 
     async fn drain_one(&self, scope: &Scope) -> Result<bool, QueueError> {
         let _guard = self.0.sending.lock().await;
-        let Some(entry) = self.0.store.next(scope, now_ms())? else {
+        let Some(entry) = self.0.store.next(scope, SystemClock.now().0)? else {
             return Ok(false);
         };
         let id = entry.id.clone();
@@ -248,7 +257,10 @@ impl ExplainerOutbox {
             return Ok(PublicationStatus::Queued);
         }
         let input = entry.input.as_request(&entry.id);
-        match client.publish_explainer(&credential.bearer, &input).await {
+        match client
+            .publish_explainer(credential.bearer.expose_secret(), &input)
+            .await
+        {
             Ok(receipt) => {
                 if crate::explainer_follow_ups::record_publication(
                     &self.0.state_dir,
@@ -292,12 +304,6 @@ impl ExplainerOutbox {
     fn defer(&self, scope: &Scope, id: &str) -> Result<(), StoreError> {
         self.0
             .store
-            .defer(scope, id, now_ms().saturating_add(RETRY_MS))
+            .defer(scope, id, SystemClock.now().0.saturating_add(RETRY_MS))
     }
-}
-
-fn now_ms() -> i64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |value| value.as_millis() as i64)
 }

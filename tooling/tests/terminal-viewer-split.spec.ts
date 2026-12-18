@@ -11,7 +11,11 @@ import { requireScreenText } from "./canvas-probes.ts";
 import { captureScreen, cleanUp, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { runSigoCapture } from "./host-daemon-fixture.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import {
+  localOwnerFetch,
+  startLocalEnvironment,
+  type LocalEnvironment,
+} from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 import { seedTerminalSplit } from "./terminal-split-fixture.ts";
 
@@ -189,18 +193,14 @@ for (const desktop of [false, true]) {
       }
       // The writer's dedicated Space keeps its probe independent of the observing Space's split ratios.
       await expect(writer.getByRole("separator").first()).toBeVisible();
-      const directory = terminalDirectorySchema.parse(
-        await writer.evaluate(async () => {
-          const response = await fetch("/api/terminals", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: "{}",
-          });
-          return response.json();
-        }),
-      );
+      const directoryOwner = local
+        ? await local.owner()
+        : await localOwnerFetch(join(root, "state"), writer.url());
+      const directoryResponse = await directoryOwner("/api/terminals");
+      expect(directoryResponse.status).toBe(200);
+      const directory = terminalDirectorySchema.parse(await directoryResponse.json());
       const target = directory.cores.find((core) =>
-        core.terminals.some((terminal) => terminal.address === "t7"),
+        core.terminals.some((terminal) => terminal.terminalId === "t7"),
       );
       if (!target) throw new Error("未找到隔离探针终端");
       const writerBookmark = new URL(

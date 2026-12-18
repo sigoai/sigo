@@ -4,11 +4,6 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./channel-client": {
-      "@sigo/source": "./src/channel-client.ts",
-      "types": "./src/channel-client.ts",
-      "import": "./dist/channel-client.js"
-    },
     "./client": {
       "@sigo/source": "./src/client.ts",
       "types": "./src/client.ts",

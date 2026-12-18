@@ -189,12 +189,12 @@ test("proto worktree, scratch, agent availability, and local agent limits work e
     const summonRes = await owner("/api/scratch/summon", {
       target: {
         kind: "terminal",
-        reference: { environmentId, coreId, address: mainTerm!.address },
+        reference: { environmentId, coreId, terminalId: mainTerm!.address },
       },
     });
     expect(summonRes.status).toBe(200);
     const summoned = (await summonRes.json()) as {
-      reference: { environmentId: string; coreId: string; address: string };
+      reference: { environmentId: string; coreId: string; terminalId: string };
       root: string;
       name: string;
     };

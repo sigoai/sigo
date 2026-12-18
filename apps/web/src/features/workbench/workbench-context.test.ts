@@ -1,5 +1,11 @@
+import {
+  CoreManagementService,
+  createDaemonRpcServer,
+  createDaemonRpcSession,
+} from "@sigo/daemon-protocol";
 import { environmentHello } from "@sigo/environment/contract";
 import * as protoHello from "@sigo/environment/proto-hello";
+import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
 import { describe, expect, test, vi } from "vitest";
 
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
@@ -8,17 +14,27 @@ import { computerWorkbench, resolveWorkbench } from "./workbench-context.ts";
 
 const LOCAL = "6f1c2b0a-5d3e-4f7a-9b8c-1d2e3f4a5b6c";
 
-test("desktop and browser resolve the same Local owner client and route Environment API calls into it", async () => {
+test("desktop and browser resolve the same Local owner client and route Environment RPC calls into it", async () => {
   const resolve = (host: DesktopWorkbench | undefined) =>
     resolveWorkbench({ host, localEnvironmentId: LOCAL, service: undefined, environmentId: LOCAL });
-  const request = vi.fn(async () => Response.json({}));
+  const [left, right] = createMemoryCarrierPair();
+  const [clientSession, serverSession] = await Promise.all([
+    openLocalSession(left, "initiator"),
+    openLocalSession(right, "responder"),
+  ]);
+  const server = createDaemonRpcServer(serverSession);
+  const calls = vi.fn(() => ({ id: LOCAL, name: "Local" }));
+  server.handleUnary(CoreManagementService.method.getLocalEnvironment, calls);
+  const protoSession = createDaemonRpcSession({
+    open: (options) => clientSession.openStream(options),
+    isGateError: () => false,
+  });
   const hello = vi.spyOn(protoHello, "requestProtoEnvironmentHello").mockResolvedValue({
     daemon: environmentHello("1.0.0"),
     result: { kind: "compatible", protocolVersion: 1, features: [] },
   });
   const attach = vi.spyOn(workerBridge, "attachWebChannel").mockReturnValue({
-    fetch: request,
-    open: () => {
+    openTerminalRecords: () => {
       throw new Error("Unexpected feature stream.");
     },
     topic() {
@@ -27,9 +43,7 @@ test("desktop and browser resolve the same Local owner client and route Environm
     followInbox: () => () => {},
     approvalStatus: () => ({ state: { status: "live" } }),
     cancelApproval: async () => {},
-    protoSession() {
-      throw new Error("Unexpected session.");
-    },
+    protoSession: () => protoSession,
     probe() {},
     detach() {},
     retire() {},
@@ -41,27 +55,18 @@ test("desktop and browser resolve the same Local owner client and route Environm
     expect(desktop?.client).toBe(browser?.client);
     if (!desktop || !browser) throw new Error("Missing Local owner client.");
     for (const workbench of [desktop, browser]) {
-      await workbench.client.api
-        .post(new URL("/api/terminals", window.location.href), { json: {} })
-        .json();
+      await expect(
+        workbench.client.rpc.unary(CoreManagementService.method.getLocalEnvironment, {}),
+      ).resolves.toMatchObject({ id: LOCAL, name: "Local" });
     }
     expect(hello).toHaveBeenCalledTimes(1);
     expect(attach).toHaveBeenCalledTimes(1);
-    expect(request).toHaveBeenNthCalledWith(
-      1,
-      "/api/terminals",
-      {},
-      "control",
-      expect.any(AbortSignal),
-    );
-    expect(request).toHaveBeenNthCalledWith(
-      2,
-      "/api/terminals",
-      {},
-      "control",
-      expect.any(AbortSignal),
-    );
+    expect(calls).toHaveBeenCalledTimes(2);
   } finally {
+    protoSession.close();
+    server.dispose();
+    clientSession.close();
+    serverSession.close();
     hello.mockRestore();
     attach.mockRestore();
   }

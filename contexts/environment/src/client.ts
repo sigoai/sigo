@@ -39,3 +39,30 @@ export {
   requestEnvironmentHello,
   type EnvironmentProtocolSession,
 } from "./client/protocol-session.ts";
+export {
+  getAccountLinkStatus,
+  getCoreLog,
+  getCoreState,
+  getHostDaemonStatus,
+  getLocalEnvironment,
+  linkAccount,
+  reportCorePower,
+  selectCore,
+} from "./client/core-management.ts";
+export { readEnvironmentDirectory } from "./client/directory.ts";
+export { environmentTopic, type EnvironmentSnapshotEvent } from "./client/environment-topic.ts";
+export {
+  confirmTrustedDevice,
+  decideDeviceApproval,
+  listTrustedDevices,
+  logOutDevice,
+  revokeTrustedDevice,
+  setAccessPolicy,
+} from "./client/device-access.ts";
+export {
+  applyOwnerAccessAction,
+  cancelAddDeviceCode,
+  getAddDeviceCodeStatus,
+  issueAddDeviceCode,
+  listOwnerDevices,
+} from "./client/owner-access.ts";

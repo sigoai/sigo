@@ -1,18 +1,23 @@
 import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
-  APPROVAL_REQUIRED_DOMAIN_CODE,
   createDaemonRpcClient,
   createDaemonRpcServer,
   DaemonRpcError,
+  decodeResponseFrame,
   DegradedCapabilityCode,
+  DOMAIN_CODES,
+  encodeMessageFrame,
+  encodeOpenHeader,
+  encodeProto,
+  encodeTrailerFrame,
   EnvironmentService,
   HelloRequestSchema,
   HelloResponseSchema,
   StatusCode,
-  UPDATE_CLIENT_DOMAIN_CODE,
-  UPDATE_DAEMON_DOMAIN_CODE,
+  type HelloRequest,
+  type HelloResponse,
   type ProtoMethodSpec,
 } from "./index.ts";
 
@@ -122,19 +127,19 @@ describe("mux RPC client and server", () => {
     const cases = [
       {
         status: StatusCode.FAILED_PRECONDITION,
-        domainCode: UPDATE_CLIENT_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.UPDATE_CLIENT,
         message: "Daemon requires protocol v2",
         details: { daemon_version: "3.0.0" },
       },
       {
         status: StatusCode.FAILED_PRECONDITION,
-        domainCode: UPDATE_DAEMON_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.UPDATE_DAEMON,
         message: "Client requires protocol v2",
         details: { daemon_version: "0.9.0" },
       },
       {
         status: StatusCode.PERMISSION_DENIED,
-        domainCode: APPROVAL_REQUIRED_DOMAIN_CODE,
+        domainCode: DOMAIN_CODES.APPROVAL_REQUIRED,
         message: "Device approval required",
         details: { code: "ABCD-1234" },
       },
@@ -312,6 +317,29 @@ describe("mux RPC client and server", () => {
     serverSession.close();
   });
 
+  it.each([
+    ["trailer", encodeTrailerFrame({ status: StatusCode.OK })],
+    ["message", encodeMessageFrame(HelloResponseSchema, { appVersion: "late" })],
+  ])("rejects a %s after the trailer", async (_kind, extraFrame) => {
+    const { clientSession, serverSession } = await openMuxPair();
+    serverSession.onStream((stream) => {
+      void (async () => {
+        await stream.send(encodeMessageFrame(HelloResponseSchema, { appVersion: "1.0.0" }));
+        await stream.send(encodeTrailerFrame({ status: StatusCode.OK }));
+        await stream.send(extraFrame);
+        stream.close();
+      })().catch(() => undefined);
+    });
+
+    const client = createDaemonRpcClient(clientSession);
+    await expect(client.unary(EnvironmentService.method.hello, {})).rejects.toMatchObject({
+      status: StatusCode.INTERNAL,
+      rpcMessage: "Received a frame after the RPC trailer.",
+    });
+    clientSession.close();
+    serverSession.close();
+  });
+
   it("returns UNIMPLEMENTED trailer for unregistered methods", async () => {
     const { clientSession, serverSession } = await openMuxPair();
     createDaemonRpcServer(serverSession);
@@ -390,4 +418,255 @@ describe("mux RPC client and server", () => {
     clientSession.close();
     serverSession.close();
   }, 5_000);
+});
+
+const helloRequest = { protocolVersions: [1], appVersion: "1.0.0", features: [] };
+const helloResponse = { protocolVersion: 1, appVersion: "late", features: [] };
+
+/** Open a call without the RPC client, so only the server can enforce the deadline. */
+async function openRawCall(
+  session: Awaited<ReturnType<typeof openMuxPair>>["clientSession"],
+  method: ProtoMethodSpec<HelloRequest, HelloResponse>,
+  deadlineMs: number,
+  halfClose = true,
+) {
+  const stream = session.openStream({
+    priority: "control",
+    metadata: encodeOpenHeader({ method: method.path, deadlineMs, traceId: "raw" }),
+  });
+  await stream.send(encodeProto(HelloRequestSchema, helloRequest));
+  if (halfClose) stream.close();
+  return stream;
+}
+
+async function readFrames(stream: Awaited<ReturnType<typeof openRawCall>>) {
+  const messages: string[] = [];
+  const statuses: StatusCode[] = [];
+  for await (const raw of stream.messages) {
+    const frame = decodeResponseFrame(HelloResponseSchema, raw);
+    if (frame.kind === "message") messages.push(frame.value.appVersion);
+    else statuses.push(frame.trailer.status);
+  }
+  return { messages, statuses };
+}
+
+describe("RPC server hard deadline", () => {
+  it("sends DEADLINE_EXCEEDED and aborts ctx.signal when a unary handler ignores the deadline", async () => {
+    const { clientSession, serverSession } = await openMuxPair();
+    const server = createDaemonRpcServer(serverSession);
+    let signal: AbortSignal | undefined;
+    server.handleUnary(EnvironmentService.method.hello, (_request, ctx) => {
+      signal = ctx.signal;
+      return new Promise(() => {});
+    });
+
+    const call = await openRawCall(clientSession, EnvironmentService.method.hello, 30);
+    expect(await readFrames(call)).toEqual({
+      messages: [],
+      statuses: [StatusCode.DEADLINE_EXCEEDED],
+    });
+    expect(signal?.aborted).toBe(true);
+    expect(signal?.reason).toMatchObject({ status: StatusCode.DEADLINE_EXCEEDED });
+
+    clientSession.close();
+    serverSession.close();
+  });
+
+  it.each([
+    ["returns a reply", () => helloResponse],
+    [
+      "throws its own error",
+      () => {
+        throw new Error("handler cleanup");
+      },
+    ],
+  ])("never sends OK or INTERNAL when the handler %s on abort", async (_name, settle) => {
+    const { clientSession, serverSession } = await openMuxPair();
+    const server = createDaemonRpcServer(serverSession);
+    server.handleUnary(EnvironmentService.method.hello, async (_request, ctx) => {
+      await new Promise<void>((resolve) => {
+        ctx.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+      return settle();
+    });
+
+    const call = await openRawCall(clientSession, EnvironmentService.method.hello, 30);
+    expect(await readFrames(call)).toEqual({
+      messages: [],
+      statuses: [StatusCode.DEADLINE_EXCEEDED],
+    });
+
+    clientSession.close();
+    serverSession.close();
+  });
+
+  it("keeps messages streamed before the deadline and suppresses later ones", async () => {
+    const { clientSession, serverSession } = await openMuxPair();
+    const server = createDaemonRpcServer(serverSession);
+    let resolveStopped!: () => void;
+    const stopped = new Promise<void>((resolve) => {
+      resolveStopped = resolve;
+    });
+    server.handleServerStream(serverStreamMethod, async function* (_request, ctx) {
+      try {
+        yield { ...helloResponse, appVersion: "early" };
+        await new Promise<void>((resolve) => {
+          ctx.signal.addEventListener("abort", () => resolve(), { once: true });
+        });
+        yield helloResponse;
+        yield helloResponse;
+      } finally {
+        resolveStopped();
+      }
+    });
+
+    const call = await openRawCall(clientSession, serverStreamMethod, 50);
+    expect(await readFrames(call)).toEqual({
+      messages: ["early"],
+      statuses: [StatusCode.DEADLINE_EXCEEDED],
+    });
+    await stopped;
+
+    clientSession.close();
+    serverSession.close();
+  });
+
+  it("finishes an in-flight message before the deadline trailer", async () => {
+    const { clientSession, serverSession } = await openMuxPair();
+    const server = createDaemonRpcServer(serverSession);
+    // Larger than the mux credit window, so the send stalls until the client reads the first message.
+    const large = "x".repeat(4 * 1024 * 1024);
+    let signal: AbortSignal | undefined;
+    server.handleServerStream(serverStreamMethod, async function* (_request, ctx) {
+      signal = ctx.signal;
+      yield { ...helloResponse, appVersion: "first" };
+      yield { ...helloResponse, appVersion: large };
+      yield helloResponse;
+    });
+
+    const call = await openRawCall(clientSession, serverStreamMethod, 50);
+    await vi.waitFor(() => expect(signal?.aborted).toBe(true));
+    const { messages, statuses } = await readFrames(call);
+    expect(statuses).toEqual([StatusCode.DEADLINE_EXCEEDED]);
+    expect(messages).not.toContain("late");
+
+    clientSession.close();
+    serverSession.close();
+  });
+
+  it("ends a handler waiting for requests and still delivers the deadline trailer", async () => {
+    const { clientSession, serverSession } = await openMuxPair();
+    const server = createDaemonRpcServer(serverSession);
+    const received: string[] = [];
+    let handlerError: unknown;
+    server.handleClientStream(clientStreamMethod, async (requests) => {
+      try {
+        for await (const request of requests) received.push(request.appVersion);
+      } catch (error) {
+        handlerError = error;
+        throw error;
+      }
+      return helloResponse;
+    });
+
+    const call = await openRawCall(clientSession, clientStreamMethod, 30, false);
+    expect(await readFrames(call)).toEqual({
+      messages: [],
+      statuses: [StatusCode.DEADLINE_EXCEEDED],
+    });
+    expect(received).toEqual(["1.0.0"]);
+    expect(handlerError).toMatchObject({ status: StatusCode.DEADLINE_EXCEEDED });
+
+    clientSession.close();
+    serverSession.close();
+  });
+});
+
+describe("RPC client correlation and deadline", () => {
+  it.each([undefined, ""])("generates a 16-hex trace ID when traceId is %j", async (traceId) => {
+    const { clientSession, serverSession } = await openMuxPair();
+    const server = createDaemonRpcServer(serverSession);
+    const client = createDaemonRpcClient(clientSession);
+    const traces: string[] = [];
+    server.handleUnary(EnvironmentService.method.hello, (_request, ctx) => {
+      traces.push(ctx.traceId);
+      return helloResponse;
+    });
+
+    const options = traceId === undefined ? {} : { traceId };
+    await client.unary(EnvironmentService.method.hello, helloRequest, options);
+    await client.unary(EnvironmentService.method.hello, helloRequest, options);
+    expect(traces).toEqual([
+      expect.stringMatching(/^[0-9a-f]{16}$/u),
+      expect.stringMatching(/^[0-9a-f]{16}$/u),
+    ]);
+    expect(traces[0]).not.toBe(traces[1]);
+
+    clientSession.close();
+    serverSession.close();
+  });
+
+  it("throws DEADLINE_EXCEEDED locally when the server never answers", async () => {
+    const { clientSession, serverSession } = await openMuxPair();
+    const reset = new Promise<void>((resolve) => {
+      serverSession.onStream((stream) => {
+        stream.signal.addEventListener("abort", () => resolve(), { once: true });
+      });
+    });
+    const client = createDaemonRpcClient(clientSession);
+
+    const error = await client
+      .unary(EnvironmentService.method.hello, helloRequest, {
+        deadlineMs: 30,
+        signal: new AbortController().signal,
+      })
+      .catch((cause: unknown) => cause);
+    expect(error).toBeInstanceOf(DaemonRpcError);
+    expect(error).toMatchObject({ status: StatusCode.DEADLINE_EXCEEDED, domainCode: "" });
+    await reset;
+
+    clientSession.close();
+    serverSession.close();
+  });
+
+  it("throws DEADLINE_EXCEEDED while a client stream waits for its next input", async () => {
+    const { clientSession, serverSession } = await openMuxPair();
+    serverSession.onStream(() => {});
+    const client = createDaemonRpcClient(clientSession);
+    let returned = false;
+    const inputs: AsyncIterable<typeof helloRequest> = {
+      [Symbol.asyncIterator]: () => ({
+        next: () => new Promise(() => {}),
+        return: () => {
+          returned = true;
+          return Promise.resolve({ value: undefined, done: true });
+        },
+      }),
+    };
+
+    await expect(
+      client.clientStream(clientStreamMethod, inputs, { deadlineMs: 30 }),
+    ).rejects.toMatchObject({ status: StatusCode.DEADLINE_EXCEEDED });
+    expect(returned).toBe(true);
+
+    clientSession.close();
+    serverSession.close();
+  });
+
+  it("preserves the caller's abort reason when a deadline is also set", async () => {
+    const { clientSession, serverSession } = await openMuxPair();
+    serverSession.onStream(() => {});
+    const client = createDaemonRpcClient(clientSession);
+    const controller = new AbortController();
+    const reason = new Error("caller cancelled");
+    const pending = client.unary(EnvironmentService.method.hello, helloRequest, {
+      deadlineMs: 5_000,
+      signal: controller.signal,
+    });
+    controller.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+
+    clientSession.close();
+    serverSession.close();
+  });
 });

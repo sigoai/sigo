@@ -74,13 +74,17 @@ test("请求缺少身份时提示核对，并提供仍有效的真实终端", as
     const { proved } = deviceOn(linked, device, await linked.trust(device));
     await expect.poll(async () => (await proved("/api/inbox", "inbox")).status).toBe(200);
     const { entries, fallback } = (await proved("/api/inbox", "inbox")).body;
-    const reference = { address: "t1", coreId: "fixture-core", environmentId: expect.any(String) };
+    const reference = {
+      terminalId: "t1",
+      coreId: "fixture-core",
+      environmentId: expect.any(String),
+    };
     expect(fallback).toBeNull();
     expect(entries).toEqual([
       {
         reference,
         group: "attention",
-        state: "blocked",
+        state: "needs_you",
         title: "t1",
         agent: null,
         kind: null,
@@ -214,7 +218,7 @@ test("加密提醒可重复打开，且每次以真实 core 核实当前事项",
     const entries = await list();
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({
-      request: { reference: { address } },
+      request: { reference: { terminalId: address } },
       title: "private-agent",
     });
     await expect.poll(() => messages.length, { timeout: 10_000 }).toBe(1);
@@ -237,7 +241,7 @@ test("加密提醒可重复打开，且每次以真实 core 核实当前事项",
     }
     expect(await open({ request: entries[0].request })).toMatchObject({
       status: "current",
-      reference: { address },
+      reference: { terminalId: address },
     });
     await expect
       .poll(async () => (await open(notification)).delivery?.state, {
@@ -411,11 +415,20 @@ test("提醒按状态分级、带末尾几行，新一轮请求照常推送", as
     });
     const blocked = decrypt(0);
     const firstRequest = (await proved("/api/inbox", "inbox")).body.entries[0].request;
+    // Push payloads keep the legacy `address` reference shape at the Swift NSE boundary.
+    const pushRequest = {
+      ...firstRequest,
+      reference: {
+        environmentId: firstRequest.reference.environmentId,
+        coreId: firstRequest.reference.coreId,
+        address: firstRequest.reference.terminalId,
+      },
+    };
     expect(blocked).toMatchObject({
       state: "blocked",
       title: "alert-agent",
       message: question,
-      request: firstRequest,
+      request: pushRequest,
       collapse: asked.collapseId,
     });
     expect(blocked.tail).toContain("screen-line: private-diff +42");
@@ -436,7 +449,7 @@ test("提醒按状态分级、带末尾几行，新一轮请求照常推送", as
     });
     expect(withdrawn.categoryId).toBeUndefined();
     expect(decrypt(byState("handled"))).toMatchObject({
-      request: firstRequest,
+      request: pushRequest,
       title: "alert-agent",
     });
     expect(JSON.parse(raw[byState("error")]!).interruptionLevel).toBe("active");
@@ -447,7 +460,7 @@ test("提醒按状态分级、带末尾几行，新一轮请求照常推送", as
 
     // New turn (core starts a new turn upon entering working): new Request pushes normally.
     core("keys", address, "w", "enter");
-    await expect.poll(state).toBe("working");
+    await expect.poll(state).toBe("in_progress");
     core("keys", address, "b", "enter");
     await expect.poll(() => raw.length, { timeout: 10_000 }).toBe(5);
     expectNoPlaintext(4);

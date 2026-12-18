@@ -46,12 +46,16 @@ Another core linked from the local core via `hc machine`, shown as a target unde
 _Avoid_: Remote computer, second environment, sub-core, bare "Machine"
 
 **AI workbench**:
-Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices. A **workbench** (Desktop window or Web page) is the surface of the AI workbench ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)).
+Sigo's product category: one place to run, supervise, and answer coding agents in `herdr-core` terminals across a user's computers and devices. A **workbench** (the Desktop app window) is the surface of the AI workbench; Web has no workbench and never shows terminals ([ADR-0055](./docs/adr/0055-ai-workbench-positioning.md)).
 _Avoid_: ADE, agent development environment, IDE
 
 **Local workbench**:
-A workbench opened directly against the local environment on the same computer—either the desktop window or the loopback page in a local browser. It works without an account or relay for local terminals, and can also open other computers after signing in.
+The Desktop app's workbench opened directly against the local environment on the same computer. It works without an account or relay for local terminals, and can also open other computers after signing in.
 _Avoid_: Local web, Companion page, localhost page
+
+**Web surface**:
+One Web view (a Workspace, Task, Document, Bot, Explainer, or settings page) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme.
+_Avoid_: Workspaces webview, embedded web, web tab
 
 **Host daemon**:
 The one long-running Rust Sigo service on an environment (plus its on-demand Runtime process), supervised by the operating system under `sh.sigo.host.*`, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer ([ADR-0062](./docs/adr/0062-os-managed-host-daemon.md), [ADR-0072](./docs/adr/0072-rust-host-daemon-and-sigo-cli.md)). Quitting or updating Desktop leaves it running. UI copy describes the Computer's state (`This computer is online`). CLI operations commands such as `sigo daemon ...` and `sigo doctor` may use the word daemon.

@@ -193,7 +193,7 @@ export function badgeCounter(
   const keys = new Map<string, string[]>();
   for (const entry of entries) {
     const { mark } = entry;
-    if (entry.state !== "blocked" || mark.read || mark.muted || mark.snoozedUntil !== null)
+    if (entry.state !== "needs_you" || mark.read || mark.muted || mark.snoozedUntil !== null)
       continue;
     const alert = baseAlert(entry);
     if (!alert) continue;

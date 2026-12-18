@@ -1,47 +1,65 @@
-//! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072).
+//! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072, ADR-0082).
 
-pub mod access;
-pub mod account_link;
-pub mod agent_context;
-pub mod agents;
-pub mod client;
-pub mod cloud_host;
-pub mod computer;
-pub mod conversations;
-pub mod core_manage;
-pub mod core_probe;
-pub mod daemon;
-pub mod environment_projection;
-pub mod explainer_follow_ups;
+#![forbid(unsafe_code)]
+
+mod access_ports;
+mod account_link;
+mod clock;
+mod cloud_host;
+mod computer;
+mod conversations_port;
+mod core_manage;
+mod core_probe;
+mod daemon;
+mod drain;
+mod environment_service;
+mod explainer_follow_ups;
 mod explainer_native;
-pub mod explainer_outbox;
-pub mod explainer_sources;
-pub mod files;
-pub mod handoff;
-pub mod health;
-pub mod layout;
-pub mod live_preview;
-pub mod logging;
-pub mod loopback;
-pub mod notifications;
-pub mod operation_approvals;
-pub mod paths;
-pub mod peer;
-pub mod relay_link;
-pub mod relay_responder;
-pub mod remote_computer;
-pub mod resume_ring;
-pub mod rpc_server;
-pub mod runtime_supervisor;
-pub mod service;
-pub mod streams;
-pub mod supervisor;
-pub mod terminal_directory;
-pub mod terminal_images;
-pub mod updater;
-pub mod workbench;
-pub mod workspace_replica;
-pub mod worktree;
+mod explainer_outbox;
+mod files_wiring;
+mod foreground;
+mod handoff;
+mod inbox_wiring;
+mod live_preview;
+mod loopback;
+mod notifications_wiring;
+mod peer;
+mod peer_environment_wiring;
+mod relay_link;
+mod relay_responder;
+mod rpc_auth;
+mod rpc_router;
+mod rpc_server;
+mod runtime_bot_push;
+mod runtime_supervisor;
+mod source_comparison_rpc;
+mod streams;
+#[cfg(test)]
+mod test_support;
+mod workbench;
+mod workbench_wiring;
+mod workspace_replica_wiring;
+
+#[cfg(test)]
+mod cloud_host_tests;
+#[cfg(test)]
+mod relay_channel_tests;
+#[cfg(test)]
+mod secret_redaction_tests;
+#[cfg(test)]
+mod structured_concurrency_tests;
+
+pub use core_probe::CoreConfig;
+pub use daemon::{
+    DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, ReplicaCredentialReader,
+    RestartError, RunningDaemon, start_daemon,
+};
+pub use drain::{DrainConfig, DrainDeadline};
+pub use foreground::{
+    DegradedProbe, ForegroundFailure, ForegroundFailureKind, ForegroundOutput,
+    ForegroundReadyRecord, run_foreground,
+};
+pub(crate) use workspace_replica_wiring::new_workspace_replica_manager;
 
 #[cfg(test)]
 mod tests {
@@ -50,25 +68,25 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
-    use sigo_channel::rpc::{RpcClient, RpcServer};
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::environment::v1::{
-        DegradedCapabilityCode, HelloRequest, HelloResponse, StatusRequest,
+        DegradedCapabilityCode, HelloRequest, HelloResponse, StatusRequest, environment_service,
     };
-    use sigo_protocol::{
-        DOMAIN_CODE_PERMISSION_DENIED, METHOD_ENVIRONMENT_HELLO, METHOD_ENVIRONMENT_STATUS,
-    };
+    use sigo_rpc::RpcClient;
+    use sigo_types::error::codes;
     use tokio::net::UnixStream;
     use uuid::Uuid;
 
-    use crate::client::{LocalClientError, LocalDaemonClient};
     use crate::core_probe::CoreConfig;
-    use crate::daemon::{DaemonOptions, StartOutcome, start_daemon};
-    use crate::paths::ensure_private_socket_dir;
+    use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
-    use crate::rpc_server::{DaemonRpcState, register_environment_handlers};
-    use crate::supervisor::SupervisionRegistry;
+    use crate::relay_responder::serve_mux_session;
+    use crate::rpc_router::DaemonRouter;
+    use crate::rpc_router::DaemonWiring;
+    use sigo_host_core::{
+        LocalClientError, LocalDaemonClient, SupervisionRegistry, ensure_private_socket_dir,
+    };
 
     fn temp_state_dir(prefix: &str) -> PathBuf {
         let dir = PathBuf::from("/tmp").join(format!(
@@ -95,18 +113,20 @@ mod tests {
                 sockets: vec![state.join("missing-core.sock")],
             },
             handoff_path: None,
+            inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
         })
         .await;
 
         let daemon = match outcome {
-            StartOutcome::Started(d) => d,
+            DaemonRestartOutcome::Started(d) => d,
             other => panic!(
                 "expected daemon to start, got unexpected outcome: {}",
                 match other {
-                    StartOutcome::AlreadyRunning(_) => "already_running",
-                    StartOutcome::Failed { message, .. } => Box::leak(message.into_boxed_str()),
-                    StartOutcome::Started(_) => unreachable!(),
+                    DaemonRestartOutcome::AlreadyRunning(_) => "already_running",
+                    DaemonRestartOutcome::Failed { message, .. } =>
+                        Box::leak(message.into_boxed_str()),
+                    DaemonRestartOutcome::Started(_) => unreachable!(),
                 }
             ),
         };
@@ -173,11 +193,12 @@ mod tests {
                 sockets: vec![state.join("missing.sock")],
             },
             handoff_path: None,
+            inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
             replica_credential_reader: None,
         })
         .await
         {
-            StartOutcome::Started(d) => d,
+            DaemonRestartOutcome::Started(d) => d,
             _ => panic!("daemon must stay alive when a non-core store is corrupt"),
         };
 
@@ -227,52 +248,31 @@ mod tests {
                 sockets: vec![],
             },
         );
-        let agents = crate::agents::projection::AgentProjectionManager::new(
-            state.clone(),
-            CoreConfig {
-                source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
-                sockets: vec![],
-            },
-            streams.clone(),
-        );
-        let marks = crate::agents::inbox_store::InboxMarksStore::new(
+        let access = crate::access_ports::daemon_access(state.clone());
+        let inbox_stack = crate::inbox_wiring::wire_inbox_default(
+            "env-test".to_owned(),
             &state,
-            "env-test".to_owned(),
+            &streams,
             SupervisionRegistry::new(),
-        );
-        let inbox = crate::agents::inbox_service::InboxService::new(agents.clone(), marks.clone());
-        let access = crate::access::AccessManager::new(state.clone());
-        let handoff = crate::notifications::handoff::DesktopHandoffTracker::new(
-            "env-test".to_owned(),
-            agents.clone(),
-            streams.clone(),
-        );
-        let notifications = crate::notifications::NotificationsManager::new(
-            state.clone(),
-            agents.clone(),
-            marks,
+            sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            streams.clone(),
-            handoff,
+            tokio::sync::watch::channel(false).1,
+            tokio_util::task::TaskTracker::new(),
         );
-        let layout = crate::layout::LayoutManager::new(streams.clone(), agents.clone());
-        let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-        let operation_approvals = crate::operation_approvals::OperationApprovals::new(
-            state.clone(),
-            streams.clone(),
-            shutdown_rx,
+        let agents = inbox_stack.agents;
+        let inbox = inbox_stack.inbox;
+        let notifications = inbox_stack.notifications;
+        let operation_approvals = inbox_stack.operation_approvals;
+        let wb_config = crate::workbench_wiring::workbench_config(
+            &state,
+            &streams,
+            &agents,
+            tokio_util::task::TaskTracker::new(),
+            false,
         );
-        let terminal_directory = crate::terminal_directory::TerminalDirectoryManager::new(
-            streams.clone(),
-            layout.clone(),
-        );
-        let worktree = crate::worktree::WorktreeManager::new(
-            state.clone(),
-            streams.clone(),
-            agents.clone(),
-            layout.clone(),
-        );
-        let rpc_state = Arc::new(DaemonRpcState {
+        let (layout, terminal_directory, worktree) =
+            crate::workbench_wiring::build_managers(wb_config, &streams);
+        let rpc_state = Arc::new(DaemonWiring {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
@@ -280,14 +280,15 @@ mod tests {
             started_at_ms: 1000,
             features: vec![],
             workbench_origin: "http://127.0.0.1:1".to_owned(),
-            core_config: CoreConfig {
-                source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
-                sockets: vec![],
-            },
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access,
-            files: crate::files::FilesManager::new(),
+            files: crate::files_wiring::new_files_manager(
+                &streams,
+                &agents,
+                "env-test",
+                tokio_util::task::TaskTracker::new(),
+            ),
             streams,
             agents,
             inbox,
@@ -296,10 +297,7 @@ mod tests {
             layout,
             terminal_directory,
             worktree,
-            workspace_replica: crate::workspace_replica::WorkspaceReplicaManager::new(
-                state.clone(),
-                None,
-            ),
+            workspace_replica: crate::new_workspace_replica_manager(&state, None),
             runtime: crate::runtime_supervisor::RuntimeSupervisor::new(
                 crate::runtime_supervisor::RuntimeSupervisorConfig::from_env(
                     state.clone(),
@@ -307,9 +305,10 @@ mod tests {
                 ),
                 SupervisionRegistry::new(),
             ),
-            chat_adapters: Arc::new(crate::conversations::adapter::ChatAdapterRegistry::default()),
             restart_tx: None,
             allow_remote_writes: false,
+            claude_home: sigo_conversations::resolve_claude_home(),
+            explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         });
 
         let foreign_peer = PeerCredentials {
@@ -320,14 +319,18 @@ mod tests {
             origin: crate::peer::PeerOrigin::UnixSocket,
         };
 
-        let server = RpcServer::new(server_session);
-        register_environment_handlers(&server, rpc_state, foreign_peer);
-        let dispatch = server.spawn_dispatch();
+        let (_disconnect_tx, disconnect_rx) = tokio::sync::watch::channel(false);
+        let dispatch = tokio::spawn(serve_mux_session(
+            server_session,
+            DaemonRouter::new(rpc_state),
+            foreign_peer,
+            disconnect_rx,
+        ));
 
         let client = RpcClient::new(client_session);
         let hello: HelloResponse = client
             .unary(
-                METHOD_ENVIRONMENT_HELLO,
+                environment_service::methods::HELLO,
                 &HelloRequest {
                     protocol_versions: vec![1],
                     app_version: "0.1.0".to_owned(),
@@ -341,23 +344,20 @@ mod tests {
 
         let status_err = client
             .unary::<StatusRequest, sigo_protocol::environment::v1::StatusResponse>(
-                METHOD_ENVIRONMENT_STATUS,
+                environment_service::methods::STATUS,
                 &StatusRequest {},
                 Default::default(),
             )
             .await
             .unwrap_err();
         match status_err {
-            sigo_channel::error::RpcError::Status {
+            sigo_rpc::RpcError::Status {
                 status,
                 domain_code,
                 ..
             } => {
-                assert_eq!(
-                    status,
-                    sigo_channel::rpc::StatusCode::PermissionDenied as i32
-                );
-                assert_eq!(domain_code, DOMAIN_CODE_PERMISSION_DENIED);
+                assert_eq!(status, sigo_rpc::StatusCode::PermissionDenied as i32);
+                assert_eq!(domain_code, codes::OWNER_ONLY);
             }
             other => panic!("expected PermissionDenied, got {other:?}"),
         }

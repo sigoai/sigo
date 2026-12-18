@@ -1,3 +1,4 @@
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 import { queryKeys } from "@sigo/state/react";
 import {
   useMutation,
@@ -17,7 +18,6 @@ import {
   setBotRoutineMute,
   toggleRoutine,
   updateRoutine,
-  type RoutineApiTransport,
 } from "../client.ts";
 import type {
   ListRoutinesResponse,
@@ -29,13 +29,13 @@ import type {
 
 export function routinesQueryOptions(
   key: string,
-  transport: RoutineApiTransport,
+  rpc: DaemonRpcClient,
   botId: string,
   enabled = true,
 ): UseQueryOptions<ListRoutinesResponse> {
   return {
     queryKey: queryKeys.environment(key, "routines", "list", botId),
-    queryFn: ({ signal }) => listRoutines(transport, { botId }, signal),
+    queryFn: ({ signal }) => listRoutines(rpc, { botId }, signal),
     enabled,
   };
 }
@@ -63,12 +63,12 @@ export interface BotRoutines {
 
 export function useBotRoutines(
   key: string,
-  transport: RoutineApiTransport,
+  rpc: DaemonRpcClient,
   botId: string,
   enabled = true,
 ): BotRoutines {
   const queryClient = useQueryClient();
-  const options = routinesQueryOptions(key, transport, botId, enabled);
+  const options = routinesQueryOptions(key, rpc, botId, enabled);
   const query = useQuery(options);
   const queryKey = options.queryKey;
   const policy = {
@@ -81,38 +81,38 @@ export function useBotRoutines(
   const create = useMutation({
     ...policy,
     mutationFn: (input: Omit<CreateRoutineRequest, "botId">) =>
-      createRoutine(transport, { ...input, botId }),
+      createRoutine(rpc, { ...input, botId }),
     onSuccess: refresh,
   });
 
   const update = useMutation({
     ...policy,
-    mutationFn: (input: UpdateRoutineRequest) => updateRoutine(transport, input),
+    mutationFn: (input: UpdateRoutineRequest) => updateRoutine(rpc, input),
     onSuccess: refresh,
   });
 
   const toggle = useMutation({
     ...policy,
-    mutationFn: (input: ToggleRoutineRequest) => toggleRoutine(transport, input),
+    mutationFn: (input: ToggleRoutineRequest) => toggleRoutine(rpc, input),
     onSuccess: refresh,
   });
 
   const remove = useMutation({
     ...policy,
-    mutationFn: (input: DeleteRoutineRequest) => deleteRoutine(transport, input),
+    mutationFn: (input: DeleteRoutineRequest) => deleteRoutine(rpc, input),
     onSuccess: refresh,
   });
 
   const runNow = useMutation({
     ...policy,
-    mutationFn: (routineId: string) => runRoutineNow(transport, { routineId }),
+    mutationFn: (routineId: string) => runRoutineNow(rpc, { routineId }),
     onSuccess: refresh,
   });
 
   const checkNow = useMutation({
     ...policy,
     mutationFn: (routineId?: string) =>
-      checkConditions(transport, {
+      checkConditions(rpc, {
         botId,
         ...(routineId !== undefined && { routineId }),
         force: true,
@@ -122,13 +122,13 @@ export function useBotRoutines(
 
   const setMuted = useMutation({
     ...policy,
-    mutationFn: (muted: boolean) => setBotRoutineMute(transport, { botId, muted }),
+    mutationFn: (muted: boolean) => setBotRoutineMute(rpc, { botId, muted }),
     onSuccess: refresh,
   });
 
   const claimProposalUrl = useMutation({
     ...policy,
-    mutationFn: (cardId: string) => claimProposalWebhookUrl(transport, { cardId }),
+    mutationFn: (cardId: string) => claimProposalWebhookUrl(rpc, { cardId }),
     onSuccess: refresh,
   });
 

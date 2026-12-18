@@ -1,7 +1,7 @@
 interface BrowserTerminalReference {
   readonly environmentId: string;
   readonly coreId: string;
-  readonly address: string;
+  readonly terminalId: string;
 }
 
 export const COMPUTER_BROWSER_ROUTE = "/computers/$environmentId";
@@ -16,7 +16,7 @@ export function terminalBrowserPath(reference: BrowserTerminalReference): string
     encodeURIComponent(reference.environmentId),
   )
     .replace("$coreId", () => encodeURIComponent(reference.coreId))
-    .replace("$terminalId", () => encodeURIComponent(reference.address));
+    .replace("$terminalId", () => encodeURIComponent(reference.terminalId));
 }
 
 export function spaceBrowserSearch(

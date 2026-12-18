@@ -44,6 +44,28 @@ function repository() {
   return { cwd, git, commit };
 }
 
+/** A Cargo workspace where the `sigo` executable links `sigo-daemon`. */
+function rustWorkspace() {
+  const crate = (name, dependencies = "") =>
+    `[package]\nname = "${name}"\nversion = "0.1.0"\nedition = "2024"\n${dependencies}`;
+  return {
+    "Cargo.toml":
+      '[workspace]\nresolver = "3"\nmembers = ["crates/*", "packages/terminal-renderer/crates/*"]\n',
+    "crates/sigo/Cargo.toml": crate(
+      "sigo",
+      '[dependencies]\nsigo-daemon = { path = "../sigo-daemon" }\n',
+    ),
+    "crates/sigo/src/main.rs": "fn main() {}",
+    "crates/sigo-daemon/Cargo.toml": crate("sigo-daemon"),
+    "crates/sigo-daemon/src/lib.rs": "",
+    "crates/unlinked/Cargo.toml": crate("unlinked"),
+    "crates/unlinked/src/lib.rs": "",
+    "packages/terminal-renderer/crates/renderer/Cargo.toml": crate("sigo-terminal-renderer"),
+    "packages/terminal-renderer/crates/renderer/src/lib.rs": "",
+    "packages/terminal-renderer/package.json": { name: "@sigo/terminal-renderer" },
+  };
+}
+
 test("plans the docs check for a Markdown-only tested tree", () => {
   const repo = repository();
   const base = repo.commit({ "README.md": "baseline" });
@@ -260,8 +282,8 @@ test.each([
 ])("selects native verification for %s", (file, name, realCore) => {
   const repo = repository();
   const workspace = file.startsWith("crates/") ? "apps/web" : file.split("/").slice(0, 2).join("/");
-  const base = repo.commit({ [`${workspace}/package.json`]: { name } });
-  const candidate = repo.commit({ [file]: "source change" });
+  const base = repo.commit({ ...rustWorkspace(), [`${workspace}/package.json`]: { name } });
+  const candidate = repo.commit({ [file]: "// source change" });
   const plan = planVerification({ cwd: repo.cwd, base, candidate });
   expect(plan.checks.desktop?.reasons).toEqual([file]);
   expect(plan.releaseRisk).toEqual(realCore ? ["e2e-real-core", "desktop"] : ["desktop"]);
@@ -468,57 +490,109 @@ test("uses the execution plan only after incremental CI is enabled", () => {
   expect(run("incremental", ["ci:full"])).toEqual(matrix);
 });
 
+const BINARY_JOBS = [
+  "static",
+  "types",
+  "rust",
+  "test",
+  "test-discovery",
+  "sigo-bin",
+  "cli-binary",
+  "e2e-real-core",
+  "desktop",
+];
+const RENDERER_JOBS = [
+  "static",
+  "types",
+  "rust",
+  "test",
+  "test-discovery",
+  "sigo-bin",
+  "test-browser",
+  "renderer-gpu",
+  "e2e-real-core",
+];
+const CHECK_JOBS = ["static", "types", "rust", "test", "test-discovery"];
+const ALL_CRATE_JOBS = matrix.filter(
+  (job) => BINARY_JOBS.includes(job) || RENDERER_JOBS.includes(job),
+);
+
 test.each([
-  ["Cargo.toml", ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"]],
-  ["deny.toml", ["static", "types", "rust", "test", "test-discovery"]],
-  ["clippy.toml", ["static", "types", "rust", "test", "test-discovery"]],
-  [".config/nextest.toml", ["static", "types", "rust", "test", "test-discovery"]],
-  [
-    ".cargo/config.toml",
-    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
-  ],
-  [
-    "rust-toolchain.toml",
-    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
-  ],
-  [
-    "proto/sigo/v1/daemon.proto",
-    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
-  ],
-  [
-    "herdr.lock.toml",
-    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
-  ],
-  [
-    "packages/golden-vectors/vectors/inbox/inbox.json",
-    ["static", "types", "rust", "test", "test-discovery"],
-  ],
-  [
-    "contexts/conversations/test/fixtures/claude-real-shape.jsonl",
-    ["static", "types", "rust", "test", "test-discovery", "sigo-bin", "cli-binary"],
-  ],
-  [
-    "crates/sigo/src/main.rs",
-    [
-      "static",
-      "types",
-      "rust",
-      "test",
-      "test-discovery",
-      "sigo-bin",
-      "cli-binary",
-      "e2e-real-core",
-      "desktop",
-    ],
-  ],
-])("selects the expected checks for root workspace Rust file %s", (file, expectedJobs) => {
+  ["Cargo.toml", ALL_CRATE_JOBS],
+  ["Cargo.lock", ALL_CRATE_JOBS],
+  ["rust-toolchain.toml", ALL_CRATE_JOBS],
+  [".cargo/config.toml", ALL_CRATE_JOBS],
+  ["deny.toml", CHECK_JOBS],
+  ["clippy.toml", CHECK_JOBS],
+  [".config/nextest.toml", CHECK_JOBS],
+  ["packages/golden-vectors/vectors/inbox/inbox.json", CHECK_JOBS],
+  ["contexts/conversations/test/fixtures/claude-real-shape.jsonl", CHECK_JOBS],
+  ["crates/sigo/src/main.rs", BINARY_JOBS],
+  ["crates/sigo-daemon/src/lib.rs", BINARY_JOBS],
+  ["crates/unlinked/src/lib.rs", CHECK_JOBS],
+  ["packages/terminal-renderer/crates/renderer/src/lib.rs", RENDERER_JOBS],
+])("selects the jobs that the crates affected by %s need", (file, expectedJobs) => {
   const repo = repository();
-  const base = repo.commit();
-  const candidate = repo.commit({ [file]: "rust change" });
+  const workspace = rustWorkspace();
+  const base = repo.commit(workspace);
+  const candidate = repo.commit({
+    [file]: file === "Cargo.toml" ? `${workspace[file]}# rust change\n` : "// rust change",
+  });
   const plan = planVerification({ cwd: repo.cwd, base, candidate });
   expect(plan.fallbackReasons).toEqual([]);
   expect(plan.checks.rust?.reasons).toEqual([file]);
   expect(plan.jobs).toEqual(expectedJobs);
+});
+
+test("reads the crate graph of the candidate commit, not of the checkout", () => {
+  const repo = repository();
+  const base = repo.commit(rustWorkspace());
+  const candidate = repo.commit({ "crates/sigo-daemon/src/lib.rs": "// changed" });
+  repo.commit({ "Cargo.toml": "not a manifest" });
+  expect(planVerification({ cwd: repo.cwd, base, candidate }).jobs).toEqual(BINARY_JOBS);
+});
+
+test("a test fixture read by a crate selects the Rust checks but not the executable's jobs", () => {
+  const repo = repository();
+  const fixture = "contexts/conversations/test/fixtures/session.jsonl";
+  const base = repo.commit({
+    ...rustWorkspace(),
+    "contexts/conversations/package.json": { name: "@sigo/conversations" },
+  });
+  const candidate = repo.commit({ [fixture]: "{}" });
+  expect(planVerification({ cwd: repo.cwd, base, candidate }).jobs).toEqual(CHECK_JOBS);
+});
+
+// Protobuf schemas and the Herdr lock also feed TypeScript, which the crate graph does not cover.
+test.each(["proto/sigo/rpc/v1/rpc.proto", "herdr.lock.toml"])(
+  "keeps the full matrix for %s",
+  (file) => {
+    const repo = repository();
+    const base = repo.commit(rustWorkspace());
+    const candidate = repo.commit({ [file]: "changed" });
+    expect(planVerification({ cwd: repo.cwd, base, candidate })).toMatchObject({
+      jobs: matrix,
+      fallbackReasons: [`Unknown input: ${file}`],
+    });
+  },
+);
+
+test("a change to only the release binary guard selects the jobs that run it", () => {
+  const repo = repository();
+  const base = repo.commit(rustWorkspace());
+  const candidate = repo.commit({ "tooling/check/rust-binary-guard.mjs": "changed" });
+  const { jobs } = planVerification({ cwd: repo.cwd, base, candidate });
+  expect(jobs).toEqual(expect.arrayContaining(["rust", "cli-binary"]));
+});
+
+test("expands the plan when the crate graph is unavailable", () => {
+  const repo = repository();
+  const base = repo.commit(rustWorkspace());
+  const candidate = repo.commit({ "crates/sigo/Cargo.toml": "not a manifest" });
+  expect(planVerification({ cwd: repo.cwd, base, candidate })).toMatchObject({
+    jobs: matrix,
+    fallbackReasons: [expect.stringMatching(/^Incomplete crate graph: cargo metadata failed/)],
+  });
 });
 
 test("selects rust and cli-binary when tooling/tests/cli-attach-pty.py changes", () => {

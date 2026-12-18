@@ -2,30 +2,60 @@ syntax = "proto3";
 
 package sigo.bots.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+
 service BotsService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc ListBots(ListBotsRequest) returns (ListBotsResponse);
   rpc CreateBot(CreateBotRequest) returns (CreateBotResponse);
   rpc GetBot(GetBotRequest) returns (GetBotResponse);
   rpc UpdateBot(UpdateBotRequest) returns (UpdateBotResponse);
-  rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse);
+  rpc DeleteBot(DeleteBotRequest) returns (DeleteBotResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc GetBotDocument(GetBotDocumentRequest) returns (GetBotDocumentResponse);
   rpc SaveBotDocument(SaveBotDocumentRequest) returns (SaveBotDocumentResponse);
-  rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse);
-  rpc StopBotTurn(StopBotTurnRequest) returns (StopBotTurnResponse);
+  rpc SendBotMessage(SendBotMessageRequest) returns (SendBotMessageResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc StopBotTurn(StopBotTurnRequest) returns (StopBotTurnResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc MarkBotRead(MarkBotReadRequest) returns (MarkBotReadResponse);
-  rpc AnswerDecisionCard(AnswerDecisionCardRequest) returns (AnswerDecisionCardResponse);
-  rpc ReplyDecisionCard(ReplyDecisionCardRequest) returns (ReplyDecisionCardResponse);
+  rpc AnswerDecisionCard(AnswerDecisionCardRequest) returns (AnswerDecisionCardResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc ReplyDecisionCard(ReplyDecisionCardRequest) returns (ReplyDecisionCardResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc StreamBots(StreamBotsRequest) returns (stream StreamBotsResponse);
-  rpc CompactBotContext(CompactBotContextRequest) returns (CompactBotContextResponse);
+  rpc CompactBotContext(CompactBotContextRequest) returns (CompactBotContextResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc ListBotTasks(ListBotTasksRequest) returns (ListBotTasksResponse);
-  rpc CreateBotTask(CreateBotTaskRequest) returns (CreateBotTaskResponse);
-  rpc UpdateBotTask(UpdateBotTaskRequest) returns (UpdateBotTaskResponse);
-  rpc CorrectDelegatedAnswer(CorrectDelegatedAnswerRequest) returns (CorrectDelegatedAnswerResponse);
+  rpc CreateBotTask(CreateBotTaskRequest) returns (CreateBotTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc UpdateBotTask(UpdateBotTaskRequest) returns (UpdateBotTaskResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
+  rpc CorrectDelegatedAnswer(CorrectDelegatedAnswerRequest) returns (CorrectDelegatedAnswerResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc UpdateBotPolicy(UpdateBotPolicyRequest) returns (UpdateBotPolicyResponse);
   rpc GetBotInbox(GetBotInboxRequest) returns (GetBotInboxResponse);
-  rpc SubmitDeliveryProof(SubmitDeliveryProofRequest) returns (SubmitDeliveryProofResponse);
+  rpc SubmitDeliveryProof(SubmitDeliveryProofRequest) returns (SubmitDeliveryProofResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
   rpc ListDeliveryProofs(ListDeliveryProofsRequest) returns (ListDeliveryProofsResponse);
   rpc GetProofDiff(GetProofDiffRequest) returns (GetProofDiffResponse);
+}
+
+// Host daemon-owned Live Preview grant broker service (ADR-0081).
+service LivePreviewService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc OpenLivePreview(OpenLivePreviewRequest) returns (OpenLivePreviewResponse);
   rpc WakeLivePreview(WakeLivePreviewRequest) returns (WakeLivePreviewResponse);
 }

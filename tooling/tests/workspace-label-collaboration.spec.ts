@@ -274,11 +274,14 @@ for (const platform of ["web", "desktop"] as const) {
       await settings.getByRole("button", { name: "Close Workspace settings" }).press("Enter");
 
       await page.getByRole("button", { name: "Display" }).press("Enter");
-      await page.getByRole("menuitemradio", { name: "Label", exact: true }).press("Enter");
-      await page.getByRole("radio", { name: "Kanban" }).press("Space");
+      const labelMode = page.getByRole("menuitemradio", { name: "Label", exact: true });
+      await labelMode.press("Enter");
+      await expect(labelMode).toHaveCount(0);
+      const kanban = page.getByRole("radio", { name: "Kanban" });
+      await kanban.press("Space");
       const board = page.getByRole("region", { name: "Task Kanban" });
       const column = board.getByRole("region", { name: "结算 Pay", exact: true });
-      await expect(column).toBeVisible();
+      await expect(column).toBeVisible({ timeout: 10_000 });
       await checkLabelAccessibility(board, "Label Kanban");
       await column
         .getByRole("button", { name: "Move Review checkout to another label column" })

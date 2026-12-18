@@ -40,6 +40,7 @@ import type {
   WorkbenchClient,
   WorkbenchTransport,
 } from "./harness.ts";
+import { RPC_AUTHORIZATION_CASE } from "./rpc-authorization-case.ts";
 
 // Workbench API contract cases: written once here and parameterized by transport (registered in workbench-contract.spec.ts).
 // Assertions check external behavior only: status and error codes, reply/stream wire shapes, and core probe readings (`grid` / `keys`, plus `pid` for real core).
@@ -133,7 +134,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       expect(directory.environmentId).toBe(env.environmentId);
       const core = directory.cores.find((each) => each.coreId === coreId);
       expect(core?.terminals).toContainEqual(
-        expect.objectContaining({ address: "t7", name: PROBE, state: "live" }),
+        expect.objectContaining({ terminalId: "t7", name: PROBE, state: "live" }),
       );
     },
   },
@@ -157,7 +158,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       expect(projected?.localCore.state).toBe("connected");
       expect(
         projected?.directory.cores.find((each) => each.coreId === coreId)?.terminals,
-      ).toContainEqual(expect.objectContaining({ address: "t7", state: "live" }));
+      ).toContainEqual(expect.objectContaining({ terminalId: "t7", state: "live" }));
 
       // Create and then kill a temporary Terminal: the stream pushes created and finished states in order.
       const createdAddress = await createTerminal(
@@ -185,7 +186,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
         Boolean(
           state.directory.cores
             .find((each) => each.coreId === coreId)
-            ?.terminals.some((t) => t.address === createdAddress && t.state === "live"),
+            ?.terminals.some((t) => t.terminalId === createdAddress && t.state === "live"),
         ),
       );
       expect(afterCreate.revision).toBeGreaterThan(first.revision);
@@ -196,7 +197,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
         Boolean(
           state.directory.cores
             .find((each) => each.coreId === coreId)
-            ?.terminals.some((t) => t.address === createdAddress && t.state === "finished"),
+            ?.terminals.some((t) => t.terminalId === createdAddress && t.state === "finished"),
         ),
       );
       await stream.close();
@@ -209,7 +210,9 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       if (reconnectedFirst.kind === "snapshot") {
         expect(
           reconnectedFirst.directory.cores.find((each) => each.coreId === coreId)?.terminals,
-        ).toContainEqual(expect.objectContaining({ address: createdAddress, state: "finished" }));
+        ).toContainEqual(
+          expect.objectContaining({ terminalId: createdAddress, state: "finished" }),
+        );
       }
       await reconnected.close();
     },
@@ -225,7 +228,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       const first = inboxEventSchema.parse(await stream.next());
       expect(first.kind).toBe("snapshot");
       const isProbe = (entry: { reference: TerminalReference }) =>
-        entry.reference.address === "t7" && entry.reference.coreId === context.coreId;
+        entry.reference.terminalId === "t7" && entry.reference.coreId === context.coreId;
       const listed = await inboxUntil(stream, applyInboxEvent(undefined, first), (inbox) =>
         inbox.entries.some(isProbe),
       );
@@ -363,7 +366,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
         (await client.request("/api/terminals")).body,
       );
       expect(directory.cores.find((each) => each.coreId === coreId)?.terminals).toContainEqual(
-        expect.objectContaining({ address, state: "live" }),
+        expect.objectContaining({ terminalId: address, state: "live" }),
       );
     },
   },
@@ -377,7 +380,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
       expect(killed.error).toBeUndefined();
       const reply = await client.request("/api/terminal/rerun", { reference: reference(address) });
       expect(reply.status, JSON.stringify(reply.body)).toBe(200);
-      const { address: next } = reply.body as { address: string };
+      const { terminalId: next } = reply.body as { terminalId: string };
       expect(next).not.toBe(address);
       const layout = JSON.stringify((await readLayout(client, coreId)).value);
       expect(layout).toContain(`"terminal":"${next}"`);
@@ -398,12 +401,12 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
   },
   {
     id: "handoff-report",
-    title: "接力上报：本机主人能报焦点与离开状态，受信设备没有这组接口（404）",
+    title: "接力上报：本机主人能报焦点与离开状态，受信设备被拒绝（403 owner_only）",
     async run({ env, coreId }) {
       const client = await env.client("contract-handoff");
       const owner = client.holder.kind === "computer";
       const focus = await client.request("/api/handoff/focus", {
-        terminal: { coreId, address: "t7" },
+        terminal: { coreId, terminalId: "t7" },
         since: Date.now(),
       });
       const presence = await client.request("/api/handoff/presence", {
@@ -419,9 +422,9 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
               { status: 400, body: { error: "invalid_request" } },
             ]
           : [
-              { status: 404, body: { error: "not_found" } },
-              { status: 404, body: { error: "not_found" } },
-              { status: 404, body: { error: "not_found" } },
+              { status: 403, body: { error: "owner_only" } },
+              { status: 403, body: { error: "owner_only" } },
+              { status: 403, body: { error: "owner_only" } },
             ],
       );
     },
@@ -431,15 +434,10 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
     title: "请求体超过 4096 字节：413 payload_too_large，不处理",
     async run({ env, coreId }) {
       const client = await env.client("contract-oversized");
-      const request = client.requestText(
+      const reply = await client.requestText(
         "/api/layout",
         JSON.stringify({ coreId, padding: "x".repeat(5000) }),
       );
-      if (client.holder.kind === "device") {
-        await expect(request).rejects.toThrow("Peer reset stream.");
-        return;
-      }
-      const reply = await request;
       expect({ status: reply.status, body: reply.body }).toEqual({
         status: 413,
         body: { error: "payload_too_large" },
@@ -516,6 +514,7 @@ export const CONTRACT_CASES: readonly ContractCase[] = [
     },
   },
   ...ACCESS_CASES,
+  RPC_AUTHORIZATION_CASE,
 ];
 
 /** Seeded contract Space: one Tab with one Pane showing probe t7. */
@@ -568,7 +567,7 @@ export function defineWorkbenchContract(transport: WorkbenchTransport): void {
         core,
         coreEventSessions: transport.coreEventSessions,
         coreId,
-        reference: (address) => ({ environmentId: env.environmentId, coreId, address }),
+        reference: (terminalId) => ({ environmentId: env.environmentId, coreId, terminalId }),
       };
     });
 
@@ -590,6 +589,8 @@ export function defineWorkbenchContract(transport: WorkbenchTransport): void {
         if (contract.multiClient && transport.multiClient !== true)
           test.skip(true, transport.multiClient);
         if (contract.fixtureOnly) test.skip(!!hc, contract.fixtureOnly);
+        const inapplicable = transport.notApplicable?.[contract.id];
+        if (inapplicable) test.skip(true, inapplicable);
         const deviation = transport.deviations[contract.id];
         if (deviation) {
           test.info().annotations.push({ type: "偏差", description: deviation });

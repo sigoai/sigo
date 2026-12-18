@@ -1,9 +1,4 @@
-import {
-  getBotSnapshotKey,
-  parseBotArchivePage,
-  parseBotReadSnapshot,
-  type BotApiTransport,
-} from "@sigo/bots/client";
+import { getBotSnapshotKey, parseBotArchivePage, parseBotReadSnapshot } from "@sigo/bots/client";
 import {
   botPresenceSnapshotPlaintextSchema,
   type BotPresenceSnapshotPlaintext,
@@ -22,6 +17,7 @@ import {
   botPresenceSnapshotAad,
   botReadSnapshotAad,
 } from "@sigo/cloud-environments/contract";
+import type { DaemonRpcClient } from "@sigo/daemon-protocol";
 
 import { readBearer } from "../account/account-client.ts";
 import {
@@ -33,13 +29,13 @@ import {
 
 export async function syncMobileSnapshotKey(
   lease: MobileAccessLease,
-  transport: BotApiTransport,
+  rpc: DaemonRpcClient,
   signal?: AbortSignal,
 ): Promise<string | undefined> {
   const active = signal ? AbortSignal.any([lease.signal, signal]) : lease.signal;
   if (active.aborted) return undefined;
   try {
-    const res = await getBotSnapshotKey(transport, active);
+    const res = await getBotSnapshotKey(rpc, active);
     if (active.aborted) return undefined;
     await saveMobileSnapshotKey(lease, res.keyBase64Url);
     return active.aborted ? undefined : res.keyBase64Url;

@@ -214,8 +214,25 @@ function onKeyDown(
             configuration.environment,
             shortcutPress(event),
           )))
-    )
-      forwardHostKey(event);
+    ) {
+      // Unavailable font-size shortcuts stay consumed at their bounds instead of reaching the PTY.
+      if (
+        desktop &&
+        terminalViewport &&
+        configuration.environment.platform === "macos" &&
+        event.metaKey &&
+        matchEffectiveShortcut(
+          configuration.effective,
+          configuration.environment,
+          "terminal",
+          shortcutPress(event),
+          (id) => isTerminalViewShortcut(id) && id.startsWith("font-"),
+        ) !== undefined
+      ) {
+        consumedKeys.set(identity, null);
+        consume(event);
+      } else forwardHostKey(event);
+    }
     return;
   }
   consumedKeys.set(identity, id);

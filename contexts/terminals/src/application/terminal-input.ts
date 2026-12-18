@@ -85,11 +85,11 @@ export class TerminalInputController {
     let pressed = 0;
     try {
       const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
-      if (single) await core.input(reference.address, coreInputOf(single), signal);
+      if (single) await core.input(reference.terminalId, coreInputOf(single), signal);
       else if (input.kind === "keys")
         for (const name of input.keys) {
           if (pressed > 0) await sleep(ANSWER_KEY_PAUSE_MS, undefined, { signal });
-          await core.input(reference.address, { keys: [name] }, signal);
+          await core.input(reference.terminalId, { keys: [name] }, signal);
           pressed += 1;
         }
     } catch (error) {
@@ -124,8 +124,8 @@ export class TerminalInputController {
     try {
       const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
       // A request that opens in between ignores Ctrl+U (no agent binds it there); core then refuses the text.
-      await core.input(reference.address, { keys: CLEAR_AGENT_INPUT }, signal);
-      await core.input(reference.address, { text, unlessBlocked: true }, signal);
+      await core.input(reference.terminalId, { keys: CLEAR_AGENT_INPUT }, signal);
+      await core.input(reference.terminalId, { text, unlessBlocked: true }, signal);
     } catch (error) {
       if (isWriteOutcomeUnknown(error)) return "unknown";
       if (error instanceof CoreRpcError && error.kind === "blocked") return "blocked";
@@ -160,7 +160,7 @@ export class TerminalInputController {
       for (const key of keys) {
         if (pressed > 0) await sleep(ANSWER_KEY_PAUSE_MS, undefined, { signal });
         if (!(await open())) return "stale";
-        await core.input(reference.address, { keys: [key] }, signal);
+        await core.input(reference.terminalId, { keys: [key] }, signal);
         pressed += 1;
       }
     } catch (error) {
@@ -202,7 +202,7 @@ export class TerminalInputController {
     try {
       const core = await findLiveTerminal(this.coreSessions, this.environmentId, reference, signal);
       if (!core.interrupt) return "unavailable";
-      ({ outcome } = await core.interrupt(reference.address, signal));
+      ({ outcome } = await core.interrupt(reference.terminalId, signal));
     } catch (error) {
       if (isWriteOutcomeUnknown(error)) return "unknown";
       if (!isTerminalUnavailable(error)) throw error;

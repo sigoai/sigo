@@ -95,26 +95,9 @@ fn seed_full_state(state: &Path, service: &str, account_id: &str, receipt_id: &s
 
     // environment.sqlite with account_link
     let linked_at: i64 = 1_700_000_000_123;
-    {
-        let conn = Connection::open(state.join("environment.sqlite")).unwrap();
-        conn.execute_batch(
-            "CREATE TABLE account_link (
-                singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-                service TEXT NOT NULL,
-                account_id TEXT NOT NULL,
-                linked_at INTEGER NOT NULL,
-                unlinked_at INTEGER,
-                account_name TEXT
-            );",
-        )
+    sigo_host_core::EnvironmentStore::new(state)
+        .save_account_link_at(service, account_id, linked_at, None, None)
         .unwrap();
-        conn.execute(
-            "INSERT INTO account_link (singleton, service, account_id, linked_at, unlinked_at, account_name)
-             VALUES (1, ?1, ?2, ?3, NULL, NULL)",
-            rusqlite::params![service, account_id, linked_at],
-        )
-        .unwrap();
-    }
 
     // Remote agents
     let linked_at_str = linked_at.to_string();

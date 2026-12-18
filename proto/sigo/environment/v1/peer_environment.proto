@@ -1,0 +1,405 @@
+syntax = "proto3";
+
+package sigo.environment.v1;
+
+import "sigo/access/v1/access.proto";
+import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/agent.proto";
+import "sigo/terminals/v1/terminal.proto";
+import "sigo/terminals/v1/workbench.proto";
+
+// Local-owner cross-Environment initiator service (ADR-0063, ADR-0072, ADR-0081).
+// Refuses Relay callers with `owner_only`.
+service PeerEnvironmentService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_LOCAL_OWNER;
+
+  rpc ConnectPeerEnvironment(ConnectPeerEnvironmentRequest) returns (ConnectPeerEnvironmentResponse);
+  rpc ListRemoteDevices(ListRemoteDevicesRequest) returns (ListRemoteDevicesResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc CallRemoteWorkbench(CallRemoteWorkbenchRequest) returns (CallRemoteWorkbenchResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ListRemoteAgents(ListRemoteAgentsRequest) returns (ListRemoteAgentsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc WaitRemoteAgent(WaitRemoteAgentRequest) returns (stream WaitRemoteAgentResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ReplyRemoteAgent(ReplyRemoteAgentRequest) returns (ReplyRemoteAgentResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc StopRemoteAgent(StopRemoteAgentRequest) returns (StopRemoteAgentResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc SendRemoteTerminalInput(SendRemoteTerminalInputRequest) returns (SendRemoteTerminalInputResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc ExecRemoteTerminalProgram(ExecRemoteTerminalProgramRequest) returns (ExecRemoteTerminalProgramResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+  rpc UpdatePeerEnvironment(UpdatePeerEnvironmentRequest) returns (UpdatePeerEnvironmentResponse) {
+    option (sigo.rpc.v1.approval_guarded) = true;
+  }
+}
+
+// Target-side cross-Environment service served over Relay Noise NK channels (ADR-0063, ADR-0072, ADR-0081).
+// Accepts ONLY actively trusted Relay devices; refuses Local owners with `device_only`.
+service PeerEnvironmentTargetService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_TRUSTED_RELAY_DEVICE;
+
+  rpc GetRemoteStatus(GetRemoteStatusRequest) returns (GetRemoteStatusResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc GetRemoteWorkbenchCatalog(GetRemoteWorkbenchCatalogRequest) returns (GetRemoteWorkbenchCatalogResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ReadRemoteWorkbenchScreen(ReadRemoteWorkbenchScreenRequest) returns (ReadRemoteWorkbenchScreenResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ListTargetAgents(ListTargetAgentsRequest) returns (ListTargetAgentsResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc WaitTargetAgent(WaitTargetAgentRequest) returns (stream WaitTargetAgentResponse) {
+    option idempotency_level = NO_SIDE_EFFECTS;
+  }
+  rpc ReplyTargetAgent(ReplyTargetAgentRequest) returns (ReplyTargetAgentResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc StopTargetAgent(StopTargetAgentRequest) returns (StopTargetAgentResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc SendTargetTerminalInput(SendTargetTerminalInputRequest) returns (SendTargetTerminalInputResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc ExecTargetTerminalProgram(ExecTargetTerminalProgramRequest) returns (ExecTargetTerminalProgramResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+  rpc ApplyRemoteUpdate(ApplyRemoteUpdateRequest) returns (ApplyRemoteUpdateResponse) {
+    option (sigo.rpc.v1.requires_remote_write) = true;
+  }
+}
+
+enum PeerEnvironmentOutcome {
+  PEER_ENVIRONMENT_OUTCOME_UNSPECIFIED = 0;
+  PEER_ENVIRONMENT_OUTCOME_CONNECTED = 1;
+  PEER_ENVIRONMENT_OUTCOME_PENDING = 2;
+  PEER_ENVIRONMENT_OUTCOME_DEVICES = 3;
+  PEER_ENVIRONMENT_OUTCOME_CATALOG = 4;
+  PEER_ENVIRONMENT_OUTCOME_SCREEN = 5;
+  PEER_ENVIRONMENT_OUTCOME_UNAVAILABLE = 6;
+  PEER_ENVIRONMENT_OUTCOME_ERROR = 7;
+  PEER_ENVIRONMENT_OUTCOME_READY = 8;
+  PEER_ENVIRONMENT_OUTCOME_AGENTS = 9;
+  PEER_ENVIRONMENT_OUTCOME_AGENT_EVENT = 10;
+  PEER_ENVIRONMENT_OUTCOME_AGENT_REPLY = 11;
+  PEER_ENVIRONMENT_OUTCOME_AGENT_STOPPED = 12;
+  PEER_ENVIRONMENT_OUTCOME_TERMINAL_SENT = 13;
+  PEER_ENVIRONMENT_OUTCOME_TERMINAL_EXECUTED = 14;
+  PEER_ENVIRONMENT_OUTCOME_UPDATE_STARTED = 15;
+}
+
+message PeerEnvironmentTarget {
+  string service_origin = 1;
+  string environment_id = 2;
+  string generation = 3;
+  string bearer = 4;
+}
+
+message RemoteWorkbenchScreenQuery {
+  sigo.terminals.v1.TerminalRef reference = 1;
+  uint32 lines = 2;
+}
+
+message RemoteWorkbenchScreen {
+  string text = 1;
+}
+
+message ConnectPeerEnvironmentRequest {
+  PeerEnvironmentTarget target = 1;
+}
+
+message ConnectPeerEnvironmentResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  string version = 2;
+  repeated string features = 3;
+  bool allow_remote_writes = 4;
+  bool local_allow_remote_writes = 5;
+  string verification_code = 6;
+  int64 pending_expires_at_ms = 7 [jstype = JS_NUMBER];
+  string error_code = 8;
+}
+
+message ListRemoteDevicesRequest {
+  PeerEnvironmentTarget target = 1;
+}
+
+message ListRemoteDevicesResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  string current_device_id = 2;
+  string policy = 3;
+  repeated sigo.access.v1.TrustedDevice devices = 4;
+  repeated sigo.access.v1.PendingApproval approvals = 5;
+  string verification_code = 6;
+  int64 pending_expires_at_ms = 7 [jstype = JS_NUMBER];
+  string error_code = 8;
+}
+
+message CallRemoteWorkbenchRequest {
+  PeerEnvironmentTarget target = 1;
+  oneof operation {
+    GetRemoteWorkbenchCatalogRequest catalog = 2;
+    RemoteWorkbenchScreenQuery screen = 3;
+  }
+}
+
+message CallRemoteWorkbenchResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  sigo.terminals.v1.EnvironmentCatalog catalog = 2;
+  RemoteWorkbenchScreen screen = 3;
+  string unavailable_reason = 4;
+  string verification_code = 5;
+  int64 pending_expires_at_ms = 6 [jstype = JS_NUMBER];
+  string error_code = 7;
+}
+
+message GetRemoteStatusRequest {}
+
+message GetRemoteStatusResponse {
+  uint32 protocol_version = 1;
+  string app_version = 2;
+  repeated string features = 3;
+  string environment_id = 4;
+  bool allow_remote_writes = 5;
+}
+
+message GetRemoteWorkbenchCatalogRequest {}
+
+message GetRemoteWorkbenchCatalogResponse {
+  sigo.terminals.v1.EnvironmentCatalog catalog = 1;
+}
+
+message ReadRemoteWorkbenchScreenRequest {
+  sigo.terminals.v1.TerminalRef reference = 1;
+  uint32 lines = 2;
+}
+
+message ReadRemoteWorkbenchScreenResponse {
+  string text = 1;
+}
+
+// Handshake frames exchanged at the start of the raw local Unix socket stream
+// `/sigo.environment.v1.PeerEnvironmentService/AttachTerminal` before switching to rev-7 binary records.
+message RemoteTerminalAttachInit {
+  PeerEnvironmentTarget target = 1;
+  string environment_id = 2;
+  string core_id = 3;
+  string terminal_id = 4;
+}
+
+message RemoteTerminalAttachReply {
+  PeerEnvironmentOutcome outcome = 1;
+  bool writable = 2;
+  string verification_code = 3;
+  int64 pending_expires_at_ms = 4 [jstype = JS_NUMBER];
+  string error_code = 5;
+}
+
+message ListRemoteAgentsRequest {
+  PeerEnvironmentTarget target = 1;
+}
+
+message ListRemoteAgentsResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  repeated sigo.terminals.v1.AgentEntry entries = 2;
+  string agent_error_code = 3;
+  string verification_code = 4;
+  int64 pending_expires_at_ms = 5 [jstype = JS_NUMBER];
+  string error_code = 6;
+}
+
+message WaitRemoteAgentRequest {
+  PeerEnvironmentTarget target = 1;
+  sigo.terminals.v1.TerminalRef reference = 2;
+  bool has_created_at = 3;
+  uint64 created_at = 4 [jstype = JS_NUMBER];
+  uint64 timeout_ms = 5 [jstype = JS_NUMBER];
+}
+
+message WaitRemoteAgentResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  sigo.terminals.v1.WaitAgentEventKind event_kind = 2;
+  sigo.terminals.v1.AgentEntry entry = 3;
+  string agent_error_code = 4;
+  string verification_code = 5;
+  int64 pending_expires_at_ms = 6 [jstype = JS_NUMBER];
+  string error_code = 7;
+}
+
+message ReplyRemoteAgentRequest {
+  PeerEnvironmentTarget target = 1;
+  sigo.terminals.v1.AgentRequest request = 2;
+  sigo.terminals.v1.ReplyInputKind input_kind = 3;
+  string input_value = 4;
+}
+
+message ReplyRemoteAgentResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  string status = 2;
+  sigo.terminals.v1.AgentEntry agent = 3;
+  string agent_error_code = 4;
+  string verification_code = 5;
+  int64 pending_expires_at_ms = 6 [jstype = JS_NUMBER];
+  string error_code = 7;
+}
+
+message StopRemoteAgentRequest {
+  PeerEnvironmentTarget target = 1;
+  sigo.terminals.v1.TerminalRef reference = 2;
+  bool has_created_at = 3;
+  uint64 created_at = 4 [jstype = JS_NUMBER];
+  uint64 turn = 5 [jstype = JS_NUMBER];
+  sigo.terminals.v1.AgentState state = 6;
+  bool has_since = 7;
+  uint64 since = 8 [jstype = JS_NUMBER];
+}
+
+message StopRemoteAgentResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  bool stopped = 2;
+  string agent_error_code = 3;
+  string verification_code = 4;
+  int64 pending_expires_at_ms = 5 [jstype = JS_NUMBER];
+  string error_code = 6;
+}
+
+message SendRemoteTerminalInputRequest {
+  PeerEnvironmentTarget target = 1;
+  sigo.terminals.v1.TerminalRef reference = 2;
+  bytes data = 3;
+}
+
+message SendRemoteTerminalInputResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  bool accepted = 2;
+  string terminal_error_code = 3;
+  string verification_code = 4;
+  int64 pending_expires_at_ms = 5 [jstype = JS_NUMBER];
+  string error_code = 6;
+}
+
+message ExecRemoteTerminalProgramRequest {
+  PeerEnvironmentTarget target = 1;
+  sigo.terminals.v1.TerminalRef reference = 2;
+  repeated string argv = 3;
+  uint32 timeout_seconds = 4;
+}
+
+message ExecRemoteTerminalProgramResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  bytes stdout = 2;
+  bytes stderr = 3;
+  bool has_exit_code = 4;
+  int32 exit_code = 5;
+  bool timed_out = 6;
+  bool truncated = 7;
+  string terminal_error_code = 8;
+  string verification_code = 9;
+  int64 pending_expires_at_ms = 10 [jstype = JS_NUMBER];
+  string error_code = 11;
+}
+
+message ListTargetAgentsRequest {}
+
+message ListTargetAgentsResponse {
+  repeated sigo.terminals.v1.AgentEntry entries = 1;
+  string error_code = 2;
+}
+
+message WaitTargetAgentRequest {
+  sigo.terminals.v1.TerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  uint64 timeout_ms = 4 [jstype = JS_NUMBER];
+}
+
+message WaitTargetAgentResponse {
+  sigo.terminals.v1.WaitAgentEventKind kind = 1;
+  sigo.terminals.v1.AgentEntry entry = 2;
+  string error_code = 3;
+}
+
+message ReplyTargetAgentRequest {
+  sigo.terminals.v1.AgentRequest request = 1;
+  sigo.terminals.v1.ReplyInputKind input_kind = 2;
+  string input_value = 3;
+}
+
+message ReplyTargetAgentResponse {
+  string status = 1;
+  string error_code = 2;
+  sigo.terminals.v1.AgentEntry agent = 3;
+}
+
+message StopTargetAgentRequest {
+  sigo.terminals.v1.TerminalRef reference = 1;
+  bool has_created_at = 2;
+  uint64 created_at = 3 [jstype = JS_NUMBER];
+  uint64 turn = 4 [jstype = JS_NUMBER];
+  sigo.terminals.v1.AgentState state = 5;
+  bool has_since = 6;
+  uint64 since = 7 [jstype = JS_NUMBER];
+}
+
+message StopTargetAgentResponse {
+  bool stopped = 1;
+  string error_code = 2;
+}
+
+message SendTargetTerminalInputRequest {
+  sigo.terminals.v1.TerminalRef reference = 1;
+  bytes data = 2;
+}
+
+message SendTargetTerminalInputResponse {
+  bool accepted = 1;
+  string error_code = 2;
+}
+
+message ExecTargetTerminalProgramRequest {
+  sigo.terminals.v1.TerminalRef reference = 1;
+  repeated string argv = 2;
+  uint32 timeout_seconds = 3;
+}
+
+message ExecTargetTerminalProgramResponse {
+  bytes stdout = 1;
+  bytes stderr = 2;
+  bool has_exit_code = 3;
+  int32 exit_code = 4;
+  bool timed_out = 5;
+  bool truncated = 6;
+  string error_code = 7;
+}
+
+message UpdatePeerEnvironmentRequest {
+  PeerEnvironmentTarget target = 1;
+}
+
+message UpdatePeerEnvironmentResponse {
+  PeerEnvironmentOutcome outcome = 1;
+  string verification_code = 2;
+  int64 pending_expires_at_ms = 3 [jstype = JS_NUMBER];
+  string error_code = 4;
+}
+
+message ApplyRemoteUpdateRequest {
+  string target_generation = 1;
+  string source_environment_id = 2;
+  string source_generation = 3;
+  uint32 admission = 4;
+}
+
+message ApplyRemoteUpdateResponse {
+  bool started = 1;
+}

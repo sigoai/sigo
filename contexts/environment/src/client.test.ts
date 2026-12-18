@@ -24,7 +24,7 @@ function makeSnapshot(
         {
           coreId: "core-1",
           name: "默认 core",
-          terminals: [{ address: "t1", name: "shell", title: "", state: "live" }],
+          terminals: [{ terminalId: "t1", name: "shell", title: "", state: "live" }],
         },
       ],
     },

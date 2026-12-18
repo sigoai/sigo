@@ -1,3 +1,4 @@
+import { isModelNotReady } from "@sigo/bots/client";
 import type {
   BotAutonomyLevel,
   BotDecisionAnswer,
@@ -11,7 +12,7 @@ import type { useNavigate } from "@tanstack/react-router";
 import { toast } from "../../ui/index.ts";
 import { workbenchLink } from "../workbench/workbench-links.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
-import { isModelNotReadyRefusal, type useBotConversation } from "./bots-api.ts";
+import type { useBotConversation } from "./bots-api.ts";
 
 type BotChatController = ReturnType<typeof useBotConversation>;
 type BotChatRoutines = {
@@ -107,7 +108,7 @@ export function useBotChatHandlers({
     }
     conversation.sendMessage.mutate(text, {
       onError(error) {
-        if (isModelNotReadyRefusal(error)) {
+        if (isModelNotReady(error)) {
           // Nothing was added; the fix card shows from the readiness the refusal streams (decision 0122).
           setComposerDraft(text);
           return;

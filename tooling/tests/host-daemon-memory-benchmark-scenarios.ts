@@ -278,7 +278,7 @@ export async function runSustainedOutputScenario(params: {
   const coreId = directory.cores[0]?.coreId;
   if (!coreId) throw new Error("Missing isolated Core in terminal directory.");
 
-  const probeRef = { environmentId: environment.target.environmentId, coreId, address: "t7" };
+  const probeRef = { environmentId: environment.target.environmentId, coreId, terminalId: "t7" };
   const initialProbe = await core.probe();
   let expectedKeys = initialProbe.keys;
 
@@ -293,7 +293,11 @@ export async function runSustainedOutputScenario(params: {
           kind: "mount",
           mountId: index + 2,
           visible: true,
-          reference: { environmentId: environment.target.environmentId, coreId, address },
+          reference: {
+            environmentId: environment.target.environmentId,
+            coreId,
+            terminalId: address,
+          },
         });
       }
       await channel.waitForOutput(1, (buf) => buf.toString().includes("KEYS["));
@@ -356,7 +360,7 @@ async function waitForChannelClose(closed: Promise<void>, timeoutMs = 15_000): P
 async function measureExplicitChannelReattach(params: {
   label: "Local" | "Relay";
   openChannel: () => Promise<MeasuredRecordsChannel>;
-  reference: { environmentId: string; coreId: string; address: string };
+  reference: { environmentId: string; coreId: string; terminalId: string };
   takeId: number;
   markerChar: string;
   disconnectedAt: number;
@@ -407,7 +411,7 @@ export async function runScriptExplicitReattachScenario(params: {
     const directory = terminalDirectorySchema.parse(await (await owner("/api/terminals")).json());
     const coreId = directory.cores[0]?.coreId;
     if (!coreId) throw new Error("Missing isolated Core.");
-    const reference = { environmentId: environment.target.environmentId, coreId, address: "t7" };
+    const reference = { environmentId: environment.target.environmentId, coreId, terminalId: "t7" };
 
     const before = await core.probe();
     const previous = await openMeasuredRelayChannel(environment.target, device, session);

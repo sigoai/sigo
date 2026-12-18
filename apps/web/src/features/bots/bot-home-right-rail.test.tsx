@@ -123,7 +123,6 @@ vi.mock("./use-discovery-refresh.ts", () => ({
 }));
 
 vi.mock("./bots-api.ts", () => ({
-  isModelNotReadyRefusal: () => false,
   useBotAvoidWake: () => false,
   useBotConversation: () => mockedConversation.current,
 }));

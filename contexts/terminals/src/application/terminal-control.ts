@@ -153,7 +153,7 @@ export class TerminalControl {
     const key = targetKey(reference);
     const group = this.#terminals.get(key) ?? {
       key,
-      target: { coreId: reference.coreId, address: reference.address },
+      target: { coreId: reference.coreId, terminalId: reference.terminalId },
       generation: randomUUID(),
       streams: new Set<string>(),
     };
@@ -325,7 +325,7 @@ export class TerminalControl {
     if (this.#shownElsewhere(group, reference.streamId)) return "conflict";
     const projected = this.coreSessions.projection?.findCandidate(
       observer.reference.coreId,
-      observer.reference.address,
+      observer.reference.terminalId,
     );
     if (projected?.state === "finished") return "unavailable";
     const lease: ControlLease = {

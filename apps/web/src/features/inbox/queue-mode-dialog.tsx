@@ -332,7 +332,14 @@ function QueueModeDialogContent({
                 onAnswer={(answer) => handleAnswerBotCard(currentItem, answer)}
                 onReply={(text) => handleReplyBotCard(currentItem, text)}
                 {...(currentItem.entry.terminalRef && {
-                  onOpenTerminal: () => openTerminalTarget(currentItem.entry.terminalRef!),
+                  onOpenTerminal: () => {
+                    const ref = currentItem.entry.terminalRef!;
+                    openTerminalTarget({
+                      environmentId: ref.environmentId,
+                      coreId: ref.coreId,
+                      terminalId: ref.address,
+                    });
+                  },
                 })}
                 {...(currentItem.entry.pendingCard.kind === "delivery" &&
                   currentItem.entry.pendingCard.payload.proofId && {

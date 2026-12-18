@@ -12,22 +12,20 @@ use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
 };
 use sigo_channel::error::MuxError;
-use sigo_channel::rpc::{RpcCallOptions, RpcClient};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::loopback::{
-    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, issue_local_owner_token,
-    read_local_owner_info,
-};
-use sigo_daemon::paths::ensure_private_socket_dir;
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
+use sigo_host_core::{issue_local_owner_token, read_local_owner_info};
+const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
+const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
+const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
+use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
-    AgentState, AgentTerminalRef, GetInboxRequest, GetInboxResponse, InboxEntryIdentity,
-    InboxGroup, InboxMarkAction, MarkInboxRequest, MarkInboxResponse, StreamInboxRequest,
-    StreamInboxResponse, stream_inbox_response,
+    AgentState, GetInboxRequest, GetInboxResponse, InboxEntryIdentity, InboxGroup, InboxMarkAction,
+    MarkInboxRequest, MarkInboxResponse, StreamInboxRequest, StreamInboxResponse, TerminalRef,
+    inbox_service::methods as inbox_methods, stream_inbox_response,
 };
-use sigo_protocol::{METHOD_INBOX_GET, METHOD_INBOX_MARK, METHOD_INBOX_STREAM};
+use sigo_rpc::{RpcCallOptions, RpcClient};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -167,8 +165,8 @@ async fn redeem_local_cookie(state_dir: &Path, origin: &str) -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as u64;
-    let token = issue_local_owner_token(&info.secret, now_ms);
-    let body = serde_json::json!({ "token": token }).to_string();
+    let token = issue_local_owner_token(info.secret.expose_secret(), now_ms);
+    let body = serde_json::json!({ "token": token.expose_secret() }).to_string();
     let host_port = origin.strip_prefix("http://").expect("http origin");
     let mut tcp = TcpStream::connect(host_port)
         .await
@@ -264,13 +262,7 @@ for line in sys.stdin:
         "probe never reported blocked state + foreground to hc"
     );
 
-    // Use short snooze window (400 ms) so Remind-later firing is verified end-to-end.
-    // SAFETY: test runs in isolated process; SIGO_INBOX_SNOOZE_MS is read once at store init.
-    unsafe {
-        std::env::set_var("SIGO_INBOX_SNOOZE_MS", "400");
-    }
-
-    let StartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.1.0-test".to_owned(),
         host: "cli".to_owned(),
@@ -281,6 +273,8 @@ for line in sys.stdin:
             sockets: vec![hc_socket.clone()],
         },
         handoff_path: None,
+        // Short enough to verify end to end that Remind later fires.
+        inbox_snooze_ms: 400,
         replica_credential_reader: None,
     })
     .await
@@ -300,7 +294,7 @@ for line in sys.stdin:
             .expect("timed out waiting for early push stream")
             .expect("missing early push stream");
     assert_eq!(push_stream.stream_id(), 2);
-    assert_eq!(push_stream.header().method, METHOD_INBOX_STREAM);
+    assert_eq!(push_stream.header().method, inbox_methods::STREAM_INBOX);
     assert_eq!(push_stream.header().trace_id, "early-subscribe");
 
     let first_frame: StreamInboxResponse =
@@ -315,7 +309,11 @@ for line in sys.stdin:
             let found = snap
                 .entries
                 .iter()
-                .find(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+                .find(|e| {
+                    e.reference
+                        .as_ref()
+                        .is_some_and(|r| r.terminal_id == address)
+                })
                 .cloned();
             found.unwrap_or_else(|| {
                 let hc_get = run_hc(&hc, &root, &hc_socket, &["get", &address, "--json"]);
@@ -326,32 +324,28 @@ for line in sys.stdin:
         }
         other => panic!("expected Snapshot, got {other:?}"),
     };
-    assert_eq!(first_entry.group, InboxGroup::Attention as i32);
-    assert_eq!(first_entry.state, AgentState::Blocked as i32);
+    assert_eq!(first_entry.group, InboxGroup::NeedsYou as i32);
+    assert_eq!(first_entry.state, AgentState::NeedsYou as i32);
     assert!(!first_entry.mark.as_ref().unwrap().read);
 
     // 2. GetInbox unary returns the same entry, and StreamInbox resume with unchanged cursor emits `resumed`.
     let get_resp: GetInboxResponse = early_client
         .unary(
-            METHOD_INBOX_GET,
+            inbox_methods::GET_INBOX,
             &GetInboxRequest {},
             RpcCallOptions::default(),
         )
         .await
         .expect("GetInbox");
-    assert!(
-        get_resp
-            .inbox
+    assert!(get_resp.inbox.as_ref().unwrap().entries.iter().any(|e| {
+        e.reference
             .as_ref()
-            .unwrap()
-            .entries
-            .iter()
-            .any(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
-    );
+            .is_some_and(|r| r.terminal_id == address)
+    }));
 
     let mut resumed_call = early_client
         .server_stream_bytes(
-            METHOD_INBOX_STREAM,
+            inbox_methods::STREAM_INBOX,
             prost::Message::encode_to_vec(&StreamInboxRequest {
                 resume_cursor: Some(first_cursor),
                 enable_resume: true,
@@ -385,7 +379,7 @@ for line in sys.stdin:
     };
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Read as i32,
                 entry: Some(entry_id.clone()),
@@ -396,7 +390,7 @@ for line in sys.stdin:
         .expect("MarkInbox read");
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Snooze as i32,
                 entry: Some(entry_id.clone()),
@@ -419,7 +413,7 @@ for line in sys.stdin:
             && entry
                 .reference
                 .as_ref()
-                .is_some_and(|r| r.address == address)
+                .is_some_and(|r| r.terminal_id == address)
         {
             let mark = entry.mark.unwrap();
             if mark.has_snoozed_until {
@@ -439,7 +433,7 @@ for line in sys.stdin:
     // 4. Pin via MarkInbox writes `herdr.pinned=1` to real herdr-core, and Unpin removes it.
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Pin as i32,
                 entry: Some(entry_id.clone()),
@@ -459,7 +453,7 @@ for line in sys.stdin:
 
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Unpin as i32,
                 entry: Some(entry_id),
@@ -483,7 +477,7 @@ for line in sys.stdin:
     for _ in 0..40 {
         let snap: GetInboxResponse = early_client
             .unary(
-                METHOD_INBOX_GET,
+                inbox_methods::GET_INBOX,
                 &GetInboxRequest {},
                 RpcCallOptions::default(),
             )
@@ -492,9 +486,11 @@ for line in sys.stdin:
         if let Some(found) = snap
             .inbox
             .and_then(|i| {
-                i.entries
-                    .into_iter()
-                    .find(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+                i.entries.into_iter().find(|e| {
+                    e.reference
+                        .as_ref()
+                        .is_some_and(|r| r.terminal_id == address)
+                })
             })
             .filter(|e| e.state == AgentState::Done as i32 && e.group == InboxGroup::Done as i32)
         {
@@ -506,7 +502,7 @@ for line in sys.stdin:
     let done_entry = done_entry.expect("probe transitioned to done");
     let _: MarkInboxResponse = early_client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Read as i32,
                 entry: Some(InboxEntryIdentity {
@@ -535,8 +531,8 @@ for line in sys.stdin:
         Some(done_entry.turn.to_string().as_str())
     );
 
-    // Unused import check guard for AgentTerminalRef
-    let _ref_check: Option<AgentTerminalRef> = done_entry.reference;
+    // Unused import check guard for TerminalRef
+    let _ref_check: Option<TerminalRef> = done_entry.reference;
 
     early_session.close("test done");
     daemon.stop().await;
@@ -612,7 +608,7 @@ for line in sys.stdin:
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    let StartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.1.0-test".to_owned(),
         host: "cli".to_owned(),
@@ -623,6 +619,7 @@ for line in sys.stdin:
             sockets: vec![hc_socket.clone()],
         },
         handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: None,
     })
     .await
@@ -658,7 +655,7 @@ for line in sys.stdin:
         for _ in 0..60 {
             let resp: GetInboxResponse = client
                 .unary(
-                    METHOD_INBOX_GET,
+                    inbox_methods::GET_INBOX,
                     &GetInboxRequest {},
                     RpcCallOptions::default(),
                 )
@@ -667,9 +664,11 @@ for line in sys.stdin:
             if let Some(entry) = resp
                 .inbox
                 .and_then(|i| {
-                    i.entries
-                        .into_iter()
-                        .find(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+                    i.entries.into_iter().find(|e| {
+                        e.reference
+                            .as_ref()
+                            .is_some_and(|r| r.terminal_id == address)
+                    })
                 })
                 .filter(|e| pred(e))
             {
@@ -736,7 +735,7 @@ for line in sys.stdin:
     };
     let _: MarkInboxResponse = client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Unread as i32,
                 entry: Some(done_id.clone()),
@@ -765,7 +764,7 @@ for line in sys.stdin:
     // 6. Blocked (`Needs you`) read stays in Environment SQLite and does NOT overwrite `herdr.seen`.
     run_hc(&hc, &root, &hc_socket, &["keys", &address, "b", "enter"]);
     let blocked_entry = wait_entry(&client, &address, |e| {
-        e.state == AgentState::Blocked as i32 && e.group == InboxGroup::Attention as i32
+        e.state == AgentState::NeedsYou as i32 && e.group == InboxGroup::NeedsYou as i32
     })
     .await;
     let seen_before_blocked_read = serde_json::from_str::<serde_json::Value>(&run_hc(
@@ -788,7 +787,7 @@ for line in sys.stdin:
     };
     let _: MarkInboxResponse = client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Read as i32,
                 entry: Some(blocked_id.clone()),
@@ -798,7 +797,7 @@ for line in sys.stdin:
         .await
         .expect("MarkInbox read blocked");
     let read_blocked = wait_entry(&client, &address, |e| {
-        e.state == AgentState::Blocked as i32 && e.mark.as_ref().is_some_and(|m| m.read)
+        e.state == AgentState::NeedsYou as i32 && e.mark.as_ref().is_some_and(|m| m.read)
     })
     .await;
     assert!(read_blocked.mark.as_ref().unwrap().read);
@@ -829,16 +828,18 @@ for line in sys.stdin:
     for _ in 0..60 {
         let resp: GetInboxResponse = client
             .unary(
-                METHOD_INBOX_GET,
+                inbox_methods::GET_INBOX,
                 &GetInboxRequest {},
                 RpcCallOptions::default(),
             )
             .await
             .expect("GetInbox after exit");
         let still_present = resp.inbox.is_some_and(|i| {
-            i.entries
-                .iter()
-                .any(|e| e.reference.as_ref().is_some_and(|r| r.address == address))
+            i.entries.iter().any(|e| {
+                e.reference
+                    .as_ref()
+                    .is_some_and(|r| r.terminal_id == address)
+            })
         });
         if !still_present {
             break;
@@ -847,17 +848,20 @@ for line in sys.stdin:
     }
     let after_exit: GetInboxResponse = client
         .unary(
-            METHOD_INBOX_GET,
+            inbox_methods::GET_INBOX,
             &GetInboxRequest {},
             RpcCallOptions::default(),
         )
         .await
         .expect("GetInbox after exit final");
     assert!(
-        after_exit.inbox.as_ref().is_none_or(|i| i
-            .entries
-            .iter()
-            .all(|e| e.reference.as_ref().is_none_or(|r| r.address != address))),
+        after_exit
+            .inbox
+            .as_ref()
+            .is_none_or(|i| i.entries.iter().all(|e| e
+                .reference
+                .as_ref()
+                .is_none_or(|r| r.terminal_id != address))),
         "finished terminal must not appear in Inbox even with herdr.pinned=1"
     );
 
@@ -875,7 +879,7 @@ for line in sys.stdin:
         .output();
     let _: MarkInboxResponse = client
         .unary(
-            METHOD_INBOX_MARK,
+            inbox_methods::MARK_INBOX,
             &MarkInboxRequest {
                 action: InboxMarkAction::Pin as i32,
                 entry: Some(blocked_id),

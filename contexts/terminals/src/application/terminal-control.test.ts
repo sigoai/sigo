@@ -7,7 +7,7 @@ import { TerminalControl } from "./terminal-control.ts";
 
 // Unreachable core, protocol mismatch, or missing terminal count as "unavailable"; all other exceptions are bugs in this layer and must bubble rather than being swallowed as "unavailable".
 
-const REFERENCE = { environmentId: "env-1", coreId: "core-1", address: "t1" };
+const REFERENCE = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
 const GRID = { cols: 80, rows: 24 };
 const ME = { kind: "computer" } as const;
 

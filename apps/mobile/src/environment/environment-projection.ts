@@ -22,7 +22,7 @@ export function useEnvironmentProjection(
   connection: EnvironmentConnection,
   active: boolean,
   networkEpoch = 0,
-  reference?: { coreId: string; address: string },
+  reference?: { coreId: string; terminalId: string },
   loadOffline = false,
 ): {
   state: MobileEnvironmentProjectionState;
@@ -36,7 +36,7 @@ export function useEnvironmentProjection(
     topology: reference !== undefined,
     selector: useShallow(toMobileProjection),
   });
-  const terminal = useEnvironmentTerminal(store, reference?.coreId, reference?.address, active);
+  const terminal = useEnvironmentTerminal(store, reference?.coreId, reference?.terminalId, active);
 
   useEffect(() => {
     if (active && networkEpoch !== 0) store.reconnect();

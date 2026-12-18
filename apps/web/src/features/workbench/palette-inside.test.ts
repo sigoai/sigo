@@ -48,10 +48,10 @@ function source(extra: Partial<SpaceTabsSource> = {}): SpaceTabsSource {
     coreId: "core-1",
     space,
     terminals: [
-      { address: "t1", title: "claude" },
-      { address: "t2", title: "codex" },
+      { terminalId: "t1", title: "claude" },
+      { terminalId: "t2", title: "codex" },
       {
-        address: "t3",
+        terminalId: "t3",
         title: "pnpm dev",
         cwd: "/Users/me/repos/github/sigoai/sigo",
         program: { key: "node", name: "node", agent: false },

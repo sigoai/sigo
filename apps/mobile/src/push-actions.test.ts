@@ -14,7 +14,7 @@ import {
 } from "./push-actions.ts";
 
 const request = (address: string, turn = 1): InboxRequest => ({
-  reference: { environmentId: "mac", coreId: "core", address },
+  reference: { environmentId: "mac", coreId: "core", terminalId: address },
   createdAt: 1,
   turn,
   blockedAt: 10,
@@ -37,7 +37,7 @@ function entry(asked: InboxRequest): InboxEntry {
   return {
     reference: asked.reference,
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title: "agent",
     agent: null,
     kind: "question",

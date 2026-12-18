@@ -3,7 +3,7 @@
 # Component · DeskSettingsNav settings nav (DeskSettingsNav)
 
 - Source: [DeskSettingsNav.dc.html](../DeskSettingsNav.dc.html)
-- Source hash: `sha256:5c991dfb134dc230`
+- Source hash: `sha256:2c1dfd2349d2d3c6`
 - Page title: Component · Settings nav
 - Group: Shared components
 - Preview size: 208 × 300
@@ -20,6 +20,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `signedIn` | boolean | true / false | true |
 | `platform` | enum | desktop / web | "desktop" |
 | `planTag` | enum | Free / Pro / Max | "Pro" |
+| `computerNotice` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -71,7 +72,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-row`, `--surface-card-dim`
+`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-row`, `--status-attention`, `--surface-card-dim`
 
 ## Structure
 
@@ -86,7 +87,10 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “Account”
     - if `{{signedIn}}` “{{planTag}}”
   - each `{{nav}}` as `n`
-    - a aria-current=“{{n.current}}” “{{n.name}}”
+    - a aria-current=“{{n.current}}”
+      - “{{n.name}}”
+      - if `{{n.notice}}`
+        - span role=“img” aria-label=“This computer needs attention”
 
 ## Copy
 
@@ -96,6 +100,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “{{accountName}}, Account”
 - “Z”
 - “Account”
+- “This computer needs attention”
 
 ### Script (default data and state-switched copy)
 

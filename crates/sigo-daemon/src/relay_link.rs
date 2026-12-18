@@ -5,12 +5,15 @@
 //! stays off the daemon start-to-`hello` hot path. Completely dormant (zero timers, zero wakeups)
 //! when the computer is not linked to an account.
 
+use sigo_types::secret::SecretBytes;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI32, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+#[cfg(unix)]
+use sigo_platform::net::{InterfaceAddress, NetworkMonitor, SystemNetworkMonitor};
 use sigo_protocol::environment::v1::{DegradedCapabilityCode, RelayHealthState};
 use sigo_service_client::environments::EnvironmentLinkStatusRequest;
 use sigo_service_client::relay::{
@@ -22,22 +25,24 @@ use sigo_service_client::webhooks::{
     RELAY_WEBHOOK_ACK, RELAY_WEBHOOK_DELIVER, RELAY_WEBHOOK_DRAIN,
 };
 use sigo_service_client::{ServiceClient, ServiceOrigin};
-use sigo_store::open_query_only_existing;
-use tokio::sync::{Notify, mpsc, watch};
+use sigo_types::sync::MutexExt;
+use sigo_types::time::{Clock, SystemClock};
+use tokio::sync::{Notify, mpsc};
+use tokio::task::JoinSet;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::computer::mark_account_link_unlinked_cas;
-use crate::health::now_unix_ms;
 use crate::live_preview::{
     PreviewProxyRequest, PreviewProxyResponse, RELAY_PREVIEW_REQUEST, RELAY_PREVIEW_RESPONSE,
 };
 use crate::relay_responder::{
-    accept_relay_channel, load_or_rotate_channel_keys, relay_data_channel_to_carrier,
+    accept_relay_channel_with_token, load_or_rotate_channel_keys, relay_data_channel_to_carrier,
 };
-use crate::rpc_server::DaemonRpcState;
+use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
+use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 
-const ENVIRONMENT_DB_FILE: &str = "environment.sqlite";
-const ACCESS_DB_FILE: &str = "access.sqlite";
 const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const CHANNEL_KEY_RETRY_INTERVAL: Duration = Duration::from_secs(60);
 const LINK_POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
@@ -78,7 +83,7 @@ pub struct LinkedEnvironmentSnapshot {
     pub account_id: String,
     pub linked_at: i64,
     pub unlinked_at: Option<i64>,
-    pub identity_pkcs8: Option<Vec<u8>>,
+    pub identity_pkcs8: Option<SecretBytes>,
     pub trusted_devices: u32,
 }
 
@@ -157,84 +162,39 @@ impl RelayState {
 /// files are readable without mutating the database.
 pub fn read_environment_snapshot(
     state_dir: &Path,
-) -> Result<Option<LinkedEnvironmentSnapshot>, String> {
-    let db_path = state_dir.join(ENVIRONMENT_DB_FILE);
-    if !db_path.exists() {
-        return Ok(None);
-    }
-    let conn = open_query_only_existing(&db_path, -1024, Duration::from_secs(2))
-        .map_err(|err| err.to_string())?;
-
-    let link = conn
-        .query_row(
-            "SELECT environment.id, service, account_id, linked_at, unlinked_at
-             FROM environment JOIN account_link USING (singleton)
-             WHERE singleton = 1",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-        )
-        .ok();
-    let Some((environment_id, service_origin, account_id, linked_at, unlinked_at)) = link else {
+) -> Result<Option<LinkedEnvironmentSnapshot>, EnvironmentStoreError> {
+    let Some(snapshot) = EnvironmentStore::new(state_dir).read_link_snapshot()? else {
         return Ok(None);
     };
-
-    let identity_pkcs8: Option<Vec<u8>> = conn
-        .query_row(
-            "SELECT secret FROM relay_identity WHERE singleton = 1",
-            [],
-            |r| r.get(0),
-        )
-        .ok();
-
-    let trusted_devices = read_trusted_device_count(state_dir, &conn);
+    let trusted_devices = read_trusted_device_count(state_dir);
 
     Ok(Some(LinkedEnvironmentSnapshot {
-        environment_id,
-        service_origin,
-        account_id,
-        linked_at,
-        unlinked_at,
-        identity_pkcs8,
+        environment_id: snapshot.environment_id,
+        service_origin: snapshot.service_origin,
+        account_id: snapshot.account_id,
+        linked_at: snapshot.linked_at,
+        unlinked_at: snapshot.unlinked_at,
+        identity_pkcs8: snapshot.identity_pkcs8,
         trusted_devices,
     }))
 }
 
-fn read_trusted_device_count(state_dir: &Path, env_conn: &rusqlite::Connection) -> u32 {
-    let access_path = state_dir.join(ACCESS_DB_FILE);
-    if access_path.exists()
-        && let Ok(conn) = open_query_only_existing(&access_path, -1024, Duration::from_millis(500))
-        && let Ok(count) =
-            conn.query_row("SELECT COUNT(*) FROM devices", [], |r| r.get::<_, u32>(0))
-    {
-        return count;
-    }
-    env_conn
-        .query_row(
-            "SELECT COUNT(*) FROM trusted_devices WHERE revoked_at IS NULL",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap_or(0)
+fn read_trusted_device_count(state_dir: &Path) -> u32 {
+    sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir)).trusted_device_count()
 }
 
-/// Spawns the supervised Relay host connector, account link poller, and Noise NK tunnel acceptor.
-///
-/// Strictly dormant (zero timers, zero wakeups, zero `aws-lc-rs` init) when the computer is not
-/// linked to an account; wakes immediately when `relay_state.notify_link_changed()` is called.
-pub fn spawn_relay_supervisor(rpc_state: Arc<DaemonRpcState>, shutdown: watch::Receiver<bool>) {
-    spawn_relay_supervisor_with_timing(rpc_state, RelayTimingConfig::default(), shutdown);
-}
-
-/// Variant of [`spawn_relay_supervisor`] accepting custom [`RelayTimingConfig`] for deterministic
-/// wake/reconnect integration tests and benchmarks.
-pub fn spawn_relay_supervisor_with_timing(
-    rpc_state: Arc<DaemonRpcState>,
+/// Spawns the supervised Relay host connector under `relay_token` (`daemon_token ->
+/// relay_subsystem_token -> session_token -> rpc_call_token`) tracked in `tracker`.
+pub fn spawn_relay_supervisor_tracked(
+    router: Arc<DaemonRouter>,
     timing: RelayTimingConfig,
-    mut shutdown: watch::Receiver<bool>,
+    relay_token: CancellationToken,
+    tracker: &TaskTracker,
 ) {
-    tokio::spawn(async move {
+    let rpc_state = Arc::clone(router.host());
+    tracker.spawn(async move {
         loop {
-            if *shutdown.borrow() {
+            if relay_token.is_cancelled() {
                 break;
             }
 
@@ -246,8 +206,9 @@ pub fn spawn_relay_supervisor_with_timing(
                     rpc_state.supervision.recover("environment_store");
                     // Completely dormant while unlinked: wait only for explicit link refresh or shutdown.
                     tokio::select! {
+                        biased;
+                        () = relay_token.cancelled() => break,
                         _ = rpc_state.relay_state.link_notify.notified() => continue,
-                        _ = shutdown.wait_for(|&v| v) => break,
                     }
                 }
                 Err(err) => {
@@ -259,8 +220,9 @@ pub fn spawn_relay_supervisor_with_timing(
                         "sigo doctor",
                     );
                     tokio::select! {
+                        biased;
+                        () = relay_token.cancelled() => break,
                         _ = rpc_state.relay_state.link_notify.notified() => continue,
-                        _ = shutdown.wait_for(|&v| v) => break,
                     }
                 }
             };
@@ -276,8 +238,9 @@ pub fn spawn_relay_supervisor_with_timing(
                     "sigo computer link",
                 );
                 tokio::select! {
+                    biased;
+                    () = relay_token.cancelled() => break,
                     _ = rpc_state.relay_state.link_notify.notified() => continue,
-                    _ = shutdown.wait_for(|&v| v) => break,
                 }
             };
 
@@ -292,13 +255,14 @@ pub fn spawn_relay_supervisor_with_timing(
                         "sigo computer link",
                     );
                     tokio::select! {
+                        biased;
+                        () = relay_token.cancelled() => break,
                         _ = rpc_state.relay_state.link_notify.notified() => continue,
-                        _ = shutdown.wait_for(|&v| v) => break,
                     }
                 }
             };
 
-            let signer = match EnvironmentSigner::from_pkcs8(&pkcs8) {
+            let signer = match EnvironmentSigner::from_pkcs8(pkcs8.expose_secret()) {
                 Ok(signer) => Arc::new(signer),
                 Err(err) => {
                     rpc_state.relay_state.set(RelayHealthState::Disconnected);
@@ -309,19 +273,20 @@ pub fn spawn_relay_supervisor_with_timing(
                         "sigo computer link",
                     );
                     tokio::select! {
+                        biased;
+                        () = relay_token.cancelled() => break,
                         _ = rpc_state.relay_state.link_notify.notified() => continue,
-                        _ = shutdown.wait_for(|&v| v) => break,
                     }
                 }
             };
 
             run_linked_relay_loop(
-                Arc::clone(&rpc_state),
+                &router,
                 snapshot,
                 service_origin,
                 signer,
                 &timing,
-                &mut shutdown,
+                &relay_token,
             )
             .await;
         }
@@ -335,13 +300,14 @@ pub fn spawn_relay_supervisor_with_timing(
 /// - Maintains the authenticated `sigo-v2` Relay control socket with fast wake/network-change reconnect
 ///   and Noise NK + mux data tunnel termination.
 async fn run_linked_relay_loop(
-    rpc_state: Arc<DaemonRpcState>,
+    router: &Arc<DaemonRouter>,
     snapshot: LinkedEnvironmentSnapshot,
     service_origin: ServiceOrigin,
     signer: Arc<EnvironmentSigner>,
     timing: &RelayTimingConfig,
-    shutdown: &mut watch::Receiver<bool>,
+    relay_token: &CancellationToken,
 ) {
+    let rpc_state = router.host();
     let client = match ServiceClient::with_timeout(service_origin.clone(), timing.connect_timeout) {
         Ok(c) => c,
         Err(err) => {
@@ -353,32 +319,34 @@ async fn run_linked_relay_loop(
                 "sigo daemon logs",
             );
             tokio::select! {
+                biased;
+                () = relay_token.cancelled() => {}
                 _ = tokio::time::sleep(timing.max_reconnect_delay) => {}
                 _ = rpc_state.relay_state.link_notify.notified() => {}
-                _ = shutdown.wait_for(|&v| v) => {}
             }
             return;
         }
     };
 
     // Confirm the Account link is still live on the Service before connecting to Relay.
-    if verify_link_removed(&rpc_state.state_dir, &client, &snapshot, shutdown).await {
+    if verify_link_removed(&rpc_state.state_dir, &client, &snapshot, relay_token).await {
         rpc_state.relay_state.set(RelayHealthState::Unconfigured);
         rpc_state.supervision.recover("relay");
         return;
     }
-    if *shutdown.borrow() {
+    if relay_token.is_cancelled() {
         return;
     }
 
     // Spawn channel key certificate publisher/rotator scoped to this link generation.
-    let (link_stop_tx, link_stop_rx) = watch::channel(false);
-    let pub_task = tokio::spawn(publish_channel_keys_loop(
+    let link_token = relay_token.child_token();
+    let link_tracker = TaskTracker::new();
+    link_tracker.spawn(publish_channel_keys_loop(
         rpc_state.state_dir.clone(),
         snapshot.environment_id.clone(),
         Arc::clone(&signer),
         client.clone(),
-        link_stop_rx.clone(),
+        link_token.clone(),
     ));
 
     rpc_state.relay_state.set(RelayHealthState::Disconnected);
@@ -386,7 +354,7 @@ async fn run_linked_relay_loop(
     let mut cached_relay_origin: Option<ServiceOrigin> = None;
 
     loop {
-        if *shutdown.borrow() {
+        if link_token.is_cancelled() {
             break;
         }
         // Re-check local sqlite link state before each connect attempt.
@@ -395,17 +363,17 @@ async fn run_linked_relay_loop(
         }
 
         let outcome = connect_and_hold(
-            &rpc_state,
+            router,
             &client,
             &snapshot,
             Arc::clone(&signer),
             &mut cached_relay_origin,
             timing,
-            shutdown,
+            &link_token,
         )
         .await;
 
-        if *shutdown.borrow() {
+        if link_token.is_cancelled() {
             break;
         }
 
@@ -441,12 +409,14 @@ async fn run_linked_relay_loop(
                 );
 
                 // Check whether the disconnect happened because the Computer was unlinked remotely.
-                if verify_link_removed(&rpc_state.state_dir, &client, &snapshot, shutdown).await {
+                if verify_link_removed(&rpc_state.state_dir, &client, &snapshot, &link_token).await
+                {
                     rpc_state.relay_state.set(RelayHealthState::Unconfigured);
                     rpc_state.supervision.recover("relay");
                     break;
                 }
-                if *shutdown.borrow() || !link_still_matches(&rpc_state.state_dir, &snapshot) {
+                if link_token.is_cancelled() || !link_still_matches(&rpc_state.state_dir, &snapshot)
+                {
                     break;
                 }
 
@@ -454,6 +424,8 @@ async fn run_linked_relay_loop(
                     backoff = timing.initial_reconnect_delay;
                 }
                 tokio::select! {
+                    biased;
+                    () = link_token.cancelled() => break,
                     _ = tokio::time::sleep(backoff) => {}
                     _ = rpc_state.relay_state.wake_notify.notified() => {
                         backoff = timing.initial_reconnect_delay;
@@ -466,15 +438,15 @@ async fn run_linked_relay_loop(
                         backoff = timing.initial_reconnect_delay;
                         continue;
                     }
-                    _ = shutdown.wait_for(|&v| v) => break,
                 }
                 backoff = (backoff * 2).min(timing.max_reconnect_delay);
             }
         }
     }
 
-    let _ = link_stop_tx.send(true);
-    pub_task.abort();
+    link_token.cancel();
+    link_tracker.close();
+    link_tracker.wait().await;
 }
 
 enum HoldOutcome {
@@ -501,7 +473,7 @@ async fn verify_link_removed(
     state_dir: &Path,
     client: &ServiceClient,
     snapshot: &LinkedEnvironmentSnapshot,
-    shutdown: &mut watch::Receiver<bool>,
+    cancel: &CancellationToken,
 ) -> bool {
     let req = EnvironmentLinkStatusRequest {
         environment_id: snapshot.environment_id.clone(),
@@ -510,8 +482,9 @@ async fn verify_link_removed(
         public_key: None,
     };
     let res = tokio::select! {
+        biased;
+        () = cancel.cancelled() => return false,
         res = client.environment_link_status(&req) => res,
-        _ = shutdown.wait_for(|&v| v) => return false,
     };
     match res {
         Ok(status) if !status.linked => {
@@ -524,7 +497,7 @@ async fn verify_link_removed(
                 &snapshot.service_origin,
                 &snapshot.account_id,
                 snapshot.linked_at,
-                now_unix_ms(),
+                SystemClock.now().0,
             );
             true
         }
@@ -537,17 +510,18 @@ async fn publish_channel_keys_loop(
     environment_id: String,
     identity: Arc<EnvironmentSigner>,
     client: ServiceClient,
-    mut stop_rx: watch::Receiver<bool>,
+    link_token: CancellationToken,
 ) {
     loop {
-        if *stop_rx.borrow() {
+        if link_token.is_cancelled() {
             break;
         }
         let next_wait = match load_or_rotate_channel_keys(&state_dir, &environment_id, &identity) {
             Ok(keys) => {
                 let publish_res = tokio::select! {
+                    biased;
+                    () = link_token.cancelled() => None,
                     res = client.rotate_channel_key(&environment_id, &keys.current.certificate) => Some(res),
-                    _ = stop_rx.wait_for(|&v| v) => None,
                 };
                 match publish_res {
                     None => break,
@@ -564,27 +538,30 @@ async fn publish_channel_keys_loop(
             }
         };
         tokio::select! {
+            biased;
+            () = link_token.cancelled() => break,
             _ = tokio::time::sleep(next_wait) => {}
-            _ = stop_rx.wait_for(|&v| v) => break,
         }
     }
 }
 
 async fn connect_and_hold(
-    rpc_state: &Arc<DaemonRpcState>,
+    router: &Arc<DaemonRouter>,
     client: &ServiceClient,
     snapshot: &LinkedEnvironmentSnapshot,
     signer: Arc<EnvironmentSigner>,
     cached_relay_origin: &mut Option<ServiceOrigin>,
     timing: &RelayTimingConfig,
-    shutdown: &mut watch::Receiver<bool>,
+    link_token: &CancellationToken,
 ) -> HoldOutcome {
+    let rpc_state = router.host();
     // Resolve Relay origin via Service discovery (ADR-0040); fall back to cached origin only if
     // discovery succeeds we refresh it so a moved Relay is always picked up.
     let relay_origin = match tokio::select! {
+        biased;
+        () = link_token.cancelled() => return HoldOutcome::LinkChanged,
         res = tokio::time::timeout(timing.connect_timeout, client.discover()) => res,
         _ = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
-        _ = shutdown.wait_for(|&v| v) => return HoldOutcome::LinkChanged,
     } {
         Ok(Ok(meta)) => match ServiceOrigin::parse(&meta.relay) {
             Ok(origin) => {
@@ -617,12 +594,13 @@ async fn connect_and_hold(
     };
 
     let mut conn = match tokio::select! {
+        biased;
+        () = link_token.cancelled() => return HoldOutcome::LinkChanged,
         res = tokio::time::timeout(
             timing.connect_timeout,
             RelayHostConnection::connect(&relay_origin, &snapshot.environment_id, &signer, false),
         ) => res,
         _ = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
-        _ = shutdown.wait_for(|&v| v) => return HoldOutcome::LinkChanged,
     } {
         Ok(Ok(conn)) => conn,
         Ok(Err(err)) => {
@@ -651,7 +629,8 @@ async fn connect_and_hold(
         "Host daemon registered with Relay"
     );
 
-    let (conn_disc_tx, conn_disc_rx) = watch::channel(false);
+    let conn_token = link_token.child_token();
+    let mut conn_tasks: JoinSet<()> = JoinSet::new();
     let (webhook_ack_tx, mut webhook_ack_rx) = mpsc::unbounded_channel::<String>();
     let active_tunnels: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
 
@@ -665,8 +644,13 @@ async fn connect_and_hold(
             };
         }
         let runtime = rpc_state.runtime.clone();
-        tokio::spawn(async move {
-            let _ = runtime.sync_relay_webhooks().await;
+        let sync_token = conn_token.clone();
+        conn_tasks.spawn(async move {
+            tokio::select! {
+                biased;
+                () = sync_token.cancelled() => {}
+                _ = runtime.sync_relay_webhooks() => {}
+            }
         });
     }
 
@@ -690,23 +674,21 @@ async fn connect_and_hold(
 
     let mut last_mono = Instant::now();
     let mut last_wall = SystemTime::now();
-    let mut last_ifaces = snapshot_network_interfaces();
+    let mut last_ifaces = network_addresses();
     let mut pending_ping: Option<(Instant, tokio::time::Instant)> = None;
 
-    let mut loop_shutdown = shutdown.clone();
     let outcome = loop {
-        if *loop_shutdown.borrow() {
+        if conn_token.is_cancelled() {
             let _ = conn.close().await;
             break HoldOutcome::LinkChanged;
         }
+        while conn_tasks.try_join_next().is_some() {}
         let pong_deadline = pending_ping.map(|(_, d)| d);
         tokio::select! {
             biased;
-            changed = loop_shutdown.changed() => {
-                if changed.is_err() || *loop_shutdown.borrow() {
-                    let _ = conn.close().await;
-                    break HoldOutcome::LinkChanged;
-                }
+            () = conn_token.cancelled() => {
+                let _ = conn.close().await;
+                break HoldOutcome::LinkChanged;
             }
             _ = rpc_state.relay_state.link_notify.notified() => {
                 if !link_still_matches(&rpc_state.state_dir, snapshot) {
@@ -758,41 +740,48 @@ async fn connect_and_hold(
                     }
                     Ok(RelayControlEvent::Pool(ticket)) => {
                         spawn_relay_data_tunnel(
+                            &mut conn_tasks,
                             &active_tunnels,
                             relay_origin.clone(),
                             snapshot.environment_id.clone(),
                             ticket,
                             true,
-                            Arc::clone(rpc_state),
+                            Arc::clone(router),
                             Arc::clone(&signer),
-                            conn_disc_rx.clone(),
+                            conn_token.child_token(),
                         );
                     }
                     Ok(RelayControlEvent::Dial(ticket)) => {
                         spawn_relay_data_tunnel(
+                            &mut conn_tasks,
                             &active_tunnels,
                             relay_origin.clone(),
                             snapshot.environment_id.clone(),
                             ticket,
                             false,
-                            Arc::clone(rpc_state),
+                            Arc::clone(router),
                             Arc::clone(&signer),
-                            conn_disc_rx.clone(),
+                            conn_token.child_token(),
                         );
                     }
                     Ok(RelayControlEvent::Text(text)) => {
                         if let Some(raw_json) = text.strip_prefix(RELAY_PREVIEW_REQUEST) {
                             if let Ok(req) = serde_json::from_str::<PreviewProxyRequest>(raw_json) {
                                 let broker = rpc_state.runtime.live_preview().clone();
-                                let access = rpc_state.access.clone();
                                 let ctrl_tx = webhook_ack_tx.clone();
-                                tokio::spawn(async move {
-                                    let resp: PreviewProxyResponse = broker
-                                        .handle_tunneled_request(req, Some(&access))
-                                        .await;
-                                    if let Ok(encoded) = serde_json::to_string(&resp) {
-                                        let _ = ctrl_tx
-                                            .send(format!("{RELAY_PREVIEW_RESPONSE}{encoded}"));
+                                let task_token = conn_token.child_token();
+                                conn_tasks.spawn(async move {
+                                    tokio::select! {
+                                        biased;
+                                        () = task_token.cancelled() => {}
+                                        resp = broker.handle_tunneled_request(req) => {
+                                            let resp: PreviewProxyResponse = resp;
+                                            if let Ok(encoded) = serde_json::to_string(&resp) {
+                                                let _ = ctrl_tx.send(format!(
+                                                    "{RELAY_PREVIEW_RESPONSE}{encoded}"
+                                                ));
+                                            }
+                                        }
                                     }
                                 });
                             }
@@ -800,20 +789,25 @@ async fn connect_and_hold(
                             let payload = raw_json.to_owned();
                             let runtime = rpc_state.runtime.clone();
                             let ack_tx = webhook_ack_tx.clone();
-                            tokio::spawn(async move {
-                                match runtime.deliver_relay_webhook(&payload).await {
-                                    Ok(res) if res.ack && is_relay_id(&res.delivery_id) => {
-                                        let _ = ack_tx.send(format!(
-                                            "{RELAY_WEBHOOK_ACK}{}",
-                                            res.delivery_id
-                                        ));
-                                    }
-                                    Ok(_) => {}
-                                    Err(err) => {
-                                        tracing::warn!(
-                                            error = %err.message,
-                                            "Relay webhook delivery deferred; leaving unacked for retry"
-                                        );
+                            let task_token = conn_token.child_token();
+                            conn_tasks.spawn(async move {
+                                tokio::select! {
+                                    biased;
+                                    () = task_token.cancelled() => {}
+                                    res = runtime.deliver_relay_webhook(&payload) => match res {
+                                        Ok(res) if res.ack && is_relay_id(&res.delivery_id) => {
+                                            let _ = ack_tx.send(format!(
+                                                "{RELAY_WEBHOOK_ACK}{}",
+                                                res.delivery_id
+                                            ));
+                                        }
+                                        Ok(_) => {}
+                                        Err(err) => {
+                                            tracing::warn!(
+                                                error = %err.message,
+                                                "Relay webhook delivery deferred; leaving unacked for retry"
+                                            );
+                                        }
                                     }
                                 }
                             });
@@ -858,7 +852,7 @@ async fn connect_and_hold(
                 last_mono = now_mono;
                 last_wall = now_wall;
 
-                let current_ifaces = snapshot_network_interfaces();
+                let current_ifaces = network_addresses();
                 let network_changed = current_ifaces != last_ifaces;
                 last_ifaces = current_ifaces;
 
@@ -876,7 +870,7 @@ async fn connect_and_hold(
                 }
             }
             _ = link_poll_tick.tick() => {
-                if verify_link_removed(&rpc_state.state_dir, client, snapshot, shutdown).await {
+                if verify_link_removed(&rpc_state.state_dir, client, snapshot, &conn_token).await {
                     let _ = conn.close().await;
                     break HoldOutcome::UnlinkedRemotely;
                 }
@@ -884,27 +878,32 @@ async fn connect_and_hold(
         }
     };
 
-    // Abort every open pooled/paired data tunnel and Noise NK session tied to this control socket.
-    let _ = conn_disc_tx.send(true);
+    // Cancel every open pooled/paired data tunnel and Noise NK session tied to this control socket,
+    // then wait for the connection JoinSet to drain cleanly.
+    conn_token.cancel();
+    while let Some(res) = conn_tasks.join_next().await {
+        let _ = res;
+    }
     outcome
 }
 
 #[allow(clippy::too_many_arguments)]
 fn spawn_relay_data_tunnel(
+    tasks: &mut JoinSet<()>,
     active_tunnels: &Arc<Mutex<HashSet<String>>>,
     relay_origin: ServiceOrigin,
     environment_id: String,
     ticket: String,
     pooled: bool,
-    rpc_state: Arc<DaemonRpcState>,
+    router: Arc<DaemonRouter>,
     identity: Arc<EnvironmentSigner>,
-    mut conn_disc_rx: watch::Receiver<bool>,
+    session_token: CancellationToken,
 ) {
     if !is_relay_id(&ticket) {
         return;
     }
     {
-        let mut set = active_tunnels.lock().expect("tunnel set poisoned");
+        let mut set = active_tunnels.lock_unpoisoned();
         if set.contains(&ticket) || set.len() >= MAX_ACTIVE_TUNNELS {
             return;
         }
@@ -912,23 +911,21 @@ fn spawn_relay_data_tunnel(
     }
     let cleanup_set = Arc::clone(active_tunnels);
     let cleanup_ticket = ticket.clone();
-    tokio::spawn(async move {
+    tasks.spawn(async move {
         let mut data_channel = match tokio::select! {
+            biased;
+            () = session_token.cancelled() => {
+                cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
+                return;
+            }
             res = tokio::time::timeout(
                 Duration::from_millis(RELAY_V2_DIAL_TIMEOUT_MS),
                 RelayDataChannel::connect_host(&relay_origin, &environment_id, &ticket),
             ) => res,
-            _ = conn_disc_rx.wait_for(|&v| v) => {
-                cleanup_set.lock().expect("tunnel set poisoned").remove(&cleanup_ticket);
-                return;
-            }
         } {
             Ok(Ok(ch)) => ch,
             _ => {
-                cleanup_set
-                    .lock()
-                    .expect("tunnel set poisoned")
-                    .remove(&cleanup_ticket);
+                cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
                 return;
             }
         };
@@ -936,78 +933,35 @@ fn spawn_relay_data_tunnel(
         let dial_timeout = (!pooled).then_some(Duration::from_millis(RELAY_V2_DIAL_TIMEOUT_MS));
         let closer = data_channel.closer();
         let paired_ok = tokio::select! {
-            res = data_channel.wait_paired(dial_timeout) => res.is_ok(),
-            _ = conn_disc_rx.wait_for(|&v| v) => {
+            biased;
+            () = session_token.cancelled() => {
                 closer.close("relay control socket disconnected");
                 false
             }
+            res = data_channel.wait_paired(dial_timeout) => res.is_ok(),
         };
         if paired_ok && let Ok(carrier) = relay_data_channel_to_carrier(data_channel) {
-            accept_relay_channel(carrier, rpc_state, environment_id, identity, conn_disc_rx).await;
+            accept_relay_channel_with_token(
+                carrier,
+                router,
+                environment_id,
+                identity,
+                session_token,
+            )
+            .await;
         }
 
-        cleanup_set
-            .lock()
-            .expect("tunnel set poisoned")
-            .remove(&cleanup_ticket);
+        cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
     });
 }
 
-/// Pure-Rust Unix snapshot of active non-loopback IPv4/IPv6 interface addresses via `getifaddrs`.
-/// Used solely to detect network switches (Wi-Fi <-> Ethernet / VPN / hotspot) without extra crates
-/// or platform frameworks (keeps `otool -L` clean).
+/// Snapshot that changes when the computer switches networks (Wi-Fi, Ethernet, VPN, or hotspot).
 #[cfg(unix)]
-fn snapshot_network_interfaces() -> Vec<(String, Vec<u8>)> {
-    let mut out = Vec::new();
-    let mut addrs: *mut libc::ifaddrs = std::ptr::null_mut();
-    // SAFETY: `getifaddrs` initializes `addrs` on return 0 and requires matching `freeifaddrs`.
-    let rc = unsafe { libc::getifaddrs(&mut addrs) };
-    if rc != 0 || addrs.is_null() {
-        return out;
-    }
-
-    let mut cur = addrs;
-    while !cur.is_null() {
-        // SAFETY: `cur` walks the valid linked list returned by `getifaddrs`.
-        let ifa = unsafe { &*cur };
-        let flags = ifa.ifa_flags as i32;
-        let is_up = (flags & libc::IFF_UP) != 0;
-        let is_running = (flags & libc::IFF_RUNNING) != 0;
-        let is_loopback = (flags & libc::IFF_LOOPBACK) != 0;
-        if is_up && is_running && !is_loopback && !ifa.ifa_addr.is_null() && !ifa.ifa_name.is_null()
-        {
-            // SAFETY: `ifa_addr` is non-null and initialized by `getifaddrs`.
-            let family = i32::from(unsafe { (*ifa.ifa_addr).sa_family });
-            let addr_bytes: Option<Vec<u8>> = if family == libc::AF_INET {
-                // SAFETY: `sa_family == AF_INET` guarantees `sockaddr_in` layout.
-                let sin = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in) };
-                Some(sin.sin_addr.s_addr.to_ne_bytes().to_vec())
-            } else if family == libc::AF_INET6 {
-                // SAFETY: `sa_family == AF_INET6` guarantees `sockaddr_in6` layout.
-                let sin6 = unsafe { &*(ifa.ifa_addr as *const libc::sockaddr_in6) };
-                Some(sin6.sin6_addr.s6_addr.to_vec())
-            } else {
-                None
-            };
-            if let Some(bytes) = addr_bytes {
-                // SAFETY: `ifa_name` is a valid NUL-terminated C string from `getifaddrs`.
-                let name = unsafe { std::ffi::CStr::from_ptr(ifa.ifa_name) }
-                    .to_string_lossy()
-                    .into_owned();
-                out.push((name, bytes));
-            }
-        }
-        cur = ifa.ifa_next;
-    }
-
-    // SAFETY: `addrs` came directly from `getifaddrs` above.
-    unsafe { libc::freeifaddrs(addrs) };
-    out.sort();
-    out.dedup();
-    out
+fn network_addresses() -> Vec<InterfaceAddress> {
+    SystemNetworkMonitor.active_addresses().unwrap_or_default()
 }
 
 #[cfg(not(unix))]
-fn snapshot_network_interfaces() -> Vec<(String, Vec<u8>)> {
+fn network_addresses() -> Vec<String> {
     Vec::new()
 }

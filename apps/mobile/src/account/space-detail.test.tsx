@@ -69,9 +69,9 @@ const directory: TerminalDirectory = {
       coreId: "core-a",
       name: "default",
       terminals: [
-        { address: "t1", name: "claude", title: "claude", state: "live", cwd: "/Users/me/sigo" },
-        { address: "t2", name: "zsh", title: "zsh", state: "live", cwd: "/Users/me/sigo" },
-        { address: "t3", name: "codex", title: "codex", state: "live", cwd: "/Users/me/sigo" },
+        { terminalId: "t1", name: "claude", title: "claude", state: "live", cwd: "/Users/me/sigo" },
+        { terminalId: "t2", name: "zsh", title: "zsh", state: "live", cwd: "/Users/me/sigo" },
+        { terminalId: "t3", name: "codex", title: "codex", state: "live", cwd: "/Users/me/sigo" },
       ],
     },
   ],
@@ -139,10 +139,10 @@ const space: ComputerSpace = {
 };
 
 const attentionEntry: InboxEntry = {
-  reference: { environmentId: "env-a", coreId: "core-a", address: "t1" },
+  reference: { environmentId: "env-a", coreId: "core-a", terminalId: "t1" },
   createdAt: 1,
   group: "attention",
-  state: "blocked",
+  state: "needs_you",
   title: "claude",
   agent: "claude",
   kind: "question",
@@ -280,7 +280,7 @@ describe("SpaceDetail (IOSSpaceDetail)", () => {
     )[0];
     act(() => pane?.props.onPress?.());
     expect(onOpenTerminal).toHaveBeenCalledWith(
-      { environmentId: "env-a", coreId: "core-a", address: "t1" },
+      { environmentId: "env-a", coreId: "core-a", terminalId: "t1" },
       "claude",
       { folder: "sigo", computer: "MacBook Pro" },
     );

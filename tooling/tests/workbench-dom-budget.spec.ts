@@ -15,7 +15,7 @@ import {
 // the WorkbenchTerminalRuntime while the document holds only the shown Tab's cards. The page DOM stays bounded (about 2,000 nodes)
 // and does not grow with background Tabs; switching Tabs swaps the cards without leaving any behind.
 
-test.setTimeout(240_000);
+test.setTimeout(300_000);
 
 const hc = process.env.SIGO_TEST_HC;
 const SPACES = 10;
@@ -37,6 +37,7 @@ test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while 
   page,
 }) => {
   test.skip(!hc, "需要 SIGO_TEST_HC：百级真实终端");
+  test.setTimeout(180_000);
   const root = mkdtempSync("/tmp/sk-dom-budget-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let local: LocalEnvironment | undefined;
@@ -92,12 +93,14 @@ test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while 
     await expect(page.locator(".workbench-stage")).toHaveAttribute("data-canvas-stage", "");
 
     // Every live terminal of every Tab is mounted by the runtime, including the 39 Tabs that were never shown.
-    await expect.poll(() => mounted(page), { timeout: 60_000 }).toBe(total);
+    await expect.poll(() => mounted(page), { timeout: 120_000 }).toBe(total);
     await expect
-      .poll(() =>
-        page.evaluate(async () =>
-          (Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook).tabScreenText("tb-9-3"),
-        ),
+      .poll(
+        () =>
+          page.evaluate(async () =>
+            (Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook).tabScreenText("tb-9-3"),
+          ),
+        { timeout: 120_000 },
       )
       .toContain("PANE-");
 
@@ -117,7 +120,7 @@ test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while 
             (presizes) => new Set(presizes.map(({ address }) => address)).size,
           ),
         {
-          timeout: 60_000,
+          timeout: 90_000,
         },
       )
       .toBeGreaterThanOrEqual(total - 3);

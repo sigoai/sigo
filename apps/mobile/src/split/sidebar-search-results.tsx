@@ -79,13 +79,13 @@ export function SidebarSearchResults({
         <SettingsGroup caption="Terminals">
           {terminals.map(({ reference, title, folder, computerName, offline }) => (
             <SettingsRow
-              key={`${reference.environmentId}:${reference.coreId}:${reference.address}`}
+              key={`${reference.environmentId}:${reference.coreId}:${reference.terminalId}`}
               label={title}
               sub={offline ? `${computerName} · Offline` : computerName}
               chevron={!offline}
               accessibilityRole="button"
               accessibilityState={{ disabled: offline }}
-              testID={`sidebar-search-terminal-${reference.environmentId}-${reference.address}`}
+              testID={`sidebar-search-terminal-${reference.environmentId}-${reference.terminalId}`}
               {...(!offline && {
                 onPress: () =>
                   onOpenTerminal(reference, title, {

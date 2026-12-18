@@ -60,7 +60,14 @@ export {
 
 export { InboxResume } from "./inbox-resume.ts";
 
-export { inboxChannelTopic } from "./inbox-topic.ts";
+export * from "./client/proto-inbox.ts";
+export { terminalPreviewsTopic, type TerminalPreviews } from "./client/previews-topic.ts";
+export {
+  readFinishedScreen,
+  removeScratch,
+  rerunTerminal,
+  summonScratch,
+} from "./client/terminal-rpc.ts";
 
 export {
   cachedInboxSnapshotSchema,
@@ -68,6 +75,7 @@ export {
   MAX_INBOX_SNAPSHOT_BYTES,
   MAX_INBOX_SNAPSHOT_ENTRIES,
   MAX_INBOX_SNAPSHOT_TITLE_LENGTH,
+  OFFLINE_INBOX_SNAPSHOT_SCHEMA_VERSION,
   offlineInboxValue,
   readOfflineInbox,
   serializeBoundedInboxSnapshot,
@@ -76,7 +84,6 @@ export {
 export { followOfflineInbox } from "./offline-inbox-topic.ts";
 
 export {
-  mapProtoTerminalDirectoryRpcError,
   openProtoTerminalRecordsStream,
-  type ProtoTerminalDirectoryErrorReply,
-} from "./client/proto-directory.ts";
+  terminalRecordsStreamOptions,
+} from "./client/terminal-records.ts";

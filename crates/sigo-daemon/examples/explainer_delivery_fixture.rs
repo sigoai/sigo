@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, ReplicaCredentialProvider, StartOutcome, start_daemon};
-use sigo_daemon::workspace_replica::StoredReplicaCredential;
+use sigo_daemon::CoreConfig;
+use sigo_daemon::{DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, start_daemon};
 use sigo_service_client::ServiceOrigin;
+use sigo_workspace_replica::StoredReplicaCredential;
 
 #[derive(Deserialize)]
 struct FixtureAccount {
@@ -52,7 +52,7 @@ async fn main() {
     let credential = ReplicaCredentialProvider(Arc::new(move |origin| {
         (origin == fixture.service).then(|| StoredReplicaCredential {
             receipt_id: "explainer-delivery-fixture".into(),
-            bearer: fixture.bearer.clone(),
+            bearer: fixture.bearer.clone().into(),
             account_id: fixture.account.clone(),
         })
     }));
@@ -66,10 +66,11 @@ async fn main() {
         managed: false,
         core_config: CoreConfig::from_env(Some(vec![socket])),
         handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
         replica_credential_reader: Some(credential),
     })
     .await;
-    let StartOutcome::Started(daemon) = running else {
+    let DaemonRestartOutcome::Started(daemon) = running else {
         panic!("Could not start the isolated delivery Host");
     };
     println!("Listening at {}", daemon.origin);

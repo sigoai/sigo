@@ -16,10 +16,10 @@ import type {
 export const CHAT_UNAVAILABLE_COPY: Record<ConversationUnavailableReason, string> = {
   not_agent_terminal: "Regular terminals have no chat history",
   unsupported_agent: "Chat is not available for this agent yet",
-  remote_machine: "Chat is not available for terminals on a remote machine yet",
+  machine_target: "Chat is not available for terminals on a remote machine yet",
   no_foreground_process: "No agent process is running in this terminal",
-  no_session_for_pid: "This agent has not started a conversation yet",
-  invalid_session_file: "Could not read this agent's session",
+  no_conversation_for_pid: "This agent has not started a conversation yet",
+  invalid_transcript_file: "Could not read this agent's session",
   transcript_not_found: "This conversation's transcript was not found",
   unsupported_agent_version: "This version of the agent is not supported by this version of Sigo",
   unreadable_transcript: "This conversation's transcript could not be read",

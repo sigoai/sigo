@@ -14,7 +14,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-1",
-          "address": "t7"
+          "terminalId": "t7"
         }
       },
       "bytes": "190000000101000000010500656e762d310600636f72652d3102007437"
@@ -31,7 +31,7 @@
         "reference": {
           "environmentId": "環境",
           "coreId": "core-1",
-          "address": "dev/t3"
+          "terminalId": "dev/t3"
         },
         "screenOnly": true
       },
@@ -49,7 +49,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-1",
-          "address": "t7"
+          "terminalId": "t7"
         },
         "initialGrid": {
           "cols": 108,
@@ -70,7 +70,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-1",
-          "address": "t7"
+          "terminalId": "t7"
         },
         "resume": {}
       },
@@ -88,7 +88,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-1",
-          "address": "t7"
+          "terminalId": "t7"
         },
         "resume": {
           "cursor": {
@@ -1119,7 +1119,7 @@
         "reference": {
           "environmentId": "env-1",
           "coreId": "core-1",
-          "address": "t7"
+          "terminalId": "t7"
         },
         "resume": {},
         "initialGrid": {

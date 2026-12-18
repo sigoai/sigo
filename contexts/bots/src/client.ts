@@ -1,7 +1,26 @@
-export * from "./client/bot-api-transport.ts";
-export * from "./client/bot-api.client.ts";
-export * from "./client/bot-delivery-api.client.ts";
-export * from "./client/bot-document-api.client.ts";
+export * from "./client/bots-rpc.ts";
+export {
+  correctDelegatedAnswer,
+  createBotTask,
+  listBotInbox,
+  listBotTasks,
+  updateBotPolicy,
+  updateBotTask,
+} from "./client/bot-tasks-rpc.ts";
+export {
+  getProofDiff,
+  listDeliveryProofs,
+  openLivePreview,
+  submitDeliveryProof,
+  wakeLivePreview,
+} from "./client/bot-delivery-rpc.ts";
+export {
+  exportBotMigration,
+  getBotSnapshotKey,
+  importBotMigration,
+  publishBotSnapshots,
+} from "./client/bot-snapshots-rpc.ts";
+export { isModelNotReady } from "./client/bots-errors.ts";
 export {
   createBotConversationStore,
   mergeBotItems,
@@ -15,10 +34,9 @@ export {
   type BotSnapshotPresence,
   type BotSnapshotReaderPort,
 } from "./client/bot-snapshots.client.ts";
-export { MAX_BOT_STREAM_LINE_BYTES, runBotStream, streamBots } from "./client/bot-stream.client.ts";
+export { runBotStream, streamBots } from "./client/bot-stream-rpc.ts";
 export {
   BotConversationError,
-  botConversationRejection,
   parseBotArchivePage,
   parseBotReadSnapshot,
   type BotConversationErrorKind,

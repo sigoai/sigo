@@ -10,7 +10,7 @@ export type TerminalToolKey = "read" | "history" | "copy-id" | "copy";
 
 /** Wait for the core directory when a bare address could refer to a Remote machine. */
 export function terminalToolId(
-  { address, coreId }: TerminalReference,
+  { terminalId: address, coreId }: TerminalReference,
   projection: EnvironmentProjectionState | undefined,
 ): string | undefined {
   const machine = findMachineForCore(projection, coreId);

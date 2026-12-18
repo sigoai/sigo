@@ -6,7 +6,7 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { BotDecisionScreen } from "./bots/bot-decision-screen.tsx";
 import { NewBotModal } from "./bots/new-bot-sheet.tsx";
 import type { useAccountBots } from "./bots/use-account-bots.ts";
-import { createMobileBotTransport, replyInboxRequest } from "./environment-api.ts";
+import { replyInboxRequest } from "./environment-api.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 
@@ -98,22 +98,18 @@ export function HomeOverlays(props: HomeOverlaysProps) {
           }}
           onOpenTerminal={(reference) => openTerminal(reference, inspectingCard.title)}
           onOpenPreview={async (proofId, wake) => {
-            const transport = createMobileBotTransport(
-              relayConnectionFor(service, inspectingCard.environmentId),
-            );
+            const { rpc } = relayConnectionFor(service, inspectingCard.environmentId);
             const res = wake
-              ? await wakeLivePreview(transport, inspectingCard.botId, proofId)
-              : await openLivePreview(transport, {
+              ? await wakeLivePreview(rpc, inspectingCard.botId, proofId)
+              : await openLivePreview(rpc, {
                   botId: inspectingCard.botId,
                   proofId,
                 });
             return res.ok ? res : { ok: false as const, note: res.note };
           }}
           onFetchDiff={async (proofId, filePath) => {
-            const transport = createMobileBotTransport(
-              relayConnectionFor(service, inspectingCard.environmentId),
-            );
-            return getProofDiff(transport, {
+            const { rpc } = relayConnectionFor(service, inspectingCard.environmentId);
+            return getProofDiff(rpc, {
               botId: inspectingCard.botId,
               proofId,
               ...(filePath !== undefined && { filePath }),
@@ -140,19 +136,15 @@ export function HomeOverlays(props: HomeOverlaysProps) {
           });
         }}
         onOpenBotPreview={async (entry, proofId, wake) => {
-          const transport = createMobileBotTransport(
-            relayConnectionFor(service, entry.environmentId),
-          );
+          const { rpc } = relayConnectionFor(service, entry.environmentId);
           const res = wake
-            ? await wakeLivePreview(transport, entry.botId, proofId)
-            : await openLivePreview(transport, { botId: entry.botId, proofId });
+            ? await wakeLivePreview(rpc, entry.botId, proofId)
+            : await openLivePreview(rpc, { botId: entry.botId, proofId });
           return res.ok ? res : { ok: false as const, note: res.note };
         }}
         onFetchBotDiff={async (entry, proofId, filePath) => {
-          const transport = createMobileBotTransport(
-            relayConnectionFor(service, entry.environmentId),
-          );
-          return getProofDiff(transport, {
+          const { rpc } = relayConnectionFor(service, entry.environmentId);
+          return getProofDiff(rpc, {
             botId: entry.botId,
             proofId,
             ...(filePath !== undefined && { filePath }),

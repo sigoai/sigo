@@ -5,7 +5,7 @@ description: Launch or verify the Sigo Electron desktop workbench against an iso
 
 # Desktop Startup & Targeted Verification
 
-`apps/desktop` hosts the Web build via the custom `sigo-local://workbench/` protocol and forwards `/api/*` as the local owner to the single per-computer Host daemon running inside an Electron utility process (`Sigo Host daemon`, [ADR-0014](../../../docs/adr/0014-one-environment-service-per-computer.md)). If a CLI `sigo daemon run` Host daemon is already running, Desktop connects to it instead of spawning a second instance. Remote computers use the Web relay client directly with device keys in Electron session partition `persist:sigo-workbench`.
+`apps/desktop` hosts the Web build via the custom `sigo-local://workbench/` protocol, which serves pages and static files only: every `/api/*` path returns `404` with no HTTP-to-RPC forwarding bridge ([ADR-0083](../../../docs/adr/0083-desktop-single-unix-socket-convergence.md)). The main process calls the single per-computer Rust Host daemon ([ADR-0014](../../../docs/adr/0014-one-environment-service-per-computer.md)) with typed Protobuf RPCs over one Unix socket, and the renderer reaches it through a single `MessagePort` bridged onto that same connection. If a CLI `sigo daemon run` Host daemon is already running, Desktop connects to it instead of spawning a second instance. Remote computers use the Web relay client directly with device keys in Electron session partition `persist:sigo-workbench`.
 
 Shared isolation, evidence, and cleanup rules live in [docs/agents/acceptance.md](../../../docs/agents/acceptance.md).
 
@@ -85,6 +85,8 @@ bash tooling/accept/isolated-core.sh desktop "$ROOT"
 6. **Direct CLI interop**: connect via `hc attach <address>` (or `tooling/tests/direct-viewer.py`) and confirm CLI input/resize works without showing `<Device> just typed` in Desktop.
 7. **Window close & reopen**: close the window (restore from Dock on macOS or relaunch on Linux; if verifying tray restoration, restore specifically from the tray menu), verify layout and running terminal recover with unchanged `pid` and no extra `keys`.
 
+For final acceptance, also exercise the four ADR-0083 checkpoints on the isolated `daemon.sock`: the full workbench workflow (terminal with CJK input, Files, Chat, Inbox, Bots, `ModelAccess`, `Routines`, `Connectors`) while `sigo-local://workbench/api/*` returns `404` and no loopback socket or `local-credential.json` is read; `EnvironmentService/PrepareRestart` seamless recovery in `< 100 ms` with zero lost or duplicated terminal bytes and no offline flash; offline `daemon-health.json` recovery plus non-blocking `HelloResponse.degraded` display in `This computer` Settings; and an isolated Live Preview window on its `previewOrigin`. Drive setup and assertions through typed Protobuf helpers and `desktopWorkbench.daemon` (`daemon.state()` / `onDaemonStateChange`), never through page `fetch("/api/...")` (which always returns `404`) or `/api/*` forwarding.
+
 ## 5. Automated Desktop Verification Commands
 
 ```sh
@@ -97,7 +99,7 @@ SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" \
 pnpm build:e2e && SIGO_TEST_DESKTOP=1 SIGO_TEST_HC="$(command -v hc)" pnpm test:desktop:switch
 ```
 
-Additional focused suites: `desktop-host-daemon.spec.ts` (account login + utility-process Host daemon lifecycle), `desktop-cli-host-daemon.spec.ts` (single-instance CLI/Desktop handoff), `desktop-devices.spec.ts` (Account & Devices settings), `desktop-handoff.spec.ts` (powerMonitor lock/unlock handoff), and `spaces-by-computer.spec.ts` (multi-core sidebar grouping).
+Additional focused suites: `desktop-host-daemon.spec.ts` (account login + Host daemon lifecycle), `desktop-cli-host-daemon.spec.ts` (single-instance CLI/Desktop handoff), `desktop-devices.spec.ts` (Account & Devices settings), `desktop-handoff.spec.ts` (powerMonitor lock/unlock handoff), and `spaces-by-computer.spec.ts` (multi-core sidebar grouping).
 
 If `SIGO_TEST_DESKTOP=1` is omitted, desktop specs skip—never report skipped specs as passed.
 

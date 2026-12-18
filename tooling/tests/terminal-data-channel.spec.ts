@@ -240,10 +240,10 @@ test("一条通道挂三个终端（真实 core）：每个终端收到的字节
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const { coreId } = await coreDirectory(local);
     const channel = await openChannel(local.origin, await ownerCookie(local));
-    const reference = (address: string) => ({
+    const reference = (terminalId: string) => ({
       environmentId: local!.environmentId,
       coreId,
-      address,
+      terminalId,
     });
     channel.send(
       { kind: "mount", mountId: 11, visible: false, reference: reference(emitters[0]!.address) },
@@ -301,7 +301,7 @@ test("接管+RESIZE 一条记录后输入记录按顺序写进 PTY（真实 core
       mountId: 1,
       // Only taking control on a visible mount counts as attention; taking control on a background mount only reserves dimensions (SIGO-299).
       visible: true,
-      reference: { environmentId: local.environmentId, coreId, address: "t7" },
+      reference: { environmentId: local.environmentId, coreId, terminalId: "t7" },
     });
     await expect.poll(() => channel.records.some((record) => record.kind === "control")).toBe(true);
     const before = await core.probe();
@@ -361,7 +361,7 @@ test("terminal channel resumes around a real PTY and delivers queued keys in ord
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const { coreId } = await coreDirectory(local);
     const cookie = await ownerCookie(local);
-    const reference = { environmentId: local.environmentId, coreId, address: "t7" };
+    const reference = { environmentId: local.environmentId, coreId, terminalId: "t7" };
     const initial = await openChannel(local.origin, cookie);
     initial.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
     await expect.poll(() => initial.output(1).includes("KEYS[]")).toBe(true);
@@ -578,7 +578,7 @@ test("compiled full-restart upgrade resumes a live terminal and rolls back broke
     if (!beforeDaemonPid) throw new Error("Missing Host daemon PID.");
     const { coreId } = await coreDirectory(local);
     const cookie = await ownerCookie(local);
-    const reference = { coreId, environmentId, address: "t7" };
+    const reference = { coreId, environmentId, terminalId: "t7" };
     const initial = await openChannel(origin, cookie);
     initial.send({ kind: "mount", mountId: 1, visible: true, reference, resume: {} });
     await expect.poll(() => initial.output(1).toString()).toContain("KEYS[]");

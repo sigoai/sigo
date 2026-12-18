@@ -175,13 +175,13 @@ function openFront(key: Buffer, installation: string, sealed: string) {
 }
 
 function blocked(environmentId: string, turn = 1): InboxEntry {
-  const reference = { environmentId, coreId: "core", address: "t1" };
+  const reference = { environmentId, coreId: "core", terminalId: "t1" };
   const since = Date.now() + 1000;
   const request: InboxRequest = { reference, createdAt: 1, turn, blockedAt: since };
   return {
     reference,
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title: SECRET_TITLE,
     agent: null,
     kind: "question",

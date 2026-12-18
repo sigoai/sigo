@@ -3,29 +3,26 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sigo_channel::error::RpcError;
-use sigo_channel::rpc::{RpcCallOptions, StatusCode};
-use sigo_daemon::client::LocalDaemonClient;
+use sigo_host_core::LocalDaemonClient;
+use sigo_platform::process::{Signal, signal_process};
 use sigo_protocol::bots::v1::{
-    BotAvatar, BotImports, CreateBotRequest, CreateBotResponse, DeleteBotRequest,
-    DeleteBotResponse, GetBotDocumentRequest, GetBotDocumentResponse, GetBotRequest,
-    GetBotResponse, ListBotsRequest, ListBotsResponse, SaveBotDocumentRequest,
-    SaveBotDocumentResponse, UpdateBotRequest, UpdateBotResponse,
+    BotAvatar, BotImports, BotsServiceClient, CreateBotRequest, DeleteBotRequest,
+    GetBotDocumentRequest, GetBotRequest, ListBotsRequest, SaveBotDocumentRequest,
+    StreamBotsRequest, UpdateBotRequest,
 };
 use sigo_protocol::environment::v1::DegradedCapabilityCode;
-use sigo_protocol::{
-    DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH, DOMAIN_CODE_BOT_NOT_FOUND,
-    DOMAIN_CODE_RUNTIME_UNAVAILABLE, METHOD_BOTS_CREATE, METHOD_BOTS_DELETE, METHOD_BOTS_GET,
-    METHOD_BOTS_GET_DOCUMENT, METHOD_BOTS_LIST, METHOD_BOTS_SAVE_DOCUMENT, METHOD_BOTS_UPDATE,
-};
+use sigo_protocol::runtime::v1::{RuntimeInternalServiceClient, WakeRequest, WakeSource};
 use sigo_records::{
     DownstreamRecord, MountMode, RecordDecoder, TerminalReference, UpstreamRecord, encode_upstream,
 };
+use sigo_rpc::{RpcCallOptions, RpcError, StatusCode};
 use sigo_store::ensure_private_dir;
+use sigo_types::error::codes;
 use uuid::Uuid;
 
 fn sigo_bin() -> PathBuf {
@@ -123,11 +120,7 @@ impl SpawnedDaemon {
     }
 
     fn stop(mut self) {
-        #[cfg(unix)]
-        // SAFETY: `self.pid` is a child process spawned by this test and still owned by `self.child`.
-        unsafe {
-            libc::kill(self.pid as libc::pid_t, libc::SIGTERM);
-        }
+        let _ = signal_process(self.pid, Signal::Terminate);
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
             if let Ok(Some(_)) = self.child.try_wait() {
@@ -152,7 +145,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         &root,
         &state_dir,
         &missing_core,
-        &[("SIGO_RUNTIME_IDLE_MS", "900")],
+        &[("SIGO_RUNTIME_IDLE_MS", "900"), ("SIGO_LOG", "debug")],
     );
 
     // 1. ADR-0072 zero-boot invariant: across a full idle window (> 900 ms), zero Runtime
@@ -191,14 +184,37 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             .any(|d| d.module == "runtime_host" || d.module == "bots_store")
     );
 
+    // 1b. Calling RuntimeInternalService externally is rejected (Unimplemented) and NEVER boots Runtime.
+    let internal = RuntimeInternalServiceClient::new(client.rpc().clone());
+    let internal_err = internal
+        .wake(
+            &WakeRequest {
+                source: WakeSource::Request as i32,
+                detail: None,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap_err();
+    match internal_err {
+        RpcError::Status { status, .. } => assert_eq!(status, StatusCode::Unimplemented as i32),
+        other => {
+            panic!("expected Unimplemented for external RuntimeInternalService, got {other:?}")
+        }
+    }
+    assert!(
+        runtime_child_pids(daemon.pid).is_empty(),
+        "external RuntimeInternalService call must never boot Runtime"
+    );
+
     // 2. First Bots RPC wakes Runtime on demand.
-    let listed: ListBotsResponse = client
-        .rpc()
-        .unary(
-            METHOD_BOTS_LIST,
+    let bots = BotsServiceClient::new(client.rpc().clone());
+    let listed = bots
+        .list_bots(
             &ListBotsRequest {},
             RpcCallOptions {
                 deadline_ms: 5_000,
+                trace_id: "e2e-list-bots".to_owned(),
                 ..Default::default()
             },
         )
@@ -211,10 +227,8 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     let first_runtime_pid = pids_after_wake[0];
 
     // 3. Create Bot, validate GetBot version check, UpdateBot, and Materials Get/Save.
-    let created: CreateBotResponse = client
-        .rpc()
-        .unary(
-            METHOD_BOTS_CREATE,
+    let created = bots
+        .create_bot(
             &CreateBotRequest {
                 name: "Sentinel".to_owned(),
                 preset: "blank".to_owned(),
@@ -235,10 +249,8 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     let bot_id = created.bot.expect("bot").id;
 
     // Version mismatch returns structured FailedPrecondition + bot_conversation_version_mismatch.
-    let mismatch = client
-        .rpc()
-        .unary::<GetBotRequest, GetBotResponse>(
-            METHOD_BOTS_GET,
+    let mismatch = bots
+        .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: 99,
@@ -254,15 +266,13 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             ..
         } => {
             assert_eq!(status, StatusCode::FailedPrecondition as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_BOT_CONVERSATION_VERSION_MISMATCH);
+            assert_eq!(domain_code, codes::BOT_CONVERSATION_VERSION_MISMATCH);
         }
         other => panic!("expected FailedPrecondition, got {other:?}"),
     }
 
-    let renamed: UpdateBotResponse = client
-        .rpc()
-        .unary(
-            METHOD_BOTS_UPDATE,
+    let renamed = bots
+        .update_bot(
             &UpdateBotRequest {
                 bot_id: bot_id.clone(),
                 action: "rename".to_owned(),
@@ -274,10 +284,8 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .expect("UpdateBot rename");
     assert_eq!(renamed.bot.unwrap().name, "Sentinel Prime");
 
-    let saved: SaveBotDocumentResponse = client
-        .rpc()
-        .unary(
-            METHOD_BOTS_SAVE_DOCUMENT,
+    let saved = bots
+        .save_bot_document(
             &SaveBotDocumentRequest {
                 bot_id: bot_id.clone(),
                 kind: "memory".to_owned(),
@@ -288,6 +296,53 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .await
         .expect("SaveBotDocument");
     assert_eq!(saved.bot.unwrap().memory_note_count, 2);
+
+    // The client abandons a stream after half-closing it. The reset must reach the Runtime handler,
+    // which otherwise notices only when its next heartbeat fails after 15 seconds.
+    let mut abandoned = bots
+        .stream_bots(
+            &StreamBotsRequest {
+                protocol_version: 2,
+                ..Default::default()
+            },
+            RpcCallOptions {
+                trace_id: "e2e-abandoned".to_owned(),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("StreamBots");
+    assert!(abandoned.recv().await.unwrap().is_some());
+    drop(abandoned);
+    let runtime_log = state_dir.join("logs/runtime.log");
+    let finished = |log: &str| {
+        log.lines()
+            .any(|line| line.contains("e2e-abandoned") && line.contains("RPC finished"))
+    };
+    let cancel_deadline = Instant::now() + Duration::from_secs(8);
+    while !finished(&fs::read_to_string(&runtime_log).unwrap()) {
+        assert!(
+            Instant::now() < cancel_deadline,
+            "Runtime kept serving an abandoned stream"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    // One trace ID identifies the call in both processes, and the Runtime log holds no user content.
+    let runtime_text = fs::read_to_string(&runtime_log).unwrap();
+    let daemon_text = fs::read_to_string(state_dir.join("logs/daemon.log")).unwrap();
+    assert!(daemon_text.contains("trace_id=\"e2e-list-bots\""));
+    assert!(runtime_text.contains("trace_id=\"e2e-list-bots\" caller_kind=\"daemon\""));
+    assert!(runtime_text.contains("Runtime process started"));
+    for content in [
+        "Persisted one",
+        "Verify Rust runtime persistence",
+        "Sentinel",
+    ] {
+        assert!(!runtime_text.contains(content), "leaked {content:?}");
+    }
+    let mode = fs::metadata(&runtime_log).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600);
 
     // 4. Wait for Runtime to auto-exit after the 900 ms idle window.
     let idle_deadline = Instant::now() + Duration::from_secs(6);
@@ -303,10 +358,8 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     );
 
     // 5. Subsequent GetBot + GetBotDocument wakes a fresh Runtime PID and preserves persisted state.
-    let fetched: GetBotResponse = client
-        .rpc()
-        .unary(
-            METHOD_BOTS_GET,
+    let fetched = bots
+        .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: 2,
@@ -317,10 +370,8 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .expect("GetBot after idle restart");
     assert_eq!(fetched.bot.unwrap().name, "Sentinel Prime");
 
-    let doc: GetBotDocumentResponse = client
-        .rpc()
-        .unary(
-            METHOD_BOTS_GET_DOCUMENT,
+    let doc = bots
+        .get_bot_document(
             &GetBotDocumentRequest {
                 bot_id: bot_id.clone(),
                 kind: "memory".to_owned(),
@@ -336,10 +387,8 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
     assert_ne!(pids_after_second_wake[0], first_runtime_pid);
 
     // 6. DeleteBot removes persisted state and returns bot_not_found on subsequent GetBot.
-    let deleted: DeleteBotResponse = client
-        .rpc()
-        .unary(
-            METHOD_BOTS_DELETE,
+    let deleted = bots
+        .delete_bot(
             &DeleteBotRequest {
                 bot_id: bot_id.clone(),
             },
@@ -349,10 +398,8 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         .expect("DeleteBot");
     assert!(deleted.deleted);
 
-    let not_found = client
-        .rpc()
-        .unary::<GetBotRequest, GetBotResponse>(
-            METHOD_BOTS_GET,
+    let not_found = bots
+        .get_bot(
             &GetBotRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: 2,
@@ -368,7 +415,7 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
             ..
         } => {
             assert_eq!(status, StatusCode::NotFound as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_BOT_NOT_FOUND);
+            assert_eq!(domain_code, codes::BOT_NOT_FOUND);
         }
         other => panic!("expected NotFound, got {other:?}"),
     }
@@ -401,13 +448,9 @@ async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_
         .await
         .expect("connect to daemon");
 
-    let err = client
-        .rpc()
-        .unary::<ListBotsRequest, ListBotsResponse>(
-            METHOD_BOTS_LIST,
-            &ListBotsRequest {},
-            RpcCallOptions::default(),
-        )
+    let bots = BotsServiceClient::new(client.rpc().clone());
+    let err = bots
+        .list_bots(&ListBotsRequest {}, RpcCallOptions::default())
         .await
         .unwrap_err();
     match err {
@@ -417,7 +460,7 @@ async fn unavailable_runtime_returns_structured_trailer_and_reports_degraded_in_
             ..
         } => {
             assert_eq!(status, StatusCode::Unavailable as i32);
-            assert_eq!(domain_code, DOMAIN_CODE_RUNTIME_UNAVAILABLE);
+            assert_eq!(domain_code, codes::RUNTIME_UNAVAILABLE);
         }
         other => panic!("expected Unavailable/runtime_unavailable, got {other:?}"),
     }
@@ -538,9 +581,11 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
         .expect("connect to daemon");
 
     let catalog = client
-        .list_catalog(Duration::from_secs(3))
+        .get_workbench_catalog(Duration::from_secs(3))
         .await
-        .expect("list_catalog");
+        .expect("get_workbench_catalog")
+        .catalog
+        .expect("catalog payload");
     let (core_id, term_addr) = catalog
         .targets
         .iter()
@@ -549,7 +594,7 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
                 .terminals
                 .iter()
                 .find(|t| t.name == "crash-iso")
-                .map(|t| (target.id.clone(), t.address.clone()))
+                .map(|t| (target.id.clone(), t.terminal_id.clone()))
         })
         .expect("crash-iso terminal in catalog");
     let reference = TerminalReference {
@@ -597,13 +642,9 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
 
     // While terminal output is streaming, wake Runtime, SIGKILL it, confirm daemon survives and
     // Runtime recovers cleanly on the next Bots request!
-    let _listed: ListBotsResponse = client
-        .rpc()
-        .unary(
-            METHOD_BOTS_LIST,
-            &ListBotsRequest {},
-            RpcCallOptions::default(),
-        )
+    let bots = BotsServiceClient::new(client.rpc().clone());
+    let _listed = bots
+        .list_bots(&ListBotsRequest {}, RpcCallOptions::default())
         .await
         .expect("initial ListBots");
     let rt_pids = runtime_child_pids(daemon.pid);
@@ -611,10 +652,7 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
     let killed_pid = rt_pids[0];
 
     // SIGKILL the Runtime child process mid-stream!
-    // SAFETY: `killed_pid` is the direct `--internal-runtime` child PID spawned by our test daemon.
-    unsafe {
-        libc::kill(killed_pid as libc::pid_t, libc::SIGKILL);
-    }
+    let _ = signal_process(killed_pid, Signal::Kill);
 
     // Wait for daemon's reaper to notice the SIGKILL and record runtime_host degraded.
     let wait_degraded = Instant::now() + Duration::from_secs(3);
@@ -637,10 +675,8 @@ async fn sigkill_runtime_leaves_live_attached_terminal_output_byte_for_byte_inta
     );
 
     // Next Bots RPC restarts Runtime under a fresh PID and clears the degraded state!
-    let created: CreateBotResponse = client
-        .rpc()
-        .unary(
-            METHOD_BOTS_CREATE,
+    let created = bots
+        .create_bot(
             &CreateBotRequest {
                 name: "Survivor".to_owned(),
                 preset: "blank".to_owned(),

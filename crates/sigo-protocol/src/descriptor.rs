@@ -107,6 +107,10 @@ static GLOBAL_REGISTRY: OnceLock<DescriptorRegistry> = OnceLock::new();
 
 impl DescriptorRegistry {
     /// Returns the lazily initialized global descriptor registry embedded from `proto/`.
+    #[expect(
+        clippy::expect_used,
+        reason = "build.rs encodes these bytes from a compiled FileDescriptorSet, so decoding cannot fail"
+    )]
     pub fn load() -> &'static Self {
         GLOBAL_REGISTRY.get_or_init(|| {
             Self::from_bytes(FILE_DESCRIPTOR_SET_BYTES)
@@ -1226,8 +1230,10 @@ mod tests {
         RelayHealthState, StatusResponse,
     };
     use crate::rpc::v1::{StatusCode, Trailer};
-    use crate::terminal::v1::{ExecProgramRequest, ExecProgramResponse, TerminalRef};
-    use crate::terminals::v1::{GetCatalogResponse, ReadScreenRequest, WorkbenchTerminalRef};
+    use crate::terminals::v1::{
+        EnvironmentCatalog, ExecProgramRequest, ExecProgramResponse, GetCatalogResponse,
+        ReadScreenRequest, TerminalRef,
+    };
 
     #[test]
     fn registry_discovers_all_services_and_classifies_mutating_methods() {
@@ -1266,7 +1272,7 @@ mod tests {
         assert!(wait.server_streaming);
 
         let mutate = reg
-            .resolve_method("ComputerService/MutateComputer")
+            .resolve_method("EnvironmentService/MutateEnvironment")
             .unwrap();
         assert!(mutate.is_mutating);
 
@@ -1340,7 +1346,7 @@ mod tests {
             "reference": {
                 "environmentId": "env-42",
                 "coreId": "core-1",
-                "address": "t1"
+                "terminalId": "t1"
             },
             "lines": 0
         });
@@ -1351,10 +1357,10 @@ mod tests {
         assert_eq!(
             decoded_req,
             ReadScreenRequest {
-                reference: Some(WorkbenchTerminalRef {
+                reference: Some(TerminalRef {
                     environment_id: "env-42".to_owned(),
                     core_id: "core-1".to_owned(),
-                    address: "t1".to_owned(),
+                    terminal_id: "t1".to_owned(),
                 }),
                 lines: 0,
             }
@@ -1363,10 +1369,13 @@ mod tests {
         let empty_catalog = reg
             .decode_proto_to_json(
                 "sigo.terminals.v1.GetCatalogResponse",
-                &GetCatalogResponse::default().encode_to_vec(),
+                &GetCatalogResponse {
+                    catalog: Some(EnvironmentCatalog::default()),
+                }
+                .encode_to_vec(),
             )
             .unwrap();
-        assert_eq!(empty_catalog["targets"], json!([]));
+        assert_eq!(empty_catalog["catalog"]["targets"], json!([]));
     }
 
     #[test]
@@ -1376,13 +1385,13 @@ mod tests {
             "reference": {
                 "environmentId": "env-1",
                 "coreId": "core-1",
-                "address": "t1"
+                "terminalId": "t1"
             },
             "argv": ["/bin/sh", "-c", "printf ok"],
             "timeoutSeconds": 10
         });
         let req_bytes = reg
-            .encode_json_to_proto("sigo.terminal.v1.ExecProgramRequest", &exec_req_json)
+            .encode_json_to_proto("sigo.terminals.v1.ExecProgramRequest", &exec_req_json)
             .unwrap();
         assert_eq!(
             ExecProgramRequest::decode(req_bytes.as_slice()).unwrap(),
@@ -1390,7 +1399,7 @@ mod tests {
                 reference: Some(TerminalRef {
                     environment_id: "env-1".to_owned(),
                     core_id: "core-1".to_owned(),
-                    address: "t1".to_owned(),
+                    terminal_id: "t1".to_owned(),
                 }),
                 argv: vec!["/bin/sh".into(), "-c".into(), "printf ok".into()],
                 timeout_seconds: 10,
@@ -1408,7 +1417,7 @@ mod tests {
         };
         let resp_json = reg
             .decode_proto_to_json(
-                "sigo.terminal.v1.ExecProgramResponse",
+                "sigo.terminals.v1.ExecProgramResponse",
                 &exec_resp.encode_to_vec(),
             )
             .unwrap();
@@ -1476,5 +1485,34 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn embedded_descriptor_omits_source_info_external_imports_and_internal_runtime() {
+        let fds = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET_BYTES).unwrap();
+        assert!(!fds.file.is_empty());
+        for file in &fds.file {
+            assert!(
+                file.source_code_info.is_none(),
+                "{} must not carry source_code_info",
+                file.name()
+            );
+            assert!(
+                !file.name().starts_with("google/protobuf/"),
+                "external import {} must not be embedded",
+                file.name()
+            );
+            assert_ne!(
+                file.name(),
+                "sigo/runtime/v1/internal.proto",
+                "internal runtime proto must not be embedded"
+            );
+        }
+        let reg = DescriptorRegistry::load();
+        let answer = reg
+            .resolve_method("/sigo.explainers.v1.ExplainerService/Answer")
+            .unwrap();
+        assert_eq!(answer.input_type, "sigo.explainers.v1.AnswerRequest");
+        assert_eq!(answer.output_type, "sigo.explainers.v1.AnswerResponse");
     }
 }

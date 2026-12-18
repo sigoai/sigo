@@ -82,7 +82,7 @@ describe("LocalFilesWatcher", () => {
       resolveTerminal: async () => ({ cwd: repo, isRemoteMachine: false }),
     });
     const info = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
     const managed = reader.getRoot(info.handle);
@@ -145,7 +145,7 @@ describe("LocalFilesWatcher", () => {
       resolveTerminal: async () => ({ cwd: root, isRemoteMachine: false }),
     });
     const info = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
     const managed = reader.getRoot(info.handle);
@@ -203,7 +203,7 @@ describe("LocalFilesWatcher", () => {
       resolveTerminal: async () => ({ cwd: repo, isRemoteMachine: false }),
     });
     const info = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
     const managed = reader.getRoot(info.handle);
@@ -280,7 +280,7 @@ describe("LocalFilesWatcher", () => {
       resolveTerminal: async () => ({ cwd: repo, isRemoteMachine: false }),
     });
     const info = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       new AbortController().signal,
     );
     const managed = reader.getRoot(info.handle);
@@ -362,7 +362,7 @@ describe("FilesChannelSession watch operation", () => {
       encodeFilesFrame({
         id: 1,
         op: "root.open",
-        reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       }),
     );
     await expect.poll(() => frames.some((f) => f.op === "root.open.ok")).toBe(true);
@@ -451,7 +451,7 @@ test.each([false, true])(
         encodeFilesFrame({
           id: 1,
           op: "root.open",
-          reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+          reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
         }),
       );
       const opened = () => first.frames.find((frame) => frame.op === "root.open.ok");

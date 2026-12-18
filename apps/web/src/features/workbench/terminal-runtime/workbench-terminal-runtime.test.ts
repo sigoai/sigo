@@ -93,15 +93,15 @@ describe("WorkbenchTerminalRuntime", () => {
     scope.setTopology(workbench(), () => "live");
     expect(sessions.filter(live)).toHaveLength(94);
     expect(layout.background.size).toBe(40);
-    const wide = sessions.find((session) => session.spec.reference.address === "t-0-0-1");
+    const wide = sessions.find((session) => session.spec.reference.terminalId === "t-0-0-1");
     expect(wide?.spec).toMatchObject({
       position: { tab: tabKey("space-0", "tab-0-0-wide"), pane: "pane-0-0-1" },
-      reference: { environmentId: "env", coreId: "core", address: "t-0-0-1" },
+      reference: { environmentId: "env", coreId: "core", terminalId: "t-0-0-1" },
       sizeHint: { cols: 160, rows: 40 },
       recovery: false,
       relay: false,
     });
-    expect(sessions.find((s) => s.spec.reference.address === "t-9-3-1")?.spec.sizeHint).toEqual({
+    expect(sessions.find((s) => s.spec.reference.terminalId === "t-9-3-1")?.spec.sizeHint).toEqual({
       cols: 80,
       rows: 24,
     });
@@ -119,7 +119,9 @@ describe("WorkbenchTerminalRuntime", () => {
     scope.setTopology(spaces, (address) => (address === "tb" ? "finished" : "live"));
     expect(sessions).toHaveLength(0);
     scope.setLayout(new FakeLayout());
-    expect(sessions.filter(live).map((session) => session.spec.reference.address)).toEqual(["ta"]);
+    expect(sessions.filter(live).map((session) => session.spec.reference.terminalId)).toEqual([
+      "ta",
+    ]);
   });
 
   test("keeps a session across Tab switches and topology refreshes, and disposes it once the pane leaves the layout", () => {
@@ -140,7 +142,9 @@ describe("WorkbenchTerminalRuntime", () => {
     expect(sessions).toHaveLength(2);
     // Pane b closed.
     scope.setTopology([{ id: "s", tabs: [{ id: "t", root: terminal("a", "ta") }] }], () => "live");
-    expect(sessions.filter(live).map((session) => session.spec.reference.address)).toEqual(["ta"]);
+    expect(sessions.filter(live).map((session) => session.spec.reference.terminalId)).toEqual([
+      "ta",
+    ]);
     expect(scope.slot({ tab: tabKey("s", "t"), pane: "b" })).toBeUndefined();
   });
 
@@ -183,15 +187,15 @@ describe("WorkbenchTerminalRuntime", () => {
     scope.setTopology(workbench().slice(0, 1), () => "live");
     await expect(
       runtime.guardedPaste(
-        { environmentId: "env", coreId: "core", address: "t-0-3-1" },
+        { environmentId: "env", coreId: "core", terminalId: "t-0-3-1" },
         "src/a.ts",
       ),
     ).resolves.toEqual({ status: "sent" });
-    expect(sessions.find((s) => s.spec.reference.address === "t-0-3-1")?.pastes).toEqual([
+    expect(sessions.find((s) => s.spec.reference.terminalId === "t-0-3-1")?.pastes).toEqual([
       "src/a.ts",
     ]);
     await expect(
-      runtime.guardedPaste({ environmentId: "env", coreId: "core", address: "gone" }, "x"),
+      runtime.guardedPaste({ environmentId: "env", coreId: "core", terminalId: "gone" }, "x"),
     ).resolves.toEqual({ status: "aborted", reason: "unavailable" });
   });
 
@@ -217,7 +221,7 @@ describe("WorkbenchTerminalRuntime", () => {
       sessions
         .filter(live)
         .filter((session) => session.shown)
-        .map((session) => session.spec.reference.address);
+        .map((session) => session.spec.reference.terminalId);
     // Sessions opened in the selected Tab start shown.
     expect(shown()).toEqual(["t-0-1-0", "t-0-1-1", "t-0-1-2"]);
     expect(scope.shown({ tab: tabKey("space-0", "tab-0-1"), pane: "pane-0-1-0" })).toBe(true);

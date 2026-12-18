@@ -139,9 +139,13 @@ Use a fresh checkout and a fresh `XDG_CACHE_HOME` to verify a release pin. Run t
 
 Per the root `package.json`:
 
-- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser, canvas sync pending files and base version, design render browser and bundled fonts) and prints remedy commands for unavailable items (`--json` outputs structured results).
+- `pnpm harness status` inspects available local verification capabilities (`GUI`, `hc`, dev core, Multica auth, Playwright browser, canvas sync pending files and base version, design render browser and bundled fonts, Rust toolchain) and prints remedy commands for unavailable items (`--json` outputs structured results).
 - `pnpm check:affected` runs fast iterative checks on packages affected by current changes. It also prints non-blocking `design/board-lead` hints when a file listed as a `docs/design/manifest.json` implementation target changes without its `docs/design/<Board>.dc.html`; update the board first or register an explicit exception on that record (records with an exception stay silent; exit code is unaffected). When the change affects a design board or a manifest implementation target of a board with a fixture, it also runs `design:conformance --json` on those boards after the gating steps and prints one `design/conformance` line per state (outcome, difference ratio, side-by-side image) plus the report path; this is report-only and never changes the exit code. A board whose conformance passes in that run also silences its `design/board-lead` hints. Without a browser or a Gallery build, conformance is reported as `skipped` with the reason.
+  Rust changes run `pnpm rust:check` last, with `-p` for each affected crate and its dependents. A global Rust input, such as `Cargo.lock` or `clippy.toml`, runs the whole Rust gate. `tooling/check/rust-affected.mjs` defines the Rust inputs; when a crate starts reading a file outside its own directory, add that file there.
 - `pnpm check` is the full local gate (formatting, lint, type checks, Rust checks, design/token checks, builds, DB schema checks, mobile bundle check, and Vitest unit tests; excludes Playwright).
+- `pnpm rust:check` starts with `tooling/check/rust-invariants.mjs`, which reads source text only and stays under 50 ms. Every native crate root must declare `#![forbid(unsafe_code)]`, and tests, examples, and build scripts may not contain `unsafe`. Put new OS or FFI code in `crates/sigo-platform` ([ADR-0079](../adr/0079-rust-layer0-platform-and-types.md)). Every native `crates/*/Cargo.toml` must declare `[lints] workspace = true` and inherit dependencies from root `[workspace.dependencies]`; production source outside `#[cfg(test)]` must not use `Result<..., String>` or crate-level `#![allow(clippy::unwrap_used | expect_used | panic)]` ([ADR-0080](../adr/0080-rust-workspace-governance-and-harness.md)).
+- `pnpm rust:check` fails when `cargo`, `rustfmt`, `clippy`, or the `wasm32-unknown-unknown` target is missing. Without `cargo-nextest` a local run warns and uses `cargo test --locked`; without `cargo-deny` or `cargo-machete` it prints `[SKIP]`. Under `CI` or `--strict`, every missing tool fails the check. `-p <crate>` (repeatable) limits the run to crate-level checks of those crates, without `cargo-deny` and `cargo-machete`.
+- Rust property tests (`prop_*`) and simulations (`sim_*`) run in `pnpm rust:check` with the `fast` budget ([ADR-0085](../adr/0085-rust-proptest-and-deterministic-simulation-matrix.md)). See [Rust property tests](#rust-property-tests).
 - When changing UI or protocol behavior, also run targeted Playwright specs:
 
   ```sh
@@ -159,6 +163,31 @@ Per the root `package.json`:
 Always report quality-gate results, real-core tests, and native device checks separately. Unit tests or protocol fixtures do not substitute for native UI, OS IME behavior, or real-core verification.
 
 If Vitest browser tests in `pnpm check` fail with `VITEST_BROWSER_CONNECTION_CLOSED`, first re-run the failing file alone (for example, `pnpm exec vitest run --project terminal-view packages/terminal-view/src/screen-reader.test.ts`). Once it passes alone, re-run the gate with one Vitest worker per task (`VITEST_MAX_WORKERS=1 pnpm check`) and record both the initial error and the rerun result.
+
+### Rust property tests
+
+Name each property `prop_*` and each simulation `sim_*`; the deep CI step selects tests by that prefix. They must not start external processes, because they run in the default parallel `nextest` slots. Put a test that starts real processes in the `process-heavy` group of `.config/nextest.toml`.
+
+| Budget                                | Runs in                                                      | `Unit` cases | `Sim` cases | Interop iterations |
+| ------------------------------------- | ------------------------------------------------------------ | ------------ | ----------- | ------------------ |
+| `fast` (default)                      | Local checks, PRs, pushes to `main`                          | 64           | 32          | 24                 |
+| `deep` (`SIGO_PROPTEST_PROFILE=deep`) | Nightly, PRs labeled `ci:full`, manual dispatch (`rust` job) | 1024         | 256         | 128                |
+
+Run the deep budget locally for one crate:
+
+```sh
+SIGO_PROPTEST_PROFILE=deep cargo nextest run --locked -p <crate> \
+  -E 'test(/(^|::)(prop|sim)_/) | binary(/^(prop|sim)_/)'
+SIGO_FUZZ_ITERS=128 node --conditions=@sigo/source tooling/check/channel-interop.mjs
+```
+
+`PROPTEST_CASES=<n>` overrides the case count in either budget. A nightly failure is reported in the `ci-nightly` issue and does not block releases from `main`.
+
+A passing run leaves the working tree unchanged. A failing property writes its minimized case as a `cc` line to `crates/<crate>/proptest-regressions/<test target>.txt`, and later runs replay that file before generating new cases:
+
+- **Real defect**: commit the seed file together with the fix.
+- **Failure in CI**: the runner's file is discarded. Copy the `cc` line from the job log into the same path, then reproduce the failure locally.
+- **Mistake in the test itself, or a deliberate break while developing**: delete the new `cc` line.
 
 ## Cleanup
 
@@ -234,9 +263,9 @@ Record the result as evidence; a perf-lane run that was skipped is unverified, n
 
 ### Unit Coverage vs. Real-Core Space Specs
 
-Pure space-layout logic is covered by Rust unit tests in `crates/sigo-daemon` and Web Vitest suites:
+Pure space-layout logic is covered by Rust tests in `crates/herdr-client` (`layout.rs`) and `crates/sigo-workbench` (`tests/workbench_contract.rs`) plus Web Vitest suites:
 
-- `reorder-spaces` ordering, unknown-field preservation, new-space `folder` fallback, and closing panes while preserving terminals: `crates/sigo-daemon` (`cargo test --locked -p sigo-daemon`)
+- `reorder-spaces` ordering, unknown-field preservation, new-space `folder` fallback, and closing panes while preserving terminals: `cargo test --locked -p herdr-client` and `cargo test --locked -p sigo-workbench` (the Web `spaceOrder` coverage lives in `apps/web/src/features/workbench/computer-spaces.test.ts`)
 - Auto-naming from the primary terminal checkout/directory, checkout grouping, and `spaceOrder`: `apps/web/src/features/workbench/computer-spaces.test.ts`
 
 Behaviors that require a real core live in `tooling/tests/space-lifecycle.spec.ts` and `tooling/tests/space-worktree-groups.spec.ts` (skipped unless `SIGO_TEST_HC` is set):

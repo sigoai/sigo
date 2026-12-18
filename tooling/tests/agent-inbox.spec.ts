@@ -70,15 +70,24 @@ interface CoreTerminal {
   foreground: { cwd: string } | null;
 }
 
+/** Map herdr-core OSC 7501 states to canonical Sigo AgentState values. */
+const AGENT_STATES: Record<string, string> = {
+  blocked: "needs_you",
+  error: "error",
+  working: "in_progress",
+  done: "done",
+  idle: "idle",
+};
+
 /** Build expected entry from `hc get` matching ticket field semantics. */
 function expectedEntry(coreId: string, terminal: CoreTerminal) {
-  const reference = { environmentId: expect.any(String), coreId, address: terminal.address };
+  const reference = { environmentId: expect.any(String), coreId, terminalId: terminal.address };
   const status = terminal.status;
   const group = status ? GROUPS[status.state] : "idle";
   return {
     reference,
     group,
-    state: status?.state ?? null,
+    state: status ? AGENT_STATES[status.state] : null,
     title: status?.title || terminal.name || terminal.title || terminal.address,
     agent: status?.app ?? null,
     kind: status?.kind ?? null,
@@ -86,7 +95,7 @@ function expectedEntry(coreId: string, terminal: CoreTerminal) {
     progress: status?.progress ?? null,
     since: terminal.status_ms,
     turn: terminal.turn,
-    parent: terminal.parent ? { ...reference, address: terminal.parent } : null,
+    parent: terminal.parent ? { ...reference, terminalId: terminal.parent } : null,
     // `hc run --bg` terminals occupy no pane in the shared layout, so Host daemon marks them detached (9948a2ab).
     detached: true,
     cwd: terminal.foreground?.cwd ?? null,
@@ -189,7 +198,7 @@ test("Inbox 流随探针五种状态与 hc get 逐字段一致，并在 core 重
     const coreId = follower.state.inbox!.fallback![0]!.reference.coreId;
 
     const entryOf = (address: string) =>
-      follower.state.inbox?.entries.find((entry) => entry.reference.address === address);
+      follower.state.inbox?.entries.find((entry) => entry.reference.terminalId === address);
     /** Re-read `hc get` until the stream entry matches it field by field. */
     const matchesCore = async (address: string, present = true) => {
       if (present) await expect.poll(() => entryOf(address), { timeout: 10_000 }).toBeDefined();
@@ -243,7 +252,7 @@ test("Inbox 流随探针五种状态与 hc get 逐字段一致，并在 core 重
       .toBe("working");
     expect(get(helper!).parent).toBe(probe);
     await matchesCore(helper!);
-    expect((entryOf(helper!) as InboxEntry).parent?.address).toBe(probe);
+    expect((entryOf(helper!) as InboxEntry).parent?.terminalId).toBe(probe);
 
     // Planned core restart (processes preserved): Host daemon reconnects to core and resyncs from its fresh snapshot (SIGO-261, e635c464),
     // so the open stream stays up and converges, and a new subscription reads the same entries.

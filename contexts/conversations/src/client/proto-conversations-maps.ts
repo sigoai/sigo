@@ -28,10 +28,10 @@ export const UNAVAILABLE_REASONS: Readonly<Record<number, ConversationUnavailabl
   [UnavailableReason.NOT_AGENT_TERMINAL]: "not_agent_terminal",
   [UnavailableReason.UNSUPPORTED_AGENT]: "unsupported_agent",
   [UnavailableReason.NO_FOREGROUND_PROCESS]: "no_foreground_process",
-  [UnavailableReason.NO_SESSION_FOR_PID]: "no_session_for_pid",
-  [UnavailableReason.INVALID_SESSION_FILE]: "invalid_session_file",
+  [UnavailableReason.NO_CONVERSATION_FOR_PID]: "no_conversation_for_pid",
+  [UnavailableReason.INVALID_TRANSCRIPT_FILE]: "invalid_transcript_file",
   [UnavailableReason.TRANSCRIPT_NOT_FOUND]: "transcript_not_found",
-  [UnavailableReason.REMOTE_MACHINE]: "remote_machine",
+  [UnavailableReason.MACHINE_TARGET]: "machine_target",
   [UnavailableReason.UNSUPPORTED_AGENT_VERSION]: "unsupported_agent_version",
   [UnavailableReason.UNREADABLE_TRANSCRIPT]: "unreadable_transcript",
   [UnavailableReason.CODEX_DAEMON_MODE]: "codex_daemon_mode",
@@ -55,7 +55,7 @@ export const ERROR_CODES: Readonly<Record<number, ConversationsErrorCode>> = {
 export const END_REASONS: Readonly<Record<number, ConversationsEndReason>> = {
   [ChannelEndReason.PROTOCOL_ERROR]: "protocol_error",
   [ChannelEndReason.ACCESS_REVOKED]: "access_revoked",
-  [ChannelEndReason.SESSION_ENDED]: "session_ended",
+  [ChannelEndReason.CONVERSATION_ENDED]: "conversation_ended",
   [ChannelEndReason.CORE_CHANGED]: "core_changed",
   [ChannelEndReason.SHUTDOWN]: "shutdown",
 };

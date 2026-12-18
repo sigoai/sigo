@@ -25,7 +25,12 @@ const hc = process.env.SIGO_TEST_HC;
 const image = multiChunkPng();
 const files = (dir: string) => (existsSync(dir) ? readdirSync(dir) : []);
 
-async function focusInput(page: Page, name: string, app?: ElectronApplication) {
+async function focusInput(
+  page: Page,
+  name: string,
+  probe: () => Promise<{ keys: string }>,
+  app?: ElectronApplication,
+) {
   await page.getByRole("link", { name, exact: true }).click();
   const output = page.getByRole("region", { name: "Terminal screen" }).first();
   if (app) {
@@ -34,6 +39,8 @@ async function focusInput(page: Page, name: string, app?: ElectronApplication) {
   } else await output.press("Enter");
   const input = page.getByRole("textbox", { name: "Terminal input" });
   await expect(input).toBeFocused();
+  // Focus Enter takes control and writes CR to the target PTY; wait for it before capturing baseline keys.
+  await expect.poll(async () => (await probe()).keys).toContain("0d");
   return input;
 }
 
@@ -61,7 +68,7 @@ test("Web 经 hc machine 交付图片，目标目录写失败后可以重试", a
       });
       await local.signIn(page);
       await page.goto(local.href);
-      const input = await focusInput(page, machineProbeName);
+      const input = await focusInput(page, machineProbeName, destination.probe);
       const before = await destination.probe();
       const host = await source.probe();
       mkdirSync(dirname(targetFiles), { recursive: true });
@@ -124,7 +131,7 @@ for (const scenario of ["完成", "超时"] as const) {
         local = await startLocalEnvironment({ root, coreSocket: socket });
         await local.signIn(page);
         await page.goto(local.href);
-        const input = await focusInput(page, machineProbeName);
+        const input = await focusInput(page, machineProbeName, destination.probe);
         const before = await destination.probe();
         await pasteImage(input, image);
         await expect.poll(proxy.release, { message: "已扣住机器目标的 terminal.put" }).toBeTruthy();
@@ -174,7 +181,7 @@ test("目标 core 返回不可粘贴的路径时，Web 保留文件并提示错�
       try {
         await local.signIn(page);
         await page.goto(local.href);
-        const input = await focusInput(page, machineProbeName);
+        const input = await focusInput(page, machineProbeName, destination.probe);
         const before = await destination.probe();
         const host = await source.probe();
         await pasteImage(input, image);
@@ -224,7 +231,7 @@ async function verifyDesktopPaste(
   page: Page,
   { source, destination, targetFiles, hostFiles }: Omit<ClipboardMachinePair, "root">,
 ) {
-  await focusInput(page, machineProbeName, app);
+  await focusInput(page, machineProbeName, destination.probe, app);
   const before = await destination.probe();
   const host = await source.probe();
   await nativeKey(app, "V", ["control"]);

@@ -87,7 +87,7 @@ function markActions(entry: InboxEntry, context: RowContext): SwipeAction<InboxM
 }
 
 function entryTestId(entry: InboxEntry) {
-  return `inbox-entry-${entry.reference.environmentId}-${entry.reference.address}`;
+  return `inbox-entry-${entry.reference.environmentId}-${entry.reference.terminalId}`;
 }
 
 /** Inline reply feedback: never auto-resends on stale, verification failure, or unconfirmed outcomes; each provides its own next action. */
@@ -213,7 +213,7 @@ function EntryRow({
     context.selected !== undefined && sameTerminalReference(context.selected, entry.reference);
   const actions = offline || context.disabled ? [] : markActions(entry, context);
   const canReply =
-    entry.state === "blocked" && entry.request !== null && !offline && !context.disabled;
+    entry.state === "needs_you" && entry.request !== null && !offline && !context.disabled;
   const reply = useCardReply(context.service, entry, {
     connectionToken: () => context.connectionToken(entry.reference),
   });
@@ -330,7 +330,7 @@ function HelperRow({ entry, context }: { entry: InboxEntry; context: RowContext 
 
 /** List key for an entry: resets inline reply and notices whenever the turn or blocked request changes. */
 /** Terminal identity for the In progress ping memory: rows remounting with an unchanged status do not replay it. */
-function pingKey({ environmentId, coreId, address }: TerminalReference): string {
+function pingKey({ environmentId, coreId, terminalId: address }: TerminalReference): string {
   return JSON.stringify([environmentId, coreId, address]);
 }
 

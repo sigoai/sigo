@@ -4,19 +4,20 @@ import { join } from "node:path";
 import { expect } from "@playwright/test";
 
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
-import { getBot, listBots, type BotApiTransport } from "../../contexts/bots/src/client.ts";
-import type { RoutineApiTransport } from "../../contexts/routines/src/client.ts";
+import { getBot, listBots } from "../../contexts/bots/src/client.ts";
+import type { DaemonRpcClient } from "../../packages/daemon-protocol/src/index.ts";
 import type { startLocalService } from "./account-fixture.ts";
 import { installScriptedCodingAgent } from "./fake-coding-agent.ts";
 import { runHostDaemon, runSigoCapture } from "./host-daemon-fixture.ts";
 import { localOwnerFetch, type LocalOwnerFetch } from "./local-environment.ts";
+import { connectProtoLocalDaemon } from "./proto-backend/local-client.ts";
 
 export interface BlackBoxDaemonHarness {
   readonly environmentId: string;
   readonly stateDir: string;
   readonly origin: string;
-  readonly botTransport: BotApiTransport;
-  readonly routineTransport: RoutineApiTransport;
+  /** Typed client over the local daemon socket. */
+  readonly rpc: DaemonRpcClient;
   readonly owner: LocalOwnerFetch;
   postOwner(path: string, body?: unknown): Promise<{ status: number; json: unknown }>;
   close(): Promise<void>;
@@ -125,45 +126,27 @@ export async function startBlackBoxDaemonLinkedToRelay(options: {
     return { status: res.status, json: text ? (JSON.parse(text) as unknown) : undefined };
   }
 
-  const botTransport: BotApiTransport = {
-    async postJson(path, body, signal) {
-      const res = await owner(path, body, signal);
-      if (!res.ok) throw new Error(`HTTP ${res.status} on ${path}: ${await res.text()}`);
-      return res.json();
-    },
-    async openStream(path, body, signal) {
-      return owner(path, body, signal);
-    },
-  };
-
-  const routineTransport: RoutineApiTransport = {
-    async postJson(path, body, signal) {
-      const res = await owner(path, body, signal);
-      if (!res.ok) throw new Error(`HTTP ${res.status} on ${path}: ${await res.text()}`);
-      return res.json();
-    },
-  };
-
   const detectRes = await postOwner("/api/models/cli/detect", {});
   expect(detectRes.status).toBe(200);
 
-  const listed = await listBots(botTransport);
+  const local = await connectProtoLocalDaemon(stateDir);
+  const listed = await listBots(local.rpc);
   return {
     environmentId: listed.environmentId,
     stateDir,
     origin,
-    botTransport,
-    routineTransport,
+    rpc: local.rpc,
     owner,
     postOwner,
     async close() {
+      local.close();
       await daemon.stop();
     },
   };
 }
 
-export async function waitForBotIdle(transport: BotApiTransport, botId: string): Promise<void> {
+export async function waitForBotIdle(rpc: DaemonRpcClient, botId: string): Promise<void> {
   await expect
-    .poll(async () => (await getBot(transport, botId)).activeTurn, { timeout: 20_000 })
+    .poll(async () => (await getBot(rpc, botId)).activeTurn, { timeout: 20_000 })
     .toBeNull();
 }

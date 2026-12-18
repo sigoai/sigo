@@ -1,24 +1,22 @@
+import { EnvironmentRequestUnsent } from "@sigo/daemon-protocol";
+import { ProtoInboxUnauthorizedError } from "@sigo/terminals/client";
 import type { InboxPreview, InboxReplyResult, InboxRequest } from "@sigo/terminals/contract";
 import { describe, expect, it } from "vitest";
 
 import type { previewInboxRequest, replyInboxRequest } from "../environment-api.ts";
-import type { EnvironmentConnection } from "../environment/connection.ts";
 import { EnvironmentError } from "../environment/connection.ts";
 import { AccessRefused } from "../environment/join.ts";
+import { fakeEnvironmentConnection } from "../test/environment-connection.ts";
 import { replyNoticeAction, sendCardReply } from "./card-reply.ts";
 
 const REQUEST: InboxRequest = {
-  reference: { environmentId: "env", coreId: "core", address: "t1" },
+  reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
   createdAt: 1,
   turn: 1,
   blockedAt: 2,
 };
 
-const ENVIRONMENT: EnvironmentConnection = {
-  id: "env",
-  post: () => Promise.reject(new Error("卡内回复测试不直接发请求")),
-  join: async () => {},
-};
+const ENVIRONMENT = fakeEnvironmentConnection();
 
 const CURRENT: InboxPreview = {
   status: "current",
@@ -153,10 +151,24 @@ describe("卡内回复先核对再发送", () => {
     expect(outcome).toEqual({ kind: "unconfirmed" });
   });
 
+  it("reports a reply that never left this phone as failed, not as unconfirmed", async () => {
+    const outcome = await sendCardReply({
+      environment: ENVIRONMENT,
+      request: REQUEST,
+      key: "1",
+      signal: signal(),
+      preview: previewOf(CURRENT),
+      send: async () => {
+        throw new EnvironmentRequestUnsent(new Error("offline"));
+      },
+    });
+    expect(outcome).toEqual({ kind: "failed" });
+  });
+
   it.each([
-    ["AccessRefused", () => new AccessRefused("device_revoked")],
-    ["401", () => new EnvironmentError(401)],
-    ["403", () => new EnvironmentError(403)],
+    ["AccessRefused", (): Error => new AccessRefused("device_revoked")],
+    ["unauthorized", (): Error => new ProtoInboxUnauthorizedError()],
+    ["403", (): Error => new EnvironmentError(403)],
   ])("发送阶段 %s：报 refused（确定没发送），不说结果未知", async (_label, failure) => {
     const calls: unknown[] = [];
     const outcome = await sendCardReply({
@@ -175,8 +187,8 @@ describe("卡内回复先核对再发送", () => {
   });
 
   it.each([
-    ["AccessRefused", () => new AccessRefused("not_in_account")],
-    ["401", () => new EnvironmentError(401)],
+    ["AccessRefused", (): Error => new AccessRefused("not_in_account")],
+    ["unauthorized", (): Error => new ProtoInboxUnauthorizedError()],
   ])("核对阶段 %s：报 refused，不降级成网络失败", async (_label, failure) => {
     const calls: unknown[] = [];
     const outcome = await sendCardReply({

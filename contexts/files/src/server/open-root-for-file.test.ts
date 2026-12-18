@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "vitest";
 
-import { createFilesChannelClient, type FilesClientTransport } from "../client.ts";
+import { decodeFilesFrame, encodeFilesFrame, type FilesResponseHeader } from "../contract.ts";
 import { createFilesChannelSession } from "./files-channel-session.ts";
 import { createFilesReader } from "./files-reader.ts";
 import { createLocalWorktreeSource } from "./local-worktree-source.ts";
@@ -42,7 +42,7 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
 
     const controller = new AbortController();
     const termRoot = await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       controller.signal,
     );
     expect(termRoot.rootPath).toBe(realDir);
@@ -74,7 +74,7 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
     ).rejects.toMatchObject({ code: "invalid_path" });
   });
 
-  test("round-trips root.open_file over FilesChannelSession and FilesChannelClient and reads the file", async () => {
+  test("round-trips root.open_file over FilesChannelSession and reads the file", async () => {
     const { rawDir, realDir } = createTempRepo();
     const targetPath = join(rawDir, "apps", "web", "app.tsx");
     const reader = createFilesReader({
@@ -84,59 +84,64 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
       authorizeFilePanePath: async (target) => (target.path === targetPath ? "layout" : undefined),
     });
 
-    let clientEvents: { open(): void; message(bytes: Uint8Array): void; close(): void } | undefined;
-
+    const frames: Array<{ header: FilesResponseHeader; payload: Uint8Array }> = [];
     const session = createFilesChannelSession({
       reader,
       transport: {
         send(bytes) {
-          queueMicrotask(() => clientEvents?.message(bytes));
+          frames.push(decodeFilesFrame(bytes, "down"));
           return 0;
         },
         drained: async () => undefined,
-        close() {
-          queueMicrotask(() => clientEvents?.close());
-        },
+        close() {},
       },
     });
-
-    const client = createFilesChannelClient({
-      connect(events): FilesClientTransport {
-        clientEvents = events;
-        queueMicrotask(() => {
-          events.open();
-          session.start();
-        });
-        return {
-          send(bytes) {
-            queueMicrotask(() => session.receive(bytes));
-          },
-          close() {
-            session.close();
-          },
-        };
-      },
-    });
+    session.start();
 
     try {
-      const opened = await client.openRootForFile?.(
-        {
+      session.receive(
+        encodeFilesFrame({
+          id: 1,
+          op: "root.open_file",
           environmentId: "env-1",
           coreId: "core-1",
           path: join(rawDir, "apps", "web", "app.tsx"),
-        },
-        { priority: "pane" },
+        }),
       );
-      expect(opened).toBeDefined();
-      expect(opened?.root.rootPath).toBe(realDir);
-      expect(opened?.relativePath).toBe("apps/web/app.tsx");
+      await expect
+        .poll(() => frames.find((frame) => frame.header.id === 1))
+        .toMatchObject({ header: { id: 1, op: "root.open.ok" } });
+      const opened = frames.find((frame) => frame.header.id === 1)?.header;
+      if (!opened || opened.op !== "root.open.ok" || !opened.relativePath) {
+        throw new Error("Expected root.open.ok");
+      }
+      expect(opened.root.rootPath).toBe(realDir);
+      expect(opened.relativePath).toBe("apps/web/app.tsx");
 
-      const reply = await client.readFile(opened!.root.handle, opened!.relativePath, {
-        priority: "pane",
-      });
-      expect(new TextDecoder().decode(reply.bytes)).toBe("export const x = 1;\n");
+      session.receive(
+        encodeFilesFrame({
+          id: 2,
+          op: "file.read",
+          root: opened.root.handle,
+          path: opened.relativePath,
+        }),
+      );
+      await expect
+        .poll(() =>
+          frames.some(
+            (frame) =>
+              frame.header.id === 2 &&
+              ((frame.header.op === "file.read.meta" && frame.header.done) ||
+                (frame.header.op === "file.read.chunk" && frame.header.done)),
+          ),
+        )
+        .toBe(true);
+      const chunks = frames
+        .filter((frame) => frame.header.id === 2 && frame.header.op === "file.read.chunk")
+        .map((frame) => frame.payload);
+      expect(Buffer.concat(chunks).toString("utf8")).toBe("export const x = 1;\n");
     } finally {
-      client.dispose();
+      session.close();
     }
   });
 
@@ -157,7 +162,7 @@ describe("FilesReader.openRootForFile and FilesChannelClient.openRootForFile (SI
     const controller = new AbortController();
     // Open a legitimate terminal root first.
     await reader.openRoot(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       controller.signal,
     );
 
@@ -234,62 +239,67 @@ describe("FilesReader.openRootForSpace and FilesChannelClient.openRootForSpace (
           : undefined,
     });
 
-    let clientEvents: { open(): void; message(bytes: Uint8Array): void; close(): void } | undefined;
+    const received: FilesResponseHeader[] = [];
     const session = createFilesChannelSession({
       reader,
       transport: {
         send(bytes) {
-          queueMicrotask(() => clientEvents?.message(bytes));
+          received.push(decodeFilesFrame(bytes, "down").header);
           return 0;
         },
         drained: async () => undefined,
-        close() {
-          queueMicrotask(() => clientEvents?.close());
-        },
+        close() {},
       },
     });
-    const client = createFilesChannelClient({
-      connect(events): FilesClientTransport {
-        clientEvents = events;
-        queueMicrotask(() => {
-          events.open();
-          session.start();
-        });
-        return {
-          send(bytes) {
-            queueMicrotask(() => session.receive(bytes));
-          },
-          close() {
-            session.close();
-          },
-        };
-      },
-    });
+    session.start();
 
     try {
-      const termRoot = await client.openRoot({
-        environmentId: "env-1",
-        coreId: "core-1",
-        address: "t1",
-      });
-      const spaceRoot = await client.openRootForSpace?.({
-        environmentId: "env-1",
-        coreId: "core-1",
-        spaceId: "space-1",
-      });
-      expect(spaceRoot).toBeDefined();
-      expect(spaceRoot?.handle).toBe(termRoot.handle);
-      expect(spaceRoot?.rootPath).toBe(realDir);
+      session.receive(
+        encodeFilesFrame({
+          id: 1,
+          op: "root.open",
+          reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
+        }),
+      );
+      await expect
+        .poll(() => received.find((msg) => msg.id === 1))
+        .toMatchObject({ id: 1, op: "root.open.ok" });
+      const termRoot = received.find((msg) => msg.id === 1);
+      if (!termRoot || termRoot.op !== "root.open.ok") throw new Error("Expected root.open.ok");
 
-      await expect(
-        client.openRootForSpace?.({
+      session.receive(
+        encodeFilesFrame({
+          id: 2,
+          op: "root.open_space",
+          environmentId: "env-1",
+          coreId: "core-1",
+          spaceId: "space-1",
+        }),
+      );
+      await expect
+        .poll(() => received.find((msg) => msg.id === 2))
+        .toMatchObject({ id: 2, op: "root.open.ok" });
+      const spaceRoot = received.find((msg) => msg.id === 2);
+      if (!spaceRoot || spaceRoot.op !== "root.open.ok") {
+        throw new Error("Expected root.open.ok");
+      }
+      expect(spaceRoot.root.handle).toBe(termRoot.root.handle);
+      expect(spaceRoot.root.rootPath).toBe(realDir);
+
+      session.receive(
+        encodeFilesFrame({
+          id: 3,
+          op: "root.open_space",
           environmentId: "env-1",
           coreId: "core-1",
           spaceId: "missing-space",
         }),
-      ).rejects.toMatchObject({ code: "root_not_found" });
+      );
+      await expect
+        .poll(() => received.find((msg) => msg.id === 3))
+        .toMatchObject({ id: 3, op: "error", code: "root_not_found" });
     } finally {
-      client.dispose();
+      session.close();
     }
   });
 });

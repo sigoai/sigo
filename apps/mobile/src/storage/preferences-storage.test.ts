@@ -152,7 +152,7 @@ it("safely removes or ignores a leftover SQLite last-terminal key on upgraded de
 });
 
 it("remembers the view chosen per terminal across a restart, for the latest 100 terminals", async () => {
-  const terminal = (address: string) => ({ environmentId: "e", coreId: "c", address });
+  const terminal = (terminalId: string) => ({ environmentId: "e", coreId: "c", terminalId });
   const first = await import("./preferences-storage.ts");
   first.chooseTerminalView(terminal("t0"), "terminal");
   for (let i = 1; i <= 100; i++) first.chooseTerminalView(terminal(`t${i}`), "chat");

@@ -1,42 +1,35 @@
+import { DOMAIN_CODES } from "@sigo/daemon-protocol";
+import { applyLayoutEdit, LayoutEditRefused } from "@sigo/layout/client";
 import {
   layoutIds,
-  layoutReceiptSchema,
-  versionedLayoutSchema,
   type LayoutIntent,
   type LayoutNode,
   type VersionedLayout,
   type NewWorktree,
 } from "@sigo/layout/contract";
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { HTTPError } from "ky";
 import { useRef } from "react";
-import { z } from "zod";
 
 import { toast } from "../../ui/index.ts";
 import { type EnvironmentClient } from "../environment/environment-api.ts";
 import { layoutQuery, mergeLayoutView, type LayoutView } from "./layout-api.ts";
 import { useOpenScene } from "./use-open-scene.ts";
 
-const deniedCreation = z.object({ error: z.literal("control_denied") });
-
 /** Only declare that the Space was not created when the environment explicitly rejects it before launch. */
-export async function spaceCreationFailure(
+export function spaceCreationFailure(
   error: unknown,
   previouslyUnknown = false,
   label = "Space",
-): Promise<{ message: string; uncertain: boolean }> {
-  if (!previouslyUnknown && error instanceof HTTPError && error.response.status === 403) {
-    try {
-      const body: unknown = await error.response.clone().json();
-      if (deniedCreation.safeParse(body).success)
-        return {
-          message: `${label} was not created: this computer does not allow creating terminals.`,
-          uncertain: false,
-        };
-    } catch {
-      // Cannot confirm pre-launch rejection if the response body is unreadable.
-    }
-  }
+): { message: string; uncertain: boolean } {
+  if (
+    !previouslyUnknown &&
+    error instanceof LayoutEditRefused &&
+    error.code === DOMAIN_CODES.CONTROL_DENIED
+  )
+    return {
+      message: `${label} was not created: this computer does not allow creating terminals.`,
+      uncertain: false,
+    };
   return {
     message: `Could not confirm whether the ${label} was created. Check the sidebar first.`,
     uncertain: true,
@@ -153,34 +146,20 @@ export async function createSpaceInLayout(
     ...(newWorktree && { newWorktree }),
   });
   const { spaceId, paneId } = layoutIds({ id });
-  let version = (await queryClient.ensureQueryData(layoutQuery(client, coreId))).version;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    try {
-      const reply = await client.api
-        .post("/api/layout/edit", { json: { coreId, version, intent } })
-        .json();
-      const receipt = layoutReceiptSchema.parse(reply);
-      await queryClient.cancelQueries({ queryKey });
-      queryClient.setQueryData<LayoutView>(queryKey, (current) =>
-        mergeLayoutView(current, receipt.snapshot),
-      );
-      void queryClient.invalidateQueries({ queryKey });
-      const target = firstPaneInSpace(receipt.snapshot, spaceId, paneId);
-      return {
-        snapshot: receipt.snapshot,
-        environmentId,
-        coreId,
-        spaceId,
-        paneId: target.paneId,
-        tabId: target.tabId,
-      };
-    } catch (error) {
-      if (!(error instanceof HTTPError) || error.response.status !== 409) throw error;
-      const snapshot = versionedLayoutSchema.parse(await error.response.json());
-      version = snapshot.version;
-    }
-  }
-  throw new Error("Layout kept changing.");
+  const { version } = await queryClient.ensureQueryData(layoutQuery(client, coreId));
+  const { snapshot } = await applyLayoutEdit(client.rpc, { coreId, version, intent });
+  await queryClient.cancelQueries({ queryKey });
+  queryClient.setQueryData<LayoutView>(queryKey, (current) => mergeLayoutView(current, snapshot));
+  void queryClient.invalidateQueries({ queryKey });
+  const target = firstPaneInSpace(snapshot, spaceId, paneId);
+  return {
+    snapshot,
+    environmentId,
+    coreId,
+    spaceId,
+    paneId: target.paneId,
+    tabId: target.tabId,
+  };
 }
 
 /** Shared by sidebar group header `+` and Cmd+K: one in-flight creation; caller prompts to retry on failure. */
@@ -233,19 +212,12 @@ export function useCreateSpaceAction() {
             ...(created.paneId && { paneId: created.paneId }),
           });
         },
-        onError: async (error) => {
-          try {
-            const failure = await spaceCreationFailure(
-              error,
-              pendingUnknown.current,
-              options?.label,
-            );
-            pendingUnknown.current = failure.uncertain;
-            if (!failure.uncertain) pendingId.current = undefined;
-            toast.error(failure.message);
-          } finally {
-            creating.current = false;
-          }
+        onError: (error) => {
+          const failure = spaceCreationFailure(error, pendingUnknown.current, options?.label);
+          pendingUnknown.current = failure.uncertain;
+          if (!failure.uncertain) pendingId.current = undefined;
+          toast.error(failure.message);
+          creating.current = false;
         },
       },
     );

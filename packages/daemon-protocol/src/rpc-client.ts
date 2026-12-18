@@ -1,6 +1,7 @@
 import type { Message } from "@bufbuild/protobuf";
 import type { Session, Stream, StreamPriority } from "@sigo/secure-channel";
 
+import { openCallScope, raceAbort, type CallScope } from "./call-scope.ts";
 import { encodeProto } from "./codec.ts";
 import { DaemonRpcError } from "./errors.ts";
 import { decodeOpenHeader, decodeResponseFrame, encodeOpenHeader } from "./framing.ts";
@@ -9,7 +10,9 @@ import type { MessageInit, ProtoMethodSpec } from "./schema-types.ts";
 
 export interface RpcCallOptions {
   readonly signal?: AbortSignal;
+  /** Relative deadline; expiry throws `DaemonRpcError` with `StatusCode.DEADLINE_EXCEEDED`. */
   readonly deadlineMs?: number;
+  /** Correlation ID; a random one is generated when omitted or empty. */
   readonly traceId?: string;
   readonly priority?: StreamPriority;
   readonly compressible?: boolean;
@@ -59,30 +62,43 @@ export interface DaemonRpcClientOptions {
   readonly acceptServerStreams?: boolean;
 }
 
-function attachAbortReset(
+/** Generate a compact 16-hex correlation ID; `getRandomValues` exists in browsers, Node, and Hermes. */
+export function createTraceId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+type CallInputs<I extends Message> =
+  | AsyncIterable<MessageInit<I> | I>
+  | Iterable<MessageInit<I> | I>;
+
+function iterateInputs<I extends Message>(
+  inputs: CallInputs<I>,
+): AsyncIterator<MessageInit<I> | I> | Iterator<MessageInit<I> | I> {
+  return Symbol.asyncIterator in inputs
+    ? inputs[Symbol.asyncIterator]()
+    : inputs[Symbol.iterator]();
+}
+
+/** Send every input, giving up on a pending one as soon as the call is cancelled or expires. */
+async function sendInputs<I extends Message>(
   stream: Stream,
-  signal: AbortSignal | undefined,
-  deadlineMs: number | undefined,
-): { readonly active: AbortSignal | undefined; readonly cleanup: () => void } {
-  const signals: AbortSignal[] = [];
-  if (signal) signals.push(signal);
-  if (deadlineMs !== undefined && deadlineMs > 0) {
-    signals.push(AbortSignal.timeout(deadlineMs));
+  method: ProtoMethodSpec<I>,
+  inputs: CallInputs<I>,
+  signal: AbortSignal,
+): Promise<void> {
+  const iterator = iterateInputs(inputs);
+  try {
+    for (;;) {
+      const next = await raceAbort(Promise.resolve(iterator.next()), signal);
+      if (next.done) return;
+      await stream.send(encodeProto(method.input, next.value));
+    }
+  } catch (error) {
+    // A pending generator settles `return()` only after its current step, so do not wait for it.
+    void Promise.resolve(iterator.return?.()).catch(() => undefined);
+    throw error;
   }
-  if (signals.length === 0) return { active: undefined, cleanup: () => {} };
-  const active = signals.length === 1 ? signals[0]! : AbortSignal.any(signals);
-  const onAbort = () => stream.reset();
-  if (active.aborted) {
-    stream.reset();
-    return { active, cleanup: () => {} };
-  }
-  active.addEventListener("abort", onAbort, { once: true });
-  return {
-    active,
-    cleanup: () => {
-      active.removeEventListener("abort", onAbort);
-    },
-  };
 }
 
 async function* readResponseStream<O extends Message>(
@@ -93,15 +109,16 @@ async function* readResponseStream<O extends Message>(
   let sawTrailer = false;
   try {
     for await (const raw of stream.messages) {
+      if (sawTrailer) {
+        stream.reset();
+        throw new DaemonRpcError(
+          StatusCode.INTERNAL,
+          "",
+          "Received a frame after the RPC trailer.",
+        );
+      }
       const frame = decodeResponseFrame(method.output, raw);
       if (frame.kind === "message") {
-        if (sawTrailer) {
-          throw new DaemonRpcError(
-            StatusCode.INTERNAL,
-            "",
-            "Received message frame after RPC trailer.",
-          );
-        }
         yield frame.value;
       } else {
         sawTrailer = true;
@@ -199,91 +216,79 @@ export function createDaemonRpcClient(
     });
   }
 
-  function openCallStream(path: string, options: RpcCallOptions | undefined): Stream {
+  function openCall(
+    path: string,
+    options: RpcCallOptions | undefined,
+  ): { readonly stream: Stream; readonly scope: CallScope } {
     options?.signal?.throwIfAborted();
     const metadata = encodeOpenHeader({
       method: path,
       deadlineMs: options?.deadlineMs ?? 0,
-      traceId: options?.traceId ?? "",
+      traceId: options?.traceId || createTraceId(),
     });
-    return session.openStream({
+    const stream = session.openStream({
       priority: options?.priority ?? defaultPriority,
       ...(options?.compressible !== undefined && { compressible: options.compressible }),
       metadata,
     });
+    const scope = openCallScope(path, options?.signal, options?.deadlineMs ?? 0);
+    scope.signal.addEventListener("abort", () => stream.reset(), { once: true });
+    return { stream, scope };
   }
 
   return {
     async unary(method, input, options) {
-      const stream = openCallStream(method.path, options);
-      const { active, cleanup } = attachAbortReset(stream, options?.signal, options?.deadlineMs);
+      const { stream, scope } = openCall(method.path, options);
       try {
         await stream.send(encodeProto(method.input, input));
         stream.close();
-        return await readSingleResponse(stream, method, active);
+        return await readSingleResponse(stream, method, scope.signal);
       } catch (error) {
-        if (active?.aborted) throw active.reason;
+        if (scope.signal.aborted) throw scope.signal.reason;
         throw error;
       } finally {
-        cleanup();
+        scope.dispose();
       }
     },
 
     serverStream(method, input, options) {
       return {
         async *[Symbol.asyncIterator]() {
-          const stream = openCallStream(method.path, options);
-          const { active, cleanup } = attachAbortReset(
-            stream,
-            options?.signal,
-            options?.deadlineMs,
-          );
+          const { stream, scope } = openCall(method.path, options);
           try {
             await stream.send(encodeProto(method.input, input));
             stream.close();
-            yield* readResponseStream(stream, method, active);
+            yield* readResponseStream(stream, method, scope.signal);
           } catch (error) {
-            if (active?.aborted) throw active.reason;
+            if (scope.signal.aborted) throw scope.signal.reason;
             throw error;
           } finally {
-            cleanup();
+            scope.dispose();
           }
         },
       };
     },
 
     async clientStream(method, inputs, options) {
-      const stream = openCallStream(method.path, options);
-      const { active, cleanup } = attachAbortReset(stream, options?.signal, options?.deadlineMs);
+      const { stream, scope } = openCall(method.path, options);
       try {
-        for await (const item of inputs) {
-          active?.throwIfAborted();
-          await stream.send(encodeProto(method.input, item));
-        }
+        await sendInputs(stream, method, inputs, scope.signal);
         stream.close();
-        return await readSingleResponse(stream, method, active);
+        return await readSingleResponse(stream, method, scope.signal);
       } catch (error) {
         stream.reset();
-        if (active?.aborted) throw active.reason;
+        if (scope.signal.aborted) throw scope.signal.reason;
         throw error;
       } finally {
-        cleanup();
+        scope.dispose();
       }
     },
 
     bidiStream(method, inputs, options) {
       return {
         async *[Symbol.asyncIterator]() {
-          const stream = openCallStream(method.path, options);
-          const { active, cleanup } = attachAbortReset(
-            stream,
-            options?.signal,
-            options?.deadlineMs,
-          );
-          const iterator =
-            Symbol.asyncIterator in inputs
-              ? inputs[Symbol.asyncIterator]()
-              : inputs[Symbol.iterator]();
+          const { stream, scope } = openCall(method.path, options);
+          const iterator = iterateInputs(inputs);
           let responseDone = false;
           const stopInputs = () => {
             if (responseDone) return;
@@ -297,7 +302,7 @@ export function createDaemonRpcClient(
               for (;;) {
                 const next = await iterator.next();
                 if (next.done || responseDone) break;
-                active?.throwIfAborted();
+                scope.signal.throwIfAborted();
                 await stream.send(encodeProto(method.input, next.value));
               }
               if (!responseDone) stream.close();
@@ -307,20 +312,20 @@ export function createDaemonRpcClient(
             }
           })();
           try {
-            yield* readResponseStream(stream, method, active);
+            yield* readResponseStream(stream, method, scope.signal);
             stopInputs();
             stream.close();
           } catch (error) {
             stopInputs();
             stream.reset();
-            if (active?.aborted) throw active.reason;
+            if (scope.signal.aborted) throw scope.signal.reason;
             throw error;
           } finally {
             if (!responseDone) {
               stopInputs();
               stream.reset();
             }
-            cleanup();
+            scope.dispose();
           }
         },
       };

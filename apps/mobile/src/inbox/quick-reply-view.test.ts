@@ -62,7 +62,7 @@ test("stale request copy shows handler device and time when known, or fallback w
     "already handled elsewhere",
   );
   expect(agentNow(handled.agent)).toEqual({ text: "Agent is idle now", group: "idle" });
-  expect(agentNow({ ...handled.agent, state: "working" })).toEqual({
+  expect(agentNow({ ...handled.agent, state: "in_progress" })).toEqual({
     text: "Agent is in progress now",
     group: "active",
   });

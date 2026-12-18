@@ -1,101 +1,96 @@
-import { connectModelCredential, ModelAccessRequestError } from "@sigo/model-access/client";
+import {
+  createDaemonRpcServer,
+  createDaemonRpcSession,
+  DaemonRpcError,
+  ModelAccessService,
+  StatusCode,
+} from "@sigo/daemon-protocol";
+import { connectModelCredential } from "@sigo/model-access/client";
 import { extractProviderProbeErrorCode } from "@sigo/model-access/headless";
-import { describe, expect, it, vi } from "vitest";
+import { createMemoryCarrierPair, openLocalSession } from "@sigo/secure-channel";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { createMobileBotTransport } from "../../environment-api.ts";
-import type { EnvironmentConnection, EnvironmentReply } from "../../environment/connection.ts";
+const cleanups: (() => void)[] = [];
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup();
+  vi.unstubAllGlobals();
+});
 
-function jsonReply(status: number, body: object): EnvironmentReply {
-  return {
-    status,
-    async *chunks() {
-      yield new TextEncoder().encode(JSON.stringify(body));
-    },
-    async discard() {},
-  };
+async function connect() {
+  const [clientCarrier, serverCarrier] = createMemoryCarrierPair();
+  const [client, host] = await Promise.all([
+    openLocalSession(clientCarrier, "initiator"),
+    openLocalSession(serverCarrier, "responder"),
+  ]);
+  const server = createDaemonRpcServer(host);
+  cleanups.push(() => {
+    server.dispose();
+    client.close();
+    host.close();
+  });
+  const { rpc } = createDaemonRpcSession({
+    open: (options) => client.openStream(options),
+    isGateError: () => false,
+  });
+  return { rpc, server };
 }
 
 describe("mobile AddProvider secure-channel transport (ADR-0066 / ADR-0070)", () => {
-  it("sends API keys exclusively over the E2E EnvironmentConnection secure channel and never calls Sigo Service fetch", async () => {
+  it("sends API keys over the Secure channel and never calls the Sigo Service", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
+    const { rpc, server } = await connect();
+    const received: object[] = [];
+    server.handleUnary(ModelAccessService.method.connectCredential, (request) => {
+      received.push(request);
+      return {
+        credential: {
+          id: "cred_anth_1",
+          environmentId: "env_local",
+          provider: "anthropic",
+          mode: "byok_api",
+          keyLast4: "4f2a",
+          status: "ok",
+          hasCheckedAt: true,
+          checkedAt: 100,
+          protocol: "anthropic-messages",
+          createdAt: 100,
+          updatedAt: 100,
+        },
+      };
+    });
 
-    const dispatched: Array<{ path: string; body: object }> = [];
-    const environment: EnvironmentConnection = {
-      id: "env_local",
-      post: async (path, body) => {
-        dispatched.push({ path, body });
-        return jsonReply(200, {
-          credential: {
-            id: "cred_anth_1",
-            environmentId: "env_local",
-            provider: "anthropic",
-            mode: "byok_api",
-            keyLast4: "4f2a",
-            status: "ok",
-            checkedAt: 100,
-            protocol: "anthropic-messages",
-            createdAt: 100,
-            updatedAt: 100,
-          },
-        });
-      },
-      join: async () => undefined,
-    };
+    const response = await connectModelCredential(rpc, {
+      provider: "anthropic",
+      apiKey: "sk-ant-api03-secret-never-plaintext-service-4f2a",
+      modelId: "claude-sonnet-4-6",
+      botId: "bot_iris",
+    });
 
-    try {
-      const transport = createMobileBotTransport(environment);
-      const response = await connectModelCredential(transport, {
+    expect(response.credential).toMatchObject({ keyLast4: "4f2a", status: "ok" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(received).toMatchObject([
+      {
         provider: "anthropic",
         apiKey: "sk-ant-api03-secret-never-plaintext-service-4f2a",
-        modelId: "claude-sonnet-4-6",
         botId: "bot_iris",
-      });
-
-      expect(response.credential.keyLast4).toBe("4f2a");
-      expect(response.credential.status).toBe("ok");
-      // Sigo Service HTTP fetch is never invoked; all traffic stays on the E2E encrypted EnvironmentConnection.
-      expect(fetchSpy).not.toHaveBeenCalled();
-      expect(dispatched.map((call) => call.path)).toEqual(["/api/models/credentials/connect"]);
-
-      const connectBody = dispatched[0]?.body as Record<string, unknown>;
-      expect(connectBody["provider"]).toBe("anthropic");
-      expect(connectBody["apiKey"]).toBe("sk-ant-api03-secret-never-plaintext-service-4f2a");
-      expect(connectBody["botId"]).toBe("bot_iris");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+      },
+    ]);
   });
 
-  it("maps HTTP 422 provider probe errors over the secure channel into structured ModelAccessRequestError", async () => {
-    const environment: EnvironmentConnection = {
-      id: "env_local",
-      post: async () =>
-        jsonReply(422, {
-          error: "out_of_credit",
-          message: "The provider account is out of credit.",
-          normalizedError: {
-            kind: "quota_exhausted",
-            code: "out_of_credit",
-            message: "The provider account is out of credit.",
-            retryable: false,
-          },
-        }),
-      join: async () => undefined,
-    };
-
-    const transport = createMobileBotTransport(environment);
-    let caught: unknown;
-    try {
-      await connectModelCredential(transport, {
-        provider: "anthropic",
-        apiKey: "sk-ant-api03-no-credit-4f2a",
-      });
-    } catch (error) {
-      caught = error;
-    }
-
-    expect(caught).toBeInstanceOf(ModelAccessRequestError);
+  it("keeps the provider probe error code reported by the Host daemon", async () => {
+    const { rpc, server } = await connect();
+    server.handleUnary(ModelAccessService.method.connectCredential, () => {
+      throw new DaemonRpcError(
+        StatusCode.FAILED_PRECONDITION,
+        "out_of_credit",
+        "The provider account is out of credit.",
+      );
+    });
+    const caught = await connectModelCredential(rpc, {
+      provider: "anthropic",
+      apiKey: "sk-ant-api03-no-credit-4f2a",
+    }).catch((error: unknown) => error);
     expect(extractProviderProbeErrorCode(caught)).toBe("out_of_credit");
   });
 });

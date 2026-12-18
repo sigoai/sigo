@@ -19,9 +19,9 @@ const NOW = Date.parse("2026-11-25T12:00:00Z");
 
 function entry(over: Partial<InboxEntry> = {}): InboxEntry {
   return {
-    reference: { environmentId: "mac", coreId: "core", address: "t1" },
+    reference: { environmentId: "mac", coreId: "core", terminalId: "t1" },
     group: "attention",
-    state: "blocked",
+    state: "needs_you",
     title: "SIGO-13 收尾",
     agent: null,
     kind: "permission",
@@ -56,7 +56,7 @@ describe("Mobile Inbox row text (IOSInbox / AndroidInbox)", () => {
     expect(kindLabel(entry({ kind: "confirm" }))).toBe("confirm");
     expect(kindLabel(entry({ kind: null }))).toBe("Waiting for reply");
     expect(kindLabel(entry({ state: "error", kind: null }))).toBe("Error");
-    expect(kindLabel(entry({ state: "working", group: "active" }))).toBeUndefined();
+    expect(kindLabel(entry({ state: "in_progress", group: "active" }))).toBeUndefined();
   });
 
   test("entryMeta joins folder, helper count, computer name, and offline status", () => {
@@ -102,7 +102,7 @@ describe("核对成功后找回 Inbox 条目", () => {
           entries: [entry()],
           fallback: [
             {
-              reference: { environmentId: "vps", coreId: "core", address: "t9" },
+              reference: { environmentId: "vps", coreId: "core", terminalId: "t9" },
               title: "metrics",
             },
           ],
@@ -114,14 +114,18 @@ describe("核对成功后找回 Inbox 条目", () => {
       inboxFallbackForReference(inboxes, {
         environmentId: "vps",
         coreId: "core",
-        address: "t9",
+        terminalId: "t9",
       })?.title,
     ).toBe("metrics");
     expect(
-      inboxEntryForReference(inboxes, { environmentId: "mac", coreId: "core", address: "t2" }),
+      inboxEntryForReference(inboxes, { environmentId: "mac", coreId: "core", terminalId: "t2" }),
     ).toBeUndefined();
     expect(
-      inboxFallbackForReference(inboxes, { environmentId: "mac", coreId: "core", address: "t1" }),
+      inboxFallbackForReference(inboxes, {
+        environmentId: "mac",
+        coreId: "core",
+        terminalId: "t1",
+      }),
     ).toBeUndefined();
   });
 });
@@ -145,7 +149,7 @@ describe("多台电脑合并", () => {
         inbox: {
           entries: [],
           fallback: [
-            { reference: { environmentId: "vps", coreId: "core", address: "t9" }, title: "zsh" },
+            { reference: { environmentId: "vps", coreId: "core", terminalId: "t9" }, title: "zsh" },
           ],
         },
       },
@@ -254,7 +258,7 @@ describe("多台电脑合并", () => {
 
   test("接力：取筛选范围内最近离开的在线电脑；离线电脑的不显示", () => {
     const handoff = (environmentId: string, leftAt: number) => ({
-      reference: { environmentId, coreId: "core", address: "t7" },
+      reference: { environmentId, coreId: "core", terminalId: "t7" },
       title: `${environmentId} 终端`,
       leftAt,
       expiresAt: leftAt + 2 * 3_600_000,

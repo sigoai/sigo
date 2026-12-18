@@ -16,7 +16,6 @@ import {
 import { useQueries } from "@tanstack/react-query";
 
 import type { Computer } from "../account/use-computers.ts";
-import { createMobileBotTransport } from "../environment-api.ts";
 import { relayConnectionFor } from "../environment/relay.ts";
 import type { ModelsProviderRowAction, ModelsProviderRowView } from "./models-screen-surface.tsx";
 
@@ -69,12 +68,7 @@ export function useAccountModelsSummary(
   const queries = useQueries({
     queries: onlineComputers.map((computer) => {
       const connection = relayConnectionFor(service, computer.id);
-      return modelAccessOverviewQueryOptions(
-        connection.id,
-        createMobileBotTransport(connection),
-        undefined,
-        true,
-      );
+      return modelAccessOverviewQueryOptions(connection.id, connection.rpc, undefined, true);
     }),
   });
   return summarizeModelsOverviews(queries.map((query) => query.data));

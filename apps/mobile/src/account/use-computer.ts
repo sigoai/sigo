@@ -1,10 +1,10 @@
 import { trustedDevicesQueryOptions, useAccessMutation } from "@sigo/access/headless";
+import { decideDeviceApproval, listTrustedDevices } from "@sigo/environment/client";
 import type { EnvironmentProjectionState } from "@sigo/environment/contract";
 import { useConnectionNotice } from "@sigo/environment/headless";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
 
-import { decideApproval, listDevices } from "../environment-api.ts";
 import {
   resolveComputerBanner,
   type ComputerConnectionBanner,
@@ -53,7 +53,6 @@ export interface ComputerAccessSnapshot {
   readonly projection: EnvironmentProjectionState | undefined;
   readonly banner: ComputerConnectionBanner | undefined;
   readonly readAt: number;
-  readonly recoveries: number;
   readonly offlineSnapshotAt?: number;
   readonly reconnecting: boolean;
   readonly retry: () => void;
@@ -61,8 +60,8 @@ export interface ComputerAccessSnapshot {
 
 /**
  * Open a computer (SIGO-263):
- * - Trusted devices subscribe to the Host daemon unified environment projection stream `POST /api/environment/stream` (snapshot + deltas),
- *   eliminating steady-state 5s polling of `/api/terminals`.
+ * - Trusted devices subscribe to the Host daemon unified Environment projection stream (snapshot + deltas),
+ *   so nothing polls the terminal directory.
  * - When the Computer requires approval, its Secure channel tracks the verification code and current status.
  * - Background/foreground transitions (`enabled`) pause/resume the stream to save power, reconnecting on foreground or network recovery (`networkEpoch`).
  * - When device authorization is revoked, immediately stops the stream, clears protected directory data, and enters `refused`.
@@ -104,7 +103,6 @@ export function useComputerAccess(
     projection: storeState.projection,
     banner: resolveComputerBanner(storeState),
     readAt: storeState.updatedAt,
-    recoveries: storeState.recoveries,
     ...(storeState.offlineSnapshotAt !== undefined && {
       offlineSnapshotAt: storeState.offlineSnapshotAt,
     }),
@@ -121,12 +119,16 @@ export function useComputerAccess(
 export function useApprovalRequests(connection: EnvironmentConnection, enabled: boolean) {
   const scope = { kind: "environment", key: connection.id } as const;
   const requests = useQuery(
-    trustedDevicesQueryOptions(scope, (signal) => listDevices(connection, signal), enabled),
+    trustedDevicesQueryOptions(
+      scope,
+      (signal) => listTrustedDevices(connection.rpc, signal),
+      enabled,
+    ),
   );
   const decision = useAccessMutation(
     scope,
     ({ deviceId, choice }: { deviceId: string; choice: "approve" | "deny" }) =>
-      decideApproval(connection, deviceId, choice, AbortSignal.timeout(15_000)),
+      decideDeviceApproval(connection.rpc, deviceId, choice),
   );
 
   const onDecide = (deviceId: string, choice: "approve" | "deny") => {

@@ -11,7 +11,7 @@ export const TERMINAL_ROUTE = TERMINAL_BROWSER_ROUTE;
 /** Path params: core id and terminal address, sharing validation constraints with `TerminalReference`. */
 export const terminalParamsSchema = z.object({
   coreId: terminalReferenceSchema.shape.coreId,
-  terminalId: terminalReferenceSchema.shape.address,
+  terminalId: terminalReferenceSchema.shape.terminalId,
 });
 export type TerminalParams = z.infer<typeof terminalParamsSchema>;
 
@@ -22,7 +22,7 @@ export function terminalLink(reference: TerminalReference) {
     params: {
       environmentId: reference.environmentId,
       coreId: reference.coreId,
-      terminalId: reference.address,
+      terminalId: reference.terminalId,
     },
     search: {},
   };
@@ -37,7 +37,7 @@ export function terminalFromParams(params: {
   const parsed = terminalReferenceSchema.safeParse({
     environmentId: params.environmentId,
     coreId: params.coreId,
-    address: params.terminalId,
+    terminalId: params.terminalId,
   });
   return parsed.success ? parsed.data : undefined;
 }

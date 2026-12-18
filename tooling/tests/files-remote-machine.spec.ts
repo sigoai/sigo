@@ -42,7 +42,7 @@ async function findTerminalReference(
   fetchDirectory: () => Promise<Response>,
   matcher: (
     core: { coreId: string; name: string },
-    terminal: { name: string | null; address: string },
+    terminal: { name: string | null; terminalId: string },
   ) => boolean,
 ): Promise<TerminalReference> {
   const response = await fetchDirectory();
@@ -54,7 +54,7 @@ async function findTerminalReference(
         return {
           environmentId: directory.environmentId,
           coreId: core.coreId,
-          address: terminal.address,
+          terminalId: terminal.terminalId,
         };
       }
     }

@@ -1,27 +1,15 @@
-import type { Session, Stream } from "@sigo/secure-channel";
-import { z } from "zod";
+import type { Session } from "@sigo/secure-channel";
 
-import {
-  decodeChannelJson,
-  encodeChannelJson,
-  openChannelStream,
-  readChannelStream,
-  readChannelJson,
-} from "./channel-stream.ts";
-import {
-  CHANNEL_PING_PATH,
-  MOBILE_CHANNEL_IDLE_MS,
-  RELAY_V2_CLOSE,
-  type TopicCursor,
-} from "./contract.ts";
+import { pingChannelSession } from "./channel-ping.ts";
+import type { ChannelTopic } from "./channel-topic.ts";
+import { MOBILE_CHANNEL_IDLE_MS, RELAY_V2_CLOSE, type TopicCursor } from "./contract.ts";
 import { RelayCloseError } from "./data-carrier.ts";
-import type { ChannelTopic, TopicState } from "./topic.ts";
+import type { TopicState } from "./topic.ts";
 
 const HEARTBEAT_MS = 15_000;
 const DEAD_MS = 30_000;
 const RETRY_MAX_MS = 30_000;
 const IDLE_MS = 2_000;
-const pathSchema = z.object({ path: z.string() });
 
 export * from "./channel-manager-state.ts";
 import { createChannelOperations } from "./channel-manager-operations.ts";
@@ -63,11 +51,8 @@ function stop(target: Entry, preserve = false) {
 }
 
 export function createChannelManager(options: ChannelManagerOptions): ChannelManager {
-  const { readTopic, readProtoTopic, requestTopic, retryTopic } = channelTopics(
-    (environmentId, phase) => options.mark?.(environmentId, phase),
-    options.openProtoTopic
-      ? (session, topic, cursor, signal) => options.openProtoTopic?.(session, topic, cursor, signal)
-      : undefined,
+  const { requestTopic, readEarlyTopic, resumeTopics } = channelTopics((environmentId, phase) =>
+    options.mark?.(environmentId, phase),
   );
   const entries = new Map<string, Entry>();
   let foreground = true;
@@ -149,24 +134,16 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     attempt.probing = true;
     void (async () => {
       const age = performance.now() - (attempt.lastAlive ?? performance.now());
+      const deadlineMs = Math.max(500, Math.round(DEAD_MS - age));
       const timer = setTimeout(
         () => fail(target, attempt, new Error("Secure channel heartbeat timed out.")),
-        Math.max(500, DEAD_MS - age),
+        deadlineMs,
       );
-      let stream: Stream | undefined;
       try {
-        stream = await openChannelStream(
-          session,
-          CHANNEL_PING_PATH,
-          { priority: "control" },
-          { method: "POST", body: options.mobile ? { mobile: true } : {} },
-        );
-        const { head } = await readChannelStream(stream);
-        if (head.status !== 204) throw new Error("Secure channel heartbeat refused.");
+        await pingChannelSession(session, attempt.controller.signal, deadlineMs);
         attempt.lastAlive = performance.now();
       } finally {
         clearTimeout(timer);
-        stream?.reset();
         attempt.probing = false;
       }
     })().catch((error) => fail(target, attempt, error));
@@ -182,12 +159,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     const attempt: Attempt = { controller: new AbortController() };
     target.attempt = attempt;
     const early = [...target.topics.values()].find(({ definition }) => definition.early);
-    const intent = early && {
-      operation: early.definition.path,
-      payload: encodeChannelJson(
-        early.definition.request?.(early.state.cursor) ?? { cursor: early.state.cursor },
-      ),
-    };
+    const intent = early?.definition.early?.intent(early.state.cursor);
     const { signal } = attempt.controller;
     attempt.ready = Promise.resolve()
       .then(async () => {
@@ -210,30 +182,17 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         signal.addEventListener("abort", () => clearTimeout(earlyTimeout), { once: true });
         session.onStream((stream) => {
           const topic = waitingEarly;
-          if (!topic) return stream.reset();
-          if (options.acceptProtoEarlyTopic) {
-            const publications = options.acceptProtoEarlyTopic(
-              stream,
-              topic.definition,
-              topic.state.cursor,
-              signal,
-            );
-            if (publications) {
-              waitingEarly = undefined;
-              clearTimeout(earlyTimeout);
-              stream.close();
-              void readProtoTopic(target, attempt, topic, publications, stream);
-              return;
-            }
-          }
-          const route = pathSchema.safeParse(decodeChannelJson(stream.options.metadata));
-          if (!route.success || route.data.path !== topic.definition.path) return stream.reset();
+          // Accept here rather than while reading, so an unrelated stream cannot use up the wait.
+          const publications = topic?.definition.early?.accept(stream, topic.state.cursor, signal);
+          if (!topic || !publications) return stream.reset();
           waitingEarly = undefined;
           clearTimeout(earlyTimeout);
+          if (target.topics.get(topic.definition.key) !== topic) return stream.reset();
           stream.close();
-          void readTopic(target, attempt, topic, stream, true).catch(() =>
-            retryTopic(target, attempt, topic),
-          );
+          readEarlyTopic(target, attempt, topic, (reading) => {
+            reading.addEventListener("abort", () => stream.reset(), { once: true });
+            return publications;
+          });
         });
         if (connected.approval) {
           update(target, { status: "pending-approval" });
@@ -243,12 +202,12 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         attempt.lastAlive = performance.now();
         target.delay = CHANNEL_RETRY_MIN_MS;
         update(target, { status: "live" });
-        if (foreground) {
+        if (foreground && connected.heartbeat !== false) {
           attempt.heartbeat = setInterval(() => heartbeat(target, attempt), HEARTBEAT_MS);
         }
         if (options.mobile) heartbeat(target, attempt, true);
         for (const topic of target.topics.values()) {
-          if (topic !== first) requestTopic(target, attempt, session, topic);
+          if (topic !== first) requestTopic(target, attempt, topic);
         }
         return session;
       })
@@ -292,21 +251,10 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     stop(target);
   }
 
-  const { openOperation, openRequest, openUpgrade, openRawStream } = createChannelOperations(
-    entry,
-    start,
-    retainOperation,
-    options.openProtoRequest
-      ? (session, path, body, requestOptions) =>
-          options.openProtoRequest?.(session, path, body, requestOptions)
-      : undefined,
-    options.openProtoStream
-      ? (session, path, streamOptions, signal) =>
-          options.openProtoStream?.(session, path, streamOptions, signal)
-      : undefined,
-  );
+  const { ping, openRawStream } = createChannelOperations(entry, start, retainOperation);
 
   return {
+    state: (environmentId) => entries.get(environmentId)?.state ?? { status: "offline" },
     observe(environmentId, listener) {
       const target = entry(environmentId);
       target.listeners.add(listener);
@@ -324,7 +272,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
     ) {
       const target = entry(environmentId);
       // The definition identity fixes the value type of a shared topic binding.
-      const key = definition.key ?? definition.path;
+      const { key } = definition;
       const existing = target.topics.get(key);
       if (existing && existing.definition !== definition)
         throw new Error("Conflicting topic definition.");
@@ -340,7 +288,7 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         const erased = topic as TopicBinding<unknown>;
         target.topics.set(key, erased);
         if (target.state.status === "live" && target.attempt?.session)
-          requestTopic(target, target.attempt, target.attempt.session, erased);
+          requestTopic(target, target.attempt, erased);
       }
       void start(target).catch(() => {});
       return () => {
@@ -348,19 +296,11 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         if (topic.listeners.size || target.topics.get(key) !== topic) return;
         target.topics.delete(key);
         clearTimeout(topic.retry);
-        topic.stream?.reset();
+        topic.reading?.abort();
         idle(target);
       };
     },
-    async request(environmentId, path, body, options) {
-      const response = await openRequest(environmentId, path, body, options);
-      return { ...response.head, body: await readChannelJson(response.body) };
-    },
-    openRequest,
-    openStream(environmentId, path, options, signal) {
-      return openOperation(environmentId, path, options, { method: "UPGRADE" }, signal);
-    },
-    openUpgrade,
+    ping,
     openRawStream,
     probe(environmentId) {
       const target = entries.get(environmentId);
@@ -371,8 +311,10 @@ export function createChannelManager(options: ChannelManagerOptions): ChannelMan
         (!target.topics.size && !target.operations)
       )
         return;
-      if (target.attempt) heartbeat(target, target.attempt);
-      else void start(target).catch(() => {});
+      if (target.attempt) {
+        heartbeat(target, target.attempt);
+        resumeTopics(target, target.attempt);
+      } else void start(target).catch(() => {});
     },
     setForeground(active) {
       if (!options.mobile || active === foreground) return;

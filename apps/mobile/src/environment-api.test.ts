@@ -1,231 +1,160 @@
-import { streamBots } from "@sigo/bots/client";
-import { BOT_CONVERSATION_PROTOCOL_VERSION } from "@sigo/bots/contract";
-import { ENVIRONMENT_STREAM_PATH } from "@sigo/environment/contract";
+import {
+  DaemonRpcError,
+  InboxMarkAction,
+  InboxRequestStatus,
+  InboxService,
+  StatusCode,
+  type DaemonRpcServer,
+} from "@sigo/daemon-protocol";
+import { environmentTopic } from "@sigo/environment/client";
+import { InboxResume, ProtoInboxUnauthorizedError } from "@sigo/terminals/client";
 import type { InboxEntryIdentity } from "@sigo/terminals/contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
-  createMobileBotTransport,
   markInboxEntry,
   replyInboxRequest,
   subscribeEnvironment,
+  subscribeInbox,
 } from "./environment-api.ts";
-import {
-  EnvironmentError,
-  InboxConnectionChanged,
-  type EnvironmentConnection,
-  type EnvironmentReply,
-} from "./environment/connection.ts";
+import { InboxConnectionChanged, type EnvironmentConnection } from "./environment/connection.ts";
 import { AccessRefused } from "./environment/join.ts";
+import { fakeEnvironmentConnection, serveEnvironment } from "./test/environment-connection.ts";
 
 const request = {
-  reference: { environmentId: "env", coreId: "core", address: "t1" },
+  reference: { environmentId: "env", coreId: "core", terminalId: "t1" },
   createdAt: 1,
   turn: 1,
   blockedAt: 2,
 };
 
-const entry: InboxEntryIdentity = { ...request, state: "blocked", since: request.blockedAt };
-
-function response(status: number, body: object): EnvironmentReply {
-  return {
-    status,
-    async *chunks() {
-      yield new TextEncoder().encode(JSON.stringify(body));
-    },
-    async discard() {},
-  };
-}
+const entry: InboxEntryIdentity = { ...request, state: "needs_you", since: request.blockedAt };
+const { signal } = new AbortController();
 
 describe("Inbox writes on a Secure channel", () => {
   const actions = {
     reply: {
-      path: "/api/inbox/reply",
+      serve: (server: DaemonRpcServer, handle: () => void) =>
+        server.handleUnary(InboxService.method.replyInbox, () => {
+          handle();
+          return { status: InboxRequestStatus.SENT };
+        }),
       run: (connection: EnvironmentConnection, canSend: () => boolean) =>
-        replyInboxRequest(
-          connection,
-          request,
-          { kind: "key", key: "1" },
-          new AbortController().signal,
-          canSend,
-        ),
+        replyInboxRequest(connection, request, { kind: "key", key: "1" }, signal, canSend),
     },
     mark: {
-      path: "/api/inbox/mark",
+      serve: (server: DaemonRpcServer, handle: () => void) =>
+        server.handleUnary(InboxService.method.markInbox, () => {
+          handle();
+          return {};
+        }),
       run: (connection: EnvironmentConnection, canSend: () => boolean) =>
-        markInboxEntry(connection, entry, "read", new AbortController().signal, canSend),
+        markInboxEntry(connection, entry, "read", signal, canSend),
     },
   };
-  for (const [label, { path, run }] of Object.entries(actions)) {
-    it(`cancels ${label} when the initiating connection changes during admission`, async () => {
+  for (const [label, { serve, run }] of Object.entries(actions)) {
+    it(`cancels ${label} when the initiating connection changes while the channel opens`, async () => {
       let current = true;
-      const sent = vi.fn();
-      const connection: EnvironmentConnection = {
-        id: "env",
-        post: async (endpoint, body, _signal, beforeSend) => {
+      const handled = vi.fn();
+      const connection = await serveEnvironment(
+        (server) => serve(server, handled),
+        () => {
           current = false;
-          beforeSend?.();
-          sent(endpoint, body);
-          return response(204, {});
         },
-        join: vi.fn(),
-      };
+      );
       await expect(run(connection, () => current)).rejects.toBeInstanceOf(InboxConnectionChanged);
-      expect(sent).not.toHaveBeenCalled();
+      expect(handled).not.toHaveBeenCalled();
     });
 
     it(`sends ${label} once when the Host rejects authorization after dispatch`, async () => {
-      const connection: EnvironmentConnection = {
-        id: "env",
-        post: vi.fn(async () => response(401, { error: "session_required" })),
-        join: vi.fn(),
-      };
-      await expect(run(connection, () => true)).rejects.toEqual(
-        new EnvironmentError(401, "session_required", { error: "session_required" }),
-      );
-      expect(connection.post).toHaveBeenCalledExactlyOnceWith(
-        path,
-        expect.any(Object),
-        expect.any(AbortSignal),
-        expect.any(Function),
-      );
+      const handled = vi.fn(() => {
+        throw new DaemonRpcError(StatusCode.UNAUTHENTICATED, "session_required", "Denied");
+      });
+      const connection = await serveEnvironment((server) => serve(server, handled));
+      await expect(run(connection, () => true)).rejects.toBeInstanceOf(ProtoInboxUnauthorizedError);
+      expect(handled).toHaveBeenCalledTimes(1);
     });
   }
+
+  it("forwards pin, unpin, unread, and read marks with the entry identity", async () => {
+    const sent: object[] = [];
+    const connection = await serveEnvironment((server) =>
+      server.handleUnary(InboxService.method.markInbox, (mark) => {
+        sent.push(mark);
+        return {};
+      }),
+    );
+    for (const action of ["pin", "unpin", "read", "unread"] as const)
+      await markInboxEntry(connection, entry, action, signal);
+    expect(sent).toMatchObject(
+      [
+        InboxMarkAction.PIN,
+        InboxMarkAction.UNPIN,
+        InboxMarkAction.READ,
+        InboxMarkAction.UNREAD,
+      ].map((action) => ({
+        action,
+        entry: { reference: request.reference, createdAt: 1, turn: 1, since: 2 },
+      })),
+    );
+  });
 });
 
-it("reads Bot stream messages with a native Response that does not expose a stream body", async () => {
-  const event = { kind: "heartbeat", revision: 1, at: 200 };
-  const encoder = new TextEncoder();
-  const environment: EnvironmentConnection = {
-    id: "env-1",
-    post: async () => ({
-      status: 200,
-      async *chunks() {
-        yield encoder.encode(
-          JSON.stringify({
-            kind: "snapshot",
-            protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
-            environmentId: "env-1",
-            revision: 0,
-            bots: [],
-          }) + "\n",
-        );
-        yield encoder.encode(JSON.stringify(event) + "\n");
-      },
-      discard: async () => undefined,
-    }),
-    join: async () => undefined,
-  };
-  const onEvent = vi.fn();
-  vi.stubGlobal(
-    "Response",
-    class NativeResponse extends Response {
-      constructor(_body: BodyInit | null, init: ResponseInit) {
-        super(null, init);
-      }
-    },
-  );
-  try {
-    await streamBots(createMobileBotTransport(environment), { onEvent });
-    expect(onEvent).toHaveBeenCalledWith(event);
-  } finally {
-    vi.unstubAllGlobals();
-  }
+describe("subscribeInbox", () => {
+  it("resumes from the last cursor with the Inbox it already holds", async () => {
+    const cursors: unknown[] = [];
+    const connection = await serveEnvironment((server) =>
+      server.handleServerStream(InboxService.method.streamInbox, async function* (input) {
+        cursors.push(input.enableResume && input.resumeCursor?.seq);
+        const cursor = { id: "gen-1", seq: 4 };
+        if (input.resumeCursor) yield { cursor, event: { case: "resumed", value: {} } };
+        else yield { cursor, event: { case: "snapshot", value: { entries: [] } } };
+      }),
+    );
+    const resume = new InboxResume();
+    const inboxes = [];
+    for (let attempt = 0; attempt < 2; attempt++)
+      for await (const inbox of subscribeInbox(connection, signal, resume)) inboxes.push(inbox);
+    expect(cursors).toEqual([undefined, 4]);
+    expect(inboxes).toEqual([
+      { entries: [], fallback: null },
+      { entries: [], fallback: null },
+    ]);
+  });
 });
 
 describe("subscribeEnvironment", () => {
-  it("reads a split NDJSON response from the environment projection stream", async () => {
-    const encoder = new TextEncoder();
-    const snapshot = {
-      kind: "snapshot",
-      revision: 1,
-      generation: 1,
-      reason: "initial",
-      localCore: { state: "connected", generation: 1, freshness: "fresh", lastSyncedAt: 100 },
-      machines: [],
-      directory: { environmentId: "env-1", name: "Mac", cores: [] },
-    };
-    const cursor = { generation: crypto.randomUUID(), seq: 1 };
-    const raw =
-      [
-        { kind: "snapshot", cursor, value: snapshot },
-        { kind: "caught-up", cursor },
-      ]
-        .map((frame) => JSON.stringify(frame))
-        .join("\n") + "\n";
-    const mid = Math.floor(raw.length / 2);
+  const snapshot = {
+    kind: "snapshot",
+    revision: 1,
+    generation: 1,
+    reason: "initial",
+    localCore: { state: "connected", generation: 1, freshness: "fresh", lastSyncedAt: 100 },
+    machines: [],
+    directory: { environmentId: "env-1", name: "Mac", cores: [] },
+  };
+  const cursor = { generation: crypto.randomUUID(), seq: 1 };
 
-    let streamCalls = 0;
-    const environment: EnvironmentConnection = {
-      id: "env-1",
-      post: async (path): Promise<EnvironmentReply> => {
-        if (path === ENVIRONMENT_STREAM_PATH) {
-          streamCalls += 1;
-          return {
-            status: 200,
-            async *chunks() {
-              yield encoder.encode(raw.slice(0, mid));
-              yield encoder.encode(raw.slice(mid));
-            },
-            discard: async () => undefined,
-          };
-        }
-        return response(404, { error: "not_found" });
-      },
-      join: vi.fn(),
-    };
-
+  it("reads the shared Environment topic and stamps its incarnation", async () => {
+    const topic = vi.fn<EnvironmentConnection["topic"]>(async function* () {
+      yield { cursor, value: snapshot, live: true };
+    });
     const events = [];
-    for await (const event of subscribeEnvironment(environment, new AbortController().signal)) {
+    for await (const event of subscribeEnvironment(fakeEnvironmentConnection({ topic }), signal))
       events.push(event);
-    }
-
-    expect(streamCalls).toBe(1);
+    expect(topic).toHaveBeenCalledExactlyOnceWith(environmentTopic, signal, undefined);
     expect(events).toEqual([{ ...snapshot, incarnation: cursor.generation }]);
   });
 
   it("preserves authoritative revocation from channel admission", async () => {
-    const environment: EnvironmentConnection = {
-      id: "env-1",
-      post: async () => {
+    const connection = fakeEnvironmentConnection({
+      // oxlint-disable-next-line require-yield -- The channel refuses before any state.
+      topic: async function* () {
         throw new AccessRefused("device_revoked");
       },
-      join: vi.fn(),
-    };
-
-    const read = async () => {
-      for await (const _ of subscribeEnvironment(environment, new AbortController().signal)) {
-        // Yields no events
-      }
-    };
-    await expect(read()).rejects.toBeInstanceOf(AccessRefused);
-  });
-
-  it("forwards pin, unpin, unread, and read actions through /api/inbox/mark", async () => {
-    const sent: unknown[] = [];
-    const environment: EnvironmentConnection = {
-      id: "env",
-      post: async (path, body) => {
-        sent.push({ path, body });
-        return response(200, { marked: true });
-      },
-      join: vi.fn(),
-    };
-    for (const action of ["pin", "unpin", "read", "unread"] as const) {
-      await markInboxEntry(environment, entry, action, new AbortController().signal);
-    }
-    const identity = {
-      reference: entry.reference,
-      createdAt: entry.createdAt,
-      turn: entry.turn,
-      state: entry.state,
-      since: entry.since,
-    };
-    expect(sent).toEqual([
-      { path: "/api/inbox/mark", body: { mark: { action: "pin", entry: identity } } },
-      { path: "/api/inbox/mark", body: { mark: { action: "unpin", entry: identity } } },
-      { path: "/api/inbox/mark", body: { mark: { action: "read", entry: identity } } },
-      { path: "/api/inbox/mark", body: { mark: { action: "unread", entry: identity } } },
-    ]);
+    });
+    await expect(subscribeEnvironment(connection, signal).next()).rejects.toBeInstanceOf(
+      AccessRefused,
+    );
   });
 });

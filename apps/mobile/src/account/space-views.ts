@@ -100,8 +100,8 @@ export interface SpaceCard {
   worktrees: ComputerSpace[];
 }
 
-export function terminalLabel(terminal: Pick<Terminal, "name" | "title" | "address">): string {
-  return terminal.name?.trim() || terminal.title || terminal.address;
+export function terminalLabel(terminal: Pick<Terminal, "name" | "title" | "terminalId">): string {
+  return terminal.name?.trim() || terminal.title || terminal.terminalId;
 }
 
 function terminalAt(
@@ -111,7 +111,7 @@ function terminalAt(
 ): Terminal | undefined {
   return directory.cores
     .find(({ coreId: id }) => id === coreId)
-    ?.terminals.find(({ address: item }) => item === address);
+    ?.terminals.find(({ terminalId: item }) => item === address);
 }
 
 /** Terminal screen subtitle context: foreground cwd folder name + computer name (older cores may omit cwd). */
@@ -231,7 +231,7 @@ export function unplacedTerminals(
     if (!layout?.value) return [];
     const placed = new Set(layout.value.spaces.flatMap((space) => paneTerminals(space)));
     return core.terminals
-      .filter(({ address, state }) => state === "live" && !placed.has(address))
+      .filter(({ terminalId: address, state }) => state === "live" && !placed.has(address))
       .map((terminal) => ({
         coreId: core.coreId,
         coreName: core.machine?.name || core.name,

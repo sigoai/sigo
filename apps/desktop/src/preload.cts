@@ -3,17 +3,17 @@ const electron: typeof import("electron") = require("electron");
 
 // Host API (ADR-0014): exposes only native shell capabilities and the desktop Account session kept
 // in the main process. Environment capabilities (local Environment id, Terminals, devices, core
-// selection, etc.) are served by Host daemon via same-origin `/api`, never here. Values passed by the
+// selection, etc.) are served by Host daemon over the Secure channel, never here. Values passed by the
 // main process via additionalArguments are still validated as untrusted input in the renderer.
 function readArgument(prefix: string) {
   return process.argv.find((argument) => argument.startsWith(prefix))?.slice(prefix.length);
 }
 
-// Terminal data channel (ADR-0028, SIGO-289): contextBridge cannot transfer MessagePorts, so the
-// channel returned by the main process (port or loopback URL, unvalidated) is posted into the page
-// via window.postMessage (same window, per Electron's isolated-context pattern), and the page hands
-// it to the data channel worker, claiming messages tagged with `sigo`. Preload's type environment
-// has no DOM, so declare only the window.postMessage signature used here.
+// Secure channel (ADR-0083): the page's only connection to Host daemon. contextBridge cannot transfer
+// MessagePorts, so the offer and port from the main process are posted into the page via
+// window.postMessage (same window, per Electron's isolated-context pattern), and the page hands the
+// port to its channel worker, claiming messages tagged with `sigo`. Preload's type environment has no
+// DOM, so declare only the window.postMessage signature used here.
 const page = globalThis as typeof globalThis & {
   postMessage(message: unknown, targetOrigin: string, transfer: readonly unknown[]): void;
 };
@@ -25,15 +25,6 @@ electron.ipcRenderer.on(
     ]);
   },
 );
-electron.ipcRenderer.on("terminal-records-link", (event, link: unknown) => {
-  page.postMessage({ sigo: "terminal-records-link", link }, "*", [...event.ports]);
-});
-electron.ipcRenderer.on("files-channel-link", (event, link: unknown) => {
-  page.postMessage({ sigo: "files-channel-link", link }, "*", [...event.ports]);
-});
-electron.ipcRenderer.on("conversations-channel-link", (event, link: unknown) => {
-  page.postMessage({ sigo: "conversations-channel-link", link }, "*", [...event.ports]);
-});
 
 const serviceOrigin: unknown = electron.ipcRenderer.sendSync("account-service-origin");
 
@@ -86,6 +77,7 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     writeText: (text: string): Promise<void> =>
       electron.ipcRenderer.invoke("workbench-clipboard-write-text", text),
   },
+  // Request the Secure channel; the reply arrives on window as `{sigo: "secure-channel-link"}` (see above).
   secureChannel: {
     connect: (request: string): void =>
       electron.ipcRenderer.send("secure-channel-connect", request),
@@ -93,21 +85,11 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
   // Local Host daemon Unix socket RPC bridge (ADR-0072).
   daemon: {
     protocol: "proto",
+    // State of the single Host daemon connection; `onDaemonStateChange` pushes later changes.
+    state: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-state"),
     hello: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-hello"),
     status: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-status"),
     diagnostics: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-daemon-diagnostics"),
-  },
-  // Terminal data channel: request one from the main process; the reply arrives on window as `{sigo: "terminal-records-link"}` (see above).
-  terminalRecords: {
-    connect: (): void => electron.ipcRenderer.send("terminal-records-connect"),
-  },
-  // Files channel: request one from the main process; the reply arrives on window as `{sigo: "files-channel-link"}` (see above).
-  filesChannel: {
-    connect: (): void => electron.ipcRenderer.send("files-channel-connect"),
-  },
-  // Chat channel: request one from the main process; the reply arrives on window as `{sigo: "conversations-channel-link"}` (see above).
-  conversationsChannel: {
-    connect: (): void => electron.ipcRenderer.send("conversations-channel-connect"),
   },
   // Read native paths from dropped Files in the isolated preload; synthetic Files have no path.
   getPathForFile: (file: Parameters<Electron.WebUtils["getPathForFile"]>[0]): string =>
@@ -163,19 +145,23 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
     cancel: (token: string): Promise<void> =>
       electron.ipcRenderer.invoke("account-cancel-add-device-login", token),
   },
-  // Host daemon lifecycle (host-managed): pushes `serving` when availability changes; detailed state is fetched via local `/api/companion`.
+  // Host daemon lifecycle (host-managed): pushes `serving` when availability changes; detailed state is read over the Local owner channel.
   onHostDaemonChange: (listener: (serving: unknown) => void): (() => void) => {
     const notify = (_event: unknown, serving: unknown) => listener(serving);
     electron.ipcRenderer.on("host-daemon-changed", notify);
     return () => electron.ipcRenderer.off("host-daemon-changed", notify);
+  },
+  // Every state of the single Host daemon connection, including each new generation after a silent restart (ADR-0083).
+  onDaemonStateChange: (listener: (state: unknown) => void): (() => void) => {
+    const notify = (_event: unknown, state: unknown) => listener(state);
+    electron.ipcRenderer.on("daemon-state-changed", notify);
+    return () => electron.ipcRenderer.off("daemon-state-changed", notify);
   },
   computerService: {
     state: (): Promise<unknown> => electron.ipcRenderer.invoke("computer-service-state"),
     change: (action: string): Promise<unknown> =>
       electron.ipcRenderer.invoke("computer-service-action", action),
   },
-  // Sanitized diagnostic logs for Host daemon and terminal Host child processes (merged with `/api/core/log` in the connection log dialog).
-  processLog: (): Promise<unknown> => electron.ipcRenderer.invoke("desktop-process-log"),
   // Launch-at-login toggle: main process reads and writes OS login items.
   loginItem: {
     state: (): Promise<unknown> => electron.ipcRenderer.invoke("login-item-state"),
@@ -217,7 +203,7 @@ electron.contextBridge.exposeInMainWorld("desktopWorkbench", {
   },
   // Authenticated Live Preview: opens a separate isolated BrowserWindow redeeming a one-time Host daemon grant (Decision 0050).
   livePreview: {
-    open: (input: { title: string; grantToken: string; redeemUrl?: string }): Promise<void> =>
+    open: (input: { title: string; redeemUrl: string }): Promise<void> =>
       electron.ipcRenderer.invoke("desktop-open-live-preview", input),
   },
   onAccountChange: (listener: (endedOrigin?: string) => void): (() => void) => {

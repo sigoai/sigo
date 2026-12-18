@@ -133,7 +133,7 @@ export function usePaneChat(
   const desktop = Boolean(readDesktopBridge());
   const lease =
     client.access ?? (desktop ? desktopOfflineLease(reference.environmentId) : undefined);
-  const topic = "conversation:" + JSON.stringify([reference.coreId, reference.address]);
+  const topic = "conversation:" + JSON.stringify([reference.coreId, reference.terminalId]);
   const cache = useMemo(() => webOfflineSnapshot(lease, topic, 128 * 1024), [lease, topic]);
   const chosen = shownView(stored, canFollow || desktop) === "chat";
   // The registry caches one client per Environment, so this lookup is idempotent.

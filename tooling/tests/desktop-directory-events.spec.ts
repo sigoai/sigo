@@ -234,12 +234,12 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
           const latest = await (await owner("/api/terminals")).json();
           const terms = (
             latest as {
-              cores: { coreId: string; terminals: { address: string; title: string }[] }[];
+              cores: { coreId: string; terminals: { terminalId: string; title: string }[] }[];
             }
           ).cores.find((c) => c.coreId === coreId)?.terminals;
           return {
-            hasEphemeral: terms?.some((t) => t.address === ephemeralAddr) ?? true,
-            t7Title: terms?.find((t) => t.address === "t7")?.title,
+            hasEphemeral: terms?.some((t) => t.terminalId === ephemeralAddr) ?? true,
+            t7Title: terms?.find((t) => t.terminalId === "t7")?.title,
           };
         },
         { timeout: 10_000 },
@@ -252,7 +252,7 @@ test("protocol fixture + fault proxy: isolated event stream drop keeps terminal 
       kind: "mount",
       mountId: 1,
       visible: true,
-      reference: { environmentId: env.environmentId, coreId: coreId!, address: "t9999" },
+      reference: { environmentId: env.environmentId, coreId: coreId!, terminalId: "t9999" },
     });
     await expect
       .poll(() => records.records.find((record) => record.kind === "unmounted"), {

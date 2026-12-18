@@ -158,7 +158,13 @@ export function FollowUpOutcome({
         <span>In progress</span>
         <span data-slot="follow-up-responder">{responderLabel(item.responder)}</span>
         {item.terminal && (
-          <Link {...terminalLink({ environmentId: item.environmentId, ...item.terminal })}>
+          <Link
+            {...terminalLink({
+              environmentId: item.environmentId,
+              coreId: item.terminal.coreId,
+              terminalId: item.terminal.address,
+            })}
+          >
             Open
           </Link>
         )}

@@ -1,3 +1,5 @@
+import { DaemonRpcError, DOMAIN_CODES, StatusCode } from "@sigo/daemon-protocol";
+import { createFakeRpcClient, type FakeRpcCall } from "@sigo/daemon-protocol/testing";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryObserver, focusManager } from "@tanstack/react-query";
 import { expect, test, vi } from "vitest";
@@ -8,7 +10,6 @@ import {
   parseBotReadSnapshot,
   runBotStream,
   type BotSnapshotReaderPort,
-  type BotApiTransport,
   type BotConversationRead,
 } from "../client.ts";
 import {
@@ -114,35 +115,47 @@ const snapshot: BotReadSnapshotPlaintext = {
   proofs: [],
 };
 
-test("classifies an unversioned response before parsing legacy reply fields", async () => {
+/** The same conversation as `GetBot` returns it. */
+const conversationReply = {
+  protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+  bot: snapshot.bot,
+  items: snapshot.items,
+  decisionCardsJson: [JSON.stringify(card)],
+};
+
+test("classifies an old response before parsing legacy reply fields", async () => {
   const queryClient = createTestQueryClient();
   const target = targetForSnapshot();
   const readConversation = vi.fn(target.snapshots.readConversation);
   const client = { ...target, snapshots: { ...target.snapshots, readConversation } };
   const legacy = {
-    ...snapshot,
-    activeTurn: null,
-    items: [{ kind: "assistant_message", text: "Old" }],
+    ...conversationReply,
+    protocolVersion: 1,
+    items: [
+      { ...item(1), payloadJson: JSON.stringify({ parts: "Old" }), kind: "assistant_message" },
+    ],
   };
-  target.transport.postJson.mockResolvedValueOnce(legacy);
+  target.unary.mockResolvedValueOnce(legacy);
   const options = botDetailQueryOptions(client, botId, false, () => false);
   await expect(queryClient.fetchQuery(options)).rejects.toMatchObject({
     kind: "unsupported_version",
   });
   expect(readConversation).not.toHaveBeenCalled();
 
-  target.transport.postJson.mockResolvedValueOnce({
+  target.unary.mockResolvedValueOnce({
     ...legacy,
     protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
   });
   await expect(queryClient.fetchQuery(options)).rejects.toMatchObject({ kind: "invalid_response" });
   expect(readConversation).not.toHaveBeenCalled();
 
-  target.transport.postJson.mockRejectedValueOnce(new BotConversationError("not_found"));
+  target.unary.mockRejectedValueOnce(
+    new DaemonRpcError(StatusCode.NOT_FOUND, DOMAIN_CODES.BOT_NOT_FOUND, "Bot missing"),
+  );
   await expect(queryClient.fetchQuery(options)).rejects.toMatchObject({ kind: "not_found" });
   expect(readConversation).not.toHaveBeenCalled();
 
-  target.transport.postJson.mockRejectedValueOnce(new Error("Network disconnected"));
+  target.unary.mockRejectedValueOnce(new Error("Network disconnected"));
   await expect(queryClient.fetchQuery(options)).resolves.toMatchObject({ source: "snapshot" });
   expect(readConversation).toHaveBeenCalledOnce();
 });
@@ -151,17 +164,17 @@ test("rejects old sealed conversation versions and stops retrying an incompatibl
   expect(() => parseBotReadSnapshot({ ...snapshot, version: 1 })).toThrow(BotConversationError);
   expect(parseBotReadSnapshot(snapshot)).toEqual(snapshot);
   const target = targetForSnapshot();
-  target.transport.openStream.mockResolvedValueOnce(
-    new Response(JSON.stringify({ kind: "snapshot", bots: [] }) + "\n"),
-  );
+  target.stream.mockReturnValueOnce([
+    { eventJson: JSON.stringify({ kind: "snapshot", bots: [] }) },
+  ]);
   const onEvent = vi.fn();
   const onDisconnect = vi.fn();
-  await runBotStream(target.transport, {
+  await runBotStream(target.rpc, {
     signal: new AbortController().signal,
     onEvent,
     onDisconnect,
   });
-  expect(target.transport.openStream).toHaveBeenCalledOnce();
+  expect(target.stream).toHaveBeenCalledOnce();
   expect(onEvent).not.toHaveBeenCalled();
   expect(onDisconnect).toHaveBeenCalledWith(
     expect.objectContaining({ kind: "unsupported_version" }),
@@ -169,14 +182,13 @@ test("rejects old sealed conversation versions and stops retrying an incompatibl
 });
 
 function targetForSnapshot() {
-  const transport = {
-    postJson: vi.fn<BotApiTransport["postJson"]>(async () => ({
-      ok: false,
-      reason: "conflict",
-      card: { ...card, version: 2 },
-    })),
-    openStream: vi.fn(async () => new Response(null, { status: 503 })),
-  };
+  const unary = vi.fn<(call: FakeRpcCall) => Promise<unknown>>(async () => ({
+    ok: false,
+    reason: "conflict",
+    cardJson: JSON.stringify({ ...card, version: 2 }),
+  }));
+  const stream = vi.fn<(call: FakeRpcCall) => Iterable<unknown>>(() => []);
+  const rpc = createFakeRpcClient(unary, stream);
   const snapshots: BotSnapshotReaderPort = {
     readPresence: async () => ({
       queuedCount: 2,
@@ -203,7 +215,16 @@ function targetForSnapshot() {
       };
     }),
   };
-  return { environmentId, environmentKey, name: "Computer", transport, snapshots, avoidWake: true };
+  return {
+    environmentId,
+    environmentKey,
+    name: "Computer",
+    rpc,
+    unary,
+    stream,
+    snapshots,
+    avoidWake: true,
+  };
 }
 
 test("reads encrypted fallback, pages backwards once, and never opens a live Bot transport", async () => {
@@ -254,17 +275,17 @@ test("reads encrypted fallback, pages backwards once, and never opens a live Bot
       operationId: "op_a",
     }),
   ).rejects.toThrow("This Bot conversation is offline.");
-  expect(target.transport.postJson).not.toHaveBeenCalled();
-  expect(target.transport.openStream).not.toHaveBeenCalled();
+  expect(target.unary).not.toHaveBeenCalled();
+  expect(target.stream).not.toHaveBeenCalled();
 });
 
 test("keeps a Settings card conflict typed, applies the authoritative version, and sends once", async () => {
   const queryClient = createTestQueryClient();
   const target = { ...targetForSnapshot(), avoidWake: false };
-  target.transport.postJson.mockResolvedValue({
+  target.unary.mockResolvedValue({
     ok: false,
     reason: "conflict",
-    card: { ...settingCard, version: 2 },
+    cardJson: JSON.stringify({ ...settingCard, version: 2 }),
   });
   const response = { ...snapshot, decisionCards: [settingCard], activeTurn: null };
   const detailKey = [...botQueryKeys.detail(environmentKey, botId), "live"];
@@ -277,7 +298,7 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
     answer: { decision: "confirm" },
   });
   expect(result).toMatchObject({ ok: false, reason: "conflict" });
-  expect(target.transport.postJson).toHaveBeenCalledTimes(1);
+  expect(target.unary).toHaveBeenCalledTimes(1);
   expect(conversation.getState().view.decisionCards).toMatchObject([
     { kind: "setting", id: settingCard.id, version: 2 },
   ]);
@@ -313,14 +334,9 @@ test("keeps a Settings card conflict typed, applies the authoritative version, a
 test("window focus only refreshes a Bot conversation while its stream is disconnected", async () => {
   const queryClient = createTestQueryClient();
   const target = targetForSnapshot();
-  const postJson = vi.fn(async () => ({
-    ...snapshot,
-    protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
-    activeTurn: null,
-  }));
-  const client = { ...target, transport: { ...target.transport, postJson } };
+  target.unary.mockResolvedValue(conversationReply);
   let online = true;
-  const options = botDetailQueryOptions(client, botId, false, () => online);
+  const options = botDetailQueryOptions(target, botId, false, () => online);
   queryClient.setQueryData(
     options.queryKey,
     {
@@ -336,12 +352,12 @@ test("window focus only refreshes a Bot conversation while its stream is disconn
     focusManager.setFocused(false);
     focusManager.setFocused(true);
     await new Promise<void>(queueMicrotask);
-    expect(postJson).not.toHaveBeenCalled();
+    expect(target.unary).not.toHaveBeenCalled();
 
     online = false;
     focusManager.setFocused(false);
     focusManager.setFocused(true);
-    await expect.poll(() => postJson.mock.calls.length).toBe(1);
+    await expect.poll(() => target.unary.mock.calls.length).toBe(1);
   } finally {
     unsubscribe();
     queryClient.unmount();

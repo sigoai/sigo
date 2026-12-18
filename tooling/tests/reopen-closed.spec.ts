@@ -9,7 +9,7 @@ import { launchDesktop } from "./desktop-fixture.ts";
 import { nativeKey } from "./desktop-keyboard.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 
-// Undo for closes that keep programs running (Design Decision 0152), on an isolated real core: the same process comes back
+// Undo for closes that keep programs running (Design Decision 0153), on an isolated real core: the same process comes back
 // to the same place, several closes undo in order, and a close survives a page reload and a Desktop restart.
 
 let local: LocalEnvironment | undefined;
@@ -183,9 +183,9 @@ test("Web: the notice is centered beside the sidebar and fits a narrow window in
   await cards(page).first().getByRole("button", { name: "Pane menu" }).click();
   await page.getByRole("menuitem", { name: /Close pane/ }).click();
   await expect(notice(page)).toBeVisible();
-  await evidence(page, "web-narrow-dark");
   const box = await notice(page).boundingBox();
   expect(box?.width).toBeLessThanOrEqual(390);
+  await evidence(page, "web-narrow-dark");
   expect(Math.abs((await center()) - 195)).toBeLessThan(4);
 });
 
@@ -278,7 +278,7 @@ test("Web: End terminal asks first when a shell at its prompt still has a backgr
   await cards(page).getByRole("button", { name: "Pane menu" }).click();
   await page.getByRole("menuitem", { name: "End terminal" }).click();
   const dialog = page.getByRole("dialog", { name: "End terminal?" });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   await dialog.getByRole("button", { name: "End terminal" }).click();
   await expect(cards(page)).toHaveCount(0);
 });

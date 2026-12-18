@@ -1,0 +1,37 @@
+[package]
+name = "sigo-workbench"
+description = "Layer 3 Workbench domain: herdr-app layout CAS, worktree entrance and repository projection, terminal directory, and Environment projection (ADR-0082)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+herdr-client.workspace = true
+rusqlite.workspace = true
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2.workspace = true
+sigo-protocol.workspace = true
+sigo-rpc.workspace = true
+sigo-store.workspace = true
+sigo-terminal-streams.workspace = true
+sigo-types = { workspace = true, features = ["serde"] }
+tokio = { workspace = true, features = ["io-util", "process", "rt", "sync", "time"] }
+tokio-util.workspace = true
+tracing.workspace = true
+uuid = { workspace = true, features = ["v4"] }
+
+[target.'cfg(unix)'.dependencies]
+sigo-platform = { workspace = true, features = ["host"] }
+
+[dev-dependencies]
+sigo-channel.workspace = true
+sigo-host-core.workspace = true
+sigo-platform = { workspace = true, features = ["test-support"] }
+sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }
+
+[lints]
+workspace = true

@@ -1,61 +1,74 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use prost::Message;
 use serde_json::{Value, json};
-use sigo_channel::rpc::{RpcServer, StatusCode, Trailer};
 use sigo_protocol::conversations::v1::{
-    ConversationTerminalRef, NativeExplainerAction, NativeExplainerServiceExecuteRequest,
+    NativeExplainerAction, NativeExplainerService, NativeExplainerServiceExecuteRequest,
     NativeExplainerServiceExecuteResponse,
 };
-use sigo_protocol::{DOMAIN_CODE_PERMISSION_DENIED, METHOD_NATIVE_EXPLAINER_EXECUTE};
+use sigo_protocol::terminals::v1::TerminalRef;
+use sigo_rpc::{StatusCode, Trailer};
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
+use sigo_types::error::codes;
 use uuid::Uuid;
 
-use crate::access::SessionCaller;
-use crate::agent_context::{AgentContext, CallerPane, classify_native_caller};
-use crate::conversations::rpc::caller_conversation;
-use crate::operation_approvals::{
+use crate::conversations_port::caller_conversation;
+use crate::explainer_follow_ups::ExplainerDeps;
+use crate::peer::{PeerCredentials, PeerOrigin};
+use crate::relay_link::read_environment_snapshot;
+use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
+use sigo_inbox::{AgentContext, CallerPane};
+use sigo_inbox::{
     ApprovalExecutionOutcome, ExplainerApprovalTarget, OperationAdmissionError,
     OperationApprovalFacts, account_link_scope, sanitize_display,
 };
-use crate::peer::{PeerCredentials, PeerOrigin};
-use crate::relay_link::read_environment_snapshot;
-use crate::rpc_server::DaemonRpcState;
 
-pub(crate) fn register(server: &RpcServer, state: Arc<DaemonRpcState>, caller: SessionCaller) {
-    server.handle_unary_bytes(METHOD_NATIVE_EXPLAINER_EXECUTE, move |body, _ctx| {
-        let state = Arc::clone(&state);
-        let caller = caller.clone();
-        async move {
-            let peer = caller.require_owner_peer()?;
-            if peer.origin != PeerOrigin::UnixSocket {
-                return Err(Trailer::error(
-                    StatusCode::PermissionDenied,
-                    DOMAIN_CODE_PERMISSION_DENIED,
-                    "Explainer commands require a native Unix socket.",
-                ));
-            }
-            let request = NativeExplainerServiceExecuteRequest::decode(body.as_slice())
-                .map_err(|_| invalid("Invalid Explainer command."))?;
-            let action = NativeExplainerAction::try_from(request.action)
-                .map_err(|_| invalid("Invalid Explainer action."))?;
-            let service = NativeExplainerService::new(&state.state_dir, &request)?;
-            let context =
-                classify_native_caller(peer, &state.streams, &service.environment_id).await;
-            check_caller_context(&context)?;
-            let result = execute(&state, service, request, action, context, peer).await?;
-            Ok(NativeExplainerServiceExecuteResponse {
-                result_json: result.to_string().into_bytes(),
-            }
-            .encode_to_vec())
+/// Generated `sigo.conversations.v1.NativeExplainerService` implementation mounted on
+/// `DaemonRouter` (ADR-0081).
+pub struct NativeExplainer {
+    state: Arc<ExplainerDeps>,
+}
+
+impl NativeExplainer {
+    pub fn new(state: Arc<ExplainerDeps>) -> Self {
+        Self { state }
+    }
+}
+
+impl NativeExplainerService<DaemonAuthorizer> for NativeExplainer {
+    async fn execute(
+        &self,
+        caller: LocalOwnerCtx,
+        request: NativeExplainerServiceExecuteRequest,
+    ) -> Result<NativeExplainerServiceExecuteResponse, Trailer> {
+        let peer = caller.peer();
+        if peer.origin != PeerOrigin::UnixSocket {
+            return Err(Trailer::error(
+                StatusCode::PermissionDenied,
+                codes::PERMISSION_DENIED,
+                "Explainer commands require a native Unix socket.",
+            ));
         }
-    });
+        let action = NativeExplainerAction::try_from(request.action)
+            .map_err(|_| invalid("Invalid Explainer action."))?;
+        let service = NativeExplainerClient::new(&self.state.state_dir, &request)?;
+        let context = crate::inbox_wiring::classify_caller(
+            peer,
+            &self.state.streams,
+            &service.environment_id,
+        )
+        .await;
+        check_caller_context(&context)?;
+        let result = execute(&self.state, service, request, action, context, peer).await?;
+        Ok(NativeExplainerServiceExecuteResponse {
+            result_json: result.to_string().into_bytes(),
+        })
+    }
 }
 
 #[derive(Clone)]
-struct NativeExplainerService {
+struct NativeExplainerClient {
     state_dir: PathBuf,
     environment_id: String,
     scope: String,
@@ -63,7 +76,7 @@ struct NativeExplainerService {
     signer: Arc<EnvironmentSigner>,
 }
 
-impl NativeExplainerService {
+impl NativeExplainerClient {
     fn new(
         state_dir: &Path,
         request: &NativeExplainerServiceExecuteRequest,
@@ -81,7 +94,8 @@ impl NativeExplainerService {
         let origin = ServiceOrigin::parse(&link.service_origin).map_err(|_| link_unavailable())?;
         let client = ServiceClient::new(origin).map_err(|_| link_unavailable())?;
         let identity = link.identity_pkcs8.ok_or_else(link_unavailable)?;
-        let signer = EnvironmentSigner::from_pkcs8(&identity).map_err(|_| link_unavailable())?;
+        let signer = EnvironmentSigner::from_pkcs8(identity.expose_secret())
+            .map_err(|_| link_unavailable())?;
         Ok(Self {
             state_dir: state_dir.to_owned(),
             environment_id: link.environment_id,
@@ -103,8 +117,8 @@ impl NativeExplainerService {
 }
 
 async fn execute(
-    state: &DaemonRpcState,
-    service: NativeExplainerService,
+    state: &ExplainerDeps,
+    service: NativeExplainerClient,
     request: NativeExplainerServiceExecuteRequest,
     action: NativeExplainerAction,
     context: AgentContext,
@@ -114,7 +128,7 @@ async fn execute(
         if context != AgentContext::Ordinary {
             return Err(Trailer::error(
                 StatusCode::FailedPrecondition,
-                "explainer_reference_required",
+                codes::EXPLAINER_REFERENCE_REQUIRED,
                 "Give the agent an explicit Explainer link or ID.",
             ));
         }
@@ -141,12 +155,14 @@ async fn execute(
         if let Some(pane) = pane {
             let mut identity = actor(pane);
             identity["kind"] = json!("native");
-            let terminal = ConversationTerminalRef {
-                environment_id: pane.terminal.environment_id.clone(),
-                core_id: pane.terminal.core_id.clone(),
-                address: pane.terminal.address.clone(),
+            let terminal = TerminalRef {
+                environment_id: pane.terminal.environment_id.to_string(),
+                core_id: pane.terminal.core_id.to_string(),
+                terminal_id: pane.terminal.address.to_string(),
             };
-            if let Some(conversation) = caller_conversation(state, pane, &terminal).await {
+            if let Some(conversation) =
+                caller_conversation(&state.conversations(), pane, &terminal).await
+            {
                 identity["conversationId"] = json!(conversation.id);
             }
             command["actor"] = identity;
@@ -163,7 +179,9 @@ async fn execute(
         inspect["workspaceId"] = json!(workspace);
     }
     let summary = service.send(inspect).await?;
-    if classify_native_caller(peer, &state.streams, &service.environment_id).await != context {
+    if crate::inbox_wiring::classify_caller(peer, &state.streams, &service.environment_id).await
+        != context
+    {
         return Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer());
     }
     let version = summary["version"]
@@ -273,7 +291,7 @@ fn invalid(message: &str) -> Trailer {
 fn link_unavailable() -> Trailer {
     Trailer::error(
         StatusCode::FailedPrecondition,
-        "explainer_account_link_required",
+        codes::EXPLAINER_ACCOUNT_LINK_REQUIRED,
         "Sign in to the Account linked to this Computer and try again.",
     )
 }
@@ -285,7 +303,7 @@ fn check_caller_context(context: &AgentContext) -> Result<(), Trailer> {
         }
         AgentContext::Bot => Err(Trailer::error(
             StatusCode::PermissionDenied,
-            DOMAIN_CODE_PERMISSION_DENIED,
+            codes::PERMISSION_DENIED,
             "Unbound Bots cannot access Explainers.",
         )),
         AgentContext::Ordinary | AgentContext::Agent(_) => Ok(()),
@@ -296,24 +314,24 @@ fn service_error(error: ServiceError) -> Trailer {
     match error {
         ServiceError::Status { status: 404, .. } => Trailer::error(
             StatusCode::NotFound,
-            "explainer_not_found",
+            codes::EXPLAINER_NOT_FOUND,
             "Explainer unavailable.",
         ),
         ServiceError::Status { status: 409, .. } => Trailer::error(
             StatusCode::FailedPrecondition,
-            "explainer_version_conflict",
+            codes::EXPLAINER_VERSION_CONFLICT,
             "The Explainer or Workspace share changed.",
         ),
         ServiceError::Status {
             status: 401 | 403, ..
         } => Trailer::error(
             StatusCode::PermissionDenied,
-            "explainer_forbidden",
+            codes::EXPLAINER_FORBIDDEN,
             "The Explainer operation is unavailable.",
         ),
         _ => Trailer::error(
             StatusCode::Unavailable,
-            "explainer_service_unavailable",
+            codes::EXPLAINER_SERVICE_UNAVAILABLE,
             "The Explainer service is unavailable.",
         ),
     }
@@ -321,18 +339,18 @@ fn service_error(error: ServiceError) -> Trailer {
 
 #[cfg(test)]
 mod tests {
-    use sigo_channel::rpc::StatusCode;
-    use sigo_protocol::DOMAIN_CODE_PERMISSION_DENIED;
+    use sigo_rpc::StatusCode;
+    use sigo_types::error::codes;
 
     use super::check_caller_context;
-    use crate::agent_context::{AgentContext, CallerPane};
-    use crate::agents::inbox::TerminalReference;
+    use sigo_inbox::TerminalReference;
+    use sigo_inbox::{AgentContext, CallerPane};
 
     #[test]
     fn check_caller_context_denies_bot_and_unknown_callers_fail_closed() {
         let bot = check_caller_context(&AgentContext::Bot).expect_err("bot must be denied");
         assert_eq!(bot.status, StatusCode::PermissionDenied as i32);
-        assert_eq!(bot.domain_code, DOMAIN_CODE_PERMISSION_DENIED);
+        assert_eq!(bot.domain_code, codes::PERMISSION_DENIED);
 
         let unknown =
             check_caller_context(&AgentContext::Unknown).expect_err("unknown must fail closed");
@@ -341,11 +359,12 @@ mod tests {
         assert!(check_caller_context(&AgentContext::Ordinary).is_ok());
         assert!(
             check_caller_context(&AgentContext::Agent(CallerPane {
-                terminal: TerminalReference {
-                    environment_id: "env-1".to_owned(),
-                    core_id: "core-1".to_owned(),
-                    address: "t1".to_owned(),
-                },
+                terminal: TerminalReference::try_new(
+                    "env-1".to_owned(),
+                    "core-1".to_owned(),
+                    "t1".to_owned(),
+                )
+                .unwrap(),
                 root_pid: 100,
                 foreground_pid: Some(200),
                 reported: true,

@@ -299,7 +299,7 @@ describe("FilePeekOverlay fromTerminal state (FilePeek `fromTerminal`, SIGO-429)
         isRemoteComputer: false,
         origin: "terminal",
         sourceTerminalTitle: "zsh",
-        sourceTerminal: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+        sourceTerminal: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
         targetLine: 3,
       });
       return (
@@ -389,7 +389,7 @@ describe("createTerminalFileLinkAction (SIGO-429)", () => {
 
     const action = createTerminalFileLinkAction({
       client: environmentClient({ via: "local", environmentId: "env-1" }),
-      reference: { environmentId: "env-1", coreId: "machine-1", address: "t1" },
+      reference: { environmentId: "env-1", coreId: "machine-1", terminalId: "t1" },
       computerName: () => "Build Box",
       terminalTitle: () => "ssh box",
       openPeek: (target) => {
@@ -506,7 +506,7 @@ describe("createTerminalFileLinkAction (SIGO-429)", () => {
 
     const action = createTerminalFileLinkAction({
       client: environmentClient({ via: "local", environmentId: "env-1" }),
-      reference: { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      reference: { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       terminalTitle: () => "zsh",
       openPeek: (target) => {
         openedTargets.push(target);
@@ -523,7 +523,7 @@ describe("createTerminalFileLinkAction (SIGO-429)", () => {
       endCol: 12,
     });
     expect(resolveTerminalPath).toHaveBeenCalledWith(
-      { environmentId: "env-1", coreId: "core-1", address: "t1" },
+      { environmentId: "env-1", coreId: "core-1", terminalId: "t1" },
       { kind: "path", value: "/repo/foo", rawValue: "/repo/foo:12" },
       expect.objectContaining({ mode: "open" }),
     );

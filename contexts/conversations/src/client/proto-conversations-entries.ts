@@ -5,12 +5,12 @@ import {
   PlanTaskStatus,
   ToolKind,
   ToolResultStatus,
-  type ProtoConfigOption,
-  type ProtoConversationAsk,
-  type ProtoConversationCommand,
-  type ProtoConversationEntry,
-  type ProtoPermissionFile,
-  type ProtoToolHunk,
+  type ConfigOption,
+  type ConversationAsk as ProtoConversationAsk,
+  type ConversationCommand as ProtoConversationCommand,
+  type ConversationEntry as ProtoConversationEntry,
+  type PermissionFile,
+  type ToolHunk,
 } from "@sigo/daemon-protocol";
 
 import {
@@ -29,7 +29,7 @@ function isPermissionKey(key: string): key is PermissionKey {
   return PERMISSION_KEY_SET.has(key);
 }
 
-function decodeHunks(hunks: readonly ProtoToolHunk[]): {
+function decodeHunks(hunks: readonly ToolHunk[]): {
   oldStart: number;
   newStart: number;
   lines: string[];
@@ -130,7 +130,7 @@ function decodePermissionFileChange(change: PermissionFileChange): "add" | "upda
   }
 }
 
-function decodePermissionFiles(files: readonly ProtoPermissionFile[]) {
+function decodePermissionFiles(files: readonly PermissionFile[]) {
   return files.map((file) => ({
     path: file.path,
     change: decodePermissionFileChange(file.change),
@@ -320,7 +320,7 @@ export function decodeProtoConversationCommands(
 }
 
 export function decodeProtoConfigOptions(
-  options: readonly ProtoConfigOption[],
+  options: readonly ConfigOption[],
 ): ConversationConfigOption[] {
   return options.map((opt) => ({
     id: opt.id,

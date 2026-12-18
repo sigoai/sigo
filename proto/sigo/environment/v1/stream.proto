@@ -2,8 +2,13 @@ syntax = "proto3";
 
 package sigo.environment.v1;
 
+import "sigo/rpc/v1/rpc.proto";
+import "sigo/terminals/v1/directory.proto";
+
 // Server-streaming Environment projection over loopback WebSocket mux and local Unix socket (ADR-0072).
 service EnvironmentStreamService {
+  option (sigo.rpc.v1.default_auth) = AUTH_POLICY_WORKBENCH;
+
   rpc StreamEnvironment(StreamEnvironmentRequest) returns (stream StreamEnvironmentResponse);
 }
 
@@ -25,21 +30,6 @@ enum EnvironmentSnapshotReason {
   ENVIRONMENT_SNAPSHOT_REASON_MISSED = 5;
 }
 
-enum LocalCoreConnectionState {
-  LOCAL_CORE_CONNECTION_STATE_UNSPECIFIED = 0;
-  LOCAL_CORE_CONNECTION_STATE_CONNECTING = 1;
-  LOCAL_CORE_CONNECTION_STATE_CONNECTED = 2;
-  LOCAL_CORE_CONNECTION_STATE_RECONNECTING = 3;
-  LOCAL_CORE_CONNECTION_STATE_UNREACHABLE = 4;
-}
-
-enum DirectoryFreshness {
-  DIRECTORY_FRESHNESS_UNSPECIFIED = 0;
-  DIRECTORY_FRESHNESS_FRESH = 1;
-  DIRECTORY_FRESHNESS_STALE = 2;
-  DIRECTORY_FRESHNESS_SYNCING = 3;
-}
-
 enum MachineTargetConnectionState {
   MACHINE_TARGET_CONNECTION_STATE_UNSPECIFIED = 0;
   MACHINE_TARGET_CONNECTION_STATE_CONNECTED = 1;
@@ -48,73 +38,13 @@ enum MachineTargetConnectionState {
   MACHINE_TARGET_CONNECTION_STATE_IDENTITY_MISMATCH = 4;
 }
 
-message ProjectedTerminalProgram {
-  string key = 1;
-  string name = 2;
-  bool agent = 3;
-}
-
-message ProjectedTerminalScratch {
-  string root = 1;
-  optional bool foreground_busy = 2;
-}
-
-message ProjectedTerminal {
-  string address = 1;
-  optional string name = 2;
-  string title = 3;
-  string state = 4;
-  optional string cwd = 5;
-  optional int32 exit_code = 6;
-  optional int64 finished_at_ms = 7 [jstype = JS_NUMBER];
-  optional ProjectedTerminalProgram program = 8;
-  bool chat_hook = 9;
-  optional ProjectedTerminalScratch scratch = 10;
-}
-
-message ProjectedMachine {
-  string id = 1;
-  string name = 2;
-  string state = 3;
-  optional string raw_state = 4;
-  optional int64 since_ms = 5 [jstype = JS_NUMBER];
-  optional string why = 6;
-  optional string host = 7;
-  optional string version = 8;
-  optional uint64 generation = 9 [jstype = JS_NUMBER];
-  optional int64 last_synced_at_ms = 10 [jstype = JS_NUMBER];
-  optional string expected_id = 11;
-  optional string actual_id = 12;
-}
-
-message ProjectedCoreDirectory {
-  string core_id = 1;
-  string name = 2;
-  optional ProjectedMachine machine = 3;
-  DirectoryFreshness freshness = 4;
-  repeated ProjectedTerminal terminals = 5;
-}
-
-message LocalCoreStatus {
-  LocalCoreConnectionState state = 1;
-  uint64 generation = 2 [jstype = JS_NUMBER];
-  DirectoryFreshness freshness = 3;
-  optional int64 last_synced_at_ms = 4 [jstype = JS_NUMBER];
-  optional string last_error_stage = 5;
-  optional string last_error_code = 6;
-  optional uint32 attempt = 7;
-  optional int64 next_retry_at_ms = 8 [jstype = JS_NUMBER];
-  optional bool suspended = 9;
-  optional int64 last_recovered_at_ms = 10 [jstype = JS_NUMBER];
-}
-
 message MachineTargetStatus {
   string id = 1;
   string name = 2;
   string source_core_id = 3;
   MachineTargetConnectionState state = 4;
   optional string raw_state = 5;
-  DirectoryFreshness freshness = 6;
+  sigo.terminals.v1.DirectoryFreshness freshness = 6;
   optional int64 since_ms = 7 [jstype = JS_NUMBER];
   optional string why = 8;
   optional string host = 9;
@@ -125,21 +55,13 @@ message MachineTargetStatus {
   optional string actual_id = 14;
 }
 
-message EnvironmentDirectory {
-  string environment_id = 1;
-  string name = 2;
-  DirectoryFreshness freshness = 3;
-  optional LocalCoreStatus core_status = 4;
-  repeated ProjectedCoreDirectory cores = 5;
-}
-
 message EnvironmentSnapshot {
   uint64 revision = 1 [jstype = JS_NUMBER];
   uint64 generation = 2 [jstype = JS_NUMBER];
   EnvironmentSnapshotReason reason = 3;
   optional string incarnation = 4;
-  EnvironmentDirectory directory = 5;
-  LocalCoreStatus local_core = 6;
+  sigo.terminals.v1.EnvironmentDirectory directory = 5;
+  sigo.terminals.v1.LocalCoreStatus local_core = 6;
   repeated MachineTargetStatus machines = 7;
 }
 
@@ -147,18 +69,18 @@ message EnvironmentDelta {
   uint64 revision = 1 [jstype = JS_NUMBER];
   uint64 generation = 2 [jstype = JS_NUMBER];
   string core_id = 3;
-  repeated ProjectedTerminal upserts = 4;
+  repeated sigo.terminals.v1.ProjectedTerminal upserts = 4;
   repeated string removes = 5;
-  optional ProjectedCoreDirectory core = 6;
+  optional sigo.terminals.v1.ProjectedCoreDirectory core = 6;
   bool remove_core = 7;
-  DirectoryFreshness freshness = 8;
+  sigo.terminals.v1.DirectoryFreshness freshness = 8;
 }
 
 message EnvironmentStatusUpdate {
   uint64 revision = 1 [jstype = JS_NUMBER];
   uint64 generation = 2 [jstype = JS_NUMBER];
-  LocalCoreStatus local_core = 3;
-  DirectoryFreshness freshness = 4;
+  sigo.terminals.v1.LocalCoreStatus local_core = 3;
+  sigo.terminals.v1.DirectoryFreshness freshness = 4;
   repeated MachineTargetStatus machines = 5;
   bool has_machines = 6;
 }

@@ -57,7 +57,7 @@ export interface ActiveFilesDrag {
 }
 
 export function terminalTargetKey(reference: TerminalReference): string {
-  return `${reference.environmentId}\0${reference.coreId}\0${reference.address}`;
+  return `${reference.environmentId}\0${reference.coreId}\0${reference.terminalId}`;
 }
 
 /** Register a mounted terminal pane so Peek selection and Files rail actions can target it cleanly. */
