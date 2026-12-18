@@ -668,6 +668,9 @@ importers:
       '@sigo/design-tokens':
         specifier: workspace:*
         version: link:../../packages/design-tokens
+      '@sigo/desktop-bridge':
+        specifier: workspace:*
+        version: link:../../packages/desktop-bridge
       '@sigo/documents':
         specifier: workspace:*
         version: link:../../contexts/documents
@@ -1773,6 +1776,25 @@ importers:
       '@sigo/typescript-config':
         specifier: workspace:*
         version: link:../../tooling/typescript-config
+
+  packages/desktop-bridge:
+    dependencies:
+      '@bufbuild/protobuf':
+        specifier: ^2.17.0
+        version: 2.17.0
+    devDependencies:
+      '@sigo/golden-vectors':
+        specifier: workspace:*
+        version: link:../golden-vectors
+      '@sigo/typescript-config':
+        specifier: workspace:*
+        version: link:../../tooling/typescript-config
+      vitest:
+        specifier: 5.1.1
+        version: 5.1.1(@types/node@26.6.11)(@vitest/browser-playwright@5.1.1)(@vitest/ui@5.1.1)(jsdom@27.4.0(@noble/hashes@2.4.0))(vite@8.3.8(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
 
   packages/golden-vectors:
     devDependencies:

@@ -11,6 +11,7 @@ import {
 import type { ReactNode } from "react";
 import { z } from "zod";
 
+import { DesktopHostContext } from "../features/desktop-host/use-desktop-host.ts";
 import {
   DesktopUpdateCompletion,
   DesktopUpdateRestartNotice,
@@ -96,20 +97,22 @@ function RootDocument({ children }: { children: ReactNode }) {
  * `ClientOnly` keeps both the shell and the first client frame empty, mounting child routes once hydrated.
  */
 function RootLayout() {
-  const { queryClient, host } = Route.useRouteContext();
+  const { queryClient, host, desktopHost } = Route.useRouteContext();
   return (
     <QueryClientProvider client={queryClient}>
-      <MotionProvider>
-        <ClientOnly>
-          <Outlet />
-          <WindowControls desktop={host} />
-          <DevHud />
-          <DesktopUpdateToastHost />
-          <DesktopUpdateRestartNotice />
-          <Toaster containerAriaLabel="Notifications" />
-          <DesktopUpdateCompletion />
-        </ClientOnly>
-      </MotionProvider>
+      <DesktopHostContext value={desktopHost}>
+        <MotionProvider>
+          <ClientOnly>
+            <Outlet />
+            <WindowControls desktop={host} />
+            <DevHud />
+            <DesktopUpdateToastHost />
+            <DesktopUpdateRestartNotice />
+            <Toaster containerAriaLabel="Notifications" />
+            <DesktopUpdateCompletion />
+          </ClientOnly>
+        </MotionProvider>
+      </DesktopHostContext>
     </QueryClientProvider>
   );
 }

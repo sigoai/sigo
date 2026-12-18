@@ -1,5 +1,7 @@
 import { createContext, use } from "react";
 
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
 import { desktopProxyFetch } from "../desktop/desktop-proxy-fetch.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
@@ -38,6 +40,8 @@ export function useAccountScope(): { host: boolean; service: URL | undefined } {
 
 export function useAccountSignIn(): AccountSignIn {
   const { host, service } = useAccountScope();
+  const desktopHost = useDesktopHost();
+  const desktopHostSnapshot = useDesktopHostSnapshot(desktopHost);
   const desktopAccount = useDesktopAccount();
   const browserSession = useBrowserAccountSession(host ? undefined : service);
   if (!service) return { kind: "signed_out" };
@@ -48,6 +52,15 @@ export function useAccountSignIn(): AccountSignIn {
     return state.credential
       ? { kind: "signed_in", credential: state.credential }
       : { kind: "signed_in" };
+  }
+  if (desktopHost) {
+    if (desktopHostSnapshot?.status === "authenticated" || browserSession.data) {
+      return { kind: "signed_in" };
+    }
+    if (desktopHostSnapshot?.status === "pending" || browserSession.isPending) {
+      return { kind: "pending" };
+    }
+    return { kind: "signed_out" };
   }
   if (browserSession.isPending) return { kind: "pending" };
   return browserSession.data ? { kind: "signed_in" } : { kind: "signed_out" };
@@ -65,10 +78,12 @@ function browserBearerFetch(token: string): (request: Request) => Promise<Respon
 function resolveTransport(
   { host, service }: ReturnType<typeof useAccountScope>,
   cloud: DesktopWorkbench["cloud"],
+  desktopHost: DesktopHost | undefined,
 ): AccountTransport | undefined {
   if (!service) return undefined;
   const origin = service.origin;
   if (host) return cloud ? { origin, fetch: desktopProxyFetch(cloud) } : undefined;
+  if (desktopHost) return { origin, fetch: desktopHost.authenticatedFetch(service) };
   const token = readAccountBearerToken(service);
   return token ? { origin, fetch: browserBearerFetch(token) } : undefined;
 }
@@ -77,6 +92,9 @@ function resolveTransport(
 export function useAccountTransport(): AccountTransport | undefined {
   const scope = useAccountScope();
   const bridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const signIn = useAccountSignIn();
-  return signIn.kind === "signed_in" ? resolveTransport(scope, bridge?.cloud) : undefined;
+  return signIn.kind === "signed_in"
+    ? resolveTransport(scope, bridge?.cloud, desktopHost)
+    : undefined;
 }

@@ -2,6 +2,7 @@ import type { CloudClientOptions } from "@sigo/cloud-environments/client";
 import { z } from "zod";
 
 import { readAccountBearerToken } from "../account/account-api.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import {
   canUseWebLease,
@@ -28,9 +29,18 @@ export function leaseLive(lease: WebAccessLease): () => boolean {
 export function resolveCloudClientOptions(
   workbench: Workbench,
   bridge?: DesktopWorkbench,
+  desktopHost?: DesktopHost,
 ): CloudClientOptions | undefined {
   const { host, service } = workbench;
   if (!service) return undefined;
+  if (desktopHost) {
+    const authFetch = desktopHost.authenticatedFetch(service);
+    return {
+      serviceOrigin: service.origin,
+      bearerToken: "desktop-host-bridged",
+      fetch: (input, init) => authFetch(new Request(input, init)),
+    };
+  }
   if (host) {
     const cloudBridge = bridge?.cloud;
     if (!cloudBridge) return undefined;

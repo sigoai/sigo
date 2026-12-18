@@ -28,6 +28,12 @@ pub mod conversations {
 
 pub mod descriptor;
 
+pub mod desktop_bridge {
+    pub mod v1 {
+        include!(concat!(env!("OUT_DIR"), "/sigo.desktop_bridge.v1.rs"));
+    }
+}
+
 pub mod runtime_state;
 
 pub mod environment {

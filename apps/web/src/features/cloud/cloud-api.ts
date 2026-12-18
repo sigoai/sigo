@@ -25,6 +25,8 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useBrowserAccountSession } from "../account/account-session.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
+import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { useDesktopAccount } from "../desktop/use-desktop.ts";
@@ -49,13 +51,16 @@ export {
 export function useCloudUsage() {
   const workbench = useWorkbench();
   const desktopBridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const desktopAccount = useDesktopAccount();
   const browserService = workbench.host ? undefined : workbench.service;
   const browserSession = useBrowserAccountSession(browserService);
   const signedIn = workbench.host
     ? desktopAccount.data?.kind === "signed_in"
     : Boolean(browserService && browserSession.data);
-  const options = signedIn ? resolveCloudClientOptions(workbench, desktopBridge) : undefined;
+  const options = signedIn
+    ? resolveCloudClientOptions(workbench, desktopBridge, desktopHost)
+    : undefined;
 
   const query = useQuery(
     cloudUsageQueryOptions(workbench.service?.origin ?? "", options ? () => options : undefined),
@@ -74,10 +79,11 @@ export function useCloudUsage() {
 export function useProvisionCloudEnvironment() {
   const workbench = useWorkbench();
   const desktopBridge = useDesktopBridge();
+  const desktopHost = useDesktopHost();
   const origin = workbench.service?.origin ?? "";
   return useSharedProvisionCloudEnvironment(
     origin,
-    () => resolveCloudClientOptions(workbench, desktopBridge),
+    () => resolveCloudClientOptions(workbench, desktopBridge, desktopHost),
     () => crypto.randomUUID(),
     useRefreshAccountEnvironments(origin),
   );
@@ -112,6 +118,7 @@ export type BotMigrationResult =
 export async function executeBotMigration(input: {
   readonly workbench: Workbench;
   readonly desktopBridge?: DesktopWorkbench | undefined;
+  readonly desktopHost?: DesktopHost | undefined;
   readonly sourceEnvironmentId: string;
   readonly targetEnvironmentId: string;
   readonly targetRuntime: "local" | "cloud";
@@ -120,7 +127,11 @@ export async function executeBotMigration(input: {
 }): Promise<BotMigrationResult> {
   const sourceClient = computerClient(input.workbench, input.sourceEnvironmentId);
   const targetClient = computerClient(input.workbench, input.targetEnvironmentId);
-  const cloudOptions = resolveCloudClientOptions(input.workbench, input.desktopBridge);
+  const cloudOptions = resolveCloudClientOptions(
+    input.workbench,
+    input.desktopBridge,
+    input.desktopHost,
+  );
 
   let migrationId: string;
   let sourceEnvironmentId = input.sourceEnvironmentId;

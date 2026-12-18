@@ -31,8 +31,13 @@ export const Route = createFileRoute("/device")({
   validateSearch: deviceSearchSchema,
   beforeLoad: async ({ context, location, search }) => {
     enforceShell(context);
-    const service = selectedService(search);
-    await requireAccount({ queryClient: context.queryClient, service, location });
+    const service = selectedService(search, context.desktopHost);
+    await requireAccount({
+      queryClient: context.queryClient,
+      service,
+      location,
+      desktopHost: context.desktopHost,
+    });
   },
   loaderDeps: ({ search }) => ({ service: search.service, userCode: search.user_code }),
   loader: async ({ context: { queryClient }, deps, location, preload }) => {

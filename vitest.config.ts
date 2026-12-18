@@ -45,6 +45,7 @@ export default defineConfig({
       "packages/state/vitest.config.ts",
       "packages/streaming-render/vitest.config.ts",
       "packages/daemon-protocol/vitest.config.ts",
+      "packages/desktop-bridge/vitest.config.ts",
       "packages/decision-protocol/vitest.config.ts",
       "packages/bot-tooling/vitest.config.ts",
       "packages/pi-brain-adapter/vitest.config.ts",

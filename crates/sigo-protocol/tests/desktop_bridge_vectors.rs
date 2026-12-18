@@ -1,0 +1,242 @@
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64_STD;
+use prost::Message as _;
+use serde_json::Value;
+use sigo_protocol::desktop_bridge::v1::{
+    AccountTokenStatus, NativeToWeb, SensitiveActionErrorCode, WebToNative, native_to_web,
+    sensitive_account_action_request, sensitive_account_action_response, web_to_native,
+};
+
+fn decode_hex(hex: &str) -> Vec<u8> {
+    assert_eq!(hex.len() % 2, 0, "hex string must have even length");
+    let bytes = hex.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    for pair in bytes.chunks_exact(2) {
+        let hi = (pair[0] as char).to_digit(16).expect("valid hex digit");
+        let lo = (pair[1] as char).to_digit(16).expect("valid hex digit");
+        out.push(((hi << 4) | lo) as u8);
+    }
+    out
+}
+
+fn load_vectors() -> Value {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../packages/golden-vectors/vectors/desktop-bridge/envelopes.json"
+    );
+    let raw = std::fs::read_to_string(path).expect("read desktop-bridge/envelopes.json");
+    serde_json::from_str(&raw).expect("parse desktop-bridge/envelopes.json")
+}
+
+#[test]
+fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
+    let vectors = load_vectors();
+
+    let web_cases = vectors["webToNative"]
+        .as_array()
+        .expect("webToNative array");
+    assert_eq!(web_cases.len(), 8);
+    for case in web_cases {
+        let name = case["name"].as_str().expect("name");
+        let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
+        let b64 = BASE64_STD
+            .decode(case["wireBase64"].as_str().expect("wireBase64"))
+            .expect("valid base64");
+        assert_eq!(wire, b64, "base64/hex mismatch for {name}");
+
+        let decoded = WebToNative::decode(wire.as_slice())
+            .unwrap_or_else(|e| panic!("decode WebToNative `{name}` failed: {e}"));
+        let expected = &case["expected"];
+        assert_eq!(
+            decoded.request_id,
+            expected["requestId"].as_str().expect("requestId"),
+            "request_id mismatch for {name}"
+        );
+
+        match expected["payloadCase"].as_str().expect("payloadCase") {
+            "requestAccountToken" => match &decoded.payload {
+                Some(web_to_native::Payload::RequestAccountToken(req)) => {
+                    assert_eq!(req.service_origin, expected["serviceOrigin"].as_str().unwrap());
+                    assert_eq!(req.force_refresh, expected["forceRefresh"].as_bool().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "requestNativeSignIn" => match &decoded.payload {
+                Some(web_to_native::Payload::RequestNativeSignIn(req)) => {
+                    assert_eq!(req.service_origin, expected["serviceOrigin"].as_str().unwrap());
+                    assert_eq!(req.reason, expected["reason"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "requestSignOut" => match &decoded.payload {
+                Some(web_to_native::Payload::RequestSignOut(req)) => {
+                    assert_eq!(req.service_origin, expected["serviceOrigin"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "sensitiveAccountAction" => match &decoded.payload {
+                Some(web_to_native::Payload::SensitiveAccountAction(req)) => {
+                    assert_eq!(req.service_origin, expected["serviceOrigin"].as_str().unwrap());
+                    match expected["actionCase"].as_str().unwrap() {
+                        "createPersonalAccessToken" => match &req.action {
+                            Some(
+                                sensitive_account_action_request::Action::CreatePersonalAccessToken(
+                                    pat,
+                                ),
+                            ) => {
+                                assert_eq!(pat.name, expected["name"].as_str().unwrap());
+                                let exp_days = expected["expiresInDays"]
+                                    .as_u64()
+                                    .map(|v| v as u32);
+                                assert_eq!(pat.expires_in_days, exp_days);
+                            }
+                            other => panic!("unexpected action for {name}: {other:?}"),
+                        },
+                        "approveDeviceCode" => match &req.action {
+                            Some(
+                                sensitive_account_action_request::Action::ApproveDeviceCode(dev),
+                            ) => {
+                                assert_eq!(dev.user_code, expected["userCode"].as_str().unwrap());
+                                assert_eq!(dev.approve, expected["approve"].as_bool().unwrap());
+                            }
+                            other => panic!("unexpected action for {name}: {other:?}"),
+                        },
+                        "deleteAccount" => match &req.action {
+                            Some(sensitive_account_action_request::Action::DeleteAccount(_)) => {}
+                            other => panic!("unexpected action for {name}: {other:?}"),
+                        },
+                        other => panic!("unhandled actionCase {other}"),
+                    }
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            other => panic!("unhandled payloadCase {other}"),
+        }
+
+        // Canonical protobuf re-encode must match TypeScript bytes identically.
+        assert_eq!(
+            decoded.encode_to_vec(),
+            wire,
+            "Rust re-encode diverged from TS wire bytes for {name}"
+        );
+    }
+
+    let native_cases = vectors["nativeToWeb"]
+        .as_array()
+        .expect("nativeToWeb array");
+    assert_eq!(native_cases.len(), 6);
+    for case in native_cases {
+        let name = case["name"].as_str().expect("name");
+        let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
+        let b64 = BASE64_STD
+            .decode(case["wireBase64"].as_str().expect("wireBase64"))
+            .expect("valid base64");
+        assert_eq!(wire, b64, "base64/hex mismatch for {name}");
+
+        let decoded = NativeToWeb::decode(wire.as_slice())
+            .unwrap_or_else(|e| panic!("decode NativeToWeb `{name}` failed: {e}"));
+        let expected = &case["expected"];
+        assert_eq!(
+            decoded.request_id,
+            expected["requestId"].as_str().expect("requestId"),
+            "request_id mismatch for {name}"
+        );
+
+        match expected["payloadCase"].as_str().expect("payloadCase") {
+            "accountToken" => match &decoded.payload {
+                Some(native_to_web::Payload::AccountToken(tok)) => {
+                    assert_eq!(tok.status, expected["status"].as_i64().unwrap() as i32);
+                    if tok.status == AccountTokenStatus::Authenticated as i32 {
+                        assert_eq!(tok.token, expected["token"].as_str().unwrap());
+                        assert_eq!(tok.expires_at_ms, expected["expiresAtMs"].as_i64().unwrap());
+                        assert_eq!(tok.account_id, expected["accountId"].as_str().unwrap());
+                    }
+                    assert_eq!(tok.service_origin, expected["serviceOrigin"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "sessionCleared" => match &decoded.payload {
+                Some(native_to_web::Payload::SessionCleared(cleared)) => {
+                    assert_eq!(
+                        cleared.service_origin,
+                        expected["serviceOrigin"].as_str().unwrap()
+                    );
+                    assert_eq!(cleared.reason, expected["reason"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "sensitiveAccountAction" => match &decoded.payload {
+                Some(native_to_web::Payload::SensitiveAccountAction(resp)) => {
+                    match expected["outcomeCase"].as_str().unwrap() {
+                        "createdPersonalAccessToken" => match &resp.outcome {
+                            Some(
+                                sensitive_account_action_response::Outcome::CreatedPersonalAccessToken(
+                                    pat,
+                                ),
+                            ) => {
+                                assert_eq!(pat.id, expected["id"].as_str().unwrap());
+                                assert_eq!(pat.name, expected["name"].as_str().unwrap());
+                                assert_eq!(
+                                    pat.display_prefix,
+                                    expected["displayPrefix"].as_str().unwrap()
+                                );
+                                assert_eq!(
+                                    pat.expires_at_ms,
+                                    expected["expiresAtMs"].as_i64()
+                                );
+                                assert_eq!(
+                                    pat.created_at_ms,
+                                    expected["createdAtMs"].as_i64().unwrap()
+                                );
+                                assert_eq!(pat.token, expected["token"].as_str().unwrap());
+                            }
+                            other => panic!("unexpected outcome for {name}: {other:?}"),
+                        },
+                        "error" => match &resp.outcome {
+                            Some(sensitive_account_action_response::Outcome::Error(err)) => {
+                                assert_eq!(
+                                    err.code,
+                                    SensitiveActionErrorCode::Cancelled as i32
+                                );
+                                assert_eq!(err.message, expected["message"].as_str().unwrap());
+                                assert_eq!(
+                                    err.http_status,
+                                    expected["httpStatus"].as_u64().unwrap() as u32
+                                );
+                            }
+                            other => panic!("unexpected outcome for {name}: {other:?}"),
+                        },
+                        other => panic!("unhandled outcomeCase {other}"),
+                    }
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "error" => match &decoded.payload {
+                Some(native_to_web::Payload::Error(err)) => {
+                    assert_eq!(err.code, expected["code"].as_str().unwrap());
+                    assert_eq!(err.message, expected["message"].as_str().unwrap());
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            other => panic!("unhandled payloadCase {other}"),
+        }
+
+        assert_eq!(
+            decoded.encode_to_vec(),
+            wire,
+            "Rust re-encode diverged from TS wire bytes for {name}"
+        );
+    }
+}
+
+#[test]
+fn desktop_bridge_schema_is_excluded_from_daemon_descriptor_registry() {
+    let registry = sigo_protocol::descriptor::DescriptorRegistry::load();
+    assert!(
+        registry
+            .methods()
+            .iter()
+            .all(|method| !method.full_path.contains("desktop_bridge")),
+        "desktop_bridge must never register RPC methods in the daemon DescriptorRegistry"
+    );
+}

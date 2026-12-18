@@ -23,6 +23,14 @@ export class AccessTokenLimitReached extends Error {
   }
 }
 
+/** The user declined the native Desktop confirmation prompt for Personal access token creation. */
+export class AccessTokenCreationCancelled extends Error {
+  constructor() {
+    super("Personal access token creation was cancelled.");
+    this.name = "AccessTokenCreationCancelled";
+  }
+}
+
 /** Any other failed or malformed management request; `status` is the HTTP status, 0 for a malformed reply. */
 export class AccessTokenRequestFailed extends Error {
   readonly status: number;

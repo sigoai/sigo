@@ -35,3 +35,4 @@ docs/design/export/*/
 
 # Generated Protobuf
 packages/daemon-protocol/src/gen/
+packages/desktop-bridge/src/gen/

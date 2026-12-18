@@ -26,6 +26,7 @@ import type {
 import type { ReactNode } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
+import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 
 export const TOAST_AUTO_DISMISS_MS = 7_000;
@@ -185,8 +186,9 @@ export function buildRevertPatch(
 export function createSyncTokenProvider(
   service: URL,
   bridge: DesktopWorkbench | undefined,
+  desktopHost?: DesktopHost,
 ): () => Promise<string> {
-  return createAccountTokenProvider(service, bridge);
+  return createAccountTokenProvider(service, bridge, desktopHost);
 }
 
 export interface TaskToastNotice {
