@@ -137,12 +137,14 @@ pub(crate) fn inbox_entry_to_proto(entry: &InboxEntry) -> ProtoInboxEntry {
             sigo_protocol::terminals::v1::InboxPermissionPrompt {
                 question: p.question.clone(),
                 command: p.command.clone(),
-                options: p.options.iter().map(|o| {
-                    sigo_protocol::terminals::v1::InboxPermissionOption {
+                options: p
+                    .options
+                    .iter()
+                    .map(|o| sigo_protocol::terminals::v1::InboxPermissionOption {
                         key: o.key.clone(),
                         text: o.text.clone(),
-                    }
-                }).collect(),
+                    })
+                    .collect(),
                 escape: p.escape.clone(),
             }
         }),

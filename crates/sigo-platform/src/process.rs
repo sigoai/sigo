@@ -196,7 +196,6 @@ mod inspect {
     }
 }
 
-
 // Process open-file inspection (macOS libproc / Linux procfs).
 pub fn open_files_for_pid(pid: u32) -> io::Result<Vec<PathBuf>> {
     if pid == 0 {
@@ -350,4 +349,3 @@ mod platform {
         ))
     }
 }
-

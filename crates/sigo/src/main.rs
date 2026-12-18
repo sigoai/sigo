@@ -48,9 +48,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use sigo_cli::ProcessCommandRunner;
 use sigo_cli::codes::{ErrorCode, ExitCode};
 use sigo_cli::output::{CliError, OutputWriter};
-use sigo_cli::ProcessCommandRunner;
 use sigo_daemon::{
     ForegroundFailureKind, ForegroundOutput, ForegroundReadyRecord, ReplicaCredentialProvider,
     run_foreground,
@@ -117,7 +117,6 @@ impl ProcessCommandRunner for ProcessRunner {
         let mut adapter = ForegroundAdapter { output };
         ExitCode::Custom(run_foreground(&mut adapter))
     }
-
 }
 
 /// Hidden `--internal-rehearse-migrations <copyDir>` upgrade rehearsal personality: aggregates

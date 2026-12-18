@@ -16,7 +16,8 @@ pub struct RawDirectoryWatcher {
 
 impl RawDirectoryWatcher {
     pub fn start(root_path: &Path) -> io::Result<(Self, mpsc::UnboundedReceiver<RawFsEvent>)> {
-        let canonical = std::fs::canonicalize(root_path).unwrap_or_else(|_| root_path.to_path_buf());
+        let canonical =
+            std::fs::canonicalize(root_path).unwrap_or_else(|_| root_path.to_path_buf());
         let (tx, rx) = mpsc::unbounded_channel();
         let sink = Arc::new(move |_event: FsEvent| {
             let _ = tx.send(RawFsEvent);

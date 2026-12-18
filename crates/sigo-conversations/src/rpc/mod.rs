@@ -73,10 +73,13 @@ where
                 "Caller context requires a native Unix socket.",
             ));
         }
-        Ok(
-            terminal::resolve_caller_context(&self.config, &self.terminal, &self.chat_adapters, input)
-                .await
-                .0,
+        Ok(terminal::resolve_caller_context(
+            &self.config,
+            &self.terminal,
+            &self.chat_adapters,
+            input,
         )
+        .await
+        .0)
     }
 }
