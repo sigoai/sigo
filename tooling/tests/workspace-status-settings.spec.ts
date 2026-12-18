@@ -231,7 +231,7 @@ async function verifyStatusSettings(browser: Browser, platform: ProjectPlatform)
     await expect(member.getByRole("link", { name: /Staging card one/ })).toBeVisible();
     await expect(member.getByRole("link", { name: /Staging card two/ })).toBeVisible();
     await member.getByRole("button", { name: "Status Staging QA" }).click();
-    await expect(member.getByRole("menuitem", { name: "Staging QA", exact: true })).toBeVisible();
+    await expect(member.getByRole("option", { name: /^Staging QA, 2 Tasks$/ })).toBeVisible();
     await member.keyboard.press("Escape");
     await member.getByRole("radio", { name: "Kanban" }).click();
     const board = member.getByRole("region", { name: "Task Kanban" });
