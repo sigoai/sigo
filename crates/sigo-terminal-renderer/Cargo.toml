@@ -1,6 +1,6 @@
 [package]
 name = "sigo-terminal-renderer"
-description = "Sigo 终端渲染器：wgpu 画屏幕 SAB 里的格子；编成 wasm 在主线程里用 WebGPU（或 WebGL2）画单画布（SIGO-182，ADR-0018/0028）"
+description = "Sigo wgpu terminal renderer for native Metal surfaces and pre-cutover WebGPU/WebGL2 wasm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,26 +10,20 @@ publish.workspace = true
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-bytemuck = { version = "1", features = ["derive"] }
+bytemuck = { workspace = true }
 # Font stack (SIGO-184): rustybuzz for shaping (ligatures, combining marks), swash for rasterization (grayscale coverage, color bitmap/COLR glyphs).
-rustybuzz = { version = "0.20", default-features = false, features = ["std"] }
-swash = "0.2"
+rustybuzz = { workspace = true }
+swash = { workspace = true }
 # Tables queried per cell per frame (font resolution, atlas, shaping cache) use FxHash: several times faster than default SipHash, and keys are not attacker-controlled.
-rustc-hash = "2"
-# webgpu and webgl apply only on wasm (webgl is the fallback when WebGPU is unavailable, SIGO-187); metal applies only on Apple platforms (native target, SIGO-190).
-wgpu = { version = "30", default-features = false, features = [
-  "std",
-  "wgsl",
-  "webgpu",
-  "webgl",
-  "metal",
-] }
+rustc-hash = { workspace = true }
+# webgpu and webgl apply only on wasm (webgl is the fallback when WebGPU is unavailable, SIGO-187); metal applies only on Apple platforms (native target, ADR-0087).
+wgpu = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-js-sys = "0.3"
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-web-sys = { version = "0.3", features = [
+js-sys = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+web-sys = { workspace = true, features = [
   "console",
   "HtmlCanvasElement",
   "OffscreenCanvas",

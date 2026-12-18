@@ -2902,6 +2902,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-vt"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "serde_json",
+ "sigo-vt-sys",
+ "thiserror",
+]
+
+[[package]]
+name = "sigo-vt-sys"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "sigo-workbench"
 version = "0.1.0"
 dependencies = [

@@ -72,6 +72,7 @@ export default defineConfig({
           exclude: [...configDefaults.exclude, ...artifactTestFiles],
           include: [
             "tooling/check/**/*.test.mjs",
+            "tooling/ghostty/**/*.test.ts",
             "tooling/harness/**/*.test.mjs",
             "tooling/tests/**/*.test.mjs",
             "tooling/ticket/**/*.test.mjs",

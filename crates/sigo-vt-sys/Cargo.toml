@@ -1,0 +1,15 @@
+[package]
+name = "sigo-vt-sys"
+description = "Raw FFI and unsafe quarantine for native libghostty-vt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+links = "ghostty-vt"
+build = "build.rs"
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

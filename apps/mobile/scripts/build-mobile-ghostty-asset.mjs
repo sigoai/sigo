@@ -5,8 +5,7 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 
-import { readGhosttyPin, sha256 } from "@sigo/terminal-vt/ghostty-toolchain";
-
+import { readGhosttyPin, sha256 } from "../../../tooling/ghostty/toolchain.ts";
 import { buildAndroidGhosttyJni } from "./android-ghostty-jni.mjs";
 import {
   ghosttyFramework,

@@ -143,7 +143,11 @@ export function checkBoundary(root, file, specifier) {
 
   if (specifier.startsWith(".") || isAbsolute(specifier)) {
     const target = resolve(dirname(file), specifier);
-    if (relative(source.path, target).startsWith("..")) {
+    const relTarget = relative(root, target).split(sep).join("/");
+    if (
+      relative(source.path, target).startsWith("..") &&
+      !(localPath.startsWith("scripts/") && relTarget.startsWith("tooling/ghostty/"))
+    ) {
       return "Use the destination package's declared export for cross-package imports.";
     }
     if (

@@ -1,0 +1,18 @@
+[package]
+name = "sigo-vt"
+description = "Safe Rust wrapper over native libghostty-vt: terminal parser, dirty-row RenderState, search, Kitty graphics, and key/mouse encoders"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sigo-vt-sys = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

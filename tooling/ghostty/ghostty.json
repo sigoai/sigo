@@ -1,7 +1,7 @@
 {
   "commit": "1e5cdb865807abc990181efb8ebfa9122955cce2",
   "sha256": "3157b5a1ddc11040763a772a154b709ed7939a9626c3d1cd9207ebbab3fd2811",
-  "pinnedBy": "herdr-core v0.1.22 (6e2984629fcd600b0165f69b2e5b0bda5985ec1c) vendor/ghostty",
+  "pinnedBy": "herdr-core v0.1.23 (d21484342a1431b018f41e753b328ad049983649) vendor/ghostty",
   "zig": {
     "version": "0.16.0",
     "sha256": {
@@ -17,7 +17,7 @@
     {
       "file": "search-case-sensitive.patch",
       "sha256": "78d4f4ab9648f93806b75f8a5e740dc914a08012906fdc587b76cb83ed084c16",
-      "targets": ["wasm", "android"]
+      "targets": ["wasm", "android", "macos"]
     },
     {
       "file": "wasm-kitty-graphics.patch",
@@ -27,7 +27,12 @@
     {
       "file": "wasm-output-cwd.patch",
       "sha256": "6237178547d9db38f46299fe440f9de78a7490de288bd7dcb449a2db80d4ad23",
-      "targets": ["wasm"]
+      "targets": ["wasm", "macos"]
+    },
+    {
+      "file": "macos-sigo-vt.patch",
+      "sha256": "c6c6eeb4e626e20325ab5167f35b7adac5bb9371d11ba126a8f242d6c879f756",
+      "targets": ["macos"]
     },
     {
       "file": "ios-embedded-renderer.patch",

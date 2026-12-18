@@ -235,7 +235,7 @@ function syntheticMetadata() {
     pkg("sigo", "crates/sigo", [
       { name: "sigo-daemon", kind: null, path: `${root}/crates/sigo-daemon` },
     ]),
-    pkg(WASM_RENDERER_CRATE, "packages/terminal-renderer/crates/renderer"),
+    pkg(WASM_RENDERER_CRATE, "crates/sigo-terminal-renderer"),
   ];
   return {
     workspace_root: root,
@@ -334,7 +334,7 @@ describe("resolveRustCheckPlan", () => {
 
     const rendererPlan = resolveRustCheckPlan({
       affectedBase: "HEAD^1",
-      changedFiles: ["packages/terminal-renderer/crates/renderer/src/lib.rs"],
+      changedFiles: ["crates/sigo-terminal-renderer/src/lib.rs"],
       metadata: syntheticMetadata(),
       workspaceRoot: "/workspace",
     });
