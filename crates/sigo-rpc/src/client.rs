@@ -7,6 +7,7 @@ use prost::Message;
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream};
 use tokio::sync::mpsc;
+use tokio_util::task::TaskTracker;
 
 use crate::error::RpcError;
 use crate::framing::{
@@ -191,6 +192,7 @@ impl Drop for RpcCallStream {
 pub struct RpcClient {
     session: MuxSession,
     server_streams_rx: Arc<tokio::sync::Mutex<mpsc::UnboundedReceiver<RpcCallStream>>>,
+    _tasks: TaskTracker,
 }
 
 impl RpcClient {
@@ -199,7 +201,8 @@ impl RpcClient {
     pub fn new(session: MuxSession) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let accept_session = session.clone();
-        tokio::spawn(async move {
+        let tasks = TaskTracker::new();
+        tasks.spawn(async move {
             while let Some(stream) = accept_session.accept_stream().await {
                 if stream.id() % 2 != 0 {
                     stream.reset();
@@ -226,6 +229,7 @@ impl RpcClient {
         Self {
             session,
             server_streams_rx: Arc::new(tokio::sync::Mutex::new(rx)),
+            _tasks: tasks,
         }
     }
 

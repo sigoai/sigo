@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 pub use sigo_terminal_streams::{
-    ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HANDOFF_STATE_FILE, HandoffCore, HandoffCredit,
-    HandoffEnvelope, HandoffSizeEvent, HandoffStream, take_handoff_file, write_handoff_file,
+    ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
+    write_handoff_file,
 };
 
 /// Fallback when listener fd inheritance is unavailable: binds a new generation Unix socket

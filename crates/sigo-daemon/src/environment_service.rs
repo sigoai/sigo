@@ -2,9 +2,11 @@
 //! restart handoff, Environment mutation, and link refresh.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sigo_protocol::environment::v1::DaemonDescriptor;
 use sigo_protocol::environment::v1::{
     DiagnosticsRequest, DiagnosticsResponse, EnvironmentHeartbeat, EnvironmentMutationAction,
     EnvironmentMutationOutcome, EnvironmentService, EnvironmentSnapshotReason,
@@ -20,19 +22,62 @@ use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{broadcast, oneshot};
 
 use crate::computer::{handle_mutate_environment, handle_refresh_link};
-use crate::relay_link::read_environment_snapshot;
+use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
-use crate::rpc_server::{DaemonRpcState, RestartRequest};
-use sigo_inbox::{ApprovalExecutionOutcome, OperationApprovalFacts};
+use crate::rpc_server::RestartRequest;
+use crate::streams::TerminalStreamManager;
+use sigo_host_core::SupervisionRegistry;
+use sigo_inbox::{ApprovalExecutionOutcome, OperationApprovalFacts, OperationApprovals};
 
 const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
+/// Constructor-injected host dependencies of the `EnvironmentService` and
+/// `EnvironmentStreamService` implementations.
+pub struct EnvironmentDeps {
+    pub state_dir: PathBuf,
+    pub app_version: String,
+    pub host: String,
+    pub pid: u64,
+    pub started_at_ms: i64,
+    pub features: Vec<String>,
+    pub workbench_origin: String,
+    pub relay_state: RelayState,
+    pub supervision: SupervisionRegistry,
+    pub streams: TerminalStreamManager,
+    pub operation_approvals: OperationApprovals,
+    pub restart_tx: Option<tokio::sync::mpsc::UnboundedSender<RestartRequest>>,
+    pub allow_remote_writes: bool,
+}
+
+impl EnvironmentDeps {
+    pub fn environment_id(&self) -> String {
+        read_environment_snapshot(&self.state_dir)
+            .ok()
+            .flatten()
+            .map(|s| s.environment_id)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| self.streams.local_environment_id())
+    }
+
+    pub fn descriptor(&self) -> DaemonDescriptor {
+        DaemonDescriptor {
+            environment_id: self.environment_id(),
+            app_version: self.app_version.clone(),
+            protocol_versions: SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+            features: self.features.clone(),
+            pid: self.pid,
+            started_at_ms: self.started_at_ms,
+            host: self.host.clone(),
+        }
+    }
+}
+
 pub struct Environment {
-    state: Arc<DaemonRpcState>,
+    state: Arc<EnvironmentDeps>,
 }
 
 impl Environment {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+    pub fn new(state: Arc<EnvironmentDeps>) -> Self {
         Self { state }
     }
 }
@@ -260,11 +305,11 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
 
 /// Generated `sigo.environment.v1.EnvironmentStreamService` implementation (ADR-0081).
 pub struct EnvironmentStream {
-    state: Arc<DaemonRpcState>,
+    state: Arc<EnvironmentDeps>,
 }
 
 impl EnvironmentStream {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+    pub fn new(state: Arc<EnvironmentDeps>) -> Self {
         Self { state }
     }
 }

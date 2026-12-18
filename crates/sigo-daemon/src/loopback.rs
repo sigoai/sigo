@@ -18,7 +18,6 @@ use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 use sigo_types::secret::SecretString;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::watch;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
@@ -30,13 +29,11 @@ use crate::clock::now_ms_u64;
 use crate::peer::PeerCredentials;
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_router::DaemonRouter;
-use crate::rpc_server::{DaemonRpcState, serve_authenticated_mux_session_with_token};
+use crate::rpc_server::{HostRuntime, serve_authenticated_mux_session_with_token};
 
 pub use sigo_host_core::{
-    LOCAL_CREDENTIAL_FILE, LOCAL_OWNER_KEY_FILE, LOCAL_TOKEN_TTL_MS, LocalOwnerAuth,
-    LocalOwnerInfo, is_loopback_origin, issue_local_owner_token, load_or_create_local_owner_secret,
-    local_owner_cookie_name, local_workbench_url, read_local_owner_info,
-    resolve_runtime_store_web_assets_in, resolve_web_assets_dir,
+    LocalOwnerAuth, LocalOwnerInfo, is_loopback_origin, load_or_create_local_owner_secret,
+    local_workbench_url, resolve_web_assets_dir,
 };
 
 /// Loopback WebSocket mux endpoint and subprotocol matching `@sigo/relay/contract`.
@@ -82,12 +79,6 @@ pub struct RunningLoopback {
 }
 
 impl RunningLoopback {
-    /// Issues a fresh single-use workbench URL for this running daemon.
-    pub fn issue_workbench_url(&self, origin: &str) -> String {
-        let token = self.auth.issue_token(now_ms_u64());
-        local_workbench_url(origin, token.expose_secret())
-    }
-
     /// Cancels the loopback subsystem token and closes Local owner auth, removing
     /// `local-credential.json` (while preserving `local-owner.key`).
     pub fn stop(&self) {
@@ -142,27 +133,6 @@ pub async fn bind_loopback_listener(
 }
 
 impl BoundLoopback {
-    /// Starts serving HTTP & WebSocket mux traffic on the already-bound `127.0.0.1` listener.
-    pub fn spawn(
-        self,
-        router: Arc<DaemonRouter>,
-        mut shutdown: watch::Receiver<bool>,
-    ) -> RunningLoopback {
-        let subsystem_token = CancellationToken::new();
-        let running = self.spawn_with_token(router, subsystem_token.clone(), &TaskTracker::new());
-        let bridge_token = subsystem_token;
-        running.tracker.spawn(async move {
-            tokio::select! {
-                biased;
-                () = bridge_token.cancelled() => {}
-                _ = shutdown.wait_for(|&v| v) => {
-                    bridge_token.cancel();
-                }
-            }
-        });
-        running
-    }
-
     /// Starts serving HTTP & WebSocket mux traffic under `subsystem_token` (`daemon_token ->
     /// loopback_token -> session_token -> rpc_call_token`) and tracks both the accept loop and
     /// every connection in `parent_tracker` as well as the loopback's own tracker.
@@ -179,7 +149,7 @@ impl BoundLoopback {
             page_origins: self.page_origins,
             assets_root: self.assets_dir.and_then(|dir| fs::canonicalize(dir).ok()),
             page_headers: self.page_headers,
-            rpc_state: Arc::clone(router.state()),
+            rpc_state: Arc::clone(router.host()),
             router,
         });
 
@@ -221,7 +191,7 @@ struct GatewayContext {
     page_origins: Arc<HashSet<String>>,
     assets_root: Option<PathBuf>,
     page_headers: Arc<Vec<(String, String)>>,
-    rpc_state: Arc<DaemonRpcState>,
+    rpc_state: Arc<HostRuntime>,
     router: Arc<DaemonRouter>,
 }
 
@@ -683,12 +653,7 @@ async fn handle_connection(
                 .rpc_state
                 .runtime
                 .live_preview()
-                .handle_main_origin_http(
-                    &mut stream,
-                    &req.method,
-                    &req.target,
-                    Some(ctx.rpc_state.access.clone()),
-                )
+                .handle_main_origin_http(&mut stream, &req.method, &req.target)
                 .await;
         }
         if req.method != "GET" && req.method != "HEAD" {
@@ -1179,6 +1144,10 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+    use sigo_host_core::{
+        LOCAL_OWNER_KEY_FILE, LOCAL_TOKEN_TTL_MS, read_local_owner_info,
+        resolve_runtime_store_web_assets_in,
+    };
 
     #[test]
     fn host_and_origin_validation_blocks_dns_rebinding_and_cross_site_requests() {

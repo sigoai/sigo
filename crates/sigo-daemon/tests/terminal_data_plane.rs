@@ -1,4 +1,5 @@
 #![cfg(unix)]
+use sigo_types::time::Clock;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -12,12 +13,11 @@ use sigo_channel::carrier::{
 use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
 use sigo_channel::{StreamOptions, StreamPriority};
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::loopback::{
-    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, issue_local_owner_token,
-    read_local_owner_info,
-};
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
+use sigo_host_core::{issue_local_owner_token, read_local_owner_info};
+const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
+const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
+const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_records::records::{
@@ -175,7 +175,7 @@ async fn redeem_loopback_cookie(state_dir: &Path, origin: &str) -> String {
     let info = read_local_owner_info(state_dir).expect("local credential published");
     let token = issue_local_owner_token(
         info.secret.expose_secret(),
-        sigo_daemon::clock::now_ms_u64(),
+        sigo_types::time::SystemClock.now().0 as u64,
     );
     let addr = origin.strip_prefix("http://").expect("http origin");
     let body = serde_json::json!({ "token": token.expose_secret() }).to_string();
@@ -398,10 +398,10 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
     })
     .await
     {
-        StartOutcome::Started(d) => d,
+        DaemonRestartOutcome::Started(d) => d,
         other => panic!(
             "unexpected start outcome: {}",
-            matches!(other, StartOutcome::Started(_))
+            matches!(other, DaemonRestartOutcome::Started(_))
         ),
     };
     daemon.streams.tracer().set_enabled(true);
@@ -588,7 +588,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     })
     .await
     {
-        StartOutcome::Started(d) => d,
+        DaemonRestartOutcome::Started(d) => d,
         _ => panic!("daemon failed to start"),
     };
 

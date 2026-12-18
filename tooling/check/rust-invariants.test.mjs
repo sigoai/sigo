@@ -604,44 +604,21 @@ test("localized sigo-allow-raw-spawn requires a non-empty reason", () => {
   assert.ok(emptyReason.stderr.includes("crates/sigo-store/src/lib.rs:4:"), emptyReason.stderr);
 });
 
-test("raw spawn shrink-only ratchet allows exact counts and rejects increases or stale budgets", () => {
+test("raw spawn is rejected strictly once the ratchet is removed", () => {
   const twoSpawns = `${FORBID}pub fn run() {\n    tokio::spawn(async {});\n    tokio::task::spawn(async {});\n}\n`;
-  const oneSpawn = `${FORBID}pub fn run() {\n    tokio::spawn(async {});\n}\n`;
-  const ratchetTwo = `${JSON.stringify({ files: { "crates/sigo-store/src/lib.rs": 2 } }, null, 2)}\n`;
-
-  const exact = check({
-    "crates/sigo-store/src/lib.rs": twoSpawns,
-    "tooling/check/rust-raw-spawn-ratchet.json": ratchetTwo,
-  });
-  assert.equal(exact.status, 0, exact.stderr);
-
-  const exceeded = check({
-    "crates/sigo-store/src/lib.rs": `${twoSpawns}pub fn extra() { tokio::spawn(async {}); }\n`,
-    "tooling/check/rust-raw-spawn-ratchet.json": ratchetTwo,
-  });
-  assert.equal(exceeded.status, 1);
-  assert.ok(exceeded.stderr.includes("exceeds ratchet budget (3 > 2)"), exceeded.stderr);
-
-  const shrinkRequired = check({
-    "crates/sigo-store/src/lib.rs": oneSpawn,
-    "tooling/check/rust-raw-spawn-ratchet.json": ratchetTwo,
-  });
-  assert.equal(shrinkRequired.status, 1);
+  const rejected = check({ "crates/sigo-store/src/lib.rs": twoSpawns });
+  assert.equal(rejected.status, 1);
   assert.ok(
-    shrinkRequired.stderr.includes(
-      "shrink ratchet budget for 'crates/sigo-store/src/lib.rs' from 2 to 1",
+    rejected.stderr.includes(
+      "crates/sigo-store/src/lib.rs:3: production code must not call bare tokio::spawn",
     ),
-    shrinkRequired.stderr,
+    rejected.stderr,
   );
-
-  const staleEntry = check({
-    "crates/sigo-store/src/lib.rs": `${FORBID}pub fn clean() {}\n`,
-    "tooling/check/rust-raw-spawn-ratchet.json": ratchetTwo,
-  });
-  assert.equal(staleEntry.status, 1);
   assert.ok(
-    staleEntry.stderr.includes("remove stale ratchet entry 'crates/sigo-store/src/lib.rs'"),
-    staleEntry.stderr,
+    rejected.stderr.includes(
+      "crates/sigo-store/src/lib.rs:4: production code must not call bare tokio::spawn",
+    ),
+    rejected.stderr,
   );
 });
 
@@ -811,30 +788,45 @@ test("Cargo DAG rejects unclassified native crates", () => {
   assert.ok(stderr.includes("sigo-mystery"), stderr);
 });
 
-test("Cargo DAG shrink-only ratchet allows listed legacy edge and fails when stale", async () => {
+test("Cargo DAG rejects forbidden edges without any ratchet escape", async () => {
   const { validateCargoDagGraph } = await import("./rust-invariants.mjs");
-  const graphWithLegacyEdge = {
+  const graph = {
     crates: [
       { name: "sigo-store", manifest: "crates/sigo-store/Cargo.toml", deps: ["sigo-channel"] },
       { name: "sigo-channel", manifest: "crates/sigo-channel/Cargo.toml", deps: [] },
     ],
   };
-  assert.deepEqual(
-    validateCargoDagGraph(graphWithLegacyEdge, {
-      ratchetEdges: new Set(["sigo-store -> sigo-channel"]),
-    }),
-    [],
-  );
+  const violations = validateCargoDagGraph(graph);
+  assert.equal(violations.length, 1);
+  assert.ok(violations[0].includes("Cargo DAG violation 'sigo-store -> sigo-channel'"), violations[0]);
+});
 
-  const graphAfterRemoval = {
-    crates: [
-      { name: "sigo-store", manifest: "crates/sigo-store/Cargo.toml", deps: [] },
-      { name: "sigo-channel", manifest: "crates/sigo-channel/Cargo.toml", deps: [] },
-    ],
-  };
-  const stale = validateCargoDagGraph(graphAfterRemoval, {
-    ratchetEdges: new Set(["sigo-store -> sigo-channel"]),
+test.each([
+  ["pub mod store", "pub mod store;\n", "pub mod store"],
+  ["pub mod rpc", "pub mod rpc;\n", "pub mod rpc"],
+  ["pub mod store block", "pub mod store { pub fn open() {} }\n", "pub mod store"],
+])("Layer 3 crate lib.rs exporting %s fails the facade guard", (_name, snippet, expected) => {
+  const { status, stderr } = check({
+    "crates/sigo-inbox/Cargo.toml": crateManifest("sigo-inbox"),
+    "crates/sigo-inbox/src/lib.rs": `${FORBID}${snippet}`,
   });
-  assert.equal(stale.length, 1);
-  assert.ok(stale[0].includes("stale DAG ratchet entry 'sigo-store -> sigo-channel'"), stale[0]);
+  assert.equal(status, 1);
+  assert.ok(stderr.includes(`Layer 3 crate lib.rs must not export '${expected}'`), stderr);
+});
+
+test("Layer 3 facade guard allows private modules and public domain facades", () => {
+  const { status, stderr } = check({
+    "crates/sigo-inbox/Cargo.toml": crateManifest("sigo-inbox"),
+    "crates/sigo-inbox/src/lib.rs": `${FORBID}mod store;\npub mod settings;\npub fn schema_plan() {}\n`,
+  });
+  assert.equal(status, 0, stderr);
+});
+
+test("facade guard does not restrict Layer 1 or Layer 4 crate roots", () => {
+  const { status, stderr } = check({
+    "crates/sigo-store/src/lib.rs": `${FORBID}pub mod store;\n`,
+    "crates/sigo-daemon/Cargo.toml": crateManifest("sigo-daemon"),
+    "crates/sigo-daemon/src/lib.rs": `${FORBID}pub mod rpc;\n`,
+  });
+  assert.equal(status, 0, stderr);
 });

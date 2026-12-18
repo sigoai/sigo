@@ -11,6 +11,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use tokio_util::task::TaskTracker;
 
 use crate::connect_websocket;
 use crate::error::{ServiceError, ServiceResult};
@@ -322,6 +323,7 @@ pub struct RelayDataChannel {
     sender: RelayDataSender,
     receiver: RelayDataReceiver,
     closer: RelayDataCloser,
+    _tasks: TaskTracker,
 }
 
 impl RelayDataChannel {
@@ -397,7 +399,8 @@ impl RelayDataChannel {
         let (inbound_tx, inbound_rx) = mpsc::channel(RELAY_V2_WINDOW_FRAMES * 2);
         let (close_tx, close_rx) = watch::channel(None);
 
-        tokio::spawn(run_data_pump(
+        let tasks = TaskTracker::new();
+        tasks.spawn(run_data_pump(
             stream,
             paired_tx,
             outbound_rx,
@@ -420,6 +423,7 @@ impl RelayDataChannel {
             sender,
             receiver,
             closer,
+            _tasks: tasks,
         }
     }
 

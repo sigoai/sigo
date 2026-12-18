@@ -26,6 +26,7 @@ tokio-tungstenite = { workspace = true, features = ["connect", "__rustls-tls"] }
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 webpki-roots.workspace = true
+tokio-util.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "process", "io-util", "time"] }

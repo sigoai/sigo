@@ -22,27 +22,70 @@ use sigo_service_client::explainer_delivery::{
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use crate::clock::now_ms_u64;
+use crate::conversations_port::ConversationsDeps;
+use crate::explainer_outbox::ExplainerOutbox;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
-use crate::rpc_server::DaemonRpcState;
+use crate::streams::TerminalStreamManager;
 use ledger::{Attempt, Phase, Provenance};
 use original::{
     LiveOriginalLookup, OriginalDeliveryState, SendOriginalOutcome, inspect_original_delivery,
     send_to_original_terminal, verify_live_original_conversation,
 };
+use sigo_access::AccessManager;
+use sigo_files::FilesManager;
 use sigo_host_core::git_support::build_hardened_readonly_git_args;
+use sigo_inbox::InboxService;
+use std::sync::OnceLock;
 
 pub use ledger::record_publication;
 pub(crate) use rpc::{ExplainerFollowUps, assignment_for_caller};
+
+/// Constructor-injected host dependencies shared by the Explainer and Source Comparison
+/// service implementations.
+#[derive(Clone)]
+pub(crate) struct ExplainerDeps {
+    pub state_dir: PathBuf,
+    pub access: AccessManager,
+    pub streams: TerminalStreamManager,
+    pub inbox: InboxService,
+    pub operation_approvals: sigo_inbox::OperationApprovals,
+    pub files: FilesManager,
+    pub claude_home: PathBuf,
+    pub allow_remote_writes: bool,
+    pub explainer_outbox: Arc<OnceLock<ExplainerOutbox>>,
+}
+
+impl ExplainerDeps {
+    pub(crate) fn explainer_outbox(&self) -> Option<ExplainerOutbox> {
+        self.explainer_outbox.get().cloned()
+    }
+
+    pub(crate) fn conversations(&self) -> ConversationsDeps {
+        ConversationsDeps {
+            state_dir: self.state_dir.clone(),
+            claude_home: self.claude_home.clone(),
+            streams: self.streams.clone(),
+            inbox: self.inbox.clone(),
+            access: self.access.clone(),
+            allow_remote_writes: self.allow_remote_writes,
+        }
+    }
+}
 
 const LABEL: &str = "sigo.explainer.follow-up";
 const CORE_TIMEOUT: Duration = Duration::from_secs(4);
 const ORIGINAL_WAIT_TIMEOUT_MS: u64 = 45_000;
 
-pub(crate) fn spawn(state: Arc<DaemonRpcState>, mut shutdown: watch::Receiver<bool>) {
-    tokio::spawn(async move {
+pub(crate) fn spawn(
+    tasks: &TaskTracker,
+    state: Arc<ExplainerDeps>,
+    mut shutdown: watch::Receiver<bool>,
+) {
+    tasks.spawn(async move {
         let mut delay = Duration::from_secs(1);
         loop {
             tokio::select! {
@@ -70,7 +113,7 @@ fn current_link(state_dir: &Path) -> Option<LinkedEnvironmentSnapshot> {
 }
 
 pub(crate) async fn probe_responder(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     core_id: &str,
     address: &str,
     agent: &str,
@@ -150,7 +193,7 @@ pub(crate) fn save_authorization(
     Ok(Some(capability))
 }
 
-async fn tick(state: &DaemonRpcState) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+async fn tick(state: &ExplainerDeps) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
     let Some(link) = current_link(&state.state_dir) else {
         return Ok(false);
     };
@@ -260,7 +303,7 @@ fn follow_up_prompt(bundle: &Path, is_code_check: bool, has_comment_quotes: bool
 }
 
 async fn deliver(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     client: &ServiceClient,
     signer: &EnvironmentSigner,
     link: &LinkedEnvironmentSnapshot,
@@ -466,7 +509,7 @@ async fn deliver(
 }
 
 async fn advance_waiting_original(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     scope: &str,
     attempt: &Attempt,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -574,7 +617,7 @@ async fn advance_waiting_original(
 
 #[allow(clippy::too_many_arguments)]
 async fn deliver_to_original_terminal(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     scope: &str,
     prior: &Attempt,
     source: &Provenance,
@@ -658,7 +701,7 @@ async fn deliver_to_original_terminal(
 }
 
 async fn launch_new_agent(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     scope: &str,
     prior: &Attempt,
     source: &Provenance,
@@ -749,7 +792,7 @@ async fn launch_new_agent(
 }
 
 async fn reconcile(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     client: &ServiceClient,
     signer: &EnvironmentSigner,
     link: &LinkedEnvironmentSnapshot,
@@ -804,11 +847,7 @@ async fn claim(
     }
 }
 
-async fn observe_terminal(
-    state: &DaemonRpcState,
-    scope: &str,
-    attempt: &Attempt,
-) -> io::Result<()> {
+async fn observe_terminal(state: &ExplainerDeps, scope: &str, attempt: &Attempt) -> io::Result<()> {
     if attempt.responder == Some(FollowUpResponder::OriginalConversation)
         && attempt.phase == Phase::Active
     {
@@ -1103,8 +1142,9 @@ mod tests {
             std::env::temp_dir().join(format!("sigo-followup-rw-disabled-{}", Uuid::new_v4()));
         let state_dir = base.join("state");
         fs::create_dir_all(&state_dir).unwrap();
-        let state = crate::test_support::make_test_rpc_state(&state_dir);
-        assert!(!state.allow_remote_writes);
+        let wiring = crate::test_support::make_test_wiring(&state_dir);
+        assert!(!wiring.allow_remote_writes);
+        let state = wiring.explainer_deps();
 
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
@@ -1190,8 +1230,9 @@ mod tests {
             std::env::temp_dir().join(format!("sigo-followup-transient-core-{}", Uuid::new_v4()));
         let state_dir = base.join("state");
         fs::create_dir_all(&state_dir).unwrap();
-        let mut state = crate::test_support::make_test_rpc_state(&state_dir);
-        Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
+        let mut wiring = crate::test_support::make_test_wiring(&state_dir);
+        Arc::get_mut(&mut wiring).unwrap().allow_remote_writes = true;
+        let state = wiring.explainer_deps();
         let device_id: sigo_types::id::DeviceId =
             "3333333333333333333333333333333333333333333333333333333333333333"
                 .parse()

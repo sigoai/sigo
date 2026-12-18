@@ -4,9 +4,6 @@
 use std::path::Path;
 use std::time::Duration;
 
-use sigo_protocol::access::v1::{
-    ListOwnerDevicesResponse, PendingApproval, RevokedDevice, TrustedDevice,
-};
 use sigo_protocol::environment::v1::{
     EnvironmentMutationAction, EnvironmentMutationOutcome, MutateEnvironmentRequest,
     MutateEnvironmentResponse, RefreshLinkResponse,
@@ -183,62 +180,5 @@ pub fn handle_refresh_link(state_dir: &Path, relay_state: &RelayState) -> Refres
             environment_id: snap.environment_id,
             service_origin: snap.service_origin,
         },
-    }
-}
-
-/// Reads a snapshot of local trusted devices, pending approvals, and revoked devices from
-/// `access.sqlite` without creating or mutating any database files (used as offline CLI fallback).
-pub fn read_owner_devices_snapshot(state_dir: &Path) -> ListOwnerDevicesResponse {
-    let snapshot =
-        sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir)).owner_devices();
-    let mut devices: Vec<TrustedDevice> = snapshot
-        .devices
-        .into_iter()
-        .map(|d| TrustedDevice {
-            id: d.id.into_inner(),
-            has_name: d.name.is_some(),
-            name: d.name.unwrap_or_default(),
-            has_kind: d.kind.is_some(),
-            kind: d.kind.unwrap_or_default(),
-            added_via: d.added_via,
-            added_at_ms: d.added_at.map(|t| t.0).unwrap_or(0),
-            has_added_at: d.added_at.is_some(),
-            last_active_at_ms: d.last_active_at.map(|t| t.0).unwrap_or(0),
-            has_last_active_at: d.last_active_at.is_some(),
-            online: false,
-            confirmed: d.confirmed,
-        })
-        .collect();
-    devices.sort_by(|a, b| {
-        let at = a.has_added_at.then_some(a.added_at_ms);
-        let bt = b.has_added_at.then_some(b.added_at_ms);
-        bt.cmp(&at)
-    });
-    let approvals = snapshot
-        .approvals
-        .into_iter()
-        .map(|p| PendingApproval {
-            device_id: p.device_id.into_inner(),
-            has_name: p.name.is_some(),
-            name: p.name.unwrap_or_default(),
-            has_kind: p.kind.is_some(),
-            kind: p.kind.unwrap_or_default(),
-            code: p.code,
-            expires_at_ms: p.expires_at.0,
-        })
-        .collect();
-    let revoked = snapshot
-        .revoked
-        .into_iter()
-        .map(|r| RevokedDevice {
-            id: r.id.into_inner(),
-            revoked_at_ms: r.revoked_at.0,
-        })
-        .collect();
-    ListOwnerDevicesResponse {
-        policy: snapshot.policy.as_str().to_owned(),
-        approvals,
-        devices,
-        revoked,
     }
 }

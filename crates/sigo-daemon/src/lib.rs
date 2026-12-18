@@ -1,45 +1,63 @@
-//! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072).
+//! Resident Rust Host daemon library (ADR-0062, ADR-0068, ADR-0072, ADR-0082).
 
 #![forbid(unsafe_code)]
 
-pub mod access_ports;
-pub mod account_link;
-pub mod clock;
-pub mod cloud_host;
-pub mod computer;
+mod access_ports;
+mod account_link;
+mod clock;
+mod cloud_host;
+mod computer;
 mod conversations_port;
-pub mod core_manage;
-pub mod core_probe;
-pub mod daemon;
-pub mod environment_service;
-pub mod explainer_follow_ups;
+mod core_manage;
+mod core_probe;
+mod daemon;
+mod environment_service;
+mod explainer_follow_ups;
 mod explainer_native;
+mod explainer_outbox;
 mod files_wiring;
-pub mod foreground;
-pub use files_wiring::new_files_manager;
-pub mod explainer_outbox;
-pub mod handoff;
-pub mod inbox_wiring;
-pub mod live_preview;
-pub mod loopback;
-pub mod notifications_wiring;
-pub mod peer;
-pub mod peer_environment_wiring;
-pub mod relay_link;
-pub mod relay_responder;
-pub mod rpc_auth;
-pub mod rpc_router;
-pub mod rpc_server;
+mod foreground;
+mod handoff;
+mod inbox_wiring;
+mod live_preview;
+mod loopback;
+mod notifications_wiring;
+mod peer;
+mod peer_environment_wiring;
+mod relay_link;
+mod relay_responder;
+mod rpc_auth;
+mod rpc_router;
+mod rpc_server;
 mod runtime_bot_push;
-pub mod runtime_supervisor;
+mod runtime_supervisor;
 mod source_comparison_rpc;
-pub mod streams;
+mod streams;
 #[cfg(test)]
 mod test_support;
-pub mod workbench;
-pub mod workbench_wiring;
+mod workbench;
+mod workbench_wiring;
 mod workspace_replica_wiring;
-pub use workspace_replica_wiring::new_workspace_replica_manager;
+
+#[cfg(test)]
+mod cloud_host_tests;
+#[cfg(test)]
+mod relay_channel_tests;
+#[cfg(test)]
+mod secret_redaction_tests;
+#[cfg(test)]
+mod structured_concurrency_tests;
+
+pub use core_probe::CoreConfig;
+pub use daemon::{
+    DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, ReplicaCredentialReader,
+    RestartError, RunningDaemon, start_daemon,
+};
+pub use foreground::{
+    DegradedProbe, ForegroundFailure, ForegroundFailureKind, ForegroundOutput,
+    ForegroundReadyRecord, run_foreground,
+};
+pub(crate) use workspace_replica_wiring::new_workspace_replica_manager;
 
 #[cfg(test)]
 mod tests {
@@ -58,12 +76,12 @@ mod tests {
     use uuid::Uuid;
 
     use crate::core_probe::CoreConfig;
-    use crate::daemon::{DaemonOptions, StartOutcome, start_daemon};
+    use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
     use crate::peer::PeerCredentials;
     use crate::relay_link::RelayState;
     use crate::relay_responder::serve_mux_session;
     use crate::rpc_router::DaemonRouter;
-    use crate::rpc_server::DaemonRpcState;
+    use crate::rpc_router::DaemonWiring;
     use sigo_host_core::{
         LocalClientError, LocalDaemonClient, SupervisionRegistry, ensure_private_socket_dir,
     };
@@ -99,13 +117,14 @@ mod tests {
         .await;
 
         let daemon = match outcome {
-            StartOutcome::Started(d) => d,
+            DaemonRestartOutcome::Started(d) => d,
             other => panic!(
                 "expected daemon to start, got unexpected outcome: {}",
                 match other {
-                    StartOutcome::AlreadyRunning(_) => "already_running",
-                    StartOutcome::Failed { message, .. } => Box::leak(message.into_boxed_str()),
-                    StartOutcome::Started(_) => unreachable!(),
+                    DaemonRestartOutcome::AlreadyRunning(_) => "already_running",
+                    DaemonRestartOutcome::Failed { message, .. } =>
+                        Box::leak(message.into_boxed_str()),
+                    DaemonRestartOutcome::Started(_) => unreachable!(),
                 }
             ),
         };
@@ -177,7 +196,7 @@ mod tests {
         })
         .await
         {
-            StartOutcome::Started(d) => d,
+            DaemonRestartOutcome::Started(d) => d,
             _ => panic!("daemon must stay alive when a non-core store is corrupt"),
         };
 
@@ -251,7 +270,7 @@ mod tests {
         );
         let (layout, terminal_directory, worktree) =
             crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonRpcState {
+        let rpc_state = Arc::new(DaemonWiring {
             state_dir: state.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
@@ -259,10 +278,6 @@ mod tests {
             started_at_ms: 1000,
             features: vec![],
             workbench_origin: "http://127.0.0.1:1".to_owned(),
-            core_config: CoreConfig {
-                source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
-                sockets: vec![],
-            },
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access,

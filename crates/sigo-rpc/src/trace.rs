@@ -71,7 +71,8 @@ where
     F: Future<Output = Result<T, Trailer>> + Send + 'static,
 {
     let trace_id = current_trace_id().unwrap_or_default();
-    let task = tokio::spawn(CURRENT_TRACE_ID.scope(trace_id, work).in_current_span());
+    let tracker = tokio_util::task::TaskTracker::new();
+    let task = tracker.spawn(CURRENT_TRACE_ID.scope(trace_id, work).in_current_span());
     task.await
         .unwrap_or_else(|err| Err(Trailer::error(StatusCode::Internal, "", err.to_string())))
 }

@@ -665,7 +665,6 @@ function checkCrateLintAllows({ crates, path, read }) {
   return violations;
 }
 
-const RAW_SPAWN_RATCHET_REL = "tooling/check/rust-raw-spawn-ratchet.json";
 const RAW_TOKIO_SPAWN =
   /(?<![A-Za-z0-9_])(?:::\s*)?tokio\s*::\s*(?:task\s*::\s*)?spawn(?![A-Za-z0-9_])/g;
 const ALLOW_RAW_SPAWN_COMMENT = /\/\/\s*sigo-allow-raw-spawn:\s*\S/;
@@ -707,52 +706,9 @@ function findRawTokioSpawnLines(source, prodText) {
   return lines;
 }
 
-/** Parses optional shrink-only ratchet JSON `{ "files": { "<rel-path>": <positive-int> } }`. */
-function loadRawSpawnRatchet(root, read) {
-  const ratchetFile = join(root, RAW_SPAWN_RATCHET_REL);
-  if (!existsSync(ratchetFile)) return { files: new Map(), violations: [] };
-  let parsed;
-  try {
-    parsed = JSON.parse(read(ratchetFile));
-  } catch (error) {
-    return {
-      files: new Map(),
-      violations: [`${RAW_SPAWN_RATCHET_REL}:1: invalid JSON: ${error.message}`],
-    };
-  }
-  if (!parsed || typeof parsed !== "object" || !parsed.files || typeof parsed.files !== "object") {
-    return {
-      files: new Map(),
-      violations: [`${RAW_SPAWN_RATCHET_REL}:1: expected top-level { "files": { ... } }`],
-    };
-  }
-  const files = new Map();
-  const violations = [];
-  let prev = null;
-  for (const [filePath, count] of Object.entries(parsed.files)) {
-    if (!Number.isInteger(count) || count < 1) {
-      violations.push(
-        `${RAW_SPAWN_RATCHET_REL}:1: ratchet count for '${filePath}' must be a positive integer`,
-      );
-      continue;
-    }
-    if (prev !== null && filePath.localeCompare(prev) < 0) {
-      violations.push(
-        `${RAW_SPAWN_RATCHET_REL}:1: ratchet keys must be sorted alphabetically ('${filePath}' appears after '${prev}')`,
-      );
-    }
-    files.set(filePath, count);
-    prev = filePath;
-  }
-  return { files, violations };
-}
-
 /** Production code rejects bare `tokio::spawn(` / `tokio::task::spawn(` (ADR-0082 section 5). */
-function checkRawTokioSpawn({ crates, path, read, root }) {
-  const { files: ratchet, violations } = loadRawSpawnRatchet(root, read);
-  if (violations.length > 0) return violations;
-
-  const actualByFile = new Map();
+function checkRawTokioSpawn({ crates, path, read }) {
+  const violations = [];
   for (const crate of crates) {
     for (const file of rustFiles(join(crate, "src"))) {
       const source = read(file);
@@ -765,42 +721,13 @@ function checkRawTokioSpawn({ crates, path, read, root }) {
       }
       if (testOnlyFiles(crate, read).has(file)) continue;
       const prod = productionView(source);
-      const lines = findRawTokioSpawnLines(source, prod);
-      if (lines.length > 0) {
-        actualByFile.set(path(file), lines);
-      }
-    }
-  }
-
-  for (const [relPath, lines] of actualByFile) {
-    const allowed = ratchet.get(relPath);
-    if (allowed === undefined) {
-      for (const line of lines) {
+      for (const line of findRawTokioSpawnLines(source, prod)) {
         violations.push(
-          `${relPath}:${line}: production code must not call bare tokio::spawn (use TaskTracker::spawn or JoinSet::spawn)`,
+          `${path(file)}:${line}: production code must not call bare tokio::spawn (use TaskTracker::spawn or JoinSet::spawn)`,
         );
       }
-    } else if (lines.length > allowed) {
-      for (const line of lines) {
-        violations.push(
-          `${relPath}:${line}: bare tokio::spawn exceeds ratchet budget (${lines.length} > ${allowed}); use TaskTracker::spawn or JoinSet::spawn`,
-        );
-      }
-    } else if (lines.length < allowed) {
-      violations.push(
-        `${RAW_SPAWN_RATCHET_REL}:1: shrink ratchet budget for '${relPath}' from ${allowed} to ${lines.length}`,
-      );
     }
   }
-
-  for (const relPath of ratchet.keys()) {
-    if (!actualByFile.has(relPath)) {
-      violations.push(
-        `${RAW_SPAWN_RATCHET_REL}:1: remove stale ratchet entry '${relPath}' (actual bare tokio::spawn count is 0)`,
-      );
-    }
-  }
-
   return violations;
 }
 
@@ -891,18 +818,9 @@ const ALLOWED_SAME_LAYER_EDGES = new Set([
   "sigo -> sigo-runtime",
 ]);
 
-/**
- * Shrink-only ratchet for legacy Cargo edges awaiting extraction (cleared by thin `sigo-daemon`).
- * Never add new entries here; removing a legacy edge requires removing its entry too.
- * @type {Set<string>}
- */
-const DAG_RATCHET_EDGES = new Set();
-
 /** Validates a native workspace crate dependency graph against ADR-0082 layering rules. */
-export function validateCargoDagGraph({ crates }, { ratchetEdges = DAG_RATCHET_EDGES } = {}) {
+export function validateCargoDagGraph({ crates }) {
   const violations = [];
-  const present = new Set(crates.map((crate) => crate.name));
-  const usedRatchet = new Set();
 
   for (const crate of crates) {
     const fromLayer = CRATE_LAYERS[crate.name];
@@ -918,30 +836,35 @@ export function validateCargoDagGraph({ crates }, { ratchetEdges = DAG_RATCHET_E
       if (toLayer === undefined) continue;
       const edge = `${crate.name} -> ${dep}`;
       if (FORBIDDEN_DAG_EDGES.has(edge)) {
-        if (ratchetEdges.has(edge)) {
-          usedRatchet.add(edge);
-        } else {
-          violations.push(`${crate.manifest}:1: forbidden Cargo DAG edge '${edge}' (ADR-0082)`);
-        }
+        violations.push(`${crate.manifest}:1: forbidden Cargo DAG edge '${edge}' (ADR-0082)`);
         continue;
       }
       if (fromLayer > toLayer) continue;
       if (fromLayer === toLayer && ALLOWED_SAME_LAYER_EDGES.has(edge)) continue;
-      if (ratchetEdges.has(edge)) {
-        usedRatchet.add(edge);
-        continue;
-      }
       violations.push(
         `${crate.manifest}:1: Cargo DAG violation '${edge}' (Layer ${fromLayer} -> Layer ${toLayer} is not allowed; ADR-0082)`,
       );
     }
   }
+  return violations;
+}
 
-  for (const edge of ratchetEdges) {
-    const [from] = edge.split(" -> ");
-    if (present.has(from) && !usedRatchet.has(edge)) {
+
+/** Layer 3 domain crate roots expose only a minimal facade, never internal store/rpc modules. */
+function checkFacadeEncapsulation({ crates, path, read }) {
+  const violations = [];
+  for (const crate of crates) {
+    const name = basename(crate);
+    if (CRATE_LAYERS[name] !== 3) continue;
+    const lib = join(crate, "src", "lib.rs");
+    if (!existsSync(lib)) continue;
+    const text = productionView(code(read(lib)));
+    const pattern = /\bpub\s+mod\s+(store|rpc)\b/g;
+    let match;
+    while ((match = pattern.exec(text)) !== null) {
+      const line = text.slice(0, match.index).split("\n").length;
       violations.push(
-        `tooling/check/rust-invariants.mjs:1: stale DAG ratchet entry '${edge}' no longer exists; remove it`,
+        `${path(lib)}:${line}: Layer 3 crate lib.rs must not export 'pub mod ${match[1]}' (re-export a minimal facade instead; ADR-0082)`,
       );
     }
   }
@@ -997,6 +920,7 @@ const RULES = [
   checkCrateLintAllows,
   checkDomainCodesSync,
   checkRawTokioSpawn,
+  checkFacadeEncapsulation,
 ];
 
 function runCli() {

@@ -5,16 +5,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::handoff::{
-    HANDOFF_FORMAT_VERSION, HandoffCore, HandoffEnvelope, write_handoff_file,
-};
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
 use sigo_host_core::LocalDaemonClient;
 use sigo_platform::process::{Signal, signal_process};
 use sigo_records::records::{
     ControlOwner, DownstreamRecord, InputReceiptResult, MountMode, RecordDecoder, TakeResult,
     TerminalReference, TerminalResumeCursor, UpstreamRecord, encode_upstream,
+};
+use sigo_terminal_streams::{
+    HANDOFF_FORMAT_VERSION, HandoffCore, HandoffEnvelope, write_handoff_file,
 };
 
 struct TempDirGuard(PathBuf);
@@ -204,9 +203,9 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
     })
     .await
     {
-        StartOutcome::Started(d) => d,
-        StartOutcome::AlreadyRunning(_) => panic!("unexpected AlreadyRunning"),
-        StartOutcome::Failed { message, .. } => panic!("daemon start failed: {message}"),
+        DaemonRestartOutcome::Started(d) => d,
+        DaemonRestartOutcome::AlreadyRunning(_) => panic!("unexpected AlreadyRunning"),
+        DaemonRestartOutcome::Failed { message, .. } => panic!("daemon start failed: {message}"),
     };
 
     // Handoff file must be unlinked on load, and daemon_id/generation preserved.
@@ -276,9 +275,9 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
     })
     .await
     {
-        StartOutcome::Started(d) => d,
-        StartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
-        StartOutcome::Failed { code, message, .. } => {
+        DaemonRestartOutcome::Started(d) => d,
+        DaemonRestartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
+        DaemonRestartOutcome::Failed { code, message, .. } => {
             panic!("daemon failed to start ({code}): {message}")
         }
     };
@@ -501,9 +500,9 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
     })
     .await
     {
-        StartOutcome::Started(d) => d,
-        StartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
-        StartOutcome::Failed { code, message, .. } => {
+        DaemonRestartOutcome::Started(d) => d,
+        DaemonRestartOutcome::AlreadyRunning(h) => panic!("daemon already running: {h:?}"),
+        DaemonRestartOutcome::Failed { code, message, .. } => {
             panic!("daemon failed to start ({code}): {message}")
         }
     };

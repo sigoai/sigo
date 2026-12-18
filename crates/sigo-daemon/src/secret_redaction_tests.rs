@@ -1,8 +1,8 @@
 use std::fs;
 
-use sigo_daemon::live_preview::IssuedPreviewGrant;
-use sigo_daemon::loopback::{LOCAL_CREDENTIAL_FILE, LocalOwnerAuth, LocalOwnerInfo};
-use sigo_daemon::relay_link::LinkedEnvironmentSnapshot;
+use crate::live_preview::IssuedPreviewGrant;
+use crate::relay_link::LinkedEnvironmentSnapshot;
+use sigo_host_core::{LOCAL_CREDENTIAL_FILE, LocalOwnerAuth, LocalOwnerInfo};
 use sigo_host_core::{LogRotationConfig, build_daemon_subscriber, daemon_log_path};
 use sigo_notifications::{
     GatewayCredentialInput, LiveActivityKeyInput, PushPlatform, PushRegistrationInput, Recipient,

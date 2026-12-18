@@ -1,5 +1,6 @@
 //! Host daemon wiring and narrow Port adapters for `sigo-peer-environment` (ADR-0082 section 3).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use sigo_access::PeerCredentials;
@@ -12,15 +13,43 @@ use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::rpc_server::DaemonRpcState;
+use crate::streams::TerminalStreamManager;
+use sigo_access::AccessManager;
+use sigo_inbox::AgentProjectionManager;
 use sigo_inbox::{
     ApprovalExecutionOutcome as OperationExecutionOutcome, InboxRequest, OperationAdmissionError,
     OperationApprovalFacts, OperationApprovals, TerminalReference,
 };
+use sigo_notifications::NotificationsManager;
+
+/// Constructor-injected host dependencies of the PeerEnvironment adapters and pool.
+pub struct PeerEnvironmentDeps {
+    pub state_dir: PathBuf,
+    pub app_version: String,
+    pub features: Vec<String>,
+    pub workbench_origin: String,
+    pub access: AccessManager,
+    pub streams: TerminalStreamManager,
+    pub agents: AgentProjectionManager,
+    pub operation_approvals: OperationApprovals,
+    pub notifications: NotificationsManager,
+    pub allow_remote_writes: bool,
+}
+
+impl PeerEnvironmentDeps {
+    pub(crate) fn environment_id(&self) -> String {
+        crate::relay_link::read_environment_snapshot(&self.state_dir)
+            .ok()
+            .flatten()
+            .map(|snapshot| snapshot.environment_id)
+            .filter(|id| !id.is_empty())
+            .unwrap_or_else(|| self.streams.local_environment_id())
+    }
+}
 
 /// Host daemon adapter for Environment identity and Account link reads.
 pub struct DaemonPeerIdentityPort {
-    state: Arc<DaemonRpcState>,
+    state: Arc<PeerEnvironmentDeps>,
 }
 
 impl sigo_peer_environment::PeerIdentityPort for DaemonPeerIdentityPort {
@@ -127,7 +156,7 @@ impl sigo_peer_environment::ApprovalGatePort for DaemonApprovalGatePort {
 
 /// Host daemon adapter bridging target-side local workbench, agents, terminals, and records.
 pub struct DaemonLocalStreamBridgePort {
-    state: Arc<DaemonRpcState>,
+    state: Arc<PeerEnvironmentDeps>,
 }
 
 impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePort {
@@ -272,7 +301,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
 
 /// Constructs the daemon-owned PeerEnvironment services and pool.
 pub fn new_peer_environment(
-    state: &Arc<DaemonRpcState>,
+    state: &Arc<PeerEnvironmentDeps>,
     tasks: TaskTracker,
     shutdown: CancellationToken,
 ) -> (

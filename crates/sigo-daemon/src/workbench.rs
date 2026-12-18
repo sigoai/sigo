@@ -3,7 +3,6 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 
 use herdr_client::error::CoreError;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
@@ -19,18 +18,17 @@ use sigo_rpc::{StatusCode, Trailer};
 use sigo_types::error::codes;
 
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
-use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
 use sigo_access::SessionCaller;
 
 /// Generated `sigo.terminals.v1.WorkbenchService` implementation (ADR-0081).
 pub struct Workbench {
-    state: Arc<DaemonRpcState>,
+    streams: TerminalStreamManager,
 }
 
 impl Workbench {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
-        Self { state }
+    pub fn new(streams: TerminalStreamManager) -> Self {
+        Self { streams }
     }
 }
 
@@ -41,7 +39,7 @@ impl WorkbenchService<DaemonAuthorizer> for Workbench {
         _request: GetCatalogRequest,
     ) -> Result<GetCatalogResponse, Trailer> {
         let local_owner = matches!(caller.caller(), SessionCaller::Local(_));
-        let catalog = handle_get_catalog_for_caller(&self.state.streams, local_owner).await;
+        let catalog = handle_get_catalog_for_caller(&self.streams, local_owner).await;
         Ok(GetCatalogResponse {
             catalog: Some(catalog),
         })
@@ -52,13 +50,8 @@ impl WorkbenchService<DaemonAuthorizer> for Workbench {
         _caller: WorkbenchCtx,
         request: ReadScreenRequest,
     ) -> Result<ReadScreenResponse, Trailer> {
-        handle_read_screen(&self.state.streams, request).await
+        handle_read_screen(&self.streams, request).await
     }
-}
-
-/// Handles `WorkbenchService/GetCatalog` across local cores and connected/offline Remote machines.
-pub async fn handle_get_catalog(streams: &TerminalStreamManager) -> EnvironmentCatalog {
-    handle_get_catalog_for_caller(streams, true).await
 }
 
 /// Handles workbench catalog projection with `local_owner` controlling whether local core socket

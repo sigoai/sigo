@@ -12,7 +12,7 @@ use tokio::sync::watch;
 
 use crate::core_probe::{CoreConfig, CoreReportJson, describe_core_human, format_core_report_json};
 use crate::daemon::{
-    DaemonOptions, ReplicaCredentialProvider, StartOutcome, record_failure_and_backoff,
+    DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, record_failure_and_backoff,
     start_daemon,
 };
 
@@ -228,7 +228,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
         })
         .await
         {
-            StartOutcome::AlreadyRunning(holder) => output.failure(
+            DaemonRestartOutcome::AlreadyRunning(holder) => output.failure(
                 ForegroundFailureKind::Failed,
                 format!(
                     "Computer service is already running on this computer: {}. Stop it first before starting.",
@@ -236,7 +236,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                 ),
                 "sigo status",
             ),
-            StartOutcome::Failed {
+            DaemonRestartOutcome::Failed {
                 code,
                 message,
                 exit_class,
@@ -264,7 +264,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                     DAEMON_RUN_NEXT,
                 )
             }
-            StartOutcome::Started(mut daemon) => {
+            DaemonRestartOutcome::Started(mut daemon) => {
                 let probe = output.degraded_probe();
                 let probe_state_dir = state_dir.clone();
                 daemon.supervision.register_probe(move || probe(&probe_state_dir));

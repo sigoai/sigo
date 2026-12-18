@@ -57,18 +57,17 @@ use sigo_access::{RelayDeviceContext, SessionCaller};
 use sigo_host_core::{EnvironmentStore, ensure_private_socket_dir};
 use sigo_types::id::DeviceId;
 
-fn make_rpc_state(
+fn make_rpc_wiring(
     state_dir: &std::path::Path,
     env_id: &str,
-) -> Arc<crate::rpc_server::DaemonRpcState> {
+) -> Arc<crate::rpc_router::DaemonWiring> {
     use sigo_host_core::SupervisionRegistry;
 
     let core_config = crate::core_probe::CoreConfig {
         source: sigo_protocol::environment::v1::CoreSourceKind::Scanned,
         sockets: vec![],
     };
-    let streams =
-        crate::streams::TerminalStreamManager::new(state_dir.to_path_buf(), core_config.clone());
+    let streams = crate::streams::TerminalStreamManager::new(state_dir.to_path_buf(), core_config);
     let access = daemon_access(state_dir);
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         env_id.to_owned(),
@@ -99,7 +98,7 @@ fn make_rpc_state(
         env_id,
         tokio_util::task::TaskTracker::new(),
     );
-    Arc::new(crate::rpc_server::DaemonRpcState {
+    Arc::new(crate::rpc_router::DaemonWiring {
         state_dir: state_dir.to_path_buf(),
         app_version: "0.1.0".to_owned(),
         host: "cli".to_owned(),
@@ -107,7 +106,6 @@ fn make_rpc_state(
         started_at_ms: 1000,
         features: vec!["access".to_owned()],
         workbench_origin: "http://127.0.0.1:1".to_owned(),
-        core_config,
         relay_state: crate::relay_link::RelayState::new(),
         supervision: SupervisionRegistry::new(),
         access,
@@ -356,7 +354,7 @@ impl Daemon {
         let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-auth-{}", Uuid::new_v4()));
         ensure_private_socket_dir(&state_dir).unwrap();
         let environment_id = Uuid::new_v4().to_string();
-        let mut state = make_rpc_state(&state_dir, &environment_id);
+        let mut state = make_rpc_wiring(&state_dir, &environment_id);
         Arc::get_mut(&mut state).unwrap().allow_remote_writes = allow_remote_writes;
         let passed = Capabilities::default();
         let live_streams = Arc::new(AtomicUsize::new(0));
@@ -420,7 +418,7 @@ impl Daemon {
         let device_id: DeviceId = identify_channel_device(&signer.public_key())
             .parse()
             .unwrap();
-        let access = &self.router.state().access;
+        let access = &self.router.host().access;
         if trusted {
             let ticket = access.issue_add_device_code().unwrap().code;
             access.redeem_channel_ticket(&device_id, &ticket, None);
@@ -521,7 +519,7 @@ async fn a_revoked_device_loses_the_capabilities_of_its_open_calls() {
         capability.revalidate().unwrap();
     }
 
-    let access = &daemon.router.state().access;
+    let access = &daemon.router.host().access;
     assert!(access.revoke_known_device(&device_id).unwrap());
 
     for capability in &capabilities {
@@ -978,13 +976,13 @@ async fn runtime_internal_service_is_never_mounted_and_unconditionally_rejected_
             );
         }
     }
-    assert_eq!(daemon.router.state().runtime.active_pid(), None);
+    assert_eq!(daemon.router.host().runtime.active_pid(), None);
 
     // 2. Even if mounted explicitly, DaemonAuthorizer unconditionally rejects every caller.
     let state_dir = PathBuf::from("/tmp").join(format!("sigo-rpc-internal-{}", Uuid::new_v4()));
     ensure_private_socket_dir(&state_dir).unwrap();
     let environment_id = Uuid::new_v4().to_string();
-    let state = make_rpc_state(&state_dir, &environment_id);
+    let state = make_rpc_wiring(&state_dir, &environment_id);
     let mounted = Daemon {
         router: DaemonRouter::new_with(
             state,
@@ -1194,7 +1192,7 @@ async fn revoking_a_device_cancels_all_its_active_streams_without_affecting_othe
     assert!(
         daemon
             .router
-            .state()
+            .host()
             .access
             .revoke_known_device(&dev_a_id)
             .unwrap()
@@ -1368,7 +1366,7 @@ async fn runtime_services_and_live_preview_reject_unauthorized_callers_without_b
             assert_eq!(call(&client, path).await, expected, "{path} for {caller:?}");
         }
     }
-    assert_eq!(daemon.router.state().runtime.active_pid(), None);
+    assert_eq!(daemon.router.host().runtime.active_pid(), None);
 }
 
 #[tokio::test]
@@ -1376,7 +1374,7 @@ async fn router_per_call_cancellation_terminates_raw_and_rpc_streams_directly_on
     // Directly exercise DaemonRouter::dispatch_stream without relay_responder closing the outer
     // MuxSession, verifying sigo-rpc itself cancels every active call and sends AccessRevoked.
     let daemon = Daemon::start(true);
-    let access = &daemon.router.state().access;
+    let access = &daemon.router.host().access;
     let device_id: DeviceId = "aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899"
         .parse()
         .unwrap();
@@ -1541,10 +1539,10 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
         .unwrap();
 
     let (stop_tx, stop_rx) = watch::channel(false);
-    let mut state = make_rpc_state(&state_dir, &env_id);
+    let mut state = make_rpc_wiring(&state_dir, &env_id);
     let outbox =
         crate::explainer_outbox::ExplainerOutbox::start(&state_dir, None, stop_rx.clone()).unwrap();
-    state.attach_explainer_outbox(outbox);
+    let _ = state.explainer_outbox.set(outbox);
     Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
     let router = DaemonRouter::new(Arc::clone(&state));
 

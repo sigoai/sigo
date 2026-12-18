@@ -45,6 +45,7 @@ url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 webpki-roots.workspace = true
 zeroize.workspace = true
+tokio-util.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

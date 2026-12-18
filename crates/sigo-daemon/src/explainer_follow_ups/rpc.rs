@@ -9,20 +9,20 @@ use sigo_service_client::explainer_delivery::{FollowUpOutcome, FollowUpResponder
 use sigo_types::error::codes;
 
 use super::{CORE_TIMEOUT, LABEL, clean_bundle, current_link, ledger, trusted_executable};
+use crate::explainer_follow_ups::ExplainerDeps;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
-use crate::rpc_server::DaemonRpcState;
 use sigo_host_core::git_support::build_hardened_readonly_git_args;
 use sigo_inbox::AgentContext;
 
 /// Generated `sigo.explainers.v1.ExplainerService` implementation mounted on `DaemonRouter`
 /// (ADR-0081).
 pub(crate) struct ExplainerFollowUps {
-    state: Arc<DaemonRpcState>,
+    state: Arc<ExplainerDeps>,
 }
 
 impl ExplainerFollowUps {
-    pub(crate) fn new(state: Arc<DaemonRpcState>) -> Self {
+    pub(crate) fn new(state: Arc<ExplainerDeps>) -> Self {
         Self { state }
     }
 }
@@ -33,7 +33,7 @@ pub(crate) struct ExplainerAssignment {
 }
 
 pub(crate) async fn assignment_for_caller(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     peer: &PeerCredentials,
 ) -> Result<Option<ExplainerAssignment>, Trailer> {
     if peer.origin != PeerOrigin::UnixSocket || !peer.is_local_owner {
@@ -74,7 +74,7 @@ fn assignment_from_attempt(
 }
 
 async fn find_assignment(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     peer: &PeerCredentials,
 ) -> Result<Option<(String, ledger::Attempt)>, Trailer> {
     let Some(link) = current_link(&state.state_dir) else {

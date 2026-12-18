@@ -7,19 +7,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::account_link::load_or_create_environment_id;
+use crate::core_probe::CoreConfig;
+use crate::daemon::{DaemonOptions, DaemonRestartOutcome, RunningDaemon, start_daemon};
+use crate::peer::PeerCredentials;
+use crate::relay_responder::{
+    accept_relay_channel_with_token, identify_channel_device, load_or_rotate_channel_keys,
+};
+use crate::rpc_server::serve_authenticated_mux_session_with_token;
 use sigo_channel::carrier::memory_carrier_pair;
 use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner as _};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
 use sigo_channel::session::{MuxSession, MuxStream, SessionOptions, SessionRole};
-use sigo_daemon::account_link::load_or_create_environment_id;
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, RunningDaemon, StartOutcome, start_daemon};
-use sigo_daemon::peer::PeerCredentials;
-use sigo_daemon::relay_responder::{
-    accept_relay_channel_with_token, identify_channel_device, load_or_rotate_channel_keys,
-};
-use sigo_daemon::rpc_server::serve_authenticated_mux_session_with_token;
 use sigo_host_core::{LocalDaemonClient, ensure_private_socket_dir};
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_protocol::environment::v1::{
@@ -59,7 +59,7 @@ async fn start_test_daemon(prefix: &str) -> (PathBuf, RunningDaemon) {
         replica_credential_reader: None,
     })
     .await;
-    let StartOutcome::Started(daemon) = outcome else {
+    let DaemonRestartOutcome::Started(daemon) = outcome else {
         panic!("expected Host daemon to start cleanly");
     };
     (state_dir, *daemon)
@@ -253,7 +253,7 @@ async fn relay_device_revocation_cancels_only_revoked_sessions_token_and_tasks()
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
     let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();
 
-    let access = &router.state().access;
+    let access = &router.host().access;
     let device_a = AwsLcDeviceSigner::generate().unwrap();
     let device_a_id: sigo_types::id::DeviceId = identify_channel_device(&device_a.public_key())
         .parse()

@@ -11,7 +11,7 @@ use herdr_client::types::{
 };
 
 use super::CORE_TIMEOUT;
-use crate::rpc_server::DaemonRpcState;
+use crate::explainer_follow_ups::ExplainerDeps;
 use sigo_conversations::{CLAUDE_CODE_APP, CODEX_APP, CODEX_CHAT_LABEL};
 use sigo_inbox::is_bot_owned_terminal;
 
@@ -61,7 +61,7 @@ pub(super) fn is_bot_lineage(address: &str, terminals: &[Terminal]) -> bool {
 }
 
 pub(super) async fn verify_live_original_conversation(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     core_id: &str,
     address: &str,
     expected_created_at: Option<u64>,
@@ -131,7 +131,7 @@ pub(super) async fn verify_live_original_conversation(
             else {
                 return LiveOriginalLookup::Unavailable;
             };
-            let catalog = crate::conversations_port::catalog(state);
+            let catalog = crate::conversations_port::catalog(&state.conversations());
             let Ok(Ok(session_id)) =
                 tokio::task::spawn_blocking(move || catalog.claude_session_id(Some(pid))).await
             else {
@@ -143,7 +143,7 @@ pub(super) async fn verify_live_original_conversation(
             let Some(token) = term.labels.get(CODEX_CHAT_LABEL).filter(|s| !s.is_empty()) else {
                 return LiveOriginalLookup::Unavailable;
             };
-            let catalog = crate::conversations_port::catalog(state);
+            let catalog = crate::conversations_port::catalog(&state.conversations());
             let Some(path) = catalog.codex_report_path(token) else {
                 return LiveOriginalLookup::Unavailable;
             };
@@ -167,7 +167,7 @@ pub(super) async fn verify_live_original_conversation(
 }
 
 pub(super) async fn inspect_original_delivery(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     core_id: &str,
     address: &str,
     expected_created_at: Option<u64>,

@@ -79,6 +79,7 @@ const DEFAULT_RUNTIME_SIGTERM_GRACE_MS: u64 = 2_000;
 
 /// Trigger source for waking the on-demand Runtime process.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 pub enum RuntimeWakeSource {
     Request,
     Schedule,
@@ -121,6 +122,7 @@ pub fn classify_runtime_exit(expected_exit: bool, exit_code: Option<i32>) -> Run
 
 /// Snapshot of durable Runtime demand read from `<state_dir>/runtime-state.pb`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[cfg(test)]
 pub struct RuntimeDemand {
     pub wake_now: bool,
     pub next_wake_at_ms: Option<i64>,
@@ -128,6 +130,7 @@ pub struct RuntimeDemand {
 
 /// Reads the Runtime demand from `<state_dir>/runtime-state.pb` (never opens SQLite and never
 /// starts the Runtime process). A missing file means no configured Bot or Routine.
+#[cfg(test)]
 pub fn inspect_runtime_demand(state_dir: &Path, _now_ms: i64) -> RuntimeDemand {
     let Some(snapshot) = read_runtime_state(state_dir).ok().flatten() else {
         return RuntimeDemand::default();
@@ -253,6 +256,7 @@ impl ActiveRuntime {
     }
 }
 
+#[allow(dead_code)]
 enum Command {
     Wake {
         source: RuntimeWakeSource,
@@ -1446,7 +1450,25 @@ pub struct RuntimeSupervisor {
 }
 
 impl RuntimeSupervisor {
+    #[cfg(test)]
     pub fn new(config: RuntimeSupervisorConfig, supervision: SupervisionRegistry) -> Self {
+        Self::build(config, supervision, None)
+    }
+
+    /// Builds a supervisor whose Live Preview broker validates device trust against `access`.
+    pub fn with_live_preview_access(
+        config: RuntimeSupervisorConfig,
+        supervision: SupervisionRegistry,
+        access: sigo_access::AccessManager,
+    ) -> Self {
+        Self::build(config, supervision, Some(access))
+    }
+
+    fn build(
+        config: RuntimeSupervisorConfig,
+        supervision: SupervisionRegistry,
+        live_preview_access: Option<sigo_access::AccessManager>,
+    ) -> Self {
         let state_dir = config.state_dir.clone();
         let initial_snapshot = read_runtime_state(&state_dir).ok().flatten();
         let state_cache: StateCache = Arc::new(Mutex::new(initial_snapshot));
@@ -1463,7 +1485,10 @@ impl RuntimeSupervisor {
         );
         let inner = Arc::new(SupervisorShared {
             state_dir,
-            live_preview: LivePreviewBroker::new(),
+            live_preview: match live_preview_access {
+                Some(access) => LivePreviewBroker::with_access(access),
+                None => LivePreviewBroker::new(),
+            },
             hook,
             active_pid,
             state_cache,
@@ -1546,15 +1571,6 @@ impl RuntimeSupervisor {
             .and_then(|demand| demand.next_wake_at_ms)
     }
 
-    /// Arms or cancels the supervisor wake timer (never uses periodic polling).
-    pub fn schedule_wake_at(&self, wake_at_ms: Option<i64>) {
-        self.ensure_actor_started();
-        let _ = self
-            .inner
-            .commands_tx
-            .send(Command::ScheduleWakeAt(wake_at_ms));
-    }
-
     async fn send_command<T>(
         &self,
         build: impl FnOnce(oneshot::Sender<T>) -> Command,
@@ -1573,6 +1589,7 @@ impl RuntimeSupervisor {
     }
 
     /// Public wake interface for requests, schedules, Relay webhooks, and condition checks.
+    #[cfg(test)]
     pub async fn wake(
         &self,
         source: RuntimeWakeSource,
@@ -1625,23 +1642,6 @@ impl RuntimeSupervisor {
         })
         .await
         .unwrap_or_else(|| Err(Self::stopped_error().into_trailer()))
-    }
-
-    /// Refreshes the supervisor wake timer from the persisted Runtime snapshot.
-    pub fn refresh_wake_schedule_from_db(&self) {
-        self.ensure_actor_started();
-        let _ = self.inner.commands_tx.send(Command::RefreshWakeSchedule);
-    }
-
-    /// Transparently forwards any Runtime-owned Protobuf RPC stream over the daemon <-> runtime mux.
-    pub async fn forward_rpc_stream(
-        &self,
-        incoming: MuxStream,
-        header: OpenHeader,
-        caller_kind: &'static str,
-    ) {
-        self.forward_rpc_stream_with_token(incoming, header, caller_kind, CancellationToken::new())
-            .await;
     }
 
     /// Variant of [`Self::forward_rpc_stream`] bound to a per-call [`CancellationToken`].

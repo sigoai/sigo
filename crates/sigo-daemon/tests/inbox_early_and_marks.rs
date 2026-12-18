@@ -13,12 +13,11 @@ use sigo_channel::carrier::{
 };
 use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::loopback::{
-    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, issue_local_owner_token,
-    read_local_owner_info,
-};
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
+use sigo_host_core::{issue_local_owner_token, read_local_owner_info};
+const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
+const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
+const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
@@ -263,7 +262,7 @@ for line in sys.stdin:
         "probe never reported blocked state + foreground to hc"
     );
 
-    let StartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.1.0-test".to_owned(),
         host: "cli".to_owned(),
@@ -609,7 +608,7 @@ for line in sys.stdin:
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
 
-    let StartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.1.0-test".to_owned(),
         host: "cli".to_owned(),

@@ -10,16 +10,16 @@ use tokio_util::task::TaskTracker;
 use crate::access_ports::daemon_access;
 use crate::core_probe::CoreConfig;
 use crate::relay_link::RelayState;
-use crate::rpc_server::DaemonRpcState;
+use crate::rpc_router::DaemonWiring;
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
 use crate::streams::TerminalStreamManager;
 
-pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
+pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
     let core_config = CoreConfig {
         source: CoreSourceKind::Scanned,
         sockets: vec![],
     };
-    let streams = TerminalStreamManager::new(state_dir.to_path_buf(), core_config.clone());
+    let streams = TerminalStreamManager::new(state_dir.to_path_buf(), core_config);
     let access = daemon_access(state_dir);
     let inbox_stack = crate::inbox_wiring::wire_inbox_default(
         "env-test".to_owned(),
@@ -46,7 +46,7 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         crate::workbench_wiring::build_managers(wb_config, &streams);
     let files =
         crate::files_wiring::new_files_manager(&streams, &agents, "env-test", TaskTracker::new());
-    Arc::new(DaemonRpcState {
+    Arc::new(DaemonWiring {
         state_dir: state_dir.to_path_buf(),
         app_version: "0.1.0-test".to_owned(),
         host: "cli".to_owned(),
@@ -54,7 +54,6 @@ pub(crate) fn make_test_rpc_state(state_dir: &Path) -> Arc<DaemonRpcState> {
         started_at_ms: 1000,
         features: vec!["files".to_owned()],
         workbench_origin: "http://127.0.0.1:1".to_owned(),
-        core_config,
         relay_state: RelayState::new(),
         supervision: SupervisionRegistry::new(),
         access,

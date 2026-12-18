@@ -1058,7 +1058,8 @@ async fn run_single_connection(
     // Dedicated reader task keeps `MuxStream::recv()` out of `tokio::select!` (it is not cancel-safe).
     let (stream_rx_tx, mut stream_rx) = mpsc::unbounded_channel::<Result<Vec<u8>, ()>>();
     let reader_stream = Arc::clone(&stream);
-    let reader_task = tokio::spawn(async move {
+    let reader_tracker = tokio_util::task::TaskTracker::new();
+    let reader_task = reader_tracker.spawn(async move {
         loop {
             match reader_stream.recv().await {
                 Ok(Some(bytes)) => {

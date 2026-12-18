@@ -5,6 +5,7 @@ use std::time::Duration;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio::time::Instant;
+use tokio_util::task::TaskTracker;
 
 use crate::carrier::{BoxFuture, CarrierCloser, CarrierParts};
 use crate::compression::{decompress_message, try_compress_message};
@@ -375,6 +376,7 @@ struct SessionInner {
     reply: Vec<u8>,
     peer_device: Option<PeerDevice>,
     incoming_stream_rx: tokio::sync::Mutex<mpsc::UnboundedReceiver<MuxStream>>,
+    tasks: TaskTracker,
 }
 
 impl SessionInner {
@@ -573,13 +575,14 @@ impl MuxSession {
             reply,
             peer_device,
             incoming_stream_rx: tokio::sync::Mutex::new(incoming_stream_rx),
+            tasks: TaskTracker::new(),
         });
 
         // Auth timeout guard for Noise sessions.
         if !initially_auth {
             let auth_inner = Arc::clone(&inner);
             let auth_timeout = options.auth_timeout.unwrap_or(AUTHENTICATION_TIMEOUT);
-            tokio::spawn(async move {
+            inner.tasks.spawn(async move {
                 let mut rx = auth_inner.auth_tx.subscribe();
                 tokio::select! {
                     _ = tokio::time::sleep(auth_timeout) => {
@@ -596,7 +599,7 @@ impl MuxSession {
         // Writer pump task.
         let writer_inner = Arc::clone(&inner);
         let mut carrier_tx = carrier.sender;
-        tokio::spawn(async move {
+        inner.tasks.spawn(async move {
             loop {
                 let notified = writer_inner.write_notify.notified();
                 let work = {
@@ -670,7 +673,7 @@ impl MuxSession {
         // Reader task.
         let reader_inner = Arc::clone(&inner);
         let mut carrier_rx = carrier.receiver;
-        tokio::spawn(async move {
+        inner.tasks.spawn(async move {
             loop {
                 match transport_rx.next(&mut *carrier_rx).await {
                     Ok(frame) => {
@@ -696,7 +699,7 @@ impl MuxSession {
             let ka_session = session.clone();
             let ka_inner = Arc::clone(&inner);
             let first_tick = Instant::now() + keepalive.interval;
-            tokio::spawn(async move {
+            inner.tasks.spawn(async move {
                 let mut closed_rx = ka_inner.closed_tx.subscribe();
                 let mut ticker = tokio::time::interval_at(first_tick, keepalive.interval);
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -720,7 +723,7 @@ impl MuxSession {
                                 let probe_session = ka_session.clone();
                                 let probe_inner = Arc::clone(&ka_inner);
                                 let remaining = keepalive.dead_timeout.saturating_sub(idle);
-                                tokio::spawn(async move {
+                                ka_inner.tasks.spawn(async move {
                                     match tokio::time::timeout(remaining, probe_fn(probe_session)).await {
                                         Ok(Ok(())) => {}
                                         Ok(Err(_)) | Err(_) => {

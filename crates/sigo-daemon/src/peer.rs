@@ -6,7 +6,7 @@ use std::io;
 #[cfg(unix)]
 use std::os::fd::AsFd;
 
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 pub use sigo_platform::process::ProcessIdentity;
 #[cfg(unix)]
 use sigo_platform::{
@@ -35,14 +35,14 @@ fn identify_peer(auth: &dyn PeerAuth, socket: &impl AsFd) -> io::Result<PeerCred
 }
 
 /// Re-verifies that the process described by `peer` is still the same live process (no PID reuse).
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 pub fn still_same_process(peer: &PeerCredentials) -> bool {
     peer.origin == PeerOrigin::UnixSocket
         && SystemPeerAuth.is_same_process(peer.pid, peer.start_time_us)
 }
 
 /// Reads the live OS process identity (`ppid`, `pgid`, `tpgid`, `uid`, start time) for `pid`.
-#[cfg(unix)]
+#[cfg(all(test, unix))]
 pub fn read_process_identity(pid: u32) -> Option<ProcessIdentity> {
     sigo_platform::process::inspect_process(pid)
 }

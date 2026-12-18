@@ -11,16 +11,17 @@ use std::os::unix::fs::PermissionsExt;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
 #[cfg(unix)]
 use sigo_platform::fd::adopt_inherited_fd;
-use sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS;
-use sigo_protocol::environment::v1::{DaemonDescriptor, PrepareRestartResponse};
+
 use tokio::net::UnixListener;
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::oneshot;
+#[cfg(test)]
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use sigo_access::{AccessManager, SessionCaller};
+use sigo_protocol::environment::v1::PrepareRestartResponse;
 
-use crate::core_probe::CoreConfig;
 use crate::daemon::RestartError;
 #[cfg(unix)]
 use crate::handoff::bind_atomic_generation_socket;
@@ -28,18 +29,10 @@ use crate::peer::{PeerCredentials, identify_unix_peer};
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::RuntimeSupervisor;
-use crate::streams::TerminalStreamManager;
-use sigo_files::FilesManager;
 use sigo_host_core::{
     SocketPermissionError, SupervisionRegistry, ensure_private_socket_dir, resolve_socket_endpoint,
 };
-use sigo_inbox::OperationApprovals;
-use sigo_inbox::{AgentProjectionManager, InboxService};
-use sigo_notifications::NotificationsManager;
-use sigo_workbench::LayoutManager;
-use sigo_workbench::TerminalDirectoryManager;
-use sigo_workbench::WorktreeManager;
-use sigo_workspace_replica::WorkspaceReplicaManager;
+use sigo_inbox::InboxService;
 
 /// Request sent to the daemon supervisor to initiate a planned seamless restart handoff.
 pub struct RestartRequest {
@@ -47,70 +40,33 @@ pub struct RestartRequest {
     pub reply: oneshot::Sender<Result<PrepareRestartResponse, RestartError>>,
 }
 
-/// Shared immutable + live state served by `EnvironmentService` and `TerminalService` handlers.
+/// Narrow host-owned runtime context shared by the transport layers, supervisor, and
+/// Relay/loopback adapters. Domain services receive their own constructor-injected dependencies
+/// instead of this context.
 #[derive(Clone)]
-pub struct DaemonRpcState {
+pub struct HostRuntime {
     pub state_dir: PathBuf,
-    pub app_version: String,
-    pub host: String,
-    pub pid: u64,
-    pub started_at_ms: i64,
-    pub features: Vec<String>,
-    pub workbench_origin: String,
-    pub core_config: CoreConfig,
+    pub fallback_environment_id: String,
     pub relay_state: RelayState,
     pub supervision: SupervisionRegistry,
     pub access: AccessManager,
-    pub files: FilesManager,
-    pub streams: TerminalStreamManager,
-    pub agents: AgentProjectionManager,
     pub inbox: InboxService,
-    pub operation_approvals: OperationApprovals,
-    pub notifications: NotificationsManager,
-    pub layout: LayoutManager,
-    pub terminal_directory: TerminalDirectoryManager,
-    pub worktree: WorktreeManager,
-    pub workspace_replica: WorkspaceReplicaManager,
     pub runtime: RuntimeSupervisor,
-    pub restart_tx: Option<mpsc::UnboundedSender<RestartRequest>>,
-    pub allow_remote_writes: bool,
-    /// Directory where Claude Code keeps its sessions and transcripts.
-    pub claude_home: PathBuf,
-    /// Daemon-owned Explainer publication outbox started after Inbox construction.
     pub explainer_outbox: Arc<OnceLock<crate::explainer_outbox::ExplainerOutbox>>,
 }
 
-impl DaemonRpcState {
-    pub fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
-        self.explainer_outbox.get().cloned()
-    }
-
-    pub fn attach_explainer_outbox(&self, outbox: crate::explainer_outbox::ExplainerOutbox) {
-        let _ = self.explainer_outbox.set(outbox);
-    }
-}
-
-impl DaemonRpcState {
+impl HostRuntime {
     pub fn environment_id(&self) -> String {
         read_environment_snapshot(&self.state_dir)
             .ok()
             .flatten()
             .map(|s| s.environment_id)
             .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| self.streams.local_environment_id())
+            .unwrap_or_else(|| self.fallback_environment_id.clone())
     }
 
-    pub fn descriptor(&self) -> DaemonDescriptor {
-        let environment_id = self.environment_id();
-        DaemonDescriptor {
-            environment_id,
-            app_version: self.app_version.clone(),
-            protocol_versions: SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
-            features: self.features.clone(),
-            pid: self.pid,
-            started_at_ms: self.started_at_ms,
-            host: self.host.clone(),
-        }
+    pub fn explainer_outbox(&self) -> Option<crate::explainer_outbox::ExplainerOutbox> {
+        self.explainer_outbox.get().cloned()
     }
 }
 
@@ -199,51 +155,13 @@ pub enum ListenerStartMode {
     AtomicGenerationSwap,
 }
 
-/// Binds (or adopts) the owner-only local Unix socket (`0600` in a `0700` directory) and starts
-/// serving `EnvironmentService/*`, `TerminalService/*`, and raw revision 7 terminal records streams.
-pub fn start_local_rpc_listener(
-    router: Arc<DaemonRouter>,
-    shutdown: watch::Receiver<bool>,
-) -> Result<LocalRpcListener, SocketPermissionError> {
-    start_local_rpc_listener_with_mode(router, shutdown, ListenerStartMode::Fresh)
-}
-
-pub fn start_local_rpc_listener_with_mode(
-    router: Arc<DaemonRouter>,
-    mut shutdown: watch::Receiver<bool>,
-    mode: ListenerStartMode,
-) -> Result<LocalRpcListener, SocketPermissionError> {
-    let subsystem_token = CancellationToken::new();
-    let listener = start_local_rpc_listener_with_token(
-        router,
-        subsystem_token.clone(),
-        &TaskTracker::new(),
-        mode,
-    )?;
-    let bridge_token = subsystem_token;
-    let bridge_accept = listener.accept_token.clone();
-    listener.tracker.spawn(async move {
-        tokio::select! {
-            biased;
-            () = bridge_accept.cancelled() => {}
-            _ = shutdown.wait_for(|&v| v) => {
-                bridge_token.cancel();
-            }
-        }
-    });
-    Ok(listener)
-}
-
-/// Binds (or adopts) the owner-only local Unix socket (`0600` in a `0700` directory) under
-/// `subsystem_token` (`daemon_token -> unix_subsystem_token -> session_token -> rpc_call_token`)
-/// and tracks its accept loop and client sessions in `parent_tracker` as well as its own tracker.
 pub fn start_local_rpc_listener_with_token(
     router: Arc<DaemonRouter>,
     subsystem_token: CancellationToken,
     parent_tracker: &TaskTracker,
     mode: ListenerStartMode,
 ) -> Result<LocalRpcListener, SocketPermissionError> {
-    let endpoint = resolve_socket_endpoint(&router.state().state_dir)?;
+    let endpoint = resolve_socket_endpoint(&router.host().state_dir)?;
     let Some(parent) = endpoint.path.parent() else {
         return Err(SocketPermissionError::Missing);
     };
@@ -350,6 +268,7 @@ async fn handle_unix_connection(
 /// Runs the shared `EnvironmentService`, `EnvironmentStreamService`, `TerminalService`, `InboxService`,
 /// and raw revision 7 terminal records dispatcher over an already-authenticated `MuxSession` (used by
 /// both the local Unix socket listener and the loopback WebSocket mux gateway).
+#[cfg(test)]
 pub async fn serve_authenticated_mux_session(
     session: MuxSession,
     router: Arc<DaemonRouter>,
@@ -363,6 +282,7 @@ pub async fn serve_authenticated_mux_session(
 /// Variant of [`serve_authenticated_mux_session`] that optionally opens a server-initiated
 /// early-subscribe `InboxService/StreamInbox` push stream (even stream ID) immediately upon
 /// session establishment (ADR-0066, ADR-0072).
+#[cfg(test)]
 pub async fn serve_authenticated_mux_session_with_options(
     session: MuxSession,
     router: Arc<DaemonRouter>,
@@ -399,14 +319,13 @@ pub async fn serve_authenticated_mux_session_with_token(
     session_token: CancellationToken,
     early_inbox: bool,
 ) {
-    let state = Arc::clone(router.state());
+    let host = Arc::clone(router.host());
     let session_tracker = TaskTracker::new();
 
     if early_inbox && peer.is_local_owner {
-        let _ =
-            state
-                .inbox
-                .spawn_early_subscribe(&session, &session_tracker, session_token.clone());
+        let _ = host
+            .inbox
+            .spawn_early_subscribe(&session, &session_tracker, session_token.clone());
     }
 
     let dispatch_caller = Arc::new(SessionCaller::Local(peer));

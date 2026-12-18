@@ -14,10 +14,10 @@ use sigo_types::error::codes;
 use uuid::Uuid;
 
 use crate::conversations_port::caller_conversation;
+use crate::explainer_follow_ups::ExplainerDeps;
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
-use crate::rpc_server::DaemonRpcState;
 use sigo_inbox::{AgentContext, CallerPane};
 use sigo_inbox::{
     ApprovalExecutionOutcome, ExplainerApprovalTarget, OperationAdmissionError,
@@ -27,11 +27,11 @@ use sigo_inbox::{
 /// Generated `sigo.conversations.v1.NativeExplainerService` implementation mounted on
 /// `DaemonRouter` (ADR-0081).
 pub struct NativeExplainer {
-    state: Arc<DaemonRpcState>,
+    state: Arc<ExplainerDeps>,
 }
 
 impl NativeExplainer {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+    pub fn new(state: Arc<ExplainerDeps>) -> Self {
         Self { state }
     }
 }
@@ -117,7 +117,7 @@ impl NativeExplainerClient {
 }
 
 async fn execute(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     service: NativeExplainerClient,
     request: NativeExplainerServiceExecuteRequest,
     action: NativeExplainerAction,
@@ -160,7 +160,9 @@ async fn execute(
                 core_id: pane.terminal.core_id.to_string(),
                 terminal_id: pane.terminal.address.to_string(),
             };
-            if let Some(conversation) = caller_conversation(state, pane, &terminal).await {
+            if let Some(conversation) =
+                caller_conversation(&state.conversations(), pane, &terminal).await
+            {
                 identity["conversationId"] = json!(conversation.id);
             }
             command["actor"] = identity;

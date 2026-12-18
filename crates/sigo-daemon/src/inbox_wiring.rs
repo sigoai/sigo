@@ -321,10 +321,8 @@ impl InboxNotificationsPort for DaemonNotificationsPort {
 
 /// Host-daemon owned Inbox stack wired with narrow ports.
 pub struct InboxStack {
-    pub config: Config,
     pub agents: AgentProjectionManager,
     pub marks: InboxMarksStore,
-    pub handoff: DesktopHandoffTracker,
     pub operation_approvals: OperationApprovals,
     pub notifications: NotificationsManager,
     pub inbox: InboxService,
@@ -369,19 +367,17 @@ pub fn build_inbox_stack(
     let access_port = Arc::new(DaemonInboxAccessPort::new(access));
     let notifications_port = Arc::new(DaemonNotificationsPort::new(notifications.clone()));
     let inbox = InboxService::new(
-        config.clone(),
+        config,
         agents.clone(),
         marks.clone(),
-        handoff.clone(),
+        handoff,
         operation_approvals.clone(),
         access_port,
         notifications_port,
     );
     InboxStack {
-        config,
         agents,
         marks,
-        handoff,
         operation_approvals,
         notifications,
         inbox,

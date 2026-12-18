@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde::Deserialize;
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, ReplicaCredentialProvider, StartOutcome, start_daemon};
+use sigo_daemon::CoreConfig;
+use sigo_daemon::{DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, start_daemon};
 use sigo_service_client::ServiceOrigin;
 use sigo_workspace_replica::StoredReplicaCredential;
 
@@ -70,7 +70,7 @@ async fn main() {
         replica_credential_reader: Some(credential),
     })
     .await;
-    let StartOutcome::Started(daemon) = running else {
+    let DaemonRestartOutcome::Started(daemon) = running else {
         panic!("Could not start the isolated delivery Host");
     };
     println!("Listening at {}", daemon.origin);

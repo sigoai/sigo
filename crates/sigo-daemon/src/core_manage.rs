@@ -30,11 +30,12 @@ use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use thiserror::Error;
 use tokio::sync::watch;
+use tokio::task::JoinSet;
 
 use crate::account_link::AccountLinkError;
 use crate::core_probe::CoreConfig;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx};
-use crate::rpc_server::DaemonRpcState;
+use crate::streams::TerminalStreamManager;
 
 const MAX_CORE_SOCKET_PATH: usize = 4096;
 const MAX_LOG_ENTRIES: usize = 200;
@@ -817,16 +818,14 @@ async fn probe_single_candidate(socket: &Path) -> CoreCandidate {
 }
 
 async fn probe_candidates(sockets: &[PathBuf]) -> Vec<CoreCandidate> {
-    let mut handles = Vec::with_capacity(sockets.len());
+    let mut tasks = JoinSet::new();
     for socket in sockets {
         let path = socket.clone();
-        handles.push(tokio::spawn(
-            async move { probe_single_candidate(&path).await },
-        ));
+        tasks.spawn(async move { probe_single_candidate(&path).await });
     }
-    let mut results = Vec::with_capacity(handles.len());
-    for handle in handles {
-        if let Ok(candidate) = handle.await {
+    let mut results = Vec::with_capacity(sockets.len());
+    while let Some(res) = tasks.join_next().await {
+        if let Ok(candidate) = res {
             results.push(candidate);
         }
     }
@@ -867,13 +866,22 @@ async fn probe_report(source: &ResolvedCoreSource) -> CoreReport {
     }
 }
 
+/// Constructor-injected dependencies of the `CoreManagementService` implementation.
+pub struct CoreManagementDeps {
+    pub app_version: String,
+    pub host: String,
+    pub pid: u64,
+    pub started_at_ms: i64,
+    pub streams: TerminalStreamManager,
+}
+
 /// Generated `sigo.environment.v1.CoreManagementService` implementation (ADR-0081).
 pub struct CoreManagement {
-    state: Arc<DaemonRpcState>,
+    state: Arc<CoreManagementDeps>,
 }
 
 impl CoreManagement {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+    pub fn new(state: Arc<CoreManagementDeps>) -> Self {
         Self { state }
     }
 }
@@ -1241,7 +1249,7 @@ mod tests {
             ),
             supervision.clone(),
         );
-        let state = Arc::new(DaemonRpcState {
+        let state = Arc::new(crate::rpc_router::DaemonWiring {
             state_dir: dir.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
@@ -1249,7 +1257,6 @@ mod tests {
             started_at_ms: 1_700_000_000_000,
             features: vec![],
             workbench_origin: "http://127.0.0.1:0".to_owned(),
-            core_config,
             relay_state,
             supervision,
             access,

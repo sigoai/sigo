@@ -27,7 +27,8 @@ use sigo_service_client::webhooks::{
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
-use tokio::sync::{Notify, mpsc, watch};
+use tokio::sync::{Notify, mpsc};
+use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -182,36 +183,6 @@ fn read_trusted_device_count(state_dir: &Path) -> u32 {
     sigo_access::OfflineAccess::new(sigo_access::Config::new(state_dir)).trusted_device_count()
 }
 
-/// Spawns the supervised Relay host connector, account link poller, and Noise NK tunnel acceptor.
-///
-/// Strictly dormant (zero timers, zero wakeups, zero `aws-lc-rs` init) when the computer is not
-/// linked to an account; wakes immediately when `relay_state.notify_link_changed()` is called.
-pub fn spawn_relay_supervisor(router: Arc<DaemonRouter>, shutdown: watch::Receiver<bool>) {
-    spawn_relay_supervisor_with_timing(router, RelayTimingConfig::default(), shutdown);
-}
-
-/// Variant of [`spawn_relay_supervisor`] accepting custom [`RelayTimingConfig`] for deterministic
-/// wake/reconnect integration tests and benchmarks.
-pub fn spawn_relay_supervisor_with_timing(
-    router: Arc<DaemonRouter>,
-    timing: RelayTimingConfig,
-    mut shutdown: watch::Receiver<bool>,
-) {
-    let relay_token = CancellationToken::new();
-    let tracker = TaskTracker::new();
-    spawn_relay_supervisor_tracked(router, timing, relay_token.clone(), &tracker);
-    tracker.spawn(async move {
-        tokio::select! {
-            biased;
-            () = relay_token.cancelled() => {}
-            _ = shutdown.wait_for(|&v| v) => {
-                relay_token.cancel();
-            }
-        }
-    });
-    tracker.close();
-}
-
 /// Spawns the supervised Relay host connector under `relay_token` (`daemon_token ->
 /// relay_subsystem_token -> session_token -> rpc_call_token`) tracked in `tracker`.
 pub fn spawn_relay_supervisor_tracked(
@@ -220,7 +191,7 @@ pub fn spawn_relay_supervisor_tracked(
     relay_token: CancellationToken,
     tracker: &TaskTracker,
 ) {
-    let rpc_state = Arc::clone(router.state());
+    let rpc_state = Arc::clone(router.host());
     tracker.spawn(async move {
         loop {
             if relay_token.is_cancelled() {
@@ -336,7 +307,7 @@ async fn run_linked_relay_loop(
     timing: &RelayTimingConfig,
     relay_token: &CancellationToken,
 ) {
-    let rpc_state = router.state();
+    let rpc_state = router.host();
     let client = match ServiceClient::with_timeout(service_origin.clone(), timing.connect_timeout) {
         Ok(c) => c,
         Err(err) => {
@@ -583,7 +554,7 @@ async fn connect_and_hold(
     timing: &RelayTimingConfig,
     link_token: &CancellationToken,
 ) -> HoldOutcome {
-    let rpc_state = router.state();
+    let rpc_state = router.host();
     // Resolve Relay origin via Service discovery (ADR-0040); fall back to cached origin only if
     // discovery succeeds we refresh it so a moved Relay is always picked up.
     let relay_origin = match tokio::select! {
@@ -659,7 +630,7 @@ async fn connect_and_hold(
     );
 
     let conn_token = link_token.child_token();
-    let conn_tracker = TaskTracker::new();
+    let mut conn_tasks: JoinSet<()> = JoinSet::new();
     let (webhook_ack_tx, mut webhook_ack_rx) = mpsc::unbounded_channel::<String>();
     let active_tunnels: Arc<Mutex<HashSet<String>>> = Arc::new(Mutex::new(HashSet::new()));
 
@@ -674,7 +645,7 @@ async fn connect_and_hold(
         }
         let runtime = rpc_state.runtime.clone();
         let sync_token = conn_token.clone();
-        conn_tracker.spawn(async move {
+        conn_tasks.spawn(async move {
             tokio::select! {
                 biased;
                 () = sync_token.cancelled() => {}
@@ -711,6 +682,7 @@ async fn connect_and_hold(
             let _ = conn.close().await;
             break HoldOutcome::LinkChanged;
         }
+        while conn_tasks.try_join_next().is_some() {}
         let pong_deadline = pending_ping.map(|(_, d)| d);
         tokio::select! {
             biased;
@@ -768,7 +740,7 @@ async fn connect_and_hold(
                     }
                     Ok(RelayControlEvent::Pool(ticket)) => {
                         spawn_relay_data_tunnel(
-                            &conn_tracker,
+                            &mut conn_tasks,
                             &active_tunnels,
                             relay_origin.clone(),
                             snapshot.environment_id.clone(),
@@ -781,7 +753,7 @@ async fn connect_and_hold(
                     }
                     Ok(RelayControlEvent::Dial(ticket)) => {
                         spawn_relay_data_tunnel(
-                            &conn_tracker,
+                            &mut conn_tasks,
                             &active_tunnels,
                             relay_origin.clone(),
                             snapshot.environment_id.clone(),
@@ -796,14 +768,13 @@ async fn connect_and_hold(
                         if let Some(raw_json) = text.strip_prefix(RELAY_PREVIEW_REQUEST) {
                             if let Ok(req) = serde_json::from_str::<PreviewProxyRequest>(raw_json) {
                                 let broker = rpc_state.runtime.live_preview().clone();
-                                let access = rpc_state.access.clone();
                                 let ctrl_tx = webhook_ack_tx.clone();
                                 let task_token = conn_token.child_token();
-                                conn_tracker.spawn(async move {
+                                conn_tasks.spawn(async move {
                                     tokio::select! {
                                         biased;
                                         () = task_token.cancelled() => {}
-                                        resp = broker.handle_tunneled_request(req, Some(&access)) => {
+                                        resp = broker.handle_tunneled_request(req) => {
                                             let resp: PreviewProxyResponse = resp;
                                             if let Ok(encoded) = serde_json::to_string(&resp) {
                                                 let _ = ctrl_tx.send(format!(
@@ -819,7 +790,7 @@ async fn connect_and_hold(
                             let runtime = rpc_state.runtime.clone();
                             let ack_tx = webhook_ack_tx.clone();
                             let task_token = conn_token.child_token();
-                            conn_tracker.spawn(async move {
+                            conn_tasks.spawn(async move {
                                 tokio::select! {
                                     biased;
                                     () = task_token.cancelled() => {}
@@ -908,16 +879,17 @@ async fn connect_and_hold(
     };
 
     // Cancel every open pooled/paired data tunnel and Noise NK session tied to this control socket,
-    // then wait for the connection TaskTracker to drain cleanly.
+    // then wait for the connection JoinSet to drain cleanly.
     conn_token.cancel();
-    conn_tracker.close();
-    conn_tracker.wait().await;
+    while let Some(res) = conn_tasks.join_next().await {
+        let _ = res;
+    }
     outcome
 }
 
 #[allow(clippy::too_many_arguments)]
 fn spawn_relay_data_tunnel(
-    tracker: &TaskTracker,
+    tasks: &mut JoinSet<()>,
     active_tunnels: &Arc<Mutex<HashSet<String>>>,
     relay_origin: ServiceOrigin,
     environment_id: String,
@@ -939,7 +911,7 @@ fn spawn_relay_data_tunnel(
     }
     let cleanup_set = Arc::clone(active_tunnels);
     let cleanup_ticket = ticket.clone();
-    tracker.spawn(async move {
+    tasks.spawn(async move {
         let mut data_channel = match tokio::select! {
             biased;
             () = session_token.cancelled() => {

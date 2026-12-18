@@ -11,8 +11,7 @@ use herdr_client::session::{CoreSession, CoreSessionOptions};
 use herdr_client::types::TerminalRunParams;
 use serde_json::json;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
 use sigo_host_core::ensure_private_socket_dir;
 use sigo_protocol::environment::v1::CoreSourceKind;
 use sigo_protocol::terminals::v1::{
@@ -302,7 +301,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
     })
     .await
     {
-        StartOutcome::Started(d) => d,
+        DaemonRestartOutcome::Started(d) => d,
         _ => panic!("failed to start daemon"),
     };
     let env_id = daemon.streams.local_environment_id();
@@ -603,7 +602,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
 
     // CRITICAL INVARIANT: ZERO `sigo-runtime` wakeups across all Worktree/Scratch/Availability/Limits RPCs!
     assert_eq!(
-        daemon.runtime.active_pid(),
+        daemon.runtime_active_pid(),
         None,
         "WorktreeService RPCs MUST NEVER spawn or wake sigo-runtime"
     );

@@ -25,6 +25,7 @@ use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use crate::relay_link::read_environment_snapshot;
@@ -118,6 +119,7 @@ struct CloudHostInner {
     in_flight_tick: AtomicBool,
     stop_tx: watch::Sender<bool>,
     cached_client: Mutex<Option<(String, ServiceClient)>>,
+    tasks: TaskTracker,
 }
 
 /// Resident Cloud environment lifecycle reporter owned by the Host daemon.
@@ -141,6 +143,7 @@ impl CloudHostReporter {
                 in_flight_tick: AtomicBool::new(false),
                 stop_tx,
                 cached_client: Mutex::new(None),
+                tasks: TaskTracker::new(),
             }),
         }
     }
@@ -196,7 +199,7 @@ impl CloudHostReporter {
             return;
         }
         let reporter = self.clone();
-        tokio::spawn(async move {
+        self.inner.tasks.spawn(async move {
             let interval_dur = reporter.inner.config.heartbeat_interval;
             let mut interval = tokio::time::interval(interval_dur);
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

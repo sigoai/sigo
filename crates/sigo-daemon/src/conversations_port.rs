@@ -31,7 +31,6 @@ use sigo_conversations::{
 
 use crate::peer::{PeerCredentials, PeerOrigin};
 use crate::relay_link::read_environment_snapshot;
-use crate::rpc_server::DaemonRpcState;
 use crate::streams::TerminalStreamManager;
 use sigo_inbox::{AgentContext, CallerPane};
 use sigo_inbox::{InboxHandlerRecord, InboxService};
@@ -40,6 +39,17 @@ const CORE_INPUT_TIMEOUT: Duration = Duration::from_secs(15);
 const INTERRUPT_WATCH_SECONDS: f64 = 5.0;
 const CORE_FILE_CHUNK_BYTES: usize = 64 * 1024;
 const CORE_PUT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Constructor-injected host dependencies of the Conversations ports.
+#[derive(Clone)]
+pub(crate) struct ConversationsDeps {
+    pub state_dir: PathBuf,
+    pub claude_home: PathBuf,
+    pub streams: TerminalStreamManager,
+    pub inbox: InboxService,
+    pub access: AccessManager,
+    pub allow_remote_writes: bool,
+}
 
 /// Cloneable bundle of the daemon fields needed by the Conversations ports.
 #[derive(Clone)]
@@ -53,7 +63,7 @@ pub(crate) struct ConversationsPort {
 }
 
 impl ConversationsPort {
-    pub(crate) fn new(state: &DaemonRpcState) -> Self {
+    pub(crate) fn new(state: &ConversationsDeps) -> Self {
         Self {
             state_dir: state.state_dir.clone(),
             claude_home: state.claude_home.clone(),
@@ -487,12 +497,12 @@ fn to_handler_holder(holder: ChatHandlerHolder) -> sigo_inbox::HandlerHolder {
     }
 }
 
-pub(crate) fn catalog(state: &DaemonRpcState) -> ConversationCatalog {
+pub(crate) fn catalog(state: &ConversationsDeps) -> ConversationCatalog {
     ConversationsPort::new(state).catalog_from_port()
 }
 
 pub(crate) async fn resolve_caller_context_with_pane_created(
-    state: &DaemonRpcState,
+    state: &ConversationsDeps,
     peer: &PeerCredentials,
 ) -> (GetCallerContextResponse, Option<u64>) {
     ConversationsPort::new(state)
@@ -501,7 +511,7 @@ pub(crate) async fn resolve_caller_context_with_pane_created(
 }
 
 pub(crate) async fn caller_conversation(
-    state: &DaemonRpcState,
+    state: &ConversationsDeps,
     pane: &CallerPane,
     terminal: &TerminalRef,
 ) -> Option<CallerConversation> {

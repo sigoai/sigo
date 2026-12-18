@@ -17,9 +17,9 @@ use sigo_types::error::codes;
 use uuid::Uuid;
 
 use crate::conversations_port::resolve_caller_context_with_pane_created;
+use crate::explainer_follow_ups::ExplainerDeps;
 use crate::peer::PeerOrigin;
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, WorkbenchCtx};
-use crate::rpc_server::DaemonRpcState;
 use sigo_access::SessionCaller;
 use sigo_host_core::explainer_sources::{
     read_repository_origin, read_source_origin, register_checkout,
@@ -31,11 +31,11 @@ use super::{ExplainerOutbox, PublicationStatus};
 /// Generated `sigo.explainers.v1.ExplainerPublicationService` implementation mounted on
 /// `DaemonRouter` (ADR-0081).
 pub struct ExplainerPublicationRpc {
-    state: Arc<DaemonRpcState>,
+    state: Arc<ExplainerDeps>,
 }
 
 impl ExplainerPublicationRpc {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+    pub fn new(state: Arc<ExplainerDeps>) -> Self {
         Self { state }
     }
 }
@@ -192,7 +192,7 @@ fn validate(request: &SubmitPublicationRequest) -> Result<(), Trailer> {
 }
 
 async fn publication(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     peer: &crate::peer::PeerCredentials,
     scope: &Scope,
     request: SubmitPublicationRequest,
@@ -200,7 +200,7 @@ async fn publication(
     let repository = source_repository(state, &request).await?;
     let (context, pane_created_at) = tokio::time::timeout(
         Duration::from_secs(3),
-        resolve_caller_context_with_pane_created(state, peer),
+        resolve_caller_context_with_pane_created(&state.conversations(), peer),
     )
     .await
     .ok()
@@ -241,7 +241,7 @@ async fn publication(
 }
 
 async fn source_repository(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     request: &SubmitPublicationRequest,
 ) -> Result<Option<ExplainerRepository>, Trailer> {
     let Some((root, commit)) = request
@@ -321,7 +321,7 @@ fn require_human_origin(caller: &SessionCaller) -> Result<(), Trailer> {
     }
 }
 
-fn outbox(state: &DaemonRpcState) -> Result<ExplainerOutbox, Trailer> {
+fn outbox(state: &ExplainerDeps) -> Result<ExplainerOutbox, Trailer> {
     state.explainer_outbox().ok_or_else(unavailable)
 }
 

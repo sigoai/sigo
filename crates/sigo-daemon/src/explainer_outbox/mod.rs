@@ -13,6 +13,7 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_store::StoreError;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Mutex, Notify, watch};
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use self::store::{Entry, Outbox, Pending, Publication, Scope, Stage, SubmitOutcome};
@@ -51,6 +52,7 @@ struct Inner {
     credential: Option<ReplicaCredentialReader>,
     wake: Notify,
     sending: Mutex<()>,
+    tasks: TaskTracker,
 }
 
 impl ExplainerOutbox {
@@ -65,8 +67,9 @@ impl ExplainerOutbox {
             credential,
             wake: Notify::new(),
             sending: Mutex::new(()),
+            tasks: TaskTracker::new(),
         }));
-        tokio::spawn(outbox.clone().run(shutdown));
+        outbox.0.tasks.spawn(outbox.clone().run(shutdown));
         Ok(outbox)
     }
 

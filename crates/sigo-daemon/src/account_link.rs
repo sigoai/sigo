@@ -24,6 +24,7 @@ use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::watch;
+use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
 use crate::relay_link::RelayState;
@@ -32,6 +33,7 @@ const ACCOUNT_LINK_LOCK_TIMEOUT: Duration = Duration::from_secs(12);
 const LINK_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Reads the persisted `environment.id` from `environment.sqlite` without creating files.
+#[cfg(test)]
 pub fn read_environment_id_if_exists(state_dir: &Path) -> Option<String> {
     EnvironmentStore::new(state_dir)
         .read_environment_id()
@@ -133,6 +135,7 @@ struct AccountLinkerInner {
     relay_state: RelayState,
     shutdown: watch::Receiver<bool>,
     round: Mutex<RoundState>,
+    tasks: TaskTracker,
 }
 
 /// Local-owner Account linker supporting both Desktop bearer registration and Local workbench
@@ -158,6 +161,7 @@ impl AccountLinker {
                     login: None,
                     cancel_tx: None,
                 }),
+                tasks: TaskTracker::new(),
             }),
         }
     }
@@ -297,7 +301,7 @@ impl AccountLinker {
         let mut shutdown_rx = self.inner.shutdown.clone();
         let device_code = code.device_code;
         let initial_interval = code.interval.max(1);
-        tokio::spawn(async move {
+        self.inner.tasks.spawn(async move {
             let mut interval_secs = initial_interval;
             let deadline = Instant::now() + Duration::from_secs(code.expires_in.max(1));
             loop {

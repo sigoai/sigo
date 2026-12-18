@@ -10,12 +10,13 @@ use sigo_channel::carrier::{
 };
 use sigo_channel::error::MuxError;
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::loopback::{
-    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL, LOCAL_CREDENTIAL_FILE,
-    LOCAL_OWNER_KEY_FILE, issue_local_owner_token, read_local_owner_info,
+use sigo_daemon::{CoreConfig, DaemonOptions, DaemonRestartOutcome, start_daemon};
+use sigo_host_core::{
+    LOCAL_CREDENTIAL_FILE, LOCAL_OWNER_KEY_FILE, issue_local_owner_token, read_local_owner_info,
 };
+const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
+const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
+const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
 use sigo_host_core::{EnvironmentStore, LocalDaemonClient, ensure_private_socket_dir};
 use sigo_protocol::conversations::v1::{ConversationsServiceClient, GetCallerContextRequest};
 use sigo_protocol::environment::v1::environment_service;
@@ -25,6 +26,7 @@ use sigo_protocol::environment::v1::{
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use sigo_types::error::codes;
+use sigo_types::time::Clock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
@@ -161,9 +163,9 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     };
 
     let daemon1 = match start_daemon(start_opts(state.clone())).await {
-        StartOutcome::Started(d) => d,
-        StartOutcome::AlreadyRunning(h) => panic!("daemon1 already running: {h:?}"),
-        StartOutcome::Failed { code, message, .. } => {
+        DaemonRestartOutcome::Started(d) => d,
+        DaemonRestartOutcome::AlreadyRunning(h) => panic!("daemon1 already running: {h:?}"),
+        DaemonRestartOutcome::Failed { code, message, .. } => {
             panic!("daemon1 failed ({code}): {message}")
         }
     };
@@ -228,7 +230,7 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     assert_eq!(cred.origin, daemon1.origin);
     let token = issue_local_owner_token(
         cred.secret.expose_secret(),
-        sigo_daemon::clock::now_ms_u64(),
+        sigo_types::time::SystemClock.now().0 as u64,
     );
     let (status, headers, body) =
         redeem_token_http(port1, &daemon1.origin, token.expose_secret()).await;
@@ -378,7 +380,8 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
     assert!(state.join(LOCAL_OWNER_KEY_FILE).is_file());
 
     // 8. Restart daemon2 on same state dir: old cookie remains valid (no sign-out!).
-    let StartOutcome::Started(daemon2) = start_daemon(start_opts(state.clone())).await else {
+    let DaemonRestartOutcome::Started(daemon2) = start_daemon(start_opts(state.clone())).await
+    else {
         panic!("expected daemon2 to start");
     };
     let port2: u16 = daemon2.origin.rsplit(':').next().unwrap().parse().unwrap();
@@ -398,7 +401,8 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
 
     // 9. Deleting local-owner.key rotates secret and invalidates old cookie on next start.
     fs::remove_file(state.join(LOCAL_OWNER_KEY_FILE)).unwrap();
-    let StartOutcome::Started(daemon3) = start_daemon(start_opts(state.clone())).await else {
+    let DaemonRestartOutcome::Started(daemon3) = start_daemon(start_opts(state.clone())).await
+    else {
         panic!("expected daemon3 to start");
     };
     let port3: u16 = daemon3.origin.rsplit(':').next().unwrap().parse().unwrap();
@@ -421,7 +425,7 @@ async fn loopback_gateway_enforces_host_origin_cookie_persistence_and_ws_mux_rpc
 
 #[tokio::test]
 async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication() {
-    use sigo_daemon::daemon::ReplicaCredentialProvider;
+    use sigo_daemon::ReplicaCredentialProvider;
     use sigo_protocol::explainers::v1::{
         DecidePublicationConsentRequest, DecidePublicationConsentResponse,
         GetPublicationConsentRequest, GetPublicationConsentResponse, SubmitPublicationRequest,
@@ -466,11 +470,11 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
         }))),
     };
     let daemon = match start_daemon(opts.clone()).await {
-        StartOutcome::Started(daemon) => daemon,
-        StartOutcome::Failed { code, .. } => {
+        DaemonRestartOutcome::Started(daemon) => daemon,
+        DaemonRestartOutcome::Failed { code, .. } => {
             panic!("Could not start isolated daemon fixture: {code}")
         }
-        StartOutcome::AlreadyRunning(_) => panic!("Isolated daemon was already running"),
+        DaemonRestartOutcome::AlreadyRunning(_) => panic!("Isolated daemon was already running"),
     };
     let native = LocalDaemonClient::connect(&state, Duration::from_secs(2))
         .await
@@ -509,7 +513,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
 
     native.close();
     daemon.stop().await;
-    let StartOutcome::Started(restarted) = start_daemon(opts).await else {
+    let DaemonRestartOutcome::Started(restarted) = start_daemon(opts).await else {
         panic!("Could not restart isolated daemon fixture")
     };
     let port: u16 = restarted
@@ -522,7 +526,7 @@ async fn only_the_owner_workbench_can_decide_an_explicit_explainer_publication()
     let secret = read_local_owner_info(&state).unwrap();
     let token = issue_local_owner_token(
         secret.secret.expose_secret(),
-        sigo_daemon::clock::now_ms_u64(),
+        sigo_types::time::SystemClock.now().0 as u64,
     );
     let (status, headers, _) =
         redeem_token_http(port, &restarted.origin, token.expose_secret()).await;

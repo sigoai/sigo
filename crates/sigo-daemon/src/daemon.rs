@@ -29,10 +29,9 @@ use crate::handoff::{
 };
 use crate::loopback::{RunningLoopback, bind_loopback_listener};
 use crate::relay_link::{RelayState, RelayTimingConfig, spawn_relay_supervisor_tracked};
-use crate::rpc_router::DaemonRouter;
+use crate::rpc_router::{DaemonRouter, DaemonWiring};
 use crate::rpc_server::{
-    DaemonRpcState, ListenerStartMode, LocalRpcListener, RestartRequest,
-    start_local_rpc_listener_with_token,
+    ListenerStartMode, LocalRpcListener, RestartRequest, start_local_rpc_listener_with_token,
 };
 use crate::runtime_bot_push::RuntimeStateBotPushSource;
 use crate::runtime_supervisor::{RuntimeSupervisor, RuntimeSupervisorConfig};
@@ -103,14 +102,14 @@ pub struct RunningDaemon {
     pub holder: HolderRecord,
     pub core_config: CoreConfig,
     pub supervision: SupervisionRegistry,
-    pub relay_state: RelayState,
+    relay_state: RelayState,
     pub streams: TerminalStreamManager,
     pub agents: AgentProjectionManager,
     pub inbox: InboxService,
     pub notifications: NotificationsManager,
     pub workspace_replica: WorkspaceReplicaManager,
-    pub runtime: RuntimeSupervisor,
-    pub cloud_host: CloudHostReporter,
+    runtime: RuntimeSupervisor,
+    pub(crate) cloud_host: CloudHostReporter,
     state_dir: PathBuf,
     daemon_token: CancellationToken,
     loopback_token: CancellationToken,
@@ -127,18 +126,21 @@ pub struct RunningDaemon {
 impl RunningDaemon {
     /// Returns a clone of the process-root [`CancellationToken`] (`daemon_token -> subsystem_token
     /// -> session_token -> rpc_call_token`).
-    pub fn daemon_token(&self) -> CancellationToken {
+    #[cfg(test)]
+    pub(crate) fn daemon_token(&self) -> CancellationToken {
         self.daemon_token.clone()
     }
 
     /// Returns a clone of the process-root [`TaskTracker`] owning daemon listener, gateway, and
     /// Relay tasks.
-    pub fn task_tracker(&self) -> TaskTracker {
+    #[cfg(test)]
+    pub(crate) fn task_tracker(&self) -> TaskTracker {
         self.tracker.clone()
     }
 
     /// Returns the shared [`DaemonRouter`] mounted by this daemon.
-    pub fn router(&self) -> Arc<DaemonRouter> {
+    #[cfg(test)]
+    pub(crate) fn router(&self) -> Arc<DaemonRouter> {
         Arc::clone(&self.router)
     }
 
@@ -148,7 +150,7 @@ impl RunningDaemon {
     }
 
     /// Waits for an incoming planned restart RPC request (`TerminalService/PrepareRestart`).
-    pub async fn recv_restart_request(&mut self) -> Option<RestartRequest> {
+    pub(crate) async fn recv_restart_request(&mut self) -> Option<RestartRequest> {
         self.restart_rx.recv().await
     }
 
@@ -306,6 +308,21 @@ impl RunningDaemon {
         Ok(response)
     }
 
+    /// Current Relay health snapshot (host status).
+    pub fn relay_health(&self) -> sigo_protocol::environment::v1::RelayHealthState {
+        self.relay_state.get()
+    }
+
+    /// Number of successful Relay (re)connections since startup (host status).
+    pub fn relay_reconnect_count(&self) -> u64 {
+        self.relay_state.reconnect_count()
+    }
+
+    /// PID of the on-demand Runtime child, if running (host status).
+    pub fn runtime_active_pid(&self) -> Option<u32> {
+        self.runtime.active_pid()
+    }
+
     /// Triggers graceful shutdown, cancels the root daemon token, waits for all tracked tasks and
     /// listeners to exit, closes streams, and releases the instance lock.
     pub async fn stop(mut self) {
@@ -363,7 +380,7 @@ impl IntoDomainError for RestartError {
 }
 
 /// Outcome of attempting to start the Host daemon.
-pub enum StartOutcome {
+pub enum DaemonRestartOutcome {
     Started(Box<RunningDaemon>),
     AlreadyRunning(HolderRecord),
     Failed {
@@ -382,7 +399,7 @@ pub enum StartOutcome {
 /// 5. Binds the lightweight `127.0.0.1` loopback HTTP listener.
 /// 6. Records `daemon-health.json` = `serving` (in managed mode) and spawns supervised non-core
 ///    modules in the background.
-pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
+pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
     // 0. Load and unlink any planned-restart handoff envelope.
     let handoff = options
         .handoff_path
@@ -392,14 +409,14 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     // 1. Single-instance lock (core invariant).
     let instance_lock = match InstanceLock::acquire(&options.state_dir, &options.host) {
         Ok(AcquireOutcome::Acquired(lock)) => lock,
-        Ok(AcquireOutcome::Held(holder)) => return StartOutcome::AlreadyRunning(holder),
+        Ok(AcquireOutcome::Held(holder)) => return DaemonRestartOutcome::AlreadyRunning(holder),
         Err(err) => {
             let code = if err.is_corrupt() {
                 "store_corrupt"
             } else {
                 "lock_failed"
             };
-            return StartOutcome::Failed {
+            return DaemonRestartOutcome::Failed {
                 code,
                 message: err.to_string(),
                 exit_class: DaemonExitClass::RestartableFailure,
@@ -472,12 +489,13 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     );
     let (layout, terminal_directory, worktree) =
         crate::workbench_wiring::build_managers(workbench_config, &streams);
-    let runtime = RuntimeSupervisor::new(
+    let runtime = RuntimeSupervisor::with_live_preview_access(
         RuntimeSupervisorConfig::from_env(
             options.state_dir.clone(),
             streams.local_environment_id(),
         ),
         supervision.clone(),
+        access.clone(),
     );
     notifications.set_bot_push_source(Arc::new(RuntimeStateBotPushSource::new(runtime.clone())));
     {
@@ -525,7 +543,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             Err(err) => {
                 let mut lock = instance_lock;
                 lock.release();
-                return StartOutcome::Failed {
+                return DaemonRestartOutcome::Failed {
                     code: "loopback_bind_failed",
                     message: format!("Could not bind loopback listener: {err}"),
                     exit_class: DaemonExitClass::RestartableFailure,
@@ -564,7 +582,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         crate::files_wiring::resolve_environment_id(&options.state_dir, &streams),
         tracker.clone(),
     );
-    let rpc_state = Arc::new(DaemonRpcState {
+    let rpc_state = Arc::new(DaemonWiring {
         state_dir: options.state_dir.clone(),
         app_version: options.app_version.clone(),
         host: holder.host.clone(),
@@ -572,7 +590,6 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         started_at_ms: holder.started_at,
         features,
         workbench_origin: owner_info.origin.clone(),
-        core_config: options.core_config.clone(),
         relay_state: relay_state.clone(),
         supervision: supervision.clone(),
         access,
@@ -616,7 +633,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
             tracker.wait().await;
             let mut lock = instance_lock;
             lock.release();
-            return StartOutcome::Failed {
+            return DaemonRestartOutcome::Failed {
                 code: "socket_bind_failed",
                 message: format!("Could not bind native Unix socket: {err}"),
                 exit_class: DaemonExitClass::RestartableFailure,
@@ -647,7 +664,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
     workspace_replica.resume_pending_outboxes_at_boot();
     runtime.reconcile_startup_demand();
     cloud_host.spawn(shutdown_rx.clone());
-    crate::explainer_follow_ups::spawn(Arc::clone(&rpc_state), shutdown_rx);
+    crate::explainer_follow_ups::spawn(&tracker, rpc_state.explainer_deps(), shutdown_rx);
     spawn_relay_supervisor_tracked(
         Arc::clone(&router),
         RelayTimingConfig::default(),
@@ -666,7 +683,7 @@ pub async fn start_daemon(options: DaemonOptions) -> StartOutcome {
         "Host daemon started"
     );
     tracing::info!("Listening at {}", owner_info.origin);
-    StartOutcome::Started(Box::new(RunningDaemon {
+    DaemonRestartOutcome::Started(Box::new(RunningDaemon {
         origin: owner_info.origin,
         workbench_url,
         socket_path,

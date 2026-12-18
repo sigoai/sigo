@@ -20,10 +20,10 @@ use sigo_service_client::explainer_delivery::FollowUpResponder;
 use sigo_types::error::codes;
 use tokio::sync::{Semaphore, watch};
 
+use crate::explainer_follow_ups::ExplainerDeps;
 use crate::explainer_follow_ups::{probe_responder, save_authorization};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, TrustedRelayCtx, WorkbenchCtx};
-use crate::rpc_server::DaemonRpcState;
 use sigo_access::SessionCaller;
 use sigo_files::FilesError;
 use sigo_host_core::explainer_sources::{
@@ -85,7 +85,7 @@ async fn read_layout_value(
 }
 
 async fn run_cancellable<T, F>(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     caller: &SessionCaller,
     ctx: &sigo_rpc::RpcContext,
     operation_id: &str,
@@ -130,12 +130,12 @@ const DEADLINE: Duration = Duration::from_secs(10);
 /// Generated `sigo.files.v1.SourceComparisonService` implementation mounted on `DaemonRouter`
 /// (ADR-0081).
 pub struct SourceComparison {
-    state: Arc<DaemonRpcState>,
+    state: Arc<ExplainerDeps>,
     limit: Arc<Semaphore>,
 }
 
 impl SourceComparison {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+    pub fn new(state: Arc<ExplainerDeps>) -> Self {
         Self {
             state,
             limit: Arc::new(Semaphore::new(2)),
@@ -491,7 +491,7 @@ fn merge_authorization_checkouts(
 }
 
 async fn authorization_checkouts(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<Vec<(String, PathBuf)>, FilesError> {
     let mut cores = state.streams.live_core_sessions().await;
@@ -570,7 +570,7 @@ fn files_error(err: SourceError) -> FilesError {
 }
 
 async fn checkouts(
-    state: &DaemonRpcState,
+    state: &ExplainerDeps,
     origin: &SourceOrigin,
     cancel: &mut watch::Receiver<bool>,
 ) -> Vec<PathBuf> {
@@ -690,7 +690,7 @@ mod tests {
             PathBuf::from("/tmp").join(format!("sigo-auth-followup-{}", uuid::Uuid::new_v4()));
         let state_dir = base.join("state");
         ensure_private_socket_dir(&state_dir).unwrap();
-        let state = crate::test_support::make_test_rpc_state(&state_dir);
+        let state = crate::test_support::make_test_wiring(&state_dir);
         assert!(!state.allow_remote_writes);
 
         let router = DaemonRouter::new(Arc::clone(&state));

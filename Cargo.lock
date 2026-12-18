@@ -798,6 +798,7 @@ dependencies = [
  "sha2",
  "thiserror",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -2373,6 +2374,7 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "tokio",
+ "tokio-util",
  "zeroize",
 ]
 
@@ -2405,6 +2407,7 @@ dependencies = [
  "sigo-workspace-replica",
  "thiserror",
  "tokio",
+ "tokio-util",
  "unicode-width 0.2.3",
  "url",
  "uuid",
@@ -2811,6 +2814,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-tungstenite",
+ "tokio-util",
  "url",
  "uuid",
  "webpki-roots",

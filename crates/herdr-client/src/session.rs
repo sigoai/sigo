@@ -39,6 +39,7 @@ use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, Interest};
 use tokio::net::UnixStream;
 use tokio::sync::{Mutex, Notify, Semaphore, mpsc, oneshot, watch};
+use tokio_util::task::TaskTracker;
 
 pub const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 pub const DEFAULT_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(3);
@@ -613,6 +614,7 @@ struct CoreSessionInner {
     active_probe: ActiveProbeSlot,
     heartbeat_tx: tokio::sync::broadcast::Sender<HeartbeatEvent>,
     started_at: Instant,
+    tasks: TaskTracker,
 }
 
 impl CoreSession {
@@ -821,10 +823,11 @@ impl CoreSession {
             active_probe: Mutex::new(None),
             heartbeat_tx,
             started_at: Instant::now(),
+            tasks: TaskTracker::new(),
         });
 
         let driver_inner = Arc::clone(&inner);
-        tokio::spawn(async move {
+        inner.tasks.spawn(async move {
             run_driver(
                 driver_inner,
                 stream,
@@ -839,12 +842,14 @@ impl CoreSession {
             .await;
         });
 
-        let session = Self { inner };
+        let session = Self {
+            inner: Arc::clone(&inner),
+        };
         if let Some(idle_interval) = options.idle_heartbeat
             && !idle_interval.is_zero()
         {
             let hb_session = session.clone();
-            tokio::spawn(async move {
+            inner.tasks.spawn(async move {
                 run_idle_heartbeat(hb_session, idle_interval).await;
             });
         }

@@ -37,9 +37,10 @@ use sigo_types::sync::MutexExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Mutex as AsyncMutex, watch};
+use tokio_util::task::TaskTracker;
 
 use crate::rpc_auth::{DaemonAuthorizer, WorkbenchCtx};
-use crate::rpc_server::DaemonRpcState;
+use crate::runtime_supervisor::RuntimeSupervisor;
 use sigo_access::{AccessManager, DeviceTrust, SessionCaller};
 
 /// Relay control-frame prefix for incoming Remote Live Preview requests (matches `@sigo/cloud-environments/contract`).
@@ -116,11 +117,7 @@ pub struct PreviewProxyResponse {
 
 #[derive(Debug, Clone)]
 pub struct IssuePreviewGrantInput {
-    pub proof_id: String,
-    pub bot_id: String,
-    pub title: String,
     pub target_url: String,
-    pub actor_id: String,
     /// Present for Relay Trusted devices so device revocation immediately invalidates grants/sessions.
     pub device_id: Option<String>,
 }
@@ -175,6 +172,7 @@ struct IsolatedListenerHandle {
     origin: String,
     close_tx: watch::Sender<bool>,
     task: tokio::task::JoinHandle<()>,
+    _tasks: TaskTracker,
 }
 
 struct BrokerState {
@@ -191,6 +189,7 @@ struct BrokerState {
 pub struct LivePreviewBroker {
     state: Arc<Mutex<BrokerState>>,
     listener: Arc<AsyncMutex<Option<IsolatedListenerHandle>>>,
+    access: Option<AccessManager>,
 }
 
 impl Default for LivePreviewBroker {
@@ -201,19 +200,26 @@ impl Default for LivePreviewBroker {
 
 impl LivePreviewBroker {
     pub fn new() -> Self {
-        Self::with_ttls(DEFAULT_GRANT_TTL_MS, DEFAULT_SESSION_TTL_MS)
+        Self::with_dependencies(None)
     }
 
-    pub fn with_ttls(grant_ttl_ms: i64, session_ttl_ms: i64) -> Self {
+    /// Builds a broker whose isolated preview origin and Relay tunnel validate device trust
+    /// against the constructor-injected access manager.
+    pub fn with_access(access: AccessManager) -> Self {
+        Self::with_dependencies(Some(access))
+    }
+
+    fn with_dependencies(access: Option<AccessManager>) -> Self {
         Self {
             state: Arc::new(Mutex::new(BrokerState {
                 grants: HashMap::new(),
                 sessions: HashMap::new(),
                 isolated_origin: None,
-                grant_ttl_ms,
-                session_ttl_ms,
+                grant_ttl_ms: DEFAULT_GRANT_TTL_MS,
+                session_ttl_ms: DEFAULT_SESSION_TTL_MS,
             })),
             listener: Arc::new(AsyncMutex::new(None)),
+            access,
         }
     }
 
@@ -223,10 +229,7 @@ impl LivePreviewBroker {
     }
 
     /// Lazily binds and starts the dedicated isolated `127.0.0.1:0` preview HTTP server.
-    pub async fn start_isolated_server(
-        &self,
-        access: Option<AccessManager>,
-    ) -> std::io::Result<String> {
+    pub async fn start_isolated_server(&self) -> std::io::Result<String> {
         let mut guard = self.listener.lock().await;
         if let Some(ref existing) = *guard {
             return Ok(existing.origin.clone());
@@ -238,7 +241,9 @@ impl LivePreviewBroker {
         let (close_tx, mut close_rx) = watch::channel(false);
 
         let broker = self.clone();
-        let task = tokio::spawn(async move {
+        let tasks = TaskTracker::new();
+        let loop_tasks = tasks.clone();
+        let task = tasks.spawn(async move {
             loop {
                 tokio::select! {
                     accepted = tcp.accept() => {
@@ -246,9 +251,8 @@ impl LivePreviewBroker {
                             break;
                         };
                         let broker_conn = broker.clone();
-                        let access_conn = access.clone();
-                        tokio::spawn(async move {
-                            let _ = handle_isolated_connection(stream, port, broker_conn, access_conn).await;
+                        loop_tasks.spawn(async move {
+                            let _ = handle_isolated_connection(stream, port, broker_conn).await;
                         });
                     }
                     _ = close_rx.wait_for(|&v| v) => break,
@@ -261,6 +265,7 @@ impl LivePreviewBroker {
             origin: origin.clone(),
             close_tx,
             task,
+            _tasks: tasks,
         });
         Ok(origin)
     }
@@ -300,6 +305,7 @@ impl LivePreviewBroker {
     }
 
     /// True while any unexpired grant or session exists.
+    #[cfg(test)]
     pub fn has_active_sessions(&self) -> bool {
         let mut st = self.state.lock_unpoisoned();
         prune_expired(&mut st, SystemClock.now().0);
@@ -322,7 +328,6 @@ impl LivePreviewBroker {
         stream: &mut TcpStream,
         method: &str,
         raw_target: &str,
-        access: Option<AccessManager>,
     ) -> std::io::Result<()> {
         let (path_only, query_with_q) = split_path_and_query(raw_target);
         if path_only == "/preview/redeem" {
@@ -332,7 +337,7 @@ impl LivePreviewBroker {
             }
             let isolated = match self.isolated_origin() {
                 Some(origin) => origin,
-                None => match self.start_isolated_server(access).await {
+                None => match self.start_isolated_server().await {
                     Ok(origin) => origin,
                     Err(_) => {
                         let outcome = json_error_outcome(503, "preview_unavailable", &[]);
@@ -367,7 +372,6 @@ impl LivePreviewBroker {
     pub async fn handle_tunneled_request(
         &self,
         request: PreviewProxyRequest,
-        access: Option<&AccessManager>,
     ) -> PreviewProxyResponse {
         if request.request_id.is_empty()
             || request.request_id.len() > 128
@@ -391,7 +395,6 @@ impl LivePreviewBroker {
                 request.cookie.as_ref().map(SecretString::expose_secret),
                 request.accept.as_deref(),
                 MAX_TUNNELED_PREVIEW_BODY_BYTES,
-                access,
             )
             .await;
 
@@ -411,7 +414,6 @@ impl LivePreviewBroker {
         cookie: Option<&str>,
         accept: Option<&str>,
         max_body_bytes: usize,
-        access: Option<&AccessManager>,
     ) -> PreviewOutcome {
         if raw_target.contains('\r') || raw_target.contains('\n') || raw_target.contains('\0') {
             return json_error_outcome(400, "invalid_request", &[]);
@@ -422,7 +424,7 @@ impl LivePreviewBroker {
             if method != "GET" {
                 return json_error_outcome(405, "method_not_allowed", &[("Allow", "GET")]);
             }
-            return self.process_redeem(query_with_q, access);
+            return self.process_redeem(query_with_q, self.access.as_ref());
         }
 
         if let Some(rest) = path_only.strip_prefix(PROXY_PATH_PREFIX) {
@@ -430,7 +432,7 @@ impl LivePreviewBroker {
                 Some(idx) => (&rest[..idx], &rest[idx..]),
                 None => (rest, "/"),
             };
-            let Some(target) = self.authorize(session_id, cookie, access) else {
+            let Some(target) = self.authorize(session_id, cookie, self.access.as_ref()) else {
                 return json_error_outcome(401, "preview_auth_required", &[]);
             };
             if method != "GET" && method != "HEAD" {
@@ -592,12 +594,18 @@ impl LivePreviewBroker {
 
 /// Generated `sigo.bots.v1.LivePreviewService` implementation mounted directly on
 /// `sigo-daemon`'s global `DaemonRouter` under `AUTH_POLICY_WORKBENCH` (ADR-0081).
+/// Constructor-injected dependencies of the `LivePreviewService` implementation.
+#[derive(Clone)]
+pub struct LivePreviewDeps {
+    pub runtime: RuntimeSupervisor,
+}
+
 pub struct LivePreview {
-    state: Arc<DaemonRpcState>,
+    state: Arc<LivePreviewDeps>,
 }
 
 impl LivePreview {
-    pub fn new(state: Arc<DaemonRpcState>) -> Self {
+    pub fn new(state: Arc<LivePreviewDeps>) -> Self {
         Self { state }
     }
 }
@@ -647,7 +655,7 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
 }
 
 async fn execute_open_or_wake_preview(
-    state: &DaemonRpcState,
+    state: &LivePreviewDeps,
     caller: &WorkbenchCtx,
     bot_id: String,
     proof_id: String,
@@ -676,34 +684,23 @@ async fn execute_open_or_wake_preview(
     let target_url = prep.target_url.unwrap_or_default();
     let title = prep.title.unwrap_or_else(|| "Live preview".to_owned());
     let resolved_proof_id = prep.proof_id.unwrap_or(proof_id);
-    let resolved_bot_id = prep.bot_id.unwrap_or(bot_id);
+    let _ = prep.bot_id.unwrap_or(bot_id);
 
     // Only start the dedicated isolated loopback listener for Local callers (Remote Trusted devices
     // load via Relay's `/v1/environments/:id/preview/*` tunnel and never touch loopback).
-    let (actor_id, device_id) = match caller.caller() {
+    let device_id = match caller.caller() {
         SessionCaller::Local(_) => {
-            let _ = state
-                .runtime
-                .live_preview()
-                .start_isolated_server(Some(state.access.clone()))
-                .await;
-            ("local-owner".to_owned(), None)
+            let _ = state.runtime.live_preview().start_isolated_server().await;
+            None
         }
-        SessionCaller::Relay(ctx) => (
-            format!("device:{}", ctx.device_id),
-            Some(ctx.device_id.to_string()),
-        ),
+        SessionCaller::Relay(ctx) => Some(ctx.device_id.to_string()),
     };
 
     let Some(grant) = state
         .runtime
         .live_preview()
         .issue_grant(IssuePreviewGrantInput {
-            proof_id: resolved_proof_id.clone(),
-            bot_id: resolved_bot_id,
-            title: title.clone(),
             target_url,
-            actor_id,
             device_id,
         })
     else {
@@ -788,7 +785,6 @@ async fn handle_isolated_connection(
     mut stream: TcpStream,
     port: u16,
     broker: LivePreviewBroker,
-    access: Option<AccessManager>,
 ) -> std::io::Result<()> {
     let Some(req) = read_http_head(&mut stream).await? else {
         return Ok(());
@@ -810,7 +806,6 @@ async fn handle_isolated_connection(
             req.header("cookie"),
             req.header("accept"),
             MAX_DIRECT_PREVIEW_BODY_BYTES,
-            access.as_ref(),
         )
         .await;
     write_outcome(&mut stream, &outcome).await
@@ -1427,11 +1422,7 @@ mod tests {
 
         let grant = broker
             .issue_grant(IssuePreviewGrantInput {
-                proof_id: "proof_1".to_owned(),
-                bot_id: "bot_1".to_owned(),
-                title: "Preview".to_owned(),
                 target_url,
-                actor_id: "device:dev-1".to_owned(),
                 device_id: Some("dev-1".to_owned()),
             })
             .expect("valid loopback grant");
@@ -1439,16 +1430,13 @@ mod tests {
 
         // 1. First redeem succeeds via tunneled Relay request and returns 302 + scoped HttpOnly cookie.
         let redeem = broker
-            .handle_tunneled_request(
-                PreviewProxyRequest {
-                    request_id: "req-1".to_owned(),
-                    method: "GET".to_owned(),
-                    path: grant.redeem_path.expose_secret().to_owned(),
-                    cookie: None,
-                    accept: None,
-                },
-                None,
-            )
+            .handle_tunneled_request(PreviewProxyRequest {
+                request_id: "req-1".to_owned(),
+                method: "GET".to_owned(),
+                path: grant.redeem_path.expose_secret().to_owned(),
+                cookie: None,
+                accept: None,
+            })
             .await;
         assert_eq!(redeem.status, 302);
         let location = redeem.headers.get("Location").expect("Location header");
@@ -1460,46 +1448,37 @@ mod tests {
 
         // 2. Replaying the single-use grant fails closed with 403.
         let replay = broker
-            .handle_tunneled_request(
-                PreviewProxyRequest {
-                    request_id: "req-2".to_owned(),
-                    method: "GET".to_owned(),
-                    path: grant.redeem_path.expose_secret().to_owned(),
-                    cookie: None,
-                    accept: None,
-                },
-                None,
-            )
+            .handle_tunneled_request(PreviewProxyRequest {
+                request_id: "req-2".to_owned(),
+                method: "GET".to_owned(),
+                path: grant.redeem_path.expose_secret().to_owned(),
+                cookie: None,
+                accept: None,
+            })
             .await;
         assert_eq!(replay.status, 403);
 
         // 3. Unauthenticated request to /preview/app/* fails closed with 401.
         let unauth = broker
-            .handle_tunneled_request(
-                PreviewProxyRequest {
-                    request_id: "req-3".to_owned(),
-                    method: "GET".to_owned(),
-                    path: location.clone(),
-                    cookie: None,
-                    accept: None,
-                },
-                None,
-            )
+            .handle_tunneled_request(PreviewProxyRequest {
+                request_id: "req-3".to_owned(),
+                method: "GET".to_owned(),
+                path: location.clone(),
+                cookie: None,
+                accept: None,
+            })
             .await;
         assert_eq!(unauth.status, 401);
 
         // 4. Authenticated request proxies chunked body and enforces sandbox CSP & strips upstream overrides.
         let proxied = broker
-            .handle_tunneled_request(
-                PreviewProxyRequest {
-                    request_id: "req-4".to_owned(),
-                    method: "GET".to_owned(),
-                    path: location.clone(),
-                    cookie: Some(cookie_pair.clone().into()),
-                    accept: Some("text/html".to_owned()),
-                },
-                None,
-            )
+            .handle_tunneled_request(PreviewProxyRequest {
+                request_id: "req-4".to_owned(),
+                method: "GET".to_owned(),
+                path: location.clone(),
+                cookie: Some(cookie_pair.clone().into()),
+                accept: Some("text/html".to_owned()),
+            })
             .await;
         assert_eq!(proxied.status, 200);
         assert_eq!(
@@ -1523,16 +1502,13 @@ mod tests {
         // 5. Revoking the device immediately invalidates its active preview session!
         broker.revoke_device("dev-1");
         let after_revoke = broker
-            .handle_tunneled_request(
-                PreviewProxyRequest {
-                    request_id: "req-5".to_owned(),
-                    method: "GET".to_owned(),
-                    path: location.clone(),
-                    cookie: Some(cookie_pair.into()),
-                    accept: None,
-                },
-                None,
-            )
+            .handle_tunneled_request(PreviewProxyRequest {
+                request_id: "req-5".to_owned(),
+                method: "GET".to_owned(),
+                path: location.clone(),
+                cookie: Some(cookie_pair.into()),
+                accept: None,
+            })
             .await;
         assert_eq!(after_revoke.status, 401);
         assert!(!broker.has_active_sessions());
@@ -1548,16 +1524,12 @@ mod tests {
         let (target_url, upstream_task) = spawn_mock_upstream(upstream_resp).await;
 
         let broker = LivePreviewBroker::new();
-        let origin = broker.start_isolated_server(None).await.unwrap();
+        let origin = broker.start_isolated_server().await.unwrap();
         let port: u16 = origin.rsplit(':').next().unwrap().parse().unwrap();
 
         let grant = broker
             .issue_grant(IssuePreviewGrantInput {
-                proof_id: "proof_2".to_owned(),
-                bot_id: "bot_1".to_owned(),
-                title: "Local".to_owned(),
                 target_url,
-                actor_id: "local-owner".to_owned(),
                 device_id: None,
             })
             .unwrap();

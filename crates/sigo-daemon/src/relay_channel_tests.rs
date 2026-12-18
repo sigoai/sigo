@@ -11,6 +11,13 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
+use crate::core_probe::CoreConfig;
+use crate::daemon::{DaemonOptions, DaemonRestartOutcome, start_daemon};
+use crate::relay_link::read_environment_snapshot;
+use crate::relay_responder::{
+    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL,
+    load_or_rotate_channel_keys, relay_data_channel_to_carrier,
+};
 use serde::Deserialize;
 use sigo_channel::carrier::{
     BoxFuture, CarrierCloser, CarrierParts, CarrierReceiver, CarrierSender,
@@ -19,15 +26,8 @@ use sigo_channel::crypto::AwsLcDeviceSigner;
 use sigo_channel::error::{HandshakeError, MuxError};
 use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
 use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
-use sigo_daemon::core_probe::CoreConfig;
-use sigo_daemon::daemon::{DaemonOptions, StartOutcome, start_daemon};
-use sigo_daemon::loopback::{issue_local_owner_token, read_local_owner_info};
-use sigo_daemon::relay_link::read_environment_snapshot;
-use sigo_daemon::relay_responder::{
-    LOCAL_CHANNEL_FRAME_BYTES, LOCAL_CHANNEL_PATH, LOCAL_CHANNEL_PROTOCOL,
-    load_or_rotate_channel_keys, relay_data_channel_to_carrier,
-};
 use sigo_host_core::{EnvironmentStore, LocalDaemonClient, ensure_private_socket_dir};
+use sigo_host_core::{issue_local_owner_token, read_local_owner_info};
 use sigo_protocol::environment::v1::environment_service;
 use sigo_protocol::environment::v1::{
     CoreSourceKind, HelloRequest, HelloResponse, PingRequest, PingResponse, RelayHealthState,
@@ -204,7 +204,7 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
     })
     .await
     {
-        StartOutcome::Started(d) => d,
+        DaemonRestartOutcome::Started(d) => d,
         _ => panic!("expected daemon to start"),
     };
 
@@ -233,10 +233,8 @@ async fn local_channel_websocket_serves_ping_and_hello_and_rejects_bad_auth_or_o
 
     // Redeem a single-use Local owner token via POST /api/local/session for the HttpOnly cookie.
     let session_cookie = {
-        let token = issue_local_owner_token(
-            owner.secret.expose_secret(),
-            sigo_daemon::clock::now_ms_u64(),
-        );
+        let token =
+            issue_local_owner_token(owner.secret.expose_secret(), crate::clock::now_ms_u64());
         let body = format!(r#"{{"token":"{}"}}"#, token.expose_secret());
         let mut s = TcpStream::connect(&host_port).await.unwrap();
         let req = format!(
@@ -508,12 +506,12 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     })
     .await
     {
-        StartOutcome::Started(d) => d,
+        DaemonRestartOutcome::Started(d) => d,
         _ => panic!("expected daemon to start"),
     };
 
     let deadline = Instant::now() + Duration::from_secs(10);
-    while daemon.relay_state.get() != RelayHealthState::Connected {
+    while daemon.relay_health() != RelayHealthState::Connected {
         assert!(
             Instant::now() < deadline,
             "timed out waiting for Relay Connected"
@@ -666,7 +664,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     //    Gate: p95 <= 1500 ms.
     let mut samples_ms: Vec<f64> = Vec::with_capacity(15);
     for _ in 0..15 {
-        let before_count = daemon.relay_state.reconnect_count();
+        let before_count = daemon.relay_reconnect_count();
         let start = Instant::now();
         // Force Relay to drop our current Host daemon socket (simulating network change / sleep tear-down)
         // by superseding it with a brief probe host connection that immediately closes.
@@ -681,8 +679,8 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         let _ = disruptor.close().await;
 
         let wait_deadline = Instant::now() + Duration::from_secs(5);
-        while daemon.relay_state.reconnect_count() <= before_count
-            || daemon.relay_state.get() != RelayHealthState::Connected
+        while daemon.relay_reconnect_count() <= before_count
+            || daemon.relay_health() != RelayHealthState::Connected
         {
             assert!(
                 Instant::now() < wait_deadline,
@@ -715,7 +713,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         .await
         .unwrap();
     let unlink_deadline = Instant::now() + Duration::from_secs(10);
-    while daemon.relay_state.get() != RelayHealthState::Unconfigured {
+    while daemon.relay_health() != RelayHealthState::Unconfigured {
         assert!(
             Instant::now() < unlink_deadline,
             "daemon did not transition to Unconfigured after remote unlink"

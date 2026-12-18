@@ -51,9 +51,9 @@ use std::time::Instant;
 use sigo_cli::codes::{ErrorCode, ExitCode};
 use sigo_cli::output::{CliError, OutputWriter};
 use sigo_cli::{ChatInvocation, ProcessCommandRunner};
-use sigo_daemon::daemon::ReplicaCredentialProvider;
-use sigo_daemon::foreground::{
-    ForegroundFailureKind, ForegroundOutput, ForegroundReadyRecord, run_foreground,
+use sigo_daemon::{
+    ForegroundFailureKind, ForegroundOutput, ForegroundReadyRecord, ReplicaCredentialProvider,
+    run_foreground,
 };
 
 /// Bridges [`sigo_daemon::foreground`] onto the CLI JSON/human error and output contract.
@@ -82,7 +82,7 @@ impl ForegroundOutput for ForegroundAdapter<'_, '_> {
         sigo_cli::update::maybe_register_remote_updater(state_dir)
     }
 
-    fn degraded_probe(&self) -> sigo_daemon::foreground::DegradedProbe {
+    fn degraded_probe(&self) -> sigo_daemon::DegradedProbe {
         Arc::new(sigo_runtime::connector_degradations)
     }
 

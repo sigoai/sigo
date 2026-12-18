@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD as BASE64_STANDARD, URL_SAFE_NO_PAD};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use prost::Message as _;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -25,7 +25,7 @@ use sigo_channel::handshake::{
     StaticEnvironmentKey,
 };
 use sigo_channel::limits::POINT_SIZE;
-use sigo_channel::session::{KeepaliveConfig, MuxSession, SessionOptions, SessionRole};
+use sigo_channel::session::{KeepaliveConfig, MuxSession, SessionOptions};
 use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 use sigo_protocol::terminals::v1::{InboxCursor, StreamInboxRequest, inbox_service};
 use sigo_rpc::decode_open_header;
@@ -36,9 +36,7 @@ use sigo_service_client::signing::{ChannelKeyCertificate, EnvironmentSigner, ran
 use sigo_types::id::DeviceId;
 use sigo_types::sync::MutexExt;
 use sigo_types::time::{Clock, SystemClock};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -47,14 +45,16 @@ use sigo_access::{
     is_valid_token,
 };
 
+#[cfg(test)]
 use crate::peer::PeerCredentials;
 use crate::rpc_router::DaemonRouter;
 
-pub const CHANNEL_KEY_ROTATE_BEFORE_MS: i64 = 86_400_000;
+#[cfg(test)]
 pub const LOCAL_CHANNEL_PATH: &str = "/api/channel/local";
+#[cfg(test)]
 pub const LOCAL_CHANNEL_PROTOCOL: &str = "sigo-local-channel-v2";
+#[cfg(test)]
 pub const LOCAL_CHANNEL_FRAME_BYTES: usize = 65_536;
-const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
 /// ASN.1 DER SubjectPublicKeyInfo header for an uncompressed 65-byte P-256 public point.
 const P256_SPKI_HEADER: [u8; 26] = [
@@ -92,6 +92,7 @@ pub fn identify_channel_device(point: &[u8; POINT_SIZE]) -> String {
 
 /// Why this Computer's channel keys could not be loaded or rotated.
 #[derive(Debug, thiserror::Error)]
+#[allow(dead_code)]
 pub enum ChannelKeyError {
     #[error(transparent)]
     Store(#[from] EnvironmentStoreError),
@@ -344,6 +345,7 @@ fn decode_early_inbox_request(payload: &[u8]) -> Option<Option<InboxCursor>> {
 /// - Protobuf RPC streams (`EnvironmentService/{Hello,Ping}`, `DeviceAccessService/*`,
 ///   `OwnerAccessService/*` [rejected `owner_only`], `EnvironmentStreamService/StreamEnvironment`,
 ///   `WorkbenchService/GetCatalog`, and Runtime services for trusted devices).
+#[cfg(test)]
 pub async fn accept_relay_channel(
     carrier: CarrierParts,
     router: Arc<DaemonRouter>,
@@ -383,7 +385,7 @@ pub async fn accept_relay_channel_with_token(
     identity: Arc<EnvironmentSigner>,
     session_token: CancellationToken,
 ) {
-    let rpc_state = Arc::clone(router.state());
+    let rpc_state = Arc::clone(router.host());
     let key_set =
         match load_or_rotate_channel_keys(&rpc_state.state_dir, &environment_id, &identity) {
             Ok(set) => set,
@@ -609,7 +611,7 @@ async fn serve_relay_mux_session(
     session_token: CancellationToken,
     session_tracker: TaskTracker,
 ) {
-    let rpc_state = Arc::clone(router.state());
+    let rpc_state = Arc::clone(router.host());
     let dispatch_caller = Arc::new(SessionCaller::Relay(Arc::clone(&relay_ctx)));
 
     let mut active_revocation_rx = revocation_rx_rx.borrow().clone();
@@ -715,6 +717,7 @@ async fn serve_relay_mux_session(
 /// Shared mux stream dispatcher for Relay Noise NK sessions and `/api/channel/local` plaintext sessions.
 ///
 /// Uses a dedicated tracked task per stream (never cancelling `MuxStream::recv()` in `tokio::select!`).
+#[cfg(test)]
 pub async fn serve_mux_session(
     session: MuxSession,
     router: Arc<DaemonRouter>,
@@ -742,6 +745,7 @@ pub async fn serve_mux_session(
 
 /// Variant of [`serve_mux_session`] bound to `session_token` (`subsystem_token -> session_token ->
 /// rpc_call_token`) running every stream inside an owned [`TaskTracker`].
+#[cfg(test)]
 pub async fn serve_mux_session_with_token(
     session: MuxSession,
     router: Arc<DaemonRouter>,
@@ -790,449 +794,6 @@ pub async fn serve_mux_session_with_token(
     session_tracker.wait().await;
 }
 
-/// Upgrades a loopback HTTP WebSocket request on `/api/channel/local` (subprotocol
-/// `sigo-local-channel-v2`) into a plaintext `MuxSession::open_local` supporting
-/// Local owner Protobuf RPCs (`EnvironmentService/*`, `TerminalService/*`, etc.).
-pub async fn handle_local_channel_upgrade(
-    mut stream: TcpStream,
-    raw_request: &str,
-    expected_host: &str,
-    expected_secret: &str,
-    router: Arc<DaemonRouter>,
-    shutdown: watch::Receiver<bool>,
-) -> std::io::Result<()> {
-    let mut lines = raw_request.lines();
-    let request_line = lines.next().unwrap_or("");
-    let target = request_line.split_whitespace().nth(1).unwrap_or("");
-
-    let mut ws_key: Option<String> = None;
-    let mut has_protocol = false;
-    let mut origin_ok = true;
-    let mut authorized = query_token_matches(target, expected_secret);
-
-    for line in lines {
-        if line.is_empty() {
-            break;
-        }
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        let val = value.trim();
-        if name.eq_ignore_ascii_case("sec-websocket-key") {
-            ws_key = Some(val.to_owned());
-        } else if name.eq_ignore_ascii_case("sec-websocket-protocol") {
-            if val.split(',').any(|p| p.trim() == LOCAL_CHANNEL_PROTOCOL) {
-                has_protocol = true;
-            }
-        } else if name.eq_ignore_ascii_case("origin") {
-            let expected_ip = format!("http://{expected_host}");
-            let expected_localhost = expected_host
-                .strip_prefix("127.0.0.1:")
-                .map(|port| format!("http://localhost:{port}"));
-            origin_ok = val == expected_ip || expected_localhost.as_deref() == Some(val);
-        } else if name.eq_ignore_ascii_case("authorization") {
-            if let Some(token) = val.strip_prefix("Bearer ")
-                && constant_time_eq(token.trim().as_bytes(), expected_secret.as_bytes())
-            {
-                authorized = true;
-            }
-        } else if name.eq_ignore_ascii_case("cookie") {
-            for cookie in val.split(';') {
-                if let Some((ck, cv)) = cookie.trim().split_once('=')
-                    && (ck == "sigo_local_session" || ck == "sigo_owner")
-                    && constant_time_eq(cv.trim().as_bytes(), expected_secret.as_bytes())
-                {
-                    authorized = true;
-                }
-            }
-        }
-    }
-
-    if !origin_ok {
-        return write_http_error(&mut stream, "403 Forbidden", b"Invalid Origin.").await;
-    }
-    if !authorized {
-        return write_http_error(
-            &mut stream,
-            "401 Unauthorized",
-            b"Local owner session required.",
-        )
-        .await;
-    }
-    let Some(ws_key) = ws_key.filter(|k| !k.is_empty()) else {
-        return write_http_error(
-            &mut stream,
-            "400 Bad Request",
-            b"Missing Sec-WebSocket-Key.",
-        )
-        .await;
-    };
-    if !has_protocol {
-        return write_http_error(
-            &mut stream,
-            "426 Upgrade Required",
-            b"Missing sigo-local-channel-v2 subprotocol.",
-        )
-        .await;
-    }
-
-    let accept = websocket_accept_key(&ws_key);
-    let response = format!(
-        "HTTP/1.1 101 Switching Protocols\r\n\
-         Upgrade: websocket\r\n\
-         Connection: Upgrade\r\n\
-         Sec-WebSocket-Accept: {accept}\r\n\
-         Sec-WebSocket-Protocol: {LOCAL_CHANNEL_PROTOCOL}\r\n\r\n"
-    );
-    stream.write_all(response.as_bytes()).await?;
-    stream.flush().await?;
-
-    let ws_tracker = TaskTracker::new();
-    let Ok(carrier) = local_ws_carrier(stream, &ws_tracker) else {
-        ws_tracker.close();
-        ws_tracker.wait().await;
-        return Ok(());
-    };
-    let session =
-        MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
-    let local_owner = PeerCredentials::loopback_owner(0);
-    serve_mux_session(session, router, local_owner, shutdown).await;
-    ws_tracker.close();
-    ws_tracker.wait().await;
-    Ok(())
-}
-
-fn query_token_matches(target: &str, expected_secret: &str) -> bool {
-    let Some((_, query)) = target.split_once('?') else {
-        return false;
-    };
-    for pair in query.split('&') {
-        if let Some((k, v)) = pair.split_once('=')
-            && k == "token"
-            && constant_time_eq(v.as_bytes(), expected_secret.as_bytes())
-        {
-            return true;
-        }
-    }
-    false
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (&x, &y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
-async fn write_http_error(
-    stream: &mut TcpStream,
-    status: &str,
-    body: &[u8],
-) -> std::io::Result<()> {
-    let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        body.len()
-    );
-    stream.write_all(header.as_bytes()).await?;
-    stream.write_all(body).await?;
-    stream.flush().await
-}
-
-/// Pure-Rust RFC 3174 SHA-1 used solely for the RFC 6455 `Sec-WebSocket-Accept` handshake header.
-fn websocket_accept_key(client_key: &str) -> String {
-    let mut input = Vec::with_capacity(client_key.len() + WS_GUID.len());
-    input.extend_from_slice(client_key.as_bytes());
-    input.extend_from_slice(WS_GUID.as_bytes());
-    let digest = sha1_digest(&input);
-    BASE64_STANDARD.encode(digest)
-}
-
-fn sha1_digest(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
-    let bit_len = (data.len() as u64) * 8;
-    let mut padded = data.to_vec();
-    padded.push(0x80);
-    while (padded.len() % 64) != 56 {
-        padded.push(0);
-    }
-    padded.extend_from_slice(&bit_len.to_be_bytes());
-
-    for chunk in padded.as_chunks::<64>().0 {
-        let mut w = [0u32; 80];
-        for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                chunk[i * 4],
-                chunk[i * 4 + 1],
-                chunk[i * 4 + 2],
-                chunk[i * 4 + 3],
-            ]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e] = h;
-        for (i, &word) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5A827999u32),
-                20..=39 => (b ^ c ^ d, 0x6ED9EBA1u32),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1BBCDCu32),
-                _ => (b ^ c ^ d, 0xCA62C1D6u32),
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(word);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-    }
-
-    let mut out = [0u8; 20];
-    for (i, word) in h.iter().enumerate() {
-        out[i * 4..i * 4 + 4].copy_from_slice(&word.to_be_bytes());
-    }
-    out
-}
-
-/// Minimal RFC 6455 binary WebSocket frame carrier for `/api/channel/local` (server-side: masked inbound, unmasked outbound).
-fn local_ws_carrier(stream: TcpStream, tracker: &TaskTracker) -> Result<CarrierParts, MuxError> {
-    let (mut reader, mut writer) = stream.into_split();
-    let closer = CarrierCloser::new();
-    let (out_tx, mut out_rx) = mpsc::channel::<Vec<u8>>(64);
-    let (in_tx, in_rx) = mpsc::channel::<Vec<u8>>(64);
-
-    // Writer task (server sends unmasked binary/pong/close frames).
-    let w_closer = closer.clone();
-    tracker.spawn(async move {
-        loop {
-            tokio::select! {
-                maybe = out_rx.recv() => {
-                    let Some(frame) = maybe else {
-                        break;
-                    };
-                    if writer.write_all(&frame).await.is_err() || writer.flush().await.is_err() {
-                        w_closer.close("local websocket write failed");
-                        break;
-                    }
-                }
-                _ = w_closer.closed() => {
-                    let _ = writer.write_all(&[0x88, 0x00]).await;
-                    let _ = writer.flush().await;
-                    break;
-                }
-            }
-        }
-    });
-
-    // Reader task (client-to-server frames MUST be masked per RFC 6455 §5.1).
-    let r_closer = closer.clone();
-    let pong_tx = out_tx.clone();
-    tracker.spawn(async move {
-        let mut fragmented: Option<Vec<u8>> = None;
-        loop {
-            let mut hdr = [0u8; 2];
-            let read_ok = tokio::select! {
-                biased;
-                _ = r_closer.closed() => false,
-                res = reader.read_exact(&mut hdr) => res.is_ok(),
-            };
-            if !read_ok {
-                r_closer.close("local websocket closed");
-                break;
-            }
-            let fin = (hdr[0] & 0x80) != 0;
-            let opcode = hdr[0] & 0x0f;
-            let masked = (hdr[1] & 0x80) != 0;
-            let len_code = hdr[1] & 0x7f;
-            if !masked {
-                r_closer.close("unmasked client websocket frame");
-                break;
-            }
-            let payload_len: usize = match len_code {
-                0..=125 => usize::from(len_code),
-                126 => {
-                    let mut ext = [0u8; 2];
-                    if reader.read_exact(&mut ext).await.is_err() {
-                        r_closer.close("truncated websocket frame length");
-                        break;
-                    }
-                    usize::from(u16::from_be_bytes(ext))
-                }
-                // 127; the 7-bit mask above leaves no larger value.
-                _ => {
-                    let mut ext = [0u8; 8];
-                    if reader.read_exact(&mut ext).await.is_err() {
-                        r_closer.close("truncated websocket frame length");
-                        break;
-                    }
-                    let wide = u64::from_be_bytes(ext);
-                    match usize::try_from(wide) {
-                        Ok(v) => v,
-                        Err(_) => {
-                            r_closer.close("websocket frame length overflow");
-                            break;
-                        }
-                    }
-                }
-            };
-            if payload_len > LOCAL_CHANNEL_FRAME_BYTES {
-                r_closer.close("local websocket frame exceeds limit");
-                break;
-            }
-            let mut mask = [0u8; 4];
-            if reader.read_exact(&mut mask).await.is_err() {
-                r_closer.close("truncated websocket mask");
-                break;
-            }
-            let mut payload = vec![0u8; payload_len];
-            if reader.read_exact(&mut payload).await.is_err() {
-                r_closer.close("truncated websocket payload");
-                break;
-            }
-            for (i, byte) in payload.iter_mut().enumerate() {
-                *byte ^= mask[i % 4];
-            }
-
-            match opcode {
-                0x8 => {
-                    r_closer.close("local websocket closed by peer");
-                    break;
-                }
-                0x9 => {
-                    let pong = encode_ws_server_frame(0xA, &payload);
-                    let _ = pong_tx.try_send(pong);
-                }
-                0xA => {}
-                0x2 => {
-                    if fin {
-                        if in_tx.send(payload).await.is_err() {
-                            break;
-                        }
-                    } else {
-                        fragmented = Some(payload);
-                    }
-                }
-                0x0 => {
-                    let Some(ref mut buf) = fragmented else {
-                        r_closer.close("unexpected websocket continuation");
-                        break;
-                    };
-                    if buf.len().saturating_add(payload.len()) > LOCAL_CHANNEL_FRAME_BYTES {
-                        r_closer.close("local websocket message exceeds limit");
-                        break;
-                    }
-                    buf.extend_from_slice(&payload);
-                    if fin {
-                        let complete = fragmented.take().unwrap_or_default();
-                        if in_tx.send(complete).await.is_err() {
-                            break;
-                        }
-                    }
-                }
-                _ => {
-                    r_closer.close("unsupported websocket opcode");
-                    break;
-                }
-            }
-        }
-    });
-
-    struct LocalWsSender {
-        tx: mpsc::Sender<Vec<u8>>,
-        closer: CarrierCloser,
-    }
-    impl CarrierSender for LocalWsSender {
-        fn max_frame_size(&self) -> usize {
-            LOCAL_CHANNEL_FRAME_BYTES
-        }
-        fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
-            Box::pin(async move {
-                if let Some(reason) = self.closer.closed_reason() {
-                    return Err(MuxError::SessionClosed(reason));
-                }
-                if frame.is_empty() || frame.len() > LOCAL_CHANNEL_FRAME_BYTES {
-                    return Err(MuxError::InvalidCarrierFrame);
-                }
-                let encoded = encode_ws_server_frame(0x2, &frame);
-                self.tx.send(encoded).await.map_err(|_| {
-                    MuxError::SessionClosed(
-                        self.closer
-                            .closed_reason()
-                            .unwrap_or_else(|| "local websocket closed".to_owned()),
-                    )
-                })
-            })
-        }
-    }
-
-    struct LocalWsReceiver {
-        rx: mpsc::Receiver<Vec<u8>>,
-        closer: CarrierCloser,
-    }
-    impl CarrierReceiver for LocalWsReceiver {
-        fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
-            Box::pin(async move {
-                if let Some(reason) = self.closer.closed_reason() {
-                    return Err(MuxError::SessionClosed(reason));
-                }
-                tokio::select! {
-                    maybe = self.rx.recv() => maybe.ok_or_else(|| {
-                        MuxError::SessionClosed(
-                            self.closer
-                                .closed_reason()
-                                .unwrap_or_else(|| "local websocket closed".to_owned()),
-                        )
-                    }),
-                    reason = self.closer.closed() => Err(MuxError::SessionClosed(reason)),
-                }
-            })
-        }
-    }
-
-    CarrierParts::new(
-        LOCAL_CHANNEL_FRAME_BYTES,
-        Box::new(LocalWsSender {
-            tx: out_tx,
-            closer: closer.clone(),
-        }),
-        Box::new(LocalWsReceiver {
-            rx: in_rx,
-            closer: closer.clone(),
-        }),
-        closer,
-    )
-}
-
-fn encode_ws_server_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(payload.len() + 10);
-    out.push(0x80 | (opcode & 0x0f));
-    if payload.len() < 126 {
-        out.push(payload.len() as u8);
-    } else if payload.len() <= u16::MAX as usize {
-        out.push(126);
-        out.extend_from_slice(&(payload.len() as u16).to_be_bytes());
-    } else {
-        out.push(127);
-        out.extend_from_slice(&(payload.len() as u64).to_be_bytes());
-    }
-    out.extend_from_slice(payload);
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1243,6 +804,7 @@ mod tests {
     use sigo_channel::crypto::{AwsLcDeviceSigner, DeviceSigner};
     use sigo_channel::handshake::{EnvironmentKey, InitiatorConfig};
     use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
+    use sigo_channel::session::SessionRole;
     use sigo_protocol::access::v1::{device_access_service, owner_access_service};
     use sigo_protocol::environment::v1::{
         HelloRequest, HelloResponse, PingRequest, PingResponse, StatusRequest, StatusResponse,
@@ -1255,7 +817,7 @@ mod tests {
     use crate::access_ports::daemon_access;
     use crate::core_probe::CoreConfig;
     use crate::relay_link::RelayState;
-    use crate::rpc_server::DaemonRpcState;
+    use crate::rpc_router::{DaemonRouter, DaemonWiring};
     use crate::streams::TerminalStreamManager;
     use sigo_access::{DeviceId, TicketRedemptionOutcome};
     use sigo_host_core::{SupervisionRegistry, ensure_private_socket_dir};
@@ -1278,15 +840,6 @@ mod tests {
             .public_point_from_scalar(scalar.expose_secret())
             .unwrap();
         assert_eq!(derived.as_slice(), signer.public_key_bytes());
-    }
-
-    #[test]
-    fn websocket_accept_key_matches_rfc6455_vector() {
-        // RFC 6455 §1.3 test vector
-        assert_eq!(
-            websocket_accept_key("dGhlIHNhbXBsZSBub25jZQ=="),
-            "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
-        );
     }
 
     #[tokio::test]
@@ -1325,7 +878,7 @@ mod tests {
         );
         let (layout, terminal_directory, worktree) =
             crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonRpcState {
+        let rpc_state = Arc::new(DaemonWiring {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
@@ -1333,7 +886,6 @@ mod tests {
             started_at_ms: 1000,
             features: vec!["diagnostics".to_owned()],
             workbench_origin: "http://127.0.0.1:1".to_owned(),
-            core_config,
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access: access_mgr,
@@ -1502,7 +1054,7 @@ mod tests {
         );
         let (layout, terminal_directory, worktree) =
             crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonRpcState {
+        let rpc_state = Arc::new(DaemonWiring {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
@@ -1510,7 +1062,6 @@ mod tests {
             started_at_ms: 1000,
             features: vec!["access".to_owned()],
             workbench_origin: "http://127.0.0.1:1".to_owned(),
-            core_config,
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access: access.clone(),
@@ -1643,7 +1194,7 @@ mod tests {
         );
         let (layout, terminal_directory, worktree) =
             crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonRpcState {
+        let rpc_state = Arc::new(DaemonWiring {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
@@ -1651,7 +1202,6 @@ mod tests {
             started_at_ms: 1000,
             features: vec!["access".to_owned()],
             workbench_origin: "http://127.0.0.1:1".to_owned(),
-            core_config,
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access: access.clone(),
@@ -1842,7 +1392,7 @@ mod tests {
         );
         let (layout, terminal_directory, worktree) =
             crate::workbench_wiring::build_managers(wb_config, &streams);
-        let rpc_state = Arc::new(DaemonRpcState {
+        let rpc_state = Arc::new(DaemonWiring {
             state_dir: state_dir.clone(),
             app_version: "0.1.0".to_owned(),
             host: "cli".to_owned(),
@@ -1850,7 +1400,6 @@ mod tests {
             started_at_ms: 1000,
             features: vec!["access".to_owned()],
             workbench_origin: "http://127.0.0.1:1".to_owned(),
-            core_config,
             relay_state: RelayState::new(),
             supervision: SupervisionRegistry::new(),
             access: access.clone(),

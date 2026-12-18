@@ -7,7 +7,7 @@ use crate::session::{AttachFrame, CoreSession, CoreTerminalChannel};
 use crate::types::{Display, Terminal, TerminalAttachParams};
 use std::time::Duration;
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
+use tokio::task::JoinSet;
 
 pub const DEFAULT_GRID_POLL_INITIAL: Duration = Duration::from_secs(1);
 pub const DEFAULT_GRID_POLL_MAX: Duration = Duration::from_secs(3);
@@ -50,7 +50,7 @@ pub struct TerminalViewer {
     channel: CoreTerminalChannel,
     pending_resize: Option<Grid>,
     poll_rx: Option<mpsc::UnboundedReceiver<Grid>>,
-    poll_task: Option<JoinHandle<()>>,
+    poll_set: Option<JoinSet<()>>,
     has_grid: bool,
     active: bool,
 }
@@ -92,13 +92,14 @@ impl TerminalViewer {
             None
         };
 
-        let (pending_resize, poll_rx, poll_task, has_grid) = if tracks_grid {
+        let (pending_resize, poll_rx, poll_set, has_grid) = if tracks_grid {
             let (tx, rx) = mpsc::unbounded_channel();
             let poll_session = session.clone();
             let initial_grid = attached_grid;
             let initial_interval = options.poll_initial_interval.max(Duration::from_millis(1));
             let max_interval = options.poll_max_interval.max(initial_interval);
-            let task = tokio::spawn(async move {
+            let mut set = JoinSet::new();
+            set.spawn(async move {
                 poll_terminal_grid_loop(
                     poll_session,
                     address,
@@ -109,7 +110,7 @@ impl TerminalViewer {
                 )
                 .await;
             });
-            (attached_grid, Some(rx), Some(task), attached_grid.is_some())
+            (attached_grid, Some(rx), Some(set), attached_grid.is_some())
         } else {
             (None, None, None, false)
         };
@@ -118,7 +119,7 @@ impl TerminalViewer {
             channel,
             pending_resize,
             poll_rx,
-            poll_task,
+            poll_set,
             has_grid,
             active: false,
         })
@@ -151,7 +152,7 @@ impl TerminalViewer {
             channel,
             pending_resize: None,
             poll_rx: None,
-            poll_task: None,
+            poll_set: None,
             has_grid: true,
             active: true,
         })
@@ -247,8 +248,8 @@ impl TerminalViewer {
     }
 
     pub fn close(&mut self) {
-        if let Some(task) = self.poll_task.take() {
-            task.abort();
+        if let Some(mut set) = self.poll_set.take() {
+            set.abort_all();
         }
         self.poll_rx = None;
         self.channel.close();
