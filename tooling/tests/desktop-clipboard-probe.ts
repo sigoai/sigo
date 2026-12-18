@@ -16,7 +16,8 @@ export async function traceNativeMenuCommands(app: Awaited<ReturnType<typeof lau
     const trace: unknown[] = [];
     Reflect.set(globalThis, "nativeMenuTrace", trace);
     const started = Date.now();
-    const log = (entry: Record<string, unknown>) => trace.push({ t: Date.now() - started, ...entry });
+    const log = (entry: Record<string, unknown>) =>
+      trace.push({ t: Date.now() - started, ...entry });
     const contents = BrowserWindow.getAllWindows()[0]?.webContents;
     if (contents) {
       const send = contents.send.bind(contents);
