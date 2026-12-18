@@ -444,7 +444,10 @@ test("opens the Account's private Explainers through the Desktop proxy @desktop"
     await expect(panel.getByRole("button", { name: "Copy link" })).toBeVisible();
     await expect(window.getByRole("button", { name: "Payments Share" })).toBeVisible();
     await captureSharing(window, "DeskExplainerShare", "workspace");
-    await panel.getByRole("switch", { name: "Share with Payments" }).press("Enter");
+    const shareSwitch = panel.getByRole("switch", { name: "Share with Payments" });
+    await expect(shareSwitch).toBeEnabled();
+    await shareSwitch.press("Enter");
+    await expect(panel.getByRole("button", { name: "Stop sharing" })).toBeVisible();
     await panel.getByRole("button", { name: "Stop sharing" }).press("Enter");
     await expect(window.getByRole("button", { name: "Only you Share" })).toBeVisible();
     await window.getByRole("button", { name: "Discussion, 0 follow-ups" }).press("Enter");

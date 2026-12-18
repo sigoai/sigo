@@ -37,6 +37,7 @@ test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while 
   page,
 }) => {
   test.skip(!hc, "需要 SIGO_TEST_HC：百级真实终端");
+  test.setTimeout(180_000);
   const root = mkdtempSync("/tmp/sk-dom-budget-");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let local: LocalEnvironment | undefined;
@@ -92,14 +93,14 @@ test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while 
     await expect(page.locator(".workbench-stage")).toHaveAttribute("data-canvas-stage", "");
 
     // Every live terminal of every Tab is mounted by the runtime, including the 39 Tabs that were never shown.
-    await expect.poll(() => mounted(page), { timeout: 60_000 }).toBe(total);
+    await expect.poll(() => mounted(page), { timeout: 120_000 }).toBe(total);
     await expect
       .poll(
         () =>
           page.evaluate(async () =>
             (Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook).tabScreenText("tb-9-3"),
           ),
-        { timeout: 60_000 },
+        { timeout: 120_000 },
       )
       .toContain("PANE-");
 

@@ -183,9 +183,9 @@ test("Web: the notice is centered beside the sidebar and fits a narrow window in
   await cards(page).first().getByRole("button", { name: "Pane menu" }).click();
   await page.getByRole("menuitem", { name: /Close pane/ }).click();
   await expect(notice(page)).toBeVisible();
-  await evidence(page, "web-narrow-dark");
   const box = await notice(page).boundingBox();
   expect(box?.width).toBeLessThanOrEqual(390);
+  await evidence(page, "web-narrow-dark");
   expect(Math.abs((await center()) - 195)).toBeLessThan(4);
 });
 
