@@ -750,6 +750,180 @@ pub struct ActivationOutcome {
     pub new_pid: Option<u32>,
 }
 
+/// Narrow host port used to roll back a failed candidate activation against the filesystem,
+/// process table, and `EnvironmentService/Hello` health probe. Production uses the real host;
+/// virtual-time simulations inject an in-memory fake with zero real subprocesses.
+pub trait ActivationRollbackPorts {
+    fn remove_handoff(&self);
+    fn record_failure_health(&self, candidate_version: &str, reason: &str);
+    fn swap_current_link(&self, target_rel: &str);
+    fn remove_current_link(&self);
+    fn candidate_exists(&self, executable: &Path) -> bool;
+    fn old_still_serving(&self, old_pid: u32) -> Pin<Box<dyn Future<Output = bool> + Send>>;
+    fn terminate_candidate(&self, pid: u32) -> Pin<Box<dyn Future<Output = ()> + Send>>;
+    fn wait_process_exit(&self, pid: u32) -> Pin<Box<dyn Future<Output = ()> + Send>>;
+    fn spawn_previous(
+        &self,
+        executable: &Path,
+        state_dir: &Path,
+        port: Option<u16>,
+    ) -> Result<u32, std::io::Error>;
+    fn wait_for_healthy(
+        &self,
+        old_pid: u32,
+        expected_pid: u32,
+        expected_version: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send>>;
+}
+
+struct RealRollbackPorts<'a> {
+    tx: &'a RuntimeStoreTransaction,
+    state_dir: &'a Path,
+    options: &'a CutoverOptions,
+}
+
+impl ActivationRollbackPorts for RealRollbackPorts<'_> {
+    fn remove_handoff(&self) {
+        let _ = fs::remove_file(self.state_dir.join(HANDOFF_STATE_FILE));
+    }
+
+    fn record_failure_health(&self, candidate_version: &str, reason: &str) {
+        let _ = record_startup_failure(
+            self.state_dir,
+            candidate_version,
+            Some("upgrade_candidate_unhealthy"),
+            reason,
+            SystemClock.now().0,
+        );
+    }
+
+    fn swap_current_link(&self, target_rel: &str) {
+        let _ = self.tx.swap_current_link(target_rel);
+    }
+
+    fn remove_current_link(&self) {
+        let _ = fs::remove_file(self.tx.current_link_path());
+    }
+
+    fn candidate_exists(&self, executable: &Path) -> bool {
+        executable.is_file()
+    }
+
+    fn old_still_serving(&self, old_pid: u32) -> Pin<Box<dyn Future<Output = bool> + Send>> {
+        let state_dir = self.state_dir.to_path_buf();
+        Box::pin(async move {
+            is_process_alive(old_pid)
+                && probe_daemon_hello(&state_dir, Duration::from_millis(400))
+                    .await
+                    .is_ok()
+        })
+    }
+
+    fn terminate_candidate(&self, pid: u32) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        Box::pin(terminate_process_if_alive(pid))
+    }
+
+    fn wait_process_exit(&self, pid: u32) -> Pin<Box<dyn Future<Output = ()> + Send>> {
+        Box::pin(async move {
+            wait_for_process_exit(pid, Duration::from_secs(3)).await;
+        })
+    }
+
+    fn spawn_previous(
+        &self,
+        executable: &Path,
+        state_dir: &Path,
+        port: Option<u16>,
+    ) -> Result<u32, std::io::Error> {
+        spawn_daemon_process(executable, state_dir, port)
+    }
+
+    fn wait_for_healthy(
+        &self,
+        old_pid: u32,
+        expected_pid: u32,
+        expected_version: Option<String>,
+    ) -> Pin<Box<dyn Future<Output = bool> + Send>> {
+        let state_dir = self.state_dir.to_path_buf();
+        let timeout = self.options.health_timeout;
+        Box::pin(async move {
+            wait_for_healthy_daemon(
+                &state_dir,
+                old_pid,
+                Some(expected_pid),
+                expected_version.as_deref(),
+                timeout,
+            )
+            .await
+            .is_ok()
+        })
+    }
+}
+
+/// Deterministic rollback after a failed candidate activation (ADR-0068):
+/// 1. remove stale `handoff.pb`,
+/// 2. record `daemon-health.json` with `upgrade_candidate_unhealthy`,
+/// 3. restore the previous `current` link (or remove it when none existed),
+/// 4. keep a still-serving old daemon, otherwise wait for exit and relaunch the previous executable
+///    (or fallback executable).
+#[allow(clippy::too_many_arguments)]
+pub async fn rollback_failed_activation<P: ActivationRollbackPorts>(
+    ports: &P,
+    state_dir: &Path,
+    candidate_version: &str,
+    previous_rel: Option<&str>,
+    previous_exe: Option<&Path>,
+    fallback_previous_executable: Option<&Path>,
+    previous_port: Option<u16>,
+    old_pid: u32,
+    failed_candidate_pid: Option<u32>,
+    failure_reason: String,
+) -> UpdateError {
+    let previous_version = previous_rel
+        .and_then(|rel| rel.strip_prefix("versions/"))
+        .map(str::to_owned);
+
+    if let Some(pid) = failed_candidate_pid {
+        ports.terminate_candidate(pid).await;
+    }
+    ports.remove_handoff();
+    ports.record_failure_health(candidate_version, &failure_reason);
+
+    if let Some(prev_rel) = previous_rel {
+        ports.swap_current_link(prev_rel);
+        let old_still_serving = ports.old_still_serving(old_pid).await;
+        if !old_still_serving {
+            ports.wait_process_exit(old_pid).await;
+            if let Some(prev_exe) = previous_exe
+                && ports.candidate_exists(prev_exe)
+                && let Ok(restored_pid) = ports.spawn_previous(prev_exe, state_dir, previous_port)
+            {
+                let _ = ports
+                    .wait_for_healthy(0, restored_pid, previous_version.clone())
+                    .await;
+            }
+        }
+    } else {
+        ports.remove_current_link();
+        let old_still_serving = ports.old_still_serving(old_pid).await;
+        if !old_still_serving
+            && let Some(fallback_exe) = fallback_previous_executable
+            && ports.candidate_exists(fallback_exe)
+        {
+            ports.wait_process_exit(old_pid).await;
+            if let Ok(restored_pid) = ports.spawn_previous(fallback_exe, state_dir, previous_port) {
+                let _ = ports.wait_for_healthy(0, restored_pid, None).await;
+            }
+        }
+    }
+
+    UpdateError::CutoverFailed {
+        candidate: candidate_version.to_owned(),
+        rolled_back_to: previous_version,
+        detail: failure_reason,
+    }
+}
+
 /// Activates a staged candidate release (`versions/<candidate_version>`).
 ///
 /// - When no CLI-hosted daemon is serving, atomically switches `current` and returns `active: false`.
@@ -787,9 +961,6 @@ pub async fn activate_staged_candidate(
         .and_then(|info| url::Url::parse(&info.origin).ok())
         .and_then(|u| u.port())
         .filter(|&p| p > 0);
-    let previous_version = previous_rel
-        .and_then(|rel| rel.strip_prefix("versions/"))
-        .map(str::to_owned);
     let previous_exe = previous_rel.map(|rel| tx.root().join(rel).join("sigo"));
 
     // 1. Atomically point `current` at the candidate before invoking seamless handoff.
@@ -798,7 +969,7 @@ pub async fn activate_staged_candidate(
     // 2. Ask the serving Host daemon to hand off listener + herdr-core fds + rings to candidate.
     let restart_res = request_daemon_prepare_restart(state_dir, &candidate_exe).await;
 
-    let failure_reason = match restart_res {
+    let (failure_reason, failed_candidate_pid) = match restart_res {
         Ok(new_pid) => {
             match wait_for_healthy_daemon(
                 state_dir,
@@ -815,82 +986,31 @@ pub async fn activate_staged_candidate(
                         new_pid: Some(serving_pid),
                     });
                 }
-                Err(reason) => {
-                    terminate_process_if_alive(new_pid).await;
-                    reason
-                }
+                Err(reason) => (reason.to_string(), Some(new_pid)),
             }
         }
-        Err(reason) => reason,
+        Err(reason) => (reason.to_string(), None),
     };
 
-    let failure_reason = failure_reason.to_string();
-
     // 3. Candidate failed! Record failure health state and roll back automatically (ADR-0068).
-    let _ = fs::remove_file(state_dir.join(HANDOFF_STATE_FILE));
-    let _ = record_startup_failure(
+    let ports = RealRollbackPorts {
+        tx,
+        state_dir,
+        options,
+    };
+    Err(rollback_failed_activation(
+        &ports,
         state_dir,
         candidate_version,
-        Some("upgrade_candidate_unhealthy"),
-        &failure_reason,
-        SystemClock.now().0,
-    );
-
-    if let (Some(prev_rel), Some(prev_exe)) = (previous_rel, previous_exe.as_deref()) {
-        let _ = tx.swap_current_link(prev_rel);
-
-        // If the old daemon is still serving cleanly (e.g. PrepareRestart rejected before handoff),
-        // keep it running; otherwise wait for it to finish exiting and start previous_exe cleanly.
-        let old_still_serving = is_process_alive(old_pid)
-            && probe_daemon_hello(state_dir, Duration::from_millis(400))
-                .await
-                .is_ok();
-        if !old_still_serving {
-            wait_for_process_exit(old_pid, Duration::from_secs(3)).await;
-            if prev_exe.is_file()
-                && let Ok(restored_pid) = spawn_daemon_process(prev_exe, state_dir, previous_port)
-            {
-                let _ = wait_for_healthy_daemon(
-                    state_dir,
-                    0,
-                    Some(restored_pid),
-                    previous_version.as_deref(),
-                    options.health_timeout,
-                )
-                .await;
-            }
-        }
-    } else {
-        // No previous `current` symlink existed; remove the newly installed symlink so the runtime
-        // store never stays pointed at an unhealthy candidate, and restore fallback_previous_executable.
-        let _ = fs::remove_file(tx.current_link_path());
-        let old_still_serving = is_process_alive(old_pid)
-            && probe_daemon_hello(state_dir, Duration::from_millis(400))
-                .await
-                .is_ok();
-        if !old_still_serving
-            && let Some(fallback_exe) = options.fallback_previous_executable.as_deref()
-            && fallback_exe.is_file()
-        {
-            wait_for_process_exit(old_pid, Duration::from_secs(3)).await;
-            if let Ok(restored_pid) = spawn_daemon_process(fallback_exe, state_dir, previous_port) {
-                let _ = wait_for_healthy_daemon(
-                    state_dir,
-                    0,
-                    Some(restored_pid),
-                    None,
-                    options.health_timeout,
-                )
-                .await;
-            }
-        }
-    }
-
-    Err(UpdateError::CutoverFailed {
-        candidate: candidate_version.to_owned(),
-        rolled_back_to: previous_version,
-        detail: failure_reason,
-    })
+        previous_rel,
+        previous_exe.as_deref(),
+        options.fallback_previous_executable.as_deref(),
+        previous_port,
+        old_pid,
+        failed_candidate_pid,
+        failure_reason,
+    )
+    .await)
 }
 
 /// Stages and rehearses a verified release archive under the exclusive runtime store lock without

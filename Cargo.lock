@@ -2468,6 +2468,7 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "herdr-client",
+ "proptest",
  "prost",
  "rusqlite",
  "serde",

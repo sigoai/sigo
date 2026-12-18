@@ -80,7 +80,7 @@ impl IsolatedHc {
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         while !socket_path.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::yield_now();
         }
         socket_path.exists().then_some(Self {
             hc_bin,
@@ -309,7 +309,7 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
         if target_ref.is_some() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::task::yield_now().await;
     }
     let reference = target_ref.expect("cat-lat terminal present");
 
@@ -532,7 +532,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
         if target_ref.is_some() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::task::yield_now().await;
     }
     let reference = target_ref.expect("seq-ring terminal present");
 
@@ -595,8 +595,7 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
         .and_then(|s| s.trim_end_matches('\r').parse().ok())
         .expect("emitter PID");
 
-    // Disconnect briefly while output continues, then resume from saved cursor.
-    tokio::time::sleep(Duration::from_millis(200)).await;
+    // Disconnect while output continues, then resume from saved cursor and keep reading.
     {
         let stream = client.open_terminal_records_stream().unwrap();
         let mut decoder = RecordDecoder::downstream();
@@ -670,7 +669,46 @@ async fn same_daemon_resume_is_lossless_and_ring_overflow_sets_snapshot_true() {
 
     // Now overflow the 256 KiB ring while disconnected and verify snapshot=true fallback!
     signal_process(pid, Signal::User1).unwrap();
-    tokio::time::sleep(Duration::from_millis(600)).await;
+    {
+        // Observe the burst to completion on a separate mount while `cursor` stays disconnected.
+        let observer = client.open_terminal_records_stream().unwrap();
+        let mut observer_decoder = RecordDecoder::downstream();
+        let mut burst_seen = Vec::new();
+        let observer_deadline = Instant::now() + Duration::from_secs(5);
+        while !String::from_utf8_lossy(&burst_seen).contains("BURST_DONE")
+            && Instant::now() < observer_deadline
+        {
+            let raw = observer.recv().await.unwrap().unwrap();
+            for rec in observer_decoder.push(&raw).unwrap() {
+                match rec {
+                    DownstreamRecord::Hello { .. } => {
+                        observer
+                            .send(
+                                encode_upstream(&UpstreamRecord::Mount {
+                                    mount_id: 1,
+                                    visible: true,
+                                    screen_only: false,
+                                    reference: reference.clone(),
+                                    mode: MountMode::Resume(None),
+                                })
+                                .unwrap(),
+                            )
+                            .await
+                            .unwrap();
+                    }
+                    DownstreamRecord::Output { data, .. } => {
+                        burst_seen.extend_from_slice(&data);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert!(
+            String::from_utf8_lossy(&burst_seen).contains("BURST_DONE"),
+            "burst producer must finish before overflow resume check"
+        );
+        observer.close();
+    }
 
     let stream = client.open_terminal_records_stream().unwrap();
     let mut decoder = RecordDecoder::downstream();

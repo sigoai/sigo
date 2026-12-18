@@ -65,7 +65,9 @@ sigo-platform = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+proptest.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 sigo-platform = { workspace = true, features = ["test-support"] }

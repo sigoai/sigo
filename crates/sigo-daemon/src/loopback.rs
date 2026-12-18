@@ -74,7 +74,8 @@ pub struct BoundLoopback {
 /// Live handle to a running loopback gateway; call `stop()` to remove `local-credential.json`.
 pub struct RunningLoopback {
     auth: Arc<LocalOwnerAuth>,
-    subsystem_token: CancellationToken,
+    accept_token: CancellationToken,
+    sessions_token: CancellationToken,
     tracker: TaskTracker,
 }
 
@@ -82,12 +83,18 @@ impl RunningLoopback {
     /// Cancels the loopback subsystem token and closes Local owner auth, removing
     /// `local-credential.json` (while preserving `local-owner.key`).
     pub fn stop(&self) {
-        self.subsystem_token.cancel();
+        self.accept_token.cancel();
+        self.sessions_token.cancel();
         self.auth.close();
     }
 
-    /// Stops the loopback accept loop and waits for the `TcpListener` and all active loopback
-    /// connections/sessions to exit so a handed-off replacement daemon can rebind cleanly.
+    /// Phase 1: stops accepting new loopback connections without cancelling in-flight sessions.
+    pub fn stop_admission(&self) {
+        self.accept_token.cancel();
+        self.tracker.close();
+    }
+
+    /// Phase 2/3: cancels sessions, drops the `TcpListener`, and waits for all loopback tasks.
     pub async fn stop_and_wait(self) {
         self.stop();
         self.tracker.close();
@@ -155,7 +162,10 @@ impl BoundLoopback {
 
         let listener = self.listener;
         let tracker = TaskTracker::new();
-        let loop_token = subsystem_token.clone();
+        let accept_token = subsystem_token.child_token();
+        let sessions_token = subsystem_token.child_token();
+        let loop_token = accept_token.clone();
+        let loop_sessions = sessions_token.clone();
         let loop_tracker = tracker.clone();
         let loop_parent = parent_tracker.clone();
         tracker.spawn(parent_tracker.track_future(async move {
@@ -168,7 +178,7 @@ impl BoundLoopback {
                             break;
                         };
                         let conn_ctx = Arc::clone(&ctx);
-                        let session_token = loop_token.child_token();
+                        let session_token = loop_sessions.child_token();
                         loop_tracker.spawn(loop_parent.track_future(async move {
                             let _ = handle_connection(stream, conn_ctx, session_token).await;
                         }));
@@ -179,7 +189,8 @@ impl BoundLoopback {
 
         RunningLoopback {
             auth,
-            subsystem_token,
+            accept_token,
+            sessions_token,
             tracker,
         }
     }

@@ -121,12 +121,14 @@ struct StreamState {
     failure: Option<MuxError>,
     cancel_tx: watch::Sender<bool>,
     finished_tx: watch::Sender<bool>,
+    close_sent_tx: watch::Sender<bool>,
 }
 
 impl StreamState {
     fn new(id: u32, options: StreamOptions, opened: bool, max_incoming_bytes: usize) -> Self {
         let (cancel_tx, _) = watch::channel(false);
         let (finished_tx, _) = watch::channel(false);
+        let (close_sent_tx, _) = watch::channel(false);
         Self {
             id,
             options,
@@ -144,6 +146,7 @@ impl StreamState {
             failure: None,
             cancel_tx,
             finished_tx,
+            close_sent_tx,
         }
     }
 
@@ -293,6 +296,7 @@ impl SessionState {
             if let Some(reader) = stream.reader.take() {
                 let _ = reader.send(Err(err));
             }
+            let _ = stream.close_sent_tx.send(true);
             let _ = stream.finished_tx.send(true);
         }
     }
@@ -303,6 +307,7 @@ impl SessionState {
             .get(&id)
             .is_some_and(|s| s.received_close && s.sent_close && s.incoming.is_none());
         if should_retire && let Some(stream) = self.remove_stream(id) {
+            let _ = stream.close_sent_tx.send(true);
             let _ = stream.finished_tx.send(true);
         }
     }
@@ -663,6 +668,9 @@ impl MuxSession {
                             }
                         }
                         if sent_close {
+                            if let Some(stream) = state.streams.get(&stream_id) {
+                                let _ = stream.close_sent_tx.send(true);
+                            }
                             state.try_retire(stream_id);
                         }
                     }
@@ -814,6 +822,7 @@ impl MuxSession {
             let stream_state = StreamState::new(id, normalized.clone(), false, max_incoming);
             let cancel_rx = stream_state.cancel_tx.subscribe();
             let finished_rx = stream_state.finished_tx.subscribe();
+            let close_sent_rx = stream_state.close_sent_tx.subscribe();
             state.streams.insert(id, stream_state);
             state.stream_order.push(id);
             state.openings.push_back(PendingOpening {
@@ -826,6 +835,7 @@ impl MuxSession {
                 session: Arc::clone(&self.inner),
                 cancel_rx,
                 finished_rx,
+                close_sent_rx,
             }
         };
         self.inner.write_notify.notify_one();
@@ -896,6 +906,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
             let stream_state = StreamState::new(id, options.clone(), true, max_incoming);
             let cancel_rx = stream_state.cancel_tx.subscribe();
             let finished_rx = stream_state.finished_tx.subscribe();
+            let close_sent_rx = stream_state.close_sent_tx.subscribe();
             state.streams.insert(id, stream_state);
             state.stream_order.push(id);
             let handle = MuxStream {
@@ -904,6 +915,7 @@ fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), Mu
                 session: Arc::clone(inner),
                 cancel_rx,
                 finished_rx,
+                close_sent_rx,
             };
             let _ = state.incoming_stream_tx.send(handle);
             return Ok(());
@@ -1132,6 +1144,7 @@ pub struct MuxStream {
     session: Arc<SessionInner>,
     cancel_rx: watch::Receiver<bool>,
     finished_rx: watch::Receiver<bool>,
+    close_sent_rx: watch::Receiver<bool>,
 }
 
 impl MuxStream {
@@ -1315,6 +1328,18 @@ impl MuxStream {
         if should_wake {
             self.session.write_notify.notify_one();
         }
+    }
+
+    /// Half-closes the sending direction and waits until the `CLOSE` frame is flushed on the wire
+    /// (or the stream/session fails), so a trailer written immediately before is never raced by
+    /// session shutdown or a subsequent `RESET`.
+    pub async fn close_and_flush(&self) {
+        self.close();
+        let mut rx = self.close_sent_rx.clone();
+        if *rx.borrow() {
+            return;
+        }
+        let _ = rx.wait_for(|&sent| sent).await;
     }
 
     /// Aborts both sending and receiving halves and transmits `RESET` if `OPEN` was already sent.

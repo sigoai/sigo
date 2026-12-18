@@ -11,6 +11,7 @@ mod conversations_port;
 mod core_manage;
 mod core_probe;
 mod daemon;
+mod drain;
 mod environment_service;
 mod explainer_follow_ups;
 mod explainer_native;
@@ -53,6 +54,7 @@ pub use daemon::{
     DaemonOptions, DaemonRestartOutcome, ReplicaCredentialProvider, ReplicaCredentialReader,
     RestartError, RunningDaemon, start_daemon,
 };
+pub use drain::{DrainConfig, DrainDeadline};
 pub use foreground::{
     DegradedProbe, ForegroundFailure, ForegroundFailureKind, ForegroundOutput,
     ForegroundReadyRecord, run_foreground,

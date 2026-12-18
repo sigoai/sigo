@@ -23,6 +23,7 @@ use crate::account_link::AccountLinker;
 use crate::cloud_host::CloudHostReporter;
 use crate::core_manage::CoreManager;
 use crate::core_probe::CoreConfig;
+use crate::drain::{DrainConfig, DrainDeadline};
 use crate::handoff::{
     ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HandoffEnvelope, take_handoff_file,
     write_handoff_file,
@@ -112,7 +113,6 @@ pub struct RunningDaemon {
     pub(crate) cloud_host: CloudHostReporter,
     state_dir: PathBuf,
     daemon_token: CancellationToken,
-    loopback_token: CancellationToken,
     relay_token: CancellationToken,
     tracker: TaskTracker,
     router: Arc<DaemonRouter>,
@@ -160,21 +160,34 @@ impl RunningDaemon {
         self.cloud_host.wait_stop().await;
     }
 
-    /// Executes a planned seamless restart handoff (ADR-0072 / SIGO-819):
-    /// 1. Stops admitting new connections on the local Unix listener without unlinking `daemon.sock`.
-    /// 2. Freezes `herdr-core` readers at frame boundaries, drains queued frames into 256 KiB rings,
-    ///    and exports live `herdr-core` socket fds + `unparsed_inbound` + `outstanding_credit`.
-    /// 3. Writes owner-only `<stateDir>/handoff.pb` (`0600`).
-    /// 4. Releases the SQLite WAL `InstanceLock` so the replacement acquires it immediately.
-    /// 5. Spawns the replacement daemon inheriting the listener fd + core fds.
-    /// 6. Closes old client mux connections so attached CLIs immediately reconnect (< 100 ms) into
-    ///    the inherited listener backlog with 0 gaps and 0 duplicates.
+    /// Executes a planned seamless restart handoff (ADR-0072 / ADR-0082):
+    /// Phase 1 stops admission on the Unix, loopback, and Relay listeners without unlinking
+    /// `daemon.sock`; Phase 2 drains in-flight non-terminal RPCs within `SIGO_UPGRADE_DRAIN_MS`,
+    /// exports terminal streams at frame boundaries into owner-only `handoff.pb` with inheritable
+    /// `herdr-core` fds, stops subsystems, and releases the SQLite WAL `InstanceLock`; Phase 3
+    /// flushes `PrepareRestartResponse` before closing old client mux sessions, hard-cancels
+    /// remaining tasks under a hard cap, and leaves the replacement serving the inherited socket.
     #[cfg(unix)]
     pub async fn perform_planned_restart(
-        mut self,
+        self,
         next_executable: Option<String>,
         reply: Option<tokio::sync::oneshot::Sender<Result<PrepareRestartResponse, RestartError>>>,
     ) -> Result<PrepareRestartResponse, RestartError> {
+        self.perform_planned_restart_with_config(next_executable, reply, DrainConfig::from_env())
+            .await
+    }
+
+    /// Planned restart with an explicit drain configuration (virtual-time simulations).
+    #[cfg(unix)]
+    pub async fn perform_planned_restart_with_config(
+        mut self,
+        next_executable: Option<String>,
+        reply: Option<tokio::sync::oneshot::Sender<Result<PrepareRestartResponse, RestartError>>>,
+        drain_config: DrainConfig,
+    ) -> Result<PrepareRestartResponse, RestartError> {
+        use tokio::time::Instant as TokioInstant;
+
+        let deadline = DrainDeadline::start(drain_config);
         let Some(listener) = self.rpc_listener.take() else {
             let err = RestartError::ListenerStopped;
             if let Some(tx) = reply {
@@ -183,14 +196,30 @@ impl RunningDaemon {
             return Err(err);
         };
 
-        // 1. Stop admission and keep the bound listener fd alive.
+        // Phase 1 -- stop admission on every transport while keeping accepted sessions alive.
+        self.router.close_admission();
+        self.relay_token.cancel();
+        if let Some(loopback) = self.loopback.as_ref() {
+            loopback.stop_admission();
+        }
         let (std_listener, clients_drain, socket_path) = listener.stop_and_take_listener().await;
+        clients_drain.close_admission();
+        self.tracker.close();
 
-        // 2. Freeze core streams, drain frames into resume rings, export core fds.
-        let (cores, streams, _owned_core_fds) = self.streams.export_for_handoff().await;
+        // Phase 2 -- drain in-flight non-terminal RPC responses (excluding the restart caller),
+        // proceeding immediately once idle.
+        let _ = self
+            .router
+            .admission()
+            .drain_non_restart_until(deadline.phase2_deadline())
+            .await;
+        let _ = self.shutdown_tx.send(true);
+
+        // Freeze core streams at frame boundaries, drain queued frames into 256 KiB rings, and
+        // export live core fds.
+        let (cores, streams, owned_core_fds) = self.streams.export_for_handoff().await;
         let transferred_streams = streams.len() as u32;
 
-        // 3. Prepare inheritable listener fd (or `-1` if unavailable, triggering atomic swap fallback).
         let inheritable_listener = std_listener
             .as_ref()
             .and_then(|listener| InheritableFd::duplicate(listener).ok());
@@ -199,7 +228,6 @@ impl RunningDaemon {
             .map_or(-1, |fd| fd.number().cast_signed());
         let listener_inherited = listener_fd >= 0;
 
-        // 4. Write owner-only Protobuf handoff file (`0600`).
         let envelope = HandoffEnvelope {
             version: HANDOFF_FORMAT_VERSION,
             daemon_id: self.streams.daemon_id(),
@@ -209,76 +237,80 @@ impl RunningDaemon {
             cores,
             streams,
         };
-        let handoff_path = write_handoff_file(&self.state_dir, &envelope)
-            .map_err(|err| RestartError::WriteHandoff(Arc::new(err)))?;
-
-        // 5. Release SQLite WAL instance lock cleanly right before launching replacement.
-        self.relay_token.cancel();
-        self.loopback_token.cancel();
-        self.runtime.shutdown().await;
-        self.workspace_replica.shutdown().await;
-        self.notifications.shutdown().await;
-        self.router.close_peer_environment().await;
-        self.inbox.marks().close();
-        if let Some(mut lock) = self.instance_lock.take() {
-            lock.release();
-        }
-        // Stop loopback HTTP listener and wait for its TcpListener to drop before replacement binds.
-        if let Some(loopback) = self.loopback.take() {
-            loopback.stop_and_wait().await;
-        }
-        let _ = self.shutdown_tx.send(true);
-
-        // 6. Spawn replacement daemon process inheriting listener_fd + core_fds.
-        let exe = match next_executable {
-            Some(path) if !path.is_empty() => PathBuf::from(path),
-            _ => match std::env::current_exe() {
-                Ok(path) => path,
-                Err(err) => {
-                    let failure = RestartError::CurrentExecutable(Arc::new(err));
-                    let _ = std::fs::remove_file(&handoff_path);
-                    if let Some(tx) = reply {
-                        let _ = tx.send(Err(failure.clone()));
-                        tokio::time::sleep(Duration::from_millis(15)).await;
-                    }
-                    self.daemon_token.cancel();
-                    clients_drain.drain().await;
-                    self.tracker.close();
-                    self.tracker.wait().await;
-                    return Err(failure);
-                }
-            },
-        };
-        let mut cmd = Command::new(&exe);
-        cmd.args(["daemon", "run"])
-            .env(ENV_HANDOFF_PATH, &handoff_path)
-            .env("SIGO_STATE_DIR", &self.state_dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::inherit());
-        if let Some(port) = url::Url::parse(&self.origin)
-            .ok()
-            .and_then(|u| u.port())
-            .filter(|&p| p > 0)
-        {
-            cmd.env("SIGO_PORT", port.to_string());
-        }
-        let child = match cmd.spawn() {
-            Ok(child) => child,
+        let handoff_path = match write_handoff_file(&self.state_dir, &envelope) {
+            Ok(path) => path,
             Err(err) => {
-                let failure = RestartError::Spawn(Arc::new(err));
-                let _ = std::fs::remove_file(&handoff_path);
+                let failure = RestartError::WriteHandoff(Arc::new(err));
                 if let Some(tx) = reply {
                     let _ = tx.send(Err(failure.clone()));
-                    tokio::time::sleep(Duration::from_millis(15)).await;
                 }
-                self.daemon_token.cancel();
-                clients_drain.drain().await;
-                self.tracker.close();
-                self.tracker.wait().await;
+                self.finish_planned_restart_shutdown(
+                    clients_drain,
+                    deadline.hard_deadline(),
+                    false,
+                )
+                .await;
                 return Err(failure);
             }
         };
+
+        // Close non-terminal subsystem state in Phase 2: peer environment pool, workspace replica,
+        // Runtime, notifications, inbox marks, and loopback listener/sessions.
+        self.router.close_peer_environment().await;
+        self.workspace_replica.shutdown().await;
+        self.runtime.shutdown().await;
+        self.notifications.shutdown().await;
+        self.inbox.marks().close();
+        if let Some(outbox) = self.router.host().explainer_outbox() {
+            outbox.shutdown().await;
+        }
+        if let Some(loopback) = self.loopback.take() {
+            loopback.stop_and_wait().await;
+        }
+
+        // Release SQLite WAL instance lock cleanly right before launching replacement.
+        if let Some(mut lock) = self.instance_lock.take() {
+            lock.release();
+        }
+
+        let exe = match resolve_next_executable(next_executable) {
+            Ok(exe) => exe,
+            Err(failure) => {
+                let _ = std::fs::remove_file(&handoff_path);
+                if let Some(tx) = reply {
+                    let _ = tx.send(Err(failure.clone()));
+                }
+                drop(std_listener);
+                drop(owned_core_fds);
+                self.finish_planned_restart_shutdown(
+                    clients_drain,
+                    deadline.hard_deadline(),
+                    false,
+                )
+                .await;
+                return Err(failure);
+            }
+        };
+        let child =
+            match spawn_replacement_daemon(&exe, &handoff_path, &self.state_dir, &self.origin) {
+                Ok(child) => child,
+                Err(err) => {
+                    let failure = RestartError::Spawn(Arc::new(err));
+                    let _ = std::fs::remove_file(&handoff_path);
+                    if let Some(tx) = reply {
+                        let _ = tx.send(Err(failure.clone()));
+                    }
+                    drop(std_listener);
+                    drop(owned_core_fds);
+                    self.finish_planned_restart_shutdown(
+                        clients_drain,
+                        deadline.hard_deadline(),
+                        false,
+                    )
+                    .await;
+                    return Err(failure);
+                }
+            };
 
         let response = PrepareRestartResponse {
             new_pid: u64::from(child.id()),
@@ -286,19 +318,20 @@ impl RunningDaemon {
             listener_inherited,
         };
 
-        // 7. Send RPC reply (if triggered via RPC) and give it a brief moment to flush on the wire,
-        //    then cancel the root token and drain all tracked tasks so attached CLIs immediately
-        //    reconnect into the replacement daemon's inherited listener!
+        // Phase 3 -- send the response and wait until the trailer + CLOSE frame are flushed before
+        // cancelling old client sessions so attached CLIs immediately reconnect into the inherited
+        // listener backlog with zero gaps and zero duplicates.
         if let Some(tx) = reply {
             let _ = tx.send(Ok(response));
-            tokio::time::sleep(Duration::from_millis(15)).await;
+            let flush_deadline = TokioInstant::now() + drain_config.hard_cancel_timeout;
+            let _ = self.router.admission().drain_until(flush_deadline).await;
         }
         self.daemon_token.cancel();
-        clients_drain.drain().await;
-        self.tracker.close();
-        self.tracker.wait().await;
+        let _ = tokio::time::timeout_at(deadline.hard_deadline(), clients_drain.drain()).await;
+        let _ = tokio::time::timeout_at(deadline.hard_deadline(), self.tracker.wait()).await;
         // Drop listener + core fd guards now that the child process has inherited them.
         drop(std_listener);
+        drop(owned_core_fds);
         tracing::info!(
             new_pid = response.new_pid,
             transferred_streams = response.transferred_streams,
@@ -306,6 +339,21 @@ impl RunningDaemon {
             "completed planned daemon restart handoff"
         );
         Ok(response)
+    }
+
+    #[cfg(unix)]
+    async fn finish_planned_restart_shutdown(
+        self,
+        clients_drain: crate::rpc_server::LocalClientsDrain,
+        hard_deadline: tokio::time::Instant,
+        unlink_socket: bool,
+    ) {
+        self.daemon_token.cancel();
+        let _ = tokio::time::timeout_at(hard_deadline, clients_drain.drain()).await;
+        let _ = tokio::time::timeout_at(hard_deadline, self.tracker.wait()).await;
+        if unlink_socket {
+            let _ = std::fs::remove_file(&self.socket_path);
+        }
     }
 
     /// Current Relay health snapshot (host status).
@@ -325,15 +373,42 @@ impl RunningDaemon {
 
     /// Triggers graceful shutdown, cancels the root daemon token, waits for all tracked tasks and
     /// listeners to exit, closes streams, and releases the instance lock.
-    pub async fn stop(mut self) {
+    pub async fn stop(self) {
+        self.stop_with_config(DrainConfig::from_env()).await;
+    }
+
+    /// Three-phase deterministic shutdown (ADR-0082 section 4): stop admission, drain bounded by
+    /// `drain_config.drain_timeout`, then hard-cancel and release under the hard-cancel cap.
+    pub async fn stop_with_config(mut self, drain_config: DrainConfig) {
         tracing::info!(pid = self.holder.pid, "stopping Host daemon");
-        self.daemon_token.cancel();
+        let deadline = DrainDeadline::start(drain_config);
+
+        // Phase 1 -- stop admission on every transport without unlinking the socket yet.
+        self.router.close_admission();
+        self.relay_token.cancel();
+        if let Some(loopback) = self.loopback.as_ref() {
+            loopback.stop_admission();
+        }
+        let listener_parts = match self.rpc_listener.take() {
+            Some(listener) => Some(listener.stop_and_take_listener().await),
+            None => None,
+        };
+        if let Some((_, clients_drain, _)) = listener_parts.as_ref() {
+            clients_drain.close_admission();
+        }
+        self.tracker.close();
+
+        // Phase 2 -- drain in-flight non-terminal RPC responses within the bounded drain window;
+        // continue immediately once drained.
+        let _ = self
+            .router
+            .admission()
+            .drain_until(deadline.phase2_deadline())
+            .await;
         let _ = self.shutdown_tx.send(true);
+
         if let Some(loopback) = self.loopback.take() {
             loopback.stop_and_wait().await;
-        }
-        if let Some(listener) = self.rpc_listener.take() {
-            listener.stop().await;
         }
         self.streams.close_all().await;
         self.router.close_peer_environment().await;
@@ -341,19 +416,64 @@ impl RunningDaemon {
         self.workspace_replica.shutdown().await;
         self.notifications.shutdown().await;
         self.inbox.marks().close();
-        if self.cloud_host.is_enabled() {
-            let _ = tokio::time::timeout(
-                Duration::from_secs(5),
-                self.cloud_host.report_hibernate_now(),
-            )
-            .await;
+        if let Some(outbox) = self.router.host().explainer_outbox() {
+            outbox.shutdown().await;
         }
-        self.tracker.close();
-        self.tracker.wait().await;
+        if self.cloud_host.is_enabled() {
+            let remaining = deadline.remaining_phase2();
+            if !remaining.is_zero() {
+                let _ =
+                    tokio::time::timeout(remaining, self.cloud_host.report_hibernate_now()).await;
+            }
+        }
+
+        // Phase 3 -- hard cancel remaining child tokens, join under the hard cap, unlink socket,
+        // and release the instance lock.
+        self.daemon_token.cancel();
+        if let Some((std_listener, clients_drain, socket_path)) = listener_parts {
+            drop(std_listener);
+            let _ =
+                tokio::time::timeout_at(deadline.hard_deadline(), clients_drain.drain_and_unlink())
+                    .await;
+            let _ = std::fs::remove_file(&socket_path);
+        }
+        let _ = tokio::time::timeout_at(deadline.hard_deadline(), self.tracker.wait()).await;
         if let Some(mut lock) = self.instance_lock.take() {
             lock.release();
         }
     }
+}
+
+#[cfg(unix)]
+fn resolve_next_executable(next_executable: Option<String>) -> Result<PathBuf, RestartError> {
+    match next_executable {
+        Some(path) if !path.is_empty() => Ok(PathBuf::from(path)),
+        _ => std::env::current_exe().map_err(|err| RestartError::CurrentExecutable(Arc::new(err))),
+    }
+}
+
+#[cfg(unix)]
+fn spawn_replacement_daemon(
+    exe: &Path,
+    handoff_path: &Path,
+    state_dir: &Path,
+    origin: &str,
+) -> Result<std::process::Child, std::io::Error> {
+    let mut cmd = Command::new(exe);
+    cmd.args(["daemon", "run"])
+        .env(ENV_HANDOFF_PATH, handoff_path)
+        .env("SIGO_STATE_DIR", state_dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit());
+    if let Some(port) = url::Url::parse(origin)
+        .ok()
+        .and_then(|u| u.port())
+        .filter(|&p| p > 0)
+    {
+        cmd.env("SIGO_PORT", port.to_string());
+    }
+    cmd.spawn()
 }
 
 /// Why a planned restart handoff failed. The waiting RPC caller and the supervisor both get it.
@@ -538,7 +658,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
                     && loopback_attempt < 20 =>
             {
                 loopback_attempt += 1;
-                tokio::time::sleep(Duration::from_millis(15)).await;
+                tokio::task::yield_now().await;
             }
             Err(err) => {
                 let mut lock = instance_lock;
@@ -700,7 +820,6 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         cloud_host,
         state_dir: options.state_dir,
         daemon_token,
-        loopback_token,
         relay_token,
         tracker,
         router,

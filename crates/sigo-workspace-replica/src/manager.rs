@@ -215,8 +215,6 @@ impl WorkspaceReplicaManager {
             guard.tokens.clear();
             guard.store.take()
         };
-        // Give WS tasks a brief beat to emit abort/close frames (bounded by 100 ms in `close()`).
-        tokio::time::sleep(Duration::from_millis(25)).await;
         self.inner.tasks.close();
         self.inner.tasks.wait().await;
         if let Some(store) = store {

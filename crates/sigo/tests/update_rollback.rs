@@ -276,7 +276,7 @@ impl IsolatedHc {
         }
         let deadline = Instant::now() + Duration::from_secs(5);
         while !socket_path.exists() && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::yield_now();
         }
         socket_path.exists().then_some(Self {
             hc_bin,
@@ -333,7 +333,7 @@ fn stop_daemon_in_state_dir(state_dir: &Path) {
             {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(25));
+            std::thread::yield_now();
         }
     }
 }
@@ -385,7 +385,7 @@ async fn wait_daemon_ready(state_dir: &Path, timeout: Duration) -> (u32, String)
                 return (pid, ver);
             }
         }
-        tokio::time::sleep(Duration::from_millis(25)).await;
+        tokio::task::yield_now().await;
     }
     panic!("daemon did not become ready at {}", state_dir.display());
 }
@@ -938,7 +938,7 @@ while True:
         if target_ref.is_some() {
             break;
         }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        tokio::task::yield_now().await;
     }
     let reference = target_ref.expect("upgrade-stream terminal found");
 
@@ -1060,7 +1060,7 @@ while True:
             resumed_client = Some(c);
             break;
         }
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        tokio::task::yield_now().await;
     }
     let client2 = resumed_client.expect("reconnect after seamless upgrade handoff");
     let stream2 = client2.open_terminal_records_stream().unwrap();

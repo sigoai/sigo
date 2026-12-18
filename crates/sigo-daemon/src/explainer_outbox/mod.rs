@@ -73,6 +73,13 @@ impl ExplainerOutbox {
         Ok(outbox)
     }
 
+    /// Stops the outbox loop and explicitly closes its SQLite writer thread.
+    pub async fn shutdown(&self) {
+        self.0.tasks.close();
+        let _ = tokio::time::timeout(Duration::from_secs(2), self.0.tasks.wait()).await;
+        self.0.store.close();
+    }
+
     pub(crate) fn scope(&self) -> Option<Scope> {
         read_environment_snapshot(&self.0.state_dir)
             .ok()

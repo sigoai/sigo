@@ -101,6 +101,10 @@ pub struct Pending {
 pub struct Outbox(SqliteStore);
 
 impl Outbox {
+    pub(crate) fn close(&self) {
+        self.0.close();
+    }
+
     pub fn open(state_dir: &Path) -> Result<Self, StoreError> {
         let store = SqliteStore::open(
             state_dir.join("explainer-outbox.sqlite"),

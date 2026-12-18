@@ -27,13 +27,16 @@ use sigo_protocol::{
     METHOD_TERMINAL_RECORDS, is_runtime_method,
 };
 use sigo_records::records::ControlHolder;
-use sigo_rpc::{AuthPolicy, RpcRouter, decode_open_header, encode_trailer_frame};
+use sigo_rpc::{
+    AuthPolicy, RpcRouter, StatusCode, Trailer, decode_open_header, encode_trailer_frame,
+};
 use tokio_util::sync::CancellationToken;
 
 use crate::access_ports::OperationApprovalGate;
 use crate::conversations_port::ConversationsPort;
 use crate::core_manage::CoreManagement;
 use crate::core_manage::CoreManagementDeps;
+use crate::drain::AdmissionGate;
 use crate::environment_service::EnvironmentDeps;
 use crate::environment_service::{Environment, EnvironmentStream};
 use crate::explainer_follow_ups::ExplainerDeps;
@@ -129,6 +132,7 @@ pub struct DaemonRouter {
     host: Arc<HostRuntime>,
     services: RpcRouter<DaemonAuthorizer>,
     peer_environment_pool: PeerEnvironmentPool,
+    admission: AdmissionGate,
 }
 
 impl DaemonRouter {
@@ -163,6 +167,7 @@ impl DaemonRouter {
             host,
             services,
             peer_environment_pool: pool,
+            admission: AdmissionGate::new(),
         })
     }
 
@@ -193,6 +198,7 @@ impl DaemonRouter {
             host,
             services,
             peer_environment_pool: pool,
+            admission: AdmissionGate::new(),
         })
     }
 
@@ -432,6 +438,16 @@ impl DaemonRouter {
         &self.host
     }
 
+    /// Shared Phase 1 admission gate for Unix, loopback, and Relay transports.
+    pub fn admission(&self) -> &AdmissionGate {
+        &self.admission
+    }
+
+    /// Phase 1: rejects new RPC calls on every transport while admitted calls keep draining.
+    pub fn close_admission(&self) {
+        self.admission.close();
+    }
+
     /// Serves one incoming client-opened RPC or raw stream on the global router.
     #[cfg(test)]
     pub async fn dispatch_stream(&self, stream: MuxStream, caller: &SessionCaller) {
@@ -447,6 +463,31 @@ impl DaemonRouter {
         caller: &SessionCaller,
         session_token: &CancellationToken,
     ) {
+        let header_method = decode_open_header(&stream.options().metadata)
+            .map(|hdr| hdr.method)
+            .unwrap_or_default();
+        let is_terminal_records = header_method == METHOD_TERMINAL_RECORDS;
+        let is_prepare_restart = header_method.ends_with("/PrepareRestart");
+        let _admission_guard = if is_terminal_records {
+            if self.admission.is_closed() {
+                reject_draining(&stream).await;
+                return;
+            }
+            None
+        } else {
+            let admitted = if is_prepare_restart {
+                self.admission.try_admit_restart()
+            } else {
+                self.admission.try_admit()
+            };
+            match admitted {
+                Some(guard) => Some(guard),
+                None => {
+                    reject_draining(&stream).await;
+                    return;
+                }
+            }
+        };
         if let Ok(hdr) = decode_open_header(&stream.options().metadata)
             && is_runtime_method(&hdr.method)
         {
@@ -481,4 +522,17 @@ impl DaemonRouter {
             .dispatch_stream_with_token(stream, caller, session_token)
             .await;
     }
+}
+
+async fn reject_draining(stream: &MuxStream) {
+    if stream.is_cancelled() {
+        return;
+    }
+    let trailer = Trailer::error(
+        StatusCode::Unavailable,
+        sigo_types::error::codes::UNAVAILABLE,
+        "Host daemon is draining.",
+    );
+    let _ = stream.send(encode_trailer_frame(&trailer)).await;
+    stream.close_and_flush().await;
 }

@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use tokio::time::Instant;
 
 #[cfg(unix)]
 use std::os::fd::AsFd;
@@ -241,10 +242,103 @@ struct ActiveHandle {
 struct ActiveRuntime {
     generation: u64,
     pid: u32,
-    child: Child,
+    child: RuntimeChild,
     session: MuxSession,
     internal: RuntimeInternalServiceClient,
     expected_exit: bool,
+}
+
+/// Owning handle for the Runtime child process (real OS child, or a deterministic in-process fake
+/// used by virtual-time simulations).
+enum RuntimeChild {
+    Real(Child),
+    #[cfg(test)]
+    Fake(FakeChild),
+}
+
+impl RuntimeChild {
+    async fn wait_code(&mut self) -> Option<i32> {
+        match self {
+            Self::Real(child) => child.wait().await.ok().and_then(|status| status.code()),
+            #[cfg(test)]
+            Self::Fake(child) => child.wait_code().await,
+        }
+    }
+
+    fn signal(&mut self, pid: u32, signal: Signal) {
+        match self {
+            Self::Real(_) => {
+                #[cfg(unix)]
+                let _ = signal_process(pid, signal);
+            }
+            #[cfg(test)]
+            Self::Fake(child) => child.signal(signal),
+        }
+    }
+
+    fn start_kill(&mut self) {
+        match self {
+            Self::Real(child) => {
+                let _ = child.start_kill();
+            }
+            #[cfg(test)]
+            Self::Fake(child) => child.signal(Signal::Kill),
+        }
+    }
+}
+
+#[cfg(test)]
+struct FakeChild {
+    exits_after: Option<Duration>,
+    exit_on_term: bool,
+    killed: Arc<Mutex<bool>>,
+    signals: Arc<Mutex<Vec<Signal>>>,
+    notify: Arc<tokio::sync::Notify>,
+}
+
+#[cfg(test)]
+impl FakeChild {
+    fn new(exits_after: Option<Duration>, exit_on_term: bool) -> Self {
+        Self {
+            exits_after,
+            exit_on_term,
+            killed: Arc::new(Mutex::new(false)),
+            signals: Arc::new(Mutex::new(Vec::new())),
+            notify: Arc::new(tokio::sync::Notify::new()),
+        }
+    }
+
+    fn signal(&mut self, signal: Signal) {
+        self.signals.lock_unpoisoned().push(signal);
+        if signal == Signal::Kill || (signal == Signal::Terminate && self.exit_on_term) {
+            *self.killed.lock_unpoisoned() = true;
+            self.notify.notify_waiters();
+        }
+    }
+
+    async fn wait_code(&mut self) -> Option<i32> {
+        if let Some(delay) = self.exits_after {
+            tokio::select! {
+                () = tokio::time::sleep(delay) => return Some(0),
+                () = wait_fake_killed(&self.killed, &self.notify) => return Some(0),
+            }
+        }
+        wait_fake_killed(&self.killed, &self.notify).await;
+        Some(0)
+    }
+}
+
+#[cfg(test)]
+async fn wait_fake_killed(killed: &Arc<Mutex<bool>>, notify: &Arc<tokio::sync::Notify>) {
+    loop {
+        let notified = notify.notified();
+        tokio::pin!(notified);
+        notified.as_mut().enable();
+        if *killed.lock_unpoisoned() {
+            return;
+        }
+        notified.await;
+    }
 }
 
 impl ActiveRuntime {
@@ -352,12 +446,8 @@ struct RuntimeSupervisorActor {
 async fn wait_child(active: &mut Option<ActiveRuntime>) -> (u64, u32, Option<i32>) {
     match active {
         Some(runtime) => {
-            let status = runtime.child.wait().await.ok();
-            (
-                runtime.generation,
-                runtime.pid,
-                status.and_then(|status| status.code()),
-            )
+            let code = runtime.child.wait_code().await;
+            (runtime.generation, runtime.pid, code)
         }
         None => std::future::pending().await,
     }
@@ -377,7 +467,8 @@ fn env_millis(name: &str, default_ms: u64) -> Duration {
         .ok()
         .and_then(|value| value.parse::<u64>().ok())
         .filter(|&value| value > 0)
-        .unwrap_or(default_ms);
+        .unwrap_or(default_ms)
+        .min(60_000);
     Duration::from_millis(millis)
 }
 
@@ -429,7 +520,7 @@ impl RuntimeSupervisorActor {
             let timer = async move {
                 match deadline {
                     Some(deadline) => {
-                        tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+                        tokio::time::sleep_until(deadline).await;
                     }
                     None => std::future::pending::<()>().await,
                 }
@@ -983,45 +1074,35 @@ impl RuntimeSupervisorActor {
         tokio::select! {
             biased;
             _ = &mut drain_future => {}
-            outcome = tokio::time::timeout_at(
-                tokio::time::Instant::from_std(drain_deadline),
-                child.wait(),
-            ) => {
-                child_reaped = matches!(outcome, Ok(Ok(_)));
+            outcome = tokio::time::timeout_at(drain_deadline, child.wait_code()) => {
+                child_reaped = matches!(outcome, Ok(Some(_)));
             }
         }
         if !child_reaped {
             let remaining = drain_deadline.saturating_duration_since(Instant::now());
             if !remaining.is_zero()
-                && let Ok(Ok(_)) = tokio::time::timeout(remaining, child.wait()).await
+                && let Ok(Some(_)) = tokio::time::timeout(remaining, child.wait_code()).await
             {
                 child_reaped = true;
             }
         }
         if !child_reaped {
             tracing::warn!(pid, reason, "Runtime ignored Drain; sending SIGTERM");
-            #[cfg(unix)]
-            let _ = signal_process(pid, Signal::Terminate);
+            child.signal(pid, Signal::Terminate);
             let grace_deadline = Instant::now() + grace;
-            if let Ok(Ok(_)) = tokio::time::timeout_at(
-                tokio::time::Instant::from_std(grace_deadline),
-                child.wait(),
-            )
-            .await
-            {
+            if let Ok(Some(_)) = tokio::time::timeout_at(grace_deadline, child.wait_code()).await {
                 child_reaped = true;
             }
         }
         if !child_reaped {
             tracing::warn!(pid, reason, "Runtime ignored SIGTERM; sending SIGKILL");
-            #[cfg(unix)]
-            let _ = signal_process(pid, Signal::Kill);
-            if tokio::time::timeout(Duration::from_secs(5), child.wait())
+            child.signal(pid, Signal::Kill);
+            if tokio::time::timeout(Duration::from_secs(5), child.wait_code())
                 .await
                 .is_err()
             {
-                let _ = child.start_kill();
-                let _ = child.wait().await;
+                child.start_kill();
+                let _ = child.wait_code().await;
             }
         }
         session.close(reason);
@@ -1101,7 +1182,7 @@ impl RuntimeSupervisorActor {
         let spawn_res = cmd.spawn();
         drop(inherited_fd);
 
-        let mut child = spawn_res.map_err(|err| {
+        let child = spawn_res.map_err(|err| {
             self.record_failure(
                 format!("Failed to spawn Runtime process '{}': {err}", exe.display()),
                 false,
@@ -1109,8 +1190,9 @@ impl RuntimeSupervisorActor {
         })?;
 
         let pid = child.id().unwrap_or(0);
+        let mut child = RuntimeChild::Real(child);
         let parent_tokio = UnixStream::from_std(parent_std).map_err(|err| {
-            let _ = child.start_kill();
+            child.start_kill();
             self.record_failure(format!("Could not attach Runtime socket: {err}"), false)
         })?;
         let session = MuxSession::open_local_unix(
@@ -1119,7 +1201,7 @@ impl RuntimeSupervisorActor {
             SessionOptions::default(),
         )
         .map_err(|err| {
-            let _ = child.start_kill();
+            child.start_kill();
             self.record_failure(format!("Could not start Runtime mux: {err}"), false)
         })?;
         let internal = RuntimeInternalServiceClient::new(RpcClient::new(session.clone()));
@@ -1141,20 +1223,16 @@ impl RuntimeSupervisorActor {
         let boot_ok = matches!(boot_res, Ok(Ok(resp)) if resp.accepted);
         if !boot_ok {
             session.close("runtime boot failed");
-            #[cfg(unix)]
             if pid > 0 {
-                let _ = signal_process(pid, Signal::Kill);
+                child.signal(pid, Signal::Kill);
             }
-            let status = tokio::time::timeout(Duration::from_secs(2), child.wait())
+            let status = tokio::time::timeout(Duration::from_secs(2), child.wait_code())
                 .await
                 .ok()
-                .and_then(Result::ok);
-            let fatal = status.and_then(|status| status.code()) == Some(2);
+                .flatten();
+            let fatal = status == Some(2);
             return Err(self.record_failure(
-                format!(
-                    "Runtime process (pid {pid}) failed to become ready (exit: {:?}).",
-                    status.and_then(|status| status.code())
-                ),
+                format!("Runtime process (pid {pid}) failed to become ready (exit: {status:?})."),
                 fatal,
             ));
         }
@@ -1406,7 +1484,7 @@ async fn send_trailer_and_close(stream: &MuxStream, trailer: &Trailer) {
         return;
     }
     let _ = stream.send(encode_trailer_frame(trailer)).await;
-    stream.close();
+    stream.close_and_flush().await;
 }
 
 /// Emits human-readable Runtime lifecycle notices to stdout when running foreground
@@ -1841,20 +1919,7 @@ mod tests {
         actor
     }
 
-    fn spawn_fake_runtime_script(script: &str) -> (Child, u32) {
-        let mut command = TokioCommand::new("/bin/sh");
-        command
-            .arg("-c")
-            .arg(script)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        let child = command.spawn().unwrap();
-        let pid = child.id().unwrap_or(0);
-        (child, pid)
-    }
-
-    fn fake_active_runtime(child: Child, pid: u32) -> ActiveRuntime {
+    fn fake_active_runtime(child: RuntimeChild, pid: u32) -> ActiveRuntime {
         let (parent, peer) = std::os::unix::net::UnixStream::pair().unwrap();
         parent.set_nonblocking(true).unwrap();
         let tokio_parent = UnixStream::from_std(parent).unwrap();
@@ -1876,43 +1941,76 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn stop_escalates_from_sigterm_to_sigkill_and_reaps_ignored_child() {
-        let dir = temp_state_dir("sigo-rt-escalate");
+    #[tokio::test(start_paused = true)]
+    async fn sim_runtime_shutdown_drain_terminate_kill_escalation_and_reap() {
+        let dir = temp_state_dir("sigo-rt-sim-escalate");
+
+        // Drain-ignoring + SIGTERM-ignoring child: SIGTERM at drain deadline, SIGKILL after grace.
         let mut actor = test_actor(&dir);
-        let (child, pid) = spawn_fake_runtime_script("trap '' TERM; while :; do sleep 0.05; done");
-        let active = fake_active_runtime(child, pid);
+        let fake = FakeChild::new(Some(Duration::from_secs(30)), false);
+        let signals_ref = Arc::clone(&fake.signals);
         let started = Instant::now();
-        actor.stop_runtime_escalating(active, "test").await;
+        actor
+            .stop_runtime_escalating(fake_active_runtime(RuntimeChild::Fake(fake), 4242), "test")
+            .await;
         let elapsed = started.elapsed();
-        assert!(
-            elapsed >= Duration::from_millis(240),
-            "expected drain + sigterm grace before SIGKILL, elapsed {elapsed:?}"
-        );
-        assert!(
-            elapsed < Duration::from_secs(4),
-            "escalation should be bounded, elapsed {elapsed:?}"
-        );
-        assert!(
-            !sigo_platform::process::is_process_alive(pid),
-            "child {pid} must be killed and reaped"
-        );
+        assert_eq!(elapsed, Duration::from_millis(240));
+        let recorded = signals_ref.lock_unpoisoned().clone();
+        assert_eq!(recorded, vec![Signal::Terminate, Signal::Kill]);
         let _ = fs::remove_dir_all(&dir);
     }
 
-    #[tokio::test]
-    async fn stop_returns_early_when_child_exits_during_drain_window() {
-        let dir = temp_state_dir("sigo-rt-drain-exit");
+    #[tokio::test(start_paused = true)]
+    async fn sim_runtime_exits_during_drain_and_is_reaped_before_deadline() {
+        let dir = temp_state_dir("sigo-rt-sim-drain");
         let mut actor = test_actor(&dir);
-        let (child, pid) = spawn_fake_runtime_script("sleep 0.05");
-        let active = fake_active_runtime(child, pid);
+        let fake = FakeChild::new(Some(Duration::from_millis(40)), true);
+        let signals = Arc::clone(&fake.signals);
         let started = Instant::now();
-        actor.stop_runtime_escalating(active, "test").await;
-        assert!(
-            started.elapsed() < Duration::from_millis(2_000),
-            "responsive child should be reaped during drain window"
+        actor
+            .stop_runtime_escalating(fake_active_runtime(RuntimeChild::Fake(fake), 4243), "test")
+            .await;
+        assert_eq!(started.elapsed(), Duration::from_millis(40));
+        assert!(signals.lock_unpoisoned().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sim_runtime_sigterm_is_enough_when_child_handles_it() {
+        let dir = temp_state_dir("sigo-rt-sim-term");
+        let mut actor = test_actor(&dir);
+        let fake = FakeChild::new(Some(Duration::from_secs(30)), true);
+        let signals = Arc::clone(&fake.signals);
+        let started = Instant::now();
+        actor
+            .stop_runtime_escalating(fake_active_runtime(RuntimeChild::Fake(fake), 4244), "test")
+            .await;
+        assert_eq!(started.elapsed(), Duration::from_millis(120));
+        assert_eq!(*signals.lock_unpoisoned(), vec![Signal::Terminate]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn sim_runtime_supervisor_never_spawns_without_runtime_state() {
+        let dir = temp_state_dir("sigo-rt-sim-idle");
+        let missing_exe = dir.join("must-never-spawn");
+        let sup = RuntimeSupervisor::new(
+            RuntimeSupervisorConfig {
+                state_dir: dir.clone(),
+                fallback_environment_id: "env-test".to_owned(),
+                executable: Some(missing_exe.clone()),
+                idle_timeout: Duration::from_secs(60),
+                retry_base_ms: 500,
+                retry_max_ms: 5_000,
+            },
+            SupervisionRegistry::new(),
         );
-        assert!(!sigo_platform::process::is_process_alive(pid));
+        sup.reconcile_startup_demand();
+        tokio::task::yield_now().await;
+        assert_eq!(sup.active_pid(), None);
+        assert!(!dir.join("runtime-state.pb").exists());
+        sup.shutdown().await;
+        assert!(!missing_exe.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

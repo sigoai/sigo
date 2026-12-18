@@ -86,7 +86,9 @@ impl ResponseFrames {
         let _ = self
             .send_locked(&mut slot, encode_trailer_frame(trailer))
             .await;
-        self.stream.close();
+        // Explicitly flush the trailer + CLOSE frame before any surrounding session shutdown can
+        // reset the stream (ADR-0082 Phase 2).
+        self.stream.close_and_flush().await;
     }
 
     async fn send_locked(

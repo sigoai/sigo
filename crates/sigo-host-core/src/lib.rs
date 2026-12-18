@@ -68,15 +68,15 @@ pub use service::{
 };
 pub use supervisor::{DegradedCode, SupervisionRegistry, degraded_code_str};
 pub use updater::{
-    ActivationOutcome, CutoverOptions, ENV_CUTOVER_FALLBACK_EXE, INTERNAL_CUTOVER_ARGUMENT,
-    INTERNAL_MIGRATE_ARGUMENT, MIGRATION_PROGRESS_PREFIX, MigrationRehearsalOptions,
-    MigrationRehearsalResult, PlatformVerifier, REHEARSED_SQLITE_STORES,
+    ActivationOutcome, ActivationRollbackPorts, CutoverOptions, ENV_CUTOVER_FALLBACK_EXE,
+    INTERNAL_CUTOVER_ARGUMENT, INTERNAL_MIGRATE_ARGUMENT, MIGRATION_PROGRESS_PREFIX,
+    MigrationRehearsalOptions, MigrationRehearsalResult, PlatformVerifier, REHEARSED_SQLITE_STORES,
     REMOTE_RUNTIME_UPDATE_FEATURE, RemoteUpdateCallback, RemoteUpdateError, RemoteUpdaterGuard,
     RuntimeInstallResult, RuntimeStoreTransaction, StagedCandidateHandoff, UpdateError,
     activate_staged_candidate, default_platform_verifier, get_remote_updater, has_remote_updater,
     install_bundled_runtime, install_verified_archive_release, installed_runtime_version,
     is_valid_version_link, noop_platform_verifier, register_remote_updater,
-    rehearse_store_migrations_on_copy, run_internal_runtime_cutover,
+    rehearse_store_migrations_on_copy, rollback_failed_activation, run_internal_runtime_cutover,
     spawn_detached_runtime_cutover, stage_and_rehearse_verified_archive, stage_bundled_release,
     stage_verified_archive, swap_symlink, unregister_remote_updater,
 };

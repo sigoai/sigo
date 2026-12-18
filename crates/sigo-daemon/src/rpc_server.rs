@@ -75,14 +75,33 @@ impl HostRuntime {
 pub struct LocalClientsDrain {
     clients_token: CancellationToken,
     tracker: TaskTracker,
+    socket_path: PathBuf,
+    generation_socket_path: Option<PathBuf>,
 }
 
 impl LocalClientsDrain {
-    /// Cancels every active Unix client session and waits for all session tasks to exit.
+    /// Phase 1: closes tracker admission so no new session task can be admitted.
+    pub fn close_admission(&self) {
+        self.tracker.close();
+    }
+
+    /// Phase 2/3: cancels every active Unix client session and waits for all session tasks to exit.
     pub async fn drain(self) {
         self.clients_token.cancel();
         self.tracker.close();
         self.tracker.wait().await;
+    }
+
+    /// Regular shutdown variant: drains clients, then unlinks the stable socket (and generation
+    /// socket when the atomic swap fallback was used).
+    pub async fn drain_and_unlink(self) {
+        let socket_path = self.socket_path.clone();
+        let generation_socket_path = self.generation_socket_path.clone();
+        self.drain().await;
+        let _ = fs::remove_file(&socket_path);
+        if let Some(gen_path) = generation_socket_path {
+            let _ = fs::remove_file(gen_path);
+        }
     }
 }
 
@@ -104,20 +123,6 @@ impl LocalRpcListener {
         &self.socket_path
     }
 
-    /// Gracefully stops accepting new connections, cancels active client sessions, waits for all
-    /// tracked tasks to finish, and unlinks the local socket file.
-    pub async fn stop(self) {
-        self.accept_token.cancel();
-        self.clients_token.cancel();
-        let _ = self.task.await;
-        self.tracker.close();
-        self.tracker.wait().await;
-        let _ = fs::remove_file(&self.socket_path);
-        if let Some(gen_path) = self.generation_socket_path {
-            let _ = fs::remove_file(gen_path);
-        }
-    }
-
     /// Stops accepting new connections WITHOUT unlinking the socket file, returning the live
     /// `std::os::unix::net::UnixListener` for fd inheritance across planned restart AND a drain
     /// handle to close remaining old client sessions once the replacement daemon is listening.
@@ -131,11 +136,14 @@ impl LocalRpcListener {
     ) {
         self.accept_token.cancel();
         let listener = self.task.await.ok().flatten();
+        self.tracker.close();
         (
             listener,
             LocalClientsDrain {
                 clients_token: self.clients_token,
                 tracker: self.tracker,
+                socket_path: self.socket_path.clone(),
+                generation_socket_path: self.generation_socket_path.clone(),
             },
             self.socket_path,
         )
