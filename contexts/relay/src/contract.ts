@@ -265,6 +265,7 @@ export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
     z.ZodObject<{
       error: z.ZodEnum<{
         session_required: "session_required";
+        credential_forbidden: "credential_forbidden";
         invalid_request: "invalid_request";
         invalid_proof: "invalid_proof";
         rate_limited: "rate_limited";
@@ -285,6 +286,7 @@ export const environmentLinkErrorSchema: z.ZodDiscriminatedUnion<
   z.object({
     error: z.enum([
       "session_required",
+      "credential_forbidden",
       "invalid_request",
       "invalid_proof",
       "rate_limited",
@@ -426,7 +428,12 @@ export const bootstrapGrantResponseSchema: z.ZodObject<{ grant: z.ZodString }> =
  * `rate_limited` (429, too many grant requests from the same IP).
  */
 export type BootstrapGrantError = {
-  error: "session_required" | "invalid_request" | "unknown_environment" | "rate_limited";
+  error:
+    | "session_required"
+    | "credential_forbidden"
+    | "invalid_request"
+    | "unknown_environment"
+    | "rate_limited";
 };
 
 /** Grant claims; `aud` can only be a single environment id. */

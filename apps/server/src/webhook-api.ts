@@ -229,7 +229,7 @@ export async function handleRegisterWebhookRoute(
 
   let authorizedAccountId: string | undefined;
   if (accounts) {
-    const sessionAccount = await accounts.authenticate(request);
+    const sessionAccount = (await accounts.authenticate(request))?.accountId;
     if (sessionAccount && sessionAccount === link.accountId) {
       authorizedAccountId = sessionAccount;
     }
@@ -274,7 +274,7 @@ export async function handleWebhookRouteAction(
       headers: "Authorization, Content-Type",
     });
   }
-  const accountId = await accounts.authenticate(request);
+  const accountId = (await accounts.authenticate(request))?.accountId;
   if (!accountId) return jsonResponse({ error: "session_required" }, 401, headers);
 
   if (action.action === "delete") {

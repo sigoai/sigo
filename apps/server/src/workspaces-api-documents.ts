@@ -3,7 +3,7 @@ import { SEARCH_DOCUMENTS_QUERY, parseDocumentSearchRequest } from "@sigo/docume
 import { searchDocumentsAcrossWorkspaces } from "@sigo/documents/server";
 import { listMemberWorkspaceRosters } from "@sigo/workspaces/server";
 
-import { authenticateAccountSyncToken, readBearerToken } from "./account-sync-auth.ts";
+import { bearerAuthRequest, readBearerToken } from "./account-sync-auth.ts";
 import type { Database } from "./database.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
 import { rateLimitedResponse, WORKSPACES_RATE_LIMIT } from "./workspaces-api-shared.ts";
@@ -31,7 +31,9 @@ export async function handleSearchDocumentsApi(
     return rateLimitedResponse(cors, request);
   }
   const token = readBearerToken(request);
-  const accountId = token ? await authenticateAccountSyncToken(accounts, token) : undefined;
+  const accountId = token
+    ? (await accounts.authenticate(bearerAuthRequest(token)))?.accountId
+    : undefined;
   if (!accountId) return respond({ error: "unauthorized" }, 401);
 
   const search = parseDocumentSearchRequest(new URL(request.url).searchParams);

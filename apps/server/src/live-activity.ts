@@ -1,4 +1,9 @@
-import { accountAcceptsRegistration, type AccountService } from "@sigo/accounts/server";
+import {
+  accountAcceptsRegistration,
+  authenticateForPolicy,
+  SESSION_OR_PAT_CREDENTIAL,
+  type AccountService,
+} from "@sigo/accounts/server";
 import {
   ApnsClient,
   handleLiveActivityInstallation,
@@ -43,8 +48,13 @@ export async function handleLiveActivityInstallationRequest(
   const headers = { "Cache-Control": "no-store" };
   if (request.method !== "PUT" && request.method !== "DELETE")
     return new Response(null, { status: 405, headers });
-  const accountId = await accounts.authenticate(request);
-  if (!accountId) return Response.json({ error: "session_required" }, { status: 401, headers });
+  const auth = await authenticateForPolicy(accounts, request, SESSION_OR_PAT_CREDENTIAL);
+  if (!auth.ok) {
+    return auth.reason === "forbidden"
+      ? Response.json({ error: "credential_forbidden" }, { status: 403, headers })
+      : Response.json({ error: "session_required" }, { status: 401, headers });
+  }
+  const accountId = auth.account.accountId;
   if (Number(request.headers.get("Content-Length") ?? 0) > MAX_LIVE_ACTIVITY_BODY)
     return Response.json({ error: "invalid_request" }, { status: 413, headers });
   const body = await request.text();

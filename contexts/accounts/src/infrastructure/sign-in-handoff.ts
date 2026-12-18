@@ -301,8 +301,8 @@ export async function completeWebSignIn(
   const target = new URL("/", landing);
   target.searchParams.set("service", config.serviceOrigin);
   const failed = new URL(request.url).searchParams.has("error");
-  const account = failed ? undefined : await auth.sessionAccount(request.headers);
-  if (account) {
+  const account = failed ? undefined : await auth.authenticate(request.headers);
+  if (account?.credentialClass === "session") {
     const token = await auth.oneTimeToken(request.headers);
     target.hash = new URLSearchParams({ handoff: token }).toString();
   } else {
@@ -349,7 +349,8 @@ export async function completeDesktopSignIn(
   if (code) {
     let webToken: string | undefined;
     try {
-      if (await auth.sessionAccount(request.headers)) {
+      const account = await auth.authenticate(request.headers);
+      if (account?.credentialClass === "session") {
         webToken = await auth.oneTimeToken(request.headers);
       }
     } catch {

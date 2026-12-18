@@ -1,42 +1,10 @@
 import {
   createAccountService,
-  ENVIRONMENTS_RATE_LIMIT,
-  handleAccountEnvironments,
-  handleBootstrapGrant,
-  isAccountEnvironmentPath,
   PersonalAccessTokenRateLimited,
   readAccountProfiles,
   readAccountServiceConfig,
   WebCors,
-  type AccountService,
-  type AccountServiceConfig,
-  type RateLimitRule,
 } from "@sigo/accounts/server";
-import {
-  CLOUD_ENVIRONMENTS_PATH,
-  CLOUD_PLAN_PATH,
-  CLOUD_USAGE_PATH,
-  OAUTH_CALLBACK_PATH,
-  readBotMigrationSnapshotPath,
-  readBotPresenceSnapshotPath,
-  readBotReadArchivePagePath,
-  readBotReadSnapshotPath,
-  readCloudEnvironmentPath,
-  readEnvironmentWebhookMailboxPath,
-  readMigrationStagePath,
-  readWebhookIngressToken,
-  readWebhookRoutePath,
-  WEBHOOK_ROUTES_PATH,
-} from "@sigo/cloud-environments/contract";
-import { isExplainersPath } from "@sigo/explainers/contract";
-import {
-  EMAIL_TEST_PATH,
-  readAccountPushDevicePath,
-  readLiveActivityInstallationPath,
-  readPushCredentialPath,
-  readPushGatewayPath,
-  readPushInstallationPath,
-} from "@sigo/notifications/contract";
 import {
   rateLimitEmails,
   selectEmailSender,
@@ -44,9 +12,6 @@ import {
   type EmailRateLimiter,
   type EmailSender,
 } from "@sigo/notifications/email";
-import { ENVIRONMENT_LINK_STATUS_PATH, readBootstrapGrantPath } from "@sigo/relay/contract";
-import { readEnvironmentQuota } from "@sigo/relay/server";
-import { isWorkspacesPath } from "@sigo/workspaces/contract";
 import {
   alwaysAllowWorkspaceEntitlement,
   listAccountDeletionBlockingWorkspaces,
@@ -54,53 +19,19 @@ import {
 } from "@sigo/workspaces/server";
 
 import { purgeAccountData } from "./account-cleanup.ts";
-import { handleEnvironmentLinkStatus } from "./account-environments.ts";
-import {
-  handleBotMigrationSnapshot,
-  handleBotPresenceSnapshot,
-  handleBotReadArchivePage,
-  handleBotReadSnapshot,
-  handleCloudEnvironmentAction,
-  handleCloudMigrationStage,
-  handleCloudPlan,
-  handleCloudUsage,
-  handleCreateCloudEnvironment,
-  type CloudApiDeps,
-} from "./cloud-api.ts";
+import { SERVICE_API_ROUTES, STATELESS_API_ROUTES, type ApiContext } from "./api-dispatch.ts";
+import type { CloudApiDeps } from "./cloud-api.ts";
 import type { CloudEnvironmentDO } from "./cloud-environment.ts";
 import type { CollabRoom } from "./collab-room.ts";
-import { openDatabase, type Database } from "./database.ts";
-import { handleEmailTest } from "./email-test-api.ts";
-import {
-  handleExplainerModeration,
-  isExplainerModerationPath,
-  type ExplainerModerationBindings,
-} from "./explainer-moderation-api.ts";
+import { openDatabase } from "./database.ts";
+import type { ExplainerModerationBindings } from "./explainer-moderation-api.ts";
 import { publicExplainersOrigin } from "./explainer-public-api.ts";
-import { handleExplainersApi } from "./explainers-api.ts";
-import {
-  handleLiveActivityInstallationRequest,
-  readApns,
-  type ApnsBindings,
-} from "./live-activity.ts";
-import {
-  handleAccountPushDeviceRequest,
-  handlePushCredentialRequest,
-  handlePushGatewayRequest,
-  handlePushInstallationRequest,
-} from "./push-gateway.ts";
+import type { ApnsBindings } from "./live-activity.ts";
 import type { RelayControlPort } from "./relay-control.ts";
-import { versionResponse, withResourcePolicy } from "./responses.ts";
-import {
-  handleEnvironmentWebhookMailbox,
-  handleOAuthCallback,
-  handleRegisterWebhookRoute,
-  handleWebhookIngress,
-  handleWebhookRouteAction,
-} from "./webhook-api.ts";
+import { withResourcePolicy } from "./responses.ts";
 import type { WorkspaceStore } from "./workspace-store.ts";
-import { handleWorkspacesApi } from "./workspaces-api.ts";
 
+export { API_ROUTE_POLICIES, type ApiRouteId } from "./api-route-policies.ts";
 export { sweepApi } from "./api-sweep.ts";
 export { CloudEnvironmentDO } from "./cloud-environment.ts";
 export { CollabRoom } from "./collab-room.ts";
@@ -155,201 +86,13 @@ export interface ApiOptions {
   emailSender?: EmailSender;
 }
 
-interface ApiContext {
-  request: Request;
-  url: URL;
-  env: ApiEnv;
-  db: Database;
-  cloud: CloudApiDeps;
-  accounts: AccountService | undefined;
-  config: AccountServiceConfig | undefined;
-  workspaceEntitlement: WorkspaceEntitlement;
-  email: EmailSender;
-}
-
-/** Same IP exceeded quota: 429, while still allowing Web to read the error code. */
-async function rateLimited(
+function buildApiContext(
   request: Request,
-  accounts: AccountService,
-  cors: WebCors,
-  rule: RateLimitRule,
-) {
-  if (request.method === "OPTIONS" || (await accounts.consumeRateLimit(request, rule))) return;
-  return Response.json(
-    { error: "rate_limited" },
-    {
-      status: 429,
-      headers: { ...cors.headers(request), "Cache-Control": "no-store", "Retry-After": "60" },
-    },
-  );
-}
-
-/** Account, Environment link, and BootstrapGrant routes plus the Account-session-only routes. */
-async function routeAccount(
-  { request, url, env, db, cloud, accounts, config, workspaceEntitlement, email }: ApiContext,
-  relay: RelayControlPort,
-): Promise<Response | undefined> {
-  if (!accounts || !config) return;
-  const grantFor = readBootstrapGrantPath(url.pathname);
-  if (grantFor) return handleBootstrapGrant(request, grantFor, accounts, config, db);
-  const accountResponse = accounts.handle(request);
-  if (accountResponse) return accountResponse;
-  if (isAccountEnvironmentPath(url.pathname)) {
-    return handleAccountEnvironments(request, accounts, config, db, {
-      statuses: (ids) => relay.environmentStatuses(ids),
-      fenceLink: (id, generation) => relay.fenceLink(id, generation),
-      disconnectLink: (id, generation) => relay.disconnectLink(id, generation),
-      publishLink: (id, link) => relay.publishLink(id, link),
-      quota: readEnvironmentQuota(env),
-    });
-  }
-  if (url.pathname === ENVIRONMENT_LINK_STATUS_PATH)
-    return handleEnvironmentLinkStatus(request, db);
-  if (isExplainerModerationPath(url.pathname))
-    return handleExplainerModeration(request, accounts, env);
-  if (isExplainersPath(url.pathname)) {
-    return handleExplainersApi(request, {
-      db,
-      accounts,
-      config,
-      stores: env.EXPLAINER_STORE,
-      workspaceStore: env.WORKSPACE_STORE,
-      enabled: env.SIGO_EXPLAINERS_ENABLED !== "false",
-      publicOrigin:
-        env.SIGO_PUBLIC_EXPLAINERS_ENABLED === "true"
-          ? publicExplainersOrigin(env.SIGO_PUBLIC_EXPLAINERS_ORIGIN)
-          : undefined,
-    });
-  }
-  if (isWorkspacesPath(url.pathname)) {
-    return handleWorkspacesApi(request, {
-      db,
-      accounts,
-      config,
-      entitlement: workspaceEntitlement,
-      email,
-      workspaceStore: env.WORKSPACE_STORE,
-      collabRooms: env.COLLAB_ROOM,
-      cloudStorage: env.CLOUD_STORAGE,
-      expoAccessToken: env.EXPO_ACCESS_TOKEN,
-    });
-  }
-  if (url.pathname === EMAIL_TEST_PATH) {
-    return handleEmailTest(request, {
-      accounts,
-      config,
-      email,
-      adminSecret: env.SIGO_CLOUD_ADMIN_SECRET,
-    });
-  }
-  const installation = readLiveActivityInstallationPath(url.pathname);
-  if (installation) {
-    const cors = new WebCors(config.webOrigin);
-    return (
-      (await rateLimited(request, accounts, cors, ENVIRONMENTS_RATE_LIMIT)) ??
-      handleLiveActivityInstallationRequest(request, installation, accounts, {
-        db,
-        apns: readApns(env),
-      })
-    );
-  }
-  const accountPushDevice = readAccountPushDevicePath(url.pathname);
-  if (accountPushDevice) {
-    const cors = new WebCors(config.webOrigin);
-    return (
-      (await rateLimited(request, accounts, cors, ENVIRONMENTS_RATE_LIMIT)) ??
-      handleAccountPushDeviceRequest(request, accountPushDevice, accounts, db)
-    );
-  }
-
-  // Cloud usage, plan, provisioning, and webhook route repointing (account-authenticated).
-  if (url.pathname === CLOUD_USAGE_PATH) return handleCloudUsage(request, accounts, config, db);
-  if (url.pathname === CLOUD_PLAN_PATH) {
-    return handleCloudPlan(request, accounts, config, db, env.SIGO_CLOUD_ADMIN_SECRET);
-  }
-  if (url.pathname === CLOUD_ENVIRONMENTS_PATH) {
-    return handleCreateCloudEnvironment(request, accounts, config, cloud);
-  }
-  const migrationId = readMigrationStagePath(url.pathname);
-  if (migrationId) {
-    return handleCloudMigrationStage(request, migrationId, accounts, config, cloud);
-  }
-  const webhookAction = readWebhookRoutePath(url.pathname);
-  if (webhookAction) {
-    return handleWebhookRouteAction(request, webhookAction, accounts, config, cloud);
-  }
-}
-
-/** Routes accepting either an Account Bearer session or a Host daemon Environment-key signature. */
-function routeEnvironmentSigned({
-  request,
-  url,
-  db,
-  cloud,
-  accounts,
-  config,
-}: ApiContext): Promise<Response> | undefined {
-  if (url.pathname === WEBHOOK_ROUTES_PATH) {
-    return handleRegisterWebhookRoute(request, accounts, config, db);
-  }
-  const cloudEnvRoute = readCloudEnvironmentPath(url.pathname);
-  if (cloudEnvRoute) {
-    return handleCloudEnvironmentAction(request, cloudEnvRoute, accounts, config, cloud);
-  }
-  const presenceEnvId = readBotPresenceSnapshotPath(url.pathname);
-  if (presenceEnvId) {
-    return handleBotPresenceSnapshot(request, presenceEnvId, accounts, config, cloud);
-  }
-  const archive = readBotReadArchivePagePath(url.pathname);
-  if (archive) {
-    const { environmentId, botId, pageId } = archive;
-    return handleBotReadArchivePage(request, environmentId, botId, pageId, accounts, config, cloud);
-  }
-  const read = readBotReadSnapshotPath(url.pathname);
-  if (read) {
-    return handleBotReadSnapshot(request, read.environmentId, read.botId, accounts, config, cloud);
-  }
-  const migration = readBotMigrationSnapshotPath(url.pathname);
-  if (migration) {
-    const { environmentId, botId } = migration;
-    return handleBotMigrationSnapshot(request, environmentId, botId, accounts, config, cloud);
-  }
-  const mailboxRoute = readEnvironmentWebhookMailboxPath(url.pathname);
-  if (mailboxRoute) return handleEnvironmentWebhookMailbox(request, mailboxRoute, cloud);
-}
-
-/** Push gateway routes: Host daemon and mobile installations authenticate with their own keys, not an Account session. */
-function routePush({ request, url, env, db, accounts }: ApiContext): Promise<Response> | undefined {
-  const apns = readApns(env);
-  const pushRoute = readPushGatewayPath(url.pathname);
-  if (pushRoute) {
-    return handlePushGatewayRequest(request, pushRoute, db, accounts, env.EXPO_ACCESS_TOKEN, apns);
-  }
-  // Self-hosted Service via the official gateway (SIGO-83): mobile fetches credentials with an installation key and Host daemon forwards with them; neither requires an Account session.
-  const gateway = { db, expoAccessToken: env.EXPO_ACCESS_TOKEN, apns };
-  const installationRoute = readPushInstallationPath(url.pathname);
-  if (installationRoute) {
-    return handlePushInstallationRequest(request, installationRoute, gateway, accounts);
-  }
-  const credentialAction = readPushCredentialPath(url.pathname);
-  if (credentialAction) {
-    return handlePushCredentialRequest(request, credentialAction, gateway, accounts);
-  }
-}
-
-async function route(
-  request: Request,
+  url: URL,
   env: ApiEnv,
   relay: RelayControlPort,
   options: ApiOptions,
-): Promise<Response> {
-  const url = new URL(request.url);
-  if (url.pathname === "/version") return versionResponse("sigo-server", env);
-
-  // Stateless zero-persistence OAuth callback redirector (ADR-0030): handled before opening D1 or DOs.
-  if (url.pathname === OAUTH_CALLBACK_PATH)
-    return handleOAuthCallback(request, env.SIGO_WEB_ORIGIN);
-
+): ApiContext {
   const db = openDatabase(env.DB);
   const cloud: CloudApiDeps = {
     db,
@@ -357,11 +100,6 @@ async function route(
     relay,
     storage: env.CLOUD_STORAGE,
   };
-
-  // Public sealed-box webhook ingress (`hooks.<service>/wh/<token>` or `<service>/wh/<token>`).
-  const webhookToken = readWebhookIngressToken(url.pathname);
-  if (webhookToken) return handleWebhookIngress(request, webhookToken, cloud);
-
   const config = readAccountServiceConfig(env);
   const accounts = config
     ? createAccountService(
@@ -379,7 +117,7 @@ async function route(
         { waitUntil: options.waitUntil },
       )
     : undefined;
-  const context: ApiContext = {
+  return {
     request,
     url,
     env,
@@ -390,22 +128,36 @@ async function route(
     workspaceEntitlement: options.workspaceEntitlement ?? alwaysAllowWorkspaceEntitlement,
     email: rateLimitEmails(options.emailSender ?? selectEmailSender(env), env.EMAIL_RATE_LIMITER),
   };
+}
+
+async function route(
+  request: Request,
+  env: ApiEnv,
+  relay: RelayControlPort,
+  options: ApiOptions,
+): Promise<Response> {
+  const url = new URL(request.url);
+  for (const entry of STATELESS_API_ROUTES) {
+    const response = entry.match(request, url, env);
+    if (response) return response;
+  }
+  const context = buildApiContext(request, url, env, relay, options);
   try {
-    return (
-      (await routeAccount(context, relay)) ??
-      (await routeEnvironmentSigned(context)) ??
-      (await routePush(context)) ??
-      new Response(null, { status: 404 })
-    );
+    for (const entry of SERVICE_API_ROUTES) {
+      if (entry.requiresAccounts && (!context.accounts || !context.config)) continue;
+      const response = await entry.match(context, relay);
+      if (response) return response;
+    }
+    return new Response(null, { status: 404 });
   } catch (error) {
     // A personal access token from a client IP that sent too many invalid ones, on any account-authenticated route.
-    if (!(error instanceof PersonalAccessTokenRateLimited) || !config) throw error;
+    if (!(error instanceof PersonalAccessTokenRateLimited) || !context.config) throw error;
     return Response.json(
       { error: "rate_limited" },
       {
         status: 429,
         headers: {
-          ...new WebCors(config.webOrigin).headers(request),
+          ...new WebCors(context.config.webOrigin).headers(request),
           "Cache-Control": "no-store",
           "Retry-After": String(error.retryAfterSeconds),
         },
