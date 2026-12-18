@@ -75,6 +75,10 @@ impl<'a> OutputWriter<'a> {
         self.no_color
     }
 
+    pub fn stderr_is_tty(&self) -> bool {
+        self.stderr_is_tty
+    }
+
     pub fn record<T: Serialize>(&mut self, body: &T) {
         let envelope = Envelope {
             schema_version: SCHEMA_VERSION,

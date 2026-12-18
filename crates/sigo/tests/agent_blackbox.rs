@@ -11,7 +11,7 @@ use std::sync::Mutex as StdMutex;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use sigo::table::display_width;
+use sigo_cli::table::display_width;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::broadcast;

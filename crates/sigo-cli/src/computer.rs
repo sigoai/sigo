@@ -1826,9 +1826,7 @@ async fn query_local_devices(state_dir: &Path) -> Result<ListOwnerDevicesRespons
         }
         client.close();
     }
-    Ok(sigo_daemon::computer::read_owner_devices_snapshot(
-        state_dir,
-    ))
+    Ok(crate::device::offline_owner_devices(state_dir))
 }
 
 /// Validates `--computer <ref>` for `sigo device *`, rejecting remote Computers with the

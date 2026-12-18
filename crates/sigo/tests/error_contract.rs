@@ -408,9 +408,14 @@ impl Fixture {
     }
 
     fn linked(self) -> Self {
-        sigo::local_state::load_or_create_environment_id(&self.state).unwrap();
-        sigo::local_state::save_local_account_link(&self.state, &self.origin, ACCOUNT, Some("Pay"))
-            .unwrap();
+        sigo_cli::local_state::load_or_create_environment_id(&self.state).unwrap();
+        sigo_cli::local_state::save_local_account_link(
+            &self.state,
+            &self.origin,
+            ACCOUNT,
+            Some("Pay"),
+        )
+        .unwrap();
         self
     }
 

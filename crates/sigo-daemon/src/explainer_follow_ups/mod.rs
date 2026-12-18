@@ -25,7 +25,6 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::clock::now_ms_u64;
-use crate::git_support::build_hardened_readonly_git_args;
 use crate::relay_link::{LinkedEnvironmentSnapshot, read_environment_snapshot};
 use crate::rpc_server::DaemonRpcState;
 use ledger::{Attempt, Phase, Provenance};
@@ -33,6 +32,7 @@ use original::{
     LiveOriginalLookup, OriginalDeliveryState, SendOriginalOutcome, inspect_original_delivery,
     send_to_original_terminal, verify_live_original_conversation,
 };
+use sigo_host_core::git_support::build_hardened_readonly_git_args;
 
 pub use ledger::record_publication;
 pub(crate) use rpc::{ExplainerFollowUps, assignment_for_caller};
@@ -359,7 +359,7 @@ async fn deliver(
             .map_err(Into::into);
         };
         let (_cancel, mut receiver) = watch::channel(false);
-        if crate::explainer_sources::verify_repository_checkout(
+        if sigo_host_core::explainer_sources::verify_repository_checkout(
             &source.repo,
             &launch.repository_identity,
             &launch.commit,

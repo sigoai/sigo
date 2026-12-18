@@ -7,10 +7,10 @@ use crate::codes::{ErrorCode, ExitCode};
 use crate::completion_scripts::{self, CompletionShell};
 use crate::daemon::DaemonServiceAction;
 use crate::output::{CliError, OutputWriter};
+use crate::{ChatInvocation, ProcessCommandRunner};
 use crate::{
-    account, agent, api, chat, computer, daemon, device, doctor, document, explainer,
-    explainer_answer, inbox, project, status, task, terminal, terminal_attach, update, version,
-    workbench, workspace,
+    account, agent, api, computer, daemon, device, doctor, document, explainer, explainer_answer,
+    inbox, project, status, task, terminal, terminal_attach, update, version, workbench, workspace,
 };
 
 #[derive(Debug, Parser)]
@@ -695,7 +695,11 @@ pub fn preprocess_args(raw: &[String]) -> (bool, Vec<String>) {
     (json, normalized)
 }
 
-pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn dispatch(
+    args: &[String],
+    output: &mut OutputWriter<'_>,
+    runner: &dyn ProcessCommandRunner,
+) -> ExitCode {
     let color = if output.no_color() || output.is_json() {
         ColorChoice::Never
     } else {
@@ -1103,9 +1107,9 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             ExitCode::Success
         }
         Command::Open { print } => daemon::run_open(print, output),
-        Command::Start => daemon::run_foreground(output),
+        Command::Start => runner.run_foreground(output),
         Command::Daemon { command } => match command {
-            DaemonCommand::Run => daemon::run_foreground(output),
+            DaemonCommand::Run => runner.run_foreground(output),
             DaemonCommand::Install => {
                 daemon::run_service_action(DaemonServiceAction::Install, output)
             }
@@ -1127,7 +1131,15 @@ pub fn dispatch(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
             executable,
             bridges,
             conversation,
-        } => chat::run_chat(agent, executable, bridges, conversation, output),
+        } => runner.run_chat(
+            ChatInvocation {
+                agent,
+                executable,
+                bridges,
+                conversation,
+            },
+            output,
+        ),
     }
 }
 

@@ -21,15 +21,15 @@ use sigo_types::error::codes;
 use tokio::sync::{Semaphore, watch};
 
 use crate::explainer_follow_ups::{probe_responder, save_authorization};
-use crate::explainer_sources::{
-    SourceChangeKind, SourceError, SourceOrigin, compare_sources, read_source_diff,
-    registered_checkout, registered_checkouts, validate_origin, verify_repository_checkout,
-};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, TrustedRelayCtx, WorkbenchCtx};
 use crate::rpc_server::DaemonRpcState;
 use sigo_access::SessionCaller;
 use sigo_files::FilesError;
+use sigo_host_core::explainer_sources::{
+    SourceChangeKind, SourceError, SourceOrigin, compare_sources, read_source_diff,
+    registered_checkout, registered_checkouts, validate_origin, verify_repository_checkout,
+};
 use sigo_types::error::ErrorKind;
 
 const FILES_MAX_FRAME_BYTES: u32 = 1024 * 1024;

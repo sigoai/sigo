@@ -6,6 +6,7 @@
 mod bridge;
 mod budget;
 mod chat_bridge;
+mod chat_cli;
 mod claude;
 mod codex;
 mod commands;
@@ -23,6 +24,7 @@ pub use chat_bridge::{
     ChatBridgeOptions, bridge_agent_at, bridge_agent_for_app, is_valid_conversation_id,
     lookup_bridge_agent, run_chat_bridge,
 };
+pub use chat_cli::{ChatCliOutput, ChatCommand, run_chat_command};
 pub use constants::*;
 pub use hooks::{AgentChatHook, prepare_agent_chat_hook, shell_quote};
 pub use images::{terminal_image_extension, terminal_image_path_argument};
