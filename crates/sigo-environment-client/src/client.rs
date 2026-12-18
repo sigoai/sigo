@@ -1,0 +1,776 @@
+//! Single-owner `EnvironmentClient` driving `EnvironmentMachine` with structured concurrency
+//! (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`, ADR-0082 & ADR-0087).
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use sigo_environment_machine::{
+    ConnectionAction, ConnectionEvent, ConnectionState, DisconnectReason, EnvironmentMachine,
+};
+use sigo_types::time::{Clock, SystemClock, UnixMs};
+use tokio::sync::{Mutex, Notify, watch};
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+
+use crate::transport::local::LocalUnixConnector;
+use crate::transport::{EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort};
+use crate::types::{
+    CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
+    EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot, HelloInfo,
+    LayoutEditOutcome, LayoutSnapshot, TerminalStreamPriority, TransportTarget,
+};
+
+struct ClientInner {
+    target: TransportTarget,
+    options: EnvironmentClientOptions,
+    connector: Arc<dyn EnvironmentConnector>,
+    clock: Arc<dyn Clock>,
+    machine: Mutex<EnvironmentMachine>,
+    connection: Mutex<Option<Arc<dyn EnvironmentConnectionPort>>>,
+    snapshot_tx: watch::Sender<EnvironmentConnectionSnapshot>,
+    wakeup: Notify,
+    jitter_counter: AtomicU32,
+    tracker: TaskTracker,
+    shutdown: CancellationToken,
+}
+
+/// Async handle to one Sigo Environment (local Unix daemon now; Relay pluggable in `SIGO-1055`).
+///
+/// Reconnects silently on daemon restart using [`EnvironmentMachine`] backoff and structured
+/// concurrency (`TaskTracker` + `CancellationToken`).
+#[derive(Clone)]
+pub struct EnvironmentClient {
+    inner: Arc<ClientInner>,
+}
+
+impl EnvironmentClient {
+    /// Connects to the local Host daemon resolved from `state_dir` using `LocalUnixConnector`.
+    pub async fn connect_local(
+        state_dir: PathBuf,
+        options: EnvironmentClientOptions,
+    ) -> Result<Self, EnvironmentClientError> {
+        Self::connect_with_ports(
+            TransportTarget::Local { state_dir },
+            Arc::new(LocalUnixConnector),
+            Arc::new(SystemClock),
+            options,
+        )
+        .await
+    }
+
+    /// Creates an `EnvironmentClient` with injected connector and clock ports (S2 fake-port seam).
+    pub async fn connect_with_ports(
+        target: TransportTarget,
+        connector: Arc<dyn EnvironmentConnector>,
+        clock: Arc<dyn Clock>,
+        options: EnvironmentClientOptions,
+    ) -> Result<Self, EnvironmentClientError> {
+        let machine = EnvironmentMachine::new(options.backoff);
+        let (snapshot_tx, _) = watch::channel(EnvironmentConnectionSnapshot::default());
+        let inner = Arc::new(ClientInner {
+            target,
+            options,
+            connector,
+            clock,
+            machine: Mutex::new(machine),
+            connection: Mutex::new(None),
+            snapshot_tx,
+            wakeup: Notify::new(),
+            jitter_counter: AtomicU32::new(1),
+            tracker: TaskTracker::new(),
+            shutdown: CancellationToken::new(),
+        });
+        let client = Self {
+            inner: Arc::clone(&inner),
+        };
+
+        // Run the first connection attempt synchronously so callers get immediate feedback or
+        // error, then start the tracked supervisor loop for automatic silent reconnects.
+        let initial_result = client.attempt_connect_once().await;
+        client.spawn_reconnect_supervisor();
+        initial_result?;
+        Ok(client)
+    }
+
+    /// Creates an `EnvironmentClient` that connects and retries in the background without failing
+    /// startup if the local daemon is still starting.
+    #[must_use]
+    pub fn start_with_ports(
+        target: TransportTarget,
+        connector: Arc<dyn EnvironmentConnector>,
+        clock: Arc<dyn Clock>,
+        options: EnvironmentClientOptions,
+    ) -> Self {
+        let machine = EnvironmentMachine::new(options.backoff);
+        let (snapshot_tx, _) = watch::channel(EnvironmentConnectionSnapshot::default());
+        let inner = Arc::new(ClientInner {
+            target,
+            options,
+            connector,
+            clock,
+            machine: Mutex::new(machine),
+            connection: Mutex::new(None),
+            snapshot_tx,
+            wakeup: Notify::new(),
+            jitter_counter: AtomicU32::new(1),
+            tracker: TaskTracker::new(),
+            shutdown: CancellationToken::new(),
+        });
+        let client = Self { inner };
+        client.spawn_reconnect_supervisor();
+        client.inner.wakeup.notify_one();
+        client
+    }
+
+    /// Returns the latest connection view-model snapshot.
+    #[must_use]
+    pub fn snapshot(&self) -> EnvironmentConnectionSnapshot {
+        self.inner.snapshot_tx.borrow().clone()
+    }
+
+    /// Subscribes to connection state snapshot updates.
+    #[must_use]
+    pub fn subscribe(&self) -> watch::Receiver<EnvironmentConnectionSnapshot> {
+        self.inner.snapshot_tx.subscribe()
+    }
+
+    /// Returns the transport target this client connects to.
+    #[must_use]
+    pub fn target(&self) -> &TransportTarget {
+        &self.inner.target
+    }
+
+    /// Executes `EnvironmentService/Hello` (retries once after silent reconnect on transport drop).
+    pub async fn hello(&self) -> Result<HelloInfo, EnvironmentClientError> {
+        self.call_idempotent(|conn, options| {
+            Box::pin(async move {
+                conn.hello(&options.app_version, &options.features, options.rpc_timeout)
+                    .await
+            })
+        })
+        .await
+    }
+
+    /// Executes `EnvironmentService/Status` (retries once after silent reconnect on transport drop).
+    pub async fn status(&self) -> Result<DaemonStatus, EnvironmentClientError> {
+        self.call_idempotent(|conn, options| {
+            Box::pin(async move { conn.status(options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Executes `EnvironmentService/Diagnostics` (retries once after silent reconnect on drop).
+    pub async fn diagnostics(&self) -> Result<DaemonDiagnostics, EnvironmentClientError> {
+        self.call_idempotent(|conn, options| {
+            Box::pin(async move { conn.diagnostics(options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Executes `WorkbenchService/GetCatalog` (retries once after silent reconnect on drop).
+    pub async fn get_catalog(&self) -> Result<EnvironmentCatalog, EnvironmentClientError> {
+        self.call_idempotent(|conn, options| {
+            Box::pin(async move { conn.get_catalog(options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Executes `LayoutService/ReadLayout` (retries once after silent reconnect on drop).
+    pub async fn read_layout(
+        &self,
+        core_id: &str,
+    ) -> Result<LayoutSnapshot, EnvironmentClientError> {
+        let core_id = core_id.to_owned();
+        self.call_idempotent(move |conn, options| {
+            let core_id = core_id.clone();
+            Box::pin(async move { conn.read_layout(&core_id, options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Executes `LayoutService/EditLayout` (`CreateTerminal`). Never auto-replayed on ambiguous
+    /// disconnect (ADR-0016 / coding standards).
+    pub async fn create_terminal(
+        &self,
+        core_id: &str,
+        version: u64,
+        spec: CreateTerminalSpec,
+    ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        let res = conn
+            .create_terminal(core_id, version, spec, self.inner.options.rpc_timeout)
+            .await;
+        if let Err(ref err) = res
+            && let Some(reason) = err.as_disconnect_reason()
+        {
+            self.record_transport_lost(reason).await;
+        }
+        res
+    }
+
+    /// Opens a rev-7 binary `TerminalService/Records` stream on the active Environment session.
+    pub async fn open_terminal_records_stream(
+        &self,
+        priority: TerminalStreamPriority,
+    ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
+        let conn = self.ensure_connected_handle().await?;
+        match conn.open_terminal_records_stream(priority) {
+            Ok(stream) => Ok(stream),
+            Err(err) => {
+                if let Some(reason) = err.as_disconnect_reason() {
+                    self.record_transport_lost(reason).await;
+                    if self.attempt_connect_once().await.is_ok()
+                        && let Some(fresh) = self.current_connection().await
+                    {
+                        return fresh.open_terminal_records_stream(priority);
+                    }
+                }
+                Err(err)
+            }
+        }
+    }
+
+    /// Requests an immediate reconnect attempt when disconnected or backing off.
+    pub fn request_reconnect(&self) {
+        self.inner.wakeup.notify_one();
+    }
+
+    /// Gracefully shuts down the background reconnect task and closes the active transport.
+    pub async fn shutdown(&self) {
+        self.inner.shutdown.cancel();
+        self.inner.wakeup.notify_waiters();
+        let now = self.inner.clock.now();
+        let actions = {
+            let mut machine = self.inner.machine.lock().await;
+            let actions = machine.transition(ConnectionEvent::DisconnectRequested, now, 0);
+            self.publish_snapshot(&machine);
+            actions
+        };
+        if actions
+            .iter()
+            .any(|action| matches!(action, ConnectionAction::CloseTransport))
+        {
+            self.close_active_connection().await;
+        }
+        self.inner.tracker.close();
+        self.inner.tracker.wait().await;
+    }
+
+    async fn call_idempotent<T, F>(&self, op: F) -> Result<T, EnvironmentClientError>
+    where
+        F: Fn(
+            Arc<dyn EnvironmentConnectionPort>,
+            EnvironmentClientOptions,
+        ) -> crate::transport::BoxFuture<'static, Result<T, EnvironmentClientError>>,
+    {
+        if self.inner.shutdown.is_cancelled() {
+            return Err(EnvironmentClientError::Closed);
+        }
+        let conn = self.ensure_connected_handle().await?;
+        match op(conn, self.inner.options.clone()).await {
+            Ok(value) => Ok(value),
+            Err(err) => {
+                let Some(reason) = err.as_disconnect_reason() else {
+                    return Err(err);
+                };
+                self.record_transport_lost(reason).await;
+                if !reason.is_retryable() {
+                    return Err(err);
+                }
+                // Silent reconnect attempt: if the daemon restarted on the same socket, recover
+                // transparently on the very next call.
+                self.attempt_connect_once().await?;
+                let fresh = self
+                    .current_connection()
+                    .await
+                    .ok_or(EnvironmentClientError::NotConnected)?;
+                op(fresh, self.inner.options.clone()).await
+            }
+        }
+    }
+
+    async fn ensure_connected_handle(
+        &self,
+    ) -> Result<Arc<dyn EnvironmentConnectionPort>, EnvironmentClientError> {
+        if self.inner.shutdown.is_cancelled() {
+            return Err(EnvironmentClientError::Closed);
+        }
+        if let Some(conn) = self.current_connection().await {
+            return Ok(conn);
+        }
+        self.attempt_connect_once().await?;
+        self.current_connection()
+            .await
+            .ok_or(EnvironmentClientError::NotConnected)
+    }
+
+    async fn current_connection(&self) -> Option<Arc<dyn EnvironmentConnectionPort>> {
+        self.inner.connection.lock().await.clone()
+    }
+
+    async fn close_active_connection(&self) {
+        let old = self.inner.connection.lock().await.take();
+        if let Some(conn) = old {
+            conn.close();
+        }
+    }
+
+    async fn record_transport_lost(&self, reason: DisconnectReason) {
+        self.close_active_connection().await;
+        let now = self.inner.clock.now();
+        let seed = self.next_jitter_seed();
+        {
+            let mut machine = self.inner.machine.lock().await;
+            let _ = machine.transition(ConnectionEvent::TransportLost { reason }, now, seed);
+            self.publish_snapshot(&machine);
+        }
+        self.inner.wakeup.notify_one();
+    }
+
+    async fn attempt_connect_once(&self) -> Result<(), EnvironmentClientError> {
+        if self.inner.shutdown.is_cancelled() {
+            return Err(EnvironmentClientError::Closed);
+        }
+        let now = self.inner.clock.now();
+        let seed = self.next_jitter_seed();
+        let should_open = {
+            let mut machine = self.inner.machine.lock().await;
+            let actions = machine.transition(ConnectionEvent::ConnectRequested, now, seed);
+            self.publish_snapshot(&machine);
+            actions
+                .iter()
+                .any(|action| matches!(action, ConnectionAction::OpenTransport { .. }))
+        };
+        if !should_open && self.current_connection().await.is_some() {
+            return Ok(());
+        }
+
+        let conn_box = match self
+            .inner
+            .connector
+            .connect(&self.inner.target, self.inner.options.rpc_timeout)
+            .await
+        {
+            Ok(conn) => conn,
+            Err(err) => {
+                let reason = err
+                    .as_disconnect_reason()
+                    .unwrap_or(DisconnectReason::TransportClosed);
+                let now = self.inner.clock.now();
+                let seed = self.next_jitter_seed();
+                let mut machine = self.inner.machine.lock().await;
+                let _ = machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
+                self.publish_snapshot(&machine);
+                return Err(err);
+            }
+        };
+
+        let conn: Arc<dyn EnvironmentConnectionPort> = Arc::from(conn_box);
+        {
+            let now = self.inner.clock.now();
+            let mut machine = self.inner.machine.lock().await;
+            let _ = machine.transition(ConnectionEvent::TransportOpened, now, 0);
+            self.publish_snapshot(&machine);
+        }
+
+        match conn
+            .hello(
+                &self.inner.options.app_version,
+                &self.inner.options.features,
+                self.inner.options.rpc_timeout,
+            )
+            .await
+        {
+            Ok(hello) => {
+                let daemon_pid = hello.daemon.as_ref().map_or(0, |d| d.pid);
+                let environment_id = hello
+                    .daemon
+                    .as_ref()
+                    .map(|d| d.environment_id.clone())
+                    .unwrap_or_default();
+                *self.inner.connection.lock().await = Some(conn);
+                let now = self.inner.clock.now();
+                let mut machine = self.inner.machine.lock().await;
+                let _ = machine.transition(
+                    ConnectionEvent::HelloAccepted {
+                        daemon_pid,
+                        environment_id,
+                        protocol_version: hello.protocol_version,
+                    },
+                    now,
+                    0,
+                );
+                self.publish_snapshot(&machine);
+                Ok(())
+            }
+            Err(err) => {
+                conn.close();
+                let reason = err
+                    .as_disconnect_reason()
+                    .unwrap_or(DisconnectReason::TransportClosed);
+                let now = self.inner.clock.now();
+                let seed = self.next_jitter_seed();
+                let mut machine = self.inner.machine.lock().await;
+                let _ = machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
+                self.publish_snapshot(&machine);
+                Err(err)
+            }
+        }
+    }
+
+    fn spawn_reconnect_supervisor(&self) {
+        let client = self.clone();
+        let shutdown = self.inner.shutdown.clone();
+        drop(self.inner.tracker.spawn(async move {
+            loop {
+                let next_sleep = {
+                    let machine = client.inner.machine.lock().await;
+                    match machine.state() {
+                        ConnectionState::Reconnecting { next_retry_at, .. } => {
+                            let now = client.inner.clock.now();
+                            Some(duration_until(*next_retry_at, now))
+                        }
+                        ConnectionState::Disconnected => Some(Duration::from_millis(
+                            client.inner.options.backoff.initial_ms,
+                        )),
+                        ConnectionState::Connected { .. }
+                        | ConnectionState::Connecting { .. }
+                        | ConnectionState::Handshaking { .. }
+                        | ConnectionState::Failed { .. } => None,
+                    }
+                };
+
+                match next_sleep {
+                    Some(delay) => {
+                        tokio::select! {
+                            () = shutdown.cancelled() => break,
+                            () = client.inner.wakeup.notified() => {}
+                            () = tokio::time::sleep(delay) => {}
+                        }
+                    }
+                    None => {
+                        tokio::select! {
+                            () = shutdown.cancelled() => break,
+                            () = client.inner.wakeup.notified() => {}
+                        }
+                    }
+                }
+                if shutdown.is_cancelled() {
+                    break;
+                }
+                let should_try = {
+                    let machine = client.inner.machine.lock().await;
+                    matches!(
+                        machine.state(),
+                        ConnectionState::Disconnected | ConnectionState::Reconnecting { .. }
+                    )
+                };
+                if should_try && let Err(err) = client.attempt_connect_once().await {
+                    tracing::debug!(error = %err, "environment reconnect attempt deferred");
+                }
+            }
+        }));
+    }
+
+    fn next_jitter_seed(&self) -> u32 {
+        self.inner.jitter_counter.fetch_add(1, Ordering::Relaxed)
+    }
+
+    fn publish_snapshot(&self, machine: &EnvironmentMachine) {
+        let snapshot = match machine.state() {
+            ConnectionState::Connected {
+                generation,
+                daemon_pid,
+                environment_id,
+                protocol_version,
+            } => EnvironmentConnectionSnapshot {
+                state_label: machine.state().label(),
+                connected: true,
+                generation: *generation,
+                daemon_pid: *daemon_pid,
+                environment_id: environment_id.clone(),
+                protocol_version: *protocol_version,
+            },
+            other => EnvironmentConnectionSnapshot {
+                state_label: other.label(),
+                connected: false,
+                generation: machine.generation(),
+                daemon_pid: 0,
+                environment_id: String::new(),
+                protocol_version: 0,
+            },
+        };
+        let _ = self.inner.snapshot_tx.send_replace(snapshot);
+    }
+}
+
+fn duration_until(target: UnixMs, now: UnixMs) -> Duration {
+    target
+        .saturating_duration_since(now)
+        .max(Duration::from_millis(10))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+
+    use sigo_types::time::FakeClock;
+
+    use super::*;
+    use crate::transport::BoxFuture;
+    use crate::types::{CatalogTargetInfo, CatalogTerminalInfo, CoreHealth, DaemonDescriptorInfo};
+
+    struct FakeRecordsStream;
+
+    impl RecordsStreamPort for FakeRecordsStream {
+        fn send(&self, _bytes: Vec<u8>) -> BoxFuture<'_, Result<(), EnvironmentClientError>> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn recv(&self) -> BoxFuture<'_, Result<Option<Vec<u8>>, EnvironmentClientError>> {
+            Box::pin(async { Ok(None) })
+        }
+
+        fn close(&self) {}
+    }
+
+    struct FakeConnection {
+        pid: u64,
+        alive: Arc<AtomicBool>,
+    }
+
+    impl FakeConnection {
+        fn check_alive(&self) -> Result<(), EnvironmentClientError> {
+            if self.alive.load(Ordering::Acquire) {
+                Ok(())
+            } else {
+                Err(EnvironmentClientError::Transport(String::from(
+                    "daemon restarted",
+                )))
+            }
+        }
+    }
+
+    impl EnvironmentConnectionPort for FakeConnection {
+        fn hello<'a>(
+            &'a self,
+            app_version: &'a str,
+            features: &'a [String],
+            _timeout: Duration,
+        ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
+            let app_version = app_version.to_owned();
+            let features = features.to_vec();
+            Box::pin(async move {
+                self.check_alive()?;
+                Ok(HelloInfo {
+                    protocol_version: 1,
+                    app_version,
+                    features,
+                    daemon: Some(DaemonDescriptorInfo {
+                        environment_id: String::from("env-fake"),
+                        app_version: String::from("0.1.0"),
+                        pid: self.pid,
+                        started_at_ms: 1_000,
+                        host: String::from("cli"),
+                    }),
+                    degraded: vec![],
+                })
+            })
+        }
+
+        fn status(
+            &self,
+            _timeout: Duration,
+        ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
+            Box::pin(async move {
+                self.check_alive()?;
+                Ok(DaemonStatus {
+                    daemon: Some(DaemonDescriptorInfo {
+                        environment_id: String::from("env-fake"),
+                        app_version: String::from("0.1.0"),
+                        pid: self.pid,
+                        started_at_ms: 1_000,
+                        host: String::from("cli"),
+                    }),
+                    link_state: String::from("not_linked"),
+                    service_origin: String::new(),
+                    trusted_devices: 0,
+                    workbench_origin: String::new(),
+                    degraded: vec![],
+                })
+            })
+        }
+
+        fn diagnostics(
+            &self,
+            _timeout: Duration,
+        ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
+            Box::pin(async move {
+                self.check_alive()?;
+                Ok(DaemonDiagnostics {
+                    daemon: Some(DaemonDescriptorInfo {
+                        environment_id: String::from("env-fake"),
+                        app_version: String::from("0.1.0"),
+                        pid: self.pid,
+                        started_at_ms: 1_000,
+                        host: String::from("cli"),
+                    }),
+                    core_health: CoreHealth::Reachable,
+                    degraded: vec![],
+                })
+            })
+        }
+
+        fn get_catalog(
+            &self,
+            _timeout: Duration,
+        ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
+            Box::pin(async move {
+                self.check_alive()?;
+                Ok(EnvironmentCatalog {
+                    environment_id: String::from("env-fake"),
+                    name: String::from("This computer"),
+                    targets: vec![CatalogTargetInfo {
+                        id: String::from("core-1"),
+                        name: String::from("default"),
+                        socket_path: String::from("/tmp/hc.sock"),
+                        status: String::from("ready"),
+                        spaces: vec![],
+                        terminals: vec![CatalogTerminalInfo {
+                            terminal_id: String::from("t1"),
+                            name: String::from("shell"),
+                            title: String::from("zsh"),
+                            state: String::from("idle"),
+                        }],
+                    }],
+                })
+            })
+        }
+
+        fn read_layout<'a>(
+            &'a self,
+            _core_id: &'a str,
+            _timeout: Duration,
+        ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
+            Box::pin(async move {
+                self.check_alive()?;
+                Ok(LayoutSnapshot {
+                    version: 1,
+                    value_json: None,
+                })
+            })
+        }
+
+        fn create_terminal<'a>(
+            &'a self,
+            _core_id: &'a str,
+            version: u64,
+            _spec: CreateTerminalSpec,
+            _timeout: Duration,
+        ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
+            Box::pin(async move {
+                self.check_alive()?;
+                Ok(LayoutEditOutcome::Settled {
+                    version: version + 1,
+                    created_tab_id: Some(String::from("tab-1")),
+                    created_pane_id: Some(String::from("pane-1")),
+                    focused_pane_id: Some(String::from("pane-1")),
+                })
+            })
+        }
+
+        fn open_terminal_records_stream(
+            &self,
+            _priority: TerminalStreamPriority,
+        ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
+            self.check_alive()?;
+            Ok(Box::new(FakeRecordsStream))
+        }
+
+        fn close(&self) {
+            self.alive.store(false, Ordering::Release);
+        }
+    }
+
+    struct FakeConnector {
+        next_pid: AtomicU64,
+        last_alive: std::sync::Mutex<Option<Arc<AtomicBool>>>,
+    }
+
+    impl FakeConnector {
+        fn new() -> Self {
+            Self {
+                next_pid: AtomicU64::new(1000),
+                last_alive: std::sync::Mutex::new(None),
+            }
+        }
+
+        fn simulate_daemon_restart(&self) {
+            if let Some(alive) = self.last_alive.lock().unwrap().as_ref() {
+                alive.store(false, Ordering::Release);
+            }
+        }
+    }
+
+    impl EnvironmentConnector for FakeConnector {
+        fn connect<'a>(
+            &'a self,
+            _target: &'a TransportTarget,
+            _timeout: Duration,
+        ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
+        {
+            let pid = self.next_pid.fetch_add(1, Ordering::Relaxed);
+            let alive = Arc::new(AtomicBool::new(true));
+            *self.last_alive.lock().unwrap() = Some(Arc::clone(&alive));
+            Box::pin(async move {
+                Ok(Box::new(FakeConnection { pid, alive }) as Box<dyn EnvironmentConnectionPort>)
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn fake_port_connects_reads_rpcs_and_reconnects_silently_on_restart() {
+        let connector = Arc::new(FakeConnector::new());
+        let clock = Arc::new(FakeClock::new(UnixMs(10_000)));
+        let client = EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-sigo"),
+            },
+            Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+            clock,
+            EnvironmentClientOptions::default(),
+        )
+        .await
+        .unwrap();
+
+        assert!(client.snapshot().connected);
+        assert_eq!(client.snapshot().daemon_pid, 1000);
+        assert_eq!(client.snapshot().generation, 1);
+
+        let hello = client.hello().await.unwrap();
+        assert_eq!(hello.protocol_version, 1);
+        assert_eq!(hello.daemon.unwrap().pid, 1000);
+
+        let status = client.status().await.unwrap();
+        assert_eq!(status.daemon.unwrap().pid, 1000);
+
+        let diag = client.diagnostics().await.unwrap();
+        assert_eq!(diag.core_health, CoreHealth::Reachable);
+
+        let catalog = client.get_catalog().await.unwrap();
+        assert_eq!(catalog.targets.len(), 1);
+        assert_eq!(catalog.targets[0].terminals[0].terminal_id, "t1");
+
+        // Simulate daemon restart: active transport drops, next status() reconnects silently.
+        connector.simulate_daemon_restart();
+        let recovered = client.status().await.unwrap();
+        assert_eq!(recovered.daemon.unwrap().pid, 1001);
+        assert_eq!(client.snapshot().generation, 2);
+        assert_eq!(client.snapshot().daemon_pid, 1001);
+
+        client.shutdown().await;
+        assert!(!client.snapshot().connected);
+    }
+}

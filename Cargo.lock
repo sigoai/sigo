@@ -3292,6 +3292,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sigo-environment-client"
+version = "0.1.0"
+dependencies = [
+ "sigo-channel",
+ "sigo-environment-machine",
+ "sigo-host-core",
+ "sigo-protocol",
+ "sigo-rpc",
+ "sigo-types",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "sigo-environment-machine"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "sigo-types",
+ "thiserror",
+]
+
+[[package]]
 name = "sigo-explainer-capture"
 version = "0.1.0"
 dependencies = [
@@ -3413,12 +3438,17 @@ version = "0.1.0"
 dependencies = [
  "nsh-core",
  "nsh-platform-macos",
+ "objc2-quartz-core",
  "serde",
  "serde_json",
+ "sigo-environment-client",
+ "sigo-terminal-client",
+ "sigo-terminal-renderer",
  "thiserror",
  "tokio",
  "tokio-util",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -3651,6 +3681,29 @@ dependencies = [
  "sigo-types",
  "thiserror",
  "uuid",
+]
+
+[[package]]
+name = "sigo-terminal-client"
+version = "0.1.0"
+dependencies = [
+ "sigo-environment-client",
+ "sigo-records",
+ "sigo-terminal-machine",
+ "sigo-vt",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "sigo-terminal-machine"
+version = "0.1.0"
+dependencies = [
+ "proptest",
+ "sigo-types",
+ "thiserror",
 ]
 
 [[package]]

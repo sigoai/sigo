@@ -1,0 +1,626 @@
+//! Sans-IO connection and reconnect state machine for Sigo Desktop environments (ADR-0087).
+//!
+//! Pure synchronous transitions with time (`UnixMs`) and jitter passed as explicit arguments so
+//! reconnect schedules, silent daemon restart recovery, and disconnect lifecycles are fully
+//! deterministic and property-testable without I/O or an async runtime.
+
+#![forbid(unsafe_code)]
+
+use std::time::Duration;
+
+use sigo_types::time::UnixMs;
+
+/// Reason an environment connection was lost, rejected, or closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DisconnectReason {
+    /// Local Unix socket does not exist yet (Host daemon not running or restarting).
+    SocketMissing,
+    /// Underlying transport closed or failed during I/O.
+    TransportClosed,
+    /// Daemon protocol version is incompatible and requires an update.
+    ProtocolMismatch,
+    /// Access or socket ownership check failed.
+    PermissionDenied,
+    /// Daemon signaled or underwent a planned restart.
+    Restarting,
+    /// Caller explicitly requested disconnect.
+    Manual,
+}
+
+impl DisconnectReason {
+    /// Returns `true` when the machine should schedule an automatic reconnect attempt.
+    #[must_use]
+    pub const fn is_retryable(self) -> bool {
+        matches!(
+            self,
+            Self::SocketMissing | Self::TransportClosed | Self::Restarting
+        )
+    }
+}
+
+/// Deterministic exponential backoff configuration for reconnect scheduling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BackoffConfig {
+    /// Initial retry delay in milliseconds (clamped to >= 1 ms).
+    pub initial_ms: u64,
+    /// Maximum retry delay in milliseconds (clamped to >= `initial_ms`).
+    pub max_ms: u64,
+    /// Maximum additive jitter percentage in `[0, 50]` applied using caller-provided entropy.
+    pub max_jitter_percent: u8,
+}
+
+impl Default for BackoffConfig {
+    fn default() -> Self {
+        Self {
+            initial_ms: 150,
+            max_ms: 5_000,
+            max_jitter_percent: 20,
+        }
+    }
+}
+
+impl BackoffConfig {
+    /// Computes the bounded reconnect delay for 1-based `attempt` using caller-supplied `jitter_seed`.
+    #[must_use]
+    pub fn delay_ms(&self, attempt: u32, jitter_seed: u32) -> u64 {
+        let initial = self.initial_ms.max(1);
+        let max_ms = self.max_ms.max(initial);
+        let shift = attempt.saturating_sub(1).min(30);
+        let multiplier = 1_u64.checked_shl(shift).unwrap_or(u64::MAX);
+        let base = initial.saturating_mul(multiplier).min(max_ms);
+        let jitter_pct = u64::from(self.max_jitter_percent.min(50));
+        if jitter_pct == 0 || base >= max_ms {
+            return base;
+        }
+        let max_jitter = base.saturating_mul(jitter_pct) / 100;
+        if max_jitter == 0 {
+            return base;
+        }
+        let jitter = u64::from(jitter_seed) % (max_jitter.saturating_add(1));
+        base.saturating_add(jitter).min(max_ms)
+    }
+}
+
+/// Observable connection lifecycle state for one Environment transport.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectionState {
+    /// Idle and not attempting to connect.
+    Disconnected,
+    /// Opening the underlying transport (e.g. local Unix socket mux).
+    Connecting { attempt: u32 },
+    /// Transport is open; waiting for `EnvironmentService/Hello` negotiation.
+    Handshaking { attempt: u32 },
+    /// Connected and negotiated with the Host daemon.
+    Connected {
+        /// Monotonic connection generation incremented on every successful handshake.
+        generation: u64,
+        /// Remote/local Host daemon PID reported by `Hello`.
+        daemon_pid: u64,
+        /// Environment identifier reported by `Hello`.
+        environment_id: String,
+        /// Negotiated protocol version.
+        protocol_version: u32,
+    },
+    /// Waiting for backoff timer before opening the next transport attempt.
+    Reconnecting {
+        attempt: u32,
+        next_retry_at: UnixMs,
+        reason: DisconnectReason,
+        /// `true` when recovering from an established session (silent reconnect semantics).
+        was_connected: bool,
+    },
+    /// Terminal non-retryable failure (permission denied or protocol mismatch).
+    Failed { reason: DisconnectReason },
+}
+
+impl ConnectionState {
+    /// Returns a stable machine-readable status label for view models.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::Disconnected => "disconnected",
+            Self::Connecting { .. } => "connecting",
+            Self::Handshaking { .. } => "handshaking",
+            Self::Connected { .. } => "connected",
+            Self::Reconnecting { .. } => "reconnecting",
+            Self::Failed { .. } => "failed",
+        }
+    }
+
+    /// Returns `true` when the environment session is ready for RPC and terminal streams.
+    #[must_use]
+    pub const fn is_connected(&self) -> bool {
+        matches!(self, Self::Connected { .. })
+    }
+}
+
+/// Input events driven into [`EnvironmentMachine::transition`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectionEvent {
+    /// Start connecting (or immediately retry if disconnected/failed/reconnecting).
+    ConnectRequested,
+    /// Underlying transport opened; ready to send `Hello`.
+    TransportOpened,
+    /// `EnvironmentService/Hello` succeeded.
+    HelloAccepted {
+        daemon_pid: u64,
+        environment_id: String,
+        protocol_version: u32,
+    },
+    /// `EnvironmentService/Hello` or transport open failed.
+    ConnectFailed { reason: DisconnectReason },
+    /// Active transport dropped or daemon restarted.
+    TransportLost { reason: DisconnectReason },
+    /// Scheduled reconnect backoff timer expired.
+    RetryTimerElapsed,
+    /// Caller requested clean shutdown.
+    DisconnectRequested,
+}
+
+/// Side-effect commands emitted by [`EnvironmentMachine::transition`] for the Layer 3 driver.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectionAction {
+    /// Open a fresh transport connection for `attempt`.
+    OpenTransport { attempt: u32 },
+    /// Send `EnvironmentService/Hello` on the opened transport.
+    SendHello,
+    /// Schedule a retry wakeup at `at` for `attempt`.
+    ScheduleRetry { at: UnixMs, attempt: u32 },
+    /// Cancel any pending retry timer.
+    CancelRetry,
+    /// Close the active transport, if any.
+    CloseTransport,
+    /// Notify observers that the environment reached `Connected`.
+    NotifyConnected {
+        generation: u64,
+        daemon_pid: u64,
+        environment_id: String,
+        reconnected: bool,
+    },
+    /// Notify observers that the environment left `Connected` or failed.
+    NotifyDisconnected {
+        reason: DisconnectReason,
+        will_retry: bool,
+    },
+}
+
+/// Pure sans-IO state machine governing one Environment connection lifecycle.
+#[derive(Debug, Clone)]
+pub struct EnvironmentMachine {
+    config: BackoffConfig,
+    state: ConnectionState,
+    generation: u64,
+    ever_connected: bool,
+}
+
+impl EnvironmentMachine {
+    /// Creates a new machine in [`ConnectionState::Disconnected`].
+    #[must_use]
+    pub fn new(config: BackoffConfig) -> Self {
+        Self {
+            config,
+            state: ConnectionState::Disconnected,
+            generation: 0,
+            ever_connected: false,
+        }
+    }
+
+    /// Returns the current lifecycle state.
+    #[must_use]
+    pub fn state(&self) -> &ConnectionState {
+        &self.state
+    }
+
+    /// Returns the monotonic generation count of completed handshakes.
+    #[must_use]
+    pub const fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Applies `event` at logical wall time `now` with caller-supplied `jitter_seed` and returns
+    /// the ordered list of driver actions to execute.
+    pub fn transition(
+        &mut self,
+        event: ConnectionEvent,
+        now: UnixMs,
+        jitter_seed: u32,
+    ) -> Vec<ConnectionAction> {
+        let mut actions = Vec::new();
+        match event {
+            ConnectionEvent::ConnectRequested => match &self.state {
+                ConnectionState::Disconnected | ConnectionState::Failed { .. } => {
+                    self.state = ConnectionState::Connecting { attempt: 1 };
+                    actions.push(ConnectionAction::OpenTransport { attempt: 1 });
+                }
+                ConnectionState::Reconnecting { attempt, .. } => {
+                    let next = (*attempt).max(1);
+                    self.state = ConnectionState::Connecting { attempt: next };
+                    actions.push(ConnectionAction::CancelRetry);
+                    actions.push(ConnectionAction::OpenTransport { attempt: next });
+                }
+                ConnectionState::Connecting { .. }
+                | ConnectionState::Handshaking { .. }
+                | ConnectionState::Connected { .. } => {}
+            },
+            ConnectionEvent::TransportOpened => {
+                if let ConnectionState::Connecting { attempt } = self.state {
+                    self.state = ConnectionState::Handshaking { attempt };
+                    actions.push(ConnectionAction::SendHello);
+                }
+            }
+            ConnectionEvent::HelloAccepted {
+                daemon_pid,
+                environment_id,
+                protocol_version,
+            } => {
+                if matches!(self.state, ConnectionState::Handshaking { .. }) {
+                    self.generation = self.generation.saturating_add(1);
+                    let reconnected = self.ever_connected;
+                    self.ever_connected = true;
+                    let generation = self.generation;
+                    self.state = ConnectionState::Connected {
+                        generation,
+                        daemon_pid,
+                        environment_id: environment_id.clone(),
+                        protocol_version,
+                    };
+                    actions.push(ConnectionAction::CancelRetry);
+                    actions.push(ConnectionAction::NotifyConnected {
+                        generation,
+                        daemon_pid,
+                        environment_id,
+                        reconnected,
+                    });
+                }
+            }
+            ConnectionEvent::ConnectFailed { reason } => match self.state {
+                ConnectionState::Connecting { attempt }
+                | ConnectionState::Handshaking { attempt } => {
+                    if matches!(self.state, ConnectionState::Handshaking { .. }) {
+                        actions.push(ConnectionAction::CloseTransport);
+                    }
+                    self.handle_failure(attempt, reason, false, now, jitter_seed, &mut actions);
+                }
+                ConnectionState::Disconnected
+                | ConnectionState::Connected { .. }
+                | ConnectionState::Reconnecting { .. }
+                | ConnectionState::Failed { .. } => {}
+            },
+            ConnectionEvent::TransportLost { reason } => match self.state {
+                ConnectionState::Connected { .. } => {
+                    actions.push(ConnectionAction::CloseTransport);
+                    self.handle_failure(0, reason, true, now, jitter_seed, &mut actions);
+                }
+                ConnectionState::Handshaking { attempt } => {
+                    actions.push(ConnectionAction::CloseTransport);
+                    self.handle_failure(attempt, reason, false, now, jitter_seed, &mut actions);
+                }
+                ConnectionState::Connecting { attempt } => {
+                    self.handle_failure(attempt, reason, false, now, jitter_seed, &mut actions);
+                }
+                ConnectionState::Disconnected
+                | ConnectionState::Reconnecting { .. }
+                | ConnectionState::Failed { .. } => {}
+            },
+            ConnectionEvent::RetryTimerElapsed => {
+                if let ConnectionState::Reconnecting { attempt, .. } = self.state {
+                    self.state = ConnectionState::Connecting { attempt };
+                    actions.push(ConnectionAction::OpenTransport { attempt });
+                }
+            }
+            ConnectionEvent::DisconnectRequested => {
+                let was_active = matches!(
+                    self.state,
+                    ConnectionState::Connected { .. } | ConnectionState::Handshaking { .. }
+                );
+                let had_retry = matches!(self.state, ConnectionState::Reconnecting { .. });
+                if had_retry {
+                    actions.push(ConnectionAction::CancelRetry);
+                }
+                if was_active {
+                    actions.push(ConnectionAction::CloseTransport);
+                }
+                if !matches!(self.state, ConnectionState::Disconnected) {
+                    self.state = ConnectionState::Disconnected;
+                    actions.push(ConnectionAction::NotifyDisconnected {
+                        reason: DisconnectReason::Manual,
+                        will_retry: false,
+                    });
+                }
+            }
+        }
+        actions
+    }
+
+    fn handle_failure(
+        &mut self,
+        previous_attempt: u32,
+        reason: DisconnectReason,
+        was_connected: bool,
+        now: UnixMs,
+        jitter_seed: u32,
+        actions: &mut Vec<ConnectionAction>,
+    ) {
+        if reason == DisconnectReason::Manual {
+            self.state = ConnectionState::Disconnected;
+            actions.push(ConnectionAction::NotifyDisconnected {
+                reason,
+                will_retry: false,
+            });
+            return;
+        }
+        if !reason.is_retryable() {
+            self.state = ConnectionState::Failed { reason };
+            actions.push(ConnectionAction::NotifyDisconnected {
+                reason,
+                will_retry: false,
+            });
+            return;
+        }
+        let next_attempt = previous_attempt.saturating_add(1).max(1);
+        let delay = Duration::from_millis(self.config.delay_ms(next_attempt, jitter_seed));
+        let next_retry_at = now.saturating_add(delay);
+        self.state = ConnectionState::Reconnecting {
+            attempt: next_attempt,
+            next_retry_at,
+            reason,
+            was_connected,
+        };
+        actions.push(ConnectionAction::NotifyDisconnected {
+            reason,
+            will_retry: true,
+        });
+        actions.push(ConnectionAction::ScheduleRetry {
+            at: next_retry_at,
+            attempt: next_attempt,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    #[test]
+    fn connect_handshake_and_silent_reconnect_increment_generation() {
+        let mut machine = EnvironmentMachine::new(BackoffConfig {
+            initial_ms: 100,
+            max_ms: 1_000,
+            max_jitter_percent: 0,
+        });
+        let t0 = UnixMs(1_000);
+
+        let a1 = machine.transition(ConnectionEvent::ConnectRequested, t0, 0);
+        assert_eq!(a1, vec![ConnectionAction::OpenTransport { attempt: 1 }]);
+        assert_eq!(machine.state(), &ConnectionState::Connecting { attempt: 1 });
+
+        let a2 = machine.transition(ConnectionEvent::TransportOpened, t0, 0);
+        assert_eq!(a2, vec![ConnectionAction::SendHello]);
+        assert_eq!(
+            machine.state(),
+            &ConnectionState::Handshaking { attempt: 1 }
+        );
+
+        let a3 = machine.transition(
+            ConnectionEvent::HelloAccepted {
+                daemon_pid: 101,
+                environment_id: String::from("env-local"),
+                protocol_version: 1,
+            },
+            UnixMs(1_050),
+            0,
+        );
+        assert_eq!(
+            a3,
+            vec![
+                ConnectionAction::CancelRetry,
+                ConnectionAction::NotifyConnected {
+                    generation: 1,
+                    daemon_pid: 101,
+                    environment_id: String::from("env-local"),
+                    reconnected: false,
+                },
+            ]
+        );
+        assert!(machine.state().is_connected());
+
+        // Daemon restarts: transport drops -> schedules retry at t + 100ms.
+        let a4 = machine.transition(
+            ConnectionEvent::TransportLost {
+                reason: DisconnectReason::TransportClosed,
+            },
+            UnixMs(2_000),
+            0,
+        );
+        assert_eq!(
+            a4,
+            vec![
+                ConnectionAction::CloseTransport,
+                ConnectionAction::NotifyDisconnected {
+                    reason: DisconnectReason::TransportClosed,
+                    will_retry: true,
+                },
+                ConnectionAction::ScheduleRetry {
+                    at: UnixMs(2_100),
+                    attempt: 1,
+                },
+            ]
+        );
+
+        let a5 = machine.transition(ConnectionEvent::RetryTimerElapsed, UnixMs(2_100), 0);
+        assert_eq!(a5, vec![ConnectionAction::OpenTransport { attempt: 1 }]);
+        let _ = machine.transition(ConnectionEvent::TransportOpened, UnixMs(2_110), 0);
+        let a6 = machine.transition(
+            ConnectionEvent::HelloAccepted {
+                daemon_pid: 202,
+                environment_id: String::from("env-local"),
+                protocol_version: 1,
+            },
+            UnixMs(2_120),
+            0,
+        );
+        assert_eq!(
+            a6,
+            vec![
+                ConnectionAction::CancelRetry,
+                ConnectionAction::NotifyConnected {
+                    generation: 2,
+                    daemon_pid: 202,
+                    environment_id: String::from("env-local"),
+                    reconnected: true,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn non_retryable_failure_stops_without_scheduling_retry() {
+        let mut machine = EnvironmentMachine::new(BackoffConfig::default());
+        let _ = machine.transition(ConnectionEvent::ConnectRequested, UnixMs(0), 0);
+        let actions = machine.transition(
+            ConnectionEvent::ConnectFailed {
+                reason: DisconnectReason::PermissionDenied,
+            },
+            UnixMs(10),
+            7,
+        );
+        assert_eq!(
+            actions,
+            vec![ConnectionAction::NotifyDisconnected {
+                reason: DisconnectReason::PermissionDenied,
+                will_retry: false,
+            }]
+        );
+        assert_eq!(
+            machine.state(),
+            &ConnectionState::Failed {
+                reason: DisconnectReason::PermissionDenied,
+            }
+        );
+    }
+
+    #[test]
+    fn manual_disconnect_cancels_retry_and_closes_transport() {
+        let mut machine = EnvironmentMachine::new(BackoffConfig::default());
+        let _ = machine.transition(ConnectionEvent::ConnectRequested, UnixMs(0), 0);
+        let _ = machine.transition(
+            ConnectionEvent::ConnectFailed {
+                reason: DisconnectReason::SocketMissing,
+            },
+            UnixMs(10),
+            3,
+        );
+        let actions = machine.transition(ConnectionEvent::DisconnectRequested, UnixMs(20), 0);
+        assert_eq!(
+            actions,
+            vec![
+                ConnectionAction::CancelRetry,
+                ConnectionAction::NotifyDisconnected {
+                    reason: DisconnectReason::Manual,
+                    will_retry: false,
+                },
+            ]
+        );
+        assert_eq!(machine.state(), &ConnectionState::Disconnected);
+    }
+
+    fn arb_reason() -> impl Strategy<Value = DisconnectReason> {
+        prop_oneof![
+            Just(DisconnectReason::SocketMissing),
+            Just(DisconnectReason::TransportClosed),
+            Just(DisconnectReason::ProtocolMismatch),
+            Just(DisconnectReason::PermissionDenied),
+            Just(DisconnectReason::Restarting),
+            Just(DisconnectReason::Manual),
+        ]
+    }
+
+    fn arb_event() -> impl Strategy<Value = ConnectionEvent> {
+        prop_oneof![
+            Just(ConnectionEvent::ConnectRequested),
+            Just(ConnectionEvent::TransportOpened),
+            (1_u64..10_000, 1_u32..3).prop_map(|(pid, ver)| ConnectionEvent::HelloAccepted {
+                daemon_pid: pid,
+                environment_id: String::from("env-1"),
+                protocol_version: ver,
+            }),
+            arb_reason().prop_map(|reason| ConnectionEvent::ConnectFailed { reason }),
+            arb_reason().prop_map(|reason| ConnectionEvent::TransportLost { reason }),
+            Just(ConnectionEvent::RetryTimerElapsed),
+            Just(ConnectionEvent::DisconnectRequested),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn backoff_is_always_bounded(
+            initial_ms in 1_u64..2_000,
+            span_ms in 0_u64..20_000,
+            jitter_pct in 0_u8..=100,
+            attempt in 0_u32..100,
+            seed in any::<u32>(),
+        ) {
+            let max_ms = initial_ms.saturating_add(span_ms);
+            let cfg = BackoffConfig {
+                initial_ms,
+                max_ms,
+                max_jitter_percent: jitter_pct,
+            };
+            let delay = cfg.delay_ms(attempt, seed);
+            prop_assert!(delay >= initial_ms);
+            prop_assert!(delay <= max_ms);
+        }
+
+        #[test]
+        fn arbitrary_event_sequences_preserve_invariants(
+            steps in prop::collection::vec((arb_event(), 0_u64..1_000, any::<u32>()), 1..80),
+        ) {
+            let cfg = BackoffConfig::default();
+            let mut machine = EnvironmentMachine::new(cfg);
+            let mut now = UnixMs(10_000);
+            let mut last_gen = 0_u64;
+
+            for (event, dt_ms, seed) in steps {
+                now = now.saturating_add(Duration::from_millis(dt_ms));
+                let actions = machine.transition(event, now, seed);
+
+                // Generation is strictly monotonic.
+                prop_assert!(machine.generation() >= last_gen);
+                last_gen = machine.generation();
+
+                // Connected state never schedules a retry in the same transition.
+                if machine.state().is_connected() {
+                    let has_retry = actions
+                        .iter()
+                        .any(|a| matches!(a, ConnectionAction::ScheduleRetry { .. }));
+                    prop_assert!(!has_retry);
+                }
+
+                // Disconnected and Failed states never emit OpenTransport or SendHello.
+                if matches!(
+                    machine.state(),
+                    ConnectionState::Disconnected | ConnectionState::Failed { .. }
+                ) {
+                    let has_connect_action = actions.iter().any(|a| {
+                        matches!(
+                            a,
+                            ConnectionAction::OpenTransport { .. } | ConnectionAction::SendHello
+                        )
+                    });
+                    prop_assert!(!has_connect_action);
+                }
+
+                // Any scheduled retry time is at least `now + initial_ms`.
+                for action in actions {
+                    if let ConnectionAction::ScheduleRetry { at, attempt } = action {
+                        prop_assert!(attempt >= 1);
+                        prop_assert!(at >= now.saturating_add(Duration::from_millis(cfg.initial_ms)));
+                        prop_assert!(at <= now.saturating_add(Duration::from_millis(cfg.max_ms)));
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,188 @@
+//! Sigo-owned `sigo.pane` NSH native component for macOS (ADR-0087 section 4).
+//!
+//! Submodule layout partitioned for Stage 6 parallel tickets:
+//! - `mod.rs`: NSH `NativeComponent` registration, props (`paneId`, `visible`, `focused`), focus command, and `Drop` join.
+//! - `layer.rs`: `SigoPaneSurfaceView` (`CAMetalLayer` host + window visibility/occlusion tracking; `SIGO-1053` adds `resize_tx.rs`).
+//! - `render_thread.rs`: per-visible-pane render thread (`USER_INTERACTIVE` / `DEFAULT` QoS, Gate 8 hybrid present, 0 hidden renders).
+//! - `submitter.rs`: process-wide Metal device, shared `DeviceGlyphPool`, and single `wgpu::Queue` submitter thread.
+//! - `input.rs`: child `NSView` owning first-responder keyboard input (`SIGO-1052` extends with `ime.rs`, `SIGO-1068` adds pointer/clipboard/drag/AX).
+
+mod input;
+mod layer;
+mod render_thread;
+mod submitter;
+
+use std::ffi::c_void;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use nsh_core::{FocusDirection, JsonValue};
+use nsh_platform_macos::objc2::MainThreadMarker;
+use nsh_platform_macos::objc2::rc::Retained;
+use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView};
+use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
+
+use crate::appkit::pane::input::SigoPaneInputView;
+use crate::appkit::pane::layer::SigoPaneSurfaceView;
+use crate::appkit::pane::render_thread::{LayerHandle, PaneRenderHandle, PaneRenderShared};
+pub(crate) use crate::appkit::pane::submitter::GpuContext;
+
+/// Registered NSH native component tag name consumed by `nativeComponent("sigo.pane", ...)`.
+pub const NAME: &str = "sigo.pane";
+
+struct PaneComponent {
+    surface_view: Retained<SigoPaneSurfaceView>,
+    input_view: Retained<SigoPaneInputView>,
+    shared: Arc<PaneRenderShared>,
+    pane_id: Option<String>,
+    render_handle: Option<PaneRenderHandle>,
+}
+
+impl PaneComponent {
+    fn new(mtm: MainThreadMarker) -> Self {
+        let shared = Arc::new(PaneRenderShared::new());
+        let surface_view = SigoPaneSurfaceView::new(mtm, Arc::clone(&shared));
+        let input_view = SigoPaneInputView::new(mtm);
+        input_view.setFrame(surface_view.bounds());
+        input_view.setAutoresizingMask(
+            NSAutoresizingMaskOptions::ViewWidthSizable
+                | NSAutoresizingMaskOptions::ViewHeightSizable,
+        );
+        surface_view.addSubview(&input_view);
+        Self {
+            surface_view,
+            input_view,
+            shared,
+            pane_id: None,
+            render_handle: None,
+        }
+    }
+
+    fn attach_pane(&mut self, pane_id: String) {
+        if self.pane_id.as_deref() == Some(pane_id.as_str()) && self.render_handle.is_some() {
+            return;
+        }
+        // Drop and join any previous render thread before attaching the new pane.
+        self.render_handle = None;
+        self.input_view.set_pane(None);
+        self.pane_id = Some(pane_id.clone());
+
+        let Ok((rt_handle, workbench)) = crate::workbench_handles() else {
+            return;
+        };
+        let Some(pane) = workbench.terminal_pane(&pane_id) else {
+            tracing::debug!(pane_id, "sigo.pane mounted before terminal pane registered");
+            return;
+        };
+        let metrics = workbench.render_metrics(&pane_id);
+        self.input_view.set_pane(Some(Arc::clone(&pane)));
+        self.surface_view.sync_geometry();
+
+        let Some(layer) = self.surface_view.metal_layer() else {
+            tracing::error!(pane_id, "sigo.pane backing layer is not a CAMetalLayer");
+            return;
+        };
+        let layer_ptr = Retained::as_ptr(&layer) as *mut c_void;
+        match PaneRenderHandle::spawn(
+            pane,
+            Arc::clone(&self.shared),
+            metrics,
+            LayerHandle::new(layer_ptr),
+            rt_handle,
+        ) {
+            Ok(handle) => {
+                self.render_handle = Some(handle);
+            }
+            Err(err) => {
+                tracing::error!(pane_id, error = %err, "failed to start sigo.pane render thread");
+            }
+        }
+    }
+
+    fn focus_input(&self) {
+        if let Some(window) = self.surface_view.window() {
+            let responder: &NSResponder = &self.input_view;
+            window.makeFirstResponder(Some(responder));
+        }
+    }
+}
+
+impl Drop for PaneComponent {
+    fn drop(&mut self) {
+        // Detach observers & input view and synchronously join the render thread before the
+        // `CAMetalLayer` owned by `surface_view` is deallocated.
+        self.surface_view.unregister_window_observers();
+        self.input_view.set_pane(None);
+        self.render_handle = None;
+    }
+}
+
+impl NativeComponent for PaneComponent {
+    fn view(&self) -> Retained<NSView> {
+        Retained::into_super(self.surface_view.clone())
+    }
+
+    fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
+        match name {
+            "paneId" => {
+                if let Some(id) = value.and_then(JsonValue::as_str) {
+                    self.attach_pane(id.to_owned());
+                } else {
+                    self.input_view.set_pane(None);
+                    self.render_handle = None;
+                    self.pane_id = None;
+                }
+            }
+            "visible" => {
+                let visible = value.and_then(JsonValue::as_bool).unwrap_or(true);
+                self.shared.set_prop_visible(visible);
+                if let Some(pane_id) = &self.pane_id
+                    && let Ok((_, workbench)) = crate::workbench_handles()
+                    && let Some(pane) = workbench.terminal_pane(pane_id)
+                {
+                    pane.set_visible(visible);
+                }
+            }
+            "focused" => {
+                let focused = value.and_then(JsonValue::as_bool).unwrap_or(false);
+                if let Some(pane_id) = &self.pane_id
+                    && let Ok((_, workbench)) = crate::workbench_handles()
+                    && let Some(pane) = workbench.terminal_pane(pane_id)
+                {
+                    pane.set_focused(focused);
+                }
+                if focused {
+                    self.focus_input();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn command(&mut self, name: &str, _args: &JsonValue) {
+        if name == "focus" {
+            self.focus_input();
+        }
+    }
+
+    fn focus(&mut self, _direction: FocusDirection) -> bool {
+        self.focus_input();
+        true
+    }
+}
+
+/// Registers the Sigo-owned `sigo.pane` native component with NSH's macOS backend.
+pub fn register(components: &Components) {
+    components.register(
+        NAME,
+        Rc::new(|_cx: ComponentContext| -> Box<dyn NativeComponent> {
+            let Some(mtm) = MainThreadMarker::new() else {
+                // `Components` invokes factory callbacks exclusively on the macOS AppKit main thread.
+                // SAFETY: NSH calls `NativeComponent` factories only on the main thread.
+                let mtm = unsafe { MainThreadMarker::new_unchecked() };
+                return Box::new(PaneComponent::new(mtm));
+            };
+            Box::new(PaneComponent::new(mtm))
+        }),
+    );
+}

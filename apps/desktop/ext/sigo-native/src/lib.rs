@@ -13,6 +13,7 @@ mod appkit;
 pub mod automation;
 pub mod runtime;
 pub mod state;
+pub mod workbench;
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,13 +22,15 @@ use nsh_core::prelude::*;
 
 pub use crate::runtime::ShellRuntime;
 pub use crate::state::{
-    PaneGridSnapshot, QuitDialogRecord, ShellError, ShellIntent, ShellSnapshot, ShellStore,
-    TrayItemSnapshot, TraySnapshot,
+    PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
+    ShellIntent, ShellSnapshot, ShellStore, TrayItemSnapshot, TraySnapshot,
 };
+pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
 
 struct CompositionRoot {
     runtime: ShellRuntime,
     store: ShellStore,
+    workbench: WorkbenchManager,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
@@ -37,16 +40,29 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
         let runtime = ShellRuntime::new()?;
         let store = ShellStore::new();
+        let workbench = WorkbenchManager::new(store.clone());
+        workbench.start_auto_connect(&runtime);
         #[cfg(feature = "automation")]
-        if let Err(err) = automation::start_from_env(&runtime, store.clone()) {
+        if let Err(err) = automation::start_from_env(&runtime, store.clone(), workbench.clone()) {
             tracing::error!(error = %err, "failed to start automation endpoint");
         }
-        Ok(CompositionRoot { runtime, store })
+        Ok(CompositionRoot {
+            runtime,
+            store,
+            workbench,
+        })
     });
     match entry {
         Ok(root) => Ok(root),
         Err(err) => Err(ShellError::RuntimeInit(err.to_string())),
     }
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchManager), ShellError>
+{
+    let active = root()?;
+    Ok((active.runtime.handle(), active.workbench.clone()))
 }
 
 /// Ensures the NSH engine-thread bridge forwards Rust state updates and quit requests into NSH.
@@ -69,6 +85,9 @@ fn ensure_signal_bridge(store: &ShellStore) {
         while quit_rx.changed().await.is_ok() {
             if *quit_rx.borrow_and_update() {
                 if let Ok(active_root) = root() {
+                    active_root.workbench.shutdown(&active_root.runtime);
+                    #[cfg(target_os = "macos")]
+                    appkit::shutdown();
                     active_root.runtime.request_shutdown();
                 }
                 nsh_core::element::desktop::quit();
@@ -112,7 +131,9 @@ impl SigoShell {
     pub fn dispatch(intent_json: String, _cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
         let active = root()?;
         ensure_signal_bridge(&active.store);
-        let updated = active.store.dispatch_json(&intent_json)?;
+        let intent: ShellIntent = serde_json::from_str(&intent_json)
+            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
+        let updated = active.workbench.dispatch_intent(&active.runtime, intent)?;
         global::<ShellSnapshot>().set(updated.clone());
         Ok(updated)
     }
@@ -148,6 +169,7 @@ mod tests {
         assert_eq!(initial.window_title, "Sigo");
         assert_eq!(initial.counter, 0);
         assert_eq!(initial.revision, 0);
+        assert!(initial.panes.is_empty());
 
         let after_inc = store.dispatch(ShellIntent::IncrementCounter).unwrap();
         assert_eq!(after_inc.counter, 1);

@@ -1,0 +1,1054 @@
+//! Safe workbench composition controller bridging `sigo-environment-client`,
+//! `sigo-terminal-client`, `ShellRuntime`, and `ShellStore` (ADR-0087).
+//!
+//! Zero `unsafe` code and zero `sigo-protocol` types appear here.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+#[cfg(feature = "automation")]
+use serde_json::{Value, json};
+use sigo_environment_client::{
+    CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog, EnvironmentClient,
+    EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, SocketEndpoint, TerminalStreamPriority,
+    default_local_state_dir, resolve_local_socket_endpoint,
+};
+use sigo_terminal_client::{
+    KeyAction, KeyInput, KeyMods, OptionAsAlt, TerminalAddress, TerminalPane, TerminalPaneConfig,
+    TerminalSession, keys,
+};
+
+use crate::runtime::ShellRuntime;
+use crate::state::{
+    PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, ShellError, ShellIntent,
+    ShellSnapshot, ShellStore,
+};
+
+const MANAGED_DAEMON_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Per-pane GPU render & thread telemetry updated by `appkit::pane::render_thread`.
+#[derive(Debug, Default)]
+pub struct PaneRenderMetrics {
+    /// Total frames presented to the pane's `CAMetalLayer`.
+    pub render_count: AtomicU64,
+    /// `true` while the pane's dedicated render thread is running; `false` once joined.
+    pub render_thread_alive: AtomicBool,
+    /// Most recent frame end-to-end present latency in microseconds.
+    pub last_present_us: AtomicU32,
+}
+
+impl PaneRenderMetrics {
+    /// Records one completed frame presentation.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn record_present(&self, elapsed_us: u32) {
+        self.render_count.fetch_add(1, Ordering::Relaxed);
+        self.last_present_us.store(elapsed_us, Ordering::Relaxed);
+    }
+
+    /// Marks the render thread running or exited.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    pub fn set_thread_alive(&self, alive: bool) {
+        self.render_thread_alive.store(alive, Ordering::Release);
+    }
+}
+
+struct ManagedDaemon {
+    child: Child,
+    state_dir: PathBuf,
+}
+
+impl ManagedDaemon {
+    fn stop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Drop for ManagedDaemon {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+struct ActiveCatalog {
+    environment_id: String,
+    core_id: String,
+    /// `(terminal_id, display_name, is_live)` tuples from the active core catalog.
+    terminals: Vec<(String, String, bool)>,
+}
+
+struct WorkbenchInner {
+    store: ShellStore,
+    state_dir: RwLock<PathBuf>,
+    environment: RwLock<Option<EnvironmentClient>>,
+    session: RwLock<Option<TerminalSession>>,
+    catalog: RwLock<Option<ActiveCatalog>>,
+    pane_order: RwLock<Vec<String>>,
+    render_metrics: RwLock<BTreeMap<String, Arc<PaneRenderMetrics>>>,
+    managed_daemon: Mutex<Option<ManagedDaemon>>,
+}
+
+/// Process-wide workbench controller coordinating local environment access and mounted panes.
+#[derive(Clone)]
+pub struct WorkbenchManager {
+    inner: Arc<WorkbenchInner>,
+}
+
+impl WorkbenchManager {
+    /// Creates a new workbench controller bound to `store`.
+    #[must_use]
+    pub fn new(store: ShellStore) -> Self {
+        Self {
+            inner: Arc::new(WorkbenchInner {
+                store,
+                state_dir: RwLock::new(default_local_state_dir()),
+                environment: RwLock::new(None),
+                session: RwLock::new(None),
+                catalog: RwLock::new(None),
+                pane_order: RwLock::new(Vec::new()),
+                render_metrics: RwLock::new(BTreeMap::new()),
+                managed_daemon: Mutex::new(None),
+            }),
+        }
+    }
+
+    /// Starts automatic background local workbench discovery when a local Host daemon socket
+    /// already exists or `SIGO_HOST_DAEMON_BIN` is configured.
+    ///
+    /// Leaves the default shell snapshot untouched when neither is present so skeleton tests
+    /// (`App.test.tsx`, `desktop-native-smoke.spec.ts`) see initial defaults cleanly.
+    pub fn start_auto_connect(&self, runtime: &ShellRuntime) {
+        let state_dir = self.state_dir();
+        let socket_exists = resolve_local_socket_endpoint(&state_dir)
+            .map(|ep| ep.path.exists())
+            .unwrap_or(false);
+        let can_spawn_daemon = should_manage_daemon() && configured_daemon_bin().is_some();
+        if !socket_exists && !can_spawn_daemon {
+            return;
+        }
+        let manager = self.clone();
+        let shutdown = runtime.shutdown_token();
+        runtime.spawn_tracked(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                res = manager.connect_local_async(Some(state_dir)) => {
+                    if let Err(err) = res {
+                        tracing::warn!(error = %err, "auto-connect to local Host daemon failed");
+                    }
+                }
+            }
+        });
+    }
+
+    /// Returns the configured local state directory.
+    #[must_use]
+    pub fn state_dir(&self) -> PathBuf {
+        self.inner
+            .state_dir
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    /// Looks up a live [`TerminalPane`] handle by `pane_id` (used by `appkit::pane`).
+    #[must_use]
+    pub fn terminal_pane(&self, pane_id: &str) -> Option<Arc<TerminalPane>> {
+        let session = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        session.pane(pane_id)
+    }
+
+    /// Returns (or creates) the shared render metrics record for `pane_id`.
+    #[must_use]
+    pub fn render_metrics(&self, pane_id: &str) -> Arc<PaneRenderMetrics> {
+        let mut map = self
+            .inner
+            .render_metrics
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Arc::clone(
+            map.entry(pane_id.to_owned())
+                .or_insert_with(|| Arc::new(PaneRenderMetrics::default())),
+        )
+    }
+
+    /// Dispatches any [`ShellIntent`] asynchronously (safe to call from Tokio worker tasks such
+    /// as the automation server).
+    pub async fn dispatch_intent_async(
+        &self,
+        intent: ShellIntent,
+    ) -> Result<ShellSnapshot, ShellError> {
+        match intent {
+            ShellIntent::ConnectLocal { state_dir } => {
+                let target = state_dir.map(PathBuf::from);
+                self.connect_local_async(target).await?;
+                self.inner.store.snapshot()
+            }
+            ShellIntent::MountPane {
+                pane_id,
+                terminal_id,
+                cols,
+                rows,
+                visible,
+                focused,
+            } => {
+                self.mount_pane_async(
+                    pane_id,
+                    terminal_id,
+                    cols.unwrap_or(80),
+                    rows.unwrap_or(24),
+                    visible.unwrap_or(true),
+                    focused.unwrap_or(true),
+                )
+                .await?;
+                self.sync_store_snapshot()
+            }
+            ShellIntent::UnmountPane { pane_id } => {
+                self.unmount_pane(&pane_id)?;
+                self.sync_store_snapshot()
+            }
+            ShellIntent::FocusPane { pane_id } => {
+                self.focus_pane(&pane_id)?;
+                self.sync_store_snapshot()
+            }
+            ShellIntent::SetPaneVisibility { pane_id, visible } => {
+                self.set_pane_visibility(&pane_id, visible)?;
+                self.sync_store_snapshot()
+            }
+            ShellIntent::SendPaneInput { pane_id, text } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                let _ = pane.send_text(&text);
+                self.sync_store_snapshot()
+            }
+            ShellIntent::SendPaneKey {
+                pane_id,
+                code,
+                text,
+                mods,
+            } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                let (key, unshifted) = keys::from_w3c_code(&code);
+                let text_ref = text.as_deref().unwrap_or("");
+                let key_mods = KeyMods::from_bits(mods.unwrap_or(0));
+                let _ = pane.send_key(
+                    &KeyInput {
+                        action: KeyAction::Press,
+                        key,
+                        mods: key_mods,
+                        consumed_mods: KeyMods::NONE,
+                        composing: false,
+                        text: text_ref,
+                        unshifted_codepoint: unshifted,
+                    },
+                    OptionAsAlt::True,
+                );
+                self.sync_store_snapshot()
+            }
+            ShellIntent::ResizePane {
+                pane_id,
+                cols,
+                rows,
+            } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                pane.resize(cols, rows, 0, 0);
+                self.sync_store_snapshot()
+            }
+            ShellIntent::CreateLocalTerminal { command, name } => {
+                self.create_local_terminal_async(command, name).await?;
+                self.sync_store_snapshot()
+            }
+            other => self.inner.store.dispatch(other),
+        }
+    }
+
+    /// Dispatches any [`ShellIntent`] synchronously from a non-Tokio thread (such as NSH JS calls).
+    pub fn dispatch_intent(
+        &self,
+        runtime: &ShellRuntime,
+        intent: ShellIntent,
+    ) -> Result<ShellSnapshot, ShellError> {
+        runtime
+            .handle()
+            .block_on(self.dispatch_intent_async(intent))
+    }
+
+    /// Reads live visible grid text from a mounted terminal pane (or falls back to test hook store).
+    pub fn pane_grid_text(&self, pane_id: &str) -> Result<PaneGridSnapshot, ShellError> {
+        if let Some(pane) = self.terminal_pane(pane_id) {
+            let grid = pane
+                .grid_text()
+                .map_err(|err| ShellError::Workbench(err.to_string()))?;
+            return Ok(PaneGridSnapshot {
+                pane_id: grid.pane_id,
+                cols: grid.cols,
+                rows: grid.rows,
+                lines: grid.lines,
+                text: grid.text,
+            });
+        }
+        self.inner.store.pane_grid_text(pane_id)
+    }
+
+    /// Returns live render and stream metrics for a mounted pane (or historical metrics after unmount).
+    pub fn pane_metrics(&self, pane_id: &str) -> Result<PaneMetricsSnapshot, ShellError> {
+        let metrics = self
+            .inner
+            .render_metrics
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(pane_id)
+            .cloned();
+        if let Some(pane) = self.terminal_pane(pane_id) {
+            let vm = pane.view_model();
+            let (render_count, render_thread_alive, last_present_us) = match metrics {
+                Some(m) => (
+                    m.render_count.load(Ordering::Relaxed),
+                    m.render_thread_alive.load(Ordering::Acquire),
+                    m.last_present_us.load(Ordering::Relaxed),
+                ),
+                None => (0, false, 0),
+            };
+            return Ok(PaneMetricsSnapshot {
+                pane_id: vm.pane_id,
+                terminal_id: vm.terminal_id,
+                cols: vm.cols,
+                rows: vm.rows,
+                visible: vm.visible,
+                focused: vm.focused,
+                control_state: vm.control_state.to_owned(),
+                render_count,
+                render_thread_alive,
+                last_present_us,
+                output_bytes: vm.output_bytes,
+                input_bytes: vm.input_bytes,
+            });
+        }
+        if let Some(m) = metrics {
+            return Ok(PaneMetricsSnapshot {
+                pane_id: pane_id.to_owned(),
+                terminal_id: String::new(),
+                cols: 0,
+                rows: 0,
+                visible: false,
+                focused: false,
+                control_state: String::from("Unmounted"),
+                render_count: m.render_count.load(Ordering::Relaxed),
+                render_thread_alive: m.render_thread_alive.load(Ordering::Acquire),
+                last_present_us: m.last_present_us.load(Ordering::Relaxed),
+                output_bytes: 0,
+                input_bytes: 0,
+            });
+        }
+        Err(ShellError::PaneNotFound(pane_id.to_owned()))
+    }
+
+    /// Executes `EnvironmentService/Hello` via the active `EnvironmentClient`.
+    pub async fn daemon_hello(&self) -> Result<HelloInfo, ShellError> {
+        let env = self.require_env()?;
+        env.hello()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Executes `EnvironmentService/Status` via the active `EnvironmentClient`.
+    pub async fn daemon_status(&self) -> Result<DaemonStatus, ShellError> {
+        let env = self.require_env()?;
+        let status = env
+            .status()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let _ = self.sync_store_snapshot();
+        Ok(status)
+    }
+
+    /// Executes `EnvironmentService/Diagnostics` via the active `EnvironmentClient`.
+    pub async fn daemon_diagnostics(&self) -> Result<DaemonDiagnostics, ShellError> {
+        let env = self.require_env()?;
+        env.diagnostics()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Executes `WorkbenchService/GetCatalog` via the active `EnvironmentClient`.
+    pub async fn daemon_catalog(&self) -> Result<EnvironmentCatalog, ShellError> {
+        let env = self.require_env()?;
+        env.get_catalog()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Returns resolved local Unix socket path and fallback status for the current state directory.
+    pub fn daemon_socket_info(&self) -> Result<SocketEndpoint, ShellError> {
+        let state_dir = self.state_dir();
+        resolve_local_socket_endpoint(&state_dir)
+            .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Serializes `HelloInfo` as JSON for the feature-gated automation seam.
+    #[cfg(feature = "automation")]
+    pub fn hello_to_json(info: &HelloInfo) -> Value {
+        json!({
+            "protocolVersion": info.protocol_version,
+            "appVersion": info.app_version,
+            "features": info.features,
+            "daemon": info.daemon.as_ref().map(|d| json!({
+                "environmentId": d.environment_id,
+                "appVersion": d.app_version,
+                "pid": d.pid,
+                "startedAtMs": d.started_at_ms,
+                "host": d.host,
+            })),
+        })
+    }
+
+    /// Serializes `DaemonStatus` as JSON for the feature-gated automation seam.
+    #[cfg(feature = "automation")]
+    pub fn status_to_json(status: &DaemonStatus) -> Value {
+        json!({
+            "linkState": status.link_state,
+            "serviceOrigin": status.service_origin,
+            "trustedDevices": status.trusted_devices,
+            "workbenchOrigin": status.workbench_origin,
+            "daemon": status.daemon.as_ref().map(|d| json!({
+                "environmentId": d.environment_id,
+                "appVersion": d.app_version,
+                "pid": d.pid,
+                "startedAtMs": d.started_at_ms,
+                "host": d.host,
+            })),
+        })
+    }
+
+    /// Serializes `DaemonDiagnostics` as JSON for the feature-gated automation seam.
+    #[cfg(feature = "automation")]
+    pub fn diagnostics_to_json(diag: &DaemonDiagnostics) -> Value {
+        let core_state = match diag.core_health {
+            sigo_environment_client::CoreHealth::Reachable => "reachable",
+            sigo_environment_client::CoreHealth::Unreachable => "unreachable",
+            sigo_environment_client::CoreHealth::NotFound => "not_found",
+            sigo_environment_client::CoreHealth::Unknown => "unknown",
+            sigo_environment_client::CoreHealth::Unspecified => "unspecified",
+        };
+        json!({
+            "coreHealth": core_state,
+            "daemon": diag.daemon.as_ref().map(|d| json!({
+                "environmentId": d.environment_id,
+                "appVersion": d.app_version,
+                "pid": d.pid,
+                "startedAtMs": d.started_at_ms,
+                "host": d.host,
+            })),
+        })
+    }
+
+    /// Serializes `EnvironmentCatalog` as JSON for the feature-gated automation seam.
+    #[cfg(feature = "automation")]
+    pub fn catalog_to_json(catalog: &EnvironmentCatalog) -> Value {
+        json!({
+            "environmentId": catalog.environment_id,
+            "name": catalog.name,
+            "targets": catalog.targets.iter().map(|t| json!({
+                "id": t.id,
+                "name": t.name,
+                "socketPath": t.socket_path,
+                "status": t.status,
+                "terminals": t.terminals.iter().map(|term| json!({
+                    "terminalId": term.terminal_id,
+                    "name": term.name,
+                    "title": term.title,
+                    "state": term.state,
+                })).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        })
+    }
+
+    /// Gracefully shuts down terminal streams, environment connection, and any managed Host daemon.
+    pub fn shutdown(&self, runtime: &ShellRuntime) {
+        let session = self
+            .inner
+            .session
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        let env = self
+            .inner
+            .environment
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        runtime.handle().block_on(async move {
+            if let Some(session) = session {
+                session.shutdown().await;
+            }
+            if let Some(env) = env {
+                env.shutdown().await;
+            }
+        });
+        let daemon = self
+            .inner
+            .managed_daemon
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(mut child) = daemon {
+            child.stop();
+        }
+    }
+
+    async fn connect_local_async(&self, override_dir: Option<PathBuf>) -> Result<(), ShellError> {
+        let state_dir = match override_dir {
+            Some(dir) => {
+                *self
+                    .inner
+                    .state_dir
+                    .write()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = dir.clone();
+                dir
+            }
+            None => self.state_dir(),
+        };
+
+        // Shut down any previous session before replacing it.
+        let prev_session = self
+            .inner
+            .session
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(prev) = prev_session {
+            prev.shutdown().await;
+        }
+        let prev_env = self
+            .inner
+            .environment
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(prev) = prev_env {
+            prev.shutdown().await;
+        }
+        self.inner
+            .pane_order
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+
+        let env = self.connect_or_spawn_local(&state_dir).await?;
+        let env_snap = env.snapshot();
+        *self
+            .inner
+            .environment
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(env.clone());
+
+        // Fetch local workbench catalog and mount initial terminal(s) if available.
+        match env.get_catalog().await {
+            Ok(catalog) => {
+                let active_target = catalog
+                    .targets
+                    .iter()
+                    .find(|t| t.status == "ready")
+                    .or_else(|| catalog.targets.first());
+                if let Some(target) = active_target {
+                    let terminals: Vec<(String, String, bool)> = target
+                        .terminals
+                        .iter()
+                        .map(|t| (t.terminal_id.clone(), t.name.clone(), t.state == "live"))
+                        .collect();
+                    let layout_terminal_ids: Vec<String> = target
+                        .spaces
+                        .first()
+                        .and_then(|s| s.tabs.first())
+                        .map(|tab| {
+                            tab.panes
+                                .iter()
+                                .filter(|p| !p.terminal_id.is_empty())
+                                .map(|p| p.terminal_id.clone())
+                                .collect()
+                        })
+                        .unwrap_or_default();
+
+                    *self
+                        .inner
+                        .catalog
+                        .write()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ActiveCatalog {
+                        environment_id: catalog.environment_id.clone(),
+                        core_id: target.id.clone(),
+                        terminals: terminals.clone(),
+                    });
+
+                    let session = TerminalSession::connect(&env)
+                        .await
+                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                    *self
+                        .inner
+                        .session
+                        .write()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session);
+
+                    let to_mount: Vec<String> = if !layout_terminal_ids.is_empty() {
+                        layout_terminal_ids
+                    } else if let Some((live_id, _, _)) =
+                        terminals.iter().find(|(_, _, live)| *live)
+                    {
+                        vec![live_id.clone()]
+                    } else if let Some((first_id, _, _)) = terminals.first() {
+                        vec![first_id.clone()]
+                    } else {
+                        Vec::new()
+                    };
+
+                    for (idx, tid) in to_mount.into_iter().enumerate() {
+                        let pane_id = format!("pane-{idx}");
+                        let is_primary = idx == 0;
+                        let _ = self
+                            .mount_pane_async(pane_id, Some(tid), 80, 24, true, is_primary)
+                            .await;
+                    }
+                }
+            }
+            Err(err) => {
+                tracing::debug!(error = %err, "catalog unavailable immediately after connect");
+            }
+        }
+
+        let _ = self.inner.store.update_workbench(|snap| {
+            snap.connection_state = env_snap.state_label.to_owned();
+            snap.environment_id = env_snap.environment_id.clone();
+            snap.daemon_pid = env_snap.daemon_pid;
+        });
+        let _ = self.sync_store_snapshot();
+        Ok(())
+    }
+
+    async fn connect_or_spawn_local(
+        &self,
+        state_dir: &Path,
+    ) -> Result<EnvironmentClient, ShellError> {
+        let options = EnvironmentClientOptions::default();
+        match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone()).await {
+            Ok(client) => return Ok(client),
+            Err(first_err) => {
+                if !should_manage_daemon() {
+                    return Err(ShellError::Workbench(first_err.to_string()));
+                }
+                let Some(daemon_bin) = configured_daemon_bin() else {
+                    return Err(ShellError::Workbench(first_err.to_string()));
+                };
+                self.ensure_managed_daemon_spawned(&daemon_bin, state_dir)?;
+            }
+        }
+
+        let deadline = Instant::now() + MANAGED_DAEMON_BOOT_TIMEOUT;
+        loop {
+            match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone()).await {
+                Ok(client) => return Ok(client),
+                Err(err) => {
+                    if Instant::now() >= deadline {
+                        return Err(ShellError::Workbench(format!(
+                            "timed out waiting for managed Host daemon: {err}"
+                        )));
+                    }
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+        }
+    }
+
+    fn ensure_managed_daemon_spawned(
+        &self,
+        daemon_bin: &Path,
+        state_dir: &Path,
+    ) -> Result<(), ShellError> {
+        let mut guard = self
+            .inner
+            .managed_daemon
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(existing) = guard.as_mut() {
+            if existing.state_dir == state_dir && existing.child.try_wait().ok().flatten().is_none()
+            {
+                return Ok(());
+            }
+            existing.stop();
+            *guard = None;
+        }
+        let _ = std::fs::create_dir_all(state_dir);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(state_dir, std::fs::Permissions::from_mode(0o700));
+        }
+        let mut cmd = Command::new(daemon_bin);
+        cmd.args(["daemon", "run"])
+            .env("SIGO_DAEMON_HOST", "desktop")
+            .env("SIGO_STATE_DIR", state_dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        if std::env::var_os("SIGO_PORT").is_none() {
+            cmd.env("SIGO_PORT", "0");
+        }
+        let child = cmd.spawn().map_err(|err| {
+            ShellError::Workbench(format!(
+                "failed to spawn managed Host daemon {}: {err}",
+                daemon_bin.display()
+            ))
+        })?;
+        *guard = Some(ManagedDaemon {
+            child,
+            state_dir: state_dir.to_path_buf(),
+        });
+        Ok(())
+    }
+
+    async fn mount_pane_async(
+        &self,
+        pane_id: String,
+        requested_terminal: Option<String>,
+        cols: u16,
+        rows: u16,
+        visible: bool,
+        focused: bool,
+    ) -> Result<(), ShellError> {
+        let env = self.require_env()?;
+        let session = {
+            let existing = self
+                .inner
+                .session
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            match existing {
+                Some(s) => s,
+                None => {
+                    let created = TerminalSession::connect(&env)
+                        .await
+                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                    *self
+                        .inner
+                        .session
+                        .write()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(created.clone());
+                    created
+                }
+            }
+        };
+
+        let (environment_id, core_id, terminal_id) = self
+            .resolve_terminal_target(&env, requested_terminal.as_deref())
+            .await?;
+
+        let mut config = TerminalPaneConfig::new(
+            pane_id.clone(),
+            TerminalAddress {
+                environment_id,
+                core_id,
+                terminal_id,
+            },
+            cols,
+            rows,
+        );
+        config.visible = visible;
+        config.focused = focused;
+        config.auto_take = true;
+
+        let lane = if focused {
+            TerminalStreamPriority::Interactive
+        } else {
+            TerminalStreamPriority::Background
+        };
+        let _ = session
+            .mount_pane(config, lane)
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let _ = self.render_metrics(&pane_id);
+        let mut order = self
+            .inner
+            .pane_order
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !order.contains(&pane_id) {
+            order.push(pane_id);
+        }
+        Ok(())
+    }
+
+    async fn resolve_terminal_target(
+        &self,
+        env: &EnvironmentClient,
+        requested: Option<&str>,
+    ) -> Result<(String, String, String), ShellError> {
+        let cached = self
+            .inner
+            .catalog
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .map(|c| {
+                (
+                    c.environment_id.clone(),
+                    c.core_id.clone(),
+                    c.terminals.clone(),
+                )
+            });
+
+        let (env_id, core_id, terminals) = match cached {
+            Some(entry) if requested.is_none() && !entry.2.is_empty() => entry,
+            _ => {
+                let fresh = env
+                    .get_catalog()
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                let target = fresh
+                    .targets
+                    .iter()
+                    .find(|t| t.status == "ready")
+                    .or_else(|| fresh.targets.first())
+                    .ok_or_else(|| {
+                        ShellError::Workbench(String::from("no local herdr-core target available"))
+                    })?;
+                let terms: Vec<(String, String, bool)> = target
+                    .terminals
+                    .iter()
+                    .map(|t| (t.terminal_id.clone(), t.name.clone(), t.state == "live"))
+                    .collect();
+                *self
+                    .inner
+                    .catalog
+                    .write()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(ActiveCatalog {
+                    environment_id: fresh.environment_id.clone(),
+                    core_id: target.id.clone(),
+                    terminals: terms.clone(),
+                });
+                (fresh.environment_id, target.id.clone(), terms)
+            }
+        };
+
+        if let Some(wanted) = requested {
+            if let Some((tid, _, _)) = terminals
+                .iter()
+                .find(|(tid, name, _)| tid == wanted || name == wanted)
+            {
+                return Ok((env_id, core_id, tid.clone()));
+            }
+            return Ok((env_id, core_id, wanted.to_owned()));
+        }
+        let (first_tid, _, _) = terminals
+            .iter()
+            .find(|(_, _, live)| *live)
+            .or_else(|| terminals.first())
+            .ok_or_else(|| {
+                ShellError::Workbench(String::from("no terminals found in local core catalog"))
+            })?;
+        Ok((env_id, core_id, first_tid.clone()))
+    }
+
+    async fn create_local_terminal_async(
+        &self,
+        command: Option<String>,
+        name: Option<String>,
+    ) -> Result<(), ShellError> {
+        let env = self.require_env()?;
+        let catalog = env
+            .get_catalog()
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let target = catalog
+            .targets
+            .iter()
+            .find(|t| t.status == "ready")
+            .or_else(|| catalog.targets.first())
+            .ok_or_else(|| {
+                ShellError::Workbench(String::from(
+                    "no ready local core target to create terminal",
+                ))
+            })?;
+        let core_id = target.id.clone();
+        let tab_space_id = target.spaces.first().map(|s| s.id.clone());
+        let layout = env
+            .read_layout(&core_id)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let spec = CreateTerminalSpec {
+            intent_id: uuid::Uuid::new_v4().to_string(),
+            space_name: if tab_space_id.is_none() {
+                Some(String::from("Local"))
+            } else {
+                None
+            },
+            tab_space_id,
+            command,
+            name,
+        };
+        match env
+            .create_terminal(&core_id, layout.version, spec)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?
+        {
+            LayoutEditOutcome::Settled { .. } => {
+                // Refresh catalog and mount the newest terminal if not yet mounted.
+                let updated = env
+                    .get_catalog()
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                if let Some(updated_target) = updated.targets.iter().find(|t| t.id == core_id)
+                    && let Some(newest) = updated_target.terminals.last()
+                {
+                    let pane_idx = self
+                        .inner
+                        .pane_order
+                        .read()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .len();
+                    let pane_id = format!("pane-{pane_idx}");
+                    self.mount_pane_async(
+                        pane_id,
+                        Some(newest.terminal_id.clone()),
+                        80,
+                        24,
+                        true,
+                        true,
+                    )
+                    .await?;
+                }
+                Ok(())
+            }
+            LayoutEditOutcome::Conflict { current_version } => Err(ShellError::Workbench(format!(
+                "layout edit conflict at version {current_version}"
+            ))),
+            LayoutEditOutcome::Rejected { code } => Err(ShellError::Workbench(format!(
+                "layout edit rejected: {code}"
+            ))),
+        }
+    }
+
+    fn unmount_pane(&self, pane_id: &str) -> Result<(), ShellError> {
+        let session = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
+        session
+            .unmount_pane(pane_id)
+            .map_err(|_| ShellError::PaneNotFound(pane_id.to_owned()))?;
+        self.inner
+            .pane_order
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|id| id != pane_id);
+        Ok(())
+    }
+
+    fn focus_pane(&self, pane_id: &str) -> Result<(), ShellError> {
+        let session = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
+        if session.pane(pane_id).is_none() {
+            return Err(ShellError::PaneNotFound(pane_id.to_owned()));
+        }
+        for pane in session.panes() {
+            pane.set_focused(pane.pane_id() == pane_id);
+        }
+        Ok(())
+    }
+
+    fn set_pane_visibility(&self, pane_id: &str, visible: bool) -> Result<(), ShellError> {
+        let pane = self
+            .terminal_pane(pane_id)
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))?;
+        pane.set_visible(visible);
+        Ok(())
+    }
+
+    fn require_env(&self) -> Result<EnvironmentClient, ShellError> {
+        self.inner
+            .environment
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+            .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
+    }
+
+    /// Recomputes `ShellSnapshot.panes` and connection metadata from live Rust state.
+    pub fn sync_store_snapshot(&self) -> Result<ShellSnapshot, ShellError> {
+        let env_snap = self
+            .inner
+            .environment
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_ref()
+            .map(EnvironmentClient::snapshot);
+        let session = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        let order = self
+            .inner
+            .pane_order
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+
+        let mut pane_summaries = Vec::new();
+        if let Some(session) = session {
+            for pane_id in order {
+                if let Some(pane) = session.pane(&pane_id) {
+                    let vm = pane.view_model();
+                    pane_summaries.push(PaneSummarySnapshot {
+                        pane_id: vm.pane_id,
+                        terminal_id: vm.terminal_id,
+                        title: vm.title,
+                        cols: vm.cols,
+                        rows: vm.rows,
+                        visible: vm.visible,
+                        focused: vm.focused,
+                        control_state: vm.control_state.to_owned(),
+                    });
+                }
+            }
+        }
+
+        self.inner.store.update_workbench(|snap| {
+            if let Some(env_snap) = env_snap {
+                snap.connection_state = env_snap.state_label.to_owned();
+                snap.environment_id = env_snap.environment_id;
+                snap.daemon_pid = env_snap.daemon_pid;
+            }
+            snap.panes = pane_summaries;
+        })
+    }
+}
+
+fn should_manage_daemon() -> bool {
+    std::env::var("SIGO_MANAGE_HOST_DAEMON").as_deref() != Ok("0")
+}
+
+fn configured_daemon_bin() -> Option<PathBuf> {
+    std::env::var_os("SIGO_HOST_DAEMON_BIN")
+        .map(PathBuf::from)
+        .filter(|path| !path.as_os_str().is_empty() && path.exists())
+}

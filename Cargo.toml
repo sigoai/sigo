@@ -20,6 +20,8 @@ sigo-cli = { version = "0.1.0", path = "crates/sigo-cli" }
 sigo-connectors = { version = "0.1.0", path = "crates/sigo-connectors" }
 sigo-conversations = { version = "0.1.0", path = "crates/sigo-conversations" }
 sigo-daemon = { version = "0.1.0", path = "crates/sigo-daemon" }
+sigo-environment-client = { version = "0.1.0", path = "crates/sigo-environment-client" }
+sigo-environment-machine = { version = "0.1.0", path = "crates/sigo-environment-machine" }
 sigo-explainer-capture = { version = "0.1.0", path = "crates/sigo-explainer-capture" }
 sigo-files = { version = "0.1.0", path = "crates/sigo-files" }
 sigo-host-core = { version = "0.1.0", path = "crates/sigo-host-core" }
@@ -37,6 +39,8 @@ sigo-runtime = { version = "0.1.0", path = "crates/sigo-runtime" }
 sigo-skills = { version = "0.1.0", path = "crates/sigo-skills" }
 sigo-service-client = { version = "0.1.0", path = "crates/sigo-service-client" }
 sigo-store = { version = "0.1.0", path = "crates/sigo-store" }
+sigo-terminal-client = { version = "0.1.0", path = "crates/sigo-terminal-client" }
+sigo-terminal-machine = { version = "0.1.0", path = "crates/sigo-terminal-machine" }
 sigo-terminal-renderer = { version = "0.1.0", path = "crates/sigo-terminal-renderer" }
 sigo-terminal-streams = { version = "0.1.0", path = "crates/sigo-terminal-streams" }
 sigo-types = { version = "0.1.0", path = "crates/sigo-types" }
@@ -61,6 +65,7 @@ libmimalloc-sys = { version = "0.1", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
 nsh-core = "0.10.1"
 nsh-platform-macos = { version = "0.10.1", default-features = false }
+objc2-quartz-core = { version = "0.3.2", default-features = false }
 # Dev-dependency only (ADR-0085). Keep its `rand` line equal to the one tungstenite resolves to.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 prost = "0.14"
@@ -135,6 +140,9 @@ strip = "symbols"
 opt-level = 3
 
 [profile.release.package.sigo-records]
+opt-level = 3
+
+[profile.release.package.sigo-terminal-client]
 opt-level = 3
 
 [profile.release.package.sigo-terminal-renderer]

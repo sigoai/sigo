@@ -1,0 +1,17 @@
+[package]
+name = "sigo-environment-machine"
+description = "Sans-IO connection and reconnect state machine for Sigo Desktop environments (ADR-0087)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sigo-types = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

@@ -1,0 +1,196 @@
+//! `SigoPaneSurfaceView`: AppKit `NSView` subclass backed by its own `CAMetalLayer`.
+//!
+//! Tracks drawable geometry, backing scale, display refresh period, and window visibility /
+//! miniaturization / occlusion state so hidden or minimized panes perform 0 GPU renders.
+//! Reserves the live-resize `CATransaction` extension point for `SIGO-1053` (`pane/resize_tx.rs`).
+
+use std::sync::Arc;
+
+use nsh_platform_macos::objc2::rc::Retained;
+use nsh_platform_macos::objc2::runtime::{AnyObject, Sel};
+use nsh_platform_macos::objc2::{
+    DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
+};
+use nsh_platform_macos::objc2_app_kit::{
+    NSView, NSWindow, NSWindowDidChangeOcclusionStateNotification,
+    NSWindowDidDeminiaturizeNotification, NSWindowDidMiniaturizeNotification,
+    NSWindowOcclusionState,
+};
+use nsh_platform_macos::objc2_foundation::{NSNotification, NSNotificationCenter, NSSize};
+use objc2_quartz_core::{CALayer, CAMetalLayer, kCAGravityTopLeft};
+
+use crate::appkit::pane::render_thread::PaneRenderShared;
+
+pub(crate) struct SurfaceIvars {
+    shared: Arc<PaneRenderShared>,
+}
+
+define_class!(
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "SigoDesktopPaneSurfaceView"]
+    #[ivars = SurfaceIvars]
+    pub(crate) struct SigoPaneSurfaceView;
+
+    impl SigoPaneSurfaceView {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(isOpaque))]
+        fn is_opaque(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(wantsUpdateLayer))]
+        fn wants_update_layer(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method_id(makeBackingLayer))]
+        fn make_backing_layer(&self) -> Retained<CALayer> {
+            let layer = CAMetalLayer::new();
+            layer.setOpaque(true);
+            layer.setNeedsDisplayOnBoundsChange(false);
+            // SAFETY: `kCAGravityTopLeft` is an immutable QuartzCore constant string.
+            layer.setContentsGravity(unsafe { kCAGravityTopLeft });
+            Retained::into_super(layer)
+        }
+
+        #[unsafe(method(setFrameSize:))]
+        fn set_frame_size(&self, size: NSSize) {
+            // SAFETY: Invokes `NSView`'s superclass `setFrameSize:`.
+            let _: () = unsafe { msg_send![super(self), setFrameSize: size] };
+            self.sync_geometry_inner(false);
+        }
+
+        #[unsafe(method(viewDidChangeBackingProperties))]
+        fn did_change_backing(&self) {
+            self.sync_geometry_inner(false);
+        }
+
+        #[unsafe(method(viewWillMoveToWindow:))]
+        fn will_move_to_window(&self, new_window: Option<&NSWindow>) {
+            self.unregister_window_observers();
+            // SAFETY: Invokes `NSView`'s superclass `viewWillMoveToWindow:`.
+            let _: () = unsafe { msg_send![super(self), viewWillMoveToWindow: new_window] };
+        }
+
+        #[unsafe(method(viewDidMoveToWindow))]
+        fn did_move_to_window(&self) {
+            self.register_window_observers();
+            self.sync_geometry_inner(false);
+        }
+
+        #[unsafe(method(viewDidHide))]
+        fn did_hide(&self) {
+            self.ivars().shared.set_window_visible(false);
+        }
+
+        #[unsafe(method(viewDidUnhide))]
+        fn did_unhide(&self) {
+            self.sync_geometry_inner(false);
+        }
+
+        #[unsafe(method(sigoWindowVisibilityChanged:))]
+        fn window_visibility_changed(&self, _notification: &NSNotification) {
+            self.sync_geometry_inner(true);
+        }
+    }
+);
+
+impl SigoPaneSurfaceView {
+    pub(crate) fn new(mtm: MainThreadMarker, shared: Arc<PaneRenderShared>) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(SurfaceIvars { shared });
+        // SAFETY: `NSView`'s designated initializer `init`.
+        let this: Retained<Self> = unsafe { msg_send![super(this), init] };
+        this.setWantsLayer(true);
+        this
+    }
+
+    pub(crate) fn metal_layer(&self) -> Option<Retained<CAMetalLayer>> {
+        self.layer()
+            .and_then(|layer| layer.downcast::<CAMetalLayer>().ok())
+    }
+
+    pub(crate) fn unregister_window_observers(&self) {
+        let center = NSNotificationCenter::defaultCenter();
+        // SAFETY: `self` is a valid Objective-C object registered with `defaultCenter`.
+        unsafe {
+            center.removeObserver(self);
+        }
+    }
+
+    fn register_window_observers(&self) {
+        let Some(window) = self.window() else {
+            return;
+        };
+        let center = NSNotificationCenter::defaultCenter();
+        let selector: Sel = sel!(sigoWindowVisibilityChanged:);
+        // SAFETY: `self` implements `sigoWindowVisibilityChanged:` and unregisters in
+        // `viewWillMoveToWindow:` and `PaneComponent::drop` before deallocation.
+        unsafe {
+            center.addObserver_selector_name_object(
+                self,
+                selector,
+                Some(NSWindowDidChangeOcclusionStateNotification),
+                Some(&*window),
+            );
+            center.addObserver_selector_name_object(
+                self,
+                selector,
+                Some(NSWindowDidMiniaturizeNotification),
+                Some(&*window),
+            );
+            center.addObserver_selector_name_object(
+                self,
+                selector,
+                Some(NSWindowDidDeminiaturizeNotification),
+                Some(&*window),
+            );
+        }
+    }
+
+    /// Synchronizes drawable dimensions, scale factor, display refresh period, and window
+    /// visibility with the pane's render thread.
+    ///
+    /// Extension hook for `SIGO-1053`: `pane/resize_tx.rs` will plug `presentsWithTransaction`
+    /// synchronization into live bounds changes here.
+    pub(crate) fn sync_geometry(&self) {
+        self.sync_geometry_inner(false);
+    }
+
+    fn sync_geometry_inner(&self, check_occlusion: bool) {
+        let shared = &self.ivars().shared;
+        let bounds = self.bounds();
+        let (scale, hz, win_visible) = match self.window() {
+            Some(window) => {
+                let scale = window.backingScaleFactor();
+                let miniaturized = window.isMiniaturized();
+                let occluded = check_occlusion
+                    && !window
+                        .occlusionState()
+                        .contains(NSWindowOcclusionState::Visible);
+                // SAFETY: `NSWindow.screen` and `NSScreen.maximumFramesPerSecond` are standard
+                // AppKit properties available on macOS 12+.
+                let screen: Option<Retained<AnyObject>> = unsafe { msg_send![&*window, screen] };
+                let hz: isize = screen.map_or(60, |s| {
+                    // SAFETY: `maximumFramesPerSecond` returns `NSInteger` on `NSScreen`.
+                    unsafe { msg_send![&*s, maximumFramesPerSecond] }
+                });
+                let visible = !self.isHiddenOrHasHiddenAncestor() && !miniaturized && !occluded;
+                (scale, hz.max(30), visible)
+            }
+            None => (2.0, 60, false),
+        };
+        if let Some(layer) = self.metal_layer() {
+            layer.setContentsScale(scale);
+        }
+        let width = (bounds.size.width * scale).round().max(0.0) as u32;
+        let height = (bounds.size.height * scale).round().max(0.0) as u32;
+        let period_us = (1_000_000 / hz) as u32;
+        shared.set_window_visible(win_visible);
+        shared.set_geometry(width, height, scale as f32, period_us);
+    }
+}

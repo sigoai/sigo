@@ -1,0 +1,628 @@
+//! Per-visible-pane render thread driving `sigo-terminal-renderer` into a dedicated `CAMetalLayer`
+//! (ADR-0087 section 4, Gate 7 & Gate 8).
+//!
+//! - Focused pane runs at `USER_INTERACTIVE` QoS (full display refresh rate, 0 ms keystroke bypass).
+//! - Unfocused panes run at `DEFAULT` QoS (coarse 30 Hz grid aligned for batched queue submit).
+//! - Hidden, occluded, or minimized panes park without acquiring drawables (0 GPU renders) while
+//!   `sigo-terminal-client` continues feeding `sigo-vt`.
+//! - First frame after becoming visible draws a full snapshot of the latest VT state.
+//! - Idle panes park indefinitely (0 FPS).
+//! - Dropping [`PaneRenderHandle`] signals shutdown and joins the render thread cleanly.
+
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use sigo_terminal_client::{TerminalPane, WakeSink};
+use sigo_terminal_renderer::atlas::{Bitmap, GlyphStyle, Rasterizer};
+use sigo_terminal_renderer::color::Theme;
+use sigo_terminal_renderer::font::{FaceId, FontStack};
+use sigo_terminal_renderer::gpu::GpuRenderer;
+use sigo_terminal_renderer::grid::Grid;
+use sigo_terminal_renderer::overlay::Overlay;
+use sigo_terminal_renderer::packed;
+use sigo_terminal_renderer::scene::{CursorLook, CursorStyle, Inputs, Metrics, Scene};
+use sigo_terminal_renderer::shared_atlas::{GlyphAtlasKey, SharedGlyphEntry};
+use sigo_terminal_renderer::wgpu;
+
+use crate::appkit::pane::submitter::{
+    FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob, set_current_thread_qos,
+};
+use crate::workbench::PaneRenderMetrics;
+
+const DEFAULT_FONT_FAMILY: &str = "JetBrains Mono";
+const DEFAULT_FONT_SIZE_PT: f32 = 13.0;
+const UNFOCUSED_PERIOD_US: u32 = 33_333;
+const FRAME_LATENCY: u32 = 2;
+const SYNC_OUTPUT_MAX_HOLD: Duration = Duration::from_millis(100);
+
+static PACE_EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
+
+/// Opaque pointer to the pane's `CAMetalLayer`, owned by `SigoPaneSurfaceView` until the render
+/// thread is joined in `Drop`.
+pub(crate) struct LayerHandle(*mut c_void);
+
+impl LayerHandle {
+    pub(crate) fn new(ptr: *mut c_void) -> Self {
+        Self(ptr)
+    }
+}
+
+// SAFETY: `CAMetalLayer` pointer is consumed solely by wgpu's thread-safe Metal surface creation
+// while `PaneComponent::drop` guarantees the render thread is joined before the owning view drops.
+unsafe impl Send for LayerHandle {}
+
+/// State shared between the main-thread `SigoPaneSurfaceView` and the pane's render thread.
+pub(crate) struct PaneRenderShared {
+    wake: Mutex<bool>,
+    cv: Condvar,
+    quit: AtomicBool,
+    prop_visible: AtomicBool,
+    window_visible: AtomicBool,
+    width: AtomicU32,
+    height: AtomicU32,
+    scale_bits: AtomicU32,
+    period_us: AtomicU32,
+}
+
+impl PaneRenderShared {
+    pub(crate) fn new() -> Self {
+        Self {
+            wake: Mutex::new(false),
+            cv: Condvar::new(),
+            quit: AtomicBool::new(false),
+            prop_visible: AtomicBool::new(true),
+            window_visible: AtomicBool::new(true),
+            width: AtomicU32::new(0),
+            height: AtomicU32::new(0),
+            scale_bits: AtomicU32::new(2.0_f32.to_bits()),
+            period_us: AtomicU32::new(8_333),
+        }
+    }
+
+    pub(crate) fn signal(&self) {
+        let mut wake = self
+            .wake
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *wake = true;
+        self.cv.notify_one();
+    }
+
+    pub(crate) fn set_prop_visible(&self, visible: bool) {
+        let prev = self.prop_visible.swap(visible, Ordering::AcqRel);
+        if visible && !prev {
+            self.signal();
+        }
+    }
+
+    pub(crate) fn set_window_visible(&self, visible: bool) {
+        let prev = self.window_visible.swap(visible, Ordering::AcqRel);
+        if visible && !prev {
+            self.signal();
+        }
+    }
+
+    pub(crate) fn set_geometry(&self, width: u32, height: u32, scale: f32, period_us: u32) {
+        self.width.store(width, Ordering::Release);
+        self.height.store(height, Ordering::Release);
+        self.scale_bits.store(scale.to_bits(), Ordering::Release);
+        self.period_us
+            .store(period_us.max(1_000), Ordering::Release);
+        if width > 0 && height > 0 {
+            self.signal();
+        }
+    }
+
+    pub(crate) fn effective_visible(&self, pane: &TerminalPane) -> bool {
+        self.prop_visible.load(Ordering::Acquire)
+            && self.window_visible.load(Ordering::Acquire)
+            && pane.is_visible()
+            && self.width.load(Ordering::Acquire) > 0
+            && self.height.load(Ordering::Acquire) > 0
+    }
+}
+
+struct SharedWakeSink(Arc<PaneRenderShared>);
+
+impl WakeSink for SharedWakeSink {
+    fn wake(&self) {
+        self.0.signal();
+    }
+}
+
+/// Owned handle to one pane's dedicated render thread; joins cleanly on `Drop`.
+pub(crate) struct PaneRenderHandle {
+    pane: Arc<TerminalPane>,
+    shared: Arc<PaneRenderShared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl PaneRenderHandle {
+    pub(crate) fn spawn(
+        pane: Arc<TerminalPane>,
+        shared: Arc<PaneRenderShared>,
+        metrics: Arc<PaneRenderMetrics>,
+        layer: LayerHandle,
+        rt_handle: tokio::runtime::Handle,
+    ) -> Result<Self, PaneRenderError> {
+        shared.quit.store(false, Ordering::Release);
+        pane.set_wake_sink(Some(Arc::new(SharedWakeSink(Arc::clone(&shared)))));
+        let thread_name = format!("sigo-render-{}", pane.pane_id());
+        let thread_pane = Arc::clone(&pane);
+        let thread_shared = Arc::clone(&shared);
+        let handle = std::thread::Builder::new()
+            .name(thread_name)
+            .spawn(move || render_loop(thread_pane, thread_shared, metrics, layer, rt_handle))
+            .map_err(|err| PaneRenderError::ThreadSpawn(err.to_string()))?;
+        Ok(Self {
+            pane,
+            shared,
+            thread: Some(handle),
+        })
+    }
+}
+
+impl Drop for PaneRenderHandle {
+    fn drop(&mut self) {
+        self.pane.set_wake_sink(None);
+        self.shared.quit.store(true, Ordering::Release);
+        self.shared.signal();
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Placeholder platform rasterizer for SIGO-1049; SIGO-1052 plugs in the process-wide off-thread
+/// CoreText async CJK/emoji glyph cache here.
+struct NoopPlatformRasterizer;
+
+impl Rasterizer for NoopPlatformRasterizer {
+    fn rasterize(
+        &mut self,
+        _text: &str,
+        _style: GlyphStyle,
+        _width: u16,
+        _height: u16,
+    ) -> Option<Bitmap> {
+        None
+    }
+}
+
+struct AliveGuard(Arc<PaneRenderMetrics>);
+
+impl Drop for AliveGuard {
+    fn drop(&mut self) {
+        self.0.set_thread_alive(false);
+    }
+}
+
+fn present_mode() -> wgpu::PresentMode {
+    match std::env::var("SIGO_PRESENT_MODE").as_deref() {
+        Ok("fifo") => wgpu::PresentMode::Fifo,
+        _ => wgpu::PresentMode::Immediate,
+    }
+}
+
+fn measure_cell_metrics(font_pt: f32, dpr: f32) -> Metrics {
+    let dpr = if dpr.is_finite() && dpr >= 1.0 {
+        dpr
+    } else {
+        2.0
+    };
+    let mut fonts = FontStack::new();
+    fonts.set_families(DEFAULT_FONT_FAMILY);
+    fonts.set_size(font_pt * dpr);
+    let mut shaped = Vec::new();
+    let adv_px = fonts.shape_line(FaceId(0), "M", &mut shaped);
+    let (ascent_px, descent_px) = fonts.line_metrics(FaceId(0));
+    let cell_width = (adv_px / dpr).max(6.0);
+    let cell_height = ((ascent_px + descent_px) * 1.18 / dpr).ceil().max(12.0);
+    let baseline = (ascent_px / dpr).max(8.0);
+    Metrics {
+        cell_width,
+        cell_height,
+        baseline,
+        dpr,
+    }
+}
+
+fn effective_period_us(focused: bool, display_period_us: u32) -> u32 {
+    if focused {
+        display_period_us.max(1_000)
+    } else {
+        display_period_us.max(UNFOCUSED_PERIOD_US).max(1_000)
+    }
+}
+
+fn aligned_pacing_deadline(
+    now: Instant,
+    last_present: Instant,
+    period: Duration,
+    epoch: Instant,
+    focused: bool,
+    has_pending_key: bool,
+) -> Option<Instant> {
+    if focused && has_pending_key {
+        return None;
+    }
+    let min_next = last_present + period;
+    if !focused {
+        if min_next <= now {
+            return None;
+        }
+        let period_ns = period.as_nanos().max(1);
+        let soft_next = last_present
+            + Duration::from_nanos(((period_ns * 3) / 4).min(u128::from(u64::MAX)) as u64);
+        let base = if now >= soft_next { now } else { soft_next };
+        let since_epoch = base.saturating_duration_since(epoch).as_nanos();
+        let slot = since_epoch.div_ceil(period_ns);
+        let aligned =
+            epoch + Duration::from_nanos((slot * period_ns).min(u128::from(u64::MAX)) as u64);
+        return (aligned > now).then_some(aligned);
+    }
+    (min_next > now).then_some(min_next)
+}
+
+fn render_loop(
+    pane: Arc<TerminalPane>,
+    shared: Arc<PaneRenderShared>,
+    metrics_sink: Arc<PaneRenderMetrics>,
+    layer: LayerHandle,
+    rt_handle: tokio::runtime::Handle,
+) {
+    metrics_sink.set_thread_alive(true);
+    let _alive = AliveGuard(Arc::clone(&metrics_sink));
+
+    let mut last_qos_focused = pane.is_focused();
+    set_current_thread_qos(last_qos_focused);
+
+    let gpu = match GpuContext::global(&rt_handle) {
+        Ok(ctx) => ctx,
+        Err(err) => {
+            tracing::error!(pane_id = pane.pane_id(), error = %err, "failed to initialize Metal GPU context");
+            return;
+        }
+    };
+
+    // SAFETY: `layer.0` is the pane's `CAMetalLayer`, owned by `SigoPaneSurfaceView`, which stays
+    // alive until `PaneRenderHandle::drop` joins this thread.
+    let surface = match unsafe {
+        gpu.instance()
+            .create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer.0))
+    } {
+        Ok(s) => s,
+        Err(err) => {
+            tracing::error!(pane_id = pane.pane_id(), error = %err, "failed to create CAMetalLayer wgpu surface");
+            return;
+        }
+    };
+
+    let mode = present_mode();
+    let epoch = *PACE_EPOCH;
+    let theme = Theme::default();
+    let overlay = Overlay::default();
+    let mut rasterizer = NoopPlatformRasterizer;
+    let mut grid = Grid::new(80, 24);
+    let mut scene = Scene::default();
+    let mut gpu_pane: Option<(GlyphAtlasKey, GpuRenderer, Arc<Mutex<SharedGlyphEntry>>)> = None;
+    let ack = Arc::new(FrameAck::default());
+    let mut submitted_frames = 0_u64;
+    let mut configured = (0_u32, 0_u32);
+    let mut last_grid_sent = (0_u16, 0_u16, 0_u16, 0_u16);
+    let mut last_present: Option<Instant> = None;
+    let mut last_rendered_gen = 0_u64;
+    let mut was_hidden = true;
+    let mut sync_hold_since: Option<Instant> = None;
+
+    loop {
+        // Park cleanly when idle or hidden so idle panes run at 0 FPS and hidden panes do 0 renders.
+        {
+            let mut wake = shared
+                .wake
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            while !shared.quit.load(Ordering::Acquire) {
+                let visible = shared.effective_visible(&pane);
+                let dirty = pane.dirty_generation() != last_rendered_gen || was_hidden;
+                if *wake && visible && dirty {
+                    break;
+                }
+                if !visible {
+                    was_hidden = true;
+                }
+                *wake = false;
+                wake = shared
+                    .cv
+                    .wait(wake)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+            }
+            *wake = false;
+        }
+        if shared.quit.load(Ordering::Acquire) {
+            break;
+        }
+        if !shared.effective_visible(&pane) {
+            was_hidden = true;
+            continue;
+        }
+
+        let mut focused = pane.is_focused();
+        if focused != last_qos_focused {
+            last_qos_focused = focused;
+            set_current_thread_qos(focused);
+        }
+
+        let display_us = shared.period_us.load(Ordering::Acquire);
+        let period = Duration::from_micros(u64::from(effective_period_us(focused, display_us)));
+        let has_key = pane.has_pending_key_echo();
+        if !was_hidden
+            && let Some(last) = last_present
+            && let Some(deadline) =
+                aligned_pacing_deadline(Instant::now(), last, period, epoch, focused, has_key)
+        {
+            let mut wake = shared
+                .wake
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            loop {
+                let now = Instant::now();
+                if now >= deadline
+                    || shared.quit.load(Ordering::Acquire)
+                    || !shared.effective_visible(&pane)
+                    || (!focused && pane.is_focused())
+                    || (focused && pane.has_pending_key_echo())
+                {
+                    break;
+                }
+                let (guard, timeout) = shared
+                    .cv
+                    .wait_timeout(wake, deadline - now)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                wake = guard;
+                if timeout.timed_out() {
+                    break;
+                }
+            }
+            *wake = false;
+            drop(wake);
+            if shared.quit.load(Ordering::Acquire) {
+                break;
+            }
+            if !shared.effective_visible(&pane) {
+                was_hidden = true;
+                continue;
+            }
+            focused = pane.is_focused();
+            if focused != last_qos_focused {
+                last_qos_focused = focused;
+                set_current_thread_qos(focused);
+            }
+        }
+
+        let width = shared.width.load(Ordering::Acquire);
+        let height = shared.height.load(Ordering::Acquire);
+        if width == 0 || height == 0 {
+            continue;
+        }
+        let dpr = f32::from_bits(shared.scale_bits.load(Ordering::Acquire)).max(1.0);
+        let cell_metrics = measure_cell_metrics(DEFAULT_FONT_SIZE_PT, dpr);
+        let (cell_w_px, cell_h_px) = cell_metrics.slot();
+        let target_cols =
+            (width / u32::from(cell_w_px.max(1))).clamp(2, u32::from(u16::MAX)) as u16;
+        let target_rows =
+            (height / u32::from(cell_h_px.max(1))).clamp(1, u32::from(u16::MAX)) as u16;
+        if (target_cols, target_rows, cell_w_px, cell_h_px) != last_grid_sent {
+            pane.resize(target_cols, target_rows, cell_w_px, cell_h_px);
+            last_grid_sent = (target_cols, target_rows, cell_w_px, cell_h_px);
+        }
+
+        // Wait for our previous submitted frame before mutating shared uniform/instance buffers.
+        ack.wait_for(submitted_frames);
+
+        let force_full = was_hidden;
+        let captured_gen = pane.dirty_generation();
+        let mut sync_active = false;
+        let capture_ok = pane.with_render_state(force_full, |state| {
+            sync_active = state.modes.synchronized_output();
+            let cursor_flags =
+                (u32::from(state.cursor.in_viewport)) | (u32::from(state.cursor.visible) << 1);
+            let raw_cursor_style = match state.cursor.style {
+                sigo_terminal_client::CursorStyle::Bar => 0,
+                sigo_terminal_client::CursorStyle::Block => 1,
+                sigo_terminal_client::CursorStyle::Underline => 2,
+                sigo_terminal_client::CursorStyle::BlockHollow => 3,
+            };
+            let screen = packed::Screen {
+                cols: state.cols,
+                rows: state.rows,
+                cursor_x: state.cursor.x,
+                cursor_y: state.cursor.y,
+                cursor_flags,
+                cursor_style: raw_cursor_style,
+                modes: state.modes.bits(),
+            };
+            let grid_resized = state.cols.max(1) != grid.cols() || state.rows.max(1) != grid.rows();
+            packed::set_screen(&mut grid, &screen);
+            if force_full || state.full || grid_resized {
+                for row in 0..state.rows {
+                    if let Some(cells) = state.row_cells(row) {
+                        let extras = state.row_extras(row).unwrap_or(&[]);
+                        let _ = packed::apply_packed_row(&mut grid, row, cells, extras);
+                    }
+                }
+            } else {
+                for &row in &state.dirty_rows {
+                    if let Some(cells) = state.row_cells(row) {
+                        let extras = state.row_extras(row).unwrap_or(&[]);
+                        let _ = packed::apply_packed_row(&mut grid, row, cells, extras);
+                    }
+                }
+            }
+        });
+        if capture_ok.is_err() {
+            continue;
+        }
+
+        // DEC mode 2026 synchronized-output gating (Gate 8): hold partial synchronized updates
+        // briefly until the application finishes its atomic frame.
+        if sync_active {
+            let started = *sync_hold_since.get_or_insert_with(Instant::now);
+            if started.elapsed() < SYNC_OUTPUT_MAX_HOLD {
+                continue;
+            }
+        } else {
+            sync_hold_since = None;
+        }
+
+        let atlas_key = GlyphAtlasKey::new(DEFAULT_FONT_FAMILY, DEFAULT_FONT_SIZE_PT, cell_metrics);
+        let mut atlas_switched = false;
+        if gpu_pane.as_ref().is_none_or(|(k, _, _)| k != &atlas_key) {
+            let (renderer, entry) = gpu.pool().create_pane(atlas_key.clone());
+            gpu_pane = Some((atlas_key, renderer, entry));
+            atlas_switched = true;
+            scene = Scene::default();
+        }
+        let Some((_, renderer, shared_entry)) = gpu_pane.as_mut() else {
+            continue;
+        };
+
+        if (width, height) != configured {
+            surface.configure(
+                gpu.pool().shared().device(),
+                &wgpu::SurfaceConfiguration {
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    format: SURFACE_FORMAT,
+                    color_space: wgpu::SurfaceColorSpace::Srgb,
+                    width,
+                    height,
+                    present_mode: mode,
+                    desired_maximum_frame_latency: FRAME_LATENCY,
+                    alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+                    view_formats: vec![],
+                },
+            );
+            configured = (width, height);
+        }
+
+        let t0 = Instant::now();
+        let frame = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                configured = (0, 0);
+                shared.signal();
+                continue;
+            }
+            _ => {
+                std::thread::sleep(period);
+                shared.signal();
+                continue;
+            }
+        };
+
+        let tw = frame.texture.width();
+        let th = frame.texture.height();
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+
+        let cursor_look = CursorLook {
+            style: CursorStyle::Block,
+            focused,
+        };
+        {
+            let mut entry = shared_entry
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let SharedGlyphEntry {
+                atlas,
+                pages,
+                fonts,
+            } = &mut *entry;
+            let update = scene.update(
+                &mut grid,
+                &mut Inputs {
+                    theme: &theme,
+                    metrics: cell_metrics,
+                    cursor: cursor_look,
+                    overlay: &overlay,
+                    fonts,
+                    atlas,
+                    rasterizer: &mut rasterizer,
+                },
+            );
+            renderer.upload_glyphs(pages, atlas, atlas_switched);
+            renderer.upload_instances(&scene, &update);
+        }
+
+        let clip = [0, 0, tw, th];
+        let _ = renderer.prepare_draw(
+            clip,
+            [0.0, 0.0],
+            [0.0; 4],
+            [1.0, 1.0],
+            theme.background,
+            &cell_metrics,
+        );
+
+        let mut encoder =
+            gpu.pool()
+                .shared()
+                .device()
+                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("sigo-pane-render"),
+                });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("sigo-pane-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: f64::from(theme.background.0) / 255.0,
+                            g: f64::from(theme.background.1) / 255.0,
+                            b: f64::from(theme.background.2) / 255.0,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            renderer.record_pane(&mut pass, clip);
+        }
+
+        let job = SubmitJob {
+            cmd: encoder.finish(),
+            frame,
+            ack: Arc::clone(&ack),
+            immediate: focused,
+            started_at: t0,
+            metrics: Arc::clone(&metrics_sink),
+        };
+        submitted_frames = submitted_frames.saturating_add(1);
+        if !gpu.enqueue(job) {
+            submitted_frames = submitted_frames.saturating_sub(1);
+            break;
+        }
+        last_present = Some(Instant::now());
+        last_rendered_gen = captured_gen;
+        was_hidden = false;
+        if (tw, th) != (width, height) {
+            configured = (0, 0);
+        }
+    }
+
+    // Drain any in-flight submitted frame before dropping `wgpu::Surface` so the process-wide
+    // queue submitter never presents a `SurfaceTexture` whose `CAMetalLayer` was deallocated.
+    ack.wait_for(submitted_frames);
+}

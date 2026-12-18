@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::runtime::ShellRuntime;
 use crate::state::{ShellError, ShellIntent, ShellStore};
+use crate::workbench::WorkbenchManager;
 
 /// Protocol identifier embedded only in automation-enabled builds.
 pub const AUTOMATION_PROTOCOL: &str = "sigo.automation.v1";
@@ -47,6 +48,12 @@ const CAPABILITIES: &[&str] = &[
     "workbench.snapshot",
     "workbench.dispatchIntent",
     "pane.gridText",
+    "pane.metrics",
+    "daemon.hello",
+    "daemon.status",
+    "daemon.diagnostics",
+    "daemon.catalog",
+    "daemon.socketInfo",
     "webview.eval",
     "test.keychain",
     "test.externalUrls",
@@ -116,6 +123,7 @@ impl RpcResponse {
 pub fn start_from_env(
     runtime: &ShellRuntime,
     store: ShellStore,
+    workbench: WorkbenchManager,
 ) -> Result<Option<PathBuf>, AutomationError> {
     let Some(raw) = std::env::var_os(AUTOMATION_SOCKET_ENV) else {
         return Ok(None);
@@ -128,7 +136,7 @@ pub fn start_from_env(
         .ok()
         .filter(|value| !value.is_empty());
     load_test_keychain_if_configured(&store);
-    start_on_socket(runtime, store, path.clone(), token)?;
+    start_on_socket(runtime, store, workbench, path.clone(), token)?;
     Ok(Some(path))
 }
 
@@ -137,6 +145,7 @@ pub fn start_from_env(
 pub fn start_on_socket(
     runtime: &ShellRuntime,
     store: ShellStore,
+    workbench: WorkbenchManager,
     socket_path: PathBuf,
     expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -170,7 +179,7 @@ pub fn start_on_socket(
     let cleanup_path = socket_path;
     let handle = runtime.handle();
     runtime.spawn_tracked(async move {
-        accept_loop(listener, store, expected_token, shutdown, handle).await;
+        accept_loop(listener, store, workbench, expected_token, shutdown, handle).await;
         let _ = std::fs::remove_file(&cleanup_path);
     });
     Ok(())
@@ -180,6 +189,7 @@ pub fn start_on_socket(
 pub fn start_on_socket(
     _runtime: &ShellRuntime,
     _store: ShellStore,
+    _workbench: WorkbenchManager,
     socket_path: PathBuf,
     _expected_token: Option<String>,
 ) -> Result<(), AutomationError> {
@@ -196,6 +206,7 @@ pub fn start_on_socket(
 async fn accept_loop(
     listener: UnixListener,
     store: ShellStore,
+    workbench: WorkbenchManager,
     expected_token: Option<String>,
     shutdown: CancellationToken,
     _handle: tokio::runtime::Handle,
@@ -208,10 +219,18 @@ async fn accept_loop(
                 match accepted {
                     Ok((stream, _addr)) => {
                         let store_clone = store.clone();
+                        let workbench_clone = workbench.clone();
                         let token_clone = expected_token.clone();
                         let shutdown_clone = shutdown.clone();
                         drop(conn_tracker.spawn(async move {
-                            handle_connection(stream, store_clone, token_clone, shutdown_clone).await;
+                            handle_connection(
+                                stream,
+                                store_clone,
+                                workbench_clone,
+                                token_clone,
+                                shutdown_clone,
+                            )
+                            .await;
                         }));
                     }
                     Err(err) => {
@@ -229,6 +248,7 @@ async fn accept_loop(
 async fn handle_connection(
     stream: UnixStream,
     store: ShellStore,
+    workbench: WorkbenchManager,
     expected_token: Option<String>,
     shutdown: CancellationToken,
 ) {
@@ -245,7 +265,8 @@ async fn handle_connection(
         if line.trim().is_empty() {
             continue;
         }
-        let response = dispatch_rpc_line(&line, &store, expected_token.as_deref());
+        let response =
+            dispatch_rpc_line(&line, &store, &workbench, expected_token.as_deref()).await;
         let Ok(mut payload) = serde_json::to_string(&response) else {
             break;
         };
@@ -259,7 +280,12 @@ async fn handle_connection(
     }
 }
 
-fn dispatch_rpc_line(line: &str, store: &ShellStore, expected_token: Option<&str>) -> RpcResponse {
+async fn dispatch_rpc_line(
+    line: &str,
+    store: &ShellStore,
+    workbench: &WorkbenchManager,
+    expected_token: Option<&str>,
+) -> RpcResponse {
     let request: RpcRequest = match serde_json::from_str(line) {
         Ok(req) => req,
         Err(err) => {
@@ -274,18 +300,58 @@ fn dispatch_rpc_line(line: &str, store: &ShellStore, expected_token: Option<&str
     {
         return RpcResponse::err(request.id, -32001, "unauthorized automation request", None);
     }
-    dispatch_method(request.id, &request.method, request.params, store)
+    dispatch_method(
+        request.id,
+        &request.method,
+        request.params,
+        store,
+        workbench,
+    )
+    .await
 }
 
-fn dispatch_method(id: Value, method: &str, params: Value, store: &ShellStore) -> RpcResponse {
+async fn dispatch_method(
+    id: Value,
+    method: &str,
+    params: Value,
+    store: &ShellStore,
+    workbench: &WorkbenchManager,
+) -> RpcResponse {
     match method {
         "automation.health" => handle_health(id, store),
         "workbench.snapshot" => match store.snapshot() {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, err),
         },
-        "workbench.dispatchIntent" => handle_dispatch_intent(id, params, store),
-        "pane.gridText" => handle_pane_grid_text(id, params, store),
+        "workbench.dispatchIntent" => handle_dispatch_intent(id, params, workbench).await,
+        "pane.gridText" => handle_pane_grid_text(id, params, workbench),
+        "pane.metrics" => handle_pane_metrics(id, params, workbench),
+        "daemon.hello" => match workbench.daemon_hello().await {
+            Ok(info) => RpcResponse::ok(id, WorkbenchManager::hello_to_json(&info)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "daemon.status" => match workbench.daemon_status().await {
+            Ok(status) => RpcResponse::ok(id, WorkbenchManager::status_to_json(&status)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "daemon.diagnostics" => match workbench.daemon_diagnostics().await {
+            Ok(diag) => RpcResponse::ok(id, WorkbenchManager::diagnostics_to_json(&diag)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "daemon.catalog" => match workbench.daemon_catalog().await {
+            Ok(catalog) => RpcResponse::ok(id, WorkbenchManager::catalog_to_json(&catalog)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "daemon.socketInfo" => match workbench.daemon_socket_info() {
+            Ok(ep) => RpcResponse::ok(
+                id,
+                json!({
+                    "path": ep.path.to_string_lossy(),
+                    "isFallback": ep.is_fallback,
+                }),
+            ),
+            Err(err) => rpc_shell_error(id, err),
+        },
         "webview.eval" => handle_webview_eval(id, params, store),
         "test.keychain.get" => handle_keychain_get(id, params, store),
         "test.keychain.set" => handle_keychain_set(id, params, store),
@@ -341,7 +407,11 @@ fn handle_health(id: Value, store: &ShellStore) -> RpcResponse {
     }
 }
 
-fn handle_dispatch_intent(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
+async fn handle_dispatch_intent(
+    id: Value,
+    params: Value,
+    workbench: &WorkbenchManager,
+) -> RpcResponse {
     let intent_value = params.get("intent").cloned().unwrap_or(params);
     let intent: ShellIntent = match serde_json::from_value(intent_value) {
         Ok(intent) => intent,
@@ -349,18 +419,28 @@ fn handle_dispatch_intent(id: Value, params: Value, store: &ShellStore) -> RpcRe
             return RpcResponse::err(id, -32602, format!("invalid intent: {err}"), None);
         }
     };
-    match store.dispatch(intent) {
+    match workbench.dispatch_intent_async(intent).await {
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
         Err(err) => rpc_shell_error(id, err),
     }
 }
 
-fn handle_pane_grid_text(id: Value, params: Value, store: &ShellStore) -> RpcResponse {
+fn handle_pane_grid_text(id: Value, params: Value, workbench: &WorkbenchManager) -> RpcResponse {
     let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: paneId", None);
     };
-    match store.pane_grid_text(pane_id) {
+    match workbench.pane_grid_text(pane_id) {
         Ok(grid) => RpcResponse::ok(id, json!(grid)),
+        Err(err) => rpc_shell_error(id, err),
+    }
+}
+
+fn handle_pane_metrics(id: Value, params: Value, workbench: &WorkbenchManager) -> RpcResponse {
+    let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
+        return RpcResponse::err(id, -32602, "missing string param: paneId", None);
+    };
+    match workbench.pane_metrics(pane_id) {
+        Ok(metrics) => RpcResponse::ok(id, json!(metrics)),
         Err(err) => rpc_shell_error(id, err),
     }
 }
@@ -508,6 +588,7 @@ fn rpc_shell_error(id: Value, err: ShellError) -> RpcResponse {
         }
         ShellError::PaneNotFound(_) => (-32004, "pane_not_found"),
         ShellError::WebViewNotMounted => (-32005, "webview_not_mounted"),
+        ShellError::Workbench(_) => (-32006, "workbench_error"),
         ShellError::RuntimeInit(_) | ShellError::StatePoisoned => (-32000, "internal_error"),
     };
     RpcResponse::err(id, code, err.to_string(), Some(json!({ "code": kind })))
@@ -571,6 +652,7 @@ mod tests {
     fn automation_endpoint_handles_snapshot_intents_and_test_hooks() {
         let runtime = ShellRuntime::new().unwrap();
         let store = ShellStore::new();
+        let workbench = WorkbenchManager::new(store.clone());
         let dir = std::env::temp_dir().join(format!(
             "sigo-native-automation-test-{}",
             std::process::id()
@@ -580,6 +662,7 @@ mod tests {
         start_on_socket(
             &runtime,
             store.clone(),
+            workbench,
             socket.clone(),
             Some(String::from("test-secret")),
         )

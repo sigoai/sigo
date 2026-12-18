@@ -18,10 +18,21 @@ automation = ["tokio/net", "tokio/io-util"]
 nsh-core = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+sigo-environment-client = { workspace = true }
+sigo-terminal-client = { workspace = true }
+sigo-terminal-renderer = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { workspace = true }
+objc2-quartz-core = { workspace = true, features = [
+  "std",
+  "objc2-core-foundation",
+  "objc2-metal",
+  "CALayer",
+  "CAMetalLayer",
+] }
