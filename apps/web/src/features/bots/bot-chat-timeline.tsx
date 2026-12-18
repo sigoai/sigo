@@ -16,8 +16,8 @@ import type { RefObject } from "react";
 
 import { BotDecisionCard, Button, MessageActions, toast } from "../../ui/index.ts";
 import { ConnectServicesCardBody } from "../connectors/connect-services-card-body.tsx";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { copyText } from "../files/file-view-shared.tsx";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { AutomationCardBody } from "../routines/automation-card-body.tsx";
 import { ActivitySummaryRow, BotLiveActivity } from "./bot-activity-row.tsx";
 import { BotFirstMessagePrompts } from "./bot-first-message.tsx";

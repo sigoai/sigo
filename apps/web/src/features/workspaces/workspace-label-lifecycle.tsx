@@ -16,8 +16,8 @@ import { useState } from "react";
 import { z } from "zod";
 
 import { Button, DropdownMenuItem, Input, cn } from "../../ui/index.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
 import { TaskLabelDot } from "../tasks/index.ts";
-import { useNow } from "../workbench/use-now.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const archiveDate = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });

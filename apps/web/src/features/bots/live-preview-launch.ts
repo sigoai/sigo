@@ -1,8 +1,8 @@
 import type { OpenLivePreviewResponse } from "@sigo/bots/contract";
 import { environmentPreviewPath } from "@sigo/cloud-environments/contract";
 
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import type { Workbench } from "../workbench/workbench-context.ts";
+import type { EnvironmentSession } from "../environment/environment-context.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 
 /**
  * Resolve the reachable authenticated Live Preview redeem URL for either:
@@ -14,7 +14,7 @@ import type { Workbench } from "../workbench/workbench-context.ts";
 export async function resolveAuthenticatedPreviewRedeemUrl(options: {
   readonly grant: Extract<OpenLivePreviewResponse, { readonly ok: true }>;
   readonly environmentId?: string | undefined;
-  readonly workbench?: Pick<Workbench, "localEnvironmentId" | "relayAccount"> | undefined;
+  readonly workbench?: Pick<EnvironmentSession, "localEnvironmentId" | "relayAccount"> | undefined;
 }): Promise<string> {
   const { grant, environmentId, workbench } = options;
   const isLocal = environmentId !== undefined && workbench?.localEnvironmentId === environmentId;
@@ -42,7 +42,7 @@ export async function launchAuthenticatedPreview(options: {
   readonly bridge: DesktopWorkbench | undefined;
   readonly grant: Extract<OpenLivePreviewResponse, { readonly ok: true }>;
   readonly environmentId?: string | undefined;
-  readonly workbench?: Workbench | undefined;
+  readonly workbench?: EnvironmentSession | undefined;
 }): Promise<void> {
   const redeemUrl = await resolveAuthenticatedPreviewRedeemUrl(options);
   if (options.bridge?.livePreview) {

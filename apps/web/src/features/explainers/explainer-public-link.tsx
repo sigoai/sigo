@@ -11,7 +11,7 @@ import {
   Switch,
   toast,
 } from "../../ui/index.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { ExplainerPublicPreviewFooter } from "./explainer-public-preview-footer.tsx";
 import { ExplainerPublicRemoval } from "./explainer-public-removal.tsx";
 import { ExplainerReviewFindings } from "./explainer-review-findings.tsx";

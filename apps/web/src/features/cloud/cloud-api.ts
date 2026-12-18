@@ -27,12 +27,15 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
+import {
+  useEnvironmentContext,
+  type EnvironmentSession,
+} from "../environment/environment-context.ts";
+import { useDesktopAccount } from "../host/host-account.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { loadSnapshotKey } from "../security/access-scopes.ts";
-import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts";
 import { resolveCloudClientOptions, snapshotLease } from "./cloud-client.ts";
 
 export { resolveCloudClientOptions } from "./cloud-client.ts";
@@ -49,7 +52,7 @@ export {
  * Returns `signedIn: false` and `data: undefined` for local-only users so no unsolicited upgrade prompts appear.
  */
 export function useCloudUsage() {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const desktopBridge = useDesktopBridge();
   const desktopHost = useDesktopHost();
   const desktopAccount = useDesktopAccount();
@@ -77,7 +80,7 @@ export function useCloudUsage() {
 
 /** Provision a Cloud environment under the signed-in account (auto-called on first Cloud Bot creation). */
 export function useProvisionCloudEnvironment() {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const desktopBridge = useDesktopBridge();
   const desktopHost = useDesktopHost();
   const origin = workbench.service?.origin ?? "";
@@ -116,7 +119,7 @@ export type BotMigrationResult =
  * 5. Delete the source Bot and purge the staged R2 ciphertext blob.
  */
 export async function executeBotMigration(input: {
-  readonly workbench: Workbench;
+  readonly workbench: EnvironmentSession;
   readonly desktopBridge?: DesktopWorkbench | undefined;
   readonly desktopHost?: DesktopHost | undefined;
   readonly sourceEnvironmentId: string;
@@ -256,7 +259,7 @@ export async function executeBotMigration(input: {
 
 /** React Query hook exposing `executeBotMigration` with automatic cache invalidation for source and target environments. */
 export function useMigrateBotMutation() {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const desktopBridge = useDesktopBridge();
   const queryClient = useQueryClient();
 

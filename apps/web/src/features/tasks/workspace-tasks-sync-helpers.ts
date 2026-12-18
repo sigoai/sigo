@@ -27,7 +27,7 @@ import type { ReactNode } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 
 export const TOAST_AUTO_DISMISS_MS = 7_000;
 export const COLLAB_PREFETCH_BATCH_SIZE = 20;

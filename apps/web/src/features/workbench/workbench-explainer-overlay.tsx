@@ -1,13 +1,13 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { cn } from "../../ui/index.ts";
+import { ExplainerDeleteDialog } from "../explainers/explainer-deletion.tsx";
+import { useExplainerDeletion } from "../explainers/explainer-lifecycle.ts";
+import { ExplainerReader } from "../explainers/explainer-reader.tsx";
+import { useOwnerExplainers } from "../explainers/owner-explainers.tsx";
 import { FILE_PEEK_DEFAULT_WIDTH, FILE_PEEK_MIN_REMAINING_GRID } from "../files/file-peek-state.ts";
-import { usePeekShell } from "../workbench/peek/use-peek-shell.ts";
-import { consumeFocusKey } from "../workbench/shortcuts.ts";
-import { ExplainerDeleteDialog } from "./explainer-deletion.tsx";
-import { useExplainerDeletion } from "./explainer-lifecycle.ts";
-import { ExplainerReader } from "./explainer-reader.tsx";
-import { useOwnerExplainers } from "./owner-explainers.tsx";
+import { usePeekShell } from "./peek/use-peek-shell.ts";
+import { consumeFocusKey } from "./shortcuts.ts";
 
 const keepOpenSelectors = [
   "[data-slot=explainer-ready-card]",

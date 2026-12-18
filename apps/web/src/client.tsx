@@ -2,12 +2,12 @@ import { StartClient } from "@tanstack/react-start/client";
 import { startTransition } from "react";
 import { hydrateRoot } from "react-dom/client";
 
-import { readDesktopBridge } from "./features/desktop/desktop-workbench.ts";
 import { startDevHud } from "./features/dev-hud/dev-hud-runtime.ts";
 import { redeemLocalToken } from "./features/environment/local-session.ts";
+import { readDesktopBridge } from "./features/host/host-bridge.ts";
+import { startShortcuts } from "./features/keyboard/shortcuts.ts";
 import { startAppearance } from "./features/settings/appearance.ts";
 import { startFontWarmup } from "./features/workbench/font-warmup.ts";
-import { startShortcuts } from "./features/workbench/shortcuts.ts";
 import { startMotionActivity } from "./ui/lib/motion-activity.ts";
 
 const desktop = readDesktopBridge();

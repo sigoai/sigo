@@ -15,8 +15,8 @@ import {
   SegmentedToggleGroup,
   SegmentedToggleGroupItem,
 } from "../../ui/index.ts";
-import { type ShortcutConfiguration } from "../workbench/shortcut-configuration.ts";
-import { commandTitle } from "../workbench/workbench-commands.ts";
+import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
+import { type ShortcutConfiguration } from "../keyboard/shortcut-configuration.ts";
 import {
   SETTINGS_FIELD_LABEL_CLASS,
   SETTINGS_FIELD_WELL_CLASS,
@@ -212,8 +212,9 @@ export function ShortcutBindingEditor({
       {!duplicate && conflicts.length > 0 && (
         <div className={CALLOUT_CLASS}>
           <p className="m-0">
-            This key overlaps with {conflicts.map((id) => `"${commandTitle(id)}"`).join(", ")}.
-            After replacing, that action has no key.
+            This key overlaps with{" "}
+            {conflicts.map((id) => `"${shortcutCommandTitle(id)}"`).join(", ")}. After replacing,
+            that action has no key.
           </p>
           <label className={CALLOUT_CHECK_CLASS}>
             <input

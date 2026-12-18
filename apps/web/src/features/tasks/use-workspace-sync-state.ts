@@ -37,7 +37,6 @@ import {
 import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import {
   ensureDocumentOfflineReasonsHydrated,
   eraseWorkspaceDocumentOfflineReasons,
@@ -49,6 +48,7 @@ import {
 } from "../documents/document-search-registry.ts";
 import { clearExpandedDocumentIds } from "../documents/document-tree-storage.ts";
 import { explainerShareCollection } from "../explainers/explainer-share-replica.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { canUseWebLease, getWebAccessLease, webAccess } from "../security/access-scopes.ts";
 import {
   clearWorkspaceTaskDrafts,

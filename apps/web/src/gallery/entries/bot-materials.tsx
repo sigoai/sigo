@@ -1,6 +1,6 @@
 import type { BotDeliveryProof, BotDocument, BotSummary } from "@sigo/bots/contract";
 import type { SkillDetail } from "@sigo/skills/contract";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { BotDocumentView } from "../../features/bots/bot-document-view.tsx";
 import { BotHomeCardBody } from "../../features/bots/bot-home-card.tsx";
@@ -10,10 +10,6 @@ import { SkillList } from "../../features/skills/bot-skill-rows.tsx";
 import { SkillDetailSurface } from "../../features/skills/skill-detail-surface.tsx";
 import { skillDetail, skillSummary, skillVersion } from "../../features/skills/skill-fixtures.ts";
 import { SkillImportForm } from "../../features/skills/skill-import-form.tsx";
-import {
-  createWorkbenchStores,
-  WorkbenchStoresProvider,
-} from "../../features/workbench/workbench-stores.tsx";
 import type { GalleryGroup } from "../entry.ts";
 import { GALLERY_NOW } from "../fixtures.ts";
 import { GalleryState } from "../gallery-frame.tsx";
@@ -262,79 +258,76 @@ function ImportCard({ withName }: { readonly withName: boolean }) {
 }
 
 function BotMaterialsGallery() {
-  const [stores] = useState(createWorkbenchStores);
   const [soul, memory] = DOCUMENTS as [BotDocument, BotDocument];
   return (
-    <WorkbenchStoresProvider stores={stores}>
-      <div className="flex flex-col gap-6">
-        <GalleryState title="Materials" code="view=list">
-          <RailCard>
-            <BotHomeCardBody>
-              <BotHomeMaterialsTab
-                bot={IRIS}
-                proofs={PROOFS}
-                documents={DOCUMENTS}
-                savingDocument={false}
-                skillsSection={
-                  <SkillList
-                    skills={SKILLS}
-                    botName="Iris"
-                    now={NOW}
-                    onToggle={noop}
-                    onOpen={noop}
-                    onImport={noop}
-                  />
-                }
-                onOpenDocument={noop}
-                onSaveDocument={async () => undefined}
-              />
-            </BotHomeCardBody>
-          </RailCard>
-        </GalleryState>
-
-        <GalleryState title="Rules with unsaved changes and Memory" code="view=rules|memory">
-          <RailCard>
-            <BotDocumentView
-              doc={soul}
-              botName="Iris"
-              draft={`${SOUL}\n\n## How to talk to me\n- Lead with what you need from me.`}
-              saving={false}
-              onDraftChange={noop}
-              onSave={noop}
-              onBack={noop}
+    <div className="flex flex-col gap-6">
+      <GalleryState title="Materials" code="view=list">
+        <RailCard>
+          <BotHomeCardBody>
+            <BotHomeMaterialsTab
+              bot={IRIS}
+              proofs={PROOFS}
+              documents={DOCUMENTS}
+              savingDocument={false}
+              skillsSection={
+                <SkillList
+                  skills={SKILLS}
+                  botName="Iris"
+                  now={NOW}
+                  onToggle={noop}
+                  onOpen={noop}
+                  onImport={noop}
+                />
+              }
+              onOpenDocument={noop}
+              onSaveDocument={async () => undefined}
             />
-          </RailCard>
-          <RailCard>
-            <BotDocumentView
-              doc={memory}
-              botName="Iris"
-              draft={MEMORY}
-              saving={false}
-              onDraftChange={noop}
-              onSave={noop}
-              onBack={noop}
-            />
-          </RailCard>
-        </GalleryState>
+          </BotHomeCardBody>
+        </RailCard>
+      </GalleryState>
 
-        <GalleryState
-          title="Skill: custom, official, untrusted"
-          code="view=skill|skillOfficial|skillUntrusted"
-        >
-          <SkillCard detail={RELEASE_NOTES} />
-          <SkillCard detail={ISSUE_TO_PR} />
-          <SkillCard detail={TEAM_LINT} />
-        </GalleryState>
+      <GalleryState title="Rules with unsaved changes and Memory" code="view=rules|memory">
+        <RailCard>
+          <BotDocumentView
+            doc={soul}
+            botName="Iris"
+            draft={`${SOUL}\n\n## How to talk to me\n- Lead with what you need from me.`}
+            saving={false}
+            onDraftChange={noop}
+            onSave={noop}
+            onBack={noop}
+          />
+        </RailCard>
+        <RailCard>
+          <BotDocumentView
+            doc={memory}
+            botName="Iris"
+            draft={MEMORY}
+            saving={false}
+            onDraftChange={noop}
+            onSave={noop}
+            onBack={noop}
+          />
+        </RailCard>
+      </GalleryState>
 
-        <GalleryState
-          title="Import skill, and a SKILL.md without a name"
-          code="view=import|importError"
-        >
-          <ImportCard withName />
-          <ImportCard withName={false} />
-        </GalleryState>
-      </div>
-    </WorkbenchStoresProvider>
+      <GalleryState
+        title="Skill: custom, official, untrusted"
+        code="view=skill|skillOfficial|skillUntrusted"
+      >
+        <SkillCard detail={RELEASE_NOTES} />
+        <SkillCard detail={ISSUE_TO_PR} />
+        <SkillCard detail={TEAM_LINT} />
+      </GalleryState>
+
+      <GalleryState
+        title="Import skill, and a SKILL.md without a name"
+        code="view=import|importError"
+      >
+        <ImportCard withName />
+        <ImportCard withName={false} />
+      </GalleryState>
+    </div>
   );
 }
 

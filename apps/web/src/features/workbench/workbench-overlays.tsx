@@ -3,6 +3,7 @@ import { useStore } from "@sigo/state/react";
 import { useLocation } from "@tanstack/react-router";
 import { createContext, useContext, useRef, useLayoutEffect, type ReactNode } from "react";
 
+import { OverlayFocusContext } from "../shell/focus-return-context.ts";
 import { captureFocus as activeFocus } from "./focus-return.ts";
 import { flushPaletteVisit } from "./palette-memory-sync.tsx";
 import { captureTerminalCommands } from "./shortcut-registry.ts";
@@ -95,42 +96,44 @@ export function WorkbenchOverlaysProvider({ children }: { children: ReactNode })
   }
 
   return (
-    <OverlayContext
-      value={{
-        paletteOpen,
-        paletteGeneration: palette?.generation ?? 0,
-        paletteScope: palette?.scope,
-        paletteUnavailable,
-        openPalette(this: void, scope?: Scope) {
-          if (paletteUnavailable) return false;
-          // A destination still settling counts before the palette reads Recent.
-          flushPaletteVisit();
-          chromeStore.setState({
-            palette: {
-              location,
-              generation: captureFocus(),
-              open: true,
-              scope,
-              terminalCommands: captureTerminalCommands(activeFocus(), stores),
-            },
-          });
-        },
-        closePalette: () => {
-          const current = chromeStore.getState().palette;
-          if (current?.open)
+    <OverlayFocusContext value={{ captureFocus, restoreFocus }}>
+      <OverlayContext
+        value={{
+          paletteOpen,
+          paletteGeneration: palette?.generation ?? 0,
+          paletteScope: palette?.scope,
+          paletteUnavailable,
+          openPalette(this: void, scope?: Scope) {
+            if (paletteUnavailable) return false;
+            // A destination still settling counts before the palette reads Recent.
+            flushPaletteVisit();
             chromeStore.setState({
-              palette: { ...current, open: false, terminalCommands: undefined },
+              palette: {
+                location,
+                generation: captureFocus(),
+                open: true,
+                scope,
+                terminalCommands: captureTerminalCommands(activeFocus(), stores),
+              },
             });
-        },
-        paletteOpenedFromInput: () => attachments.overlayFocus?.input === true,
-        captureFocus,
-        ownsFocus,
-        forgetFocus,
-        restoreFocus,
-      }}
-    >
-      {children}
-    </OverlayContext>
+          },
+          closePalette: () => {
+            const current = chromeStore.getState().palette;
+            if (current?.open)
+              chromeStore.setState({
+                palette: { ...current, open: false, terminalCommands: undefined },
+              });
+          },
+          paletteOpenedFromInput: () => attachments.overlayFocus?.input === true,
+          captureFocus,
+          ownsFocus,
+          forgetFocus,
+          restoreFocus,
+        }}
+      >
+        {children}
+      </OverlayContext>
+    </OverlayFocusContext>
   );
 }
 

@@ -13,8 +13,8 @@ import {
   UnreadTitle,
   type SplitSidebarSection,
 } from "../../ui/index.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
 import { useSettingsLink } from "../settings/use-settings-link.ts";
-import { useNow } from "../workbench/use-now.ts";
 import { botLink } from "./bot-links.ts";
 import type { EnvironmentBotPresenceMeta } from "./bots-api.ts";
 

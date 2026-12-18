@@ -10,7 +10,7 @@ import type {
 import type { useNavigate } from "@tanstack/react-router";
 
 import { toast } from "../../ui/index.ts";
-import { workbenchLink } from "../workbench/workbench-links.ts";
+import { computerLink } from "../environment/computer-links.ts";
 import type { BotTimelineHandle } from "./bot-timeline.tsx";
 import type { useBotConversation } from "./bots-api.ts";
 
@@ -234,7 +234,7 @@ export function useBotChatHandlers({
     conversation.deleteBot.mutate(undefined, {
       onSuccess() {
         toast.success(`Deleted ${bot?.name ?? "Bot"}`);
-        void navigate(workbenchLink(environmentId));
+        void navigate(computerLink(environmentId));
       },
       onError() {
         toast.error("Could not delete Bot.");

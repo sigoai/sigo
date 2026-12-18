@@ -8,17 +8,17 @@ import { useAccessTokensAvailable } from "../access-tokens/use-access-tokens.ts"
 import { PlaceholderUserIcon } from "../account/account-chrome.tsx";
 import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useCloudUsage } from "../cloud/cloud-api.ts";
-import { useDegradedModules } from "../desktop/daemon-state.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
 import {
   DesktopDevices,
   formatPendingDeviceNotices,
   useDeviceNoticeCount,
 } from "../devices/desktop-devices.tsx";
 import { useNewDevices } from "../devices/use-devices.ts";
-import { isComposingKey, useShortcut } from "../workbench/shortcuts.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
-import { useWorkbenchOverlays } from "../workbench/workbench-overlays.tsx";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
+import { useDesktopAccount } from "../host/host-account.ts";
+import { useDegradedModules } from "../host/host-daemon-state.ts";
+import { isComposingKey, useShortcut } from "../keyboard/shortcuts.ts";
+import { useOverlayFocus } from "../shell/focus-return-context.ts";
 import { AccountSections } from "./desktop-account-settings.tsx";
 import { DesktopAppearance } from "./desktop-appearance.tsx";
 import { DesktopGeneral } from "./desktop-general.tsx";
@@ -60,7 +60,7 @@ function CloseIcon() {
 }
 
 function useSettingsAccountCard(): { signedIn: boolean; name: string; planBadge?: string } {
-  const { host, service } = useWorkbench();
+  const { host, service } = useEnvironmentContext();
   const desktopAccount = useDesktopAccount();
   const browserSession = useBrowserAccountSession(host ? undefined : service);
   const cloudUsage = useCloudUsage();
@@ -204,7 +204,7 @@ function DesktopAccountSectionBody() {
 }
 
 function SectionBody({ section }: { section: SettingsSection }) {
-  const { host, localEnvironmentId, service } = useWorkbench();
+  const { host, localEnvironmentId, service } = useEnvironmentContext();
   if (section === "general") return <DesktopGeneral />;
   if (section === "appearance") return <DesktopAppearance />;
   if (section === "keyboard") return <KeyboardSettings />;
@@ -223,15 +223,15 @@ function SectionBody({ section }: { section: SettingsSection }) {
 }
 
 /**
- * Workbench settings dialog. Section comes from the URL; sections unsupported in the current shell (e.g. "General"
- * on hosted Web) fall back to the default section. Must be mounted inside the workbench (within WorkbenchContext).
+ * EnvironmentSession settings dialog. Section comes from the URL; sections unsupported in the current shell (e.g. "General"
+ * on hosted Web) fall back to the default section. Must be mounted inside the workbench (within EnvironmentContext).
  */
 export function SettingsDialog() {
   // Root route already validated `settings`; under non-strict mode its type is a union across route searches, so narrow it again.
   const requested = settingsParamSchema.parse(
     useSearch({ strict: false, select: (search) => search.settings }),
   );
-  const { host, localEnvironmentId } = useWorkbench();
+  const { host, localEnvironmentId } = useEnvironmentContext();
   const navigate = useNavigate();
   const settings = useSettingsLink();
   const keyboard = useSettingsLink("keyboard");
@@ -255,8 +255,8 @@ function OpenSettingsDialog({
   sections: readonly SettingsSection[];
 }) {
   const navigate = useNavigate();
-  const { client } = useWorkbench();
-  const { captureFocus, restoreFocus } = useWorkbenchOverlays();
+  const { client } = useEnvironmentContext();
+  const { captureFocus, restoreFocus } = useOverlayFocus();
   // Read cached Relay notices without starting a second poller; local owner notices share the owner-devices cache.
   const newDevices = useNewDevices(false);
   const deviceNotices = useDeviceNoticeCount();

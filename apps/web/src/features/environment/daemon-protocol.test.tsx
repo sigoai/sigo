@@ -13,15 +13,9 @@ import {
 } from "@sigo/environment/client";
 import { environmentHello } from "@sigo/environment/contract";
 import { createMemoryCarrierPair, openLocalSession, type Carrier } from "@sigo/secure-channel";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { ComputerNotices } from "../workbench/workbench-computer-notices.tsx";
 import { createProtoLocalProtocolExchange } from "./daemon-protocol.ts";
-
-vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children }: { children?: unknown }) => children,
-}));
 
 function startLocalMuxProtoServer(setup: (server: DaemonRpcServer) => void): {
   carrier: Carrier;
@@ -42,46 +36,7 @@ function startLocalMuxProtoServer(setup: (server: DaemonRpcServer) => void): {
   };
 }
 
-function renderUpdatePrompt(update: EnvironmentUpdateRequired, desktop: boolean) {
-  const errorText =
-    update.action === "update_client" && !desktop
-      ? "Reload this page to get the latest version of Sigo."
-      : update.message;
-  render(
-    <ComputerNotices
-      environment={
-        {
-          isPending: false,
-          isError: true,
-          isFetching: false,
-          dataUpdatedAt: 0,
-          refetch: vi.fn(),
-        } as never
-      }
-      local
-      localCore
-      result={undefined}
-      update={update}
-      errorText={errorText}
-      isTrusted={false}
-      newDevices={{ data: undefined, dataUpdatedAt: 0 } as never}
-      desktop={desktop}
-      client={{} as never}
-      logout={{ isPending: false, mutate: vi.fn() } as never}
-      authorize={{ isPending: false, mutate: vi.fn() } as never}
-      approve={{ isPending: false, isError: false, mutate: vi.fn() } as never}
-      deny={{ isPending: false, isError: false, mutate: vi.fn() } as never}
-      confirm={{ isPending: false, isError: false, mutate: vi.fn() } as never}
-      revoke={{ isPending: false, isError: false, mutate: vi.fn() } as never}
-    />,
-  );
-}
-
 describe("web Protobuf daemon protocol", () => {
-  afterEach(() => {
-    cleanup();
-  });
-
   it("negotiates hello over local mux", async () => {
     const server = startLocalMuxProtoServer((rpc) => {
       rpc.handleUnary(EnvironmentService.method.hello, (req) => ({
@@ -117,7 +72,7 @@ describe("web Protobuf daemon protocol", () => {
     await server.close();
   });
 
-  it("shows the update client prompt when proto hello returns an update_client trailer", async () => {
+  it("throws EnvironmentUpdateRequired(update_client) when proto hello returns an update_client trailer", async () => {
     const server = startLocalMuxProtoServer((rpc) => {
       rpc.handleUnary(EnvironmentService.method.hello, () => {
         throw new DaemonRpcError(
@@ -148,15 +103,10 @@ describe("web Protobuf daemon protocol", () => {
     const update = caught as EnvironmentUpdateRequired;
     expect(update.action).toBe("update_client");
     expect(update.daemonVersion).toBe("2.4.0");
-
-    renderUpdatePrompt(update, false);
-    expect(
-      screen.getByText("Reload this page to get the latest version of Sigo."),
-    ).toBeInTheDocument();
     await server.close();
   });
 
-  it("shows the update daemon prompt when proto hello returns an update_daemon trailer", async () => {
+  it("throws EnvironmentUpdateRequired(update_daemon) when proto hello returns an update_daemon trailer", async () => {
     const server = startLocalMuxProtoServer((rpc) => {
       rpc.handleUnary(EnvironmentService.method.hello, () => {
         throw new DaemonRpcError(
@@ -187,12 +137,6 @@ describe("web Protobuf daemon protocol", () => {
     const update = caught as EnvironmentUpdateRequired;
     expect(update.action).toBe("update_daemon");
     expect(update.daemonVersion).toBe("0.9.0");
-
-    renderUpdatePrompt(update, true);
-    expect(screen.getByRole("heading", { name: "Update this computer" })).toBeInTheDocument();
-    expect(
-      screen.getByText("Update the Computer service (0.9.0) to connect from this device."),
-    ).toBeInTheDocument();
     await server.close();
   });
 

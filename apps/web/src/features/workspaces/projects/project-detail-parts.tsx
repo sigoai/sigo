@@ -18,7 +18,7 @@ import {
   cn,
 } from "../../../ui/index.ts";
 import { pageHrefOr } from "../../account/page-location.ts";
-import { useDesktopBridge } from "../../desktop/use-desktop-bridge.ts";
+import { useDesktopBridge } from "../../host/use-host-bridge.ts";
 import {
   buildWorkspaceResourceShareUrl,
   copyTextToClipboard,

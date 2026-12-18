@@ -2,8 +2,8 @@ import type { BotDeliveryProof, BotProofMedia } from "@sigo/bots/contract";
 import { useState } from "react";
 
 import { toast } from "../../ui/index.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import type { Workbench } from "../workbench/workbench-context.ts";
+import type { EnvironmentSession } from "../environment/environment-context.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import type { ProofDiffViewerData } from "./bot-proof-viewers.tsx";
 import type { useBotConversation } from "./bots-api.ts";
 import { launchAuthenticatedPreview } from "./live-preview-launch.ts";
@@ -29,7 +29,7 @@ export interface BotChatMediaViewer {
 
 interface UseBotProofViewersOptions {
   readonly environmentId: string;
-  readonly workbench: Workbench;
+  readonly workbench: EnvironmentSession;
   readonly desktopBridge: DesktopWorkbench | undefined;
   readonly conversation: ProofViewerController;
   readonly proofs: readonly BotDeliveryProof[];

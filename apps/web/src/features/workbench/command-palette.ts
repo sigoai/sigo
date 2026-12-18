@@ -45,12 +45,4 @@ export function newSpaceUnavailableReason(
   return computer?.status === "offline" ? "Computer offline" : "No available core";
 }
 
-/** Split query by whitespace and require every token in row searchText; CJK matches directly by substring. Empty query returns all rows. */
-export function filterPaletteRows<T extends { searchText: string }>(
-  rows: readonly T[],
-  query: string,
-): T[] {
-  const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (tokens.length === 0) return [...rows];
-  return rows.filter((row) => tokens.every((token) => row.searchText.includes(token)));
-}
+export { filterActionRows as filterPaletteRows } from "../keyboard/command-presentation.ts";
