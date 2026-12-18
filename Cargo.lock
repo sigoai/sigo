@@ -3461,12 +3461,16 @@ dependencies = [
  "nsh-core",
  "nsh-platform-macos",
  "objc2-quartz-core",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "sigo-account-client",
  "sigo-environment-client",
  "sigo-host-core",
  "sigo-platform",
+ "sigo-release",
  "sigo-service-client",
  "sigo-terminal-client",
  "sigo-terminal-renderer",
@@ -3475,7 +3479,9 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
  "uuid",
+ "webpki-roots",
 ]
 
 [[package]]

@@ -193,6 +193,49 @@ export const traySnapshotSchema = z.object({
 
 export type TraySnapshot = z.infer<typeof traySnapshotSchema>;
 
+export const updaterSnapshotSchema = z.object({
+  state: z.string(),
+  currentVersion: z.string(),
+  availableVersion: z.string(),
+  minimumVersion: z.string(),
+  releaseNotes: z.string(),
+  releaseNotesUrl: z.string(),
+  downloadUrl: z.string(),
+  progressPercent: z.number(),
+  errorMessage: z.string(),
+  autoCheck: z.boolean(),
+  dismissedVersion: z.string(),
+  toastVisible: z.boolean(),
+  bannerRequired: z.boolean(),
+  restarting: z.boolean(),
+  suppressConnectionNotices: z.boolean(),
+  menuLabel: z.string(),
+  menuEnabled: z.boolean(),
+  disabled: z.boolean(),
+  revision: z.number(),
+});
+
+export type UpdaterSnapshot = z.infer<typeof updaterSnapshotSchema>;
+
+export const updateHandoffSchema = z.object({
+  targetVersion: z.string(),
+  releaseNotesUrl: z.string(),
+  route: z.string(),
+  activeTab: z.string(),
+  windowBounds: z
+    .object({
+      x: z.number(),
+      y: z.number(),
+      width: z.number(),
+      height: z.number(),
+    })
+    .nullable()
+    .optional(),
+  silent: z.boolean(),
+});
+
+export type UpdateHandoff = z.infer<typeof updateHandoffSchema>;
+
 export class AutomationRpcError extends Error {
   readonly code: number;
   readonly data: Record<string, unknown> | undefined;
@@ -536,6 +579,79 @@ export class NativeDesktopClient {
     return res.reducedMotion;
   }
 
+  async updaterSnapshot(): Promise<UpdaterSnapshot> {
+    return updaterSnapshotSchema.parse(await this.call("updater.snapshot"));
+  }
+
+  async updaterCheck(manual = true): Promise<UpdaterSnapshot> {
+    const res = z
+      .object({ ok: z.literal(true), snapshot: updaterSnapshotSchema })
+      .parse(await this.call("updater.check", { manual }));
+    return res.snapshot;
+  }
+
+  async updaterDownload(): Promise<UpdaterSnapshot> {
+    const res = z
+      .object({ ok: z.literal(true), snapshot: updaterSnapshotSchema })
+      .parse(await this.call("updater.download"));
+    return res.snapshot;
+  }
+
+  async updaterInstall(silent = false): Promise<UpdaterSnapshot> {
+    const res = z
+      .object({ ok: z.literal(true), snapshot: updaterSnapshotSchema })
+      .parse(await this.call("updater.install", { silent }));
+    return res.snapshot;
+  }
+
+  async updaterDismiss(version?: string): Promise<UpdaterSnapshot> {
+    return updaterSnapshotSchema.parse(
+      await this.call("updater.dismiss", ...(version !== undefined ? [{ version }] : [{}])),
+    );
+  }
+
+  async updaterSetAutoCheck(enabled: boolean): Promise<UpdaterSnapshot> {
+    return updaterSnapshotSchema.parse(await this.call("updater.setAutoCheck", { enabled }));
+  }
+
+  async updaterClearComplete(): Promise<UpdaterSnapshot> {
+    return updaterSnapshotSchema.parse(await this.call("updater.clearComplete"));
+  }
+
+  async updaterOpenReleaseNotes(): Promise<UpdaterSnapshot> {
+    return updaterSnapshotSchema.parse(await this.call("updater.openReleaseNotes"));
+  }
+
+  async updaterOpenDownloadUrl(): Promise<UpdaterSnapshot> {
+    return updaterSnapshotSchema.parse(await this.call("updater.openDownloadUrl"));
+  }
+
+  async updaterRecordWindowContext(context: {
+    route: string;
+    activeTab: string;
+    windowBounds?: { x: number; y: number; width: number; height: number };
+  }): Promise<void> {
+    await this.call("updater.recordWindowContext", context);
+  }
+
+  async updaterRestoredHandoff(): Promise<UpdateHandoff | null> {
+    const res = z
+      .object({ handoff: updateHandoffSchema.nullable() })
+      .parse(await this.call("updater.restoredHandoff"));
+    return res.handoff;
+  }
+
+  async updaterSetInstallBehavior(mode: "succeedAndQuit" | "fail"): Promise<void> {
+    await this.call("updater.setInstallBehavior", { mode });
+  }
+
+  async updaterInstallAttempts(): Promise<number> {
+    const res = z
+      .object({ attempts: z.number() })
+      .parse(await this.call("updater.installAttempts"));
+    return res.attempts;
+  }
+
   async requestQuit(): Promise<void> {
     await this.call("app.quit");
   }
@@ -655,9 +771,22 @@ export async function launchNativeDesktop(
         } catch {
           // App may already be shutting down; fall through to process wait/kill.
         }
-        try {
-          await waitForProcessesExit([pid], "native desktop graceful quit");
-        } catch {
+        const exitedGracefully = await new Promise<boolean>((resolveExit) => {
+          if (child.exitCode !== null || child.signalCode !== null) {
+            resolveExit(true);
+            return;
+          }
+          const timer = setTimeout(() => {
+            child.off("exit", onExit);
+            resolveExit(false);
+          }, 2_500);
+          const onExit = () => {
+            clearTimeout(timer);
+            resolveExit(true);
+          };
+          child.once("exit", onExit);
+        });
+        if (!exitedGracefully) {
           child.kill("SIGTERM");
           try {
             await waitForProcessesExit([pid], "native desktop SIGTERM");

@@ -71,5 +71,40 @@ export interface SigoAccountModule {
   resolveConfirmation(id: number, confirmed: boolean): Promise<AccountSnapshot>;
 }
 
+export interface UpdaterSnapshot {
+  readonly state: string;
+  readonly currentVersion: string;
+  readonly availableVersion: string;
+  readonly minimumVersion: string;
+  readonly releaseNotes: string;
+  readonly releaseNotesUrl: string;
+  readonly downloadUrl: string;
+  readonly progressPercent: number;
+  readonly errorMessage: string;
+  readonly autoCheck: boolean;
+  readonly dismissedVersion: string;
+  readonly toastVisible: boolean;
+  readonly bannerRequired: boolean;
+  readonly restarting: boolean;
+  readonly suppressConnectionNotices: boolean;
+  readonly menuLabel: string;
+  readonly menuEnabled: boolean;
+  readonly disabled: boolean;
+  readonly revision: number;
+}
+
+export interface SigoUpdaterModule {
+  snapshot(): Promise<Accessor<UpdaterSnapshot>>;
+  checkForUpdates(manual: boolean): Promise<UpdaterSnapshot>;
+  downloadUpdate(): Promise<UpdaterSnapshot>;
+  installAndRestart(): Promise<UpdaterSnapshot>;
+  dismissUpdatePrompt(): Promise<UpdaterSnapshot>;
+  setAutoCheckPreference(enabled: boolean): Promise<UpdaterSnapshot>;
+  openReleaseNotes(): Promise<UpdaterSnapshot>;
+  openDownloadUrl(): Promise<UpdaterSnapshot>;
+  clearUpdateComplete(): Promise<UpdaterSnapshot>;
+}
+
 export const SigoShell: SigoShellModule;
 export const SigoAccount: SigoAccountModule;
+export const SigoUpdater: SigoUpdaterModule;

@@ -1,0 +1,226 @@
+name: Desktop NSH release (macOS Apple Silicon)
+on:
+  push:
+    tags:
+      - "desktop-nsh-v[0-9]+.[0-9]+.[0-9]+"
+
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Optional preview semver (default 0.1.0)
+        required: false
+        default: "0.1.0"
+        type: string
+      pause_feed:
+        description: Stage release artifacts without advancing nsh/stable/latest.json
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-nsh-release-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  release-tag:
+    if: github.event_name == 'push' && github.event.created && !github.event.deleted
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
+      commit: ${{ steps.validate.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify NSH Desktop tag version and source commit
+        id: validate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF_PROTECTED: ${{ github.ref_protected }}
+        run: |
+          set -euo pipefail
+          if [[ "$REF_PROTECTED" != true ]]; then
+            echo "::error::Desktop NSH release tags must be covered by the repository tag ruleset."
+            exit 1
+          fi
+          version=${GITHUB_REF_NAME#desktop-nsh-v}
+          if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$version" == 0.0.0 ]]; then
+            echo "::error::Desktop NSH tag must be desktop-nsh-vX.Y.Z with a version greater than 0.0.0."
+            exit 1
+          fi
+          commit=$(git rev-parse HEAD)
+          if ! git merge-base --is-ancestor "$commit" refs/remotes/origin/main; then
+            echo "::error::Desktop NSH tag must point to a commit reachable from main."
+            exit 1
+          fi
+          printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
+
+  # Apple Silicon macOS (arm64) only — ADR-0087 section 1 (no Intel x64, Linux, or Windows).
+  package-macos-arm64:
+    needs: [release-tag]
+    if: >-
+      ${{ !cancelled() &&
+          (github.event_name == 'workflow_dispatch' ||
+           (github.event_name == 'push' && needs.release-tag.result == 'success')) }}
+    environment: ${{ github.event_name == 'push' && 'desktop-signing' || null }}
+    permissions:
+      contents: read
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.release-tag.outputs.version || inputs.version || '0.1.0' }}
+      TARGET: aarch64-apple-darwin
+      SIGO_DESKTOP_SIGNED: ${{ github.event_name == 'push' && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release-tag.outputs.commit || github.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - uses: ./.github/actions/setup-herdr-core
+      - name: Build arm64 Rust Host daemon (sigo)
+        env:
+          SIGO_RUNTIME_RELEASE_VERSION: ${{ env.VERSION }}
+          SIGO_RUNTIME_PUBLIC_KEY: ${{ github.event_name == 'push' && vars.SIGO_RUNTIME_PUBLIC_KEY || '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test -n "$SIGO_RUNTIME_PUBLIC_KEY"
+          fi
+          cargo build --release --locked --target "$TARGET" -p sigo
+          node tooling/check/rust-binary-guard.mjs --target "$TARGET"
+      - name: Package, inject Host daemon, sign inside-out, notarize, staple, and archive NSH arm64 app
+        shell: bash
+        env:
+          SIGO_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.SIGO_DESKTOP_UPDATE_PUBLIC_KEY || '' }}
+          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_BASE64: ${{ secrets.APPLE_API_KEY_BASE64 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test -n "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY"
+          fi
+          bash apps/desktop/scripts/package-nsh-mac.sh \
+            --version "$VERSION" \
+            --daemon "target/$TARGET/release/sigo" \
+            --out ".scratch/desktop-nsh-package/release" \
+            --mode release \
+            --signed "$SIGO_DESKTOP_SIGNED" \
+            --dmg
+      - name: Verify packaged arm64 bundle and post-staple update archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash apps/desktop/scripts/verify-nsh-bundle.sh \
+            --app ".scratch/desktop-nsh-package/release/Sigo.app" \
+            --archive ".scratch/desktop-nsh-package/release/Sigo-${VERSION}-macos-aarch64.tar.gz" \
+            --mode release \
+            --expected-version "$VERSION"
+      - name: Upload verified macOS arm64 NSH package set
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-nsh-${{ github.event_name == 'push' && 'release' || 'preview' }}-macos-aarch64
+          path: |
+            .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz
+            .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz.sha256
+            .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.dmg
+          if-no-files-found: error
+          compression-level: 0
+
+  publish-nsh:
+    needs: [release-tag, package-macos-arm64]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          needs.release-tag.result == 'success' &&
+          needs.package-macos-arm64.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: desktop-release
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.release-tag.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release-tag.outputs.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          rust: "false"
+          terminal-vt: "false"
+          playwright-cache: "false"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-nsh-release-macos-aarch64
+          path: nsh-artifacts
+      - name: Generate signed NSH latest.json and latest.json.sig
+        env:
+          SIGO_DESKTOP_UPDATE_SIGNING_KEY: ${{ secrets.SIGO_DESKTOP_UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          node apps/desktop/scripts/publish-nsh-update.ts stage \
+            --version "$VERSION" \
+            --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
+            --out "nsh-stage" \
+            --base-url "https://updates.sigo.sh"
+      - name: Publish signed NSH update feed to Cloudflare R2
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
+          R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
+          R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET || secrets.R2_UPDATES_BUCKET }}
+          SIGO_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.SIGO_DESKTOP_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          node apps/desktop/scripts/publish-nsh-update.ts publish \
+            --version "$VERSION" \
+            --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
+            --manifest "nsh-stage/latest.json" \
+            --signature "nsh-stage/latest.json.sig" \
+            --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY"
+      - name: Verify live signed NSH update feed
+        env:
+          SIGO_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.SIGO_DESKTOP_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            manifest_file=$(mktemp)
+            sig_file=$(mktemp)
+            if curl -fsS --max-time 20 https://updates.sigo.sh/nsh/stable/latest.json -o "$manifest_file" && \
+               curl -fsS --max-time 20 https://updates.sigo.sh/nsh/stable/latest.json.sig -o "$sig_file" && \
+               node --input-type=module - "$manifest_file" "$sig_file" "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY" "$VERSION" <<'JS'
+          import { readFileSync } from "node:fs";
+          import { verifyNshManifestBytes } from "./apps/desktop/scripts/publish-nsh-update.ts";
+
+          const [manifestPath, sigPath, pubKey, expectedVersion] = process.argv.slice(2);
+          const manifest = verifyNshManifestBytes(
+            readFileSync(manifestPath),
+            readFileSync(sigPath, "utf8"),
+            pubKey,
+          );
+          if (manifest.version !== expectedVersion) {
+            throw new Error(`Expected live NSH version ${expectedVersion}, got ${manifest.version}`);
+          }
+          console.log(`Verified live NSH signed feed v${manifest.version}`);
+          JS
+            then
+              rm -f "$manifest_file" "$sig_file"
+              exit 0
+            fi
+            rm -f "$manifest_file" "$sig_file"
+            sleep 10
+          done
+          echo "::error::Live NSH update feed did not match v$VERSION after 6 attempts."
+          exit 1

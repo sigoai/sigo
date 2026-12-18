@@ -38,8 +38,11 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
   });
 
   test("launches packaged automation app, drives typed intents & hooks, and shuts down cleanly", async () => {
-    root = mkdtempSync(join(tmpdir(), "sigo-native-smoke-"));
-    const core = process.env.SIGO_TEST_HC ? await startCore(root, "native-smoke") : undefined;
+    // Use /tmp so isolated herdr-core Unix socket paths stay under macOS's 103-byte sun_path limit.
+    root = mkdtempSync("/tmp/sigo-sm-");
+    const core = process.env.SIGO_TEST_HC
+      ? await startCore(join(root, "core"), "native-smoke")
+      : undefined;
     try {
       session = await launchNativeDesktop(root, {
         ...(core && { coreSocket: core.socketPath }),
