@@ -18,7 +18,6 @@ sha2.workspace = true
 sigo-access.workspace = true
 sigo-channel.workspace = true
 sigo-cli.workspace = true
-sigo-conversations.workspace = true
 sigo-daemon.workspace = true
 sigo-host-core.workspace = true
 sigo-inbox.workspace = true
