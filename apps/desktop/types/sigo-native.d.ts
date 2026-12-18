@@ -21,6 +21,41 @@ export interface SigoShellModule {
   automationEnabled(): boolean;
 }
 
+export interface AccountSnapshot {
+  readonly phase: "signedOut" | "signingIn" | "signedIn" | "failed";
+  readonly serviceOrigin: string;
+  readonly serverHost: string;
+  readonly official: boolean;
+  readonly accountId: string;
+  readonly accountName: string;
+  readonly accountEmail: string;
+  readonly provider: string;
+  readonly failureCode: string;
+  readonly linkedNoticeServer: string;
+  readonly linkedNoticeAccount: string;
+  readonly hasCachedJwt: boolean;
+  readonly jwtExpiresAtMs: number;
+  readonly hasPendingConfirmation: boolean;
+  readonly confirmId: number;
+  readonly confirmActionKind: string;
+  readonly confirmTitle: string;
+  readonly confirmMessage: string;
+  readonly confirmTarget: string;
+  readonly confirmLabel: string;
+  readonly confirmCancelLabel: string;
+  readonly confirmDestructive: boolean;
+  readonly revision: number;
+}
+
+export interface SigoAccountModule {
+  snapshot(): Promise<Accessor<AccountSnapshot>>;
+  signIn(provider: string): Promise<AccountSnapshot>;
+  openBrowserAgain(): Promise<AccountSnapshot>;
+  cancelSignIn(): Promise<AccountSnapshot>;
+  signOut(): Promise<AccountSnapshot>;
+  resolveConfirmation(id: number, confirmed: boolean): Promise<AccountSnapshot>;
+}
+
 export interface UpdaterSnapshot {
   readonly state: string;
   readonly currentVersion: string;
@@ -56,4 +91,5 @@ export interface SigoUpdaterModule {
 }
 
 export const SigoShell: SigoShellModule;
+export const SigoAccount: SigoAccountModule;
 export const SigoUpdater: SigoUpdaterModule;
