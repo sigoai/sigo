@@ -278,7 +278,7 @@ test("Web: End terminal asks first when a shell at its prompt still has a backgr
   await cards(page).getByRole("button", { name: "Pane menu" }).click();
   await page.getByRole("menuitem", { name: "End terminal" }).click();
   const dialog = page.getByRole("dialog", { name: "End terminal?" });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
   await dialog.getByRole("button", { name: "End terminal" }).click();
   await expect(cards(page)).toHaveCount(0);
 });

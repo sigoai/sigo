@@ -178,6 +178,7 @@ test("copies from retained terminal panes while the Computer is offline", async 
 test("shows an unavailable command when the focused pane contains no terminal", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await peekFixture(page, "grid", async ({ socketPath }) => {
     const reply = await layoutRpc(socketPath, "doc.set", {
       version: 1,

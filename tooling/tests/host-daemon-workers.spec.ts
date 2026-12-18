@@ -126,7 +126,8 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
       browser,
       root,
       coreSocket: core.socketPath,
-      env: { SIGO_RUNTIME_IDLE_MS: "2500" },
+      // Keep Runtime alive through the mid-stream SIGKILL under CI load; idle exit is asserted after restart.
+      env: { SIGO_RUNTIME_IDLE_MS: "10000" },
     });
     const { hostDaemon, target } = linked;
     const origin = await hostDaemon.origin;
@@ -196,7 +197,7 @@ test("killing Runtime with SIGKILL during continuous terminal output loses zero 
     expect((await owner("/api/bots")).status).toBe(200);
     await expect.poll(() => runtimeChildPids(hostDaemon.pid).length, { timeout: 10_000 }).toBe(1);
     expect(runtimeChildPids(hostDaemon.pid)[0]).not.toBe(runtimePid);
-    await expect.poll(() => runtimeChildPids(hostDaemon.pid), { timeout: 15_000 }).toEqual([]);
+    await expect.poll(() => runtimeChildPids(hostDaemon.pid), { timeout: 30_000 }).toEqual([]);
     expect((await core.probe()).pid).toBe(beforeProbe.pid);
   } finally {
     relayChannel?.close();

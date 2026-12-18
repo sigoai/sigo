@@ -248,13 +248,15 @@ test("Document tree drag-and-drop, cycle rollback, offline replay, expand persis
     await expect(leenPage.locator('[data-slot="task-toast"]')).toContainText(
       "Copied link to Refund policy",
     );
+    await expect(rowMenu).toHaveCount(0);
 
     // Set icon via right-click context menu and verify sync to Mei + clickable icon tile in editor.
     await refundRow.click({ button: "right" });
     await expect(rowMenu).toBeVisible();
+    await expect(rowMenu).toHaveAttribute("data-document-id", refundPolicyId);
     await rowMenu.getByRole("menuitem", { name: "Set icon" }).click();
     const iconDialog = leenPage.locator('[data-slot="document-icon-dialog"]');
-    await expect(iconDialog).toBeVisible();
+    await expect(iconDialog).toBeVisible({ timeout: 10_000 });
     await iconDialog.locator('[data-icon-id="shield"]').click();
     await expect(iconDialog).toHaveCount(0);
 

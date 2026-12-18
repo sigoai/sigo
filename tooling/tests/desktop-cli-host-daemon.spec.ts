@@ -168,6 +168,8 @@ test("CLI Host daemon running first: desktop connects to it, then takes over hos
     .poll(() => runStatus(env).output, { timeout: 15_000 })
     .toContain(`Computer service is running: Desktop app (PID ${desktopHostDaemon},`);
   await expect.poll(() => screen(), { timeout: 20_000 }).toContain("KEYS[41]");
+  // Wait for the replacement Host daemon stream to settle control before typing into the retained pane.
+  await expect(terminal).not.toHaveAttribute("data-recovery-gated", "true", { timeout: 20_000 });
   if ((await terminal.getAttribute("data-terminal-input-active")) !== "true")
     await terminal.press("Enter");
   await window.keyboard.type("B");

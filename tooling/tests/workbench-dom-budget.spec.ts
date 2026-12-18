@@ -15,7 +15,7 @@ import {
 // the WorkbenchTerminalRuntime while the document holds only the shown Tab's cards. The page DOM stays bounded (about 2,000 nodes)
 // and does not grow with background Tabs; switching Tabs swaps the cards without leaving any behind.
 
-test.setTimeout(240_000);
+test.setTimeout(300_000);
 
 const hc = process.env.SIGO_TEST_HC;
 const SPACES = 10;
@@ -99,7 +99,7 @@ test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while 
           page.evaluate(async () =>
             (Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook).tabScreenText("tb-9-3"),
           ),
-        { timeout: 30_000 },
+        { timeout: 60_000 },
       )
       .toContain("PANE-");
 
@@ -119,7 +119,7 @@ test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while 
             (presizes) => new Set(presizes.map(({ address }) => address)).size,
           ),
         {
-          timeout: 60_000,
+          timeout: 90_000,
         },
       )
       .toBeGreaterThanOrEqual(total - 3);

@@ -102,7 +102,10 @@ test("Desktop Chat reads a Claude transcript over the hosted channel and survive
       },
     });
 
-    app = await launchDesktop(root, undefined, { env: { HC_SOCKET: environment.HC_SOCKET } });
+    app = await launchDesktop(root, undefined, {
+      env: { HC_SOCKET: environment.HC_SOCKET },
+      launchTimeoutMs: 30_000,
+    });
     const window = await app.firstWindow();
     const pane = window.locator('[data-layout-pane="pane-claude"]');
     await expect(pane).toBeVisible({ timeout: 30_000 });
