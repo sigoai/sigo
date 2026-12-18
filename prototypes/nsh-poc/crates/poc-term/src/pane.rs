@@ -15,7 +15,9 @@ use sigo_terminal_renderer::GlyphPages;
 use sigo_vt::{KeyEncoder, KeyInput, KeyModes, Terminal};
 
 use crate::pty::Pty;
+use crate::glyphcache::{AsyncRaster, SyncRaster};
 use crate::raster::CoreTextRasterizer;
+use sigo_terminal_renderer::atlas::{Bitmap, GlyphStyle, Rasterizer};
 
 pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
@@ -53,6 +55,8 @@ pub struct PaneCore {
     pub focused: AtomicBool,
     /// mach time (ns) of the last key written, for stage timing.
     pub last_key_ns: AtomicU64,
+    /// Round 3: a glyph this pane drew as a placeholder is now in the shared glyph cache.
+    pub glyphs_ready: Arc<AtomicBool>,
 }
 
 unsafe extern "C" {
@@ -98,6 +102,7 @@ impl PaneCore {
             frames: AtomicU64::new(0),
             focused: AtomicBool::new(true),
             last_key_ns: AtomicU64::new(0),
+            glyphs_ready: Arc::new(AtomicBool::new(false)),
         });
         let reader = Arc::clone(&core);
         std::thread::Builder::new().name("pty-reader".into()).spawn(move || reader.read_loop())?;
@@ -198,6 +203,12 @@ pub fn char_width(c: char) -> u16 {
 /// Timing of one `render` call (CPU side on the render thread).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RenderStat {
+    /// Thread CPU time spent in `render` (CLOCK_THREAD_CPUTIME_ID); wall minus CPU is time descheduled or blocked.
+    pub cpu_us: u32,
+    /// Time inside the platform rasterizer on this thread (sync glyph mode only).
+    pub raster_us: u32,
+    /// The frame drew at least one glyph placeholder (async glyph mode).
+    pub placeholder: bool,
     pub capture_us: u32,
     pub scene_us: u32,
     pub total_us: u32,
@@ -218,7 +229,7 @@ pub struct PaneRenderer {
     grid: Grid,
     scene: Scene,
     fonts: FontStack,
-    raster: Option<CoreTextRasterizer>,
+    raster: Option<Raster>,
     theme: Theme,
     overlay: Overlay,
     metrics: Metrics,
@@ -266,7 +277,24 @@ impl PaneRenderer {
             baseline: (asc / scale).ceil() + 1.0,
             dpr: scale,
         };
-        self.raster = Some(CoreTextRasterizer::new(self.font_pt * scale, self.metrics.baseline * scale));
+        let (size_px, baseline_px) = (self.font_pt * scale, self.metrics.baseline * scale);
+        self.raster = Some(if std::env::var("SIGO_POC_GLYPHS").as_deref() == Ok("sync") {
+            Raster::Sync(SyncRaster { inner: CoreTextRasterizer::new(size_px, baseline_px), raster_us: 0, count: 0 })
+        } else {
+            let core = Arc::clone(&self.core);
+            let (cw, ch) = self.metrics.device_cell();
+            Raster::Async(AsyncRaster::new(
+                size_px,
+                baseline_px,
+                cw.round() as u16,
+                ch.round() as u16,
+                Arc::clone(&self.core.glyphs_ready),
+                Arc::new(move || {
+                    core.dirty.store(true, Ordering::Release);
+                    core.wake();
+                }),
+            ))
+        });
         if let Some(gpu) = &mut self.gpu {
             gpu.atlas.reset();
         }
@@ -299,6 +327,7 @@ impl PaneRenderer {
         update: bool,
     ) -> RenderStat {
         let t0 = Instant::now();
+        let cpu0 = thread_cpu_us();
         self.ensure_gpu(device, queue, format);
         if (scale - self.scale).abs() > f32::EPSILON {
             self.configure_font(scale);
@@ -374,6 +403,11 @@ impl PaneRenderer {
         let t1 = Instant::now();
         let Some(gpu) = &mut self.gpu else { return RenderStat::default() };
         let Some(raster) = &mut self.raster else { return RenderStat::default() };
+        if self.core.glyphs_ready.swap(false, Ordering::AcqRel) {
+            // A glyph drawn as a placeholder is ready: rebuild every row from the cache (cheap, all hits).
+            self.grid.invalidate();
+        }
+        let raster_before = raster.begin_frame();
         let cursor_look = CursorLook { focused: self.core.focused.load(Ordering::Relaxed), ..CursorLook::default() };
         let update = self.scene.update(
             &mut self.grid,
@@ -387,12 +421,16 @@ impl PaneRenderer {
                 overlay: &self.overlay,
             },
         );
+        let (raster_us, placeholder) = raster.end_frame(raster_before);
         gpu.pane.upload_glyphs(&mut gpu.pages, &mut gpu.atlas, false);
         gpu.pane.upload_instances(&self.scene, &update);
         gpu.pane.upload_kitty(&self.metrics, false);
         self.draw(encoder, view, width, height);
         self.core.frames.fetch_add(1, Ordering::Relaxed);
         RenderStat {
+            cpu_us: (thread_cpu_us() - cpu0) as u32,
+            raster_us,
+            placeholder,
             capture_us,
             scene_us: t1.elapsed().as_micros() as u32,
             total_us: t0.elapsed().as_micros() as u32,
@@ -459,4 +497,55 @@ fn layout_preedit(pre: Option<&Preedit>, cursor: (u16, u16), cols: u16) -> (Vec<
         col += w;
     }
     (words, pre.text.clone())
+}
+
+/// CPU time of the calling thread, microseconds.
+pub fn thread_cpu_us() -> u64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: valid out pointer; CLOCK_THREAD_CPUTIME_ID is supported on macOS 10.12+.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1000
+}
+
+/// Platform rasterizer of a pane: inline CoreText (round 2) or the shared async glyph cache (round 3).
+enum Raster {
+    Sync(SyncRaster),
+    Async(AsyncRaster),
+}
+
+impl Raster {
+    /// Returns the sync raster time so far, to diff in `end_frame`.
+    fn begin_frame(&mut self) -> u64 {
+        match self {
+            Raster::Sync(r) => r.raster_us,
+            Raster::Async(r) => {
+                r.begin_frame();
+                r.frames_with_placeholder.load(Ordering::Relaxed)
+            }
+        }
+    }
+
+    /// (raster microseconds on this thread, frame drew a placeholder).
+    fn end_frame(&mut self, before: u64) -> (u32, bool) {
+        match self {
+            Raster::Sync(r) => ((r.raster_us - before) as u32, false),
+            Raster::Async(r) => (0, r.frames_with_placeholder.load(Ordering::Relaxed) != before),
+        }
+    }
+}
+
+impl Rasterizer for Raster {
+    fn rasterize(&mut self, text: &str, style: GlyphStyle, width: u16, height: u16) -> Option<Bitmap> {
+        match self {
+            Raster::Sync(r) => r.rasterize(text, style, width, height),
+            Raster::Async(r) => r.rasterize(text, style, width, height),
+        }
+    }
+
+    fn last_was_placeholder(&mut self) -> bool {
+        match self {
+            Raster::Sync(_) => false,
+            Raster::Async(r) => r.last_was_placeholder(),
+        }
+    }
 }

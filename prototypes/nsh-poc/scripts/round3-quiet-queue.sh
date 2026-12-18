@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# PROTOTYPE (SIGO-1041 round 3): run the G2 matrix and the G1 regression, each run gated on a quiet
+# machine. STRICT QUIET RULE: a run counts only if the 1-min load average is <= MAX_LOAD (4) before
+# the run AND at every sample during it. A NOISY run is kept (attempt directory) and retried, up to
+# TRIES attempts per scenario. Waiting sleeps in STEP_S steps (no busy polling). If no quiet moment
+# has come NOTIFY_AFTER_S after BUILT_AT (epoch s), one hc message is sent (marker file, once only).
+# Usage: round3-quiet-queue.sh [scenario ...]   scenario = "g2:<panes>:<workload>" | "g1:<nsh|ghostty>:<hz>"
+set -uo pipefail
+HERE="$(cd "$(dirname "$0")/.." && pwd)"
+E=$HERE/evidence/round3
+MAX=${MAX_LOAD:-4}
+STEP=${STEP_S:-30}
+TRIES=${TRIES:-3}
+BUILT_AT=${BUILT_AT:-$(date +%s)}
+NOTIFY_AFTER_S=${NOTIFY_AFTER_S:-1800}
+MARK=$E/.quiet-notified
+mkdir -p "$E"
+load1() { sysctl -n vm.loadavg | awk '{print $2}'; }
+is_quiet() { awk -v l="$(load1)" -v m="$MAX" 'BEGIN{exit !(l<=m)}'; }
+quiet() {
+  until is_quiet; do
+    if [ ! -e "$MARK" ] && [ $(( $(date +%s) - BUILT_AT )) -ge "$NOTIFY_AFTER_S" ] && [ ! -e "$E/.was-quiet" ]; then
+      hc send t2k4 "round3: fixes built, waiting for quiet machine (load $(load1)); please pause other agents/tests" >/dev/null 2>&1
+      echo "notified $(date +%T) load $(load1)" > "$MARK"
+      echo "=== $(date +%T) sent quiet request (load $(load1))"
+    fi
+    sleep "$STEP"
+  done
+  touch "$E/.was-quiet"
+}
+# Max 1-min load recorded during a run (gate2 .threads "load" lines, g1 .meta "load_during" lines).
+max_during() { grep -hoE '(^t [0-9]+ load|^load_during) [0-9.]+' "$@" 2>/dev/null | awk '{print $NF}' | sort -g | tail -1; }
+run_g2() {
+  local n=$1 wl=$2 a dir before during
+  for a in $(seq 1 "$TRIES"); do
+    quiet
+    dir=$E/gate2/a$a; mkdir -p "$dir"
+    before=$(load1)
+    echo "=== $(date +%T) g2 $n x $wl attempt $a load_before $before"
+    QUIET_WAIT_STEPS=1 MAX_LOAD=$MAX "$HERE/scripts/gate2.sh" "$n" "$wl" "$dir"
+    during=$(max_during "$dir/p$n-$wl.threads")
+    echo "=== $(date +%T) g2 $n x $wl attempt $a load_during_max $during"
+    awk -v b="$before" -v d="${during:-99}" -v m="$MAX" 'BEGIN{exit !(b<=m && d<=m)}' && { echo "QUIET p$n-$wl a$a" >> "$E/gate2/verdicts.txt"; return; }
+    echo "NOISY p$n-$wl a$a (before $before, during max $during)" >> "$E/gate2/verdicts.txt"
+  done
+}
+run_g1() {
+  local who=$1 hz=$2 a dir before during
+  for a in $(seq 1 "$TRIES"); do
+    quiet
+    dir=$E/g1/a$a; mkdir -p "$dir"
+    before=$(load1)
+    echo "=== $(date +%T) g1 $who $hz attempt $a load_before $before"
+    QUIET_WAIT_STEPS=1 MAX_LOAD=$MAX "$HERE/scripts/g1.sh" "$dir" "$who" "$hz"
+    during=$(max_during "$dir/$who-${hz}hz.meta")
+    echo "=== $(date +%T) g1 $who $hz attempt $a load_during_max $during"
+    awk -v b="$before" -v d="${during:-99}" -v m="$MAX" 'BEGIN{exit !(b<=m && d<=m)}' && { echo "QUIET $who-${hz}hz a$a" >> "$E/g1/verdicts.txt"; return; }
+    echo "NOISY $who-${hz}hz a$a (before $before, during max $during)" >> "$E/g1/verdicts.txt"
+  done
+}
+mkdir -p "$E/gate2" "$E/g1"
+DEFAULT=(g2:12:cjk g2:12:seq g2:12:mixed g2:12:htop g2:12:idle g2:4:cjk g2:4:seq g2:4:htop g2:4:mixed g2:4:idle g1:nsh:120 g1:ghostty:120)
+for s in "${@:-${DEFAULT[@]}}"; do
+  IFS=: read -r kind a b <<< "$s"
+  case $kind in g2) run_g2 "$a" "$b" ;; g1) run_g1 "$a" "$b" ;; esac
+done
+for d in "$E"/gate2/a*; do python3 "$HERE/scripts/gate2-summary.py" "$d" > "$d/summary.md"; done
+echo "=== queue done $(date +%T)"

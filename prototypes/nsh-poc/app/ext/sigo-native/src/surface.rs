@@ -8,11 +8,18 @@
 //! Present pacing: an idle pane renders immediately on wake; under a flood a pane renders at most
 //! once per display refresh period (the refresh rate of the window's screen), so throughput work is
 //! capped at the display rate while a keystroke on a quiet pane goes straight to the glass.
+//! Round 3: one queue submitter per window. Pane threads acquire their drawable, record and finish a
+//! command buffer, and hand it to the window's submitter thread, which submits every pending pane's
+//! buffers in one `queue.submit` and presents their drawables (`SIGO_POC_SUBMIT=pane` restores the
+//! round-2 per-pane submit). A pane waits for its previous frame to be submitted before it records the
+//! next one, so its `queue.write_*` uploads never overtake an unsubmitted frame.
 //! Env: SIGO_POC_PRESENT = immediate (default; CAMetalLayer displaySyncEnabled = NO) | fifo,
 //! SIGO_POC_FRAME_LATENCY (wgpu desired_maximum_frame_latency, default 2).
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -71,6 +78,99 @@ fn frame_latency() -> u32 {
     std::env::var("SIGO_POC_FRAME_LATENCY").ok().and_then(|v| v.parse().ok()).unwrap_or(2)
 }
 
+/// A pane frame recorded on its render thread, waiting for the window's submitter.
+struct FrameJob {
+    cmd: wgpu::CommandBuffer,
+    frame: wgpu::SurfaceTexture,
+    t0: Instant,
+    acquire_us: u32,
+    sent: Instant,
+    ack: Arc<Ack>,
+    core: Arc<PaneCore>,
+}
+
+/// Count of a pane's frames the submitter has submitted.
+#[derive(Default)]
+struct Ack {
+    done: Mutex<u64>,
+    cv: Condvar,
+}
+
+impl Ack {
+    fn wait_for(&self, n: u64) {
+        let mut d = self.done.lock().unwrap();
+        while *d < n {
+            d = self.cv.wait(d).unwrap();
+        }
+    }
+}
+
+/// One submitter thread per window.
+static SUBMITTERS: LazyLock<Mutex<HashMap<usize, mpsc::Sender<FrameJob>>>> = LazyLock::new(Default::default);
+
+fn submitter_for(window: usize) -> mpsc::Sender<FrameJob> {
+    let mut map = SUBMITTERS.lock().unwrap();
+    map.entry(window)
+        .or_insert_with(|| {
+            let (tx, rx) = mpsc::channel::<FrameJob>();
+            std::thread::Builder::new()
+                .name(format!("sigo-submit-{window:x}"))
+                .spawn(move || submit_loop(rx))
+                .expect("submitter thread");
+            tx
+        })
+        .clone()
+}
+
+fn submit_loop(rx: mpsc::Receiver<FrameJob>) {
+    set_qos_user_interactive("submitter");
+    let gpu = &*GPU;
+    while let Ok(first) = rx.recv() {
+        let mut batch = vec![first];
+        while let Ok(more) = rx.try_recv() {
+            batch.push(more);
+        }
+        let ts = Instant::now();
+        let mut cmds = Vec::with_capacity(batch.len());
+        let mut rest = Vec::with_capacity(batch.len());
+        for j in batch {
+            cmds.push(j.cmd);
+            rest.push((j.frame, j.t0, j.acquire_us, j.sent, j.ack, j.core));
+        }
+        gpu.queue.submit(cmds);
+        let n = rest.len();
+        for (frame, t0, acquire_us, sent, ack, core) in rest {
+            gpu.queue.present(frame);
+            let now = Instant::now();
+            {
+                let mut d = ack.done.lock().unwrap();
+                *d += 1;
+                ack.cv.notify_all();
+            }
+            crate::panes::record_present(now.duration_since(t0).as_micros() as u32, acquire_us, &core);
+            crate::panes::record_submit_wait(ts.duration_since(sent).as_micros() as u32);
+        }
+        crate::panes::record_submit(n as u32, ts.elapsed().as_micros() as u32);
+    }
+}
+
+fn set_qos_user_interactive(who: &str) {
+    if std::env::var("SIGO_POC_QOS").as_deref() == Ok("0") {
+        return;
+    }
+    unsafe extern "C" {
+        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+    }
+    const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+    // SAFETY: plain libSystem call on the current thread.
+    let rc = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
+    eprintln!("[sigo-poc] {who}: qos user-interactive rc={rc}");
+}
+
+fn per_window_submit() -> bool {
+    std::env::var("SIGO_POC_SUBMIT").as_deref() != Ok("pane")
+}
+
 /// State shared between the pane's AppKit view (main thread) and its render thread.
 struct Shared {
     wake: Mutex<bool>,
@@ -82,6 +182,8 @@ struct Shared {
     scale: AtomicU32,
     /// Display refresh period of the window's screen, microseconds.
     period_us: AtomicU32,
+    /// Address of the pane's NSWindow (0 before it is in a window): selects the window's submitter.
+    window: AtomicUsize,
 }
 
 impl Shared {
@@ -181,6 +283,7 @@ impl SurfaceView {
         shared.height.store(h, Ordering::Release);
         shared.scale.store((scale as f32).to_bits(), Ordering::Release);
         shared.period_us.store((1_000_000 / hz) as u32, Ordering::Release);
+        shared.window.store(self.window().map_or(0, |w| Retained::as_ptr(&w) as usize), Ordering::Release);
         shared.signal();
     }
 }
@@ -203,6 +306,7 @@ impl PaneSurface {
             height: AtomicU32::new(0),
             scale: AtomicU32::new(2.0f32.to_bits()),
             period_us: AtomicU32::new(8_333),
+            window: AtomicUsize::new(0),
         });
         let view = SurfaceView::new(mtm, Arc::clone(&shared));
         let input = InputView::new(mtm);
@@ -295,15 +399,11 @@ impl NativeComponent for PaneSurface {
 fn render_loop(id: String, core: Arc<PaneCore>, shared: Arc<Shared>, layer: LayerPtr) {
     // Render threads run at the user-interactive QoS class (macOS guidance for threads that produce frames
     // the user is waiting on), so a loaded machine does not deschedule them mid-frame. SIGO_POC_QOS=0 opts out.
-    if std::env::var("SIGO_POC_QOS").as_deref() != Ok("0") {
-        unsafe extern "C" {
-            fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
-        }
-        const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
-        // SAFETY: plain libSystem call on the current thread.
-        let rc = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
-        eprintln!("[sigo-poc] {id}: render thread qos user-interactive rc={rc}");
-    }
+    set_qos_user_interactive(&format!("{id} render thread"));
+    let per_window = per_window_submit();
+    let ack = Arc::new(Ack::default());
+    let mut sent = 0u64;
+    let mut submitter: Option<(usize, mpsc::Sender<FrameJob>)> = None;
     let gpu = &*GPU;
     // SAFETY: `layer` is the view's CAMetalLayer, alive until this thread is joined.
     let surface = match unsafe { gpu.instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(layer.0)) } {
@@ -362,7 +462,12 @@ fn render_loop(id: String, core: Arc<PaneCore>, shared: Arc<Shared>, layer: Laye
             );
             configured = (w, h);
         }
+        // The previous frame must be submitted before this one's uploads go into the queue.
+        if per_window {
+            ack.wait_for(sent);
+        }
         let t0 = Instant::now();
+        let cpu0 = poc_term::pane::thread_cpu_us();
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
@@ -370,7 +475,10 @@ fn render_loop(id: String, core: Arc<PaneCore>, shared: Arc<Shared>, layer: Laye
                 shared.signal();
                 continue;
             }
-            _ => {
+            other => {
+                crate::panes::record_acquire_fail(&format!("{other:?}"));
+                // Timeout / Occluded: retry after a period instead of spinning.
+                std::thread::sleep(period);
                 shared.signal();
                 continue;
             }
@@ -379,12 +487,26 @@ fn render_loop(id: String, core: Arc<PaneCore>, shared: Arc<Shared>, layer: Laye
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut encoder = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("sigo pane") });
         let stat = renderer.render(&gpu.device, &gpu.queue, FORMAT, &view, &mut encoder, w, h, scale, true);
-        gpu.queue.submit([encoder.finish()]);
-        gpu.queue.present(frame);
+        let window = shared.window.load(Ordering::Acquire);
+        if per_window && window != 0 {
+            if submitter.as_ref().is_none_or(|(win, _)| *win != window) {
+                submitter = Some((window, submitter_for(window)));
+            }
+            let job = FrameJob { cmd: encoder.finish(), frame, t0, acquire_us, sent: Instant::now(), ack: Arc::clone(&ack), core: Arc::clone(&core) };
+            sent += 1;
+            if submitter.as_ref().unwrap().1.send(job).is_err() {
+                break;
+            }
+        } else {
+            gpu.queue.submit([encoder.finish()]);
+            gpu.queue.present(frame);
+            crate::panes::record_present(t0.elapsed().as_micros() as u32, acquire_us, &core);
+        }
         let now = Instant::now();
         last_present = Some(now);
+        let frame_cpu = (poc_term::pane::thread_cpu_us() - cpu0) as u32;
         crate::panes::record(&id, stat.total_us, stat.capture_us);
-        crate::panes::record_present(now.duration_since(t0).as_micros() as u32, acquire_us, &core);
+        crate::panes::record_round3(stat.cpu_us, frame_cpu, stat.raster_us, stat.placeholder);
         if let Some(e) = renderer.take_error() {
             eprintln!("[sigo-poc] {id}: gpu error: {e}");
         }

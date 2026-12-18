@@ -92,6 +92,53 @@ static PRESENT_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
 static ACQUIRE_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
 static KEY2PRESENT_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
 
+/// Round 3 samples: render CPU (thread CPU time inside `render`), whole pane-frame CPU on the render
+/// thread, inline raster time (sync glyph mode), frames with a placeholder, submit batch size / time,
+/// and time a recorded frame waited for the submitter.
+static RENDER_CPU_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+static FRAME_CPU_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+static RASTER_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+static SUBMIT_BATCH: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+static SUBMIT_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+static SUBMIT_WAIT_US: LazyLock<Mutex<Vec<u32>>> = LazyLock::new(Default::default);
+static PLACEHOLDER_FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static ALL_FRAMES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn record_round3(render_cpu: u32, frame_cpu: u32, raster: u32, placeholder: bool) {
+    RENDER_CPU_US.lock().push(render_cpu);
+    FRAME_CPU_US.lock().push(frame_cpu);
+    if raster > 0 {
+        RASTER_US.lock().push(raster);
+    }
+    ALL_FRAMES.fetch_add(1, Ordering::Relaxed);
+    if placeholder {
+        PLACEHOLDER_FRAMES.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+static ACQ_FAIL: LazyLock<Mutex<std::collections::BTreeMap<String, u64>>> = LazyLock::new(Default::default);
+
+pub fn record_acquire_fail(kind: &str) {
+    *ACQ_FAIL.lock().entry(kind.to_owned()).or_default() += 1;
+}
+
+pub fn record_submit(batch: u32, us: u32) {
+    SUBMIT_BATCH.lock().push(batch);
+    SUBMIT_US.lock().push(us);
+}
+
+pub fn record_submit_wait(us: u32) {
+    SUBMIT_WAIT_US.lock().push(us);
+}
+
+fn hist(v: &[u32]) -> serde_json::Value {
+    let mut h = std::collections::BTreeMap::new();
+    for &x in v {
+        *h.entry(x).or_insert(0u32) += 1;
+    }
+    serde_json::json!(h.into_iter().map(|(k, n)| format!("{k}:{n}")).collect::<Vec<_>>())
+}
+
 pub fn record_present(us: u32, acquire_us: u32, core: &PaneCore) {
     PRESENT_US.lock().push(us);
     ACQUIRE_US.lock().push(acquire_us);
@@ -134,6 +181,12 @@ pub fn reset_stats() {
     ACQUIRE_US.lock().clear();
     KEY2PRESENT_US.lock().clear();
     SKIPS.store(0, std::sync::atomic::Ordering::Relaxed);
+    for v in [&RENDER_CPU_US, &FRAME_CPU_US, &RASTER_US, &SUBMIT_BATCH, &SUBMIT_US, &SUBMIT_WAIT_US] {
+        v.lock().clear();
+    }
+    PLACEHOLDER_FRAMES.store(0, Ordering::Relaxed);
+    ALL_FRAMES.store(0, Ordering::Relaxed);
+    let _ = poc_term::glyphcache::take_stats();
 }
 
 pub fn stats_json() -> String {
@@ -152,6 +205,30 @@ pub fn stats_json() -> String {
     out.insert("present".into(), pct_json(&PRESENT_US));
     out.insert("acquire".into(), pct_json(&ACQUIRE_US));
     out.insert("keyToPresent".into(), pct_json(&KEY2PRESENT_US));
+    out.insert("acquireFail".into(), serde_json::json!(std::mem::take(&mut *ACQ_FAIL.lock())));
+    out.insert("renderCpu".into(), pct_json(&RENDER_CPU_US));
+    out.insert("frameCpu".into(), pct_json(&FRAME_CPU_US));
+    out.insert("rasterInline".into(), pct_json(&RASTER_US));
+    out.insert("submitBatch".into(), pct_json(&SUBMIT_BATCH));
+    out.insert("submit".into(), pct_json(&SUBMIT_US));
+    out.insert("submitWait".into(), pct_json(&SUBMIT_WAIT_US));
+    {
+        let g = poc_term::glyphcache::take_stats();
+        let ready = Mutex::new(g.ready_us.clone());
+        out.insert(
+            "glyphs".into(),
+            serde_json::json!({
+                "framesWithPlaceholder": PLACEHOLDER_FRAMES.swap(0, Ordering::Relaxed),
+                "frames": ALL_FRAMES.swap(0, Ordering::Relaxed),
+                "hits": g.hits,
+                "misses": g.misses,
+                "placeholderFramesPerGlyph": hist(&g.placeholder_frames),
+                "readyLatency": pct_json(&ready),
+                "prewarmGlyphs": g.prewarm_done,
+                "prewarmMs": g.prewarm_ms,
+            }),
+        );
+    }
     out.insert("skips".into(), serde_json::json!(SKIPS.load(std::sync::atomic::Ordering::Relaxed)));
     out.insert("capture".into(), serde_json::json!({ "n": c.len(), "p50us": cp(0.5), "p95us": cp(0.95), "maxus": c.last().copied().unwrap_or(0) }));
     out.insert(

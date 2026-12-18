@@ -26,6 +26,78 @@ const webLazy = Sigo.env("SIGO_POC_WEB_LAZY") === "1";
 const webMounted = signal(!webLazy || startTab === 1);
 let webOpenRequestedAt = webLazy ? 0 : Date.now();
 let web: WebViewRef | undefined;
+// Round 3 G4: shared sign-in against the real Service (SIGO_POC_G4=1). Native holds the credential
+// (Keychain), mints a short-lived Account JWT, and posts it to the page; the page probes Service routes
+// with it (statuses and response shapes only), stores it where apps/web keeps its bearer and reloads, and
+// finally clears every Web store on the bridge's sign-out. The JWT is never logged.
+const g4 = Sigo.env("SIGO_POC_G4") === "1";
+const g4Service = Sigo.env("SIGO_POC_SERVICE") || "https://api.sigo.sh";
+let g4Ready = 0;
+let g4Ws = "";
+const g4Script = `(() => {
+  const post = (kind, o) => window.nsh && window.nsh.postMessage(JSON.stringify(Object.assign({ kind }, o || {})));
+  const svc = ${JSON.stringify(g4Service)};
+  const key = "sigo-account:" + new URL(svc).origin;
+  const census = async () => {
+    let idb = null; try { idb = (await indexedDB.databases()).length; } catch (e) { idb = "err " + e; }
+    let cache = null; try { cache = (await caches.keys()).length; } catch (e) { cache = "n/a"; }
+    return { localStorage: localStorage.length, sessionStorage: sessionStorage.length, indexedDB: idb, cacheStorage: cache, hasAccountKey: localStorage.getItem(key) !== null };
+  };
+  const of = window.fetch.bind(window);
+  const seen = [];
+  window.fetch = async (input, init) => {
+    const url = String((input && input.url) || input);
+    const r = await of(input, init);
+    try { const u = new URL(url, location.href); if (u.origin === new URL(svc).origin) seen.push((init && init.method ? init.method + " " : "") + u.pathname.replace(/\/[A-Za-z0-9_-]{16,}/g, "/:id") + " " + r.status); } catch {}
+    return r;
+  };
+  window.__g4snap = async () => post("g4-snap", { requests: seen, census: await census(), signInUi: /sign in|continue with/i.test(document.body ? document.body.innerText : ""), title: document.title });
+  window.addEventListener("message", async (e) => {
+    let m; try { m = JSON.parse(String(e.data)); } catch { return; }
+    if (m.kind === "g4-jwt") {
+      const h = { Authorization: "Bearer " + m.token };
+      const shape = (j) => Array.isArray(j) ? "array[" + j.length + "]" : j && typeof j === "object" ? Object.keys(j).sort().join("|") : typeof j;
+      const probe = async (path, auth) => { try { const r = await of(svc + path, auth ? { headers: h } : {}); let sh = null; try { sh = shape(await r.json()); } catch {} return { path: m.ws ? path.split(m.ws).join(":id") : path, auth: auth ? "jwt" : "none", status: r.status, shape: sh }; } catch (err) { return { path, status: 0, err: String(err) }; } };
+      const paths = ["/api/auth/get-session", "/v1/workspaces", "/v1/workspaces/tasks/search?q=a", "/v1/workspaces/documents/search?q=a", "/v1/cloud/environments", "/v1/cloud/plan"];
+      const results = [];
+      for (const p of paths) results.push(await probe(p, true));
+      results.push(await probe("/v1/workspaces/tasks/search?q=a", false));
+      post("g4-probe", { results });
+      localStorage.setItem(key, m.token);
+      post("g4-stored", {});
+      setTimeout(() => location.reload(), 300);
+    } else if (m.kind === "g4-signout") {
+      localStorage.clear(); sessionStorage.clear();
+      try { for (const d of await indexedDB.databases()) if (d.name) indexedDB.deleteDatabase(d.name); } catch {}
+      try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
+      post("g4-cleared", {});
+      setTimeout(() => location.reload(), 500);
+    }
+  });
+  census().then((c) => post("g4-ready", { census: c }));
+})();`;
+const g4OnMessage = (data: string) => {
+  if (!g4) return;
+  if (data.includes('"kind":"g4-ready"')) {
+    g4Ready += 1;
+    log(`g4 ready #${g4Ready}`);
+    if (g4Ready === 1) {
+      const st = Sigo.accountLoad();
+      log(`g4 native ${st}`);
+      try { g4Ws = JSON.parse(st).firstWorkspaceId || ""; } catch {}
+      const token = Sigo.accountJwt();
+      web?.postMessage(JSON.stringify({ kind: "g4-jwt", token, ws: g4Ws }));
+    } else if (g4Ready === 2) {
+      // apps/web booted with the JWT as its bearer: give it time to load, then snapshot what it did.
+      setTimeout(() => web?.injectJavaScript("window.__g4snap && window.__g4snap()"), Number(Sigo.env("SIGO_POC_G4_WAIT_MS") || "12000"));
+    } else if (g4Ready === 3) {
+      log("g4 done");
+    }
+  } else if (data.includes('"kind":"g4-snap"')) {
+    log(`g4 native signout ${Sigo.accountSignOut()}`);
+    web?.postMessage(JSON.stringify({ kind: "g4-signout" }));
+  }
+};
 const probe = (why: string) => {
   web?.evaluate("typeof window.sigoProbe === 'function' ? window.sigoProbe() : JSON.stringify({ title: document.title, root: document.getElementById('root')?.childElementCount ?? null, hasFocus: document.hasFocus(), active: document.activeElement?.tagName })", { timeout: 3000 })
     .then((r) => log(`probe ${why} ${String(r.value)}`), (e) => log(`probe ${why} failed ${e?.code ?? e}`));
@@ -171,9 +243,10 @@ function App() {
                     .then((r) => log(`web timing requestedAt=${webOpenRequestedAt} ${String(r.value)}`), (e) => log(`web timing failed ${e?.code ?? e}`));
                 }, 1000);
               }}
-              injectedJavaScriptBeforeContentLoaded={(webProbe ? probeScript : "") + (webKeepSel ? keepSelectionScript : "") || undefined}
+              injectedJavaScriptBeforeContentLoaded={(webProbe ? probeScript : "") + (webKeepSel ? keepSelectionScript : "") + (g4 ? g4Script : "") || undefined}
               onMessage={(e) => {
                 log(`web message ${e.data}`);
+                g4OnMessage(String(e.data));
                 const m = String(e.data).match(/"kind":"visible","at":([\d.]+)/);
                 if (m && switchAt) log(`web switch visible +${(Number(m[1]) - switchAt).toFixed(1)}ms (switch ${switchAt})`);
                 // Shared sign-in: once the page's bridge listener is up, hand it the natively held session token.

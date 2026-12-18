@@ -232,11 +232,20 @@ fn place_single(
             let slot_width = width.saturating_add(u16::try_from(extra).unwrap_or(0));
             let rasterizer = &mut *inputs.rasterizer;
             let (text, style) = (cluster.text, cluster.style);
-            lookup(inputs.atlas, key, || {
-                rasterizer
-                    .rasterize(text, style, slot_width, height)
-                    .map(trim_right)
-            })
+            match inputs.atlas.get(&key) {
+                Some(found) => Ok(found),
+                None => {
+                    let bitmap = rasterizer
+                        .rasterize(text, style, slot_width, height)
+                        .map(trim_right);
+                    if rasterizer.last_was_placeholder() {
+                        // Not cached: the row is rebuilt once the off-thread rasterizer has the glyph.
+                        Ok(None)
+                    } else {
+                        inputs.atlas.insert(key, bitmap)
+                    }
+                }
+            }
         }
     };
     if let Some(entry) = placed? {
