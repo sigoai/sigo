@@ -11,7 +11,7 @@ import {
 import { useQuery } from "@tanstack/react-query";
 
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
 
 /** How often a Trusted device re-reads the device list to discover newly connected devices and approval requests. */
 const NOTICE_REFRESH_MS = 5_000;
@@ -36,7 +36,7 @@ async function readNewDevices(client: EnvironmentClient, signal: AbortSignal) {
  * approval requests; polled while this device is trusted (`enabled`).
  */
 export function useNewDevices(enabled: boolean) {
-  const { client } = useWorkbench();
+  const { client } = useEnvironmentContext();
   return useQuery(
     trustedAccessQueryOptions(
       { kind: "environment", key: environmentKey(client.target) },
@@ -50,7 +50,7 @@ export function useNewDevices(enabled: boolean) {
 
 /** "That's me", revoke, approve, deny, and the "New-device approval" toggle in device lists and notices. */
 export function useDeviceActions() {
-  const { rpc, target } = useWorkbench().client;
+  const { rpc, target } = useEnvironmentContext().client;
   const scope = { kind: "environment", key: environmentKey(target) } as const;
   const confirm = useAccessMutation(scope, (id: string) => confirmTrustedDevice(rpc, id));
   const revoke = useAccessMutation(scope, (id: string) => revokeTrustedDevice(rpc, id));

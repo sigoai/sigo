@@ -14,7 +14,7 @@ import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import type { WorkspaceSyncSession } from "@sigo/workspaces/headless";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { pickCollabPresenceColor } from "../tasks/task-attachments.ts";
 import { DocumentCollabSurface } from "./document-collab-surface.tsx";
 import { getPendingDocumentCreate } from "./document-create-tracker.ts";

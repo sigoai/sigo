@@ -20,13 +20,13 @@ import {
   DialogTitle,
   Kbd,
 } from "../../ui/index.ts";
+import { shortcutCommandTitle } from "../keyboard/shortcut-commands.ts";
 import {
   consumeFocusKey,
   isComposingKey,
   readShortcutConfiguration,
   useShortcutConfiguration,
-} from "../workbench/shortcuts.ts";
-import { commandTitle } from "../workbench/workbench-commands.ts";
+} from "../keyboard/shortcuts.ts";
 import {
   readTerminalExit,
   saveTerminalKeyboardCalibration,
@@ -218,6 +218,6 @@ function findConflicts(
   key: DesktopTerminalExit,
 ): string[] {
   return Array.from(configuration.resolveImport(bindings, key).issues).flatMap(([id, issue]) =>
-    issue.reason === "terminal-exit-reserved" ? [`"${commandTitle(id)}"`] : [],
+    issue.reason === "terminal-exit-reserved" ? [`"${shortcutCommandTitle(id)}"`] : [],
   );
 }

@@ -2,11 +2,11 @@ import { claimDiscoveryRefresh } from "@sigo/model-access/headless";
 import { useEffect } from "react";
 
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useModelAccessMutations } from "./model-access-api.ts";
 
 function useDetect(environmentId: string) {
-  const key = environmentKey(computerClient(useWorkbench(), environmentId).target);
+  const key = environmentKey(computerClient(useEnvironmentContext(), environmentId).target);
   const { mutate } = useModelAccessMutations(environmentId).detectClis;
   return { key, mutate };
 }

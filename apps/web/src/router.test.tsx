@@ -8,9 +8,9 @@ import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import type { DesktopWorkbench } from "./features/desktop/desktop-workbench.ts";
 import * as channelWorker from "./features/environment/channel-worker-bridge.ts";
 import { resetEnvironmentProjectionStores } from "./features/environment/environment-projection.ts";
+import type { DesktopWorkbench } from "./features/host/host-bridge.ts";
 import { createAppRouter, detectRouterContext, type RouterContext } from "./router.tsx";
 
 // Router factory: inject mock router context (shell, QueryClient with pre-seeded session) and navigate with memory history without launching a browser.

@@ -2,26 +2,16 @@ import type { ActiveRightRailProfile, RightRailProfile } from "@sigo/commands";
 import { useStore } from "@sigo/state/react";
 import { useLayoutEffect } from "react";
 
+import { matchesBotTarget, type BotRightRailTarget } from "../shell/right-rail-context.ts";
 import { rememberRightRailOpen } from "./chrome-preferences.ts";
-import {
-  useOptionalWorkbenchStores,
-  useWorkbenchStores,
-  type BotRightRailTarget,
-} from "./workbench-stores.tsx";
+import { useOptionalWorkbenchStores, useWorkbenchStores } from "./workbench-stores.tsx";
 
-export type { BotRightRailTarget };
+export { matchesBotTarget, type BotRightRailTarget };
 
 const OPEN_STATE_KEYS = {
   files: "filesOpen",
   "bot-home": "botHomeOpen",
 } as const satisfies Record<ActiveRightRailProfile, "filesOpen" | "botHomeOpen">;
-
-export function matchesBotTarget(
-  a: BotRightRailTarget | null | undefined,
-  b: BotRightRailTarget | null | undefined,
-): boolean {
-  return a != null && b != null && a.environmentId === b.environmentId && a.botId === b.botId;
-}
 
 export function useRightRailOpen(profile: ActiveRightRailProfile) {
   const { chromeStore } = useWorkbenchStores();

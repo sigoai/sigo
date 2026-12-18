@@ -36,8 +36,8 @@ import {
   toast,
 } from "../../ui/index.ts";
 import { useCloudUsage, useProvisionCloudEnvironment } from "../cloud/cloud-api.ts";
+import { isApple } from "../keyboard/shortcuts.ts";
 import { settingsLink } from "../settings/settings-links.ts";
-import { isApple } from "../workbench/shortcuts.ts";
 import { botLink } from "./bot-links.ts";
 import { useCreateBotMutation } from "./bots-api.ts";
 import { useModelAccessMutations, useModelAccessOverview } from "./model-access-api.ts";

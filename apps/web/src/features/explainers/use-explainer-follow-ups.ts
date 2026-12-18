@@ -4,10 +4,10 @@ import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/rea
 
 import { useBrowserAccountEnvironments } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
-import { hostRelayAccount } from "../desktop/host-relay-account.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopEnvironments } from "../desktop/use-desktop.ts";
 import { browserRelayAccount } from "../environment/remote-connection.ts";
+import { useDesktopEnvironments } from "../host/host-account.ts";
+import { hostRelayAccount } from "../host/host-relay-account.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { canUseWebLease } from "../security/access-scopes.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { resolveFollowUpDevice } from "./explainer-device-trust.ts";

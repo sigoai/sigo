@@ -2,11 +2,11 @@ import { createContext, use } from "react";
 
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { useDesktopHost, useDesktopHostSnapshot } from "../desktop-host/use-desktop-host.ts";
-import { desktopProxyFetch } from "../desktop/desktop-proxy-fetch.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
-import { WorkbenchContext } from "../workbench/workbench-context.ts";
+import { EnvironmentContext } from "../environment/environment-context.ts";
+import { useDesktopAccount } from "../host/host-account.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
+import { desktopProxyFetch } from "../host/host-proxy-fetch.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { readAccountBearerToken } from "./account-api.ts";
 import { useBrowserAccountSession } from "./account-session.ts";
 
@@ -33,7 +33,7 @@ export type AccountSignIn =
 export const BrowserAccountServiceContext = createContext<URL | undefined>(undefined);
 
 export function useAccountScope(): { host: boolean; service: URL | undefined } {
-  const workbench = use(WorkbenchContext);
+  const workbench = use(EnvironmentContext);
   const service = use(BrowserAccountServiceContext);
   return workbench ?? { host: false, service };
 }

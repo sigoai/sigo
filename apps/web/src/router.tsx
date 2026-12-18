@@ -12,9 +12,9 @@ import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import type { AccountNotice } from "./features/account/account-session.ts";
 import type { DesktopConnectedNavigationState } from "./features/account/desktop-connected-handoff.ts";
 import { readDesktopHost, type DesktopHost } from "./features/desktop-host/desktop-host.ts";
-import { readDesktopBridge, type DesktopWorkbench } from "./features/desktop/desktop-workbench.ts";
-import { readDesktopService } from "./features/desktop/host-relay-account.ts";
 import { readLocalEnvironmentMark } from "./features/environment/local-session.ts";
+import { readDesktopBridge, type DesktopWorkbench } from "./features/host/host-bridge.ts";
+import { readDesktopService } from "./features/host/host-relay-account.ts";
 import {
   authorizeWebService,
   bindWebAccessQueries,

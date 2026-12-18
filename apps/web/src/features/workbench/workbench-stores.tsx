@@ -1,16 +1,26 @@
 import type { Scope } from "@sigo/commands";
 import type { ShortcutId } from "@sigo/keymap";
 import { createStore } from "@sigo/state";
+import { useStore } from "@sigo/state/react";
 import { createContext, use, useLayoutEffect, useRef, type ReactNode } from "react";
 
+import { ClockProvider, createClockStore, type ClockPrecision } from "../../ui/lib/clock.tsx";
 import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
 import { createModalStackStore } from "../../ui/modal-stack-store.ts";
 import type { OpenFilePaneTarget } from "../files/file-pane-requests.ts";
 import type { FilePeekTarget } from "../files/file-peek-state.ts";
+import { TerminalFocusStateContext } from "../keyboard/command-presentation.ts";
+import { ShortcutScopeContext } from "../keyboard/shortcut-registry.ts";
+import {
+  BotRightRailBridgeContext,
+  matchesBotTarget,
+  type BotRightRailTarget,
+} from "../shell/right-rail-context.ts";
 import {
   readBotHomeRailOpen,
   readFilesRailOpen,
   readSidebarCollapsed,
+  rememberRightRailOpen,
 } from "./chrome-preferences.ts";
 import type { FocusedTerminal } from "./focused-terminal.ts";
 import type { PaneRenameQueue } from "./layout-pane-rename.ts";
@@ -59,10 +69,7 @@ export interface WorkbenchPaletteState {
   readonly terminalCommands?: CapturedTerminalCommands | undefined;
 }
 
-export interface BotRightRailTarget {
-  readonly environmentId: string;
-  readonly botId: string;
-}
+export type { BotRightRailTarget, ClockPrecision };
 
 export interface WorkbenchChromeState {
   shortcutTargets: ReadonlyMap<ShortcutId, RegisteredShortcut>;
@@ -75,66 +82,6 @@ export interface WorkbenchChromeState {
   position: WorkbenchPosition | undefined;
   peek: WorkbenchPeekState;
   palette: WorkbenchPaletteState | undefined;
-}
-
-/** Clock wake-up granularity: relative labels need minute boundaries; sub-minute countdowns need seconds. */
-export type ClockPrecision = "minute" | "second";
-
-const PERIOD_MS = { minute: 60_000, second: 1_000 } satisfies Record<ClockPrecision, number>;
-
-/**
- * Shared relative-time clock (ADR-0049 section 7): one `setTimeout` aligned to the next minute
- * boundary while only minute-granular labels are mounted, switching to one-second ticks only while
- * a second-precision subscriber is mounted.
- */
-function createClockStore() {
-  const store = createStore(() => ({ now: Date.now() }));
-  const subscribe = store.subscribe;
-  let listeners = 0;
-  let secondListeners = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  function stop() {
-    clearTimeout(timer);
-    timer = undefined;
-  }
-  function schedule() {
-    stop();
-    if (listeners === 0) return;
-    const period = PERIOD_MS[secondListeners > 0 ? "second" : "minute"];
-    timer = setTimeout(tick, period - (Date.now() % period));
-  }
-  function tick() {
-    store.setState({ now: Date.now() });
-    schedule();
-  }
-  function attach(listener: Parameters<typeof subscribe>[0], precision: ClockPrecision) {
-    const unsubscribe = subscribe(listener);
-    listeners += 1;
-    if (precision === "second") secondListeners += 1;
-    if (listeners === 1) tick();
-    else if (precision === "second" && secondListeners === 1) schedule();
-    let attached = true;
-    return () => {
-      if (!attached) return;
-      attached = false;
-      unsubscribe();
-      listeners -= 1;
-      if (precision === "second") secondListeners -= 1;
-      if (listeners === 0) stop();
-      else if (precision === "second" && secondListeners === 0) schedule();
-    };
-  }
-  /** Store view whose subscribers keep the clock in one-second ticks while mounted. */
-  const seconds = {
-    getState: store.getState,
-    getInitialState: store.getInitialState,
-    subscribe: (listener: Parameters<typeof subscribe>[0]) => attach(listener, "second"),
-  };
-  return Object.assign(store, {
-    subscribe: (listener: Parameters<typeof subscribe>[0]) => attach(listener, "minute"),
-    seconds,
-    stop,
-  });
 }
 
 export function createWorkbenchStores() {
@@ -288,11 +235,49 @@ export function WorkbenchStoresProvider({
       });
     };
   }, [stores]);
+  const botHomeOpen = useStore(stores.chromeStore, (state) => state.botHomeOpen);
+  const terminalFocusStore = {
+    subscribe: (listener: () => void) => stores.navigationStore.subscribe(listener),
+    getState: () => Boolean(stores.navigationStore.getState().focusedTerminal),
+    getInitialState: () => Boolean(stores.navigationStore.getInitialState().focusedTerminal),
+  };
+  const botRightRail = {
+    open: botHomeOpen,
+    setOpen(next: boolean) {
+      stores.chromeStore.setState({ botHomeOpen: next });
+      rememberRightRailOpen("bot-home", next);
+    },
+    toggle() {
+      const next = !stores.chromeStore.getState().botHomeOpen;
+      stores.chromeStore.setState({ botHomeOpen: next });
+      rememberRightRailOpen("bot-home", next);
+    },
+    reportBlocked(target: BotRightRailTarget, blocked: boolean) {
+      if (blocked) {
+        stores.chromeStore.setState({ botHomeBlockedFor: target });
+      } else if (matchesBotTarget(stores.chromeStore.getState().botHomeBlockedFor, target)) {
+        stores.chromeStore.setState({ botHomeBlockedFor: null });
+      }
+      return () => {
+        if (matchesBotTarget(stores.chromeStore.getState().botHomeBlockedFor, target)) {
+          stores.chromeStore.setState({ botHomeBlockedFor: null });
+        }
+      };
+    },
+  };
   return (
     <WorkbenchStoresContext value={stores}>
-      <ModalStackProvider store={stores.modalStackStore}>
-        <WindowSceneContext value={stores.scene}>{children}</WindowSceneContext>
-      </ModalStackProvider>
+      <ClockProvider store={stores.clockStore}>
+        <ShortcutScopeContext value={stores}>
+          <TerminalFocusStateContext value={terminalFocusStore}>
+            <BotRightRailBridgeContext value={botRightRail}>
+              <ModalStackProvider store={stores.modalStackStore}>
+                <WindowSceneContext value={stores.scene}>{children}</WindowSceneContext>
+              </ModalStackProvider>
+            </BotRightRailBridgeContext>
+          </TerminalFocusStateContext>
+        </ShortcutScopeContext>
+      </ClockProvider>
     </WorkbenchStoresContext>
   );
 }

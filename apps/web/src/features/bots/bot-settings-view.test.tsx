@@ -4,14 +4,15 @@ import userEvent from "@testing-library/user-event";
 import type { ReactElement } from "react";
 import { describe, expect, test, vi } from "vitest";
 
-import { createWorkbenchStores, WorkbenchStoresProvider } from "../workbench/workbench-stores.tsx";
+import { ModalStackProvider } from "../../ui/modal-stack-provider.tsx";
+import { createModalStackStore } from "../../ui/modal-stack-store.ts";
 import { BotHomePanel } from "./bot-home-panel.tsx";
 
 function render(ui: ReactElement) {
-  const stores = createWorkbenchStores();
+  const modalStackStore = createModalStackStore();
   return renderView(ui, {
     wrapper: ({ children }) => (
-      <WorkbenchStoresProvider stores={stores}>{children}</WorkbenchStoresProvider>
+      <ModalStackProvider store={modalStackStore}>{children}</ModalStackProvider>
     ),
   });
 }

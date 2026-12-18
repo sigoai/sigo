@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 
 import { Button, buttonVariants, cn, Skeleton } from "../../ui/index.ts";
-import { workbenchLink } from "../workbench/workbench-links.ts";
+import { computerLink } from "../environment/computer-links.ts";
 import { BOT_STATUS_CARD } from "./bot-chat-cards.tsx";
 
 export interface BotChatFailure {
@@ -59,7 +59,7 @@ export function BotChatGate({
           </Button>
         )}
         <Link
-          {...workbenchLink(environmentId)}
+          {...computerLink(environmentId)}
           className={cn(buttonVariants({ variant: "secondary" }), "text-fg! no-underline")}
         >
           Back to workbench

@@ -21,12 +21,15 @@ import {
   syncEnvironmentSnapshotKey,
   useCloudUsage,
 } from "../cloud/cloud-api.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
+import {
+  useEnvironmentContext,
+  type EnvironmentSession,
+} from "../environment/environment-context.ts";
 import { useEnvironmentTopology } from "../environment/environment-projection.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { localPreferenceStorage } from "../preferences/local-preference-storage.ts";
-import { useWorkbench, type Workbench } from "../workbench/workbench-context.ts";
 
 const sidebarHidden = createPersistedStore({
   key: { name: "sigo:bots-sidebar-hidden", medium: "localStorage", retention: "device" },
@@ -53,7 +56,7 @@ export function useBotsSidebarHidden() {
 }
 
 function webBotTarget(
-  workbench: Workbench,
+  workbench: EnvironmentSession,
   bridge: DesktopWorkbench | undefined,
   environmentId: string,
 ): BotActionTarget {
@@ -98,7 +101,7 @@ export function useAccountBots(
   /** False reads cached catalogs only: no catalog stream or request starts (Command palette, ADR-0065). */
   live = true,
 ) {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const bridge = useDesktopBridge();
   const cloudUsage = useCloudUsage();
   const usage = cloudUsage.data;
@@ -147,7 +150,7 @@ export function useAccountBots(
 }
 
 export function useBotInboxActions() {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const bridge = useDesktopBridge();
   const queryClient = useQueryClient();
   const usage = useCloudUsage().data;
@@ -243,7 +246,7 @@ export function useBotInboxActions() {
 }
 
 export function useCreateBotMutation(environmentId: string) {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const bridge = useDesktopBridge();
   const queryClient = useQueryClient();
   return useMutation({
@@ -263,7 +266,7 @@ export function useCreateBotMutation(environmentId: string) {
 }
 
 export function useBotAvoidWake(environmentId: string, cloudAvoidWake: boolean, active: boolean) {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const client = computerClient(workbench, environmentId);
   const topology = useEnvironmentTopology(client, workbench.host, active && !cloudAvoidWake);
   return (
@@ -280,7 +283,7 @@ export function useBotConversation(
   botId: string,
   { avoidWake, active }: { readonly avoidWake: boolean; readonly active: boolean },
 ) {
-  const workbench = useWorkbench();
+  const workbench = useEnvironmentContext();
   const bridge = useDesktopBridge();
   const target = { ...webBotTarget(workbench, bridge, environmentId), avoidWake };
   const subscription = useBotConversationSubscription(target, botId, {

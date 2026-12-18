@@ -10,10 +10,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, test, vi } from "vitest";
 
 import {
-  createWorkbenchStores,
-  WorkbenchStoresProvider,
-} from "../features/workbench/workbench-stores.tsx";
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -37,6 +33,8 @@ import {
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "./dialog.tsx";
 import { Drawer, DrawerClose, DrawerContent, DrawerDescription, DrawerTitle } from "./drawer.tsx";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "./hover-card.tsx";
+import { ModalStackProvider } from "./modal-stack-provider.tsx";
+import { createModalStackStore } from "./modal-stack-store.ts";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover.tsx";
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from "./sheet.tsx";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./tooltip.tsx";
@@ -360,18 +358,18 @@ describe("HoverCard", () => {
   });
 });
 
-test("Workbench dialog stacks stay separate when both portal to the document body", async () => {
-  const first = createWorkbenchStores();
-  const second = createWorkbenchStores();
+test("Dialog stacks stay separate when both portal to the document body", async () => {
+  const first = createModalStackStore();
+  const second = createModalStackStore();
   const { rerender } = render(
-    <WorkbenchStoresProvider stores={first}>
+    <ModalStackProvider store={first}>
       <Dialog open>
         <DialogContent data-testid="first-dialog">
           <DialogTitle>First workbench dialog</DialogTitle>
           <DialogDescription>First workbench controls</DialogDescription>
         </DialogContent>
       </Dialog>
-    </WorkbenchStoresProvider>,
+    </ModalStackProvider>,
   );
   const firstDialog = screen.getByTestId("first-dialog");
   const firstOverlay = document.querySelector('[data-slot="dialog-overlay"]');
@@ -381,22 +379,22 @@ test("Workbench dialog stacks stay separate when both portal to the document bod
 
   rerender(
     <>
-      <WorkbenchStoresProvider stores={first}>
+      <ModalStackProvider store={first}>
         <Dialog open>
           <DialogContent data-testid="first-dialog">
             <DialogTitle>First workbench dialog</DialogTitle>
             <DialogDescription>First workbench controls</DialogDescription>
           </DialogContent>
         </Dialog>
-      </WorkbenchStoresProvider>
-      <WorkbenchStoresProvider stores={second}>
+      </ModalStackProvider>
+      <ModalStackProvider store={second}>
         <Dialog open>
           <DialogContent data-testid="second-dialog">
             <DialogTitle>Second workbench dialog</DialogTitle>
             <DialogDescription>Second workbench controls</DialogDescription>
           </DialogContent>
         </Dialog>
-      </WorkbenchStoresProvider>
+      </ModalStackProvider>
     </>,
   );
 

@@ -12,7 +12,7 @@ import {
 import type { DeviceKey, TopicCursor } from "@sigo/relay/contract";
 import type { StreamOptions } from "@sigo/secure-channel";
 
-import type { DesktopSecureChannelLink } from "../desktop/secure-channel-link.ts";
+import type { DesktopSecureChannelLink } from "../host/host-secure-channel.ts";
 import {
   channelPortOutputSchema,
   LocalOwnerRequired,

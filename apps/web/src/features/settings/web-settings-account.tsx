@@ -11,9 +11,9 @@ import { ApprovalPolicySwitch, ApprovalRequests } from "../devices/approval-view
 import { DesktopDevices } from "../devices/desktop-devices.tsx";
 import { DeviceList, NewDeviceNotices } from "../devices/device-views.tsx";
 import { useDeviceActions, useNewDevices } from "../devices/use-devices.ts";
+import { EnvironmentContext } from "../environment/environment-context.ts";
 import { LocalAccountLink } from "../environment/local-account-link.tsx";
 import { useEnvironment } from "../environment/use-environment.ts";
-import { WorkbenchContext } from "../workbench/workbench-context.ts";
 import { AccountCard } from "./account-card.tsx";
 import { closeSettingsLink } from "./settings-links.ts";
 
@@ -192,7 +192,7 @@ function ComputerSection() {
  * allowed devices and "Add phone" like desktop (SIGO-166). A computer opened via Relay manages its devices as a Trusted device.
  */
 function ThisComputer({ service }: { service: URL }) {
-  const local = use(WorkbenchContext)?.client.target.via === "local";
+  const local = use(EnvironmentContext)?.client.target.via === "local";
   if (!local) return <ComputerSection />;
   return (
     <>

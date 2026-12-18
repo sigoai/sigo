@@ -27,6 +27,7 @@ import { sqliteReaderRule } from "./sqlite-reader-rule.mjs";
 import { stateRule } from "./state-rule.mjs";
 import { terminologyRule } from "./terminology-rule.mjs";
 import { noTestDoublesRule } from "./test-double-rule.mjs";
+import { webWorkbenchBoundaryRule } from "./web-workbench-boundary-rule.mjs";
 
 const directive = /^\s*(?:eslint|oxlint)-disable(?:-next-line|-line)?(?=\s|$)/;
 
@@ -264,6 +265,7 @@ export default {
     "no-pseudo-http-shim": noPseudoHttpShimRule,
     terminology: terminologyRule,
     "sqlite-reader": sqliteReaderRule,
+    "web-workbench-boundary": webWorkbenchBoundaryRule,
     ...designDecisionRules,
   },
 };

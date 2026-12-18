@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 
+import { RightRailHostBridgeContext } from "../shell/right-rail-context.ts";
 import {
   focusRightRailAnchor,
   RIGHT_RAIL_ANCHOR_SELECTOR,
@@ -275,118 +276,129 @@ export function DeskShell({
     };
   }, [controller, hasSidebar]);
 
+  const rightRailBridgeValue = {
+    hostElement: hasSidebar && hasRightRailTrack ? rightRailHost : null,
+    phase: hasSidebar ? snapshot.right.phase : ("collapsed" as const),
+    insideShell: hasSidebar,
+  };
+
   return (
     <ShellMotionContext value={hasSidebar ? controller : null}>
       <DeskShellElementContext value={hasSidebar ? shellElement : null}>
-        <RightRailHostContext value={hasSidebar && hasRightRailTrack ? rightRailHost : null}>
-          <div
-            ref={(node) => {
-              shellRef.current = node;
-              setShellElement(node);
-            }}
-            className={hasSidebar ? "workbench-shell" : "contents"}
-            data-sidebar={hasSidebar ? (sidebarCollapsed ? "collapsed" : "expanded") : undefined}
-            data-sidebar-phase={hasSidebar ? snapshot.left.phase : undefined}
-            data-right-rail={
-              hasSidebar && hasActiveRightRail
-                ? effectiveRightOpen
-                  ? "open"
-                  : "closed"
-                : undefined
-            }
-            data-right-rail-profile={hasSidebar ? resolvedProfile : undefined}
-            data-right-rail-phase={
-              hasSidebar && hasRightRailTrack ? snapshot.right.phase : undefined
-            }
-            data-right-rail-overlay={
-              hasSidebar && hasActiveRightRail && snapshot.right.overlay ? "true" : undefined
-            }
-            data-shell-animating={hasSidebar && snapshot.animating ? "true" : undefined}
-            data-shell-dragging={hasSidebar && snapshot.dragging ? "true" : undefined}
-            data-update-banner={hasSidebar && hasBanner ? "true" : undefined}
-          >
-            {sidebar}
-            {hasBanner &&
-              (hasSidebar ? (
-                <div className="workbench-update-banner" data-slot="desktop-update-banner">
-                  {banner}
-                </div>
-              ) : (
-                banner
-              ))}
-            {children}
-            {overlayOpen && (
-              <div
-                aria-hidden="true"
-                data-slot="right-rail-scrim"
-                className="workbench-right-rail-scrim"
-                onClick={dismissOverlay}
-              />
-            )}
-            {hasSidebar && hasRightRailTrack && (
-              <div
-                className="workbench-right-rail-track"
-                data-slot="right-rail-track"
-                onFocus={() => {
-                  rightTrackFocusedRef.current = true;
-                }}
-                onBlur={(event) => {
-                  if (
-                    !(event.relatedTarget instanceof Node) ||
-                    !event.currentTarget.contains(event.relatedTarget)
-                  ) {
-                    rightTrackFocusedRef.current = false;
-                  }
-                }}
-              >
-                {showResizeHandle && activeProfileSpec && (
-                  <div
-                    ref={(node) => {
-                      if (!node) return;
-                      return () => {
-                        if (document.activeElement === node) {
-                          rightTrackFocusedRef.current = true;
-                        }
-                      };
-                    }}
-                    role="separator"
-                    tabIndex={0}
-                    aria-orientation="vertical"
-                    aria-label={activeProfileSpec.resizeLabel}
-                    aria-valuemin={activeProfileSpec.minWidth}
-                    aria-valuemax={activeProfileSpec.maxWidth}
-                    aria-valuenow={snapshot.right.fullWidth}
-                    data-slot="right-rail-resize-handle"
-                    className="workbench-right-rail-resize-handle"
-                    onPointerDown={resizeHandle.onPointerDown}
-                    onKeyDown={resizeHandle.onKeyDown}
-                  />
-                )}
+        <RightRailHostBridgeContext value={rightRailBridgeValue}>
+          <RightRailHostContext value={hasSidebar && hasRightRailTrack ? rightRailHost : null}>
+            <div
+              ref={(node) => {
+                shellRef.current = node;
+                setShellElement(node);
+              }}
+              className={hasSidebar ? "workbench-shell" : "contents"}
+              data-sidebar={hasSidebar ? (sidebarCollapsed ? "collapsed" : "expanded") : undefined}
+              data-sidebar-phase={hasSidebar ? snapshot.left.phase : undefined}
+              data-right-rail={
+                hasSidebar && hasActiveRightRail
+                  ? effectiveRightOpen
+                    ? "open"
+                    : "closed"
+                  : undefined
+              }
+              data-right-rail-profile={hasSidebar ? resolvedProfile : undefined}
+              data-right-rail-phase={
+                hasSidebar && hasRightRailTrack ? snapshot.right.phase : undefined
+              }
+              data-right-rail-overlay={
+                hasSidebar && hasActiveRightRail && snapshot.right.overlay ? "true" : undefined
+              }
+              data-shell-animating={hasSidebar && snapshot.animating ? "true" : undefined}
+              data-shell-dragging={hasSidebar && snapshot.dragging ? "true" : undefined}
+              data-update-banner={hasSidebar && hasBanner ? "true" : undefined}
+            >
+              {sidebar}
+              {hasBanner &&
+                (hasSidebar ? (
+                  <div className="workbench-update-banner" data-slot="desktop-update-banner">
+                    {banner}
+                  </div>
+                ) : (
+                  banner
+                ))}
+              {children}
+              {overlayOpen && (
                 <div
-                  ref={setRightRailHost}
-                  id={resolvedProfile === "bot-home" ? "bot-home" : undefined}
-                  className="workbench-right-rail-inner"
-                  data-slot="right-rail-host"
+                  aria-hidden="true"
+                  data-slot="right-rail-scrim"
+                  className="workbench-right-rail-scrim"
+                  onClick={dismissOverlay}
+                />
+              )}
+              {hasSidebar && hasRightRailTrack && (
+                <div
+                  className="workbench-right-rail-track"
+                  data-slot="right-rail-track"
+                  onFocus={() => {
+                    rightTrackFocusedRef.current = true;
+                  }}
+                  onBlur={(event) => {
+                    if (
+                      !(event.relatedTarget instanceof Node) ||
+                      !event.currentTarget.contains(event.relatedTarget)
+                    ) {
+                      rightTrackFocusedRef.current = false;
+                    }
+                  }}
                 >
-                  {rightRail}
+                  {showResizeHandle && activeProfileSpec && (
+                    <div
+                      ref={(node) => {
+                        if (!node) return;
+                        return () => {
+                          if (document.activeElement === node) {
+                            rightTrackFocusedRef.current = true;
+                          }
+                        };
+                      }}
+                      role="separator"
+                      tabIndex={0}
+                      aria-orientation="vertical"
+                      aria-label={activeProfileSpec.resizeLabel}
+                      aria-valuemin={activeProfileSpec.minWidth}
+                      aria-valuemax={activeProfileSpec.maxWidth}
+                      aria-valuenow={snapshot.right.fullWidth}
+                      data-slot="right-rail-resize-handle"
+                      className="workbench-right-rail-resize-handle"
+                      onPointerDown={resizeHandle.onPointerDown}
+                      onKeyDown={resizeHandle.onKeyDown}
+                    />
+                  )}
+                  <div
+                    ref={setRightRailHost}
+                    id={resolvedProfile === "bot-home" ? "bot-home" : undefined}
+                    className="workbench-right-rail-inner"
+                    data-slot="right-rail-host"
+                  >
+                    {rightRail}
+                  </div>
                 </div>
-              </div>
-            )}
-            {hasSidebar && leftAnchor && (
-              <div className="workbench-anchor workbench-anchor-left" data-slot="shell-left-anchor">
-                {leftAnchor}
-              </div>
-            )}
-            {hasSidebar && rightAnchor && (
-              <div
-                className="workbench-anchor workbench-anchor-right"
-                data-slot="shell-right-anchor"
-              >
-                {rightAnchor}
-              </div>
-            )}
-          </div>
-        </RightRailHostContext>
+              )}
+              {hasSidebar && leftAnchor && (
+                <div
+                  className="workbench-anchor workbench-anchor-left"
+                  data-slot="shell-left-anchor"
+                >
+                  {leftAnchor}
+                </div>
+              )}
+              {hasSidebar && rightAnchor && (
+                <div
+                  className="workbench-anchor workbench-anchor-right"
+                  data-slot="shell-right-anchor"
+                >
+                  {rightAnchor}
+                </div>
+              )}
+            </div>
+          </RightRailHostContext>
+        </RightRailHostBridgeContext>
       </DeskShellElementContext>
     </ShellMotionContext>
   );

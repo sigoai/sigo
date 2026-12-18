@@ -17,13 +17,13 @@ import {
   cn,
   toast,
 } from "../../ui/index.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
 import {
   BOT_HOME_BAR_TITLE_CLASS,
   BotHomeCardBar,
   BotHomeCardBody,
 } from "../bots/bot-home-card.tsx";
 import { BOT_SETTINGS_TEXT_ACTION_CLASS } from "../bots/bot-settings-section.tsx";
-import { useNow } from "../workbench/use-now.ts";
 import { SkillDetailSurface, type SkillDraft } from "./skill-detail-surface.tsx";
 import { useBotSkills, useSkillDetail } from "./skills-api.ts";
 

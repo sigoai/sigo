@@ -36,6 +36,8 @@ import { readRemoteRefusal, RemoteAccessRefused } from "../environment/remote-re
 import { eraseExplainerDeviceTrust } from "../explainers/explainer-device-trust-storage.ts";
 import { clearExplainerAvailability } from "../explainers/explainer-local-availability.ts";
 import { getBrowserFilesSnapshotCache } from "../files/files-snapshot-idb.ts";
+import { forgetPaletteFavorites } from "../preferences/palette-favorites.ts";
+import { clearPaletteMemory, forgetPaletteOwners } from "../preferences/palette-memory-storage.ts";
 import { eraseLegacyWorkspaceReplicas } from "../tasks/legacy-workspace-replicas.ts";
 import {
   clearAllNewTaskDrafts,
@@ -45,8 +47,6 @@ import {
   clearPendingNewTaskCollabIds,
   removeCachedWorkspace,
 } from "../tasks/task-draft-storage.ts";
-import { forgetPaletteFavorites } from "../workbench/palette-favorites.ts";
-import { clearPaletteMemory, forgetPaletteOwners } from "../workbench/palette-memory-storage.ts";
 import { eraseWebOfflineSnapshots } from "./offline-snapshot-db.ts";
 
 const LEGACY_KEY_PREFIX = "sigo:snapshot-key:";

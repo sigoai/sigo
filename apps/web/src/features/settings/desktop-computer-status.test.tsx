@@ -10,7 +10,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
 
-import type { DesktopUpdateSnapshot, DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import type { DesktopUpdateSnapshot, DesktopWorkbench } from "../host/host-bridge.ts";
 import { DesktopComputerStatus, OfflineComputerSettings } from "./desktop-computer-status.tsx";
 
 interface Degraded {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { readAccountBearerToken } from "./account-api.ts";
 
 // Shared Account credential lookup for Web, Desktop host surfaces, and Electron Desktop (SIGO-647, SIGO-1044):
