@@ -1,7 +1,12 @@
 import type { DocumentBacklinkItem } from "@sigo/documents/contract";
 import { listDocumentBacklinks, useWorkspaceDocuments } from "@sigo/documents/headless";
 import { queryKeys } from "@sigo/state/react";
-import type { TaskStatusCategory, TaskStatusRow } from "@sigo/tasks/contract";
+import {
+  resolveTaskStatus,
+  taskStatusColorSchema,
+  type TaskStatusCategory,
+  type TaskStatusColor,
+} from "@sigo/tasks/contract";
 import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import {
   projectsCollectionDescriptor,
@@ -37,9 +42,9 @@ function asTaskCategory(raw: string | null | undefined): TaskStatusCategory {
   return "unstarted";
 }
 
-function asTaskAnchor(raw: string | null | undefined): TaskStatusRow["anchor"] {
-  if (raw === "in_review" || raw === "changes_requested") return raw;
-  return null;
+function asTaskColor(raw: string | null | undefined): TaskStatusColor {
+  const parsed = taskStatusColorSchema.safeParse(raw);
+  return parsed.success ? parsed.data : "label-gray";
 }
 
 function kindLabel(sourceType: DocumentBacklinkItem["sourceType"]): string {
@@ -143,7 +148,9 @@ function DocumentBacklinksLoaded({
         {visibleItems.map((item) => {
           const liveDoc = item.sourceType === "document" ? docById.get(item.sourceId) : undefined;
           const liveTask = item.sourceType === "task" ? taskById.get(item.sourceId) : undefined;
-          const liveStatus = liveTask ? statusById.get(liveTask.statusId) : undefined;
+          const liveStatus = liveTask
+            ? resolveTaskStatus(liveTask.statusId, statusById)
+            : undefined;
           const liveProject =
             item.sourceType === "project" ? projectById.get(item.sourceId) : undefined;
 
@@ -194,9 +201,10 @@ function DocumentBacklinksLoaded({
                   status={
                     liveStatus ?? {
                       category: asTaskCategory(item.statusCategory),
-                      anchor: asTaskAnchor(item.statusAnchor),
+                      color: asTaskColor(item.statusColor),
                     }
                   }
+                  statuses={statusesQuery.items}
                   className="size-4"
                 />
               ) : item.sourceType === "project" ? (

@@ -41,8 +41,8 @@ import {
 import {
   TASK_NUMBER_COUNTER,
   ensureStatusesPresent,
-  readDefaultStatusId,
   readStatusById,
+  readTaskStatusRoleStatusId,
   readStoredTask,
   toTaskRow,
   type StoredTaskRow,
@@ -97,7 +97,10 @@ export function createTask(
       : resolveTaskParentRecovery(ctx, requestedParent, input.parentRecovery);
   const parentTaskId = recovery ? null : requestedParent;
 
-  const statusId = input.statusId ?? readDefaultStatusId(ctx.tx);
+  const statusId = input.statusId ?? readTaskStatusRoleStatusId(ctx.tx, "new_task");
+  if (statusId === null) {
+    throw new WorkspaceStoreError("INVALID_MUTATION", "No Task status holds the new_task role.");
+  }
   const status = readStatusById(ctx.tx, statusId);
   if (!status) {
     throw new WorkspaceStoreError("INVALID_MUTATION", `Unknown Task status: ${statusId}`);
@@ -292,7 +295,7 @@ export function applyTaskUpdate(
     });
   }
   if (nextStatusId !== existing.status_id) {
-    const acceptedManually = nextStatusRow?.anchor === "accepted";
+    const acceptedManually = nextStatusRow?.category === "completed";
     events.push({
       kind: "status_changed",
       fromValue: existing.status_id,

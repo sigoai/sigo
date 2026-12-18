@@ -2,7 +2,6 @@ import type { SqliteExecutor } from "@sigo/sqlite-store";
 import { z } from "zod";
 
 import {
-  DEFAULT_NEW_TASK_STATUS_ID,
   DEFAULT_TASK_STATUSES,
   sortTaskStatusRoles,
   taskStatusAnchorFromRoles,
@@ -130,10 +129,6 @@ export function readTaskStatusRoleStatusId(
   return raw && typeof raw["statusId"] === "string" ? raw["statusId"] : null;
 }
 
-export function readDefaultStatusId(tx: SqliteExecutor): string {
-  return readTaskStatusRoleStatusId(tx, "new_task") ?? DEFAULT_NEW_TASK_STATUS_ID;
-}
-
 export function seedDefaultStatuses(tx: SqliteExecutor, now: number): void {
   for (const status of DEFAULT_TASK_STATUSES) {
     tx.run(
@@ -148,8 +143,8 @@ export function seedDefaultStatuses(tx: SqliteExecutor, now: number): void {
       status.color,
       status.category,
       status.position,
-      status.anchor,
-      status.isDefault ? 1 : 0,
+      taskStatusAnchorFromRoles(status.roles),
+      taskStatusIsDefaultFromRoles(status.roles) ? 1 : 0,
       status.mergedIntoId,
       status.deletedAt,
       status.createdBy,

@@ -81,7 +81,7 @@ export function TaskKanbanCard({
                 aria-label={`Status: ${status.name}`}
                 className="relative z-10 grid size-5 flex-none cursor-pointer place-items-center rounded-inner border-0 bg-transparent p-0 outline-none hover:bg-fill-regular focus-visible:ring-2 focus-visible:ring-line-focus"
               >
-                <TaskStatusGlyph status={status} size="sm" />
+                <TaskStatusGlyph status={status} statuses={statuses} size="sm" />
               </button>
             }
           />
@@ -131,6 +131,7 @@ export function TaskKanbanCard({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 empty:hidden">
         <SubTaskProgressChip
           progress={progress}
+          statuses={statuses}
           appearance="plain"
           readOnly={!canMutate}
           className="relative z-10"

@@ -6,7 +6,7 @@ import {
 } from "@sigo/workspaces/contract";
 import { z } from "zod";
 
-import { taskStatusRowSchema, type TaskStatusRow } from "../domain/statuses.ts";
+import { resolveTaskStatus, taskStatusRowSchema, type TaskStatusRow } from "../domain/statuses.ts";
 import { taskCommentSchema, taskIdSchema, taskRowSchema, type TaskRow } from "./tasks.ts";
 
 export const getTaskContextInputSchema: z.ZodType<{
@@ -75,11 +75,11 @@ export function taskProjectProgress(
   tasks: readonly Pick<TaskRow, "projectId" | "statusId" | "deletedAt">[],
   statuses: readonly TaskStatusRow[],
 ): ProjectProgress {
-  const categories = new Map(statuses.map(({ id, category }) => [id, category]));
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
   return calculateProjectProgress(
     tasks
       .filter((task) => task.projectId === projectId && task.deletedAt === null)
-      .map((task) => categories.get(task.statusId) ?? "unstarted"),
+      .map((task) => resolveTaskStatus(task.statusId, statusById)?.category ?? "unstarted"),
   );
 }
 

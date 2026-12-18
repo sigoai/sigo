@@ -1,6 +1,7 @@
 import {
   TASK_PRIORITY_LABELS,
   classifyTaskDueDate,
+  resolveTaskStatus,
   shouldShowDueDateInRow,
   type SubTaskProgress,
   type TaskRow,
@@ -56,7 +57,8 @@ export function SubTaskRow({
     message: string,
   ) => void;
 }) {
-  const status = statuses.find(({ id }) => id === task.statusId);
+  const statusById = new Map(statuses.map((status) => [status.id, status]));
+  const status = resolveTaskStatus(task.statusId, statusById);
   const name = members.find(({ accountId }) => accountId === task.ownerId)?.name;
   const identifier = task.identifier ?? "New";
   const taskRef = task.identifier ?? task.title;
@@ -128,7 +130,7 @@ export function SubTaskRow({
           statuses={statuses}
           onChange={(statusId) => {
             if (statusId === task.statusId) return;
-            const label = statuses.find(({ id }) => id === statusId)?.name ?? statusId;
+            const label = resolveTaskStatus(statusId, statusById)?.name ?? statusId;
             onUpdate(task, { statusId }, `${taskRef} moved to ${label}`);
           }}
           trigger={
@@ -138,7 +140,7 @@ export function SubTaskRow({
               title={statusLabel}
               className={propertyButton}
             >
-              <TaskStatusGlyph status={status} />
+              <TaskStatusGlyph status={status} statuses={statuses} />
             </button>
           }
         />
@@ -149,7 +151,7 @@ export function SubTaskRow({
           aria-label={statusLabel}
           title={statusLabel}
         >
-          <TaskStatusGlyph status={status} />
+          <TaskStatusGlyph status={status} statuses={statuses} />
         </span>
       )}
       <span className="flex-none text-fg-subtle tabular-nums">{identifier}</span>
@@ -167,7 +169,7 @@ export function SubTaskRow({
       >
         {task.title}
       </button>
-      <SubTaskProgressChip progress={progress} />
+      <SubTaskProgressChip progress={progress} statuses={statuses} />
       {hasDueDate && task.dueDate !== null && (
         <span
           title="Due date"

@@ -1,7 +1,7 @@
 import type { CollabMentionKind } from "@sigo/collab/schema";
 import type { WorkspaceDocumentListItem } from "@sigo/documents/contract";
 import type { ExplainerMention } from "@sigo/explainers/contract";
-import type { TaskRow, TaskStatusRow } from "@sigo/tasks/contract";
+import { resolveTaskStatus, type TaskRow, type TaskStatusRow } from "@sigo/tasks/contract";
 import {
   PROJECT_STATUS_LABELS,
   type WorkspaceMember,
@@ -40,7 +40,7 @@ export interface MentionPickerItem {
   readonly meta: string;
   readonly explainer?: ExplainerMention;
   readonly avatarLetter?: string | undefined;
-  readonly taskStatus?: Pick<TaskStatusRow, "category" | "anchor"> | undefined;
+  readonly taskStatus?: TaskStatusRow | undefined;
   readonly documentIcon?: string | null | undefined;
 }
 
@@ -144,7 +144,7 @@ export function buildMentionPickerItems(input: {
   count = 0;
   for (const task of input.tasks) {
     if (count >= limit) break;
-    const status = statusById.get(task.statusId);
+    const status = resolveTaskStatus(task.statusId, statusById);
     const identifier = task.identifier ?? "";
     const fullLabel = identifier ? `${identifier} ${task.title}` : task.title;
     const meta = status?.name ?? "";

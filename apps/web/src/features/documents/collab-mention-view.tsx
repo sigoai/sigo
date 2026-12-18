@@ -1,5 +1,6 @@
 import { normalizeCollabMentionKind, type CollabMentionKind } from "@sigo/collab/schema";
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
+import { resolveTaskStatus } from "@sigo/tasks/contract";
 import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import {
   projectsCollectionDescriptor,
@@ -187,7 +188,10 @@ function LiveMentionChip({
       );
     }
     const status = task
-      ? statusesQuery.items.find((entry) => entry.id === task.statusId)
+      ? resolveTaskStatus(
+          task.statusId,
+          new Map(statusesQuery.items.map((entry) => [entry.id, entry])),
+        )
       : undefined;
     const label = task
       ? task.identifier
@@ -213,7 +217,7 @@ function LiveMentionChip({
           }}
           className="sigo-mention-chip"
         >
-          <TaskStatusGlyph size="sm" status={status} />
+          <TaskStatusGlyph size="sm" status={status} statuses={statusesQuery.items} />
           <span>{label}</span>
           {status && <span className="sigo-mention-chip-meta">{status.name}</span>}
         </button>

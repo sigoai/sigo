@@ -3,12 +3,21 @@ import { WORKSPACE_STORE_KERNEL_MIGRATIONS, WorkspaceStoreKernel } from "@sigo/w
 import { describe, expect, it } from "vitest";
 
 import {
+  CREATE_TASK_MUTATION,
   DEFAULT_TASK_STATUSES,
+  LIST_TASK_EVENTS_QUERY,
+  MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
   TASK_STATUSES_COLLECTION,
   TASKS_COLLECTION,
   TASK_STATUS_ROLES,
   TASK_STATUS_ROLE_CATEGORIES,
+  UPDATE_TASK_MUTATION,
+  createTaskResultSchema,
+  findTaskStatusByRole,
   isTaskStatusRoleAllowedInCategory,
+  listTaskEventsResultSchema,
+  taskStatusAnchorFromRoles,
+  taskStatusIsDefaultFromRoles,
   taskStatusRowSchema,
   type TaskStatusRow,
 } from "./contract.ts";
@@ -121,18 +130,18 @@ describe("Task status storage model", () => {
           name: status.name,
           category: status.category,
           position: status.position,
-          anchor: status.anchor,
-          is_default: status.isDefault ? 1 : 0,
-          created_at: 100,
+          legacyAnchor: taskStatusAnchorFromRoles(status.roles),
+          legacyDefault: taskStatusIsDefaultFromRoles(status.roles) ? 1 : 0,
+          createdAt: 100,
         })),
         {
           id: "status_qa",
           name: "  ＱＡ   Review ",
           category: "started",
           position: 3,
-          anchor: null,
-          is_default: 0,
-          created_at: 200,
+          legacyAnchor: null,
+          legacyDefault: 0,
+          createdAt: 200,
         },
       ];
       for (const row of legacyRows) {
@@ -143,9 +152,9 @@ describe("Task status storage model", () => {
           row.name,
           row.category,
           row.position,
-          row.anchor,
-          row.is_default,
-          row.created_at,
+          row.legacyAnchor,
+          row.legacyDefault,
+          row.createdAt,
         );
       }
       store.run(
@@ -191,21 +200,17 @@ describe("Task status storage model", () => {
       });
       expect(statusById.get("status_in_progress")).toMatchObject({
         color: "label-yellow",
-        anchor: "in_progress",
-        isDefault: false,
+        roles: ["work_started"],
         mergedIntoId: null,
         deletedAt: null,
         createdAt: 100,
       });
       expect(statusById.get("status_planned")).toMatchObject({
         color: "label-gray",
-        anchor: null,
-        isDefault: true,
         roles: ["new_task"],
       });
       expect(statusById.get("status_accepted")).toMatchObject({
         color: "label-green",
-        anchor: "accepted",
         roles: ["accepted"],
       });
       expect(statusById.get("status_canceled")).toMatchObject({ color: "label-gray" });
@@ -213,8 +218,6 @@ describe("Task status storage model", () => {
         nameKey: "qa review",
         color: "label-gray",
         roles: [],
-        anchor: null,
-        isDefault: false,
         description: "",
         createdAt: 200,
         updatedAt: 200,
@@ -264,6 +267,162 @@ describe("Task status storage model", () => {
       ).toEqual([]);
     } finally {
       store.close();
+    }
+  });
+
+  it("routes new Tasks and completed acceptance by role when status ids and names change", async () => {
+    const h = createHarness();
+    try {
+      await h.kernel.applyRosterSnapshot(
+        {
+          workspaceId: "ws-1",
+          workspaceKey: "PAY",
+          rosterVersion: 1,
+          deletedAt: null,
+          members: [{ accountId: "owner-1", role: "owner", name: "Ada" }],
+        },
+        { init: true },
+      );
+      const customStatuses = [
+        {
+          id: "status_todo",
+          name: "Todo",
+          nameKey: "todo",
+          color: "label-teal",
+          category: "unstarted",
+          position: 0,
+          roles: ["new_task"],
+        },
+        {
+          id: "status_doing",
+          name: "Doing",
+          nameKey: "doing",
+          color: "label-yellow",
+          category: "started",
+          position: 0,
+          roles: ["work_started"],
+        },
+        {
+          id: "status_shipped",
+          name: "Done",
+          nameKey: "done",
+          color: "label-green",
+          category: "completed",
+          position: 0,
+          roles: ["accepted"],
+        },
+        {
+          id: "status_wontfix",
+          name: "Stopped",
+          nameKey: "stopped",
+          color: "label-red",
+          category: "canceled",
+          position: 0,
+          roles: ["canceled"],
+        },
+        {
+          id: "status_same",
+          name: "Same work",
+          nameKey: "same work",
+          color: "label-orange",
+          category: "canceled",
+          position: 1,
+          roles: ["duplicate"],
+        },
+        {
+          id: "status_archived_done",
+          name: "Archived done",
+          nameKey: "archived done",
+          color: "label-violet",
+          category: "completed",
+          position: 1,
+          roles: [],
+        },
+      ] as const;
+      for (const status of customStatuses) {
+        h.store.run(
+          `INSERT INTO task_statuses (
+             id, name, name_key, description, color, category, position,
+             anchor, is_default, merged_into_id, deleted_at, created_by, updated_by,
+             created_at, updated_at
+           ) VALUES (?, ?, ?, '', ?, ?, ?, NULL, 0, NULL, NULL, '', '', 0, 0)`,
+          status.id,
+          status.name,
+          status.nameKey,
+          status.color,
+          status.category,
+          status.position,
+        );
+        for (const role of status.roles) {
+          h.store.run("UPDATE task_status_roles SET status_id = ? WHERE role = ?", status.id, role);
+        }
+      }
+
+      const created = createTaskResultSchema.parse(
+        (
+          await h.kernel.executeMutation({
+            accountId: "owner-1",
+            mutationId: "m-new",
+            type: CREATE_TASK_MUTATION,
+            payload: { id: "task-new", title: "New work" },
+          })
+        ).result,
+      );
+      expect(created.task.statusId).toBe("status_todo");
+
+      const pull = await h.kernel.pull({ accountId: "owner-1", sinceSeq: 0 });
+      if (pull.mode !== "snapshot") throw new Error("Expected snapshot");
+      const statuses = (
+        pull.collections.find((collection) => collection.collection === TASK_STATUSES_COLLECTION)
+          ?.items ?? []
+      ).map((raw) => taskStatusRowSchema.parse(raw));
+      expect(findTaskStatusByRole(statuses, "canceled")?.id).toBe("status_wontfix");
+      expect(findTaskStatusByRole(statuses, "duplicate")?.id).toBe("status_same");
+      expect(findTaskStatusByRole(statuses, "accepted")?.id).toBe("status_shipped");
+      expect(findTaskStatusByRole(statuses, "new_task")?.id).toBe("status_todo");
+      expect(findTaskStatusByRole(statuses, "work_started")?.id).toBe("status_doing");
+
+      // A manual move into any Completed status records the acceptance note, not just Accepted.
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-done",
+        type: UPDATE_TASK_MUTATION,
+        payload: { id: "task-new", statusId: "status_shipped" },
+      });
+      const events = listTaskEventsResultSchema.parse(
+        await h.kernel.query({
+          accountId: "owner-1",
+          type: LIST_TASK_EVENTS_QUERY,
+          payload: { taskId: "task-new" },
+        }),
+      ).events;
+      expect(events.at(-1)).toMatchObject({
+        kind: "status_changed",
+        fromValue: "status_todo",
+        toValue: "status_shipped",
+        note: MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
+      });
+
+      await h.kernel.executeMutation({
+        accountId: "owner-1",
+        mutationId: "m-archived-done",
+        type: UPDATE_TASK_MUTATION,
+        payload: { id: "task-new", statusId: "status_archived_done" },
+      });
+      const archivedEvents = listTaskEventsResultSchema.parse(
+        await h.kernel.query({
+          accountId: "owner-1",
+          type: LIST_TASK_EVENTS_QUERY,
+          payload: { taskId: "task-new" },
+        }),
+      ).events;
+      expect(archivedEvents.at(-1)).toMatchObject({
+        kind: "status_changed",
+        toValue: "status_archived_done",
+        note: MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
+      });
+    } finally {
+      h.store.close();
     }
   });
 });

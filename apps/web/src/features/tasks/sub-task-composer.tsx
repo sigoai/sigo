@@ -1,5 +1,7 @@
 import {
   MAX_CREATE_TASK_BATCH_SIZE,
+  findTaskStatusByRole,
+  resolveTaskStatus,
   taskTitleSchema,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
@@ -104,7 +106,7 @@ export function SubTaskComposer({
         ...draft,
         title: "",
         description: "",
-        statusId: statuses.find((status) => status.isDefault)?.id ?? draft.statusId,
+        statusId: findTaskStatusByRole(statuses, "new_task")?.id ?? draft.statusId,
         dueDate: null,
       });
       inputRef.current?.focus();
@@ -173,7 +175,13 @@ export function SubTaskComposer({
         </>
       ) : (
         <div className="flex min-w-0 items-center gap-2">
-          <TaskStatusGlyph status={statuses.find(({ id }) => id === draft.statusId)} />
+          <TaskStatusGlyph
+            status={resolveTaskStatus(
+              draft.statusId,
+              new Map(statuses.map((status) => [status.id, status])),
+            )}
+            statuses={statuses}
+          />
           <input
             ref={inputRef}
             type="text"

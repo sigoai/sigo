@@ -1,5 +1,5 @@
 import { createWorkspaceDocumentListItem } from "@sigo/documents/contract";
-import { DEFAULT_TASK_STATUSES, type TaskRow } from "@sigo/tasks/contract";
+import { DEFAULT_TASK_STATUSES, type TaskRow, type TaskStatusRow } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -207,6 +207,61 @@ describe("DocumentMentionMenu (SIGO-799, DeskWorkspaceDocuments mention)", () =>
         meta: "Only you",
       },
     ]);
+  });
+
+  it("resolves a merged Task status to the live status and renders its own color", () => {
+    const doing: TaskStatusRow = {
+      ...DEFAULT_TASK_STATUSES[2]!,
+      id: "status_doing",
+      name: "Doing",
+      nameKey: "doing",
+      color: "label-teal",
+      roles: ["work_started"],
+    };
+    const statuses: readonly TaskStatusRow[] = [
+      ...DEFAULT_TASK_STATUSES.filter((status) => !status.roles.includes("work_started")),
+      doing,
+      {
+        ...doing,
+        id: "status_old_doing",
+        name: "Old doing",
+        nameKey: "old doing",
+        color: "label-red",
+        roles: [],
+        mergedIntoId: "status_doing",
+        deletedAt: NOW,
+      },
+    ];
+    const items = buildMentionPickerItems({
+      query: "",
+      members: [],
+      tasks: [{ ...sampleTasks[0]!, statusId: "status_old_doing" }],
+      statuses,
+      documents: [],
+      projects: [],
+    });
+    expect(items).toMatchObject([
+      {
+        kind: "task",
+        meta: "Doing",
+        taskStatus: { id: "status_doing", name: "Doing", color: "label-teal" },
+      },
+    ]);
+    const { container } = render(
+      <DocumentMentionMenu
+        items={items}
+        statuses={statuses}
+        selectedIndex={0}
+        onSelectIndex={vi.fn()}
+        onSelectItem={vi.fn()}
+      />,
+    );
+    const glyph = container.querySelector('[data-slot="task-status-glyph"]');
+    expect(glyph).toHaveAttribute("data-category", "started");
+    expect(glyph).toHaveStyle({ color: "var(--label-teal)" });
+    expect(screen.getByRole("option", { name: /PAY-41 Safari pay button/ })).toHaveTextContent(
+      "Doing",
+    );
   });
 
   it("renders accessible listbox options and invokes hover/selection callbacks", () => {

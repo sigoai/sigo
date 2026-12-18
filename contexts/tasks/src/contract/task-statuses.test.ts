@@ -4,7 +4,6 @@ import resolutionFixture from "../../fixtures/resolve-task-statuses.json";
 import {
   TASK_STATUS_ROLES,
   resolveTaskStatus,
-  taskStatusAnchorFromRoles,
   taskStatusNameKey,
   taskStatusRowSchema,
   taskStatusRolesFromLegacy,
@@ -17,8 +16,8 @@ describe("Task statuses", () => {
     for (const raw of resolutionFixture.statuses) {
       const status = taskStatusRowSchema.parse(raw);
       statuses.set(status.id, status);
-      expect(status.anchor).toBe(taskStatusAnchorFromRoles(status.roles));
-      expect(status.isDefault).toBe(status.roles.includes("new_task"));
+      expect(status.nameKey).toBe(taskStatusNameKey(status.name));
+      expect(new Set(status.roles).size).toBe(status.roles.length);
     }
     for (const { statusId, resolvedId } of resolutionFixture.cases) {
       expect(resolveTaskStatus(statusId, statuses)?.id ?? null).toEqual(resolvedId);

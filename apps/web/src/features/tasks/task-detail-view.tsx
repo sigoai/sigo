@@ -1,5 +1,7 @@
 import {
+  findTaskStatusByRole,
   indexLiveTaskChildren,
+  resolveTaskStatus,
   TASK_PRIORITY_LABELS,
   selectSubTaskProgress,
   type TaskPriority,
@@ -148,15 +150,15 @@ export function TaskDetailView({
       ? `${workspaceKey}-${String(task.number)}`
       : (task.identifier ?? `${workspaceKey}-${String(task.number)}`);
 
-  const currentStatus = statusById.get(task.statusId);
-  const canceledStatus = statuses.find((status) => status.anchor === "canceled");
+  const currentStatus = resolveTaskStatus(task.statusId, statusById);
+  const canceledStatus = findTaskStatusByRole(statuses, "canceled");
   const canCancelTask =
     canMutate && canceledStatus !== undefined && currentStatus?.category !== "canceled";
 
   function handleChangeStatus(statusId: string) {
     setActivePicker(null);
     if (!canMutate || statusId === task.statusId) return;
-    const statusName = statusById.get(statusId)?.name ?? statusId;
+    const statusName = resolveTaskStatus(statusId, statusById)?.name ?? statusId;
     updateTask(task, { statusId }, `${refLabel} moved to ${statusName}`);
   }
 

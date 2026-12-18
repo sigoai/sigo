@@ -1,5 +1,6 @@
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import type { ExplainerMention } from "@sigo/explainers/contract";
+import type { TaskStatusRow } from "@sigo/tasks/contract";
 import { useWorkspaceTasks, useWorkspaceTaskStatuses } from "@sigo/tasks/headless";
 import {
   projectsCollectionDescriptor,
@@ -52,6 +53,7 @@ export interface DocumentMentionMenuProps {
   readonly onSelectIndex: (index: number) => void;
   readonly onSelectItem: (item: MentionPickerItem) => void;
   readonly position?: { readonly top: number; readonly left: number } | undefined;
+  readonly statuses?: readonly TaskStatusRow[] | undefined;
 }
 
 export function DocumentMentionMenu({
@@ -60,6 +62,7 @@ export function DocumentMentionMenu({
   onSelectIndex,
   onSelectItem,
   position,
+  statuses,
   explainerAccess,
   workspaceId,
 }: DocumentMentionMenuProps) {
@@ -118,7 +121,7 @@ export function DocumentMentionMenu({
                       {item.avatarLetter}
                     </span>
                   ) : item.kind === "task" ? (
-                    <TaskStatusGlyph status={item.taskStatus} />
+                    <TaskStatusGlyph status={item.taskStatus} statuses={statuses} />
                   ) : item.kind === "explainer" ? (
                     item.explainer && explainerAccess ? (
                       <ExplainerThumbnail
@@ -403,6 +406,7 @@ function ActiveWorkspaceMentionPicker({
       workspaceId={ctx.workspace.id}
       selectedIndex={Math.min(selectedIndex, activeItems.length - 1)}
       position={position}
+      statuses={statusesQuery.items}
       onSelectIndex={(index) => {
         setSelectedIndex(index);
         if (mentionStateRef.current) {

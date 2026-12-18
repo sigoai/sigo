@@ -226,6 +226,42 @@ export function resolveTaskStatus<T extends TaskStatusReference>(
   return undefined;
 }
 
+/** Finds the live status holding a role, following delete-merge aliases when present. */
+export function findTaskStatusByRole(
+  statuses: Iterable<TaskStatusRow>,
+  role: TaskStatusRole,
+): TaskStatusRow | undefined {
+  const statusById = new Map<string, TaskStatusRow>();
+  for (const status of statuses) statusById.set(status.id, status);
+  for (const status of statusById.values()) {
+    if (!status.roles.includes(role)) continue;
+    return resolveTaskStatus(status.id, statusById);
+  }
+  return undefined;
+}
+
+/** Started status pies grow evenly from one quarter (first) to three quarters (last). */
+export function taskStatusPieFraction(
+  status: Pick<TaskStatusRow, "id" | "category" | "position">,
+  statuses: readonly Pick<
+    TaskStatusRow,
+    "id" | "category" | "position" | "mergedIntoId" | "deletedAt"
+  >[],
+): number {
+  if (status.category === "completed" || status.category === "canceled") return 1;
+  if (status.category !== "started") return 0;
+  const started = statuses
+    .filter(
+      (entry) =>
+        entry.category === "started" && entry.deletedAt === null && entry.mergedIntoId === null,
+    )
+    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+  if (started.length <= 1) return 0.5;
+  const index = started.findIndex((entry) => entry.id === status.id);
+  if (index < 0) return 0.5;
+  return 0.25 + (0.5 * index) / (started.length - 1);
+}
+
 /** Display order of categories in the Task list view (Decision 0073). */
 export const TASK_CATEGORY_LIST_ORDER: readonly TaskStatusCategory[] = [
   "started",

@@ -1,5 +1,6 @@
 import {
-  DEFAULT_NEW_TASK_STATUS_ID,
+  DEFAULT_TASK_STATUSES,
+  findTaskStatusByRole,
   taskDueDateSchema,
   taskPrioritySchema,
 } from "@sigo/tasks/contract";
@@ -38,8 +39,12 @@ export type NewTaskDraft = z.infer<typeof newTaskDraftSchema>;
 
 const workspaceIdListSchema = z.array(z.string().min(1));
 
+function defaultNewTaskStatusId(): string {
+  return findTaskStatusByRole(DEFAULT_TASK_STATUSES, "new_task")?.id ?? "";
+}
+
 export function createBlankNewTaskDraft(
-  defaultStatusId: string = DEFAULT_NEW_TASK_STATUS_ID,
+  defaultStatusId: string = defaultNewTaskStatusId(),
 ): NewTaskDraft {
   return {
     title: "",
@@ -62,7 +67,7 @@ export function newTaskDraftKey(
 
 export function hasNewTaskDraftContent(
   draft: NewTaskDraft,
-  defaultStatusId: string = DEFAULT_NEW_TASK_STATUS_ID,
+  defaultStatusId: string = defaultNewTaskStatusId(),
   initialProjectId: string | null = null,
 ): boolean {
   return (

@@ -1,6 +1,7 @@
 import {
   TASK_PRIORITY_LABELS,
   classifyTaskDueDate,
+  resolveTaskStatus,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
@@ -75,7 +76,9 @@ export function TaskDetailPropertiesSidebar({
   labelControls,
   ...projectProps
 }: TaskDetailPropertiesProps) {
-  const currentStatus = statuses.find((status) => status.id === task.statusId) ?? statuses[0];
+  const currentStatus =
+    resolveTaskStatus(task.statusId, new Map(statuses.map((status) => [status.id, status]))) ??
+    statuses[0];
   const statusLabel = currentStatus?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const ownerMember = task.ownerId
@@ -92,7 +95,7 @@ export function TaskDetailPropertiesSidebar({
   };
 
   const statusValue = (
-    <DetailPropertyValue glyph={<TaskStatusGlyph status={currentStatus} />}>
+    <DetailPropertyValue glyph={<TaskStatusGlyph status={currentStatus} statuses={statuses} />}>
       {statusLabel}
     </DetailPropertyValue>
   );
@@ -273,7 +276,9 @@ export function TaskDetailPropertyChips({
   labelControls,
   ...projectProps
 }: TaskDetailPropertiesProps) {
-  const currentStatus = statuses.find((status) => status.id === task.statusId) ?? statuses[0];
+  const currentStatus =
+    resolveTaskStatus(task.statusId, new Map(statuses.map((status) => [status.id, status]))) ??
+    statuses[0];
   const statusLabel = currentStatus?.name ?? "Planned";
   const priorityLabel = TASK_PRIORITY_LABELS[task.priority];
   const ownerMember = task.ownerId
@@ -341,7 +346,7 @@ export function TaskDetailPropertyChips({
               aria-label={`Status: ${statusLabel}`}
               className={NARROW_CHIP_CLASS}
             >
-              <TaskStatusGlyph status={currentStatus} size="sm" />
+              <TaskStatusGlyph status={currentStatus} statuses={statuses} size="sm" />
               <span className="truncate">{statusLabel}</span>
             </button>
           }

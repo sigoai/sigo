@@ -1,4 +1,4 @@
-import { DEFAULT_TASK_STATUSES } from "@sigo/tasks/contract";
+import { DEFAULT_TASK_STATUSES, type TaskStatusRow } from "@sigo/tasks/contract";
 import {
   createProjectInputSchema,
   createWorkspaceProject,
@@ -25,6 +25,17 @@ const WORKSPACE: Workspace = {
   createdAt: 1000,
   updatedAt: 1000,
 };
+
+function replaceNewTaskStatus(status: TaskStatusRow): TaskStatusRow {
+  if (!status.roles.includes("new_task")) return status;
+  return {
+    ...status,
+    id: "status_todo",
+    name: "Todo",
+    nameKey: "todo",
+    color: "label-teal",
+  };
+}
 
 const MEMBERS: readonly WorkspaceMember[] = [
   {
@@ -261,6 +272,30 @@ describe("NewTaskDialog", () => {
         title: "Assigned task",
         ownerId: "acc-mei",
       }),
+    );
+  });
+  it("uses the status holding the new_task role even after its id and name change", async () => {
+    const user = userEvent.setup();
+    const onCreate = vi.fn();
+    const statuses: readonly TaskStatusRow[] = DEFAULT_TASK_STATUSES.map(replaceNewTaskStatus);
+
+    render(
+      <NewTaskDialog
+        open
+        onOpenChange={vi.fn()}
+        workspace={WORKSPACE}
+        serviceOrigin={origin}
+        statuses={statuses}
+        members={MEMBERS}
+        onCreate={onCreate}
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: "Status: Todo" })).toBeVisible();
+    await user.type(screen.getByRole("textbox", { name: "Title" }), "Role-driven task");
+    await user.click(screen.getByRole("button", { name: /Create Task/ }));
+    expect(onCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Role-driven task", statusId: "status_todo" }),
     );
   });
 });

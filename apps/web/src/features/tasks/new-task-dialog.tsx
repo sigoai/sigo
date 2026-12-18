@@ -1,5 +1,5 @@
 import {
-  DEFAULT_NEW_TASK_STATUS_ID,
+  findTaskStatusByRole,
   type TaskPriority,
   type TaskRow,
   type TaskStatusRow,
@@ -140,8 +140,7 @@ function NewTaskDialogBody({
   initialDraftRestored,
   initialDraftOverride,
 }: NewTaskDialogProps) {
-  const defaultStatusId =
-    statuses.find((status) => status.isDefault)?.id ?? DEFAULT_NEW_TASK_STATUS_ID;
+  const defaultStatusId = findTaskStatusByRole(statuses, "new_task")?.id ?? statuses[0]?.id ?? "";
   const titleRef = useRef<HTMLInputElement>(null);
 
   const [initial] = useState(() =>

@@ -1,4 +1,4 @@
-import { DEFAULT_TASK_STATUSES, type TaskRow } from "@sigo/tasks/contract";
+import { DEFAULT_TASK_STATUSES, resolveTaskStatus, type TaskRow } from "@sigo/tasks/contract";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Ellipsis } from "lucide-react";
 import { useRef, useState, type DragEvent } from "react";
@@ -247,7 +247,7 @@ function LabelColumnCards({
         {(fallback ?? measured).map((item) => {
           const task = column.tasks[item.index];
           if (!task) return null;
-          const status = byStatus.get(task.statusId);
+          const status = resolveTaskStatus(task.statusId, byStatus);
           if (!status) return null;
           return (
             <div

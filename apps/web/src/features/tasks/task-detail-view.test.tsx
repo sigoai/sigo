@@ -9,6 +9,7 @@ import {
   type DeletedTaskInfo,
   type TaskEvent,
   type TaskRow,
+  type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import { openWorkspaceSyncSession, type WorkspaceSyncSession } from "@sigo/workspaces/headless";
@@ -91,9 +92,64 @@ function makeTask(
   };
 }
 
+function roleReplacedStatuses(): readonly TaskStatusRow[] {
+  const statuses: TaskStatusRow[] = DEFAULT_TASK_STATUSES.map((status) => {
+    if (status.roles.includes("new_task")) {
+      return { ...status, id: "status_todo", name: "Todo", nameKey: "todo", color: "label-teal" };
+    }
+    if (status.roles.includes("work_started")) {
+      return {
+        ...status,
+        id: "status_doing",
+        name: "Doing",
+        nameKey: "doing",
+        color: "label-violet",
+      };
+    }
+    if (status.roles.includes("accepted")) {
+      return { ...status, id: "status_shipped", name: "Done", nameKey: "done" };
+    }
+    if (status.roles.includes("canceled")) {
+      return {
+        ...status,
+        id: "status_stopped",
+        name: "Stopped",
+        nameKey: "stopped",
+        color: "label-red",
+      };
+    }
+    if (status.roles.includes("duplicate")) {
+      return {
+        ...status,
+        id: "status_same_work",
+        name: "Same work",
+        nameKey: "same work",
+        color: "label-orange",
+      };
+    }
+    return status;
+  });
+  return [
+    ...statuses,
+    {
+      ...statuses[0]!,
+      id: "status_archived_stage",
+      name: "Archived stage",
+      nameKey: "archived stage",
+      category: "started",
+      position: 8,
+      color: "label-orange",
+      roles: [],
+      mergedIntoId: "status_shipped",
+      deletedAt: NOW,
+    },
+  ];
+}
+
 async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
   readonly role?: WorkspaceRole;
+  readonly statuses?: readonly TaskStatusRow[];
 }): Promise<WorkspaceSyncSession> {
   const session = openWorkspaceSyncSession({
     workspaceId: WORKSPACE.id,
@@ -110,7 +166,7 @@ async function createSeededSession(options: {
         workspaceKey: WORKSPACE.key,
         role: options.role ?? "owner",
         collections: {
-          [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
+          [TASK_STATUSES_COLLECTION]: options.statuses ?? DEFAULT_TASK_STATUSES,
           [TASKS_COLLECTION]: options.tasks,
         },
       }),
@@ -629,6 +685,89 @@ describe("TaskDetailView", () => {
 
     await user.click(screen.getByRole("button", { name: "Close description history" }));
     expect(screen.getByRole("complementary", { name: "Properties" })).toBeVisible();
+  });
+
+  it("cancels into the status holding the canceled role after role holders are renamed", async () => {
+    const task = makeTask({ id: "t-41", title: "Fix Safari pay click", statusId: "status_todo" });
+    const session = await createSeededSession({
+      tasks: [task],
+      statuses: roleReplacedStatuses(),
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+
+    renderDetail({ session, task, eventsOverride: [] });
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    await user.click(screen.getByRole("menuitem", { name: "Cancel Task" }));
+
+    await waitFor(() => {
+      expect(session.getCollection(tasksCollectionDescriptor).get(task.id)?.statusId).toBe(
+        "status_stopped",
+      );
+    });
+    expect(document.querySelector('[data-slot="task-toast"]')).toHaveTextContent(
+      "PAY-41 moved to Stopped",
+    );
+  });
+
+  it("accepts a parent Task into the status holding the accepted role and names it from that status", async () => {
+    const parent = makeTask({ id: "parent", title: "Parent Task", statusId: "status_todo" });
+    const child = makeTask({
+      id: "child",
+      title: "Finished child",
+      number: 42,
+      identifier: "PAY-42",
+      statusId: "status_shipped",
+      parentTaskId: parent.id,
+    });
+    const session = await createSeededSession({
+      tasks: [parent, child],
+      statuses: roleReplacedStatuses(),
+    });
+    sessions.push(session);
+    const user = userEvent.setup();
+
+    renderDetail({ session, task: parent, eventsOverride: [] });
+    const acceptButton = await screen.findByRole("button", { name: "Mark as Done" });
+    await user.click(acceptButton);
+    await waitFor(() => {
+      expect(session.getCollection(tasksCollectionDescriptor).get(parent.id)?.statusId).toBe(
+        "status_shipped",
+      );
+    });
+  });
+
+  it("shows the historical status name for deleted statuses in Activity", async () => {
+    const task = makeTask({
+      id: "t-41",
+      title: "Fix Safari pay click",
+      statusId: "status_shipped",
+    });
+    const session = await createSeededSession({
+      tasks: [task],
+      statuses: roleReplacedStatuses(),
+    });
+    sessions.push(session);
+    renderDetail({
+      session,
+      task,
+      eventsOverride: [
+        {
+          id: "ev-status",
+          taskId: task.id,
+          kind: "status_changed",
+          actorAccountId: "acc-mei",
+          actorName: "Mei",
+          fromValue: "status_archived_stage",
+          toValue: "status_shipped",
+          note: null,
+          createdAt: NOW - 60_000,
+        },
+      ],
+    });
+
+    const activity = screen.getByRole("region", { name: "Activity" });
+    expect(activity).toHaveTextContent("moved from Archived stage to Done");
   });
 });
 

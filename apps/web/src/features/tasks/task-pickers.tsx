@@ -2,6 +2,7 @@ import {
   canBeTaskOwner,
   classifyTaskDueDate,
   formatUtcIsoDate,
+  resolveTaskStatus,
   TASK_PRIORITIES,
   TASK_PRIORITY_LABELS,
   type TaskPriority,
@@ -81,13 +82,17 @@ export function TaskStatusPicker({
   trigger,
   className,
 }: TaskStatusPickerProps) {
-  const current = statuses.find((status) => status.id === value) ?? statuses[0];
+  const current =
+    (value === undefined
+      ? undefined
+      : resolveTaskStatus(value, new Map(statuses.map((status) => [status.id, status])))) ??
+    statuses[0];
   const label = current?.name ?? "Planned";
 
   if (readOnly) {
     return (
       <span className={cn("inline-flex items-center gap-1.5 text-label text-fg", className)}>
-        <TaskStatusGlyph status={current} size="sm" />
+        <TaskStatusGlyph status={current} statuses={statuses} size="sm" />
         <span>{label}</span>
       </span>
     );
@@ -105,7 +110,7 @@ export function TaskStatusPicker({
             aria-label={`Status: ${label}`}
             className={cn(CHIP_TRIGGER_CLASS, className)}
           >
-            <TaskStatusGlyph status={current} size="sm" />
+            <TaskStatusGlyph status={current} statuses={statuses} size="sm" />
             <span>{label}</span>
           </button>
         )}
@@ -119,7 +124,7 @@ export function TaskStatusPicker({
               onSelect={() => onChange(status.id)}
               className="flex items-center gap-2"
             >
-              <TaskStatusGlyph status={status} size="sm" />
+              <TaskStatusGlyph status={status} statuses={statuses} size="sm" />
               <span className="flex-1 truncate">{status.name}</span>
               {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
             </DropdownMenuItem>
