@@ -34,21 +34,21 @@ const g4 = Sigo.env("SIGO_POC_G4") === "1";
 const g4Service = Sigo.env("SIGO_POC_SERVICE") || "https://api.sigo.sh";
 let g4Ready = 0;
 let g4Ws = "";
-const g4Script = `(() => {
+const g4Script = `if (!window.__g4loaded) { window.__g4loaded = document.readyState === "loading" ? "document-start" : "late"; try { (() => {
   const post = (kind, o) => window.nsh && window.nsh.postMessage(JSON.stringify(Object.assign({ kind }, o || {})));
   const svc = ${JSON.stringify(g4Service)};
   const key = "sigo-account:" + new URL(svc).origin;
   const census = async () => {
     let idb = null; try { idb = (await indexedDB.databases()).length; } catch (e) { idb = "err " + e; }
     let cache = null; try { cache = (await caches.keys()).length; } catch (e) { cache = "n/a"; }
-    return { localStorage: localStorage.length, sessionStorage: sessionStorage.length, indexedDB: idb, cacheStorage: cache, hasAccountKey: localStorage.getItem(key) !== null };
+    return { localStorage: localStorage.length, localStorageKeys: Object.keys(localStorage).sort(), sessionStorage: sessionStorage.length, indexedDB: idb, cacheStorage: cache, hasAccountKey: localStorage.getItem(key) !== null };
   };
   const of = window.fetch.bind(window);
   const seen = [];
   window.fetch = async (input, init) => {
     const url = String((input && input.url) || input);
     const r = await of(input, init);
-    try { const u = new URL(url, location.href); if (u.origin === new URL(svc).origin) seen.push((init && init.method ? init.method + " " : "") + u.pathname.replace(/\/[A-Za-z0-9_-]{16,}/g, "/:id") + " " + r.status); } catch {}
+    try { const u = new URL(url, location.href); if (u.origin === new URL(svc).origin) { const hh = (init && init.headers) || (input && input.headers); const auth = !!hh && (typeof hh.get === "function" ? hh.get("authorization") : hh.Authorization || hh.authorization); seen.push((init && init.method ? init.method + " " : "") + (auth ? "[bearer] " : "[no bearer] ") + u.pathname.replace(new RegExp("/[A-Za-z0-9_-]{16,}", "g"), "/:id") + " " + r.status); } } catch {}
     return r;
   };
   window.__g4snap = async () => post("g4-snap", { requests: seen, census: await census(), signInUi: /sign in|continue with/i.test(document.body ? document.body.innerText : ""), title: document.title });
@@ -56,12 +56,11 @@ const g4Script = `(() => {
     let m; try { m = JSON.parse(String(e.data)); } catch { return; }
     if (m.kind === "g4-jwt") {
       const h = { Authorization: "Bearer " + m.token };
-      const shape = (j) => Array.isArray(j) ? "array[" + j.length + "]" : j && typeof j === "object" ? Object.keys(j).sort().join("|") : typeof j;
+      const shape = (j) => j === null ? "null" : Array.isArray(j) ? "array[" + j.length + "]" : typeof j === "object" ? Object.keys(j).sort().join("|") : typeof j;
       const probe = async (path, auth) => { try { const r = await of(svc + path, auth ? { headers: h } : {}); let sh = null; try { sh = shape(await r.json()); } catch {} return { path: m.ws ? path.split(m.ws).join(":id") : path, auth: auth ? "jwt" : "none", status: r.status, shape: sh }; } catch (err) { return { path, status: 0, err: String(err) }; } };
-      const paths = ["/api/auth/get-session", "/v1/workspaces", "/v1/workspaces/tasks/search?q=a", "/v1/workspaces/documents/search?q=a", "/v1/cloud/environments", "/v1/cloud/plan"];
+      const paths = ["/api/auth/get-session", "/v1/workspaces", "/v1/workspaces/tasks/search?q=task", "/v1/workspaces/documents/search?q=doc", "/v1/workspaces/" + m.ws + "/sync/rpc/__poc_probe", "/v1/cloud/usage"];
       const results = [];
-      for (const p of paths) results.push(await probe(p, true));
-      results.push(await probe("/v1/workspaces/tasks/search?q=a", false));
+      for (const p of paths) { results.push(await probe(p, true)); results.push(await probe(p, false)); }
       post("g4-probe", { results });
       localStorage.setItem(key, m.token);
       post("g4-stored", {});
@@ -74,8 +73,10 @@ const g4Script = `(() => {
       setTimeout(() => location.reload(), 500);
     }
   });
-  census().then((c) => post("g4-ready", { census: c }));
-})();`;
+  // The shell calls this after every load (window.nsh is not there yet while this script first runs).
+  let readied = false;
+  window.__g4ready = async () => { if (readied) return; readied = true; post("g4-ready", { census: await census(), injected: window.__g4loaded }); };
+})(); } catch (e) { window.__g4loaded = "error " + e; } }`;
 const g4OnMessage = (data: string) => {
   if (!g4) return;
   if (data.includes('"kind":"g4-ready"')) {
@@ -236,6 +237,11 @@ function App() {
               onLoadStart={() => log("web loadStart")}
               onLoad={() => {
                 log(`web load +${Date.now() - webOpenRequestedAt}ms since open request`);
+                // nsh adds user scripts after the first navigation has started, so the first document may lack them: inject late then.
+                if (g4) setTimeout(() => {
+                  web?.evaluate(g4Script + "; window.__g4ready && window.__g4ready(); String(window.__g4loaded)", { timeout: 5000 })
+                    .then((r) => log(`g4 inject ${String(r.value)}`), (e) => log(`g4 inject failed ${e?.code ?? ""} ${e?.message ?? e}`));
+                }, 500);
                 // Round 2 focus check: the user was editing before switching away.
                 if (Sigo.env("SIGO_POC_WEB_AUTOFOCUS") === "1") web?.injectJavaScript("window.sigoEditor && window.sigoEditor.commands.focus('end')");
                 setTimeout(() => {
@@ -267,6 +273,7 @@ function App() {
 }
 
 log("app start");
+if (g4 && Sigo.env("SIGO_POC_G4_DUMP") === "1") log(`g4 script dump ${JSON.stringify(g4Script)}`);
 const statsEvery = Number(Sigo.env("SIGO_POC_STATS_MS") || "0");
 if (statsEvery > 0)
   setInterval(() => {

@@ -4,7 +4,7 @@
 # the run AND at every sample during it. A NOISY run is kept (attempt directory) and retried, up to
 # TRIES attempts per scenario. Waiting sleeps in STEP_S steps (no busy polling). If no quiet moment
 # has come NOTIFY_AFTER_S after BUILT_AT (epoch s), one hc message is sent (marker file, once only).
-# Usage: round3-quiet-queue.sh [scenario ...]   scenario = "g2:<panes>:<workload>" | "g1:<nsh|ghostty>:<hz>"
+# Usage: round3-quiet-queue.sh [scenario ...]   scenario = "g2:<panes>:<workload>" | "g1:<nsh|ghostty>:<hz>" | "g3"
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 E=$HERE/evidence/round3
@@ -53,16 +53,27 @@ run_g1() {
     echo "=== $(date +%T) g1 $who $hz attempt $a load_before $before"
     QUIET_WAIT_STEPS=1 MAX_LOAD=$MAX "$HERE/scripts/g1.sh" "$dir" "$who" "$hz"
     during=$(max_during "$dir/$who-${hz}hz.meta")
+    if ! grep -q "rc 0" "$dir/$who-${hz}hz.meta" || [ ! -s "$dir/$who-${hz}hz.json" ]; then
+      echo "ABORTED $who-${hz}hz a$a (harness rc != 0, e.g. foreground lost)" >> "$E/g1/verdicts.txt"; mv "$dir" "$dir-aborted-$(date +%s)"; continue
+    fi
     echo "=== $(date +%T) g1 $who $hz attempt $a load_during_max $during"
     awk -v b="$before" -v d="${during:-99}" -v m="$MAX" 'BEGIN{exit !(b<=m && d<=m)}' && { echo "QUIET $who-${hz}hz a$a" >> "$E/g1/verdicts.txt"; return; }
     echo "NOISY $who-${hz}hz a$a (before $before, during max $during)" >> "$E/g1/verdicts.txt"
   done
 }
-mkdir -p "$E/gate2" "$E/g1"
-DEFAULT=(g2:12:cjk g2:12:seq g2:12:mixed g2:12:htop g2:12:idle g2:4:cjk g2:4:seq g2:4:htop g2:4:mixed g2:4:idle g1:nsh:120 g1:ghostty:120)
+run_g3() {
+  local a
+  for a in $(seq 1 "$TRIES"); do
+    quiet
+    if "$HERE/scripts/g3-ime.sh" "$E/ime" "a$a"; then echo "PASS a$a" >> "$E/ime/verdicts.txt"; return; fi
+    echo "RETRY a$a $(tail -2 "$E/ime/a$a.log" | head -1)" >> "$E/ime/verdicts.txt"
+  done
+}
+mkdir -p "$E/gate2" "$E/g1" "$E/ime"
+DEFAULT=(g2:12:cjk g2:12:seq g2:12:mixed g2:12:htop g2:12:idle g2:4:cjk g2:4:seq g2:4:htop g2:4:mixed g2:4:idle g1:nsh:120 g1:ghostty:120 g3)
 for s in "${@:-${DEFAULT[@]}}"; do
   IFS=: read -r kind a b <<< "$s"
-  case $kind in g2) run_g2 "$a" "$b" ;; g1) run_g1 "$a" "$b" ;; esac
+  case $kind in g2) run_g2 "$a" "$b" ;; g1) run_g1 "$a" "$b" ;; g3) run_g3 ;; esac
 done
 for d in "$E"/gate2/a*; do python3 "$HERE/scripts/gate2-summary.py" "$d" > "$d/summary.md"; done
 echo "=== queue done $(date +%T)"
