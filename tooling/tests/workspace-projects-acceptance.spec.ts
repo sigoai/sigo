@@ -159,7 +159,7 @@ async function verifyOfflineQueue(owner: Page, member: Page, fixture: ProjectAcc
 async function changeTaskStatus(page: Page, from: string, to: string) {
   await page.getByRole("link", { name: new RegExp(taskTitle) }).click();
   await page.getByRole("button", { name: `Status: ${from}`, exact: true }).click();
-  await page.getByRole("menuitem", { name: to, exact: true }).click();
+  await page.getByRole("option", { name: to, exact: true }).click();
   await expect(page.getByRole("button", { name: `Status: ${to}`, exact: true })).toBeVisible();
   await page
     .getByRole("navigation", { name: "Breadcrumb" })

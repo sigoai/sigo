@@ -231,7 +231,7 @@ test.describe("Workspace Tasks: detail view, links, Deleted Task page, Guest, an
       await expect(page.getByRole("dialog")).toHaveCount(0);
 
       await page.keyboard.press("s");
-      await page.getByRole("menuitem", { name: "Accepted" }).click();
+      await page.getByRole("option", { name: "Accepted" }).click();
       await expect(page.locator('[data-slot="task-toast"]')).toContainText(
         "PAY-1 moved to Accepted",
       );
@@ -756,11 +756,11 @@ async function verifyInlineSubTasks(browser: Browser, platform: ProjectPlatform)
       row("Checkout test matrix").getByRole("button", { name: "Owner: Unassigned" }),
     ).toBeVisible();
     await row("Checkout test matrix").getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("menuitem", { name: "Accepted" }).click();
+    await page.getByRole("option", { name: "Accepted" }).click();
     await row("Check the Apple Pay sheet").getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("menuitem", { name: "In review" }).click();
+    await page.getByRole("option", { name: "In review" }).click();
     await row("Explain pop-up blocking").getByRole("button", { name: "Status: Planned" }).click();
-    await page.getByRole("menuitem", { name: "Canceled", exact: true }).click();
+    await page.getByRole("option", { name: "Canceled", exact: true }).click();
     const progress = section.getByRole("button", { name: "1/2 sub-tasks completed" });
     await progress.hover();
     await expect(page.getByRole("tooltip")).toContainText("In review");

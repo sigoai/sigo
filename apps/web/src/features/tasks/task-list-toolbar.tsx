@@ -1,6 +1,5 @@
 import {
   canBeTaskOwner,
-  resolveTaskStatus,
   TASK_PRIORITIES,
   TASK_PRIORITY_LABELS,
   type SubTaskDisplayMode,
@@ -11,7 +10,7 @@ import {
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember, WorkspaceProject } from "@sigo/workspaces/contract";
 import { Check, Columns3, List, ListFilter } from "lucide-react";
-import { useRef } from "react";
+import { Fragment, useRef, useState } from "react";
 
 import {
   cn,
@@ -26,11 +25,12 @@ import {
 } from "../../ui/index.ts";
 import { TaskDisplayMenu } from "./task-display-menu.tsx";
 import { TaskFilterButton, type FilterChoice } from "./task-filter-button.tsx";
-import { TaskOwnerAvatar, TaskPriorityIcon, TaskStatusGlyph } from "./task-glyphs.tsx";
+import { TaskOwnerAvatar, TaskPriorityIcon } from "./task-glyphs.tsx";
 import { TaskLabelFilterButton, type TaskLabelFilterOptions } from "./task-label-filter.tsx";
 import { type TaskGrouping } from "./task-label-grouping.ts";
 import { DUE_DATE_OPTIONS, FILTER_CHIP_CLASS, toggleInArray } from "./task-list-filters.ts";
 import { TaskProjectOptions } from "./task-project-picker.tsx";
+import { TaskStatusFilterButton } from "./task-status-filter.tsx";
 
 export { hasActiveTaskFilters } from "./task-list-filters.ts";
 
@@ -43,6 +43,7 @@ export interface TaskListToolbarProps {
   readonly filters: TaskListFilters;
   readonly onFiltersChange: (filters: TaskListFilters) => void;
   readonly statuses: readonly TaskStatusRow[];
+  readonly statusCounts?: ReadonlyMap<string, number> | undefined;
   readonly members: readonly WorkspaceMember[];
   readonly openCount: number;
   readonly projects: readonly WorkspaceProject[];
@@ -66,6 +67,7 @@ export function TaskListToolbar({
   filters,
   onFiltersChange,
   statuses,
+  statusCounts,
   members,
   openCount,
   projects,
@@ -83,14 +85,11 @@ export function TaskListToolbar({
 }: TaskListToolbarProps) {
   const openedFromMenu = useRef(false);
   const menuTrigger = useRef<HTMLButtonElement>(null);
+  const [statusOpen, setStatusOpen] = useState(false);
   const ownerNames = (filters.ownerIds ?? []).map((id) =>
     id === null
       ? "Unassigned"
       : (members.find((member) => member.accountId === id)?.name ?? "Former member"),
-  );
-  const statusById = new Map(statuses.map((status) => [status.id, status]));
-  const statusNames = (filters.statusIds ?? []).map(
-    (id) => resolveTaskStatus(id, statusById)?.name ?? id,
   );
   const priorityNames = (filters.priorities ?? []).map(
     (priority) => TASK_PRIORITY_LABELS[priority],
@@ -141,35 +140,6 @@ export function TaskListToolbar({
                   {member.name}
                   {member.you ? " (you)" : ""}
                 </span>
-                {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
-              </DropdownMenuItem>
-            );
-          })}
-        </>
-      ),
-    },
-    {
-      name: "Status",
-      summary: statusNames.join(", "),
-      clear: () => onFiltersChange({ ...filters, statusIds: undefined }),
-      items: (
-        <>
-          {statuses.map((status) => {
-            const selected = filters.statusIds?.includes(status.id) ?? false;
-            return (
-              <DropdownMenuItem
-                key={status.id}
-                onSelect={(event) => {
-                  event.preventDefault();
-                  onFiltersChange({
-                    ...filters,
-                    statusIds: toggleInArray(filters.statusIds, status.id),
-                  });
-                }}
-                className="flex items-center gap-2"
-              >
-                <TaskStatusGlyph status={status} statuses={statuses} size="sm" />
-                <span className="flex-1 truncate">{status.name}</span>
                 {selected && <Check aria-hidden="true" className="size-3.5 text-accent" />}
               </DropdownMenuItem>
             );
@@ -250,6 +220,16 @@ export function TaskListToolbar({
       ),
     });
   }
+  const statusFilter = {
+    statuses,
+    counts: statusCounts ?? new Map<string, number>(),
+    value: filters.statusIds,
+    open: statusOpen,
+    onOpenChange: setStatusOpen,
+    onChange: (statusIds: readonly string[] | undefined) =>
+      onFiltersChange({ ...filters, statusIds }),
+    onClear: () => onFiltersChange({ ...filters, statusIds: undefined }),
+  };
 
   return (
     <div className="@container">
@@ -277,7 +257,10 @@ export function TaskListToolbar({
         )}
         <div className="flex min-w-0 items-center gap-1.5">
           {choices.map((choice) => (
-            <TaskFilterButton key={choice.name} choice={choice} />
+            <Fragment key={choice.name}>
+              <TaskFilterButton choice={choice} />
+              {choice.name === "Owner" && <TaskStatusFilterButton options={statusFilter} />}
+            </Fragment>
           ))}
           {labelFilter && (
             <TaskLabelFilterButton
@@ -313,14 +296,19 @@ export function TaskListToolbar({
             }}
           >
             {choices.map((choice) => (
-              <DropdownMenuSub key={choice.name}>
-                <DropdownMenuSubTrigger>{choice.name}</DropdownMenuSubTrigger>
-                <DropdownMenuPortal>
-                  <DropdownMenuSubContent aria-label={`Filter by ${choice.name.toLowerCase()}`}>
-                    {choice.items}
-                  </DropdownMenuSubContent>
-                </DropdownMenuPortal>
-              </DropdownMenuSub>
+              <Fragment key={choice.name}>
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>{choice.name}</DropdownMenuSubTrigger>
+                  <DropdownMenuPortal>
+                    <DropdownMenuSubContent aria-label={`Filter by ${choice.name.toLowerCase()}`}>
+                      {choice.items}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuPortal>
+                </DropdownMenuSub>
+                {choice.name === "Owner" && (
+                  <DropdownMenuItem onSelect={() => setStatusOpen(true)}>Status</DropdownMenuItem>
+                )}
+              </Fragment>
             ))}
             {labelFilter && (
               <DropdownMenuItem

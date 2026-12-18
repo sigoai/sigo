@@ -428,6 +428,52 @@ describe("TaskListView", () => {
     expect(screen.queryByText("Mei planned task")).toBeNull();
   });
 
+  it("filters by a Status category or one status and names the applied chip", async () => {
+    const { session } = await createSeededSession({
+      tasks: [
+        makeTask({
+          id: "progress",
+          title: "In progress task",
+          statusId: "status_in_progress",
+        }),
+        makeTask({ id: "planned", title: "Planned task", statusId: "status_planned" }),
+        makeTask({ id: "review", title: "In review task", statusId: "status_in_review" }),
+        makeTask({
+          id: "accepted",
+          title: "Accepted task",
+          statusId: "status_accepted",
+        }),
+      ],
+    });
+    sessions.push(session);
+    renderList({ session });
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole("button", { name: "Status" }));
+    let dialog = within(await screen.findByRole("dialog", { name: "Filter by status" }));
+    expect(dialog.getByRole("option", { name: "Any Started status, 2 Tasks" })).toBeVisible();
+    await user.click(dialog.getByRole("option", { name: "In progress, 1 Tasks" }));
+    expect(screen.getByText("In progress task")).toBeVisible();
+    expect(screen.queryByText("Planned task")).toBeNull();
+    expect(screen.getByRole("button", { name: "Status In progress" })).toBeVisible();
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Filter by status" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Status In progress" }));
+    dialog = within(await screen.findByRole("dialog", { name: "Filter by status" }));
+    await user.click(dialog.getByRole("option", { name: "Any Started status, 2 Tasks" }));
+    expect(dialog.getByRole("option", { name: "Any Started status, 2 Tasks" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("button", { name: "Status Started" })).toBeVisible();
+    expect(screen.getByText("In review task")).toBeVisible();
+    expect(screen.queryByText("Planned task")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Clear the Status filter" }));
+    expect(screen.getByText("Planned task")).toBeVisible();
+  });
+
   it("groups repeated Tasks by label and counts hidden closed Tasks once", async () => {
     const { session } = await createSeededSession({
       labels: [makeLabel("bug", "Bug"), makeLabel("copy", "Copy")],
