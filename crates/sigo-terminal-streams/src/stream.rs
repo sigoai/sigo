@@ -82,7 +82,8 @@ impl SharedTerminalStream {
     }
 
     pub(crate) async fn close_and_drop_reader(&self) {
-        self.close_and_drop_reader_with_reason(UnmountReason::TerminalEnded).await;
+        self.close_and_drop_reader_with_reason(UnmountReason::TerminalEnded)
+            .await;
     }
 
     pub(crate) async fn close_and_drop_reader_with_reason(&self, reason: UnmountReason) {
