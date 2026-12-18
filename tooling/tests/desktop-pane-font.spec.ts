@@ -211,7 +211,9 @@ test("Desktop pane font menu is keyboard accessible and font shortcuts resize on
         return observed;
       });
       await switchAndZoom("Tab", [], "+");
-      await expect.poll(() => zoomFocus.jsonValue()).toEqual({ focused: true, label: "Search current terminal" });
+      await expect
+        .poll(() => zoomFocus.jsonValue())
+        .toEqual({ focused: true, label: "Search current terminal" });
       await expect.poll(zoom).toBe((outsideZoom ?? 0) + 0.5);
       await expect(viewport).toHaveAttribute("data-scene-font-size", "16");
     });
@@ -343,7 +345,9 @@ test("Desktop enhanced keyboard still scrolls locally on primary screen and send
       await expect(latest).toBeVisible();
       {
         const reading = await probe();
-        expect({ pid: reading.pid, grid: reading.grid, keys: reading.keys }).toEqual(expectedLegacy);
+        expect({ pid: reading.pid, grid: reading.grid, keys: reading.keys }).toEqual(
+          expectedLegacy,
+        );
       }
       await viewport.screenshot({ path: testInfo.outputPath("inline-wheel.png") });
       await nativeKey(desktop, "End", ["meta"]);
@@ -352,7 +356,9 @@ test("Desktop enhanced keyboard still scrolls locally on primary screen and send
       await expect(latest).toBeVisible();
       {
         const reading = await probe();
-        expect({ pid: reading.pid, grid: reading.grid, keys: reading.keys }).toEqual(expectedLegacy);
+        expect({ pid: reading.pid, grid: reading.grid, keys: reading.keys }).toEqual(
+          expectedLegacy,
+        );
       }
       await nativeKey(desktop, "End", ["meta"]);
       await expect(latest).toBeHidden();

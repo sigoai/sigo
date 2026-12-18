@@ -3,9 +3,8 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
-import { readServingHolder } from "./desktop-daemon-client.ts";
-
 import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
+import { readServingHolder } from "./desktop-daemon-client.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
 // SIGO-264: Desktop process isolation acceptance (real isolated core + Electron). Since ADR-0028, terminal screen and input use Host daemon's data channel

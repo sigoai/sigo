@@ -5,7 +5,6 @@ import { DatabaseSync } from "node:sqlite";
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-
 import { hcRunReceiptSchema } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";

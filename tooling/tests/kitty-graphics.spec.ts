@@ -4,7 +4,6 @@ import { basename, join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-
 import {
   captureScreen,
   evidenceDir,
@@ -100,10 +99,7 @@ test("kitty image printed in a real PTY draws on the canvas and moves with its t
       "PS1=$ ",
       "/bin/sh",
     );
-    await seedSinglePaneSpace(
-      core.socketPath,
-      hcRunReceiptSchema.parse(JSON.parse(shell)).address,
-    );
+    await seedSinglePaneSpace(core.socketPath, hcRunReceiptSchema.parse(JSON.parse(shell)).address);
     local = await startLocalEnvironment({ root, coreSocket: core.socketPath });
     const screen = await captureScreen(page);
     await local.signIn(page);

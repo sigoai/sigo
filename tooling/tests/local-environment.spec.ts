@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
-import { localOwnerFetch } from "./local-environment.ts";
 import { runHostDaemon } from "./host-daemon-fixture.ts";
+import { localOwnerFetch } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 
 // SIGO-165 & SIGO-404: Environment capabilities in the local browser (ADR-0014, Decision 0080).

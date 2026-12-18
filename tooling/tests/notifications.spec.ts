@@ -74,7 +74,11 @@ test("请求缺少身份时提示核对，并提供仍有效的真实终端", as
     const { proved } = deviceOn(linked, device, await linked.trust(device));
     await expect.poll(async () => (await proved("/api/inbox", "inbox")).status).toBe(200);
     const { entries, fallback } = (await proved("/api/inbox", "inbox")).body;
-    const reference = { terminalId: "t1", coreId: "fixture-core", environmentId: expect.any(String) };
+    const reference = {
+      terminalId: "t1",
+      coreId: "fixture-core",
+      environmentId: expect.any(String),
+    };
     expect(fallback).toBeNull();
     expect(entries).toEqual([
       {
