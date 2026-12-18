@@ -87,6 +87,13 @@ export {
   type UpdateTaskStatusOptimisticallyHandle,
   type UpdateTaskStatusOptimisticallyInput,
 } from "./client/task-status-mutations.ts";
+export {
+  deleteTaskStatusOptimistically,
+  undoTaskStatusDeleteOptimistically,
+  type DeleteTaskStatusOptimisticallyHandle,
+  type DeleteTaskStatusOptimisticallyInput,
+  type UndoTaskStatusDeleteOptimisticallyInput,
+} from "./client/task-status-delete-mutations.ts";
 
 export {
   findTaskStatusByRole,

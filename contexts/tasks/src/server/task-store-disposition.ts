@@ -9,10 +9,12 @@ import {
   type UpdateManyTasksInput,
 } from "../contract/task-disposition.ts";
 import { taskLabelOperationIdSchema, type SkippedTaskLabel } from "../contract/task-labels.ts";
+import type { TaskStatusMoveNotice } from "../contract/tasks.ts";
 import { isStatusCategoryClosed } from "../domain/statuses.ts";
 import type { TaskLabelDiff } from "../domain/task-label-diff.ts";
 import { readTaskLabelGroups, readTaskLabels } from "./task-label-records.ts";
 import { handleCreateTaskLabel } from "./task-label-store.ts";
+import { resolveTaskStatusForTaskWrite } from "./task-status-resolution.ts";
 import { readOwnedStatusWrite } from "./task-status-writes.ts";
 import { applyUndoableTaskBatch } from "./task-store-bulk.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
@@ -34,7 +36,10 @@ function assertCloseDescendants(
     throw new WorkspaceStoreError("CONFLICT", "The parent Task changed. Its sub-tasks were kept.");
   }
   const parentStatus = readStatusById(ctx.tx, parent.status_id);
-  const nextStatus = input.patch.statusId && readStatusById(ctx.tx, input.patch.statusId);
+  const nextStatus =
+    input.patch.statusId === undefined
+      ? null
+      : (resolveTaskStatusForTaskWrite(ctx, input.patch.statusId)?.status ?? null);
   if (
     Object.keys(input.patch).length !== 1 ||
     !parentStatus ||
@@ -112,10 +117,15 @@ export function handleUpdateManyTasks(
       ? readBatchLabelPlan(ctx, [input.patch])
       : undefined;
   const skippedLabels: SkippedTaskLabel[] = [];
+  const statusMoves: TaskStatusMoveNotice[] = [];
   const tasks = input.ids.map((id) =>
-    applyTaskUpdate(ctx, { ...input.patch, id }, { batch: labelPlan, skippedLabels }),
+    applyTaskUpdate(ctx, { ...input.patch, id }, { batch: labelPlan, skippedLabels, statusMoves }),
   );
-  return { tasks, ...(skippedLabels.length && { skippedLabels }) };
+  return {
+    tasks,
+    ...(skippedLabels.length && { skippedLabels }),
+    ...(statusMoves.length && { statusMoves }),
+  };
 }
 
 function readBatchLabelPlan(ctx: WorkspaceMutationContext, edits: readonly TaskLabelDiff[]) {
@@ -180,6 +190,7 @@ export function handleUndoTaskDisposition(
   if (new Set(targets.map(({ id }) => id)).size !== targets.length) {
     throw new WorkspaceStoreError("INVALID_MUTATION", "Each Task can appear only once.");
   }
+  const statusMoves: TaskStatusMoveNotice[] = [];
   const patches = targets.map(({ id, operationId }) => {
     const task = readStoredTask(ctx.tx, id);
     const statusId = readOwnedStatusWrite(ctx, id, operationId);
@@ -191,5 +202,8 @@ export function handleUndoTaskDisposition(
     }
     return { id, statusId };
   });
-  return { tasks: patches.map((patch) => applyTaskUpdate(ctx, patch)) };
+  return {
+    tasks: patches.map((patch) => applyTaskUpdate(ctx, patch, { statusMoves })),
+    ...(statusMoves.length && { statusMoves }),
+  };
 }

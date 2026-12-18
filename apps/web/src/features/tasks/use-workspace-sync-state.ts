@@ -55,6 +55,7 @@ import {
   rememberSyncedWorkspaceId,
 } from "./task-draft-storage.ts";
 import { taskLabelReplayNotice } from "./task-label-replay-notice.ts";
+import { taskStatusMoveReplayNotice } from "./task-status-move-notice.ts";
 import {
   TOAST_AUTO_DISMISS_MS,
   createSyncTokenProvider,
@@ -192,6 +193,11 @@ export function useWorkspaceSyncState({
   });
 
   const handleAcknowledged = useEffectEvent((type: string, result: unknown) => {
+    const statusNotice = taskStatusMoveReplayNotice(type, result);
+    if (statusNotice) {
+      showToast(statusNotice);
+      return;
+    }
     const skippedNotice = taskLabelReplayNotice(type, result);
     if (skippedNotice) {
       showToast(skippedNotice);

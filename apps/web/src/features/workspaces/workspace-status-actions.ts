@@ -1,8 +1,10 @@
 import {
   createTaskStatusOptimistically,
+  deleteTaskStatusOptimistically,
   moveTaskStatusOptimistically,
   moveTaskStatusRoleOptimistically,
   taskStatusesCollectionDescriptor,
+  undoTaskStatusDeleteOptimistically,
   undoTaskStatusOptimistically,
   undoTaskStatusRoleMoveOptimistically,
   updateTaskStatusOptimistically,
@@ -74,10 +76,18 @@ export function useWorkspaceStatusActions({
 }) {
   const [editor, setEditor] = useState<StatusEditorState | null>(null);
   const [colorOpenId, setColorOpenId] = useState<string | null>(null);
+  const [deleteOpenId, setDeleteOpenId] = useState<string | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   const [notice, setNotice] = useState<WorkspaceStatusNotice>();
   const actor = currentAccountId ?? null;
+
+  interface UndoPreview {
+    readonly restore?: readonly TaskStatusRow[] | undefined;
+    readonly remove?: readonly string[] | undefined;
+    readonly restoreStatus?: TaskStatusRow | undefined;
+    readonly restoreTarget?: TaskStatusRow | undefined;
+  }
 
   function reportUndoFailure(error: unknown) {
     setNotice({ title: "Could not undo", detail: rejectionMessage(error) });
@@ -85,21 +95,27 @@ export function useWorkspaceStatusActions({
 
   function runUndo(
     operationId: string,
-    preview: { readonly restore?: readonly TaskStatusRow[]; readonly remove?: readonly string[] },
-    kind: "status" | "role" = "status",
+    preview: UndoPreview,
+    kind: "status" | "role" | "delete" = "status",
   ) {
     setNotice(undefined);
     const undo =
-      kind === "role"
-        ? undoTaskStatusRoleMoveOptimistically(session, {
+      kind === "delete"
+        ? undoTaskStatusDeleteOptimistically(session, {
             operationId,
-            ...(preview.restore && { restore: preview.restore }),
+            ...(preview.restoreStatus && { restore: preview.restoreStatus }),
+            ...(preview.restoreTarget && { restoreTarget: preview.restoreTarget }),
           })
-        : undoTaskStatusOptimistically(session, {
-            operationId,
-            ...(preview.restore && { restore: preview.restore }),
-            ...(preview.remove && { remove: preview.remove }),
-          });
+        : kind === "role"
+          ? undoTaskStatusRoleMoveOptimistically(session, {
+              operationId,
+              ...(preview.restore && { restore: preview.restore }),
+            })
+          : undoTaskStatusOptimistically(session, {
+              operationId,
+              ...(preview.restore && { restore: preview.restore }),
+              ...(preview.remove && { remove: preview.remove }),
+            });
     void undo.catch(reportUndoFailure);
   }
 
@@ -107,9 +123,9 @@ export function useWorkspaceStatusActions({
     title: string,
     detail: string | undefined,
     operationId: string,
-    preview: { readonly restore?: readonly TaskStatusRow[]; readonly remove?: readonly string[] },
+    preview: UndoPreview,
     confirmed: Promise<unknown>,
-    kind: "status" | "role" = "status",
+    kind: "status" | "role" | "delete" = "status",
   ) {
     setNotice({
       title,
@@ -127,6 +143,7 @@ export function useWorkspaceStatusActions({
   function startCreate(category: TaskStatusCategory, atCapacity: boolean) {
     if (atCapacity) return;
     setColorOpenId(null);
+    setDeleteOpenId(null);
     setNotice(undefined);
     setEditor({
       mode: "create",
@@ -138,6 +155,7 @@ export function useWorkspaceStatusActions({
 
   function startEdit(status: TaskStatusRow, focusDescription: boolean) {
     setColorOpenId(null);
+    setDeleteOpenId(null);
     setEditor({
       mode: "edit",
       category: status.category,
@@ -214,6 +232,7 @@ export function useWorkspaceStatusActions({
 
   function changeColor(status: TaskStatusRow, color: TaskStatusColor) {
     if (status.color === color) return;
+    setDeleteOpenId(null);
     setNotice(undefined);
     const before = session.getCollection(taskStatusesCollectionDescriptor).get(status.id);
     const handle = updateTaskStatusOptimistically(session, { id: status.id, color }, actor);
@@ -227,6 +246,7 @@ export function useWorkspaceStatusActions({
   }
 
   function moveRole(role: TaskStatusRole, target: TaskStatusRow) {
+    setDeleteOpenId(null);
     const holder = findTaskStatusByRole(
       session.getCollection(taskStatusesCollectionDescriptor).list(),
       role,
@@ -256,12 +276,73 @@ export function useWorkspaceStatusActions({
     if (currentIndex < 0 || target === currentIndex) return;
     setNotice(undefined);
     setColorOpenId(null);
+    setDeleteOpenId(null);
     const handle = moveTaskStatusOptimistically(
       session,
       { id: status.id, position: target },
       actor,
     );
     announce(title, undefined, handle.mutationId, { restore: handle.before }, handle.confirmed);
+  }
+
+  function openDelete(status: TaskStatusRow) {
+    setEditor(null);
+    setColorOpenId(null);
+    setNotice(undefined);
+    setDeleteOpenId(status.id);
+  }
+
+  function closeDelete() {
+    setDeleteOpenId(null);
+  }
+
+  function deleteStatusDirect(status: TaskStatusRow) {
+    setDeleteOpenId(null);
+    setEditor(null);
+    setColorOpenId(null);
+    setNotice(undefined);
+    const handle = deleteTaskStatusOptimistically(session, {
+      id: status.id,
+      ...(actor !== null && { actorAccountId: actor }),
+    });
+    announce(
+      `${status.name} deleted`,
+      undefined,
+      handle.mutationId,
+      {
+        ...(handle.before && { restoreStatus: handle.before }),
+        ...(handle.beforeTarget && { restoreTarget: handle.beforeTarget }),
+      },
+      handle.confirmed,
+      "delete",
+    );
+  }
+
+  function deleteStatusInto(status: TaskStatusRow, target: TaskStatusRow, taskCount: number) {
+    setDeleteOpenId(null);
+    setEditor(null);
+    setColorOpenId(null);
+    setNotice(undefined);
+    const handle = deleteTaskStatusOptimistically(session, {
+      id: status.id,
+      targetId: target.id,
+      ...(actor !== null && { actorAccountId: actor }),
+    });
+    const detail =
+      taskCount > 0
+        ? `${String(taskCount)} ${taskCount === 1 ? "Task" : "Tasks"} now ${taskCount === 1 ? "shows" : "show"} ${target.name}.`
+        : undefined;
+    announce(
+      `${status.name} deleted`,
+      detail,
+      handle.mutationId,
+      {
+        ...(handle.before && { restoreStatus: handle.before }),
+        ...(handle.beforeTarget && { restoreTarget: handle.beforeTarget }),
+      },
+      handle.confirmed,
+      "delete",
+    );
   }
 
   function handleDragStart(status: TaskStatusRow, event: DragEvent<HTMLElement>) {
@@ -303,6 +384,11 @@ export function useWorkspaceStatusActions({
     cancelEditor: () => setEditor(null),
     colorOpenId,
     setColorOpenId,
+    deleteOpenId,
+    openDelete,
+    closeDelete,
+    deleteStatusDirect,
+    deleteStatusInto,
     draggingId,
     dropTargetId,
     notice,

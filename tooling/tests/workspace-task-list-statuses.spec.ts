@@ -151,6 +151,17 @@ async function verifyTaskListStatuses(browser: Browser, platform: ProjectPlatfor
       captureProjectDesign(page, platform, "DeskTaskList", { tab: "tasks", state }, widths);
     await shot("all");
 
+    // The Status filter picks any Started status and Next up; closed groups leave the list.
+    await page.getByRole("button", { name: "Status", exact: true }).click();
+    const statusFilter = page.getByRole("dialog", { name: "Filter by status" });
+    await statusFilter.getByRole("option", { name: /^Any Started status/ }).click();
+    await statusFilter.getByRole("option", { name: "Next up, 1 Tasks" }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: /Status Started, Next up/ })).toBeVisible();
+    await shot("status-filter", ["wide", "narrow"]);
+    await page.getByRole("button", { name: /Clear the Status filter/ }).click();
+    await expect(page.getByRole("link", { name: /Safari checkout fixes/ })).toBeVisible();
+
     // Kanban has one column per live status in settings order, with fixed 200px open columns.
     await page.getByRole("radio", { name: "Kanban" }).click();
     const board = page.getByRole("region", { name: "Task Kanban" });

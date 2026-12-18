@@ -15,12 +15,13 @@ import {
   type TaskBatchUpdateResult,
   type UpdateManyTasksInput,
 } from "../contract/task-disposition.ts";
-import { taskIdSchema } from "../contract/tasks.ts";
+import { taskIdSchema, type TaskStatusMoveNotice } from "../contract/tasks.ts";
 import { canBeTaskOwner } from "../domain/permissions.ts";
+import { resolveTaskStatusForTaskWrite } from "./task-status-resolution.ts";
 import { readTaskFieldWrite } from "./task-status-writes.ts";
 import { handleDeleteTask, handleRestoreTask } from "./task-store-deletion.ts";
 import { applyTaskUpdate } from "./task-store-mutations.ts";
-import { readStatusById, readStoredTask } from "./task-store-schema.ts";
+import { readStoredTask } from "./task-store-schema.ts";
 
 const inverseSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("update"), tasks: z.array(taskBulkInverseSchema) }),
@@ -37,9 +38,10 @@ export function applyUndoableTaskBatch(
     throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid undoable Task update.");
   }
   const inverse: TaskBulkUpdateResult["inverse"] = [];
+  const statusMoves: TaskStatusMoveNotice[] = [];
   const tasks = input.ids.map((id) => {
     const before = readStoredTask(ctx.tx, id);
-    const after = applyTaskUpdate(ctx, { id, ...parsed.data });
+    const after = applyTaskUpdate(ctx, { id, ...parsed.data }, { statusMoves });
     if (!before) return after;
     const patch = {
       ...(before.status_id !== after.statusId && { statusId: before.status_id }),
@@ -50,7 +52,7 @@ export function applyUndoableTaskBatch(
     return after;
   });
   recordBatch(ctx, { kind: "update", tasks: inverse });
-  return { tasks, inverse };
+  return { tasks, inverse, ...(statusMoves.length && { statusMoves }) };
 }
 
 function recordBatch(ctx: WorkspaceMutationContext, inverse: z.infer<typeof inverseSchema>): void {
@@ -92,7 +94,7 @@ function assertStillOwned(
   const owner = ownerId ? ctx.getMember(ownerId) : null;
   if (
     (ownerId && (!owner || !canBeTaskOwner(owner.role))) ||
-    (statusId && !readStatusById(ctx.tx, statusId))
+    (statusId && !resolveTaskStatusForTaskWrite(ctx, statusId))
   ) {
     throw new WorkspaceStoreError(
       "CONFLICT",
@@ -203,12 +205,15 @@ export function handleUndoTaskBulk(
   }
   const inverse = inverseSchema.parse(JSON.parse(receiptSchema.parse(row).inverse_json));
   let tasks: TaskBatchUpdateResult["tasks"];
+  let statusMoves: TaskStatusMoveNotice[] = [];
   if (inverse.kind === "delete") {
     tasks = undoBatchDeletion(ctx, inverse.roots, operationId);
   } else {
     for (const task of inverse.tasks) assertStillOwned(ctx, task, operationId);
-    tasks = inverse.tasks.map(({ id, patch }) => applyTaskUpdate(ctx, { id, ...patch }));
+    tasks = inverse.tasks.map(({ id, patch }) =>
+      applyTaskUpdate(ctx, { id, ...patch }, { statusMoves }),
+    );
   }
   ctx.tx.run("UPDATE task_bulk_operations SET undone = 1 WHERE id = ?", operationId);
-  return { tasks };
+  return { tasks, ...(statusMoves.length && { statusMoves }) };
 }

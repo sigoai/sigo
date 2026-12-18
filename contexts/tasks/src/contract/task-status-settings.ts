@@ -10,8 +10,8 @@ import {
 } from "../domain/statuses.ts";
 
 // Workspace status settings mutations: create, rename/describe/recolor, move within a category,
-// and Undo of those edits (ADR-0088, Design Decision 0154). Role moves and delete/merge join this
-// module in SIGO-1078 and SIGO-1079.
+// delete/merge, and Undo of those actions (ADR-0088, Design Decision 0154). Role moves live in
+// the same module under SIGO-1078.
 
 export const CREATE_TASK_STATUS_MUTATION = "taskStatuses.create";
 export const UPDATE_TASK_STATUS_MUTATION = "taskStatuses.update";
@@ -19,6 +19,8 @@ export const MOVE_TASK_STATUS_MUTATION = "taskStatuses.move";
 export const UNDO_TASK_STATUS_MUTATION = "taskStatuses.undo";
 export const MOVE_TASK_STATUS_ROLE_MUTATION = "taskStatuses.moveRole";
 export const UNDO_TASK_STATUS_ROLE_MOVE_MUTATION = "taskStatuses.undoRoleMove";
+export const DELETE_TASK_STATUS_MUTATION = "taskStatuses.delete";
+export const UNDO_TASK_STATUS_DELETE_MUTATION = "taskStatuses.undoDelete";
 
 export const WORKSPACE_TASK_STATUS_LIMIT_MESSAGE =
   "This Workspace has 50 statuses, the most it can have.";
@@ -139,3 +141,41 @@ export const taskStatusRoleChangeResultSchema: z.ZodObject<{
 export type TaskStatusRoleChangeResult = z.infer<typeof taskStatusRoleChangeResultSchema>;
 export type MoveTaskStatusRoleResult = TaskStatusRoleChangeResult;
 export type UndoTaskStatusRoleMoveResult = TaskStatusRoleChangeResult;
+
+export const deleteTaskStatusInputSchema: z.ZodObject<
+  {
+    id: z.ZodString;
+    targetId: z.ZodOptional<z.ZodString>;
+  },
+  z.core.$strict
+> = z.strictObject({
+  id: taskStatusIdSchema,
+  targetId: taskStatusIdSchema.optional(),
+});
+export type DeleteTaskStatusInput = z.infer<typeof deleteTaskStatusInputSchema>;
+
+export const undoTaskStatusDeleteInputSchema: z.ZodObject<
+  { operationId: z.ZodString },
+  z.core.$strict
+> = z.strictObject({ operationId: taskStatusOperationIdSchema });
+export type UndoTaskStatusDeleteInput = z.infer<typeof undoTaskStatusDeleteInputSchema>;
+
+export const deleteTaskStatusResultSchema: z.ZodObject<{
+  status: typeof taskStatusRowSchema;
+  target: z.ZodOptional<typeof taskStatusRowSchema>;
+  taskCount: z.ZodNumber;
+}> = z.object({
+  status: taskStatusRowSchema,
+  target: taskStatusRowSchema.optional(),
+  taskCount: z.number().int().nonnegative(),
+});
+export type DeleteTaskStatusResult = z.infer<typeof deleteTaskStatusResultSchema>;
+
+export const undoTaskStatusDeleteResultSchema: z.ZodObject<{
+  status: typeof taskStatusRowSchema;
+  target: z.ZodOptional<typeof taskStatusRowSchema>;
+}> = z.object({
+  status: taskStatusRowSchema,
+  target: taskStatusRowSchema.optional(),
+});
+export type UndoTaskStatusDeleteResult = z.infer<typeof undoTaskStatusDeleteResultSchema>;

@@ -23,8 +23,12 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=owner / adding / editing / name-taken / color / menu / menu-blocked / delete / delete-role / deleted / roles / role-moved / undo-refused, platform=desktop | desktop | not-started | 0 |
-| state=owner / adding / editing / name-taken / color / menu / menu-blocked / delete / delete-role / deleted / roles / role-moved / undo-refused, platform=web | web | not-started | 0 |
+| state=owner / adding / editing / name-taken / color / menu, platform=desktop | desktop | partial | 1 |
+| state=roles / role-moved / undo-refused, platform=desktop | desktop | partial | 1 |
+| state=menu-blocked / delete / delete-role / deleted, platform=desktop | desktop | partial | 1 |
+| state=owner / adding / editing / name-taken / color / menu, platform=web | web | partial | 1 |
+| state=roles / role-moved / undo-refused, platform=web | web | partial | 1 |
+| state=menu-blocked / delete / delete-role / deleted, platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskWorkspaceStatuses` into `docs/design/export/DeskWorkspaceStatuses/`, 2×, not committed):
 
@@ -42,6 +46,12 @@ State screenshots (run `pnpm design:render DeskWorkspaceStatuses` into `docs/des
 | platform=desktop, state=color | light | `DeskWorkspaceStatuses/platform-desktop__state-color.light.png` |
 | platform=desktop, state=menu | dark | `DeskWorkspaceStatuses/platform-desktop__state-menu.dark.png` |
 | platform=desktop, state=menu | light | `DeskWorkspaceStatuses/platform-desktop__state-menu.light.png` |
+| platform=desktop, state=roles | dark | `DeskWorkspaceStatuses/platform-desktop__state-roles.dark.png` |
+| platform=desktop, state=roles | light | `DeskWorkspaceStatuses/platform-desktop__state-roles.light.png` |
+| platform=desktop, state=role-moved | dark | `DeskWorkspaceStatuses/platform-desktop__state-role-moved.dark.png` |
+| platform=desktop, state=role-moved | light | `DeskWorkspaceStatuses/platform-desktop__state-role-moved.light.png` |
+| platform=desktop, state=undo-refused | dark | `DeskWorkspaceStatuses/platform-desktop__state-undo-refused.dark.png` |
+| platform=desktop, state=undo-refused | light | `DeskWorkspaceStatuses/platform-desktop__state-undo-refused.light.png` |
 | platform=desktop, state=menu-blocked | dark | `DeskWorkspaceStatuses/platform-desktop__state-menu-blocked.dark.png` |
 | platform=desktop, state=menu-blocked | light | `DeskWorkspaceStatuses/platform-desktop__state-menu-blocked.light.png` |
 | platform=desktop, state=delete | dark | `DeskWorkspaceStatuses/platform-desktop__state-delete.dark.png` |
@@ -50,12 +60,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceStatuses` into `docs/des
 | platform=desktop, state=delete-role | light | `DeskWorkspaceStatuses/platform-desktop__state-delete-role.light.png` |
 | platform=desktop, state=deleted | dark | `DeskWorkspaceStatuses/platform-desktop__state-deleted.dark.png` |
 | platform=desktop, state=deleted | light | `DeskWorkspaceStatuses/platform-desktop__state-deleted.light.png` |
-| platform=desktop, state=roles | dark | `DeskWorkspaceStatuses/platform-desktop__state-roles.dark.png` |
-| platform=desktop, state=roles | light | `DeskWorkspaceStatuses/platform-desktop__state-roles.light.png` |
-| platform=desktop, state=role-moved | dark | `DeskWorkspaceStatuses/platform-desktop__state-role-moved.dark.png` |
-| platform=desktop, state=role-moved | light | `DeskWorkspaceStatuses/platform-desktop__state-role-moved.light.png` |
-| platform=desktop, state=undo-refused | dark | `DeskWorkspaceStatuses/platform-desktop__state-undo-refused.dark.png` |
-| platform=desktop, state=undo-refused | light | `DeskWorkspaceStatuses/platform-desktop__state-undo-refused.light.png` |
 | platform=web, state=owner | dark | `DeskWorkspaceStatuses/platform-web__state-owner.dark.png` |
 | platform=web, state=owner | light | `DeskWorkspaceStatuses/platform-web__state-owner.light.png` |
 | platform=web, state=adding | dark | `DeskWorkspaceStatuses/platform-web__state-adding.dark.png` |
@@ -68,6 +72,12 @@ State screenshots (run `pnpm design:render DeskWorkspaceStatuses` into `docs/des
 | platform=web, state=color | light | `DeskWorkspaceStatuses/platform-web__state-color.light.png` |
 | platform=web, state=menu | dark | `DeskWorkspaceStatuses/platform-web__state-menu.dark.png` |
 | platform=web, state=menu | light | `DeskWorkspaceStatuses/platform-web__state-menu.light.png` |
+| platform=web, state=roles | dark | `DeskWorkspaceStatuses/platform-web__state-roles.dark.png` |
+| platform=web, state=roles | light | `DeskWorkspaceStatuses/platform-web__state-roles.light.png` |
+| platform=web, state=role-moved | dark | `DeskWorkspaceStatuses/platform-web__state-role-moved.dark.png` |
+| platform=web, state=role-moved | light | `DeskWorkspaceStatuses/platform-web__state-role-moved.light.png` |
+| platform=web, state=undo-refused | dark | `DeskWorkspaceStatuses/platform-web__state-undo-refused.dark.png` |
+| platform=web, state=undo-refused | light | `DeskWorkspaceStatuses/platform-web__state-undo-refused.light.png` |
 | platform=web, state=menu-blocked | dark | `DeskWorkspaceStatuses/platform-web__state-menu-blocked.dark.png` |
 | platform=web, state=menu-blocked | light | `DeskWorkspaceStatuses/platform-web__state-menu-blocked.light.png` |
 | platform=web, state=delete | dark | `DeskWorkspaceStatuses/platform-web__state-delete.dark.png` |
@@ -76,12 +86,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceStatuses` into `docs/des
 | platform=web, state=delete-role | light | `DeskWorkspaceStatuses/platform-web__state-delete-role.light.png` |
 | platform=web, state=deleted | dark | `DeskWorkspaceStatuses/platform-web__state-deleted.dark.png` |
 | platform=web, state=deleted | light | `DeskWorkspaceStatuses/platform-web__state-deleted.light.png` |
-| platform=web, state=roles | dark | `DeskWorkspaceStatuses/platform-web__state-roles.dark.png` |
-| platform=web, state=roles | light | `DeskWorkspaceStatuses/platform-web__state-roles.light.png` |
-| platform=web, state=role-moved | dark | `DeskWorkspaceStatuses/platform-web__state-role-moved.dark.png` |
-| platform=web, state=role-moved | light | `DeskWorkspaceStatuses/platform-web__state-role-moved.light.png` |
-| platform=web, state=undo-refused | dark | `DeskWorkspaceStatuses/platform-web__state-undo-refused.dark.png` |
-| platform=web, state=undo-refused | light | `DeskWorkspaceStatuses/platform-web__state-undo-refused.light.png` |
 
 ## Shared components
 

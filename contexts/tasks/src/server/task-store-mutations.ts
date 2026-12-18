@@ -1,4 +1,3 @@
-import { redactExplainerMentionMarkdown } from "@sigo/collab/schema";
 import {
   WorkspaceStoreError,
   readActiveProject,
@@ -8,24 +7,16 @@ import {
 
 import {
   MARKED_ACCEPTED_WITHOUT_REVIEW_NOTE,
-  createTaskInputSchema,
   formatTaskIdentifier,
-  resolveSubTaskDefaults,
-  type CreateTaskInput,
-  type CreateTaskResult,
   type TaskEventKind,
   type TaskRow,
-  type UpdateTaskInput,
+  type TaskStatusMoveNotice,
   type TaskStatusRow,
+  type UpdateTaskInput,
 } from "../contract.ts";
-import {
-  applyTaskLabelDiff,
-  assignNewTaskLabels,
-  type TaskLabelWriteOptions,
-} from "./task-label-assignments.ts";
-import { recordTaskParentRecovery, resolveTaskParentRecovery } from "./task-parent-recovery.ts";
+import { applyTaskLabelDiff, type TaskLabelWriteOptions } from "./task-label-assignments.ts";
+import { resolveTaskStatusForTaskWrite, taskStatusMoveNotice } from "./task-status-resolution.ts";
 import { recordTaskFieldWrite } from "./task-status-writes.ts";
-import { taskInsertionKeys } from "./task-store-position.ts";
 import {
   assertActiveProject,
   assertValidOwner,
@@ -34,195 +25,26 @@ import {
   emitTaskCompletion,
   emitTaskDescendants,
   projectForTask,
-  projectFromParent,
-  recordParentChange,
   recordTaskEvent,
 } from "./task-store-records.ts";
 import {
-  TASK_NUMBER_COUNTER,
   ensureStatusesPresent,
   readStatusById,
-  readTaskStatusRoleStatusId,
   readStoredTask,
   toTaskRow,
   type StoredTaskRow,
 } from "./task-store-schema.ts";
 
-// Task create and update mutations (SIGO-652, ADR-0059, ADR-0060).
+// Task update mutation (SIGO-652, ADR-0059, ADR-0060).
 
-export function handleCreateTask(
-  ctx: WorkspaceMutationContext,
-  rawPayload: unknown,
-): CreateTaskResult {
-  const parsed = createTaskInputSchema.safeParse(rawPayload);
-  if (!parsed.success) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "Invalid create task input.");
-  }
-  return createTask(ctx, parsed.data);
-}
-
-export function createTask(
-  ctx: WorkspaceMutationContext,
-  input: CreateTaskInput,
-): CreateTaskResult {
-  ensureStatusesPresent(ctx.tx, ctx.now);
-  const existing = ctx.tx.get("SELECT id FROM tasks WHERE id = ?", input.id);
-  if (existing || ctx.tx.get("SELECT id FROM task_purged_ids WHERE id = ?", input.id)) {
-    throw new WorkspaceStoreError("CONFLICT", "Task id already exists.");
-  }
-
-  const descriptionSource = input.descriptionSource ?? "client";
-  if (
-    descriptionSource === "client" &&
-    input.descriptionMarkdown !== undefined &&
-    input.descriptionMarkdown.length > 0
-  ) {
-    throw new WorkspaceStoreError(
-      "INVALID_MUTATION",
-      "Client Task creation must not supply descriptionMarkdown.",
-    );
-  }
-  const descriptionMarkdown =
-    descriptionSource === "markdown"
-      ? redactExplainerMentionMarkdown(input.descriptionMarkdown ?? "")
-      : "";
-
-  const requestedParent = input.parentTaskId ?? null;
-  if (requestedParent === input.id) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "A Task cannot be its own parent.");
-  }
-  const recovery =
-    requestedParent === null
-      ? null
-      : resolveTaskParentRecovery(ctx, requestedParent, input.parentRecovery);
-  const parentTaskId = recovery ? null : requestedParent;
-
-  const statusId = input.statusId ?? readTaskStatusRoleStatusId(ctx.tx, "new_task");
-  if (statusId === null) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", "No Task status holds the new_task role.");
-  }
-  const status = readStatusById(ctx.tx, statusId);
-  if (!status) {
-    throw new WorkspaceStoreError("INVALID_MUTATION", `Unknown Task status: ${statusId}`);
-  }
-
-  const dueDate = input.dueDate ?? null;
-  const projectId = recovery
-    ? recovery.projectId
-    : parentTaskId === null
-      ? (input.projectId ?? null)
-      : projectFromParent(ctx.tx, input.id, parentTaskId, input.projectId);
-  if (parentTaskId === null && !recovery) assertActiveProject(ctx.tx, projectId);
-  const parent =
-    parentTaskId !== null && (input.priority === undefined || input.ownerId === undefined)
-      ? readStoredTask(ctx.tx, parentTaskId)
-      : null;
-  const siblingOwnerIds =
-    parent && input.ownerId === undefined
-      ? ctx.tx
-          .all(
-            "SELECT DISTINCT owner_id FROM tasks WHERE parent_task_id = ? AND deleted_at IS NULL",
-            parent.id,
-          )
-          .map((row) => (typeof row["owner_id"] === "string" ? row["owner_id"] : null))
-      : [];
-  const inherited = parent
-    ? resolveSubTaskDefaults(
-        { projectId, priority: parent.priority, ownerId: parent.owner_id },
-        siblingOwnerIds,
-        ctx.actorAccountId,
-      )
-    : undefined;
-  const priority = input.priority ?? inherited?.priority ?? "none";
-  const ownerId = input.ownerId === undefined ? (inherited?.ownerId ?? null) : input.ownerId;
-  assertValidOwner(ctx, ownerId);
-
-  const [sortKey = null] = taskInsertionKeys(
-    ctx.tx,
-    parentTaskId,
-    new Set([input.id]),
-    recovery ? undefined : input.beforeTaskId,
-  );
-  const number = ctx.nextCounter(TASK_NUMBER_COUNTER);
-  const identifier = formatTaskIdentifier(ctx.workspaceKey, number);
-
-  ctx.tx.run(
-    `INSERT INTO tasks (
-       id, number, title, status_id, priority, owner_id, due_date,
-       description_markdown, description_source, project_id, parent_task_id, sort_key,
-       created_by, created_at, updated_at, deleted_at, deleted_by, deleted_by_name
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL)`,
-    input.id,
-    number,
-    input.title,
-    statusId,
-    priority,
-    ownerId,
-    dueDate,
-    descriptionMarkdown,
-    descriptionSource,
-    parentTaskId === null ? projectId : null,
-    parentTaskId,
-    sortKey,
-    ctx.actorAccountId,
-    ctx.now,
-    ctx.now,
-  );
-
-  const creationEventId = recordTaskEvent(ctx, {
-    taskId: input.id,
-    kind: "created",
-    actorAccountId: ctx.actorAccountId,
-    actorName: ctx.actorName,
-    fromValue: null,
-    toValue: input.title,
-    note: null,
-    createdAt: ctx.now,
-  });
-
-  if (recovery && requestedParent) {
-    recordTaskParentRecovery(ctx, input.id, identifier, requestedParent, recovery, "created");
-  } else {
-    recordParentChange(ctx, input.id, null, parentTaskId);
-  }
-
-  const { labelIds, skippedLabels } = assignNewTaskLabels(ctx, input, identifier);
-  const task: TaskRow = {
-    id: input.id,
-    number,
-    identifier,
-    title: input.title,
-    statusId,
-    priority,
-    ownerId,
-    dueDate,
-    descriptionMarkdown,
-    descriptionSource,
-    projectId,
-    parentTaskId,
-    sortKey,
-    labelIds,
-    createdBy: ctx.actorAccountId,
-    createdAt: ctx.now,
-    updatedAt: ctx.now,
-    deletedAt: null,
-    deletedBy: null,
-  };
-
-  emitTask(ctx, task);
-  if (status.category === "completed") emitTaskCompletion(ctx, creationEventId, task.id);
-
-  if (task.projectId !== null && status.category === "started") {
-    startProjectForTask(ctx, task.projectId);
-  }
-
-  return { task, ...(recovery && { recovery }), ...(skippedLabels.length && { skippedLabels }) };
+export interface TaskUpdateWriteOptions extends TaskLabelWriteOptions {
+  readonly statusMoves?: TaskStatusMoveNotice[] | undefined;
 }
 
 export function applyTaskUpdate(
   ctx: WorkspaceMutationContext,
   input: UpdateTaskInput,
-  labels?: TaskLabelWriteOptions,
+  labels?: TaskUpdateWriteOptions,
 ): TaskRow {
   const hasField =
     labels?.batch !== undefined ||
@@ -252,18 +74,23 @@ export function applyTaskUpdate(
   }
 
   let nextStatusRow: TaskStatusRow | null = null;
+  let resolvedStatusWrite: ReturnType<typeof resolveTaskStatusForTaskWrite>;
   if (input.statusId !== undefined) {
-    nextStatusRow = readStatusById(ctx.tx, input.statusId);
-    if (!nextStatusRow) {
+    resolvedStatusWrite = resolveTaskStatusForTaskWrite(ctx, input.statusId);
+    if (!resolvedStatusWrite) {
       throw new WorkspaceStoreError("INVALID_MUTATION", `Unknown Task status: ${input.statusId}`);
     }
+    nextStatusRow = resolvedStatusWrite.status;
   }
   if (input.ownerId !== undefined) {
     assertValidOwner(ctx, input.ownerId);
   }
   // Per-field LWW: only fields explicitly present in the patch overwrite existing columns.
   const nextTitle = input.title ?? existing.title;
-  const nextStatusId = input.statusId ?? existing.status_id;
+  const nextStatusId =
+    input.statusId !== undefined
+      ? (resolvedStatusWrite?.status.id ?? input.statusId)
+      : existing.status_id;
   const nextPriority = input.priority ?? existing.priority;
   const nextOwnerId = input.ownerId !== undefined ? input.ownerId : existing.owner_id;
   const nextDueDate = input.dueDate !== undefined ? input.dueDate : existing.due_date;
@@ -343,6 +170,9 @@ export function applyTaskUpdate(
     });
   }
   const taskBeforeUpdate = toTaskRow(existing, ctx.workspaceKey, previousProjectId);
+  if (resolvedStatusWrite?.move && labels?.statusMoves) {
+    labels.statusMoves.push(taskStatusMoveNotice(ctx, taskBeforeUpdate, resolvedStatusWrite.move));
+  }
   const changedLabelIds = applyTaskLabelDiff(
     ctx,
     { id: existing.id, identifier: formatTaskIdentifier(ctx.workspaceKey, existing.number) },

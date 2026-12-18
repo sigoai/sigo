@@ -66,13 +66,15 @@ export function updateTaskStatusRow(ctx: WorkspaceMutationContext, status: TaskS
   ctx.tx.run(
     `UPDATE task_statuses
      SET name = ?, name_key = ?, description = ?, color = ?, position = ?,
-         updated_by = ?, updated_at = ?
+         merged_into_id = ?, deleted_at = ?, updated_by = ?, updated_at = ?
      WHERE id = ?`,
     status.name,
     status.nameKey,
     status.description,
     status.color,
     status.position,
+    status.mergedIntoId,
+    status.deletedAt,
     status.updatedBy,
     status.updatedAt,
     status.id,
