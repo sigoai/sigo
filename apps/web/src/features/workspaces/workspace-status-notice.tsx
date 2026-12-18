@@ -39,7 +39,7 @@ export function WorkspaceStatusNoticeToast({
           type="button"
           aria-keyshortcuts="Meta+Z"
           onClick={onUndo}
-          className="bg-surface-float inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 px-3 text-label font-semibold text-fg shadow-rest ring-1 ring-line-hair outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="bg-surface-popover inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 rounded-capsule border-0 px-3 text-label font-semibold text-fg shadow-rest ring-1 ring-line-hair outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           <span>Undo</span>
           <kbd className="font-sans text-caption font-normal text-fg-subtle">
