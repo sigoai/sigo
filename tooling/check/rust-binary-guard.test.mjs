@@ -24,8 +24,8 @@ const guard = fileURLToPath(new URL("rust-binary-guard.mjs", import.meta.url));
 const fixtures = fileURLToPath(new URL("fixtures/rust-binary-guard/", import.meta.url));
 const MACH_O = Buffer.from("cffaedfe", "hex");
 const ELF = Buffer.from("7f454c46", "hex");
-const BUDGET = 15_728_640;
-const WATERMARK = 14_155_776;
+const BUDGET = 16_777_216;
+const WATERMARK = 15_204_352;
 const SYSTEM_LIBRARIES = ["/usr/lib/libSystem.B.dylib", "/usr/lib/libiconv.2.dylib"];
 
 // Every case launches real processes, which can take seconds on a loaded machine.
@@ -165,20 +165,20 @@ test("a file that is neither Mach-O nor ELF fails", () => {
 const BLOAT_REPORT = 'echo " 12.3%  4.5MiB sigo_daemon"';
 const BLOAT_COMMAND = "bloat --profile bloat --locked -p sigo --crates -n 20";
 
-test("the size budget admits exactly 15 MiB and rejects one more byte", () => {
+test("the size budget admits exactly 16 MiB and rejects one more byte", () => {
   const atBudget = macos(SYSTEM_LIBRARIES, { size: BUDGET, cargo: BLOAT_REPORT }).run();
   assert.equal(atBudget.status, 0, atBudget.output);
-  assert.match(atBudget.output, /Size: 15\.00 MiB \(15728640 bytes\)/);
+  assert.match(atBudget.output, /Size: 16\.00 MiB \(16777216 bytes\)/);
 
   const overBudget = macos(SYSTEM_LIBRARIES, { size: BUDGET + 1, cargo: BLOAT_REPORT });
   const { status, output } = overBudget.run();
   assert.equal(status, 1, output);
-  assert.match(output, /FAIL: 15728641 bytes exceeds the 15 MiB size budget/);
+  assert.match(output, /FAIL: 16777217 bytes exceeds the 16 MiB size budget/);
   assert.match(output, /sigo_daemon/);
   assert.deepEqual(overBudget.cargoCalls(), [BLOAT_COMMAND]);
 });
 
-test("cargo bloat runs from the 13.5 MiB watermark and not below it", () => {
+test("cargo bloat runs from the 14.5 MiB watermark and not below it", () => {
   const below = macos(SYSTEM_LIBRARIES, { size: WATERMARK - 1, cargo: BLOAT_REPORT });
   assert.equal(below.run().status, 0);
   assert.deepEqual(below.cargoCalls(), []);

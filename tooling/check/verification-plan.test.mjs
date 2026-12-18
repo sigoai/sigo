@@ -533,8 +533,11 @@ test.each([
   ["packages/terminal-renderer/crates/renderer/src/lib.rs", RENDERER_JOBS],
 ])("selects the jobs that the crates affected by %s need", (file, expectedJobs) => {
   const repo = repository();
-  const base = repo.commit(rustWorkspace());
-  const candidate = repo.commit({ [file]: "// rust change" });
+  const workspace = rustWorkspace();
+  const base = repo.commit(workspace);
+  const candidate = repo.commit({
+    [file]: file === "Cargo.toml" ? `${workspace[file]}# rust change\n` : "// rust change",
+  });
   const plan = planVerification({ cwd: repo.cwd, base, candidate });
   expect(plan.fallbackReasons).toEqual([]);
   expect(plan.checks.rust?.reasons).toEqual([file]);

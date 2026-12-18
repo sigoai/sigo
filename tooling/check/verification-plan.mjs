@@ -4,7 +4,12 @@ import process from "node:process";
 import { artifactTestFiles } from "./artifact-test-files.ts";
 import { ciBaseRef, isDocsOnly } from "./ci-diff.mjs";
 import { git } from "./git.mjs";
-import { isCheckOnlyRustInput, isExternalRustInput, rustAffectedAt } from "./rust-affected.mjs";
+import {
+  isCheckOnlyRustInput,
+  isExternalRustInput,
+  isRustInput,
+  rustAffectedAt,
+} from "./rust-affected.mjs";
 
 const WORKSPACE_MANIFEST = /^(?:apps|contexts|packages|tooling)\/[^/]+\/package\.json$/;
 const DEPENDENCY_FIELDS = [
@@ -63,6 +68,7 @@ const CHECKS = {
     prerequisites: ["rustfmt", "clippy"],
     packages: ["@sigo/terminal-renderer"],
     anyCrate: true,
+    matches: (file) => isRustInput(file),
   },
   test: { prerequisites: ["turbo:test:ordinary"] },
   "test-discovery": { prerequisites: ["static:prepare"] },
@@ -345,6 +351,7 @@ export function planVerification({ cwd = process.cwd(), base, candidate }) {
       !isDocsOnly([file]) &&
       !DESIGN_INPUT.test(file) &&
       !rustOnly.has(file) &&
+      (!isExternalRustInput(file) || /^(?:proto\/|herdr\.lock\.toml$)/.test(file)) &&
       !TEST_INPUT.test(file) &&
       graphs.every(({ directories }) => !directories.has(file.split("/").slice(0, 2).join("/"))),
   );
