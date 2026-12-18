@@ -3,7 +3,6 @@ import {
   type SubTaskProgress,
   type TaskPriority,
   type TaskRow,
-  type TaskStatusCategory,
   type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
@@ -37,7 +36,7 @@ interface TaskListVirtualRowsProps {
     readonly activePicker: ActivePicker | null;
   };
   readonly actions: {
-    readonly toggleClosedGroup: (category: TaskStatusCategory) => void;
+    readonly toggleClosedGroup: (statusId: string) => void;
     readonly toggleTask: (id: string) => void;
     readonly setSelectedTaskId: (id: string) => void;
     readonly setActivePicker: (picker: ActivePicker | null) => void;
@@ -114,6 +113,7 @@ export function TaskListVirtualRows({
               {item.kind !== "task" ? (
                 <TaskListGroupHeader
                   item={item}
+                  statuses={shared.statuses}
                   onToggleClosed={toggleClosedGroup}
                   selection={
                     selection.enabled

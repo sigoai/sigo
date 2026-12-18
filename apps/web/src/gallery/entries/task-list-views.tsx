@@ -1,10 +1,10 @@
 import {
-  DEFAULT_TASK_STATUSES,
   queryTasks,
   resolveTaskStatus,
   selectSubTaskProgress,
   type SubTaskDisplayMode,
   type TaskRow,
+  type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { WorkspaceMember } from "@sigo/workspaces/contract";
 import { useState } from "react";
@@ -27,6 +27,44 @@ const MEI: WorkspaceMember = {
   via: "created",
   you: true,
 };
+
+function status(
+  id: string,
+  name: string,
+  category: TaskStatusRow["category"],
+  position: number,
+  color: TaskStatusRow["color"],
+): TaskStatusRow {
+  return {
+    id,
+    name,
+    nameKey: name.toLowerCase(),
+    description: "",
+    color,
+    category,
+    position,
+    roles: [],
+    mergedIntoId: null,
+    deletedAt: null,
+    createdBy: "mei",
+    updatedBy: "mei",
+    createdAt: NOW,
+    updatedAt: NOW,
+  };
+}
+
+const STATUSES: readonly TaskStatusRow[] = [
+  status("status_backlog", "Backlog", "backlog", 0, "label-gray"),
+  status("status_planned", "Planned", "unstarted", 0, "label-gray"),
+  status("status_next_up", "Next up", "unstarted", 1, "label-teal"),
+  status("status_in_progress", "In progress", "started", 0, "label-yellow"),
+  status("status_in_review", "In review", "started", 1, "label-blue"),
+  status("status_changes_requested", "Changes requested", "started", 2, "label-red"),
+  status("status_staging", "Staging", "started", 3, "label-violet"),
+  status("status_accepted", "Accepted", "completed", 0, "label-green"),
+  status("status_canceled", "Canceled", "canceled", 0, "label-gray"),
+  status("status_duplicate", "Duplicate", "canceled", 1, "label-gray"),
+];
 
 function task(number: number, title: string, fields: Partial<TaskRow> = {}): TaskRow {
   return {
@@ -73,7 +111,7 @@ const TASKS = [
   task(45, "Safari 16 Apple Pay sheet fallback", {
     parentTaskId: "40",
     sortKey: "a1",
-    statusId: "status_planned",
+    statusId: "status_next_up",
   }),
   task(46, "Record the browser trace", {
     parentTaskId: "40",
@@ -81,10 +119,12 @@ const TASKS = [
     statusId: "status_accepted",
   }),
   task(47, "Support Safari 15", { parentTaskId: "40", sortKey: "a3", statusId: "status_canceled" }),
+  task(43, "Move invoices to the new PDF renderer", { statusId: "status_staging" }),
+  task(42, "Apple Pay on web checkout", { statusId: "status_next_up" }),
 ];
 const BY_ID = new Map(TASKS.map((task) => [task.id, task]));
-const PROGRESS = selectSubTaskProgress(TASKS, DEFAULT_TASK_STATUSES);
-const STATUS_BY_ID = new Map(DEFAULT_TASK_STATUSES.map((status) => [status.id, status]));
+const PROGRESS = selectSubTaskProgress(TASKS, STATUSES);
+const STATUS_BY_ID = new Map(STATUSES.map((status) => [status.id, status]));
 const OWNERS = new Map([[MEI.accountId, MEI.name]]);
 
 function noop() {}
@@ -110,6 +150,7 @@ function TaskListExample({
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const groups = queryTasks({
     tasks: TASKS,
+    statuses: STATUSES,
     scope: mine ? "mine" : "all",
     currentAccountId: MEI.accountId,
     list: { subTasks: mode, collapsedTaskIds: collapsed },
@@ -123,7 +164,7 @@ function TaskListExample({
       {kanban ? (
         <ProjectTaskKanban
           groups={groups}
-          statuses={DEFAULT_TASK_STATUSES}
+          statuses={STATUSES}
           tasksById={BY_ID}
           progressByParent={PROGRESS}
           memberNameById={OWNERS}
@@ -156,7 +197,7 @@ function TaskListExample({
               now={NOW}
               workspaceKey="PAY"
               status={resolveTaskStatus(item.task.statusId, STATUS_BY_ID)}
-              statuses={DEFAULT_TASK_STATUSES}
+              statuses={STATUSES}
               members={[MEI]}
               memberNameById={OWNERS}
               selected={false}
@@ -175,6 +216,7 @@ function TaskListExample({
             <TaskListGroupHeader
               key={virtualItemKey(item, index)}
               item={item}
+              statuses={STATUSES}
               onToggleClosed={noop}
             />
           ),

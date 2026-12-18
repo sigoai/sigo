@@ -1,4 +1,4 @@
-import type { TaskListFilters, TaskListScope, TaskStatusCategory } from "@sigo/tasks/contract";
+import type { TaskListFilters, TaskListScope } from "@sigo/tasks/contract";
 import { useState } from "react";
 
 import type { TaskLayout } from "./task-list-toolbar.tsx";
@@ -19,7 +19,7 @@ export function useTaskListState({
   const [filters, setFilters] = useState<TaskListFilters>(() =>
     linkedStatusId ? { statusIds: [linkedStatusId] } : {},
   );
-  const [closedOverrides, setClosedOverrides] = useState<ReadonlyMap<TaskStatusCategory, boolean>>(
+  const [closedOverrides, setClosedOverrides] = useState<ReadonlyMap<string, boolean>>(
     () => new Map(),
   );
   const [layout, setLayout] = useState<TaskLayout>("list");

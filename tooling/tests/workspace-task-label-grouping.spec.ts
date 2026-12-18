@@ -242,7 +242,7 @@ async function verifyTaskLabelGrouping(browser: Browser, platform: ProjectPlatfo
     await page.reload();
     await expect(list.getByRole("heading", { name: /No Type/ })).toBeVisible();
     await mutate("taskLabelGroups.edit", { kind: "delete", id: "type" });
-    await expect(page.getByRole("heading", { name: /Started/ }).first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: /In review/ }).first()).toBeVisible();
 
     const guest = await fixture.openGuest();
     await guest.getByRole("tab", { name: "Tasks", exact: true }).click();

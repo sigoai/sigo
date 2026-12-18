@@ -231,7 +231,7 @@ describe("TaskListView", () => {
     expect(search).toHaveValue("A new label");
   });
 
-  it("groups by Started, Unstarted, Backlog, folds Completed and Canceled, and sorts by priority", async () => {
+  it("groups by status in Started -> Unstarted -> Backlog order, folds each closed status, and sorts by priority", async () => {
     const tasks: TaskRow[] = [
       makeTask({
         id: "t-backlog",
@@ -298,23 +298,27 @@ describe("TaskListView", () => {
 
     renderList({ session });
 
-    // Open category headings in order: Started -> Unstarted -> Backlog.
-    const headers = screen
-      .getAllByRole("heading", { level: 2 })
-      .map((el) => el.getAttribute("data-category"));
-    expect(headers).toEqual(["started", "unstarted", "backlog"]);
+    // Open status headings follow Started -> Unstarted -> Backlog; each heading is one status.
+    const headings = screen.getAllByRole("heading", { level: 2 });
+    expect(headings.map((el) => el.getAttribute("data-status-id"))).toEqual([
+      "status_in_progress",
+      "status_planned",
+      "status_backlog",
+    ]);
+    expect(headings.map((el) => el.textContent)).toEqual(["In progress1", "Planned3", "Backlog1"]);
 
-    // Completed and Canceled start folded with their counts.
-    const completedBtn = screen.getByRole("button", { name: /Completed\s*1/ });
+    // Each Completed and Canceled status starts folded with its own count.
+    const acceptedBtn = screen.getByRole("button", { name: /Accepted\s*1/ });
     const canceledBtn = screen.getByRole("button", { name: /Canceled\s*1/ });
-    expect(completedBtn).toHaveAttribute("aria-expanded", "false");
+    expect(acceptedBtn).toHaveAttribute("aria-expanded", "false");
     expect(canceledBtn).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Accepted task")).toBeNull();
 
-    // Expanding Completed reveals Accepted task in place.
-    await user.click(completedBtn);
-    expect(completedBtn).toHaveAttribute("aria-expanded", "true");
+    // Expanding Accepted reveals Accepted task in place without opening Canceled.
+    await user.click(acceptedBtn);
+    expect(acceptedBtn).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText("Accepted task")).toBeVisible();
+    expect(canceledBtn).toHaveAttribute("aria-expanded", "false");
 
     // Pending number renders muted placeholder `PAY-...` with accessible label.
     const pendingEl = screen.getByLabelText("Number pending");
@@ -325,7 +329,7 @@ describe("TaskListView", () => {
     expect(screen.getByText("Dec 15")).toBeVisible();
     expect(screen.queryByText("Dec 30")).toBeNull();
 
-    // Within Unstarted, priority sorts Urgent -> High -> Low.
+    // Within Planned, priority sorts Urgent -> High -> Low.
     const rowTitles = screen.getAllByRole("link").map((link) => link.textContent?.trim());
     expect(rowTitles.indexOf("Planned urgent")).toBeLessThan(
       rowTitles.indexOf("Pending local task"),
@@ -364,11 +368,11 @@ describe("TaskListView", () => {
     expect(
       screen.getByText("No open Tasks match these filters. These are completed or canceled."),
     ).toBeVisible();
-    const completed = screen.getByRole("button", { name: /Completed\s*1/ });
-    expect(completed).toHaveAttribute("aria-expanded", "true");
+    const accepted = screen.getByRole("button", { name: /Accepted\s*1/ });
+    expect(accepted).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByRole("link", { name: /Accepted task/ })).toBeVisible();
     expect(screen.queryByRole("button", { name: /Canceled\s*1/ })).toBeNull();
-    await user.click(completed);
+    await user.click(accepted);
     expect(screen.queryByRole("link", { name: /Accepted task/ })).toBeNull();
   });
 

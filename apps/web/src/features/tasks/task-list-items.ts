@@ -1,9 +1,4 @@
-import type {
-  TaskCategoryGroup,
-  TaskListPresentationRow,
-  TaskRow,
-  TaskStatusCategory,
-} from "@sigo/tasks/contract";
+import type { TaskCategoryGroup, TaskListPresentationRow, TaskRow } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 
 import type { TaskLabelSection } from "./task-label-grouping.ts";
@@ -55,16 +50,18 @@ export function taskOccurrence(item: Extract<VirtualListItem, { kind: "task" }>)
 export function virtualItemKey(item: VirtualListItem, index: number): string {
   if (item.kind === "task") return "task-" + taskOccurrence(item);
   if (item.kind === "label-header") return "label-" + (item.section.label?.id ?? "");
+  if (item.kind === "open-header" || item.kind === "closed-header")
+    return item.kind + "-" + item.group.statusId;
   return item.kind + "-" + String(index);
 }
 
 export function flattenGroups(
   groups: readonly TaskCategoryGroup[],
-  expandedClosed: ReadonlySet<TaskStatusCategory>,
+  expandedClosed: ReadonlySet<string>,
 ): VirtualListItem[] {
   const items: VirtualListItem[] = [];
   for (const group of groups) {
-    const expanded = !group.isClosed || expandedClosed.has(group.category);
+    const expanded = !group.isClosed || expandedClosed.has(group.statusId);
     if (group.isClosed) items.push({ kind: "closed-header", group, expanded });
     else items.push({ kind: "open-header", group });
     if (!expanded) continue;
@@ -76,7 +73,7 @@ export function flattenGroups(
 export function flattenProjects(
   groups: readonly TaskCategoryGroup[],
   projects: ReadonlyMap<string, WorkspaceProject>,
-  expandedClosed?: ReadonlySet<TaskStatusCategory>,
+  expandedClosed?: ReadonlySet<string>,
 ): VirtualListItem[] {
   const grouped = new Map<string | null, { ids: string[]; rows: TaskListPresentationRow[] }>();
   function projectBucket(task: TaskRow) {

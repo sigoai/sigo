@@ -6,6 +6,7 @@ import {
   TASK_LABELS_COLLECTION,
   type TaskLabelRow,
   type TaskRow,
+  type TaskStatusRow,
 } from "@sigo/tasks/contract";
 import type { Workspace, WorkspaceMember, WorkspaceRole } from "@sigo/workspaces/contract";
 import {
@@ -81,6 +82,29 @@ export function makeLabel(id: string, name: string, description = ""): TaskLabel
   };
 }
 
+export function makeStatus(
+  overrides: Partial<TaskStatusRow> & {
+    readonly id: string;
+    readonly name: string;
+    readonly category: TaskStatusRow["category"];
+    readonly position: number;
+  },
+): TaskStatusRow {
+  return {
+    nameKey: overrides.name.toLowerCase(),
+    description: "",
+    color: "label-gray",
+    roles: [],
+    mergedIntoId: null,
+    deletedAt: null,
+    createdBy: "acc-zio",
+    updatedBy: "acc-zio",
+    createdAt: NOW,
+    updatedAt: NOW,
+    ...overrides,
+  };
+}
+
 export function makeTask(
   overrides: Partial<TaskRow> & { readonly id: string; readonly title: string },
 ): TaskRow {
@@ -109,6 +133,7 @@ export function makeTask(
 export async function createSeededSession(options: {
   readonly tasks: readonly TaskRow[];
   readonly labels?: readonly TaskLabelRow[];
+  readonly statuses?: readonly TaskStatusRow[];
   readonly role?: WorkspaceRole;
 }): Promise<{
   readonly session: WorkspaceSyncSession;
@@ -130,7 +155,7 @@ export async function createSeededSession(options: {
         workspaceKey: WORKSPACE.key,
         role: options.role ?? "owner",
         collections: {
-          [TASK_STATUSES_COLLECTION]: DEFAULT_TASK_STATUSES,
+          [TASK_STATUSES_COLLECTION]: options.statuses ?? DEFAULT_TASK_STATUSES,
           [TASKS_COLLECTION]: options.tasks,
           [TASK_LABELS_COLLECTION]: options.labels ?? [],
         },

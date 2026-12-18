@@ -1,7 +1,7 @@
 import {
   DEFAULT_TASK_STATUSES,
-  TASK_STATUS_CATEGORIES,
   isStatusCategoryClosed,
+  orderTaskStatusesForBoard,
   resolveTaskStatus,
   type SubTaskProgress,
   type TaskCategoryGroup,
@@ -41,20 +41,19 @@ export function ProjectTaskKanban({
       else tasksByStatus.set(statusId, [task]);
     }
   }
-  const ordered = TASK_STATUS_CATEGORIES.flatMap((category) =>
-    allStatuses
-      .filter((status) => status.category === category)
-      .sort((a, b) => a.position - b.position),
-  );
+  // Kanban keeps settings order: Backlog through Canceled, one column per live status.
+  const ordered = orderTaskStatusesForBoard(allStatuses);
   const closed = ordered.filter(
     (status) =>
       isStatusCategoryClosed(status.category) && (!hasFilters || tasksByStatus.has(status.id)),
   );
   const isExpanded = (id: string) => overrides.get(id) ?? onlyClosed;
-  const expanded = [
-    ...ordered.filter((status) => !isStatusCategoryClosed(status.category)),
-    ...closed.filter((status) => isExpanded(status.id)),
-  ];
+  const expandedClosed = new Set(
+    closed.filter((status) => isExpanded(status.id)).map(({ id }) => id),
+  );
+  const columns = ordered.filter(
+    (status) => !isStatusCategoryClosed(status.category) || expandedClosed.has(status.id),
+  );
 
   function allowDrop(event: DragEvent) {
     if (!canMutate || draggedTask.current === null) return;
@@ -75,8 +74,8 @@ export function ProjectTaskKanban({
       aria-label="Task Kanban"
       className="flex min-h-0 flex-1 gap-2 overflow-hidden px-3 pb-3"
     >
-      <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto">
-        {expanded.map((status) => {
+      <div data-slot="task-kanban-scroll" className="flex min-w-0 flex-1 gap-2 overflow-x-auto">
+        {columns.map((status) => {
           const tasks = tasksByStatus.get(status.id) ?? [];
           return (
             <section
@@ -84,7 +83,8 @@ export function ProjectTaskKanban({
               aria-label={status.name}
               onDragOver={allowDrop}
               onDrop={(event) => drop(event, status.id)}
-              className="flex min-h-0 min-w-30 flex-1 basis-0 flex-col rounded-card bg-fill-faint"
+              // 13.333333rem at the 15px app root equals the designed 200px card column without a raw px literal.
+              className="flex min-h-0 w-[13.333333rem] flex-none flex-col rounded-card bg-fill-faint"
             >
               <h2 className="m-0 flex h-9 flex-none items-center gap-2 px-2 text-body font-semibold text-fg">
                 <TaskStatusGlyph status={status} statuses={allStatuses} />
@@ -134,26 +134,30 @@ export function ProjectTaskKanban({
         <div
           role="group"
           aria-label="Closed columns"
-          className="flex w-9 flex-none flex-col gap-2 overflow-y-auto"
+          data-slot="task-kanban-closed-columns"
+          // 2.4rem at the 15px app root equals the designed 36px closed column.
+          className="flex w-[2.4rem] flex-none flex-col gap-2 overflow-y-auto"
         >
           {closed.map((status) => {
             const open = isExpanded(status.id);
             const count = tasksByStatus.get(status.id)?.length ?? 0;
+            const taskWord = count === 1 ? "Task" : "Tasks";
             return (
               <button
                 key={status.id}
                 type="button"
                 aria-expanded={open}
-
                 onClick={() => setOverrides((current) => new Map(current).set(status.id, !open))}
                 onDragOver={allowDrop}
                 onDrop={(event) => drop(event, status.id)}
-                className="flex shrink-0 cursor-pointer flex-col items-center gap-2 rounded-card border-0 bg-fill-faint py-3 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
+                className="flex w-[2.4rem] shrink-0 cursor-pointer flex-col items-center gap-2 rounded-card border-0 bg-fill-faint py-3 text-label text-fg-muted outline-none hover:bg-fill-hover focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:ring-inset"
               >
                 <TaskStatusGlyph status={status} statuses={allStatuses} />
                 <span className="font-medium [writing-mode:vertical-rl]">{status.name}</span>
                 <span className="tabular-nums">{String(count)}</span>
-                <span className="sr-only">{count === 1 ? "Task" : "Tasks"}</span>
+                <span className="sr-only">
+                  {taskWord}, {open ? "hide" : "show"} column
+                </span>
               </button>
             );
           })}

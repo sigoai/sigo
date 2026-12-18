@@ -301,7 +301,7 @@ async function verifyDeletion(
   await scanProject(member.locator(projectDetails), "guest", info);
   await detailShots(member, platform, "guest");
   await projectTab(member, "Tasks 1").click();
-  await member.getByRole("button", { name: "Completed 1", exact: true }).click();
+  await member.getByRole("button", { name: "Accepted 1", exact: true }).click();
   await expect(member.getByRole("link", { name: new RegExp(taskTitle) })).toBeVisible();
   await expect(member.getByRole("button", { name: "New Task", exact: true })).toHaveCount(0);
   await projectTab(member, "Documents 1").click();

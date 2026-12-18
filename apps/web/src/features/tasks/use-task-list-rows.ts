@@ -1,4 +1,4 @@
-import type { TaskListFilters, TaskStatusCategory } from "@sigo/tasks/contract";
+import type { TaskListFilters } from "@sigo/tasks/contract";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
 import { useMemo } from "react";
 
@@ -53,7 +53,7 @@ export function useTaskListRows({
   readonly labelSections: readonly TaskLabelSection[] | undefined;
   readonly isProjectList: boolean;
   readonly hasFilters: boolean;
-  readonly expandedClosed: ReadonlySet<TaskStatusCategory>;
+  readonly expandedClosed: ReadonlySet<string>;
   readonly projectsById: ReadonlyMap<string, WorkspaceProject>;
   readonly selectedTaskId: string | null;
   readonly members: readonly { readonly accountId: string; readonly name: string }[];
