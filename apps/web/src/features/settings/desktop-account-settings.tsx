@@ -16,18 +16,18 @@ import {
   useComputerRemoval,
   type RemovableComputer,
 } from "../computers/remove-computer.tsx";
-import { DesktopSignIn, linkText } from "../desktop/desktop-account.tsx";
-import type { DesktopAccountState, DesktopEnvironments } from "../desktop/desktop-workbench.ts";
+import { ComputerIcon, ROW_ACTION_CLASS, STATUS_COLUMN_CLASS } from "../devices/device-views.tsx";
+import { useEnvironmentProjection } from "../environment/environment-projection.ts";
+import { useLocalClient } from "../environment/use-local-environment.ts";
 import {
   useDesktopAccount,
   useDesktopEnvironments,
   useDesktopRemoveEnvironment,
   useDesktopSignOut,
-} from "../desktop/use-desktop.ts";
-import { ComputerIcon, ROW_ACTION_CLASS, STATUS_COLUMN_CLASS } from "../devices/device-views.tsx";
-import { useEnvironmentProjection } from "../environment/environment-projection.ts";
-import { useLocalClient } from "../environment/use-local-environment.ts";
+} from "../host/host-account.ts";
+import type { DesktopAccountState, DesktopEnvironments } from "../host/host-bridge.ts";
 import { AccountCard } from "./account-card.tsx";
+import { DesktopSignIn, linkText } from "./desktop-account.tsx";
 
 // Account and "My computers" sections of the "Account & devices" settings tab (DeskDevices board): Account and
 // "My computers" come from the Account Service (main process holds Bearer), while devices, approval requests,

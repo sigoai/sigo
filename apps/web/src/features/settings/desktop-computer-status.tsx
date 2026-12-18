@@ -18,12 +18,12 @@ import {
   SettingsSection,
   Skeleton,
 } from "../../ui/index.ts";
-import { useDaemonState, useDegradedModules } from "../desktop/daemon-state.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useUpdateDesktop } from "../desktop/use-desktop-updates.ts";
 import { useHostDaemonStatus } from "../environment/use-local-environment.ts";
 import { copyText } from "../files/file-view-shared.tsx";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
+import { useDaemonState, useDegradedModules } from "../host/host-daemon-state.ts";
+import { useUpdateDesktop } from "../host/host-updates.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import {
   ComputerServiceView,
   type ComputerServiceAction,

@@ -5,8 +5,8 @@ import type {
 import { useState } from "react";
 
 import { Alert, AlertDescription, toast } from "../../ui/index.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import {
   CreatedTokenDialog,
   CreateTokenDialog,

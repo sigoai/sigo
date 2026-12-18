@@ -20,10 +20,10 @@ import { useEffect, useState } from "react";
 
 import { LimitNotice } from "../../ui/index.ts";
 import { useAccountScope } from "../account/account-transport.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
 import { WorkspaceDocumentsView, WorkspaceNewDocumentButton } from "../documents/index.ts";
 import { useExplainerAccess } from "../explainers/explainer-availability.ts";
 import { WorkspaceExplainerView } from "../explainers/workspace-explainer-view.tsx";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { eraseWorkspaceTaskStorage } from "../security/access-scopes.ts";
 import { settingsLink } from "../settings/settings-links.ts";
 import {

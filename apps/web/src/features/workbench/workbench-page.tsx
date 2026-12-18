@@ -19,7 +19,6 @@ import { RelayTimingOverlay } from "../environment/relay-timing-overlay.tsx";
 import { useEnvironmentQuery } from "../environment/use-environment.ts";
 import { OpenReadyExplainer } from "../explainers/explainer-ready-card.tsx";
 import { OwnerExplainersProvider } from "../explainers/owner-explainers.tsx";
-import { WorkbenchExplainerOverlay } from "../explainers/workbench-explainer-overlay.tsx";
 import {
   isFilePanePinningEnabled,
   useRegisterFilePeekOpener,
@@ -48,6 +47,7 @@ import { defaultSpaceSelection } from "./space-selection.ts";
 import { useWindowScene, type WindowSceneTarget } from "./window-scene.ts";
 import { useSidebarCollapsed } from "./workbench-chrome.tsx";
 import { useWorkbench } from "./workbench-context.ts";
+import { WorkbenchExplainerOverlay } from "./workbench-explainer-overlay.tsx";
 import { useWorkbenchExplainerPeek } from "./workbench-explainer-peek.ts";
 import { frameChrome } from "./workbench-frame-chrome.tsx";
 import { openFilePaneAsWorkbenchPane } from "./workbench-frame-file-pane.ts";

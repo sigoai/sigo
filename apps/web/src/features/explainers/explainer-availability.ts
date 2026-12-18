@@ -8,7 +8,7 @@ import {
   useAccountTransport,
   type AccountTransport,
 } from "../account/account-transport.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import { useDesktopAccount } from "../host/host-account.ts";
 import {
   canUseWebLease,
   getWebAccessLease,

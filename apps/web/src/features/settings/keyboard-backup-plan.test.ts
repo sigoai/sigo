@@ -1,7 +1,7 @@
 import { parseKeyboardPreferencesBackup, type ShortcutOverride } from "@sigo/keymap";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { createShortcutConfiguration } from "../workbench/shortcut-configuration.ts";
+import { createShortcutConfiguration } from "../keyboard/shortcut-configuration.ts";
 import { createKeyboardPreferencesBackup, inspectKeyboardBackup } from "./keyboard-backup-plan.ts";
 import { inspectShortcutOverrides } from "./shortcut-edit-plan.ts";
 

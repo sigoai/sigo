@@ -14,11 +14,11 @@ import {
   useBrowserAccountEnvironments,
   useBrowserAccountSession,
 } from "../account/account-session.ts";
-import { desktopEnvironmentsSchema, type DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import { EnvironmentContext } from "../environment/environment-context.ts";
 import { requireLocalClient, useLocalClient } from "../environment/use-local-environment.ts";
-import { WorkbenchContext } from "../workbench/workbench-context.ts";
+import { useDesktopAccount } from "../host/host-account.ts";
+import { desktopEnvironmentsSchema, type DesktopWorkbench } from "../host/host-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import { useRefreshOwnerDevices } from "./owner-devices.ts";
 
 // "Add phone" (DeskAddPhone board): QR code = local environment-signed AddDeviceTicket (requested by the
@@ -83,7 +83,7 @@ function desktopAccount(
 /** Account state: Desktop reads from main process; local browser reads the page session and checks this computer is in "My computers". */
 export function useAddPhoneAccount(): AddPhoneAccountState {
   const desktop = useDesktopBridge();
-  const workbench = use(WorkbenchContext);
+  const workbench = use(EnvironmentContext);
   const desktopState = useDesktopAccount().data;
   const service = desktop ? undefined : workbench?.service;
   const local = workbench?.localEnvironmentId;

@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
 import type { RelayAccount } from "../environment/remote-connection.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import {
   launchAuthenticatedPreview,
   resolveAuthenticatedPreviewRedeemUrl,

@@ -8,7 +8,7 @@ import {
 import { useWorkspaceDocuments } from "@sigo/documents/headless";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import {
   TaskUndoToast,
   useOptionalWorkspaceTasksSession,

@@ -21,8 +21,8 @@ import { Alert, AlertDescription, Button, toast } from "../../ui/index.ts";
 import { signOut } from "../account/account-api.ts";
 import { saveReturnPath, useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import { useDesktopAccount } from "../host/host-account.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 
 // DeskWorkspaceNoAccess states (decision 0105, ADR-0052):
 // - `request`: non-member opens a link to a Workspace / Task / Document / Design without disclosing Workspace or item names.

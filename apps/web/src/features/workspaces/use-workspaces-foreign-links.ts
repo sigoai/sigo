@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import { projectLink, taskLink } from "./workspaces-links.ts";
 
 /** Resolve stale Workspace ID + linked Task/Project references to their canonical routes. */

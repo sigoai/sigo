@@ -9,7 +9,7 @@ import { GitPullRequest, Image, Lock } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn, INSET_GROUP_CLASS, INSET_GROUP_DIVIDER_CLASS } from "../../ui/index.ts";
-import { useNow } from "../workbench/use-now.ts";
+import { useNow } from "../../ui/lib/clock.tsx";
 import { BOT_HOME_GROUP_ROW_CLASS } from "./bot-home-card.tsx";
 import { BotMaterialsSection, type SaveBotDocumentFn } from "./bot-materials-section.tsx";
 import { BotSettingsSection } from "./bot-settings-section.tsx";

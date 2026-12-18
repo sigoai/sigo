@@ -3,13 +3,13 @@ import { z } from "zod";
 
 import { readAccountBearerToken } from "../account/account-api.ts";
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
+import type { EnvironmentSession } from "../environment/environment-context.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
 import {
   canUseWebLease,
   getWebAccessLease,
   type WebAccessLease,
 } from "../security/access-scopes.ts";
-import type { Workbench } from "../workbench/workbench-context.ts";
 
 const desktopCloudResponseSchema = z.object({
   status: z.number().int(),
@@ -27,7 +27,7 @@ export function leaseLive(lease: WebAccessLease): () => boolean {
 
 /** Build `CloudClientOptions` for either browser (Bearer token) or Desktop (main-process IPC proxy via router context bridge). */
 export function resolveCloudClientOptions(
-  workbench: Workbench,
+  workbench: EnvironmentSession,
   bridge?: DesktopWorkbench,
   desktopHost?: DesktopHost,
 ): CloudClientOptions | undefined {

@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
   toast,
 } from "../../ui/index.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import type { useExplainerAccess } from "./explainer-availability.ts";
 import { workspaceExplainerHref } from "./explainer-links.ts";
 import { useSetExplainerCopyProject, useShareProjects } from "./use-explainer-sharing.ts";

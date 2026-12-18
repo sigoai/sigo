@@ -35,7 +35,7 @@ interface UseWorkspaceTaskActionsOptions {
   readonly canMutate: boolean;
   readonly currentAccountId: string | null;
   readonly service: URL | undefined;
-  readonly bridge: import("../desktop/desktop-workbench.ts").DesktopWorkbench | undefined;
+  readonly bridge: import("../host/host-bridge.ts").DesktopWorkbench | undefined;
   readonly desktopHost?: import("../desktop-host/desktop-host.ts").DesktopHost | undefined;
   readonly resolveTaskIdentifierOverride:
     | ((identifier: string, workspaceId?: string) => Promise<ResolvedTask | null>)

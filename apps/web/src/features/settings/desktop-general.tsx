@@ -10,10 +10,10 @@ import {
   Skeleton,
   Switch,
 } from "../../ui/index.ts";
-import { LocalCoreRow } from "../desktop/desktop-core.tsx";
-import { desktopLoginItemSchema, type DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
+import { LocalCoreRow } from "../environment/local-core.tsx";
 import { useLocalCore } from "../environment/use-local-environment.ts";
+import { desktopLoginItemSchema, type DesktopWorkbench } from "../host/host-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import {
   DesktopComputerStatus,
   RemoveSigoRow,

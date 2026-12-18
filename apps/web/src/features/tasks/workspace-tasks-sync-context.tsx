@@ -8,9 +8,9 @@ import { useBrowserAccountSession } from "../account/account-session.ts";
 import { useAccountScope } from "../account/account-transport.ts";
 import type { DesktopHost } from "../desktop-host/desktop-host.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import type { DesktopWorkbench } from "../desktop/desktop-workbench.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import { useDesktopAccount } from "../host/host-account.ts";
+import type { DesktopWorkbench } from "../host/host-bridge.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import {
   clearActiveWorkspaceTasksBridge,
   setActiveWorkspaceTasksBridge,

@@ -37,10 +37,10 @@ import { MissingService } from "../account/account-states.tsx";
 import { leaveApp } from "../account/page-location.ts";
 import { isOfficial, selectedService } from "../account/service-choice.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
-import { desktopProxyFetch } from "../desktop/desktop-proxy-fetch.ts";
-import { readDesktopService } from "../desktop/host-relay-account.ts";
-import { useDesktopBridge } from "../desktop/use-desktop-bridge.ts";
-import { useDesktopAccount } from "../desktop/use-desktop.ts";
+import { useDesktopAccount } from "../host/host-account.ts";
+import { desktopProxyFetch } from "../host/host-proxy-fetch.ts";
+import { readDesktopService } from "../host/host-relay-account.ts";
+import { useDesktopBridge } from "../host/use-host-bridge.ts";
 import {
   isJoinTokenDead,
   joinAuthRevision,

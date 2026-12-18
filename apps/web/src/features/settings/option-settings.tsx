@@ -2,7 +2,7 @@ import { terminalOptionModeSchema, webKeyboardHost, type TerminalOptionMode } fr
 import { useId, useState } from "react";
 
 import { SettingsRow } from "../../ui/index.ts";
-import { effectiveOptionMode, useOptionSideCapability } from "../workbench/terminal-option-keys.ts";
+import { effectiveOptionMode, useOptionSideCapability } from "../keyboard/terminal-option-keys.ts";
 import { SettingsValueMenu } from "./settings-value-menu.tsx";
 import { saveTerminalOptionMode, useTerminalOptionMode } from "./terminal-keyboard-preferences.ts";
 

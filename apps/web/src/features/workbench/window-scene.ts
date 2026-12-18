@@ -456,11 +456,7 @@ export function focusScene(
 }
 
 export const WindowSceneContext = createContext<WindowSceneHandoff | undefined>(undefined);
-/**
- * Role of a main-area layer in the window: `active` is currently visible; `source` is the prior view retained while
- * opening elsewhere (no input); `hidden` stays mounted in the background (another computer, another core, or the workbench under a terminal page) without displaying or taking control.
- */
-export const WindowSceneRole = createContext<"active" | "source" | "hidden">("active");
+export { WindowSceneRole } from "../shell/scene-role.ts";
 export function useWindowScene() {
   const scene = use(WindowSceneContext);
   if (!scene) throw new Error("Workbench window is missing scene handoff.");

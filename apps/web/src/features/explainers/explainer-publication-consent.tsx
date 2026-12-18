@@ -5,7 +5,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import { Button } from "../../ui/button.tsx";
 import { cn } from "../../ui/lib/utils.ts";
 import { environmentKey, type EnvironmentClient } from "../environment/environment-api.ts";
-import { TERMINAL_TYPED } from "../workbench/terminal-typed.ts";
+import { TERMINAL_TYPED } from "../shell/terminal-events.ts";
 import { ExplainerPublicationConsentCard } from "./explainer-publication-consent-card.tsx";
 import {
   decidePublicationConsent,

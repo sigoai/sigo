@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { z } from "zod";
 
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
-import { useWorkbench } from "../workbench/workbench-context.ts";
+import { useEnvironmentContext } from "../environment/environment-context.ts";
 
 const PENDING_OAUTH_STORAGE_KEY = "sigo:connector-oauth-pending";
 const PENDING_OAUTH_RESULT_KEY = "sigo:connector-oauth-result";
@@ -69,7 +69,7 @@ export function takePendingConnectorOAuthResult(
 
 /** Query and mutations for environment Connections, per-Bot grants, and owner-added remote MCP servers. */
 export function useBotConnectors(environmentId: string, botId: string) {
-  const client = computerClient(useWorkbench(), environmentId);
+  const client = computerClient(useEnvironmentContext(), environmentId);
   const result = useSharedConnectors(environmentKey(client.target), client.rpc, botId);
   const { mutate } = result.completeOAuth;
   useEffect(() => {
