@@ -399,7 +399,7 @@ impl Model {
         let statuses = self.statuses(workspace_id);
         let default_status_id = statuses
             .iter()
-            .find(|status| status.is_default)
+            .find(|status| status.roles.contains(&TaskStatusRole::NewTask))
             .map(|status| status.id.as_str())
             .unwrap_or(DEFAULT_NEW_TASK_STATUS_ID)
             .to_owned();
