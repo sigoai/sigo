@@ -118,9 +118,13 @@ export async function callProtoLayoutHttpRoute(
     );
     switch (result.case) {
       case "settled": {
-        const { $typeName: _, snapshot, releaseFailures, ...receipt } = result.value;
+        const { $typeName: _, snapshot, releaseFailures, ...settled } = result.value;
         return Response.json({
-          ...receipt,
+          obsolete: settled.obsolete,
+          ...(settled.createdTabId !== undefined && { createdTabId: settled.createdTabId }),
+          ...(settled.createdPaneId !== undefined && { createdPaneId: settled.createdPaneId }),
+          ...(settled.focusedPaneId !== undefined && { focusedPaneId: settled.focusedPaneId }),
+          ...(settled.needsConfirmation && { needsConfirmation: true }),
           snapshot: decodeVersionedLayout(snapshot),
           ...(releaseFailures.length > 0 && {
             releaseFailures: releaseFailures.map(({ terminalId, operation, reason }) => ({

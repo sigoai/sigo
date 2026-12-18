@@ -167,13 +167,13 @@ function KeyboardRestoreDialog({
           type="button"
           variant="secondary"
           size="small"
-          className="text-danger"
+          className="bg-surface-group text-danger hover:bg-surface-group"
           disabled={!canCoordinateKeyboardPreferences()}
         >
           Restore defaults...
         </Button>
       </AlertDialogTrigger>
-      <AlertDialogContent className={COMPACT_CONFIRM_CLASS.content}>
+      <AlertDialogContent data-workbench-settings="" className={COMPACT_CONFIRM_CLASS.content}>
         <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
           <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
             Restore all defaults?

@@ -98,6 +98,13 @@ pub fn resolve_local_environment_id(state_dir: &Path) -> String {
     use sigo_host_core::EnvironmentStore;
 
     let store = EnvironmentStore::new(state_dir);
+    // The SQLite `environment.id` is canonical; load or create it atomically so concurrent
+    // startup callers never mint different IDs before the database row exists.
+    if let Ok(id) = store.load_or_create_environment_id()
+        && !id.is_empty()
+    {
+        return id;
+    }
     if let Ok(Some(id)) = store.read_environment_id()
         && !id.is_empty()
     {
@@ -108,20 +115,5 @@ pub fn resolve_local_environment_id(state_dir: &Path) -> String {
     {
         return snapshot.environment_id;
     }
-    let path = state_dir.join("local-environment-id");
-    if let Ok(existing) = std::fs::read_to_string(&path) {
-        let trimmed = existing.trim();
-        if uuid::Uuid::parse_str(trimmed).is_ok() {
-            return trimmed.to_ascii_lowercase();
-        }
-    }
-    let id = uuid::Uuid::new_v4().to_string();
-    let _ = std::fs::create_dir_all(state_dir);
-    let _ = std::fs::write(&path, &id);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-    }
-    id
+    uuid::Uuid::new_v4().to_string()
 }

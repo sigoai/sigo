@@ -24,6 +24,7 @@ use herdr_client::session::CoreTerminalChannel;
 use sigo_platform::fd::{InheritableFd, adopt_inherited_fd};
 use sigo_records::records::TerminalGrid;
 use sigo_records::records::TerminalReference;
+use sigo_records::records::UnmountReason;
 
 impl TerminalStreams {
     #[cfg(unix)]
@@ -274,7 +275,11 @@ impl TerminalStreams {
                 stream_id: stream.stream_id.clone(),
                 at: SystemClock.now(),
             });
-            stream.close_and_drop_reader().await;
+            // A daemon shutdown or handover must not look like the terminal process ended;
+            // connected viewers retain their screen and remount when another daemon serves the core.
+            stream
+                .close_and_drop_reader_with_reason(UnmountReason::CoreUnavailable)
+                .await;
         }
         let controls: Vec<Arc<TerminalControlGroup>> = {
             let mut map = self.inner.controls.lock().await;

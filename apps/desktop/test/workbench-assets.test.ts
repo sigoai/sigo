@@ -96,13 +96,14 @@ describe("WorkbenchAssets", () => {
     expectSecurityHeaders(response);
   });
 
-  test("SPA 壳带本机环境标记：本机环境 id 经页面给出，不经 Host 接口（ADR-0014）", async () => {
+  test("SPA 壳带本机环境和服务标记：本机环境 id 与服务地址经页面给出，不经 Host 接口（ADR-0014）", async () => {
     const marked = new WorkbenchAssets(join(root, "dist"), {
       environmentId: "0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d",
+      service: new URL("https://api.sigo.test"),
     });
     const response = await marked.serve("/login/");
     expect(await response.text()).toBe(
-      '<meta name="sigo-local-environment" content="0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d"><!doctype html><title>Sigo</title>',
+      '<meta name="sigo-local-environment" content="0a9b8c7d-6e5f-4a3b-8c2d-1e0f9a8b7c6d"><meta name="sigo-local-service" content="https://api.sigo.test"><!doctype html><title>Sigo</title>',
     );
     // Static files are returned verbatim.
     expect(await (await marked.serve("/assets/app.js")).text()).toBe(SCRIPT);

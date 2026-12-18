@@ -418,7 +418,7 @@ for (const [label, transport] of [
       );
       const coreId = directory.cores[0]?.coreId;
       expect(coreId).toBeTruthy();
-      const reference = { environmentId: environment.environmentId, coreId, address };
+      const reference = { environmentId: environment.environmentId, coreId, terminalId: address };
       if (environment.untrustedRequest)
         expect(
           await environment.untrustedRequest(FINISHED_TERMINAL_SCREEN_PATH, { reference }),
@@ -427,7 +427,7 @@ for (const [label, transport] of [
       expect(screen.status).toBe(200);
       expect(screen.body).toEqual({ text: "COLD 宽\n\n  tail" });
       for (const target of [
-        { ...reference, address: "t7" },
+        { ...reference, terminalId: "t7" },
         { ...reference, environmentId: "other" },
       ]) {
         expect(

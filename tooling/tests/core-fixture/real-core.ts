@@ -17,7 +17,7 @@ const flood = fileURLToPath(new URL("../flood.py", import.meta.url));
 const directViewer = fileURLToPath(new URL("../direct-viewer.py", import.meta.url));
 
 /** `hc run --bg` CLI JSON boundary: herdr-core outputs `{ address }`. */
-const hcRunReceiptSchema = z.object({ address: z.string().min(1) });
+export const hcRunReceiptSchema = z.object({ address: z.string().min(1) });
 
 function parseLaunchedTerminal(json: string) {
   return hcRunReceiptSchema.parse(JSON.parse(json));

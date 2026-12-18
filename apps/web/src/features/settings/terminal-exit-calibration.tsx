@@ -128,6 +128,7 @@ export function TerminalExitCalibration({
       }}
     >
       <DialogContent
+        data-workbench-settings=""
         anchor="top"
         size="lg"
         showCloseButton={false}

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { z } from "zod";
 
+import { terminalDirectorySchema } from "../../contexts/terminals/src/contract.ts";
 import { coreRpc, layoutRpc, readProbe, startCore, type ProbeReading } from "./core-fixture.ts";
 import { createFilesRepoFixture, type FilesRepoFixture } from "./files-repo-fixture.ts";
 import { startLocalEnvironment } from "./local-environment.ts";
@@ -41,6 +42,7 @@ export interface ScratchWorkbenchFixture {
   readonly readTerminalFacts: (address: string) => Promise<CoreTerminalFacts>;
   readonly readTerminalScreen: (address: string, lines?: number) => Promise<string>;
   readonly listCoreTerminals: () => Promise<CoreTerminalFacts[]>;
+  readonly readDirectory: () => Promise<z.infer<typeof terminalDirectorySchema>>;
 }
 
 export interface ScratchWorkbenchOptions {
@@ -97,6 +99,7 @@ export async function withScratchWorkbench(
     ).toEqual({ version: 1 });
 
     const environment = await startLocalEnvironment({ root, coreSocket: core.socketPath });
+    const owner = await environment.owner();
     try {
       const viewport = options.viewport ?? { width: 1440, height: 900 };
       await page.setViewportSize(viewport);
@@ -143,6 +146,11 @@ export async function withScratchWorkbench(
         async listCoreTerminals() {
           const reply = await coreRpc(coreSocket, "terminal.list", { all: true });
           return coreListSchema.parse(reply.result).terminals;
+        },
+        async readDirectory() {
+          const response = await owner("/api/terminals");
+          expect(response.status).toBe(200);
+          return terminalDirectorySchema.parse(await response.json());
         },
       });
     } finally {

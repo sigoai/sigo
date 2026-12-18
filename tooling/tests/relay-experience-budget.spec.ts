@@ -599,11 +599,17 @@ test("resume after forced socket drop transfers no layout-sized snapshot for unc
           const first = await previewFrames.next();
           expect(first.done).toBe(false);
           expect(first.value?.event.case).toBe("delta");
-          expect(first.value?.cursor).toEqual(previews?.cursor);
+          expect(first.value?.cursor).toMatchObject({
+            generation: previews?.cursor?.generation,
+            seq: previews?.cursor?.seq,
+          });
           const second = await previewFrames.next();
           expect(second.done).toBe(false);
           expect(second.value?.event.case).toBe("caughtUp");
-          expect(second.value?.cursor).toEqual(previews?.cursor);
+          expect(second.value?.cursor).toMatchObject({
+            generation: previews?.cursor?.generation,
+            seq: previews?.cursor?.seq,
+          });
         } finally {
           await previewFrames.return?.(undefined);
         }

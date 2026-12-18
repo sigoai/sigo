@@ -70,15 +70,24 @@ interface CoreTerminal {
   foreground: { cwd: string } | null;
 }
 
+/** Map herdr-core OSC 7501 states to canonical Sigo AgentState values. */
+const AGENT_STATES: Record<string, string> = {
+  blocked: "needs_you",
+  error: "error",
+  working: "in_progress",
+  done: "done",
+  idle: "idle",
+};
+
 /** Build expected entry from `hc get` matching ticket field semantics. */
 function expectedEntry(coreId: string, terminal: CoreTerminal) {
-  const reference = { environmentId: expect.any(String), coreId, address: terminal.address };
+  const reference = { environmentId: expect.any(String), coreId, terminalId: terminal.address };
   const status = terminal.status;
   const group = status ? GROUPS[status.state] : "idle";
   return {
     reference,
     group,
-    state: status?.state ?? null,
+    state: status ? AGENT_STATES[status.state] : null,
     title: status?.title || terminal.name || terminal.title || terminal.address,
     agent: status?.app ?? null,
     kind: status?.kind ?? null,
@@ -86,7 +95,7 @@ function expectedEntry(coreId: string, terminal: CoreTerminal) {
     progress: status?.progress ?? null,
     since: terminal.status_ms,
     turn: terminal.turn,
-    parent: terminal.parent ? { ...reference, address: terminal.parent } : null,
+    parent: terminal.parent ? { ...reference, terminalId: terminal.parent } : null,
     // `hc run --bg` terminals occupy no pane in the shared layout, so Host daemon marks them detached (9948a2ab).
     detached: true,
     cwd: terminal.foreground?.cwd ?? null,

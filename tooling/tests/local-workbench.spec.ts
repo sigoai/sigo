@@ -5,7 +5,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { captureScreen, cleanUp, layoutRpc, startCore, type FixtureAgent } from "./core-fixture.ts";
 import { runHostDaemon, runSigo } from "./host-daemon-fixture.ts";
-import { localTakes } from "./local-environment.ts";
+import { localOwnerFetch, localTakes } from "./local-environment.ts";
 import { seedTerminalKeyboardCalibration } from "./terminal-keyboard-fixture.ts";
 import { space } from "./workbench-route-fixture.ts";
 
@@ -63,21 +63,17 @@ async function expectWorkbench(page: Page) {
   await expect(page.getByRole("contentinfo", { name: "Status bar" })).toHaveCount(0);
 }
 
-/** Page reads the Terminal directory via same-origin `/api` as the local owner (cookie sent by browser) and finds probe t7's path. */
-async function probePath(page: Page) {
-  const directory = (await page.evaluate(async () => {
-    const response = await fetch("/api/terminals", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    return response.json();
-  })) as {
+/** Node-side local owner reads the Terminal directory and finds probe t7's path. */
+async function probePath(stateDirectory: string, origin: string) {
+  const owner = await localOwnerFetch(stateDirectory, origin);
+  const response = await owner("/api/terminals");
+  expect(response.status).toBe(200);
+  const directory = (await response.json()) as {
     environmentId: string;
-    cores: { coreId: string; terminals: { address: string; name: string }[] }[];
+    cores: { coreId: string; terminals: { terminalId: string; name: string }[] }[];
   };
   const core = directory.cores.find(({ terminals }) =>
-    terminals.some(({ address, name }) => address === "t7" && name === PROBE),
+    terminals.some(({ terminalId, name }) => terminalId === "t7" && name === PROBE),
   );
   expect(core).toBeDefined();
   return `/computers/${directory.environmentId}/terminals/${core!.coreId}/t7`;
@@ -140,7 +136,7 @@ test("sigo start 打印本机地址：不登录看到终端、Spaces、Inbox，�
 
     // Open Terminal: start Observing (probe receives zero bytes); first input takes control and resizes PTY to this page's dimensions.
     await seedTerminalKeyboardCalibration(page, url.origin);
-    const bookmark = new URL(await probePath(page), url.origin).href;
+    const bookmark = new URL(await probePath(join(root, "state"), url.origin), url.origin).href;
     await page.goto(bookmark);
     await expect.poll(screen).toContain("KEYS[]");
     expect((await core.probe()).keys).toBe("");

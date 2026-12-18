@@ -203,7 +203,7 @@ function RemoveSigo({ controls, busy }: { controls: ComputerServiceControls; bus
         Remove Sigo...
       </Button>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent className={COMPACT_CONFIRM_CLASS.content}>
+        <AlertDialogContent data-workbench-settings="" className={COMPACT_CONFIRM_CLASS.content}>
           <AlertDialogHeader className={COMPACT_CONFIRM_CLASS.header}>
             <AlertDialogTitle className={COMPACT_CONFIRM_CLASS.title}>
               Remove Sigo from this computer?

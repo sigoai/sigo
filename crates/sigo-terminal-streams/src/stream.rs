@@ -82,6 +82,10 @@ impl SharedTerminalStream {
     }
 
     pub(crate) async fn close_and_drop_reader(&self) {
+        self.close_and_drop_reader_with_reason(UnmountReason::TerminalEnded).await;
+    }
+
+    pub(crate) async fn close_and_drop_reader_with_reason(&self, reason: UnmountReason) {
         self.cancel_detach_timer();
         if let Some(stop_tx) = self.reader_stop_tx.lock().await.take() {
             let _ = stop_tx.send(());
@@ -95,7 +99,7 @@ impl SharedTerminalStream {
             let mut g = self.state.lock_unpoisoned();
             g.closed = true;
             if g.end_reason.is_none() {
-                g.end_reason = Some(UnmountReason::TerminalEnded);
+                g.end_reason = Some(reason);
             }
         }
         self.data_notify.notify_waiters();

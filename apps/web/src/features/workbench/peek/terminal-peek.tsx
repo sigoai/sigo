@@ -124,6 +124,7 @@ export function TerminalPeek({
     placement: { kind: "fill" },
     keepOpenSelectors: [
       "[data-inbox-entry]",
+      "[data-slot='inbox-next-button']",
       "[data-terminal-peek-actions]",
       "[data-palette-trigger]",
       "[data-command-palette]",

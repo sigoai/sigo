@@ -425,7 +425,7 @@ test.describe("Model Access black-box contract and provider balance (SIGO-848)",
       expect(signInRes.status).toBe(200);
       const signInJson = z
         .object({
-          terminal: z.object({ coreId: z.string().min(1), address: z.string().min(1) }),
+          terminal: z.object({ coreId: z.string().min(1), terminalId: z.string().min(1) }),
           command: z.string(),
         })
         .parse(await signInRes.json());

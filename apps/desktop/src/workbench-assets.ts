@@ -26,6 +26,7 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 
 const SHELL = "index.html";
 const LOCAL_ENVIRONMENT_META = "sigo-local-environment";
+const LOCAL_SERVICE_META = "sigo-local-service";
 
 function readSegments(pathname: string): string[] | undefined {
   const segments: string[] = [];
@@ -48,8 +49,10 @@ function readSegments(pathname: string): string[] | undefined {
   return segments;
 }
 
-function markLocalEnvironment(html: string, environmentId: string): string {
-  const meta = `<meta name="${LOCAL_ENVIRONMENT_META}" content="${environmentId}">`;
+function markLocalEnvironment(html: string, environmentId: string, serviceOrigin?: string): string {
+  let meta = `<meta name="${LOCAL_ENVIRONMENT_META}" content="${environmentId}">`;
+  if (serviceOrigin && /^https?:\/\//.test(serviceOrigin))
+    meta += `<meta name="${LOCAL_SERVICE_META}" content="${serviceOrigin}">`;
   return html.includes("</head>") ? html.replace("</head>", `${meta}</head>`) : meta + html;
 }
 
@@ -71,11 +74,13 @@ export class WorkbenchAssets {
   readonly #root: Promise<string>;
   readonly #headers: Readonly<Record<string, string>>;
   readonly #environmentId: string | undefined;
+  readonly #serviceOrigin: string | undefined;
 
   constructor(directory: string, options: WorkbenchAssetsOptions = {}) {
     const { relay, service, environmentId } = options;
     this.#headers = workbenchHeaders(relay, service);
     this.#environmentId = environmentId;
+    this.#serviceOrigin = service?.origin;
     this.#root = realpath(directory);
     this.#root.catch(() => undefined);
   }
@@ -104,7 +109,11 @@ export class WorkbenchAssets {
     const body =
       shell && this.#environmentId !== undefined
         ? new TextEncoder().encode(
-            markLocalEnvironment(await readFile(file, "utf8"), this.#environmentId),
+            markLocalEnvironment(
+              await readFile(file, "utf8"),
+              this.#environmentId,
+              this.#serviceOrigin,
+            ),
           )
         : new Uint8Array(await readFile(file));
     return new Response(body, {

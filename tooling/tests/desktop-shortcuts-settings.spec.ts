@@ -82,7 +82,8 @@ test("Desktop Keyboard Settings can rebind Toggle Scratch with immediate effect 
     await capture.press("Enter");
     await expect(capture).toHaveAttribute("aria-pressed", "true");
     await nativeKey(app, "Y", ["control", "shift"]);
-    await expect(editor.getByRole("status")).toContainText(reboundHint);
+    await expect(capture).toContainText(reboundHint);
+    await expect(editor.getByRole("status")).toContainText("Recorded by character.");
     await page.screenshot({ path: join(evidence, "desktop-scratch-rebind.png") });
 
     await editor.getByRole("button", { name: "Save binding" }).press("Enter");

@@ -120,16 +120,12 @@ test("Spaces 按本机电脑分组：多 core 合并、同名附 core 名、+ �
   await local.signIn(window);
   await window.goto(local.href);
 
-  // Local owner reads the terminal directory via same-origin `/api` (browser carries cookie) to get both core IDs.
-  const coreIds = await window.evaluate(async () => {
-    const response = await fetch("/api/terminals", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: "{}",
-    });
-    const directory = (await response.json()) as { cores: { coreId: string }[] };
-    return directory.cores.map(({ coreId }) => coreId);
-  });
+  // Node-side local owner reads the terminal directory to get both core IDs.
+  const owner = await local.owner();
+  const directoryResponse = await owner("/api/terminals");
+  expect(directoryResponse.status).toBe(200);
+  const directory = (await directoryResponse.json()) as { cores: { coreId: string }[] };
+  const coreIds = directory.cores.map(({ coreId }) => coreId);
   expect(coreIds).toHaveLength(2);
 
   // Spaces from both cores appear under the same computer group; the header shows the hostname (matching the linked computer name) and no offline note.

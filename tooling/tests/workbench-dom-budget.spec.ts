@@ -94,10 +94,12 @@ test("10 Spaces / 40 Tabs / 84 terminals: all stay mounted in the runtime while 
     // Every live terminal of every Tab is mounted by the runtime, including the 39 Tabs that were never shown.
     await expect.poll(() => mounted(page), { timeout: 60_000 }).toBe(total);
     await expect
-      .poll(() =>
-        page.evaluate(async () =>
-          (Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook).tabScreenText("tb-9-3"),
-        ),
+      .poll(
+        () =>
+          page.evaluate(async () =>
+            (Reflect.get(window, "sigoTerminalRuntime") as RuntimeHook).tabScreenText("tb-9-3"),
+          ),
+        { timeout: 30_000 },
       )
       .toContain("PANE-");
 

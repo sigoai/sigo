@@ -3,6 +3,8 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication, type Page } from "@playwright/test";
 
+import { readServingHolder } from "./desktop-daemon-client.ts";
+
 import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 
@@ -21,15 +23,10 @@ function countOccurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
-function utilityPids(electron: ElectronApplication, serviceName: string) {
-  return electron.evaluate(
-    ({ app: electronApp }, target) =>
-      electronApp
-        .getAppMetrics()
-        .filter((metric) => metric.type === "Utility" && metric.name === target)
-        .map((metric) => metric.pid),
-    serviceName,
-  );
+/** PID of the Desktop-hosted Rust Host daemon serving this state directory. */
+async function hostDaemonPids(root: string): Promise<number[]> {
+  const holder = await readServingHolder(join(root, "state"));
+  return holder?.host === "desktop" ? [holder.pid] : [];
 }
 
 async function seedSpace(socketPath: string, address = "t7") {
@@ -108,7 +105,7 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
       .toContain(hex("P1"));
     await expect(output).toContainText(`KEYS[${hex("P1")}]`, { timeout: 15_000 });
 
-    const [hostDaemonPidBefore] = await utilityPids(app, "Sigo Host daemon");
+    const [hostDaemonPidBefore] = await hostDaemonPids(root);
     expect(hostDaemonPidBefore).toBeDefined();
 
     // 2. Kill only the Sigo Host daemon subprocess (isolated core stays running).
@@ -126,7 +123,7 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
     await expect(page.getByRole("region", { name: "Can't reach local core" })).toHaveCount(0);
     expect(await opacity(page, ".workbench-tree")).toBe("0.75");
 
-    // 3. While Host daemon is offline: data channel is disconnected, so typed keys do not reach the probe (no queuing, no replay after recovery).
+    // 3. While Host daemon is offline: data channel is disconnected, so typed keys do not reach the probe; the bounded reconnect buffer holds them for recovery.
     const keysWhileDown = (await core.probe()).keys;
     await page.keyboard.type("D2");
     await page.waitForTimeout(500);
@@ -140,7 +137,7 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
     await expect
       .poll(
         async () => {
-          const pids = await utilityPids(app!, "Sigo Host daemon");
+          const pids = await hostDaemonPids(root);
           return pids.length === 1 && pids[0] !== hostDaemonPidBefore;
         },
         { timeout: 20_000 },
@@ -152,7 +149,7 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
     core.update("l");
     await expect(output).toContainText(`KEYS[${hex("P1")}`, { timeout: 15_000 });
 
-    // Type again after recovery and confirm exactly one copy reaches the real probe, offline keys did not replay, and PID stayed constant throughout.
+    // Type again after recovery and confirm the buffered offline keys flush exactly once in order before live input, with the same PTY PID throughout.
     await enterTerminalInput(page);
     await page.keyboard.type("R3");
     await expect
@@ -160,8 +157,9 @@ test("isolated service exit: desktop shows one reconnecting status, pauses input
       .toContain(hex("R3"));
     const finalProbe = await core.probe();
     expect(finalProbe.pid).toBe(initialProbe.pid);
-    expect(countOccurrences(finalProbe.keys, hex("D2"))).toBe(0);
+    expect(countOccurrences(finalProbe.keys, hex("D2"))).toBe(1);
     expect(countOccurrences(finalProbe.keys, hex("R3"))).toBe(1);
+    expect(finalProbe.keys.indexOf(hex("D2"))).toBeLessThan(finalProbe.keys.indexOf(hex("R3")));
     await page.screenshot({ path: join(evidence, "desktop-host-daemon-recovered.png") });
   } finally {
     await cleanUp(

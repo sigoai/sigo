@@ -902,8 +902,8 @@ body:has(> [data-slot="desktop-update-restarting"])
   --sidebar-collapsed-titlebar-inset: 120px;
 
   &[data-window-full-screen] {
-    /* Center over the Search magnifier: two px-3 insets and half its size-3.75 width. */
-    --sidebar-anchor-inset: calc(var(--spacing) * 7.875 - var(--sidebar-toggle-size) / 2);
+    /* Center over the Search magnifier: px-2.5 toolbar + px-2 button + half the size-3.75 slot. */
+    --sidebar-anchor-inset: calc(var(--spacing) * 6.75 - var(--sidebar-toggle-size) / 2);
     --sidebar-collapsed-titlebar-inset: calc(
       var(--sidebar-anchor-inset) + var(--sidebar-toggle-size) + var(--spacing)
     );

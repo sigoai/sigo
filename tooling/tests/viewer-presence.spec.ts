@@ -7,12 +7,13 @@ import {
   terminalDirectorySchema,
   type ControlRecord,
 } from "../../contexts/terminals/src/contract.ts";
-import { layoutRpc, startCore } from "./core-fixture.ts";
+import { layoutRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchDesktop } from "./desktop-fixture.ts";
 import type { TestEnvironmentChannel } from "./environment-client.ts";
 import {
   createDevice,
   environmentRequest,
+  openTestChannel,
   proveDevice,
   type EnvironmentTarget,
   type TestDevice,
@@ -254,9 +255,10 @@ test("桌面：渲染进程离开终端页后释放挂载，手机看到的在�
       "desk-presence",
       join(root, "herdr-core", "default.sock"),
     );
+    await seedSinglePaneSpace(core.socketPath);
     linked = await startLinkedEnvironment({ browser, root, coreSocket: core.socketPath });
     const phone = await createDevice();
-    const session = await linked.trust(phone, { name: "Ada 的 iPhone", kind: "phone" });
+    let session = await linked.trust(phone, { name: "Ada 的 iPhone", kind: "phone" });
 
     // Swap to the Desktop-managed Host daemon (same state directory and account link) and wait for it to reconnect to Relay.
     await linked.hostDaemon.stop();
@@ -267,6 +269,8 @@ test("桌面：渲染进程离开终端页后释放挂载，手机看到的在�
       expect(reply.status).toBe(200);
     }).toPass({ timeout: 30_000 });
 
+    // The previous Host daemon closed the device's Noise channel; open a fresh trusted session for the new holder.
+    session = (await openTestChannel(target, phone)).session;
     const window = await app.firstWindow({ timeout: 10_000 });
     await window
       .getByRole("complementary", { name: "Sidebar" })

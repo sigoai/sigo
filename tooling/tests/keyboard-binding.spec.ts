@@ -208,6 +208,7 @@ test("桌面录制侧栏组合并同步菜单，把旧键和解除的组合交�
   let app: Awaited<ReturnType<typeof launchDesktop>> | undefined;
   try {
     core = await startCore(root, "binding-probe", socket, { mode: "keyboard-events" });
+    await seedSinglePaneSpace(core.socketPath);
     app = await launchDesktop(root, undefined, { env: { HC_SOCKET: socket } });
     const page = await app.firstWindow();
     const settings = page.getByRole("dialog", { name: "Settings" });
@@ -256,7 +257,7 @@ test("桌面录制侧栏组合并同步菜单，把旧键和解除的组合交�
     await expect(capture).toHaveAttribute("aria-pressed", "true");
     await page.screenshot({ path: join(evidence, "desktop-recording.png") });
     await nativeKey(app, "Y", newModifiers);
-    await expect(editor.getByRole("status")).toContainText(hint);
+    await expect(capture).toContainText(hint);
     await editor.getByRole("button", { name: "Save binding" }).press("Enter");
     await expect(editor).toBeHidden();
     await expect(edit).toBeFocused();

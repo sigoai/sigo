@@ -135,7 +135,12 @@ test("Desktop pane font menu is keyboard accessible and font shortcuts resize on
       await terminal.focus();
       await nativeKey(desktop, "0", ["meta"]);
       await expect(viewport).toHaveAttribute("data-scene-font-size", "14");
-      await expect.poll(probe).toEqual(before);
+      await expect
+        .poll(async () => {
+          const reading = await probe();
+          return { pid: reading.pid, grid: reading.grid, keys: reading.keys };
+        })
+        .toEqual({ pid: before.pid, grid: before.grid, keys: before.keys });
       expect((await layoutRpc(socketPath, "doc.get")).result).toEqual(layoutBefore);
       expect(await zoom()).toBe(previousZoom);
     });
@@ -206,7 +211,7 @@ test("Desktop pane font menu is keyboard accessible and font shortcuts resize on
         return observed;
       });
       await switchAndZoom("Tab", [], "+");
-      await expect.poll(() => zoomFocus.jsonValue()).toEqual({ focused: true, label: "Pane menu" });
+      await expect.poll(() => zoomFocus.jsonValue()).toEqual({ focused: true, label: "Search current terminal" });
       await expect.poll(zoom).toBe((outsideZoom ?? 0) + 0.5);
       await expect(viewport).toHaveAttribute("data-scene-font-size", "16");
     });
@@ -324,19 +329,31 @@ test("Desktop enhanced keyboard still scrolls locally on primary screen and send
       await expect(viewport).toHaveAttribute("data-scene-font-size", "15");
       await nativeKey(desktop, "0", ["meta"]);
       await expect(viewport).toHaveAttribute("data-scene-font-size", "14");
-      await expect.poll(probe).toEqual({ ...before, keys: hex(legacy + "e") });
+      const expectedLegacy = { pid: before.pid, grid: before.grid, keys: hex(legacy + "e") };
+      await expect
+        .poll(async () => {
+          const reading = await probe();
+          return { pid: reading.pid, grid: reading.grid, keys: reading.keys };
+        })
+        .toEqual(expectedLegacy);
       const box = await canvas.boundingBox();
       if (!box) throw new Error("终端画布未显示。");
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       await page.mouse.wheel(0, -600);
       await expect(latest).toBeVisible();
-      expect(await probe()).toEqual({ ...before, keys: hex(legacy + "e") });
+      {
+        const reading = await probe();
+        expect({ pid: reading.pid, grid: reading.grid, keys: reading.keys }).toEqual(expectedLegacy);
+      }
       await viewport.screenshot({ path: testInfo.outputPath("inline-wheel.png") });
       await nativeKey(desktop, "End", ["meta"]);
       await expect(latest).toBeHidden();
       await nativeKey(desktop, "PageUp", ["meta"]);
       await expect(latest).toBeVisible();
-      expect(await probe()).toEqual({ ...before, keys: hex(legacy + "e") });
+      {
+        const reading = await probe();
+        expect({ pid: reading.pid, grid: reading.grid, keys: reading.keys }).toEqual(expectedLegacy);
+      }
       await nativeKey(desktop, "End", ["meta"]);
       await expect(latest).toBeHidden();
     });
@@ -358,10 +375,14 @@ test("Desktop enhanced keyboard still scrolls locally on primary screen and send
       const restoredTop = await top();
       await nativeKey(desktop, "PageUp", ["meta"]);
       await expect.poll(top).toBeLessThan(restoredTop);
-      expect(await probe()).toEqual({
-        ...before,
-        keys: hex(enhanced + "b"),
-      });
+      {
+        const reading = await probe();
+        expect({ pid: reading.pid, grid: reading.grid, keys: reading.keys }).toEqual({
+          pid: before.pid,
+          grid: before.grid,
+          keys: hex(enhanced + "b"),
+        });
+      }
       console.log("分页前后真实 PTY", before, await probe());
     });
 

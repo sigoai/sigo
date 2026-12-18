@@ -108,7 +108,6 @@ export function TerminalObserver({
     viewport,
     visible && !exited && !targetLoss && (!peek || (!pausedByLoss && status !== "unavailable")),
     viewing,
-    Boolean(peek),
   );
   const search = useTerminalSearch({
     target: actionTarget,
