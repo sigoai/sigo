@@ -1040,6 +1040,13 @@
       "w": 400,
       "h": 560,
       "title": "Component · LabelPicker label picker"
+    },
+    "StatusPicker.dc.html": {
+      "x": 13920,
+      "y": -3600,
+      "w": 400,
+      "h": 720,
+      "title": "Component · StatusPicker status picker"
     }
   },
   "createdOnFiles": {

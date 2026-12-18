@@ -332,8 +332,24 @@ The Owner's offer to make one existing Member the Owner. The recipient accepts o
 _Avoid_: Promote to Owner, hand-off
 
 **Task**:
-A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (which may hold an **Acceptance checklist**), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a workflow status. Statuses belong to fixed **status categories** (Backlog, Unstarted, Started, Completed, Canceled); the default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`, and Workspace Owners may add their own ([Design Decision 0071](./docs/design/decisions/0071-workspace-statuses-linear-categories.md)). `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
+A unit of work on one Workspace, numbered within it (for example `PAY-41`), with a title, description (which may hold an **Acceptance checklist**), optional **Task owner** (a Workspace member), optional delegated bot, priority, labels, optional due date, relations (`Blocked by`, `Blocking`, `Related to`, `Duplicate of`), an optional parent Task, ordered **Sub-tasks**, links to external items, threaded comments, and a **Task status** from its Workspace's list. `Needs you` is never a Task status; it is derived per person in `Inbox` ([Design Decision 0065](./docs/design/decisions/0065-task-first-class.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Bot task, ticket, item, issue (when referring to a Task; a GitHub Issue stays a GitHub Issue)
+
+**Task status**:
+Where a Task stands, named by its Workspace, for example `Planned` or `In review`. Every status belongs to one fixed **status category**, and its name, description, color, and place in that category are the Workspace's own. The default set is `Backlog`, `Planned`, `In progress`, `In review`, `Changes requested`, `Accepted`, `Canceled`, and `Duplicate`. The Owner and Members edit the list ([ADR-0088](./docs/adr/0088-task-statuses-with-roles-and-merge-on-delete.md), [Design Decision 0154](./docs/design/decisions/0154-workspace-statuses.md)).
+_Avoid_: State, stage, column, workflow state
+
+**Status category**:
+One of five fixed kinds of Task status, in this order: Backlog, Unstarted, Started (open), Completed, Canceled (closed). The category decides a status's icon shape, its place in lists, and whether a Task counts as done. A status never changes category.
+_Avoid_: Status type, status group
+
+**Status role**:
+A move Sigo makes by itself, such as where new Tasks start or where a review request puts a Task, together with the one status that receives it. Each role names one status in the categories it allows, and one status may hold several roles. Roles say where Sigo puts a Task, never whether a review or delegation is happening.
+_Avoid_: Anchored status, locked status, system status
+
+**Deleted status**:
+A status that now stands for another one. Tasks in it show the other status, and deleting can be undone.
+_Avoid_: Archived status, merged status
 
 **Sub-task**:
 A Task that is part of another Task, its parent. It is a full Task with its own number, status, and Task owner; it follows its parent's Project, has a shared place among its siblings, and may have sub-tasks of its own. The tree says what a Task consists of, never what must finish first; that is `Blocked by`. A parent's status and its sub-tasks' statuses never change each other ([ADR-0074](./docs/adr/0074-sub-task-tree-in-workspace-store.md)).

@@ -74,7 +74,7 @@ body{margin:0}
                 <sc-for list="{{f.parts}}" as="q" hint-placeholder-count="1">
                   <sc-if value="{{q.hasOperator}}" hint-placeholder-val="{{ true }}"><span style="color: var(--fg-muted)">{{q.operator}}</span></sc-if>
                   <sc-for list="{{q.values}}" as="v" hint-placeholder-count="2">
-                    <span style="display: inline-flex; align-items: center; gap: 5px; font-weight: 500"><sc-if value="{{v.hasDot}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{v.dot}}"></span></sc-if><span>{{v.name}}<span style="font-weight: 400; color: var(--fg-muted)">{{v.comma}}</span></span></span>
+                    <span style="display: inline-flex; align-items: center; gap: 5px; font-weight: 500"><sc-if value="{{v.hasDot}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{v.dot}}"></span></sc-if><sc-if value="{{v.hasGlyph}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{v.s.ring}}" stroke-width="1.5" stroke-dasharray="{{v.s.dash}}"></circle><path d="{{v.s.pie}}" style="{{v.s.pieStyle}}"></path><path d="{{v.s.mark}}" fill="none" style="{{v.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if><span>{{v.name}}<span style="font-weight: 400; color: var(--fg-muted)">{{v.comma}}</span></span></span>
                   </sc-for>
                 </sc-for>
               </button>
@@ -82,7 +82,11 @@ body{margin:0}
             </div>
 
             <!-- Labels filter (decision 0147). Its own surface with the row anatomy of LabelPicker: mark, dot, name, trailing text. All marks are square, because a filter can hold several labels of a single-select group. A group is a row too and stands for any of its labels. any of, all of, and none of each keep their own labels and all apply together; the switch shows how many labels each one holds, and a label held by another one says which. Counts are the open Tasks with that label under the other filters -->
-            <sc-if value="{{f.expanded}}" hint-placeholder-val="{{ false }}">
+            <!-- Status filter (decision 0154): the shared status picker with square marks; a category heading is an option of its own and means any status in it -->
+            <sc-if value="{{f.statusOpen}}" hint-placeholder-val="{{ false }}">
+              <div style="position: absolute; z-index: 6; top: 32px; left: 0; width: 300px"><dc-import name="StatusPicker" theme="{{theme}}" state="filter" placed="true" hint-size="300px,604px"></dc-import></div>
+            </sc-if>
+            <sc-if value="{{f.labelsOpen}}" hint-placeholder-val="{{ false }}">
               <div role="dialog" aria-label="Filter by label" style="position: absolute; z-index: 6; top: 32px; left: 0; width: 320px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay); font-size: 13px; line-height: 18px">
                 <div style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; box-shadow: inset 0 -.5px 0 var(--line-overlay-divider)">
                   <div role="combobox" aria-expanded="true" aria-controls="label-filter-options" aria-activedescendant="{{filterActive}}" aria-autocomplete="list" aria-label="Filter by label" style="flex: 1; min-width: 0; display: flex; align-items: center; font-size: 14px; line-height: 20px">
@@ -142,13 +146,14 @@ body{margin:0}
     </div>
     </sc-if>
 
-    <!-- List layout: groups in category order (decision 0071): Started (In review, Changes requested, In progress), Unstarted (Planned), Backlog; empty groups hidden; Accepted and Canceled fold into one line each -->
+    <!-- List layout (decision 0154): one group per status. Started, Unstarted, then Backlog, each read from its last status in settings to its first, so the most advanced work is on top; empty groups hidden; each Completed and Canceled status folds into a line of its own -->
     <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
       <section aria-label="Task groups" style="flex: 1; min-height: 0; overflow: hidden; padding: 0 12px 24px; display: flex; flex-direction: column; gap: 8px">
         <!-- A filter with no open match says so and opens the completed and canceled groups by itself, so a count in settings never leads to an empty list -->
         <sc-if value="{{onlyClosed}}" hint-placeholder-val="{{ false }}">
           <p style="margin: 0; padding: 2px 12px 4px 40px; font-size: 13px; line-height: 20px; color: var(--fg-muted)">No open Task has Triage. These are completed or canceled.</p>
         </sc-if>
+        <div aria-hidden="true" style="{{listScroll}}"></div>
         <sc-for list="{{groups}}" as="g" hint-placeholder-count="5">
           <section aria-label="{{g.label}}" style="display: flex; flex-direction: column; gap: 1px">
             <!-- The gutter left of every row holds the checkbox and the sub-task disclosure, so selecting never moves a column. A group header has the same checkbox for all of its rows -->
@@ -272,7 +277,7 @@ body{margin:0}
       </section>
     </sc-if>
 
-    <!-- Kanban layout (decisions 0073 / 0147): one column per open status, or per label when grouped by label. Statuses share the width so the whole flow shows at once; Completed and Canceled statuses are collapsed columns at the end. Label columns keep their width and scroll under No labels, which stays at the right edge so a label can always be dragged off -->
+    <!-- Kanban layout (decisions 0073 / 0147): one column per open status in settings order (decision 0154), or per label when grouped by label. Status columns keep a width that fits a card and scroll sideways; each Completed and Canceled status is a narrow column that stays at the right edge, so a card can be dropped on it from anywhere. Label columns keep their width and scroll under No labels, which stays at the right edge so a label can always be dragged off -->
     <sc-if value="{{isBoard}}" hint-placeholder-val="{{ false }}">
       <section aria-label="Kanban" style="position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; gap: 8px; padding: 0 12px 12px">
         <div style="flex: 1; min-width: 0; min-height: 0; display: flex; gap: 8px; {{columnsClip}}">
@@ -353,6 +358,8 @@ body{margin:0}
           </section>
         </sc-for>
         </div>
+        <!-- The status columns are wider than the window: a scrollbar under them shows where the view is -->
+        <sc-if value="{{hasBoardThumb}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{boardThumb}}"></span></sc-if>
         <!-- Collapsed columns: click to open one, or drop a card on it -->
         <sc-if value="{{hasCollapsed}}" hint-placeholder-val="{{ true }}">
         <div role="group" aria-label="Collapsed columns" style="width: 36px; flex: none; display: flex; flex-direction: column; gap: 8px">
@@ -543,7 +550,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError","pending-number","offline-pending","undo-toast","guest","first-load","project-filter","project-group","nested","flat","hidden","parent-filtered","progress-tip","sub-tasks-board","sub-tasks-display","parent-deleted","label-picker","labels-more","labels-more-focus","labels-more-card","labels-changed","labels-changed-many","label-not-added","labels-undo-refused","filter-any","filter-all","filter-none","filter-combined","filter-group","filter-no-labels","filter-search","filter-closed","filter-empty","label-group","label-group-type","label-display","label-board","label-board-drag","label-board-drag-on","label-board-drag-off","bulk-labels"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"tab":{"editor":"enum","options":["tasks","documents","designs"],"default":"tasks"},"state":{"editor":"enum","options":["mine","all","empty","members","switcher","switcherDeleted","board","display","bulk","noWorkspaces","loading","unavailable","offline","loadError","pending-number","offline-pending","undo-toast","guest","first-load","project-filter","project-group","nested","flat","hidden","parent-filtered","progress-tip","sub-tasks-board","sub-tasks-display","parent-deleted","label-picker","labels-more","labels-more-focus","labels-more-card","labels-changed","labels-changed-many","label-not-added","labels-undo-refused","filter-any","filter-all","filter-none","filter-combined","filter-group","filter-no-labels","filter-search","filter-closed","filter-empty","label-group","label-group-type","label-display","label-board","label-board-drag","label-board-drag-on","label-board-drag-off","bulk-labels","status-filter","scrolled-end","board-scrolled"],"default":"all"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -561,14 +568,14 @@ class Component extends DCLogic {
     const status = STATUS[rawState];
     const state = isStatus ? 'all' : onTasks ? rawState : 'all';
     const narrow = (this.props.width ?? 'wide') === 'narrow';
-    // Sub-task states (decision 0145) share one sample tree and group by status category, as the first release does (decision 0124): an In review sub-task is indented under its In progress parent because both are Started
+    // Sub-task states (decision 0145) share one sample tree and group by status (decision 0154): a sub-task is indented under its parent only when both have the same status
     const SUBTASK_MODE = { nested: 'nested', flat: 'flat', hidden: 'hidden', 'parent-filtered': 'nested', 'progress-tip': 'nested', 'sub-tasks-board': 'flat', 'sub-tasks-display': 'nested', 'parent-deleted': 'nested' };
     const subtaskMode = SUBTASK_MODE[state] ?? '';
     const tipState = state === 'progress-tip' || state === 'sub-tasks-board';
     const mine = state === 'mine' || state === 'parent-filtered';
     const isEmpty = state === 'empty';
     const labelBoard = state.startsWith('label-board');
-    const isBoard = state === 'board' || state === 'sub-tasks-board' || state === 'labels-more-card' || labelBoard;
+    const isBoard = state === 'board' || state === 'board-scrolled' || state === 'sub-tasks-board' || state === 'labels-more-card' || labelBoard;
     const bulk = state === 'bulk' || state === 'bulk-labels' || state === 'labels-changed-many';
     // Label grouping (decision 0147): flat, every Task under each of its labels, No labels last, closed Tasks left out
     const labelGroup = { 'label-group': 'Label', 'label-display': 'Label', 'label-group-type': 'Type' }[state] ?? '';
@@ -611,7 +618,7 @@ class Component extends DCLogic {
       const a = 2 * Math.PI * frac, x = (8 + r * Math.sin(a)).toFixed(2), y = (8 - r * Math.cos(a)).toFixed(2);
       return 'M8 8L8 ' + (8 - r) + 'A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + x + ' ' + y + 'Z';
     };
-    // Status glyph per category (decision 0071): dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed, cross Canceled
+    // Status glyph (decision 0154): the category sets the shape (dashed ring Backlog, empty ring Unstarted, growing pie Started, check Completed, cross Canceled), the status sets the color
     const glyph = (cat, color, frac) => ({
       ring: 'stroke: ' + color + ';', dash: cat === 'backlog' ? '1.6 1.7' : 'none',
       pie: cat === 'started' ? pie(frac, 3.5) : cat === 'completed' || cat === 'canceled' ? pie(1, 7) : '',
@@ -619,16 +626,15 @@ class Component extends DCLogic {
       mark: cat === 'completed' ? 'M5.2 8.3l1.9 1.9 3.7-4.1' : cat === 'canceled' ? 'M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2' : '',
       markStyle: 'stroke: var(--surface-card);'
     });
-    const S = {
-      backlog: ['Backlog', glyph('backlog', 'var(--fg-subtle)')],
-      planned: ['Planned', glyph('unstarted', 'var(--fg-subtle)')],
-      progress: ['In progress', glyph('started', 'var(--status-active)', 0.5)],
-      review: ['In review', glyph('started', 'var(--accent)', 0.75)],
-      changes: ['Changes requested', glyph('started', 'var(--status-attention)', 0.75)],
-      accepted: ['Accepted', glyph('completed', 'var(--status-done)')],
-      canceled: ['Canceled', glyph('canceled', 'var(--fg-subtle)')],
-      duplicate: ['Duplicate', glyph('canceled', 'var(--fg-subtle)')]
-    };
+    // Statuses of the Payments Workspace in settings order, with the names, colors, and counts of StatusPicker and DeskWorkspaceStatuses. In Started the pie grows with the position, from a quarter to three quarters
+    const STATUSES = [['backlog', 'Backlog', 'backlog', 'label-gray'], ['planned', 'Planned', 'unstarted', 'label-gray'], ['next', 'Next up', 'unstarted', 'label-teal'],
+      ['progress', 'In progress', 'started', 'label-yellow'], ['review', 'In review', 'started', 'label-blue'], ['changes', 'Changes requested', 'started', 'label-red'], ['staging', 'Staging', 'started', 'label-violet'],
+      ['accepted', 'Accepted', 'completed', 'label-green'], ['canceled', 'Canceled', 'canceled', 'label-gray'], ['duplicate', 'Duplicate', 'canceled', 'label-gray']];
+    const STARTED = STATUSES.filter((st) => st[2] === 'started').map((st) => st[0]);
+    const S = Object.fromEntries(STATUSES.map(([key, name, cat, tone]) => [key, [name, glyph(cat, 'var(--' + tone + ')', 0.25 + 0.5 * STARTED.indexOf(key) / (STARTED.length - 1)), cat]]));
+    // The list reads from the most advanced work down: Started, Unstarted, Backlog, each from its last status in settings to its first. Kanban keeps the settings order, left to right
+    const OPEN = ['started', 'unstarted', 'backlog'].flatMap((cat) => STATUSES.filter((st) => st[2] === cat).map((st) => st[0]).reverse());
+    const CLOSED = ['accepted', 'canceled', 'duplicate'];
 
     // Priority glyph (decision 0072)
     const PRIO = { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', none: 'No priority' };
@@ -726,16 +732,19 @@ class Component extends DCLogic {
       };
     };
 
-    // Sample Tasks: PAY-40 is a parent with four sub-tasks; PAY-41 and PAY-45 are its sub-tasks; PAY-44 is blocked by PAY-39. PAY-41 has the same status, priority, owner, due date, and labels as on DeskTaskDetail; the labels come from LABELS_OF
+    // Sample Tasks: 15 open, as counted in DeskWorkspaceStatuses. PAY-40 is a parent with four sub-tasks; PAY-41 and PAY-45 are its sub-tasks; PAY-44 is blocked by PAY-39. PAY-41 has the same status, priority, owner, due date, and labels as on DeskTaskDetail; the labels come from LABELS_OF
     const tasks = [
       task(36, 'review', 'Retry webhook deliveries with backoff', 'You', 'PR acceptance', '3h', { prio: 'urgent' }),
       task(41, 'review', 'Fix Safari pay click', 'Mei', 'Ada', '18m', { project: 'payments', prio: 'high', parent: 40, due: ['Dec 12', false] }),
       task(38, 'changes', 'Update pricing copy', 'You', '', '1h', { prio: 'medium', due: ['Dec 5', true] }),
       task(40, 'progress', 'Safari checkout fixes', 'Mei', '', '18m', { project: 'payments', prio: 'high', subs: [2, 1, 4] }),
       task(39, 'progress', 'Refund flow for partial captures', 'Leen', 'Ada', '4m', { project: 'payments', prio: 'high' }),
-      task(43, 'progress', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'high' }),
-      task(46, 'planned', 'Apple Pay on web checkout', 'You', '', '5h', { project: 'payments', prio: 'high', due: ['Dec 8', false] }),
-      task(45, 'planned', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { project: 'payments', prio: 'medium', parent: 40 }),
+      task(43, 'staging', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'high' }),
+      task(73, 'staging', 'Rotate webhook signing secrets', 'Leen', '', '6h', { prio: 'high' }),
+      task(74, 'staging', 'Send payout receipts in the merchant\'s language', 'You', 'Iris', '1d', { project: 'payouts', prio: 'medium' }),
+      task(75, 'staging', 'Show 3-D Secure errors next to the card field', 'Mei', '', '3h', { project: 'payments', prio: 'medium' }),
+      task(46, 'next', 'Apple Pay on web checkout', 'You', '', '5h', { project: 'payments', prio: 'high', due: ['Dec 8', false] }),
+      task(45, 'next', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { project: 'payments', prio: 'medium', parent: 40 }),
       task(44, 'planned', 'Reconcile failed payouts', 'Mei', 'Iris', '20m', { project: 'payouts', prio: 'medium', pending: true, blocked: 1 }),
       task(42, 'planned', 'Remove the legacy coupon table', 'Mei', '', '3d', { prio: 'low' }),
       task(48, 'backlog', 'Saved cards for returning customers', '', '', '2d', { project: 'payments' }),
@@ -751,10 +760,10 @@ class Component extends DCLogic {
         task(57, 'progress', 'Cover the rebind with a WebKit test', 'You', '', '9m', { prio: 'high', parent: 56 }));
       tasks.push(
         task(39, 'progress', 'Refund flow for partial captures', 'Leen', 'Ada', '4m', { prio: 'high', subs: [1, 1, 2] }),
-        task(43, 'progress', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'high', subs: [0, 0, 1] }),
+        task(43, 'staging', 'Move invoices to the new PDF renderer', 'Mei', '', '1d', { prio: 'high', subs: [0, 0, 1] }),
         task(60, 'progress', 'Refund one line of an order', 'Leen', '', '1h', { prio: 'high', parent: 39 }),
         task(61, 'planned', 'Keep the old invoice numbers when a PDF is generated again', 'You', '', '1d', { prio: 'medium', parent: 43 }),
-        task(45, 'planned', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { prio: 'medium', parent: 40 }),
+        task(45, 'next', 'Safari 16 Apple Pay sheet fallback', 'Mei', '', '2h', { prio: 'medium', parent: 40 }),
         task(52, 'planned', 'Add a VoiceOver label with the price', 'You', '', '2h', { prio: 'medium', parent: 41 }));
       // PAY-40 was just deleted with everything below it, so none of its rows are left
       if (state === 'parent-deleted') [40, 41, 51, 56, 57, 45, 52].forEach(drop);
@@ -778,7 +787,7 @@ class Component extends DCLogic {
       task(63, 'canceled', 'Keep both renderers behind a switch', 'Mei', '', '2d', { prio: 'low', parent: 43 }),
       task(26, 'duplicate', 'Refund fails when two cards paid', 'Leen', '', '10d', { prio: 'medium' })
     ];
-    if (pendingNumber) tasks.splice(6, 0, task(72, 'planned', 'Show the card brand while typing', 'You', '', 'now', { prio: 'medium', pendingNum: true }));
+    if (pendingNumber) tasks.splice(8, 0, task(72, 'planned', 'Show the card brand while typing', 'You', '', 'now', { prio: 'medium', pendingNum: true }));
     // Undo toast: PAY-38 was just moved to Accepted, so it already left Changes requested and joined the folded Accepted count
     // Labels filter: the labels each match keeps. Empty ones do not apply, the others apply together
     const FILTER = {
@@ -788,9 +797,11 @@ class Component extends DCLogic {
     const MATCH = ['any', 'all', 'none'];
     const has = (names) => (pick) => pick === '' ? !names.length : names.some((n) => n === pick || GROUPS[pick]?.includes(n));
     const passes = (t) => { const { any = [], all = [], none = [] } = FILTER ?? {}, own = has(t.labelNames); return (!any.length || any.some(own)) && all.every(own) && !none.some(own); };
-    const listed = tasks.filter((task) => passes(task) && (!undoToast || task.num !== workspace.key + '-38') && (!projectFilter || task.project === projects.payments.name));
-    // One group per status category. Nested puts a row under its parent when both are in the group; otherwise the row stands alone with the parent's title. Every Task is placed exactly once
-    const CATEGORY = [['Started', S.progress[1], ['review', 'changes', 'progress']], ['Unstarted', S.planned[1], ['planned']], ['Backlog', S.backlog[1], ['backlog']]];
+    // Status filter (decision 0154): any Started status, and Next up. A category stands for every status in it
+    const statusFilter = state === 'status-filter';
+    const statusPasses = (t) => !statusFilter || S[t.status][2] === 'started' || t.status === 'next';
+    const listed = tasks.filter((task) => passes(task) && statusPasses(task) && (!undoToast || task.num !== workspace.key + '-38') && (!projectFilter || task.project === projects.payments.name));
+    // One group per status (decision 0154). Nested puts a row under its parent when both are in the group; otherwise the row stands alone with the parent's title. Every Task is placed exactly once
     const LEVEL = ['urgent', 'high', 'medium', 'low', 'none'].map((p) => 'Priority: ' + PRIO[p]);
     const byPriority = (a, b) => LEVEL.indexOf(a.p.label) - LEVEL.indexOf(b.p.label);
     const collapsed = [39];
@@ -807,9 +818,9 @@ class Component extends DCLogic {
       };
       return all.filter((t) => !t.parentNum || !inGroup(t.parentNum)).toSorted(byPriority).flatMap((t) => walk(t, 0));
     };
-    const treeGroups = CATEGORY.map(([label, s, statuses]) => {
-      const all = listed.filter((t) => statuses.includes(t.status) && (!mine || t.mine) && (subtaskMode !== 'hidden' || !t.parentNum));
-      return { label, s, hasStatus: true, hasProject: false, hasDot: false, note: '', total: all.length, count: String(all.length), rows: subtaskMode === 'nested' ? place(all) : all.toSorted(byPriority) };
+    const treeGroups = OPEN.map((st) => {
+      const all = listed.filter((t) => t.status === st && (!mine || t.mine) && (subtaskMode !== 'hidden' || !t.parentNum));
+      return { label: S[st][0], s: S[st][1], hasStatus: true, hasProject: false, hasDot: false, note: '', total: all.length, count: String(all.length), rows: subtaskMode === 'nested' ? place(all) : all.toSorted(byPriority) };
     }).filter((group) => group.total);
     // Grouped by label, rows and cards leave out the label their group or column already names
     const without = (t, name) => ({ ...t, ...shown(t.labelNames.filter((n) => n !== name)) });
@@ -826,7 +837,7 @@ class Component extends DCLogic {
           const rows = listed.filter((task) => task.project === (project.icon ? project.name : '')).map((task) => ({ ...task, hasProject: false }));
           return { label: project.name, hasStatus: false, hasProject: !!project.icon, icon: project.icon ?? '', iconStyle: project.iconStyle ?? '', rows, count: String(rows.length) };
         })
-      : ['review', 'changes', 'progress', 'planned', 'backlog', 'accepted', 'canceled', 'duplicate']
+      : [...OPEN, ...CLOSED]
           .map((st) => {
             const rows = [...listed, ...(onlyClosed ? closedMatches : [])].filter((task) => task.status === st && (!mine || task.mine));
             return { label: S[st][0], s: S[st][1], hasStatus: true, hasProject: false, rows, count: String(rows.length) };
@@ -842,12 +853,13 @@ class Component extends DCLogic {
     const canceledCount = subtaskMode === 'hidden' || state === 'parent-deleted' ? 2 : 3;
     // A filter counts the closed Tasks that match it, and a line with none is left out. Payments v2 has 12 of its 18 Tasks completed, as in DeskProjectList
     const closedCount = { accepted: acceptedCount, canceled: canceledCount, duplicate: 1, ...(FILTER ? Object.fromEntries(['accepted', 'canceled', 'duplicate'].map((st) => [st, closedMatches.filter((t) => t.status === st).length])) : projectFilter ? { canceled: 0, duplicate: 0 } : {}) };
-    const folded = (projectGroup || labelGroup || onlyClosed ? [] : isBoard ? [['accepted', 'Accepted', closedCount.accepted], ['canceled', 'Canceled', closedCount.canceled], ['duplicate', 'Duplicate', closedCount.duplicate]]
-      : [['accepted', 'Accepted', closedCount.accepted], ['canceled', 'Canceled and Duplicate', closedCount.canceled + closedCount.duplicate]])
+    // Each Completed and Canceled status folds into a line of its own, in the list and as a narrow column on Kanban. A Status filter without them leaves them out
+    const folded = (projectGroup || labelGroup || onlyClosed || statusFilter ? [] : CLOSED.map((st) => [st, S[st][0], closedCount[st]]))
       .filter(([, , count]) => count).map(([st, label, count]) => ({ label, s: S[st][1], count: String(count) }));
 
-    // Kanban columns follow category order: Backlog, Planned, then the Started statuses by position; or one per label, with No labels last and always in view
-    const flexColumn = 'flex: 1 0 188px; min-width: 0;', labelColumn = 'width: 236px; flex: none;';
+    // Kanban columns follow settings order, Backlog to Staging, at a width that keeps cards readable; the board scrolls sideways under the closed columns, which stay at the right edge. Or one column per label, with No labels last and always in view
+    const statusColumn = 'width: 200px; flex: none;', labelColumn = 'width: 236px; flex: none;';
+    const boardScrolled = state === 'board-scrolled';
     const column = (label, cards, o) => ({ label, aria: spoken(label), cards, count: String(cards.length), hasStatus: false, s: S.planned[1], hasDot: false, dot: '', hasSlot: false, slot: '', ...o,
       style: o.size + ' display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--fill-faint);' + (o.extra ?? ''),
       addStyle: (o.hovered ? 'display: grid;' : 'display: none;') + ' width: 22px; height: 22px; flex: none; margin-left: auto; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle);' });
@@ -865,19 +877,23 @@ class Component extends DCLogic {
           return column(name, [...rows.map((t) => DRAG && DRAG.num === t.n && DRAG.from === name ? gap(DRAG.gap) : t), ...(DRAG && i === 0 ? [lifted(without(tasks.find((t) => t.n === DRAG.num), DRAG.from))] : [])],
             { count: String(rows.length), size: labelColumn, hasDot: true, dot: dotStyle(name, 10), hovered: !DRAG && i === 0, hasSlot: target, slot: target ? DRAG.slot : '',
               extra: (last ? pinnedColumn : '') + (target ? outlined : '') + (last ? ' box-shadow: -8px 0 0 var(--surface-card), -9px 0 0 var(--line-hair);' : '') + (i === 0 && DRAG ? ' margin-left: ' + DRAG.scroll + 'px;' : '') }); })
-      : ['backlog', 'planned', 'progress', 'review', 'changes'].map((st, i) => column(S[st][0], tasks.filter((t) => t.status === st), { size: flexColumn, hasStatus: true, s: S[st][1], hovered: i === 0 }));
+      : STATUSES.map((st) => st[0]).filter((st) => !CLOSED.includes(st)).map((st, i) => column(S[st][0], tasks.filter((t) => t.status === st), { size: statusColumn, hasStatus: true, s: S[st][1], hovered: i === 0 && !boardScrolled,
+          extra: i === 0 && boardScrolled ? ' margin-left: -368px;' : '' }));
 
     const seg = (on) => 'height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);');
     const iconSeg = (on) => 'width: 28px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); ' + (on ? 'background: var(--fill-segment-on); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);');
     const chip = 'height: 26px; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px 0 11px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; background: var(--fill-regular); color: var(--fg-muted);';
-    const idle = (label) => ({ label, isIdle: true, isOn: false, style: chip, aria: label, expanded: false, parts: [] });
-    const applied = (label, parts, expanded) => ({ ...idle(label), isIdle: false, isOn: true, expanded, aria: label + ' ' + parts.map(([operator, values]) => (operator && operator + ' ') + values.map((v) => v.aria).join(', ')).join(', '),
+    const idle = (label) => ({ label, isIdle: true, isOn: false, style: chip, aria: label, expanded: false, labelsOpen: false, statusOpen: false, parts: [] });
+    const applied = (label, parts, expanded) => ({ ...idle(label), isIdle: false, isOn: true, expanded, labelsOpen: expanded, statusOpen: false, aria: label + ' ' + parts.map(([operator, values]) => (operator && operator + ' ') + values.map((v) => v.aria).join(', ')).join(', '),
       parts: parts.map(([operator, values], i) => ({ operator, hasOperator: !!operator, values: values.map((v, j) => ({ ...v, comma: i < parts.length - 1 && j === values.length - 1 ? ',' : '' })) })) });
     const filterOpen = ['filter-any', 'filter-none', 'filter-combined', 'filter-group', 'filter-search'].includes(state);
-    const filterValue = (name) => name === 'Type' ? { name: 'Type', aria: 'Type', hasDot: false, dot: '' } : { name: name || 'No labels', aria: spoken(name) || 'No labels', hasDot: true, dot: dotStyle(name, 8) };
+    const filterValue = (name) => name === 'Type' ? { name: 'Type', aria: 'Type', hasDot: false, dot: '', hasGlyph: false } : { name: name || 'No labels', aria: spoken(name) || 'No labels', hasDot: true, dot: dotStyle(name, 8), hasGlyph: false };
+    // A category in the Status filter is named with the glyph of its first status
+    const statusValue = (name, s) => ({ name, aria: name === 'Started' ? 'any Started status' : name, hasDot: false, dot: '', hasGlyph: true, s });
     const filterParts = MATCH.filter((m) => FILTER?.[m]?.length).map((m) => [FILTER[m][0] === '' ? '' : m + ' of', FILTER[m].map(filterValue)]);
     const filters = ['Owner', 'Bot', 'Status', 'Priority', 'Labels', ...(showProjects ? ['Project'] : [])]
-      .map((label) => label === 'Labels' && FILTER ? applied('Labels', filterParts, filterOpen) : label === 'Project' && projectFilter ? applied('Project', [['', [{ name: 'Payments v2', aria: 'Payments v2', hasDot: false, dot: '' }]]], false) : idle(label))
+      .map((label) => label === 'Labels' && FILTER ? applied('Labels', filterParts, filterOpen) : label === 'Status' && statusFilter
+          ? { ...applied('Status', [['', [statusValue('Started', S.progress[1]), statusValue('Next up', S.next[1])]]], true), statusOpen: true, labelsOpen: false } : label === 'Project' && projectFilter ? applied('Project', [['', [{ name: 'Payments v2', aria: 'Payments v2', hasDot: false, dot: '', hasGlyph: false }]]], false) : idle(label))
       .filter((f) => !narrow || f.isOn);
 
     // Labels filter menu: No labels first, then each group as a row with its labels, the other labels, and archived ones at the end
@@ -921,7 +937,7 @@ class Component extends DCLogic {
     const GROUPINGS = [...['Status', 'Priority', 'Owner', 'Project', 'Label'].map((name) => item(name, name === 'Label')), item('No grouping', false), heading('One label group'), ...Object.keys(GROUPS).map((name) => item(name, false))];
     const displayRows = labelGroup
       ? [menu('Grouping', 'Label', GROUPINGS), menu('Ordering', 'Priority'), toggle('Show completed')]
-      : [menu('Grouping', projectGroup ? 'Project' : subtaskMode ? 'Status category' : 'Status'), menu('Ordering', 'Priority'), menu('Sub-tasks', 'Nested', state === 'sub-tasks-display' ? SUBTASK_OPTIONS : undefined, '268px'), menu('Completed Tasks', 'All')];
+      : [menu('Grouping', projectGroup ? 'Project' : 'Status'), menu('Ordering', 'Priority'), menu('Sub-tasks', 'Nested', state === 'sub-tasks-display' ? SUBTASK_OPTIONS : undefined, '268px'), menu('Completed Tasks', 'All')];
     const displayProps = [['Priority', true], ['Labels', true], ['Due date', true], ['Sub-task progress', true], ['Links', false], ['Owner', true], ['Bot', true], ['Updated', true]]
       .map(([label, on]) => ({ label, on: String(on),
         style: 'height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-selected); color: var(--fg-on-popover); font-weight: 500;' : 'background: transparent; color: var(--fg-subtle); box-shadow: inset 0 0 0 1px var(--line-overlay);') }));
@@ -943,7 +959,7 @@ class Component extends DCLogic {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
       showWorkspaceBar: !isStatus, barOffline: offlinePending, barGuest: guest, showViewSwitch: !guest,
       windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 1100px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'),
-      tipRows: [['accepted', 2], ['review', 1], ['planned', 1], ['canceled', 1]].map(([st, n]) => ({ s: S[st][1], name: st === 'canceled' ? 'Canceled, not counted' : S[st][0], count: String(n), style: 'display: flex; align-items: center; gap: 8px;' + (st === 'canceled' ? ' color: var(--fg-subtle);' : '') })),
+      tipRows: [['accepted', 2], ['review', 1], ['next', 1], ['canceled', 1]].map(([st, n]) => ({ s: S[st][1], name: st === 'canceled' ? 'Canceled, not counted' : S[st][0], count: String(n), style: 'display: flex; align-items: center; gap: 8px;' + (st === 'canceled' ? ' color: var(--fg-subtle);' : '') })),
       // Deleting a parent from its page closes the page, so the notice shows here
       hasToast: !!NOTICE, toastText: NOTICE?.[0] ?? '', toastDetail: NOTICE?.[1] ?? '', hasToastDetail: !!NOTICE?.[1], toastUndo: NOTICE?.[2] !== false,
       toastStyle: 'position: absolute; z-index: 4; bottom: ' + (bulk ? 76 : 20) + 'px; left: 0; right: 0; width: fit-content; margin: 0 auto; max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover);',
@@ -952,6 +968,10 @@ class Component extends DCLogic {
       filterActive: lit === undefined ? undefined : optionId(lit), onlyClosed,
       operators: MATCH.map((m) => { const on = m === matching, n = (FILTER?.[m] ?? []).length, label = m + ' of';
         return { label, count: String(n), hasCount: n > 0, checked: String(on), aria: label + (n ? ', ' + n + (n === 1 ? ' label' : ' labels') : ''), style: 'height: 24px; padding: 0; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;' : 'background: transparent; color: var(--fg-muted);') }; }),
+      // The end of the list, scrolled: the last open groups and one folded line per closed status
+      hasBoardThumb: isBoard && !labelBoard,
+      boardThumb: 'position: absolute; bottom: 3px; height: 5px; border-radius: var(--radius-capsule); background: var(--fill-scrollbar-hover); left: ' + (boardScrolled ? 283 : 12) + 'px; width: 815px;',
+      listScroll: state === 'scrolled-end' ? 'flex: none; margin-top: -170px;' : 'flex: none; display: none;',
       closedHidden: !!labelGroup, isNoMatch: state === 'filter-empty',
       columnsClip: 'overflow: hidden;' + (labelBoard ? ' clip-path: inset(0 round 0 var(--radius-card) var(--radius-card) 0);' : ''), collapsed: folded, hasCollapsed: !labelBoard,
        isStatus, statusSwitcher: rawState === 'noWorkspaces', statusPlainTitle: isStatus && rawState !== 'noWorkspaces',

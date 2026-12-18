@@ -3,7 +3,7 @@
 # Desktop · Task list (DeskTaskList)
 
 - Source: [DeskTaskList.dc.html](../DeskTaskList.dc.html)
-- Source hash: `sha256:2b381a790fdc774c`
+- Source hash: `sha256:2af5945ea60a4b2f`
 - Page title: Desktop · Task list
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -18,7 +18,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
 | `tab` | enum | tasks / documents / designs | "tasks" |
-| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError / pending-number / offline-pending / undo-toast / guest / first-load / project-filter / project-group / nested / flat / hidden / parent-filtered / progress-tip / sub-tasks-board / sub-tasks-display / parent-deleted / label-picker / labels-more / labels-more-focus / labels-more-card / labels-changed / labels-changed-many / label-not-added / labels-undo-refused / filter-any / filter-all / filter-none / filter-combined / filter-group / filter-no-labels / filter-search / filter-closed / filter-empty / label-group / label-group-type / label-display / label-board / label-board-drag / label-board-drag-on / label-board-drag-off / bulk-labels | "all" |
+| `state` | enum | mine / all / empty / members / switcher / switcherDeleted / board / display / bulk / noWorkspaces / loading / unavailable / offline / loadError / pending-number / offline-pending / undo-toast / guest / first-load / project-filter / project-group / nested / flat / hidden / parent-filtered / progress-tip / sub-tasks-board / sub-tasks-display / parent-deleted / label-picker / labels-more / labels-more-focus / labels-more-card / labels-changed / labels-changed-many / label-not-added / labels-undo-refused / filter-any / filter-all / filter-none / filter-combined / filter-group / filter-no-labels / filter-search / filter-closed / filter-empty / label-group / label-group-type / label-display / label-board / label-board-drag / label-board-drag-on / label-board-drag-off / bulk-labels / status-filter / scrolled-end / board-scrolled | "all" |
 | `width` | enum | wide / narrow | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
@@ -50,10 +50,12 @@ Manifest records (`docs/design/manifest.json`):
 | tab=tasks, state=filter-any, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | tab=tasks, state=label-group / label-group-type / label-display / label-board / label-board-drag / label-board-drag-on / label-board-drag-off, width=wide / narrow, platform=desktop | desktop | partial | 1 |
 | tab=tasks, state=label-picker / labels-more / labels-more-focus / labels-more-card / labels-changed / label-not-added / labels-undo-refused / filter-all / filter-none / filter-combined / filter-group / filter-no-labels / filter-search / filter-closed / filter-empty, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
+| tab=tasks, state=status-filter / scrolled-end / board-scrolled, width=wide / narrow, platform=desktop | desktop | not-started | 0 |
 | tab=tasks, state=filter-any, width=wide / narrow, platform=web | web | partial | 0 |
 | tab=tasks, state=label-not-added, width=wide / narrow, platform=web | web | partial | 1 |
 | tab=tasks, state=label-group / label-group-type / label-display / label-board / label-board-drag / label-board-drag-on / label-board-drag-off, width=wide / narrow, platform=web | web | partial | 1 |
 | tab=tasks, state=label-picker / labels-more / labels-more-focus / labels-more-card / labels-changed / labels-undo-refused / filter-all / filter-none / filter-combined / filter-group / filter-no-labels / filter-search / filter-closed / filter-empty, width=wide / narrow, platform=web | web | not-started | 0 |
+| tab=tasks, state=status-filter / scrolled-end / board-scrolled, width=wide / narrow, platform=web | web | not-started | 0 |
 | tab=tasks, state=label-picker / labels-more-focus, platform=web, width=wide | web | partial | 1 |
 | tab=tasks, state=bulk-labels / labels-changed-many, width=wide / narrow, platform=web | web | partial | 0 |
 | tab=tasks, state=label-picker / labels-more-focus, platform=desktop, width=wide | desktop | partial | 1 |
@@ -383,6 +385,18 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=desktop, tab=tasks, state=filter-empty, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-filter-empty__width-wide.light.png` |
 | platform=desktop, tab=tasks, state=filter-empty, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-filter-empty__width-narrow.dark.png` |
 | platform=desktop, tab=tasks, state=filter-empty, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-filter-empty__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=status-filter, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-status-filter__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=status-filter, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-status-filter__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=status-filter, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-status-filter__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=status-filter, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-status-filter__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=scrolled-end, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-scrolled-end__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=scrolled-end, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-scrolled-end__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=scrolled-end, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-scrolled-end__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=scrolled-end, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-scrolled-end__width-narrow.light.png` |
+| platform=desktop, tab=tasks, state=board-scrolled, width=wide | dark | `DeskTaskList/platform-desktop__tab-tasks__state-board-scrolled__width-wide.dark.png` |
+| platform=desktop, tab=tasks, state=board-scrolled, width=wide | light | `DeskTaskList/platform-desktop__tab-tasks__state-board-scrolled__width-wide.light.png` |
+| platform=desktop, tab=tasks, state=board-scrolled, width=narrow | dark | `DeskTaskList/platform-desktop__tab-tasks__state-board-scrolled__width-narrow.dark.png` |
+| platform=desktop, tab=tasks, state=board-scrolled, width=narrow | light | `DeskTaskList/platform-desktop__tab-tasks__state-board-scrolled__width-narrow.light.png` |
 | platform=web, tab=tasks, state=filter-any, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-filter-any__width-wide.dark.png` |
 | platform=web, tab=tasks, state=filter-any, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-filter-any__width-wide.light.png` |
 | platform=web, tab=tasks, state=filter-any, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-filter-any__width-narrow.dark.png` |
@@ -475,6 +489,18 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 | platform=web, tab=tasks, state=filter-empty, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-filter-empty__width-wide.light.png` |
 | platform=web, tab=tasks, state=filter-empty, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-filter-empty__width-narrow.dark.png` |
 | platform=web, tab=tasks, state=filter-empty, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-filter-empty__width-narrow.light.png` |
+| platform=web, tab=tasks, state=status-filter, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-status-filter__width-wide.dark.png` |
+| platform=web, tab=tasks, state=status-filter, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-status-filter__width-wide.light.png` |
+| platform=web, tab=tasks, state=status-filter, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-status-filter__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=status-filter, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-status-filter__width-narrow.light.png` |
+| platform=web, tab=tasks, state=scrolled-end, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-scrolled-end__width-wide.dark.png` |
+| platform=web, tab=tasks, state=scrolled-end, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-scrolled-end__width-wide.light.png` |
+| platform=web, tab=tasks, state=scrolled-end, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-scrolled-end__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=scrolled-end, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-scrolled-end__width-narrow.light.png` |
+| platform=web, tab=tasks, state=board-scrolled, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-board-scrolled__width-wide.dark.png` |
+| platform=web, tab=tasks, state=board-scrolled, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-board-scrolled__width-wide.light.png` |
+| platform=web, tab=tasks, state=board-scrolled, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-board-scrolled__width-narrow.dark.png` |
+| platform=web, tab=tasks, state=board-scrolled, width=narrow | light | `DeskTaskList/platform-web__tab-tasks__state-board-scrolled__width-narrow.light.png` |
 | platform=web, tab=tasks, state=bulk-labels, width=wide | dark | `DeskTaskList/platform-web__tab-tasks__state-bulk-labels__width-wide.dark.png` |
 | platform=web, tab=tasks, state=bulk-labels, width=wide | light | `DeskTaskList/platform-web__tab-tasks__state-bulk-labels__width-wide.light.png` |
 | platform=web, tab=tasks, state=bulk-labels, width=narrow | dark | `DeskTaskList/platform-web__tab-tasks__state-bulk-labels__width-narrow.dark.png` |
@@ -496,12 +522,13 @@ State screenshots (run `pnpm design:render DeskTaskList` into `docs/design/expor
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces={{shellWorkspaces}}, workspaces-active=true)
 - **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab={{tab}}, menu={{barMenu}}, workspace={{barWorkspace}}, primary={{showPrimary}}, offline={{barOffline}}, guest={{barGuest}})
+- **StatusPicker** (theme={{theme}}, state=filter, placed=true)
 - **LabelPicker** (theme={{theme}}, state=open, labels=Bug,Safari, toggled=Checkout, suggested=Checkout,Accessibility, placed=true)
 - **LabelPicker** (theme={{theme}}, state=selection, placed=true)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tile-3`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tile-3`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
@@ -539,11 +566,15 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - if `{{q.hasOperator}}` “{{q.operator}}”
                 - each `{{q.values}}` as `v`
                   - if `{{v.hasDot}}`
+                  - if `{{v.hasGlyph}}`
+                    - svg
                   - “{{v.name}}”
                   - “{{v.comma}}”
             - button aria-label=“Clear the {{f.label}} filter” type=“button”
               - svg
-          - if `{{f.expanded}}`
+          - if `{{f.statusOpen}}`
+            - component **StatusPicker**
+          - if `{{f.labelsOpen}}`
             - div role=“dialog” aria-label=“Filter by label”
               - div role=“combobox” aria-label=“Filter by label” aria-expanded=“true”
                 - “{{filterQuery}}”
@@ -717,6 +748,7 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - if `{{r.hasDue}}`
                       - svg
                       - “{{r.due}}”
+      - if `{{hasBoardThumb}}`
       - if `{{hasCollapsed}}`
         - div role=“group” aria-label=“Collapsed columns”
           - each `{{collapsed}}` as `z`
@@ -899,9 +931,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2”
 - “Backlog”
 - “Planned”
+- “Next up”
 - “In progress”
 - “In review”
 - “Changes requested”
+- “Staging”
 - “Accepted”
 - “Canceled”
 - “Duplicate”
@@ -953,11 +987,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Dec 12”
 - “Update pricing copy”
 - “Dec 5”
+- “Rotate webhook signing secrets”
+- “Send payout receipts in the merchant's language”
+- “Iris”
+- “Show 3-D Secure errors next to the card field”
 - “Apple Pay on web checkout”
 - “Dec 8”
 - “Safari 16 Apple Pay sheet fallback”
 - “Reconcile failed payouts”
-- “Iris”
 - “Remove the legacy coupon table”
 - “Saved cards for returning customers”
 - “Audit payout CSV export”
@@ -982,8 +1019,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Keep both renderers behind a switch”
 - “Refund fails when two cards paid”
 - “Show the card brand while typing”
-- “Started”
-- “Unstarted”
 - “Collapse”
 - “Expand”
 - “No labels”
@@ -992,10 +1027,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “No Project”
 - “M3.5 8.5 6.5 11.5 12.5 4.5”
 - “M4 8h8”
-- “Canceled and Duplicate”
 - “Swap Bug for Improvement”
 - “Add Bug”
 - “Remove Copy”
+- “Started”
+- “any Started status”
 - “Owner”
 - “Bot”
 - “Status”
@@ -1019,7 +1055,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Grouping”
 - “Ordering”
 - “Show completed”
-- “Status category”
 - “Sub-tasks”
 - “Completed Tasks”
 - “All”

@@ -6943,6 +6943,17 @@
     {
       "board": "DeskTaskDetail",
       "state": {
+        "state": "status-menu",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
         "state": "agent-labels",
         "width": "wide|narrow",
         "platform": "desktop"
@@ -6984,6 +6995,17 @@
       "board": "DeskTaskDetail",
       "state": {
         "state": "labels|guest-labels|label-picker|labels-changed|labels-undo-refused",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskDetail",
+      "state": {
+        "state": "status-menu",
         "width": "wide|narrow",
         "platform": "web"
       },
@@ -7481,6 +7503,18 @@
       "board": "DeskTaskList",
       "state": {
         "tab": "tasks",
+        "state": "status-filter|scrolled-end|board-scrolled",
+        "width": "wide|narrow",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
         "state": "filter-any",
         "width": "wide|narrow",
         "platform": "web"
@@ -7550,6 +7584,18 @@
       "state": {
         "tab": "tasks",
         "state": "label-picker|labels-more|labels-more-focus|labels-more-card|labels-changed|labels-undo-refused|filter-all|filter-none|filter-combined|filter-group|filter-no-labels|filter-search|filter-closed|filter-empty",
+        "width": "wide|narrow",
+        "platform": "web"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTaskList",
+      "state": {
+        "tab": "tasks",
+        "state": "status-filter|scrolled-end|board-scrolled",
         "width": "wide|narrow",
         "platform": "web"
       },
@@ -7866,7 +7912,7 @@
     {
       "board": "DeskWorkspaceStatuses",
       "state": {
-        "state": "owner|adding|menu|delete|member",
+        "state": "owner|adding|editing|name-taken|color|menu|menu-blocked|delete|delete-role|deleted|roles|role-moved|undo-refused",
         "platform": "desktop"
       },
       "platform": "desktop",
@@ -7876,7 +7922,7 @@
     {
       "board": "DeskWorkspaceStatuses",
       "state": {
-        "state": "owner|adding|menu|delete|member",
+        "state": "owner|adding|editing|name-taken|color|menu|menu-blocked|delete|delete-role|deleted|roles|role-moved|undo-refused",
         "platform": "web"
       },
       "platform": "web",
@@ -8634,6 +8680,24 @@
       },
       "fixture": "e2e:tooling/tests/workspace-label-merge.spec.ts#merges Task labels and guards Undo in Workspace settings",
       "status": "partial"
+    },
+    {
+      "board": "StatusPicker",
+      "state": {
+        "state": "menu|search|filter|role|delete|delete-role"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
+      "board": "StatusPicker",
+      "state": {
+        "state": "menu|search|filter|role|delete|delete-role"
+      },
+      "platform": "web",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskProjectList",
