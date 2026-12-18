@@ -970,8 +970,119 @@ async fn agy_channel_send_screen_guard_attachment_and_esc_stop() {
 }
 
 #[tokio::test]
+async fn agy_channel_accepts_1_6_0_fixture_and_ignores_thinking() {
+    let root = temp_dir("sigo-agy-160");
+    let state_dir = root.join("state");
+    let agy_home = root.join("agy-home");
+    let presence_dir = agy_home.join("presence");
+    let conv_id = "conv-agy-160";
+    let transcript = agy_home
+        .join("brain")
+        .join(conv_id)
+        .join(".system_generated")
+        .join("logs")
+        .join("transcript_full.jsonl");
+    fs::create_dir_all(&state_dir).unwrap();
+    fs::create_dir_all(&presence_dir).unwrap();
+    fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    let fixture_root =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/conversations/agy/1.6.0");
+    fs::copy(fixture_root.join("transcript_full.jsonl"), &transcript).unwrap();
+    let normal_screen = fs::read_to_string(fixture_root.join("screens/normal.txt")).unwrap();
+
+    let mut holder = LockHolder::spawn();
+    holder.hold_lock(&presence_dir.join(format!("{conv_id}.lock")));
+
+    let core_socket = root.join("mock-core.sock");
+    let mock_core = Arc::new(MockCoreState {
+        core_id: "core-agy-160".to_owned(),
+        terminals: Mutex::new(vec![agy_terminal_json("t-agy-160", holder.pid())]),
+        sent_texts: Mutex::new(Vec::new()),
+        sent_keys: Mutex::new(Vec::new()),
+        screen_text: Mutex::new(normal_screen),
+        put_dir: root.clone(),
+        put_bytes: Mutex::new(0),
+    });
+    let core_handle = spawn_mock_core(core_socket.clone(), Arc::clone(&mock_core)).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let registry = ChatAdapterRegistry::with_builtin_adapters().with_adapter(Arc::new(
+        AgyAdapter::for_test(agy_home.clone(), Some("1.6.0")),
+    ));
+    let rpc_state = build_rpc_state(state_dir, core_socket, registry);
+    let env_id = rpc_state.environment_id();
+    let (mut call, dispatch) = open_local_channel(rpc_state).await;
+
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Open(OpenConversation {
+            reference: Some(ConversationTerminalRef {
+                environment_id: env_id,
+                core_id: "core-agy-160".to_owned(),
+                address: "t-agy-160".to_owned(),
+            }),
+            resume: None,
+        })),
+    })
+    .await
+    .unwrap();
+
+    let opened = match recv_response(&mut call).await.unwrap().payload {
+        Some(channel_response::Payload::Opened(ev)) => ev,
+        other => panic!("expected Opened for agy 1.6.0, got {other:?}"),
+    };
+    assert_eq!(opened.conversation_id, conv_id);
+    assert!(
+        !opened
+            .entries
+            .iter()
+            .any(|e| matches!(e.kind, Some(conversation_entry::Kind::Thinking(_)))),
+        "agy 1.6.0 must not emit ThinkingEntry"
+    );
+    assert!(
+        opened.entries.iter().any(|e| matches!(
+            &e.kind,
+            Some(conversation_entry::Kind::Message(m))
+                if m.text.contains("The folder contains `README.md`.")
+        )),
+        "expected final assistant reply from agy 1.6.0 fixture"
+    );
+
+    call.send_request(&ChannelRequest {
+        id: 1,
+        payload: Some(channel_request::Payload::Send(SendMessage {
+            seq: 1,
+            text: "follow up".to_owned(),
+            replace_draft: false,
+        })),
+    })
+    .await
+    .unwrap();
+    let sent = loop {
+        let resp = recv_response(&mut call).await.unwrap();
+        match resp.payload {
+            Some(channel_response::Payload::Config(_)) => continue,
+            other => break other,
+        }
+    };
+    assert!(
+        matches!(sent, Some(channel_response::Payload::Sent(ev)) if ev.seq == 1),
+        "expected Sent(seq=1) for agy 1.6.0, got {sent:?}"
+    );
+    assert_eq!(
+        mock_core.sent_texts.lock().await.as_slice(),
+        &["follow up".to_owned()]
+    );
+
+    call.close_requests();
+    dispatch.abort();
+    core_handle.abort();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
 async fn agy_channel_rejects_out_of_range_and_missing_versions() {
-    for bad_version in [Some("1.5.31"), Some("1.6.0"), None] {
+    for bad_version in [Some("1.5.31"), Some("1.7.0"), None] {
         let root = temp_dir("sigo-agy-bad-ver");
         let state_dir = root.join("state");
         let agy_home = root.join("agy-home");

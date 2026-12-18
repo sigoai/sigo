@@ -38,8 +38,8 @@ use crate::conversations::budget::{FRAME_ENTRIES_BUDGET, latest_within_budget};
 use crate::conversations::tail::TranscriptReader;
 use crate::files::watch::{RawDirectoryWatcher, RawFsEvent};
 
-/// Verified Antigravity CLI semver range `[1.5.32, 1.6.0)` (ADR-0086, SIGO-1033).
-pub const AGY_VERSION_RANGE: VersionRange = VersionRange::new([1, 5, 32], [1, 6, 0]);
+/// Verified Antigravity CLI semver range `[1.5.32, 1.7.0)` (ADR-0086, SIGO-1033).
+pub const AGY_VERSION_RANGE: VersionRange = VersionRange::new([1, 5, 32], [1, 7, 0]);
 
 /// Fallback interval for checking whether the process switched to a pre-existing `.lock` file
 /// (e.g. `/resume` on macOS where `open()`/`flock()` on an existing file does not fire FSEvents).
