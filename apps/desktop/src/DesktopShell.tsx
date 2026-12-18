@@ -1,14 +1,21 @@
 import { type Accessor, Text, View } from "nsh";
-import { type AccountSnapshot, type ShellSnapshot, SigoShell } from "sigo-native";
+import {
+  type AccountSnapshot,
+  type ShellSnapshot,
+  SigoShell,
+  type UpdaterSnapshot,
+} from "sigo-native";
 
 import { AccountPanel, SensitiveActionDialog } from "./account/index.ts";
 import { desktopShellMetadata } from "./shell-state.ts";
+import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 
 const metadata = desktopShellMetadata();
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly account?: Accessor<AccountSnapshot>;
+  readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
 }
 
 export function DesktopShell(props: DesktopShellProps) {
@@ -38,6 +45,7 @@ export function DesktopShell(props: DesktopShellProps) {
       </View>
       {props.account ? <AccountPanel account={props.account} /> : null}
       {props.account ? <SensitiveActionDialog account={props.account} /> : null}
+      {props.updaterSnapshot ? <UpdatePrompts snapshot={props.updaterSnapshot} /> : null}
     </View>
   );
 }

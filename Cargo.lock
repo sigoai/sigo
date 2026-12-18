@@ -3435,17 +3435,23 @@ dependencies = [
  "base64 0.22.1",
  "nsh-core",
  "nsh-platform-macos",
+ "reqwest",
+ "rustls",
  "serde",
  "serde_json",
+ "sha2",
  "sigo-account-client",
  "sigo-host-core",
  "sigo-platform",
+ "sigo-release",
  "sigo-service-client",
  "sigo-types",
  "thiserror",
  "tokio",
  "tokio-util",
  "tracing",
+ "url",
+ "webpki-roots",
 ]
 
 [[package]]

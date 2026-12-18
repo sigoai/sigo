@@ -16,6 +16,7 @@ pub mod confirm_dialog;
 pub mod keychain;
 pub mod runtime;
 pub mod state;
+pub mod updater;
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,35 +31,65 @@ pub use crate::state::{
     PaneGridSnapshot, QuitDialogRecord, ShellError, ShellIntent, ShellSnapshot, ShellStore,
     TrayItemSnapshot, TraySnapshot,
 };
+pub use crate::updater::{
+    UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
+    UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
+};
 
 struct CompositionRoot {
     runtime: ShellRuntime,
     store: ShellStore,
     account: AccountController,
+    updater: UpdaterStore,
 }
 
 static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
 static BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+static UPDATER_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
         let runtime = ShellRuntime::new()?;
         let store = ShellStore::new();
         let account = AccountController::from_env(&runtime, store.clone())?;
+        let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
         #[cfg(feature = "automation")]
-        if let Err(err) = automation::start_from_env(&runtime, store.clone(), account.clone()) {
+        if let Err(err) = automation::start_from_env(
+            &runtime,
+            store.clone(),
+            account.clone(),
+            updater.clone(),
+        ) {
             tracing::error!(error = %err, "failed to start automation endpoint");
         }
         Ok(CompositionRoot {
             runtime,
             store,
             account,
+            updater,
         })
     });
     match entry {
         Ok(root) => Ok(root),
         Err(err) => Err(ShellError::RuntimeInit(err.to_string())),
     }
+}
+
+/// Ensures the NSH engine-thread bridge forwards updater snapshot changes into NSH.
+fn ensure_updater_signal_bridge(updater: &UpdaterStore) {
+    if UPDATER_BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if let Ok(initial) = updater.snapshot() {
+        global::<UpdaterSnapshot>().set(initial);
+    }
+    let mut snapshots = updater.subscribe_snapshots();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<UpdaterSnapshot>().set(next);
+        }
+    }));
 }
 
 /// Ensures the NSH engine-thread bridge forwards Rust state updates and quit requests into NSH.
@@ -86,6 +117,13 @@ fn ensure_signal_bridge(store: &ShellStore, account: &AccountController) {
         }
     }));
     drop(spawn(async move {
+        if *quit_rx.borrow_and_update() {
+            if let Ok(active_root) = root() {
+                active_root.runtime.request_shutdown();
+            }
+            nsh_core::element::desktop::quit();
+            return;
+        }
         while quit_rx.changed().await.is_ok() {
             if *quit_rx.borrow_and_update() {
                 if let Ok(active_root) = root() {
@@ -106,6 +144,7 @@ fn native(registry: &mut Registry) {
     let _ = root();
     registry.module::<SigoShell>();
     registry.module::<SigoAccount>();
+    registry.module::<SigoUpdater>();
 }
 
 /// Sigo-owned macOS native AppKit components (`sigo.pane`, `sigo.input`, `sigo.webview`).
@@ -237,6 +276,95 @@ impl SigoAccount {
         let _ = active.account.resolve_confirmation(Some(id), confirmed)?;
         let updated = active.account.snapshot();
         global::<AccountSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+}
+
+/// Native desktop updater bridge exposed to TSX via `import { SigoUpdater } from "sigo-native"`.
+#[module]
+pub struct SigoUpdater;
+
+#[module]
+impl SigoUpdater {
+    /// Returns a read-only reactive signal of the desktop updater view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<UpdaterSnapshot> {
+        if let Ok(active) = root() {
+            ensure_signal_bridge(&active.store, &active.account);
+            ensure_updater_signal_bridge(&active.updater);
+        }
+        global::<UpdaterSnapshot>()
+    }
+
+    /// Checks the signed R2 feed and minimum-version policy (`manual = true` surfaces redacted errors).
+    pub fn check_for_updates(
+        manual: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        ensure_updater_signal_bridge(&active.updater);
+        let updated = active.updater.spawn_check(&active.runtime, manual)?;
+        global::<UpdaterSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Downloads and verifies the available complete-app archive.
+    pub fn download_update(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        ensure_updater_signal_bridge(&active.updater);
+        let updated = active.updater.spawn_download(&active.runtime)?;
+        global::<UpdaterSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Persists the `0600` handoff receipt, applies the verified update, and restarts Sigo.
+    pub fn install_and_restart(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        ensure_signal_bridge(&active.store, &active.account);
+        ensure_updater_signal_bridge(&active.updater);
+        let updated = active.updater.install_and_restart(false)?;
+        global::<UpdaterSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Persists dismissal of the current optional update prompt (`0600` preferences).
+    pub fn dismiss_update_prompt(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        ensure_updater_signal_bridge(&active.updater);
+        let updated = active.updater.dismiss_update_prompt()?;
+        global::<UpdaterSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Updates and persists the automatic update check/download preference (`0600` preferences).
+    pub fn set_auto_check_preference(
+        enabled: bool,
+        _cx: &mut ModuleCx,
+    ) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        ensure_updater_signal_bridge(&active.updater);
+        let updated = active.updater.set_auto_check_preference(enabled)?;
+        global::<UpdaterSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Opens the validated release notes URL in the system browser.
+    pub fn open_release_notes(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        active.updater.open_release_notes()
+    }
+
+    /// Opens the validated manual download URL in the system browser.
+    pub fn open_download_url(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        active.updater.open_download_url()
+    }
+
+    /// Dismisses the one-time "Updated to <version>" completion banner.
+    pub fn clear_update_complete(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        ensure_updater_signal_bridge(&active.updater);
+        let updated = active.updater.clear_update_complete()?;
+        global::<UpdaterSnapshot>().set(updated.clone());
         Ok(updated)
     }
 }
