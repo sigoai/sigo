@@ -201,7 +201,7 @@ impl ServiceAccountPort for FakeService {
         self.record(&format!("mint_account_token:{bearer}"));
         let revoked = *self.bearer_revoked.lock().unwrap();
         let bad_aud = *self.bad_jwt_aud.lock().unwrap();
-        let now_s = (self.clock.now().0 / 1000) as i64;
+        let now_s = self.clock.now().0 / 1000;
         Box::pin(async move {
             if revoked || bearer != TEST_BEARER {
                 return Err(ServiceError::Unauthorized);
@@ -225,7 +225,7 @@ impl ServiceAccountPort for FakeService {
         self.record(&format!("create_pat:{}", request.name));
         let revoked = *self.bearer_revoked.lock().unwrap();
         let limit = *self.pat_limit_reached.lock().unwrap();
-        let now_ms = self.clock.now().0 as i64;
+        let now_ms = self.clock.now().0;
         Box::pin(async move {
             if revoked || bearer != TEST_BEARER {
                 return Err(ServiceError::Unauthorized);
@@ -318,7 +318,7 @@ impl ServiceAccountPort for FakeService {
     ) -> BoxFuture<'a, Result<AddDeviceLogin, ServiceError>> {
         self.record("issue_add_device_login");
         let revoked = *self.bearer_revoked.lock().unwrap();
-        let now_ms = self.clock.now().0 as i64;
+        let now_ms = self.clock.now().0;
         Box::pin(async move {
             if revoked || bearer != TEST_BEARER {
                 return Err(ServiceError::Unauthorized);
