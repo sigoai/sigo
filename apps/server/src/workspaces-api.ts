@@ -134,7 +134,7 @@ export async function handleWorkspacesApi(
   const response =
     (await handleWorkspacesRequest(request, {
       db,
-      accountId: await accounts.authenticate(request),
+      accountId: (await accounts.authenticate(request))?.accountId,
       entitlement,
       memberProfiles: (accountIds) => readAccountProfiles(db, accountIds),
       memberProfilesByEmails: (emails) => readAccountProfilesByEmails(db, emails),

@@ -1,4 +1,4 @@
-import { isAllowedWebOrigin } from "../contract.ts";
+import { DESKTOP_WEB_SURFACE_ORIGIN, isAllowedWebOrigin } from "../contract.ts";
 
 // Shared HTTP boundary for the account service and relay on the same Worker: enables CORS only for the configured Web origin and loopback origins, and reads JSON bodies up to a size limit.
 
@@ -45,10 +45,13 @@ export class WebCors {
     this.#webOrigin = webOrigin;
   }
 
-  /** Returns the origin if the request comes from a trusted browser origin. */
+  /** Returns the origin if the request comes from a trusted browser or Desktop Web surface origin. */
   #origin(request: Request): string | undefined {
     const origin = request.headers.get("Origin");
-    return origin !== null && isAllowedWebOrigin(this.#webOrigin, origin) ? origin : undefined;
+    return origin !== null &&
+      (isAllowedWebOrigin(this.#webOrigin, origin) || origin === DESKTOP_WEB_SURFACE_ORIGIN)
+      ? origin
+      : undefined;
   }
 
   /** Whether this request comes from the configured Web origin or a loopback origin. */

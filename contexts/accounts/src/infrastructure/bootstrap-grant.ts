@@ -10,6 +10,7 @@ import { findEnvironmentLinkState, type RelayDatabase } from "@sigo/relay/server
 
 import type { AccountService } from "./account-service.ts";
 import type { AccountServiceConfig } from "./auth.ts";
+import { authenticateForPolicy, SESSION_OR_PAT_CREDENTIAL } from "./credential.ts";
 import { readJsonBody, WebCors } from "./http.ts";
 
 // Sigo Server issues the grant. Environment Access verifies it and decides whether to trust the device.
@@ -46,8 +47,13 @@ export async function handleBootstrapGrant(
     return reply({ error: "rate_limited" }, 429, { ...headers, "Retry-After": "60" });
   if (request.method !== "POST") return new Response(null, { status: 405, headers });
 
-  const accountId = await accounts.authenticate(request);
-  if (!accountId) return reply({ error: "session_required" }, 401, headers);
+  const auth = await authenticateForPolicy(accounts, request, SESSION_OR_PAT_CREDENTIAL);
+  if (!auth.ok) {
+    return auth.reason === "forbidden"
+      ? reply({ error: "credential_forbidden" }, 403, headers)
+      : reply({ error: "session_required" }, 401, headers);
+  }
+  const accountId = auth.account.accountId;
   const parsed = bootstrapGrantRequestSchema.safeParse(await readJsonBody(request, MAX_BODY));
   if (!parsed.success) return reply({ error: "invalid_request" }, 400, headers);
   // Only issue to the account that owns the link; return 404 for both missing and foreign environments to avoid leaking ownership.

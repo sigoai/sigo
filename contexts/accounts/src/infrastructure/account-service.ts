@@ -23,6 +23,7 @@ import {
   type AuthRuntime,
   type TypedTokenInput,
 } from "./auth.ts";
+import type { AuthenticatedAccount } from "./credential.ts";
 import { WebCors } from "./http.ts";
 import { consumeRateLimit, type RateLimitRule } from "./rate-limit.ts";
 import {
@@ -44,16 +45,13 @@ export interface AccountService {
   /** Handles routes owned by accounts; returns undefined for unrelated requests to fall through to relay routes. */
   handle(request: Request): Promise<Response> | undefined;
   /**
-   * Reads the Bearer account session (or personal access token) from the request and returns the account id, or undefined if
-   * missing or expired. Throws `PersonalAccessTokenRateLimited` when the client IP sent too many invalid tokens.
+   * Unified account authentication entry: resolves the request's credential (interactive session, personal access token,
+   * or Account JWT) and returns its account id and credential class, or undefined if missing or invalid.
+   * Throws `PersonalAccessTokenRateLimited` when the client IP sent too many invalid personal access tokens.
    */
-  authenticate(request: Pick<Request, "headers">): Promise<string | undefined>;
+  authenticate(request: Pick<Request, "headers">): Promise<AuthenticatedAccount | undefined>;
+  /** Convenience wrapper over `authenticate` requiring an interactive app session (`appSession === true`). */
   authenticateAppSession(request: Pick<Request, "headers">): Promise<string | undefined>;
-  /**
-   * Verifies an account JWT locally using this service's JWKS (iss and aud match the service origin, not expired) and returns the account id;
-   * does not query the session table, and returns undefined on invalid signature, claims, or format.
-   */
-  verifyAccountToken(token: string): Promise<string | undefined>;
   /** Public JWKS for trusted service bindings, using the same key lifecycle as the HTTP endpoint. */
   publicSigningKeys(): Promise<unknown>;
   /** Signs a short-lived JWT with a dedicated `typ` and random `jti` using the service signing key; verifiers validate via JWKS. */
@@ -171,9 +169,11 @@ export function createAccountService(
       const { route, rest } = matched;
       return Promise.resolve(route.handle({ request, rest, db, config, auth: load, forward }));
     },
-    authenticate: async (request) => (await load()).sessionAccount(request.headers),
-    authenticateAppSession: async (request) => (await load()).appSessionAccount(request.headers),
-    verifyAccountToken: async (token) => (await load()).verifyAccountToken(token),
+    authenticate: async (request) => (await load()).authenticate(request.headers),
+    authenticateAppSession: async (request) => {
+      const auth = await (await load()).authenticate(request.headers);
+      return auth?.credentialClass === "session" && auth.appSession ? auth.accountId : undefined;
+    },
     publicSigningKeys: () => readPublicSigningKeys(db),
     signTypedToken: async (input) => (await load()).signTypedToken(input),
     consumeRateLimit: (request, rule) => consumeRateLimit(db, request, rule),

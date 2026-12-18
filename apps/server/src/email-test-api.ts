@@ -1,5 +1,7 @@
 import {
+  authenticateForPolicy,
   readJsonBody,
+  SESSION_OR_PAT_CREDENTIAL,
   WebCors,
   type AccountService,
   type AccountServiceConfig,
@@ -38,8 +40,13 @@ export async function handleEmailTest(
     });
   }
   if (request.method !== "POST") return new Response(null, { status: 405, headers });
-  const accountId = await accounts.authenticate(request);
-  if (!accountId) return json({ error: "session_required" }, 401, headers);
+  const auth = await authenticateForPolicy(accounts, request, SESSION_OR_PAT_CREDENTIAL);
+  if (!auth.ok) {
+    return auth.reason === "forbidden"
+      ? json({ error: "credential_forbidden" }, 403, headers)
+      : json({ error: "session_required" }, 401, headers);
+  }
+  const accountId = auth.account.accountId;
 
   const expected = adminSecret?.trim();
   const provided = request.headers.get(CLOUD_ADMIN_SECRET_HEADER)?.trim();
