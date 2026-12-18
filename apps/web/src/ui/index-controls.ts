@@ -44,6 +44,12 @@ export { initialTileTone } from "@sigo/design-tokens";
 export type { InitialTileTone } from "@sigo/design-tokens";
 export { nestGuideLevels, SplitSidebar, SplitSidebarNestGuide } from "./split-sidebar.tsx";
 export type { SplitSidebarProps, SplitSidebarSection } from "./split-sidebar.tsx";
+export {
+  StatusPicker,
+  type StatusPickerMode,
+  type StatusPickerProps,
+  type StatusPickerSource,
+} from "./status-picker.tsx";
 export { StatusDot, StatusLabel, statusLabel, statusTone } from "./status-badge.tsx";
 export type { Status, StatusDotProps, StatusLabelProps } from "./status-badge.tsx";
 export { Slider } from "./slider.tsx";

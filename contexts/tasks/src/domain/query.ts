@@ -80,6 +80,8 @@ export interface QueryTasksResult {
   readonly totalCount: number;
   readonly openCount: number;
   readonly labelCounts: ReadonlyMap<TaskLabelFilterOption, number>;
+  /** Live status counts under every filter except `statusIds`, used by the Status filter. */
+  readonly statusCounts: ReadonlyMap<string, number>;
   readonly matchesByTaskId: ReadonlyMap<string, TaskSearchMatch>;
 }
 
@@ -322,6 +324,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
   };
   const matchesByTaskId = new Map<string, TaskSearchMatch>();
   const labelCounts = new Map<TaskLabelFilterOption, number>();
+  const statusCounts = new Map<string, number>();
   const labelIndex = options.labelIndex;
   // Most labeled Tasks have one label. Reuse its resolved membership across Tasks in this query.
   const singleLabelMembership = new Map<string, ReadonlySet<TaskLabelFilterOption>>();
@@ -349,7 +352,6 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     }
     const status = resolveTaskStatus(task.statusId, statusById);
     const resolvedStatusId = status?.id ?? task.statusId;
-    if (statusIdSet !== null && !statusIdSet.has(resolvedStatusId)) continue;
     if (prioritySet !== null && !prioritySet.has(task.priority)) continue;
     if (ownerIdSet !== null && !ownerIdSet.has(task.ownerId)) continue;
     if (projectIdSet !== null && (task.projectId === null || !projectIdSet.has(task.projectId)))
@@ -380,6 +382,8 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
         if (matchesLabels && !matchesLabels(membership)) continue;
       }
     }
+    statusCounts.set(resolvedStatusId, (statusCounts.get(resolvedStatusId) ?? 0) + 1);
+    if (statusIdSet !== null && !statusIdSet.has(resolvedStatusId)) continue;
     if (match) matchesByTaskId.set(task.id, match);
     buckets[category].push(task);
     totalCount += 1;
@@ -414,6 +418,7 @@ export function queryTasks(options: QueryTasksOptions): QueryTasksResult {
     totalCount,
     openCount,
     labelCounts,
+    statusCounts,
     matchesByTaskId,
   };
 }

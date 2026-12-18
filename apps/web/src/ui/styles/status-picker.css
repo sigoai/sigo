@@ -1,0 +1,334 @@
+/* StatusPicker panel geometry from docs/design/StatusPicker.dc.html (Decision 0154). */
+.status-picker-panel {
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--surface-popover);
+  color: var(--fg-on-popover);
+  box-shadow:
+    var(--elevation-overlay),
+    0 0 0 0.5px var(--line-overlay);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Host popover wrapper: the panel inside owns the surface, ring, and shadow. */
+.status-picker-host {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  max-width: none !important;
+  overflow: visible !important;
+}
+
+.status-picker-field {
+  position: relative;
+  height: 44px;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 14px;
+  box-shadow: inset 0 -0.5px 0 var(--line-overlay-divider);
+}
+
+.status-picker-combobox {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.status-picker-input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: transparent;
+  caret-color: transparent;
+  font: inherit;
+  outline: none;
+}
+
+.status-picker-input::selection {
+  background: transparent;
+}
+
+.status-picker-visual {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.status-picker-query {
+  flex: none;
+  white-space: nowrap;
+}
+
+.status-picker-caret {
+  width: 1.5px;
+  height: 18px;
+  flex: none;
+  margin: 0 1px 0 0;
+  background: var(--accent);
+}
+
+.status-picker-placeholder {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--fg-subtle);
+}
+
+.status-picker-keycap {
+  min-width: 20px;
+  height: 20px;
+  flex: none;
+  box-sizing: border-box;
+  padding: 0 6px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-inner);
+  background: var(--fill-regular);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--fg-muted);
+}
+
+.status-picker-clear {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-capsule);
+  background: var(--fill-regular);
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+
+.status-picker-clear:focus-visible,
+.status-picker-footer-button:focus-visible {
+  outline: 2px solid var(--line-focus);
+  outline-offset: 1px;
+}
+
+.status-picker-list {
+  box-sizing: border-box;
+  padding: 4px;
+  max-height: 560px;
+  overflow-y: auto;
+}
+
+.status-picker-heading {
+  padding: 8px 10px 2px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--fg-subtle);
+}
+
+.status-picker-row {
+  min-height: 32px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: var(--radius-row);
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.status-picker-row[data-active="true"] {
+  background: var(--fill-selected);
+}
+
+.status-picker-mark {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-inner);
+  box-shadow: inset 0 0 0 1.5px var(--line-control);
+}
+
+.status-picker-mark[data-on="true"] {
+  background: var(--fill-primary);
+  color: var(--fg-on-primary);
+  box-shadow: none;
+}
+
+.status-picker-mark[data-faint="true"] {
+  opacity: 0.45;
+}
+
+.status-picker-glyph {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.status-picker-glyph-mark {
+  fill: none;
+  stroke: var(--surface-popover);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.status-picker-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-picker-name[data-shrink="false"] {
+  flex: none;
+}
+
+.status-picker-name[data-shrink="true"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.status-picker-category-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+
+.status-picker-hit {
+  color: var(--accent);
+}
+
+.status-picker-match {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--fg-subtle);
+}
+
+.status-picker-count {
+  flex: none;
+  min-width: 16px;
+  text-align: right;
+  font-size: 12px;
+  color: var(--fg-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Rendered as generated content so the count stays outside the option's visible-text match,
+   while aria-label still carries the complete count for assistive technology. */
+.status-picker-count::before {
+  content: attr(data-count);
+}
+
+.status-picker-current {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--fg-muted);
+}
+
+.status-picker-why {
+  margin: 0;
+  padding: 2px 14px 10px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+}
+
+.status-picker-about {
+  height: 48px;
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  box-shadow: inset 0 0.5px 0 var(--line-overlay-divider);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+}
+
+.status-picker-about-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.status-picker-outcome {
+  color: var(--fg-on-popover);
+}
+
+.status-picker-footer {
+  flex: none;
+  padding: 4px;
+  box-shadow: inset 0 0.5px 0 var(--line-overlay-divider);
+}
+
+.status-picker-footer-button {
+  width: 100%;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-row);
+  background: transparent;
+  color: var(--fg-muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.status-picker-footer-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+
+.status-picker-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.status-picker-list::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-capsule);
+  background: var(--fill-scrollbar-hover);
+}

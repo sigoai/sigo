@@ -741,7 +741,7 @@ test.describe("Workspace Tasks v1 acceptance & 10,000-Task performance budgets (
         .getByRole("textbox", { name: "Title" })
         .fill("Live 10k remote sync verification");
       await createDialog.getByRole("button", { name: "Status: Planned" }).click();
-      await ownerPage.getByRole("menuitem", { name: "In progress" }).click();
+      await ownerPage.getByRole("option", { name: "In progress" }).click();
       await createDialog.getByRole("button", { name: "Priority: Priority" }).click();
       await ownerPage.getByRole("menuitem", { name: "Urgent" }).click();
 

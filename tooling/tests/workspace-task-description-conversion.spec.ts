@@ -568,7 +568,7 @@ for (const platform of ["web", "desktop"] as const) {
         .getByRole("button", { name: "Status: Planned", exact: true })
         .first()
         .press("Enter");
-      await member.getByRole("menuitem", { name: "Accepted", exact: true }).press("Enter");
+      await member.getByRole("option", { name: "Accepted", exact: true }).press("Enter");
       await observe(
         "complete all",
         () => member.getByRole("button", { name: "Complete all", exact: true }).press("Enter"),
