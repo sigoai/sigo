@@ -15,9 +15,12 @@ use nsh_platform_macos::objc2::{
 use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags, NSView};
 use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, TerminalPane, keys};
 
+use crate::appkit::pane::ime::SigoPaneImeView;
+
 #[derive(Default)]
 pub(crate) struct InputIvars {
     pane: RefCell<Option<Arc<TerminalPane>>>,
+    ime_view: RefCell<Option<Retained<SigoPaneImeView>>>,
 }
 
 fn mods_from_flags(flags: NSEventModifierFlags) -> KeyMods {
@@ -70,12 +73,20 @@ define_class!(
         #[unsafe(method(mouseDown:))]
         fn mouse_down(&self, _event: &NSEvent) {
             if let Some(window) = self.window() {
-                window.makeFirstResponder(Some(self));
+                if let Some(ime_view) = self.ivars().ime_view.borrow().as_ref() {
+                    window.makeFirstResponder(Some(ime_view));
+                } else {
+                    window.makeFirstResponder(Some(self));
+                }
             }
         }
 
         #[unsafe(method(keyDown:))]
         fn key_down(&self, event: &NSEvent) {
+            if let Some(ime_view) = self.ivars().ime_view.borrow().as_ref() {
+                ime_view.handle_key_down(event);
+                return;
+            }
             let mods = mods_from_flags(event.modifierFlags());
             // Let Command-key application shortcuts pass through AppKit's responder chain.
             if mods.contains(KeyMods::SUPER) {
@@ -121,6 +132,10 @@ impl SigoPaneInputView {
 
     pub(crate) fn set_pane(&self, pane: Option<Arc<TerminalPane>>) {
         *self.ivars().pane.borrow_mut() = pane;
+    }
+
+    pub(crate) fn set_ime_view(&self, ime_view: Option<Retained<SigoPaneImeView>>) {
+        *self.ivars().ime_view.borrow_mut() = ime_view;
     }
 
     fn with_pane(&self, f: impl FnOnce(&TerminalPane)) {
