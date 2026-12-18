@@ -3,7 +3,6 @@
   width: 300px;
   display: flex;
   flex-direction: column;
-  box-sizing: border-box;
   overflow: hidden;
   border-radius: var(--radius-card);
   background: var(--surface-popover);
@@ -32,7 +31,6 @@
   position: relative;
   height: 44px;
   flex: none;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -105,7 +103,6 @@
   min-width: 20px;
   height: 20px;
   flex: none;
-  box-sizing: border-box;
   padding: 0 6px;
   display: grid;
   place-items: center;
@@ -138,7 +135,6 @@
 }
 
 .status-picker-list {
-  box-sizing: border-box;
   padding: 4px;
   max-height: 560px;
   overflow-y: auto;
@@ -154,7 +150,6 @@
 
 .status-picker-row {
   min-height: 32px;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -173,7 +168,6 @@
   width: 16px;
   height: 16px;
   flex: none;
-  box-sizing: border-box;
   display: grid;
   place-items: center;
   border-radius: var(--radius-inner);
@@ -272,7 +266,6 @@
 .status-picker-about {
   height: 48px;
   flex: none;
-  box-sizing: border-box;
   display: flex;
   align-items: center;
   padding: 0 14px;
