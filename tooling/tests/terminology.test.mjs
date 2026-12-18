@@ -160,7 +160,7 @@ test("workspace identifiers are blocked outside Workspace code and its registere
     ["apps/web/src/features/workspaces/workspaces-view.tsx", "WorkspacesView"],
     ["apps/web/src/features/inbox/workspace-inbox-items.tsx", "useAccountWorkspaceInbox"],
     ["apps/web/src/features/workbench/workbench-page.tsx", "WorkspacesView"],
-    ["apps/desktop/src/deep-links.ts", "parseWorkspaceJoinDeepLink"],
+    ["apps/desktop-electron/src/deep-links.ts", "parseWorkspaceJoinDeepLink"],
     ["apps/mobile/src/home-tabs.tsx", "workspaceInbox"],
     ["contexts/notifications/src/contract.ts", "WorkspaceInvitationEmail"],
     // Tests, fixtures, and tooling (pnpm / cargo / Multica workspaces) are out of identifier scope.

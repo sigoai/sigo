@@ -1,0 +1,395 @@
+//! Shell view-model snapshots, typed intents, and test capability state for `sigo-native`.
+
+use std::collections::BTreeMap;
+use std::sync::{Arc, RwLock};
+
+use nsh_core::prelude::JsObject;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+use tokio::sync::watch;
+
+/// Typed errors returned by `sigo-native` shell and composition root operations.
+#[derive(Debug, Error)]
+pub enum ShellError {
+    /// Failed to initialize the owned Tokio runtime.
+    #[error("failed to initialize sigo-native Tokio runtime: {0}")]
+    RuntimeInit(String),
+
+    /// Invalid or unrecognized typed intent payload.
+    #[error("invalid shell intent: {0}")]
+    InvalidIntent(String),
+
+    /// An external URL failed scheme validation (`http` and `https` only per ADR-0087 section 5).
+    #[error("external URL must use http or https scheme: {0}")]
+    InvalidExternalUrl(String),
+
+    /// Requested pane is not currently mounted in the desktop shell.
+    #[error("pane not mounted: {0}")]
+    PaneNotFound(String),
+
+    /// Web surface is not currently mounted in the desktop shell.
+    #[error("web surface is not mounted")]
+    WebViewNotMounted,
+
+    /// Internal state lock was poisoned.
+    #[error("sigo-native state lock poisoned")]
+    StatePoisoned,
+}
+
+/// Acyclic, read-only view-model snapshot exposed from Rust to NSH TSX as a reactive signal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellSnapshot {
+    /// Window title shown in the desktop shell.
+    pub window_title: String,
+    /// Current status copy displayed in the shell skeleton.
+    pub status_label: String,
+    /// Monotonically increasing intent counter proving live Rust-to-TSX reactivity.
+    pub counter: u32,
+    /// Snapshot revision incremented on every state mutation.
+    pub revision: u64,
+    /// Whether reduced motion mode is active.
+    pub reduced_motion: bool,
+    /// Whether login-item auto-launch is enabled (or stubbed in test mode).
+    pub open_at_login: bool,
+    /// Most recent deep link delivered to the app, or empty when none.
+    pub last_deep_link: String,
+    /// Most recent external URL captured or opened, or empty when none.
+    pub last_external_url: String,
+    /// Whether the owned Tokio runtime is ready.
+    pub runtime_ready: bool,
+    /// Whether the test-only automation seam is compiled in and active.
+    pub automation_active: bool,
+}
+
+impl Default for ShellSnapshot {
+    fn default() -> Self {
+        Self {
+            window_title: String::from("Sigo"),
+            status_label: String::from("Workbench ready"),
+            counter: 0,
+            revision: 0,
+            reduced_motion: std::env::var("SIGO_TEST_REDUCED_MOTION")
+                .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+                .unwrap_or(false),
+            open_at_login: false,
+            last_deep_link: String::new(),
+            last_external_url: String::new(),
+            runtime_ready: true,
+            automation_active: cfg!(feature = "automation"),
+        }
+    }
+}
+
+/// Typed intents dispatched from TSX or the test-only automation seam.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum ShellIntent {
+    /// Update the status label displayed by the shell.
+    SetStatusLabel {
+        /// New English status label text.
+        label: String,
+    },
+    /// Increment the reactive demo counter.
+    IncrementCounter,
+    /// Update the window title.
+    SetWindowTitle {
+        /// New window title.
+        title: String,
+    },
+    /// Toggle reduced motion emulation.
+    SetReducedMotion {
+        /// Whether reduced motion should be enabled.
+        enabled: bool,
+    },
+    /// Request opening an external URL (`http` / `https` only).
+    OpenExternal {
+        /// Target URL.
+        url: String,
+    },
+    /// Deliver an incoming `sigo://` deep link to the shell.
+    InjectDeepLink {
+        /// Deep link URL.
+        url: String,
+    },
+    /// Update login-item auto-launch preference.
+    SetLoginItem {
+        /// Whether Sigo opens at login.
+        open_at_login: bool,
+    },
+    /// Request quitting the app (captured by quit dialog stub in test mode).
+    RequestQuit {
+        /// Optional reason describing why quit confirmation was triggered.
+        reason: Option<String>,
+    },
+    /// Trigger a tray menu action by item identifier.
+    TriggerTrayItem {
+        /// Tray menu item identifier.
+        id: String,
+    },
+    /// Reset mutable shell and test-capability state to initial defaults.
+    Reset,
+}
+
+/// Grid text snapshot for a mounted terminal pane (populated when `sigo-terminal-client` mounts panes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaneGridSnapshot {
+    /// Stable pane identifier.
+    pub pane_id: String,
+    /// Terminal column count.
+    pub cols: u16,
+    /// Terminal row count.
+    pub rows: u16,
+    /// Visible grid rows without trailing control sequences.
+    pub lines: Vec<String>,
+    /// Joined grid text separated by newlines.
+    pub text: String,
+}
+
+/// Captured quit dialog prompt for test-mode confirmation assertions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuitDialogRecord {
+    /// Monotonic prompt identifier.
+    pub id: u64,
+    /// Reason or prompt text shown to the user.
+    pub reason: String,
+    /// Recorded user answer (`"quit"` or `"cancel"`), or `None` while pending.
+    pub answer: Option<String>,
+}
+
+/// Tray menu item representation exposed to the automation tray probe.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayItemSnapshot {
+    /// Stable menu item identifier.
+    pub id: String,
+    /// Visible menu label.
+    pub label: String,
+    /// Whether the item is enabled.
+    pub enabled: bool,
+}
+
+/// Current tray probe snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TraySnapshot {
+    /// Current tray status indicator (`"idle"`, `"attention"`, `"offline"`).
+    pub status: String,
+    /// Ordered menu labels matching `trayLabels()` in the Electron fixture.
+    pub labels: Vec<String>,
+    /// Structured menu items.
+    pub items: Vec<TrayItemSnapshot>,
+    /// Ordered log of clicked tray item ids.
+    pub clicked_ids: Vec<String>,
+}
+
+impl Default for TraySnapshot {
+    fn default() -> Self {
+        let items = vec![
+            TrayItemSnapshot {
+                id: String::from("open-sigo"),
+                label: String::from("Open Sigo"),
+                enabled: true,
+            },
+            TrayItemSnapshot {
+                id: String::from("quit-sigo"),
+                label: String::from("Quit Sigo"),
+                enabled: true,
+            },
+        ];
+        let labels = items.iter().map(|item| item.label.clone()).collect();
+        Self {
+            status: String::from("idle"),
+            labels,
+            items,
+            clicked_ids: Vec::new(),
+        }
+    }
+}
+
+/// Hook registry for pluggable pane grid queries and Web surface script evaluation.
+#[derive(Debug, Default)]
+pub struct AutomationHooksState {
+    /// Optional registered pane snapshots keyed by pane id.
+    pub panes: BTreeMap<String, PaneGridSnapshot>,
+    /// Optional registered Web surface evaluation results (populated by `sigo.webview` in later tickets).
+    pub web_surface_mounted: bool,
+    /// Test-mode isolated keychain entries (never touches macOS Keychain).
+    pub test_keychain: BTreeMap<String, String>,
+    /// Captured `openExternal` URLs in invocation order.
+    pub opened_urls: Vec<String>,
+    /// Captured deep links in delivery order.
+    pub deep_links: Vec<String>,
+    /// Captured quit confirmation prompts.
+    pub quit_dialogs: Vec<QuitDialogRecord>,
+    /// Tray status and menu items probe state.
+    pub tray: TraySnapshot,
+    /// Next quit dialog sequence id.
+    pub next_quit_dialog_id: u64,
+}
+
+#[derive(Debug)]
+struct InnerState {
+    snapshot: ShellSnapshot,
+    hooks: AutomationHooksState,
+}
+
+/// Thread-safe shell state store with a `tokio::sync::watch` publisher for reactive NSH updates.
+#[derive(Clone)]
+pub struct ShellStore {
+    inner: Arc<RwLock<InnerState>>,
+    snapshot_tx: watch::Sender<ShellSnapshot>,
+    quit_tx: watch::Sender<bool>,
+}
+
+impl Default for ShellStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ShellStore {
+    /// Creates a new shell store initialized with default snapshot and capability hooks.
+    pub fn new() -> Self {
+        let snapshot = ShellSnapshot::default();
+        let (snapshot_tx, _) = watch::channel(snapshot.clone());
+        let (quit_tx, _) = watch::channel(false);
+        Self {
+            inner: Arc::new(RwLock::new(InnerState {
+                snapshot,
+                hooks: AutomationHooksState::default(),
+            })),
+            snapshot_tx,
+            quit_tx,
+        }
+    }
+
+    /// Returns the latest view-model snapshot.
+    pub fn snapshot(&self) -> Result<ShellSnapshot, ShellError> {
+        let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
+        Ok(guard.snapshot.clone())
+    }
+
+    /// Subscribes to future view-model snapshot updates.
+    pub fn subscribe_snapshots(&self) -> watch::Receiver<ShellSnapshot> {
+        self.snapshot_tx.subscribe()
+    }
+
+    /// Subscribes to graceful app quit requests.
+    pub fn subscribe_quit(&self) -> watch::Receiver<bool> {
+        self.quit_tx.subscribe()
+    }
+
+    /// Requests graceful application exit.
+    pub fn request_app_quit(&self) {
+        let _ = self.quit_tx.send(true);
+    }
+
+    /// Applies a typed intent and broadcasts the updated snapshot to NSH subscribers.
+    pub fn dispatch(&self, intent: ShellIntent) -> Result<ShellSnapshot, ShellError> {
+        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
+        match intent {
+            ShellIntent::SetStatusLabel { label } => {
+                guard.snapshot.status_label = label;
+            }
+            ShellIntent::IncrementCounter => {
+                guard.snapshot.counter = guard.snapshot.counter.saturating_add(1);
+            }
+            ShellIntent::SetWindowTitle { title } => {
+                guard.snapshot.window_title = title;
+            }
+            ShellIntent::SetReducedMotion { enabled } => {
+                guard.snapshot.reduced_motion = enabled;
+            }
+            ShellIntent::OpenExternal { url } => {
+                validate_external_url(&url)?;
+                guard.hooks.opened_urls.push(url.clone());
+                guard.snapshot.last_external_url = url;
+            }
+            ShellIntent::InjectDeepLink { url } => {
+                guard.hooks.deep_links.push(url.clone());
+                guard.snapshot.last_deep_link = url;
+            }
+            ShellIntent::SetLoginItem { open_at_login } => {
+                guard.snapshot.open_at_login = open_at_login;
+            }
+            ShellIntent::RequestQuit { reason } => {
+                guard.hooks.next_quit_dialog_id = guard.hooks.next_quit_dialog_id.saturating_add(1);
+                let id = guard.hooks.next_quit_dialog_id;
+                guard.hooks.quit_dialogs.push(QuitDialogRecord {
+                    id,
+                    reason: reason.unwrap_or_else(|| String::from("Quit Sigo?")),
+                    answer: None,
+                });
+            }
+            ShellIntent::TriggerTrayItem { id } => {
+                guard.hooks.tray.clicked_ids.push(id.clone());
+                guard.snapshot.status_label = format!("Tray action: {id}");
+            }
+            ShellIntent::Reset => {
+                guard.snapshot = ShellSnapshot::default();
+                guard.hooks = AutomationHooksState::default();
+            }
+        }
+        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
+        let updated = guard.snapshot.clone();
+        drop(guard);
+        let _ = self.snapshot_tx.send(updated.clone());
+        Ok(updated)
+    }
+
+    /// Parses a JSON-encoded `ShellIntent` and dispatches it.
+    pub fn dispatch_json(&self, intent_json: &str) -> Result<ShellSnapshot, ShellError> {
+        let intent: ShellIntent = serde_json::from_str(intent_json)
+            .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
+        self.dispatch(intent)
+    }
+
+    /// Reads a pane grid snapshot by pane identifier.
+    pub fn pane_grid_text(&self, pane_id: &str) -> Result<PaneGridSnapshot, ShellError> {
+        let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
+        guard
+            .hooks
+            .panes
+            .get(pane_id)
+            .cloned()
+            .ok_or_else(|| ShellError::PaneNotFound(pane_id.to_owned()))
+    }
+
+    /// Updates a pane grid snapshot (called by terminal pane mounts).
+    pub fn set_pane_grid(&self, grid: PaneGridSnapshot) -> Result<(), ShellError> {
+        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
+        guard.hooks.panes.insert(grid.pane_id.clone(), grid);
+        Ok(())
+    }
+
+    /// Runs a closure with mutable access to test capability hook state.
+    pub fn with_hooks_mut<R>(
+        &self,
+        f: impl FnOnce(&mut AutomationHooksState) -> R,
+    ) -> Result<R, ShellError> {
+        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
+        Ok(f(&mut guard.hooks))
+    }
+
+    /// Runs a closure with read access to test capability hook state.
+    pub fn with_hooks<R>(
+        &self,
+        f: impl FnOnce(&AutomationHooksState) -> R,
+    ) -> Result<R, ShellError> {
+        let guard = self.inner.read().map_err(|_| ShellError::StatePoisoned)?;
+        Ok(f(&guard.hooks))
+    }
+}
+
+/// Validates that an external URL uses `http://` or `https://` only (ADR-0087 section 5).
+pub fn validate_external_url(url: &str) -> Result<(), ShellError> {
+    let trimmed = url.trim();
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") {
+        Ok(())
+    } else {
+        Err(ShellError::InvalidExternalUrl(trimmed.to_owned()))
+    }
+}

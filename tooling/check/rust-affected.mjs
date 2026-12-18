@@ -210,7 +210,7 @@ export const RUST_GLOBAL_INPUT_PATTERNS = [
   ...RUST_CHECK_GLOBAL_INPUT_PATTERNS,
 ];
 
-const RUST_WORKSPACE_CRATE_PATH = /^crates\//;
+const RUST_WORKSPACE_CRATE_PATH = /^(?:crates|apps\/desktop\/ext)\//;
 const NATIVE_CRATE_PATH = /^crates\//;
 const CLIENT_ONLY_CRATE_PATH = /^crates\/(?:sigo-terminal-renderer|sigo-vt|sigo-vt-sys)\//;
 

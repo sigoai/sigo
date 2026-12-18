@@ -45,13 +45,13 @@ const EXPECTED_DF_IDS = Array.from(
   (_, index) => `DF-${String(index + 1).padStart(2, "0")}`,
 );
 
-/** Discover all `@desktop`-tagged Playwright spec paths relative to repo root. */
+/** Discover all `@desktop`-tagged (Electron parity) Playwright spec paths relative to repo root, excluding `@desktop-native` NSH specs. */
 export function discoverDesktopSpecs(root) {
   const testsDir = join(root, "tooling/tests");
   return readdirSync(testsDir)
     .filter((name) => name.endsWith(".spec.ts"))
     .sort()
-    .filter((name) => readFileSync(join(testsDir, name), "utf8").includes("@desktop"))
+    .filter((name) => /@desktop(?![A-Za-z0-9_-])/.test(readFileSync(join(testsDir, name), "utf8")))
     .map((name) => `tooling/tests/${name}`);
 }
 

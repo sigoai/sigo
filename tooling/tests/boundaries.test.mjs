@@ -32,8 +32,8 @@ test("包边界按包名区分同名部署目录和 context 目录", () => {
   assert.ok(checkBoundary(root, connector, "@sigo/relay/src/contract.js"));
 });
 
-test("Desktop cannot import Environment server entrypoints", () => {
-  const main = resolve(root, "apps/desktop/src/main.ts");
+test("Electron Desktop cannot import Environment server entrypoints", () => {
+  const main = resolve(root, "apps/desktop-electron/src/main.ts");
   for (const specifier of [
     "@sigo/terminals/server",
     "@sigo/notifications/server",
@@ -43,20 +43,54 @@ test("Desktop cannot import Environment server entrypoints", () => {
     assert.ok(checkBoundary(root, main, specifier), specifier);
   for (const file of ["account.ts", "main-host-daemon.ts"])
     assert.ok(
-      checkBoundary(root, resolve(root, "apps/desktop/src", file), "@sigo/environment/server"),
+      checkBoundary(
+        root,
+        resolve(root, "apps/desktop-electron/src", file),
+        "@sigo/environment/server",
+      ),
       file,
     );
   assert.equal(checkBoundary(root, main, "@sigo/terminals/contract"), null);
   assert.equal(checkBoundary(root, main, "@sigo/environment/contract"), null);
 });
 
-test("桌面主进程不持设备钥、不开中继连接：设备侧接入与中继客户端入口只在渲染进程（SIGO-167）", () => {
+test("Electron desktop main process holds no device key or relay connection (SIGO-167)", () => {
   for (const file of ["main.ts", "relay-account.ts"]) {
-    const source = resolve(root, "apps/desktop/src", file);
+    const source = resolve(root, "apps/desktop-electron/src", file);
     for (const specifier of ["@sigo/relay/client", "@sigo/access/client"])
       assert.ok(checkBoundary(root, source, specifier), `${file} ${specifier}`);
     assert.equal(checkBoundary(root, source, "@sigo/accounts/client"), null);
     assert.equal(checkBoundary(root, source, "@sigo/relay/contract"), null);
+  }
+});
+
+test("ADR-0087 restricts NSH Desktop TSX shell to @sigo/{keymap,commands,design-tokens} only", () => {
+  const nshApp = resolve(root, "apps/desktop/src/App.tsx");
+  for (const allowed of [
+    "@sigo/keymap",
+    "@sigo/commands",
+    "@sigo/design-tokens",
+    "nsh",
+    "nsh/desktop",
+    "sigo-native",
+  ]) {
+    assert.equal(checkBoundary(root, nshApp, allowed), null, `should allow ${allowed}`);
+  }
+  for (const forbidden of [
+    "@sigo/terminals/contract",
+    "@sigo/layout/contract",
+    "@sigo/environment/contract",
+    "@sigo/daemon-protocol",
+    "@sigo/desktop-bridge",
+    "@sigo/state",
+    "@sigo/state/react",
+    "react",
+    "react-dom",
+    "@tanstack/react-query",
+    "zustand",
+    "./gen/protocol.ts",
+  ]) {
+    assert.ok(checkBoundary(root, nshApp, forbidden), `should block ${forbidden}`);
   }
 });
 
@@ -89,7 +123,8 @@ test("视觉值回退门：一份范围表覆盖 web 与 mobile 壳", async () =
     visualShellOf(root, resolve(root, "apps/mobile/src/platform/theme/palette.generated.ts")),
     null,
   );
-  assert.equal(visualShellOf(root, resolve(root, "apps/desktop/src/tray.ts")), null);
+  assert.equal(visualShellOf(root, resolve(root, "apps/desktop-electron/src/tray.ts")), null);
+  assert.equal(visualShellOf(root, resolve(root, "apps/desktop/src/App.tsx")), "desktop");
 });
 
 test("壳代码不写字面色值，含类名里的 -[#hex] 任意值", async () => {
@@ -329,7 +364,7 @@ test("ADR-0031 quarantines @earendil-works/pi-*, chord, and subscription CLI SDK
   const adapter = resolve(root, "packages/pi-brain-adapter/src/index.ts");
   const tooling = resolve(root, "packages/bot-tooling/src/index.ts");
   const botsServer = resolve(root, "contexts/bots/src/server.ts");
-  const desktopMain = resolve(root, "apps/desktop/src/main.ts");
+  const desktopMain = resolve(root, "apps/desktop-electron/src/main.ts");
   const relay = resolve(root, "apps/relay/src/index.ts");
 
   const quarantined = [
@@ -446,7 +481,7 @@ test("ADR-0031 enforces cloud-environments dependencies, foundation DAG, and des
   );
 
   // Desktop main process cannot import bot environment server entries or pi-brain-adapter.
-  const desktopMain = resolve(root, "apps/desktop/src/main.ts");
+  const desktopMain = resolve(root, "apps/desktop-electron/src/main.ts");
   for (const specifier of [
     "@sigo/bots/server",
     "@sigo/skills/server",
@@ -472,7 +507,7 @@ test("ADR-0038 enforces @sigo/files boundaries across clients, desktop, headless
   const filesServer = resolve(root, "contexts/files/src/server.ts");
   const filesClient = resolve(root, "contexts/files/src/client.ts");
   const filesHeadless = resolve(root, "contexts/files/src/headless/index.ts");
-  const desktopMain = resolve(root, "apps/desktop/src/main.ts");
+  const desktopMain = resolve(root, "apps/desktop-electron/src/main.ts");
   const mobile = resolve(root, "apps/mobile/src/home-tabs.tsx");
 
   // React-free contract/server/client; headless allows react but forbids react-dom and react-native.

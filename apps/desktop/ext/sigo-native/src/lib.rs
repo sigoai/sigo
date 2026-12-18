@@ -1,0 +1,182 @@
+//! `sigo-native`: thin nshm composition root for the Sigo native Desktop app (ADR-0087).
+//!
+//! This crate is the ONLY workspace crate permitted to depend on `nsh*` crates. It owns the
+//! process-wide Tokio runtime and exposes read-only view-model signals plus typed intent dispatch
+//! to the NSH TSX shell.
+
+#![deny(clippy::undocumented_unsafe_blocks)]
+#![deny(unsafe_op_in_unsafe_fn)]
+
+#[cfg(target_os = "macos")]
+mod appkit;
+#[cfg(feature = "automation")]
+pub mod automation;
+pub mod runtime;
+pub mod state;
+
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use nsh_core::prelude::*;
+
+pub use crate::runtime::ShellRuntime;
+pub use crate::state::{
+    PaneGridSnapshot, QuitDialogRecord, ShellError, ShellIntent, ShellSnapshot, ShellStore,
+    TrayItemSnapshot, TraySnapshot,
+};
+
+struct CompositionRoot {
+    runtime: ShellRuntime,
+    store: ShellStore,
+}
+
+static ROOT: OnceLock<Result<CompositionRoot, ShellError>> = OnceLock::new();
+static BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
+
+fn root() -> Result<&'static CompositionRoot, ShellError> {
+    let entry = ROOT.get_or_init(|| {
+        let runtime = ShellRuntime::new()?;
+        let store = ShellStore::new();
+        #[cfg(feature = "automation")]
+        if let Err(err) = automation::start_from_env(&runtime, store.clone()) {
+            tracing::error!(error = %err, "failed to start automation endpoint");
+        }
+        Ok(CompositionRoot { runtime, store })
+    });
+    match entry {
+        Ok(root) => Ok(root),
+        Err(err) => Err(ShellError::RuntimeInit(err.to_string())),
+    }
+}
+
+/// Ensures the NSH engine-thread bridge forwards Rust state updates and quit requests into NSH.
+fn ensure_signal_bridge(store: &ShellStore) {
+    if BRIDGE_STARTED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if let Ok(initial) = store.snapshot() {
+        global::<ShellSnapshot>().set(initial);
+    }
+    let mut snapshots = store.subscribe_snapshots();
+    let mut quit_rx = store.subscribe_quit();
+    drop(spawn(async move {
+        while snapshots.changed().await.is_ok() {
+            let next = snapshots.borrow_and_update().clone();
+            global::<ShellSnapshot>().set(next);
+        }
+    }));
+    drop(spawn(async move {
+        while quit_rx.changed().await.is_ok() {
+            if *quit_rx.borrow_and_update() {
+                if let Ok(active_root) = root() {
+                    active_root.runtime.request_shutdown();
+                }
+                nsh_core::element::desktop::quit();
+                break;
+            }
+        }
+    }));
+}
+
+/// What `apps/desktop/src` imports from `sigo-native`.
+#[native_module("sigo-native")]
+fn native(registry: &mut Registry) {
+    // Initialize the owned Tokio runtime (and test-only automation server when enabled) as soon as
+    // the native module loads so Playwright can connect immediately on app launch.
+    let _ = root();
+    registry.module::<SigoShell>();
+}
+
+/// Sigo-owned macOS native AppKit components (`sigo.pane`, `sigo.input`, `sigo.webview`).
+#[cfg(target_os = "macos")]
+#[native_components(macos)]
+fn components(components: &nsh_platform_macos::Components) {
+    appkit::register(components);
+}
+
+/// Native desktop shell bridge exposed to TSX via `import { SigoShell } from "sigo-native"`.
+#[module]
+pub struct SigoShell;
+
+#[module]
+impl SigoShell {
+    /// Returns a read-only reactive signal of the desktop shell view-model snapshot.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ShellSnapshot> {
+        if let Ok(active) = root() {
+            ensure_signal_bridge(&active.store);
+        }
+        global::<ShellSnapshot>()
+    }
+
+    /// Dispatches a JSON-encoded typed `ShellIntent` and returns the updated view-model snapshot.
+    pub fn dispatch(intent_json: String, _cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store);
+        let updated = active.store.dispatch_json(&intent_json)?;
+        global::<ShellSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Increments the reactive demo counter and returns the updated view-model snapshot.
+    pub fn increment(_cx: &mut ModuleCx) -> Result<ShellSnapshot, ShellError> {
+        let active = root()?;
+        ensure_signal_bridge(&active.store);
+        let updated = active.store.dispatch(ShellIntent::IncrementCounter)?;
+        global::<ShellSnapshot>().set(updated.clone());
+        Ok(updated)
+    }
+
+    /// Reports whether the owned Tokio runtime is initialized and ready.
+    pub fn runtime_ready() -> bool {
+        root().is_ok()
+    }
+
+    /// Reports whether the test-only automation seam feature is compiled into this binary.
+    pub fn automation_enabled() -> bool {
+        cfg!(feature = "automation")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shell_store_applies_typed_intents_and_increments_revision() {
+        let store = ShellStore::new();
+        let initial = store.snapshot().unwrap();
+        assert_eq!(initial.window_title, "Sigo");
+        assert_eq!(initial.counter, 0);
+        assert_eq!(initial.revision, 0);
+
+        let after_inc = store.dispatch(ShellIntent::IncrementCounter).unwrap();
+        assert_eq!(after_inc.counter, 1);
+        assert_eq!(after_inc.revision, 1);
+
+        let after_label = store
+            .dispatch_json(r#"{"type":"setStatusLabel","label":"Observing"}"#)
+            .unwrap();
+        assert_eq!(after_label.status_label, "Observing");
+        assert_eq!(after_label.revision, 2);
+    }
+
+    #[test]
+    fn release_default_features_exclude_automation_seam() {
+        assert_eq!(
+            SigoShell::automation_enabled(),
+            cfg!(feature = "automation")
+        );
+    }
+
+    #[test]
+    fn shell_runtime_initializes_and_tracks_tasks() {
+        let runtime = ShellRuntime::new().unwrap();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        runtime.spawn_tracked(async move {
+            let _ = tx.send(42_u32);
+        });
+        let value = runtime.handle().block_on(rx).unwrap();
+        assert_eq!(value, 42);
+        runtime.request_shutdown();
+    }
+}

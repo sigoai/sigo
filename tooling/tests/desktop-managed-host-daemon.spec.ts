@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { expect, test, type ElectronApplication } from "@playwright/test";
 
-import { HostDaemonEnvironment } from "../../apps/desktop/src/host-daemon-environment.ts";
-import { DesktopUnixDaemonConnection } from "../../apps/desktop/src/unix-daemon-connection.ts";
+import { HostDaemonEnvironment } from "../../apps/desktop-electron/src/host-daemon-environment.ts";
+import { DesktopUnixDaemonConnection } from "../../apps/desktop-electron/src/unix-daemon-connection.ts";
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { createBot, getBot, sendBotMessage } from "../../contexts/bots/src/client.ts";
 import { botReplyText } from "../../contexts/bots/src/contract.ts";

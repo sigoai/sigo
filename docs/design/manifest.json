@@ -8,7 +8,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/shortcuts.ts#createDesktopShortcutMenu"
+        "component": "apps/desktop-electron/src/shortcuts.ts#createDesktopShortcutMenu"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
@@ -30,7 +30,7 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/install-host-daemon.ts#installSigoCommand"
+        "component": "apps/desktop-electron/src/install-host-daemon.ts#installSigoCommand"
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
@@ -95,7 +95,7 @@
       },
       "status": "implemented",
       "target": {
-        "component": "apps/desktop/src/tray.ts#SigoTray"
+        "component": "apps/desktop-electron/src/tray.ts#SigoTray"
       },
       "fixture": "manual:verify-desktop",
       "exceptions": [
@@ -4514,7 +4514,7 @@
       "state": {},
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/src/tray.ts#SigoTray"
+        "component": "apps/desktop-electron/src/tray.ts#SigoTray"
       },
       "fixture": "manual:verify-desktop",
       "status": "implemented"

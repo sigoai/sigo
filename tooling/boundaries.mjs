@@ -104,6 +104,15 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Server and Desktop main code cannot depend on client state or headless entries.";
   }
+  // ADR-0087 sections 2 & 10: NSH Desktop TSX shell imports only @sigo/{keymap,commands,design-tokens} among workspace packages
+  // and never imports generated protocol types or client-state runtimes.
+  if (
+    source.tier === "apps" &&
+    source.name === "desktop" &&
+    (clientState.test(specifier) || /\/gen(?:\/|$)/.test(specifier))
+  ) {
+    return "NSH Desktop TSX shell cannot depend on client state runtimes or generated protocol types (ADR-0087 section 10).";
+  }
   if (reactFree && reactState.test(specifier)) {
     return "React dependencies belong in a client app or a context's headless layer.";
   }
@@ -251,18 +260,31 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Client code may import the contract entry, not the server entry.";
   }
-  // One Environment service per computer (ADR-0014, ADR-0072): the desktop process holds no Environment state; the Environment service runs only in the Rust Host daemon.
-  if (source.tier === "apps" && source.name === "desktop" && environmentServices.has(specifier)) {
+  // ADR-0087 sections 2 & 10: NSH Desktop TSX shell imports only @sigo/{keymap,commands,design-tokens} among workspace packages.
+  if (source.tier === "apps" && source.name === "desktop" && !nshDesktopAllowedPackages.has(name)) {
+    return "NSH Desktop TSX shell may only import @sigo/{keymap,commands,design-tokens} among workspace packages (ADR-0087 section 10).";
+  }
+  // One Environment service per computer (ADR-0014, ADR-0072): the Electron desktop process holds no Environment state; the Environment service runs only in the Rust Host daemon.
+  if (
+    source.tier === "apps" &&
+    source.name === "desktop-electron" &&
+    environmentServices.has(specifier)
+  ) {
     return "The desktop main process is a Host daemon client; environment services live in the Host daemon.";
   }
-  if (source.tier === "apps" && source.name === "desktop" && deviceClients.has(specifier)) {
+  if (
+    source.tier === "apps" &&
+    source.name === "desktop-electron" &&
+    deviceClients.has(specifier)
+  ) {
     return "The desktop renderer opens other computers with the web relay client; the main process holds no device key or relay connection.";
   }
   return null;
 }
 
 const clientApps = new Set(["web", "mobile"]);
-const serverApps = new Set(["desktop", "server", "relay", "self-host", "turbo-cache"]);
+const serverApps = new Set(["desktop-electron", "server", "relay", "self-host", "turbo-cache"]);
+const nshDesktopAllowedPackages = new Set(["keymap", "commands", "design-tokens"]);
 const reactLibraries =
   /^(?:react(?:-dom|-native)?|@types\/react(?:-dom)?|@tanstack\/(?:react-query|query-core|react-db))(?:\/|$)/;
 const clientState = /^(?:zustand|@sigo\/state)(?:\/|$)/;

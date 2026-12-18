@@ -10,6 +10,7 @@
         "$TURBO_ROOT$/apps/mobile/src/**",
         "$TURBO_ROOT$/apps/mobile/tailwind.config.js",
         "$TURBO_ROOT$/apps/desktop/src/**",
+        "$TURBO_ROOT$/apps/desktop-electron/src/**",
         "$TURBO_ROOT$/tooling/tests/**",
         "$TURBO_ROOT$/docs/design/**/*.dc.html",
         "$TURBO_ROOT$/docs/design/**/*.css",

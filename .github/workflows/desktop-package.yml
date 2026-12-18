@@ -240,7 +240,7 @@ jobs:
           path: packages/terminal-vt/prebuilds
       - uses: ./.github/actions/setup-herdr-core
       - name: Build the Desktop app
-        run: pnpm exec turbo run build --filter=@sigo/desktop...
+        run: pnpm exec turbo run build --filter=@sigo/desktop-electron...
         env:
           VITE_SIGO_OFFICIAL_SERVICE: https://api.sigo.sh
 
@@ -252,8 +252,8 @@ jobs:
       - name: Stage the verified macOS Host daemon runtime
         if: matrix.platform == 'mac' && github.event_name == 'push'
         run: |
-          mkdir -p apps/desktop/dist/host-daemon-release
-          tar -xzf "$RUNNER_TEMP/sigo-host-daemon/sigo-$VERSION-darwin-$ARCH.tar.gz" -C apps/desktop/dist/host-daemon-release sigo
+          mkdir -p apps/desktop-electron/dist/host-daemon-release
+          tar -xzf "$RUNNER_TEMP/sigo-host-daemon/sigo-$VERSION-darwin-$ARCH.tar.gz" -C apps/desktop-electron/dist/host-daemon-release sigo
       - if: matrix.platform == 'linux'
         uses: taiki-e/install-action@v2
         with:
@@ -286,12 +286,12 @@ jobs:
           cargo build --release --locked --target "$target" -p sigo
           cargo build --release --locked -p sigo-release
           node tooling/check/rust-binary-guard.mjs --target "$target"
-          mkdir -p apps/desktop/dist/host-daemon-release
-          cp "target/$target/release/sigo" apps/desktop/dist/host-daemon-release/sigo
-          chmod 0755 apps/desktop/dist/host-daemon-release/sigo
+          mkdir -p apps/desktop-electron/dist/host-daemon-release
+          cp "target/$target/release/sigo" apps/desktop-electron/dist/host-daemon-release/sigo
+          chmod 0755 apps/desktop-electron/dist/host-daemon-release/sigo
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-            bash apps/desktop/scripts/verify-runtime-version.sh \
-              apps/desktop/dist/host-daemon-release/sigo "$VERSION"
+            bash apps/desktop-electron/scripts/verify-runtime-version.sh \
+              apps/desktop-electron/dist/host-daemon-release/sigo "$VERSION"
           fi
 
       - name: Sign, notarize and verify macOS DMG
@@ -313,12 +313,12 @@ jobs:
           printf '%s' "$APPLE_API_KEY_BASE64" | base64 -D > "$APPLE_API_KEY"
           export APPLE_API_KEY
           unset APPLE_API_KEY_BASE64
-          pnpm --filter @sigo/desktop package:mac "$VERSION"
+          pnpm --filter @sigo/desktop-electron package:mac "$VERSION"
       - name: Build the macOS preview DMG
         if: matrix.platform == 'mac' && github.event_name == 'workflow_dispatch'
         env:
           SIGO_DESKTOP_SIGNED: "false"
-        run: pnpm --filter @sigo/desktop package:mac "$VERSION"
+        run: pnpm --filter @sigo/desktop-electron package:mac "$VERSION"
 
       - name: Test the macOS package
         if: matrix.platform == 'mac'
@@ -329,12 +329,12 @@ jobs:
             # The native Intel VM can launch the app but cannot initialize a Chromium GPU backend.
             unset SIGO_TEST_HC
           fi
-          bash apps/desktop/scripts/verify-dmg.sh ".scratch/desktop-package/$INSTALLER"
+          bash apps/desktop-electron/scripts/verify-dmg.sh ".scratch/desktop-package/$INSTALLER"
 
       - name: Build the unsigned Windows installer
         if: matrix.platform == 'win'
         shell: pwsh
-        working-directory: apps/desktop
+        working-directory: apps/desktop-electron
         env:
           npm_config_user_agent: traversal
         run: |
@@ -365,7 +365,7 @@ jobs:
           pnpm exec playwright install-deps chromium
           sudo apt-get install -y libgtk-3-0t64
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          (cd apps/desktop && ./node_modules/.bin/electron-builder --linux "--$ARCH" --publish never \
+          (cd apps/desktop-electron && ./node_modules/.bin/electron-builder --linux "--$ARCH" --publish never \
             "-c.extraMetadata.version=$VERSION" "-c.linux.artifactName=$INSTALLER")
           installer="$PWD/.scratch/desktop-package/$INSTALLER"
           chmod +x "$installer"
@@ -378,7 +378,7 @@ jobs:
         if: matrix.platform == 'linux' && github.event_name == 'push'
         run: |
           packaged="$RUNNER_TEMP/squashfs-root/resources/host-daemon/sigo"
-          cmp "$packaged" apps/desktop/dist/host-daemon-release/sigo
+          cmp "$packaged" apps/desktop-electron/dist/host-daemon-release/sigo
           ./target/release/sigo-release pack \
             --binary "$packaged" \
             --web-dir apps/web/dist \
@@ -460,7 +460,7 @@ jobs:
           DEBUG: pw:browser
         run: |
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
-          bash apps/desktop/scripts/verify-dmg.sh "installer/$INSTALLER" x86_64
+          bash apps/desktop-electron/scripts/verify-dmg.sh "installer/$INSTALLER" x86_64
       - name: Upload verified Intel macOS package set
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -598,7 +598,7 @@ jobs:
           VERSION: ${{ needs.release-tag.outputs.version }}
           COMMIT: ${{ needs.release-tag.outputs.commit }}
           TARGETS: ${{ needs.plan.outputs.targets }}
-        run: bash ../apps/desktop/scripts/publish-release.sh "$VERSION" "$COMMIT" "$TARGETS"
+        run: bash ../apps/desktop-electron/scripts/publish-release.sh "$VERSION" "$COMMIT" "$TARGETS"
       - name: Generate and stage Desktop auto-update manifests
         env:
           GH_TOKEN: ${{ github.token }}
@@ -624,7 +624,7 @@ jobs:
             cp "installers/$artifact" "$release_dir/$artifact"
           done
 
-          node apps/desktop/scripts/generate-update-manifests.ts \
+          node apps/desktop-electron/scripts/generate-update-manifests.ts \
             --version "$VERSION" \
             --artifacts-dir installers \
             --output-dir "$release_dir" \
@@ -637,7 +637,7 @@ jobs:
           R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
           R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
           R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET || secrets.R2_UPDATES_BUCKET }}
-        run: node apps/desktop/scripts/r2-updates.ts publish --dir updates-stage
+        run: node apps/desktop-electron/scripts/r2-updates.ts publish --dir updates-stage
       - name: Publish the signed CLI feed
         env:
           VERSION: ${{ needs.release-tag.outputs.version }}
@@ -645,7 +645,7 @@ jobs:
           R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
           R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
           R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET || secrets.R2_UPDATES_BUCKET }}
-        run: node apps/desktop/scripts/publish-runtime-release.ts cli-updates-stage "$VERSION"
+        run: node apps/desktop-electron/scripts/publish-runtime-release.ts cli-updates-stage "$VERSION"
       - name: Verify the live signed CLI manifest
         env:
           VERSION: ${{ needs.release-tag.outputs.version }}
@@ -677,7 +677,7 @@ jobs:
             http_status=$(curl -sS --max-redirs 0 -o "$body_file" -w '%{http_code}' "$manifest_url" || true)
             if [[ "$http_status" == "200" ]] && node --input-type=module - "$body_file" "$VERSION" <<'JS'
           import { readFileSync } from "node:fs";
-          import { updateManifestSchema } from "./apps/desktop/src/update-manifest.ts";
+          import { updateManifestSchema } from "./apps/desktop-electron/src/update-manifest.ts";
 
           const [bodyPath, expectedVersion] = process.argv.slice(2);
           const parsed = updateManifestSchema.safeParse(JSON.parse(readFileSync(bodyPath, "utf8")));

@@ -9,7 +9,7 @@
 // Scope: web / mobile / desktop rendering layer ts/tsx (including ui/ component libraries), excluding tests, test doubles, and generated artifacts.
 import { relative, sep } from "node:path";
 
-const RENDER_SCOPE = /^apps\/(?:web|mobile|desktop)\/src\/.*\.(?:ts|tsx|cts|mts)$/;
+const RENDER_SCOPE = /^apps\/(?:web|mobile|desktop|desktop-electron)\/src\/.*\.(?:ts|tsx|cts|mts)$/;
 const RENDER_EXCLUDED =
   /(?:\.test\.|\.spec\.|\/test\/|\/testing\/|^apps\/mobile\/src\/platform\/theme\/)/;
 

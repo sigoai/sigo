@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "apps/desktop/ext/sigo-native"]
 
 [workspace.package]
 version = "0.1.0"
@@ -59,6 +59,8 @@ js-sys = "0.3"
 libc = "0.2"
 libmimalloc-sys = { version = "0.1", default-features = false }
 mimalloc = { version = "0.1", default-features = false }
+nsh-core = "0.10.1"
+nsh-platform-macos = { version = "0.10.1", default-features = false }
 # Dev-dependency only (ADR-0085). Keep its `rand` line equal to the one tungstenite resolves to.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
 prost = "0.14"

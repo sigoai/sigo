@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { expect, test, type ElectronApplication } from "@playwright/test";
 import { z } from "zod";
 
-import { computerServicePreferences } from "../../apps/desktop/src/computer-service.ts";
+import { computerServicePreferences } from "../../apps/desktop-electron/src/computer-service.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { startCore, waitForProcessesExit } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";

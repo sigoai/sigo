@@ -12,7 +12,7 @@ export default defineConfig({
       "apps/server/vitest.config.ts",
       "apps/self-host/vitest.config.ts",
       "apps/turbo-cache/vitest.config.ts",
-      "apps/desktop/vitest.config.ts",
+      "apps/desktop-electron/vitest.config.ts",
       "contexts/accounts/vitest.config.ts",
       "contexts/relay/vitest.config.ts",
       "contexts/terminals/vitest.config.ts",

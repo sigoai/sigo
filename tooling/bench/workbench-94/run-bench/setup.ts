@@ -12,7 +12,11 @@ export const REPO_DIR = resolve(HERE, "../../../..");
 export const K2P_CLI = resolve(HERE, "../../key-to-pixel/cli.ts");
 
 export function verifyBuiltArtifacts(): void {
-  const required = ["apps/desktop/dist/main.js", "target/release/sigo", "apps/web/dist/index.html"];
+  const required = [
+    "apps/desktop-electron/dist/main.js",
+    "target/release/sigo",
+    "apps/web/dist/index.html",
+  ];
   const missing = required.filter((rel) => !existsSync(join(REPO_DIR, rel)));
   if (missing.length > 0) {
     throw new Error(
@@ -22,7 +26,7 @@ export function verifyBuiltArtifacts(): void {
   // Ensure Electron's first-run binary extraction completes before `launchDesktop` captures stdout of `require("electron")`.
   if (!process.env.SIGO_TEST_DESKTOP_EXECUTABLE) {
     execFileSync(process.execPath, ["-e", 'require("electron")'], {
-      cwd: join(REPO_DIR, "apps/desktop"),
+      cwd: join(REPO_DIR, "apps/desktop-electron"),
       stdio: ["ignore", "ignore", "inherit"],
     });
   }

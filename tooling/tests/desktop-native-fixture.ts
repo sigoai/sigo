@@ -1,0 +1,439 @@
+// Playwright fixture driving the packaged native NSH Desktop app over its feature-gated
+// Unix-socket automation endpoint (`sigo.automation.v1`, ADR-0087 section 7).
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync } from "node:fs";
+import { createConnection, type Socket } from "node:net";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { z } from "zod";
+
+import { waitForProcessesExit } from "./core-fixture.ts";
+
+const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const AUTOMATION_APP_BINARY = join(
+  REPO_ROOT,
+  "apps/desktop/.nsh/out/automation/Sigo.app/Contents/MacOS/Sigo",
+);
+const RELEASE_APP_BINARY = join(
+  REPO_ROOT,
+  "apps/desktop/.nsh/out/release/Sigo.app/Contents/MacOS/Sigo",
+);
+
+const rpcErrorSchema = z.object({
+  code: z.number(),
+  message: z.string(),
+  data: z.record(z.string(), z.unknown()).optional(),
+});
+
+const rpcResponseSchema = z.object({
+  jsonrpc: z.literal("2.0"),
+  id: z.unknown(),
+  result: z.unknown().optional(),
+  error: rpcErrorSchema.optional(),
+});
+
+export const shellSnapshotSchema = z.object({
+  windowTitle: z.string(),
+  statusLabel: z.string(),
+  counter: z.number(),
+  revision: z.number(),
+  reducedMotion: z.boolean(),
+  openAtLogin: z.boolean(),
+  lastDeepLink: z.string(),
+  lastExternalUrl: z.string(),
+  runtimeReady: z.boolean(),
+  automationActive: z.boolean(),
+});
+
+export type ShellSnapshot = z.infer<typeof shellSnapshotSchema>;
+
+export const automationHealthSchema = z.object({
+  protocol: z.literal("sigo.automation.v1"),
+  pid: z.number(),
+  appVersion: z.string(),
+  runtimeReady: z.boolean(),
+  signalRevision: z.number(),
+  capabilities: z.array(z.string()),
+});
+
+export type AutomationHealth = z.infer<typeof automationHealthSchema>;
+
+export const traySnapshotSchema = z.object({
+  status: z.string(),
+  labels: z.array(z.string()),
+  items: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      enabled: z.boolean(),
+    }),
+  ),
+  clickedIds: z.array(z.string()),
+});
+
+export type TraySnapshot = z.infer<typeof traySnapshotSchema>;
+
+export class AutomationRpcError extends Error {
+  readonly code: number;
+  readonly data: Record<string, unknown> | undefined;
+
+  constructor(code: number, message: string, data?: Record<string, unknown>) {
+    super(message);
+    this.name = "AutomationRpcError";
+    this.code = code;
+    this.data = data;
+  }
+}
+
+export interface NativeDesktopLaunchOptions {
+  /** Path to a prebuilt packaged app binary; defaults to the automation-packaged NSH app. */
+  readonly executablePath?: string;
+  /** Extra environment variables layered over the isolated environment. */
+  readonly env?: Record<string, string | undefined>;
+  /** Isolated herdr-core socket path (reusing acceptance.md isolated-core flow). */
+  readonly coreSocket?: string;
+  /** Local test Service origin when online; omitted for offline runs. */
+  readonly serviceOrigin?: string;
+  /** Startup timeout waiting for the automation socket to become ready. */
+  readonly launchTimeoutMs?: number;
+}
+
+export function ensureAutomationAppBinary(): string {
+  const configured = process.env.SIGO_TEST_NATIVE_DESKTOP_APP?.trim();
+  if (configured) {
+    if (!existsSync(configured)) {
+      throw new Error(`SIGO_TEST_NATIVE_DESKTOP_APP does not exist: ${configured}`);
+    }
+    return configured;
+  }
+  if (!existsSync(AUTOMATION_APP_BINARY)) {
+    execFileSync("pnpm", ["--filter", "@sigo/desktop", "package:automation"], {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+    });
+  }
+  if (!existsSync(AUTOMATION_APP_BINARY)) {
+    throw new Error(`Expected automation app binary at ${AUTOMATION_APP_BINARY}`);
+  }
+  return AUTOMATION_APP_BINARY;
+}
+
+export function ensureReleaseAppBinary(): string {
+  if (!existsSync(RELEASE_APP_BINARY)) {
+    execFileSync("pnpm", ["--filter", "@sigo/desktop", "package:mac"], {
+      cwd: REPO_ROOT,
+      stdio: "inherit",
+    });
+  }
+  if (!existsSync(RELEASE_APP_BINARY)) {
+    throw new Error(`Expected release app binary at ${RELEASE_APP_BINARY}`);
+  }
+  return RELEASE_APP_BINARY;
+}
+
+export class NativeDesktopClient {
+  private readonly socketPath: string;
+  private readonly token: string;
+  private nextId = 1;
+
+  constructor(socketPath: string, token: string) {
+    this.socketPath = socketPath;
+    this.token = token;
+  }
+
+  async call(method: string, params: Record<string, unknown> = {}): Promise<unknown> {
+    const id = this.nextId++;
+    const payload = `${JSON.stringify({
+      jsonrpc: "2.0",
+      id,
+      token: this.token,
+      method,
+      params,
+    })}\n`;
+
+    const rawLine = await new Promise<string>((resolveLine, rejectLine) => {
+      const socket: Socket = createConnection(this.socketPath);
+      let buffer = "";
+      let settled = false;
+
+      const finish = (fn: () => void) => {
+        if (settled) return;
+        settled = true;
+        socket.destroy();
+        fn();
+      };
+
+      socket.on("error", (err) => finish(() => rejectLine(err)));
+      socket.on("connect", () => {
+        socket.write(payload);
+      });
+      socket.on("data", (chunk) => {
+        buffer += chunk.toString("utf8");
+        const newline = buffer.indexOf("\n");
+        if (newline !== -1) {
+          const line = buffer.slice(0, newline);
+          finish(() => resolveLine(line));
+        }
+      });
+      socket.on("end", () => {
+        finish(() => rejectLine(new Error(`Automation socket closed before reply for ${method}`)));
+      });
+    });
+
+    const parsed = rpcResponseSchema.parse(JSON.parse(rawLine));
+    if (parsed.error) {
+      throw new AutomationRpcError(parsed.error.code, parsed.error.message, parsed.error.data);
+    }
+    return parsed.result;
+  }
+
+  async health(): Promise<AutomationHealth> {
+    return automationHealthSchema.parse(await this.call("automation.health"));
+  }
+
+  async snapshot(): Promise<ShellSnapshot> {
+    return shellSnapshotSchema.parse(await this.call("workbench.snapshot"));
+  }
+
+  async dispatchIntent(intent: Record<string, unknown>): Promise<ShellSnapshot> {
+    const result = z
+      .object({ ok: z.literal(true), snapshot: shellSnapshotSchema })
+      .parse(await this.call("workbench.dispatchIntent", { intent }));
+    return result.snapshot;
+  }
+
+  async paneGridText(paneId: string) {
+    return z
+      .object({
+        paneId: z.string(),
+        cols: z.number(),
+        rows: z.number(),
+        lines: z.array(z.string()),
+        text: z.string(),
+      })
+      .parse(await this.call("pane.gridText", { paneId }));
+  }
+
+  async evalWebSurface(script: string, surfaceId?: string) {
+    return z
+      .object({ value: z.unknown() })
+      .parse(await this.call("webview.eval", { script, ...(surfaceId && { surfaceId }) }));
+  }
+
+  async keychainSet(key: string, value: string): Promise<void> {
+    await this.call("test.keychain.set", { key, value });
+  }
+
+  async keychainGet(key: string): Promise<string | null> {
+    const res = z
+      .object({ key: z.string(), value: z.string().nullable() })
+      .parse(await this.call("test.keychain.get", { key }));
+    return res.value;
+  }
+
+  async keychainDelete(key: string): Promise<boolean> {
+    const res = z
+      .object({ deleted: z.boolean() })
+      .parse(await this.call("test.keychain.delete", { key }));
+    return res.deleted;
+  }
+
+  async externalUrls(): Promise<string[]> {
+    const res = z
+      .object({ urls: z.array(z.string()) })
+      .parse(await this.call("test.externalUrls.list"));
+    return res.urls;
+  }
+
+  async injectDeepLink(url: string): Promise<ShellSnapshot> {
+    const res = z
+      .object({ ok: z.literal(true), snapshot: shellSnapshotSchema })
+      .parse(await this.call("test.deepLink.inject", { url }));
+    return res.snapshot;
+  }
+
+  async loginItem(): Promise<boolean> {
+    const res = z.object({ openAtLogin: z.boolean() }).parse(await this.call("test.loginItem.get"));
+    return res.openAtLogin;
+  }
+
+  async setLoginItem(openAtLogin: boolean): Promise<boolean> {
+    const res = z
+      .object({ openAtLogin: z.boolean() })
+      .parse(await this.call("test.loginItem.set", { openAtLogin }));
+    return res.openAtLogin;
+  }
+
+  async quitDialogs() {
+    const res = z
+      .object({
+        dialogs: z.array(
+          z.object({
+            id: z.number(),
+            reason: z.string(),
+            answer: z.string().nullable(),
+          }),
+        ),
+      })
+      .parse(await this.call("test.quitDialog.list"));
+    return res.dialogs;
+  }
+
+  async answerQuitDialog(answer: "quit" | "cancel") {
+    return this.call("test.quitDialog.answer", { answer });
+  }
+
+  async traySnapshot(): Promise<TraySnapshot> {
+    return traySnapshotSchema.parse(await this.call("test.tray.snapshot"));
+  }
+
+  async clickTray(id: string): Promise<ShellSnapshot> {
+    const res = z
+      .object({ ok: z.literal(true), snapshot: shellSnapshotSchema })
+      .parse(await this.call("test.tray.click", { id }));
+    return res.snapshot;
+  }
+
+  async setReducedMotion(enabled: boolean): Promise<boolean> {
+    const res = z
+      .object({ reducedMotion: z.boolean() })
+      .parse(await this.call("test.motion.setReduced", { enabled }));
+    return res.reducedMotion;
+  }
+
+  async requestQuit(): Promise<void> {
+    await this.call("app.quit");
+  }
+}
+
+export interface NativeDesktopSession {
+  readonly pid: number;
+  readonly socketPath: string;
+  readonly keychainFile: string;
+  readonly client: NativeDesktopClient;
+  readonly logs: () => string;
+  close(): Promise<void>;
+}
+
+async function waitForHealth(
+  client: NativeDesktopClient,
+  child: ChildProcess,
+  timeoutMs: number,
+  logs: () => string,
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(
+        `Native desktop exited before automation became ready (code=${String(child.exitCode)}, signal=${String(child.signalCode)}):\n${logs()}`,
+      );
+    }
+    try {
+      await client.health();
+      return;
+    } catch {
+      // Socket not yet bound or app still booting; retry briefly.
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  throw new Error(
+    `Timed out waiting for native desktop automation socket after ${timeoutMs}ms:\n${logs()}`,
+  );
+}
+
+/**
+ * Launches the packaged NSH Desktop app with isolated HOME/XDG/state/keychain directories and
+ * connects a typed automation RPC client over its test-only Unix socket.
+ */
+export async function launchNativeDesktop(
+  root: string,
+  options: NativeDesktopLaunchOptions = {},
+): Promise<NativeDesktopSession> {
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  const executablePath = options.executablePath ?? ensureAutomationAppBinary();
+  const socketPath = join(root, "automation.sock");
+  const keychainFile = join(root, "test-keychain.json");
+  const token = randomBytes(16).toString("hex");
+
+  const isolatedEnv = Object.fromEntries(
+    Object.entries({
+      HOME: root,
+      PATH: process.env.PATH ?? "",
+      XDG_RUNTIME_DIR: root,
+      XDG_CONFIG_HOME: root,
+      XDG_STATE_HOME: root,
+      XDG_DATA_HOME: root,
+      XDG_CACHE_HOME: root,
+      SIGO_STATE_DIR: join(root, "state"),
+      SIGO_AUTOMATION_SOCKET: socketPath,
+      SIGO_AUTOMATION_TOKEN: token,
+      SIGO_TEST_KEYCHAIN_FILE: keychainFile,
+      SIGO_TEST_REDUCED_MOTION: "1",
+      ...(options.coreSocket && { HC_SOCKET: options.coreSocket }),
+      ...(options.serviceOrigin
+        ? { SIGO_SERVICE_ORIGIN: options.serviceOrigin }
+        : { SIGO_RELAY_ORIGIN: "https://127.0.0.1:1" }),
+      ...options.env,
+    }).filter((entry): entry is [string, string] => entry[1] !== undefined),
+  );
+
+  let output = "";
+  const child = spawn(executablePath, [], {
+    cwd: root,
+    env: isolatedEnv,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout?.on("data", (chunk: Buffer) => {
+    output += chunk.toString("utf8");
+  });
+  child.stderr?.on("data", (chunk: Buffer) => {
+    output += chunk.toString("utf8");
+  });
+
+  const pid = child.pid;
+  if (pid === undefined) {
+    throw new Error(`Failed to spawn native desktop executable: ${executablePath}`);
+  }
+
+  const client = new NativeDesktopClient(socketPath, token);
+  try {
+    await waitForHealth(client, child, options.launchTimeoutMs ?? 20_000, () => output);
+  } catch (error) {
+    child.kill("SIGKILL");
+    await waitForProcessesExit([pid], "native desktop startup failure");
+    throw error;
+  }
+
+  let closed = false;
+  return {
+    pid,
+    socketPath,
+    keychainFile,
+    client,
+    logs: () => output,
+    async close() {
+      if (closed) return;
+      closed = true;
+      if (child.exitCode === null && child.signalCode === null) {
+        try {
+          await client.requestQuit();
+        } catch {
+          // App may already be shutting down; fall through to process wait/kill.
+        }
+        try {
+          await waitForProcessesExit([pid], "native desktop graceful quit");
+        } catch {
+          child.kill("SIGTERM");
+          try {
+            await waitForProcessesExit([pid], "native desktop SIGTERM");
+          } catch {
+            child.kill("SIGKILL");
+            await waitForProcessesExit([pid], "native desktop SIGKILL");
+          }
+        }
+      }
+    },
+  };
+}

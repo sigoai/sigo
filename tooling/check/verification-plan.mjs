@@ -48,7 +48,7 @@ const CORE_PACKAGES = [
 
 // Desktop embeds Web assets and talks to the Rust Host daemon over its local Unix socket.
 const DESKTOP_INPUTS = [
-  /^apps\/desktop\//,
+  /^apps\/desktop(?:-electron)?\//,
   /^apps\/web\/(?:package\.json$|vite\.config\.|src\/vite-env\.d\.ts$)/,
   /^apps\/web\/src\/features\/(?:desktop\/|(?:devices|settings)\/desktop-|settings\/clipboard-settings\.)/,
   /^apps\/web\/src\/features\/workbench\/(?:local-vt\/|(?:core-link|desktop-shortcuts|shortcuts|(?:user-|use-)?terminal-clipboard|use-terminal-(?:connection|keyboard-access))\.)/,
@@ -76,7 +76,13 @@ const CHECKS = {
   "test-integration": {
     prerequisites: ["turbo:test:integration"],
     matches: (file) => artifactTestFiles.includes(file),
-    packages: [...WEB_PROCESSES, "@sigo/turbo-cache", "@sigo/desktop", "@sigo/dev"],
+    packages: [
+      ...WEB_PROCESSES,
+      "@sigo/turbo-cache",
+      "@sigo/desktop-electron",
+      "@sigo/desktop",
+      "@sigo/dev",
+    ],
   },
   "sigo-bin": {
     prerequisites: ["rust:release-binary"],
