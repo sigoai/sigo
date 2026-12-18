@@ -1,0 +1,12 @@
+# PROTOTYPE (SIGO-1041): throwaway nsh PoC. Own workspace, not part of the root Cargo workspace.
+[workspace]
+resolver = "3"
+members = ["crates/sigo-vt-sys", "crates/sigo-vt", "crates/poc-term"]
+
+[workspace.package]
+edition = "2024"
+version = "0.0.0"
+publish = false
+
+[profile.release]
+debug = 1

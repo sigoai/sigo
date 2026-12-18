@@ -13,6 +13,8 @@ pub mod glyphs;
 pub mod gpu;
 pub mod gpu_chrome;
 mod gpu_glyphs;
+/// PROTOTYPE (SIGO-1041): exposed so a native host can hold per-pane glyph pages.
+pub use gpu_glyphs::GlyphPages;
 pub mod gpu_kitty;
 pub mod grid;
 pub mod overlay;

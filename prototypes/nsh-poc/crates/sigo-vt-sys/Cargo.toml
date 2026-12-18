@@ -1,0 +1,8 @@
+[package]
+name = "sigo-vt-sys"
+description = "PROTOTYPE: raw FFI to native libghostty-vt + sigo_vt.zig adapter (SIGO-1041)"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+links = "ghostty-vt"
+build = "build.rs"

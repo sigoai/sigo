@@ -1,0 +1,17 @@
+[package]
+name = "poc-term"
+description = "PROTOTYPE: PTY + sigo-vt + sigo-terminal-renderer pane core, no nsh dependency (SIGO-1041)"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sigo-vt = { path = "../sigo-vt" }
+sigo-terminal-renderer = { path = "../../../../packages/terminal-renderer/crates/renderer" }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "metal"] }
+libc = "0.2"
+parking_lot = "0.12"
+core-text = "21"
+core-graphics = "0.24"
+core-foundation = "0.10"
+pollster = "0.4"

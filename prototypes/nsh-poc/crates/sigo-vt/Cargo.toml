@@ -1,0 +1,12 @@
+[package]
+name = "sigo-vt"
+description = "PROTOTYPE: safe wrapper over native libghostty-vt (SIGO-1041)"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sigo-vt-sys = { path = "../sigo-vt-sys" }
+
+[dev-dependencies]
+serde_json = "1"
