@@ -195,10 +195,17 @@ test("Web reconnect keeps a revoked key blocked until the owner restores it", as
   expect(runDevices(linked.env, "approval", "on").code).toBe(0);
   try {
     expect((await runDevicesAsync(linked.env, "restore", added)).code).toBe(0);
-    await page.getByRole("button", { name: "Reconnect" }).click();
-    await expect(page.getByLabel("Verification code")).toHaveText(
-      /^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/,
-    );
+    // Restoring lets the page's background reconnect reach the pending request before or after a manual click.
+    const verificationCode = page.getByLabel("Verification code");
+    const reconnect = page.getByRole("button", { name: "Reconnect" });
+    await expect(async () => {
+      if (await reconnect.isVisible()) {
+        await reconnect.click({ timeout: 1_000 }).catch(() => undefined);
+      }
+      await expect(verificationCode).toHaveText(/^[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/, {
+        timeout: 10_000,
+      });
+    }).toPass({ timeout: 30_000 });
     expect(grants).toBe(2);
     expect((await runDevicesAsync(linked.env, "approve", added)).code).toBe(0);
     await expect(terminal).toBeVisible({ timeout: 15_000 });

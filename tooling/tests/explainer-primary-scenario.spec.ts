@@ -211,7 +211,7 @@ test("completes the primary Explainer scenario end to end with default-on flag a
   const fixtureHost = process.env.SIGO_TEST_DELIVERY_HOST;
   test.skip(
     !process.env.SIGO_TEST_HC || !fixtureHost,
-    "Requires an isolated real herdr-core and the Rust explainer_delivery_fixture example.",
+    "Requires an isolated real herdr-core and SIGO_TEST_DELIVERY_HOST (the Rust explainer_delivery_fixture example).",
   );
   test.setTimeout(240_000);
 

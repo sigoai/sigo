@@ -53,6 +53,8 @@ export default defineConfig({
     client: { build: { outDir: "dist" } },
     ssr: { build: { outDir: "node_modules/.cache/start-ssr", emptyOutDir: true } },
   },
+  // Pin the build-time prerender server to IPv4 so Node's fetch cannot resolve localhost to ::1 and get refused.
+  preview: { host: "127.0.0.1" },
   // ESM workers allow Rolldown to code-split lazy per-language Shiki grammars (ADR-0039).
   worker: { format: "es" },
   // Manifest lets tooling/tests/web-bundle.test.mjs verify initial chunk composition (e.g., lazy loading of motion feature chunks).
