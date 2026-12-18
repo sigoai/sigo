@@ -87,6 +87,7 @@ export async function waitForNativePaste<T extends { keys: string }>(
         .catch(() => null),
       page
         .evaluate(() => ({
+          drift: Reflect.get(window, "tmpShortcutDrift"),
           hasFocus: document.hasFocus(),
           activeTag: document.activeElement?.tagName ?? null,
           activeLabel: document.activeElement?.getAttribute("aria-label") ?? null,

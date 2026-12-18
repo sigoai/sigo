@@ -167,7 +167,20 @@ export function startDesktopShortcuts(
       state.available.join() === available.join()
     )
       return state;
-    if (newFocus) firstGenerationForFocus = generation + 1;
+    if (newFocus) {
+      const drift: unknown[] = Reflect.get(window, "tmpShortcutDrift") ?? [];
+      Reflect.set(window, "tmpShortcutDrift", drift);
+      drift.push({
+        generation: generation + 1,
+        t: Math.round(performance.now()),
+        focus: focus !== element,
+        focusTag: `${element?.tagName}:${element?.getAttribute("aria-label")}`,
+        view: terminalView !== view,
+        page: page !== path ? `${page} -> ${path}` : false,
+        scope: state?.scope !== scope ? `${state?.scope} -> ${scope}` : false,
+      });
+      firstGenerationForFocus = generation + 1;
+    }
     focus = element;
     terminalView = view;
     workbenchCommands = commands;
